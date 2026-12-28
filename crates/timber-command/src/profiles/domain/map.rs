@@ -15,7 +15,7 @@
 //! timber writes one (each-store-writes-its-signed-head-into-the-ledger).
 //! Each later event's head read is its `size` and `head`. A machine's
 //! event signed by a member, whose `by` is no digest, is answered by its
-//! name, as is every other event of the set, and counts for nothing.
+//! name, as is every other event of the set.
 //!
 //! A store's head is `v1.HeadWritten`, each field as the head holds it,
 //! and every `v1.HeadWritten` reads back as a head, its checkpoint byte for

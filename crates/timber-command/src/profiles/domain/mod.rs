@@ -38,6 +38,7 @@ pub mod local;
 pub mod map;
 pub mod moved;
 pub mod open;
+pub mod signing;
 
 #[cfg(test)]
 mod conformance;

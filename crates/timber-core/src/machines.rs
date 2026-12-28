@@ -6,10 +6,10 @@
 //! The listings are read from the host's copy of the pinned domain's
 //! ledger, the binding's [`Seams::domain`], replayed from its first entry
 //! by the domain's [`read`], so an entry counts only with the domain's
-//! proof (a-key-event-counts-only-with-its-domains-proof). Each key of
-//! the machine that stands gives one listing; a revoked key, a key whose
-//! entry counts for nothing, an owner's key and another machine's key give
-//! none, so a report they signed counts through no signer of every machine
+//! proof (a-key-event-counts-only-with-its-domains-proof), and a ledger with
+//! a key entry that fails a check is unreadable. Each key of the machine
+//! that stands gives one listing; a revoked key, an owner's key and another
+//! machine's key give none, so a report they signed counts through no signer of every machine
 //! (only-an-owner-adds-or-revokes-a-machines-key). A key's listing carries
 //! the machine's name, its id and the key's public half, so the signer
 //! profile tells a KMS key by it with no service, and the count names the

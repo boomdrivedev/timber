@@ -101,7 +101,6 @@ fn the_domains_digest_and_its_owners_id_are_the_leaf_of_its_first_entry() {
     assert_eq!(domain.keys[0].key, person(1).line());
     assert_eq!(domain.keys[0].entry, 1);
     assert!(domain.keys[0].fingerprint.starts_with("SHA256:"));
-    assert_eq!(domain.uncounted, []);
 }
 
 #[test]
@@ -119,39 +118,40 @@ fn a_second_key_signed_by_the_owner_and_by_itself_counts() {
         assert_eq!(keys, [(person(1).line(), 1), (new.line(), 2)]);
         assert_eq!(domain.last_key_event, two.leaf);
         assert_eq!(domain.head, two.head());
-        assert_eq!(domain.uncounted, []);
     }
 }
 
 // Requirement: An entry counts only with the domain's proof
 
-/// `event`, the ledger's second entry after `first(person(1))`, counts for
-/// nothing: the domain holds the owner's first key alone, and names entry
-/// 2 among its uncounted with words holding `why`.
-fn counts_for_nothing(event: impl FnOnce(&Entry) -> KeyEvent, why: &str) {
-    let ledger = FakeDomainLedger::new();
-    let one = ledger.holds(first(&person(1)));
-    let two = ledger.holds(event(&one));
-    let domain = domain_of(&ledger);
-    assert_eq!(domain.keys.len(), 1, "{:?}", domain.keys);
-    assert_eq!(domain.last_key_event, one.leaf);
-    assert_eq!(
-        domain.head,
-        two.head(),
-        "the head is the ledger's last entry"
-    );
-    assert_eq!(domain.uncounted.len(), 1, "{:?}", domain.uncounted);
-    assert_eq!(domain.uncounted[0].entry, 2);
+/// The whole of `ledger` is unreadable, naming the entry `number`, words
+/// holding `why`, and the backup that brings the ledger back.
+fn unreadable_at(ledger: &FakeDomainLedger, number: u64, why: &str) {
+    let answer = read(&ledger.held());
+    let Err(SeamError::Unreadable(unreadable)) = &answer else {
+        panic!("a ledger with a bad entry {number} answered {answer:?}");
+    };
+    assert_eq!(unreadable.source.seam, Seam::Domain);
+    let said = unreadable.said.as_deref().unwrap_or_default();
+    assert!(said.starts_with(&format!("entry {number}: ")), "{said}");
+    assert!(said.contains(why), "{said}");
     assert!(
-        domain.uncounted[0].why.contains(why),
-        "{:?}",
-        domain.uncounted
+        said.ends_with("a backup of timber's data folder brings the ledger back"),
+        "{said}"
     );
 }
 
+/// `event`, the ledger's second entry after `first(person(1))`, leaves the
+/// ledger unreadable, naming entry 2 with words holding `why`.
+fn refuses_the_ledger(event: impl FnOnce(&Entry) -> KeyEvent, why: &str) {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&person(1)));
+    ledger.holds(event(&one));
+    unreadable_at(&ledger, 2, why);
+}
+
 #[test]
-fn a_second_key_with_no_signature_of_its_own_counts_for_nothing() {
-    counts_for_nothing(
+fn a_second_key_with_no_signature_of_its_own_refuses_the_ledger() {
+    refuses_the_ledger(
         |one| {
             later_by(
                 one,
@@ -167,8 +167,8 @@ fn a_second_key_with_no_signature_of_its_own_counts_for_nothing() {
 }
 
 #[test]
-fn a_signature_in_another_namespace_counts_for_nothing() {
-    counts_for_nothing(
+fn a_signature_in_another_namespace_refuses_the_ledger() {
+    refuses_the_ledger(
         |one| {
             let KeyEvent::Later {
                 principal,
@@ -198,24 +198,24 @@ fn a_signature_in_another_namespace_counts_for_nothing() {
 }
 
 #[test]
-fn a_signature_made_with_no_one_present_counts_for_nothing() {
-    counts_for_nothing(
+fn a_signature_made_with_no_one_present_refuses_the_ledger() {
+    refuses_the_ledger(
         |one| later(one, &untouched(2), &person(1)),
         "user-presence flag is unset",
     );
 }
 
 #[test]
-fn a_second_key_signed_by_no_owner_key_counts_for_nothing() {
-    counts_for_nothing(
+fn a_second_key_signed_by_no_owner_key_refuses_the_ledger() {
+    refuses_the_ledger(
         |one| later(one, &spare(2), &person(9)),
         "by no standing owner key",
     );
 }
 
 #[test]
-fn a_later_key_that_names_another_place_in_the_chain_counts_for_nothing() {
-    counts_for_nothing(
+fn a_later_key_that_names_another_place_in_the_chain_refuses_the_ledger() {
+    refuses_the_ledger(
         |one| {
             later_by(
                 one,
@@ -228,7 +228,7 @@ fn a_later_key_that_names_another_place_in_the_chain_counts_for_nothing() {
         },
         "previous key event",
     );
-    counts_for_nothing(
+    refuses_the_ledger(
         |one| {
             let head = Head {
                 number: 1,
@@ -241,21 +241,200 @@ fn a_later_key_that_names_another_place_in_the_chain_counts_for_nothing() {
 }
 
 #[test]
-fn the_owners_first_key_registered_again_counts_for_nothing() {
-    counts_for_nothing(
+fn the_owners_first_key_registered_again_refuses_the_ledger() {
+    refuses_the_ledger(
         |one| later(one, &person(1), &person(1)),
         "holds or held already",
     );
 }
 
 #[test]
-fn an_event_the_core_does_not_read_counts_for_nothing() {
-    counts_for_nothing(
+fn an_event_the_core_does_not_read_refuses_the_ledger() {
+    refuses_the_ledger(
         |_| KeyEvent::Unmapped {
             name: "v2.MachineKeyRegistered".into(),
         },
         "v2.MachineKeyRegistered",
     );
+}
+
+/// One bad entry of each sort at the end of the same list, the owner's keys
+/// `person(1)` and `spare(2)` and the machine `delta`'s `plain(5)`: the entry
+/// that weir's reader refuses the ledger at, by its rules as of its commit
+/// 5226c975, written here as fixed values, or none where it reads the ledger.
+#[test]
+fn a_ledger_is_refused_at_the_entry_that_weirs_reader_refuses_it_at() {
+    type Bad = fn(&Entry, &Entry, &Entry) -> KeyEvent;
+    let sorts: [(&str, Bad, Option<u64>); 13] = [
+        (
+            "a machine's key by the owner",
+            |one, _, three| {
+                machine_by(
+                    one,
+                    "deploy",
+                    &plain(6).line(),
+                    None,
+                    None,
+                    &three.head(),
+                    &spare(2),
+                )
+            },
+            None,
+        ),
+        (
+            "a third key of the owner",
+            |one, two, three| {
+                later_by(
+                    one,
+                    &two.leaf,
+                    &three.head(),
+                    &spare(3),
+                    &person(1),
+                    &spare(3),
+                )
+            },
+            None,
+        ),
+        (
+            "a head no machine's key signed",
+            |_, _, _| {
+                let root = TreeHash([3; 32]);
+                head_of("local", 5, root, root, &plain(6))
+            },
+            None,
+        ),
+        (
+            "an hourly head",
+            |_, _, _| KeyEvent::Unmapped {
+                name: "v1.HourlyHeadWritten".into(),
+            },
+            None,
+        ),
+        (
+            "a key signed by no owner's key",
+            |one, two, three| {
+                later_by(
+                    one,
+                    &two.leaf,
+                    &three.head(),
+                    &spare(3),
+                    &person(9),
+                    &spare(3),
+                )
+            },
+            Some(4),
+        ),
+        (
+            "a key with no signature of its own",
+            |one, two, three| {
+                later_by(
+                    one,
+                    &two.leaf,
+                    &three.head(),
+                    &spare(3),
+                    &person(1),
+                    &spare(4),
+                )
+            },
+            Some(4),
+        ),
+        (
+            "a machine's key signed by a machine's",
+            |one, _, three| {
+                machine_by(
+                    one,
+                    "deploy",
+                    &plain(6).line(),
+                    None,
+                    None,
+                    &three.head(),
+                    &plain(5),
+                )
+            },
+            Some(4),
+        ),
+        (
+            "another previous key event",
+            |one, _, three| {
+                later_by(
+                    one,
+                    &one.leaf,
+                    &three.head(),
+                    &spare(3),
+                    &person(1),
+                    &spare(3),
+                )
+            },
+            Some(4),
+        ),
+        (
+            "a head the ledger does not hold",
+            |one, two, _| {
+                let head = Head {
+                    number: 3,
+                    leaf: Digest::of(b"no entry of the ledger"),
+                };
+                later_by(one, &two.leaf, &head, &spare(3), &person(1), &spare(3))
+            },
+            Some(4),
+        ),
+        (
+            "a key held already",
+            |one, two, three| {
+                later_by(
+                    one,
+                    &two.leaf,
+                    &three.head(),
+                    &plain(5),
+                    &person(1),
+                    &plain(5),
+                )
+            },
+            Some(4),
+        ),
+        (
+            "a revocation of a key not held",
+            |one, two, three| {
+                owner_gone(one, &spare(3).line(), &two.leaf, &three.head(), &person(1))
+            },
+            Some(4),
+        ),
+        ("a second first entry", |_, _, _| first(&person(3)), Some(4)),
+        (
+            "an account's event",
+            |_, _, _| KeyEvent::Unmapped {
+                name: "v1.DriveStarted".into(),
+            },
+            Some(4),
+        ),
+    ];
+    for (sort, bad, refused_at) in sorts {
+        let ledger = FakeDomainLedger::new();
+        let one = ledger.holds(first(&person(1)));
+        let two = ledger.holds(later(&one, &spare(2), &person(1)));
+        let three = ledger.holds(machine_by(
+            &one,
+            "delta",
+            &plain(5).line(),
+            None,
+            None,
+            &two.head(),
+            &person(1),
+        ));
+        assert!(read(&ledger.held()).is_ok(), "{sort}");
+        ledger.holds(bad(&one, &two, &three));
+        match refused_at {
+            Some(number) => unreadable_at(&ledger, number, ""),
+            None => {
+                let domain = read(&ledger.held());
+                let domain = domain
+                    .unwrap_or_else(|not| panic!("{sort}: {not}"))
+                    .unwrap();
+                let heads = usize::from(sort.contains("head"));
+                assert_eq!(domain.uncounted_heads.len(), heads, "{sort}");
+            }
+        }
+    }
 }
 
 // Requirement: A first entry that does not count leaves the ledger unreadable
@@ -451,7 +630,6 @@ fn the_owners_id_is_the_domains_digest_and_stands_across_its_keys() {
         &spare(2),
     ));
     let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted, []);
     assert_eq!(domain.principals.len(), 1, "{:?}", domain.principals);
     let owner = &domain.principals[0];
     assert_eq!(owner.kind, Kind::Owner);
@@ -508,7 +686,6 @@ fn a_machines_id_stays_the_leaf_of_its_first_key_event_across_its_keys() {
         &person(1),
     ));
     let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted, []);
     let kinds: Vec<_> = domain
         .principals
         .iter()
@@ -539,7 +716,7 @@ fn a_machines_id_stays_the_leaf_of_its_first_key_event_across_its_keys() {
 // Requirement: A key event counts only with the domain's proof
 
 #[test]
-fn an_entry_signed_by_a_machines_key_that_registers_a_machines_key_counts_for_nothing() {
+fn an_entry_signed_by_a_machines_key_that_registers_a_machines_key_refuses_the_ledger() {
     let ledger = FakeDomainLedger::new();
     let one = ledger.holds(first(&person(1)));
     let two = ledger.holds(machine_by(
@@ -551,7 +728,7 @@ fn an_entry_signed_by_a_machines_key_that_registers_a_machines_key_counts_for_no
         &one.head(),
         &person(1),
     ));
-    let three = ledger.holds(machine_by(
+    ledger.holds(machine_by(
         &one,
         "deploy",
         &KeyLine::new(KMS_KEY),
@@ -560,22 +737,13 @@ fn an_entry_signed_by_a_machines_key_that_registers_a_machines_key_counts_for_no
         &two.head(),
         &plain(5),
     ));
-    let domain = domain_of(&ledger);
-    assert_eq!(domain.principals.len(), 2, "{:?}", domain.principals);
-    assert!(domain.machine("deploy").is_none());
-    assert_eq!(domain.uncounted.len(), 1, "{:?}", domain.uncounted);
-    assert_eq!(domain.uncounted[0].entry, three.number);
-    assert!(
-        domain.uncounted[0].why.contains("by no standing owner key"),
-        "{:?}",
-        domain.uncounted
-    );
+    unreadable_at(&ledger, 3, "by no standing owner key");
 }
 
 /// `event`, the ledger's third entry after `first(person(1))` and the
-/// machine `delta`'s first key `plain(5)`, counts for nothing, the
-/// domain's keys standing as before it, naming words holding `why`.
-fn machine_counts_for_nothing(event: impl FnOnce(&Entry, &Entry) -> KeyEvent, why: &str) {
+/// machine `delta`'s first key `plain(5)`, leaves the ledger unreadable,
+/// naming entry 3 with words holding `why`.
+fn third_refuses_the_ledger(event: impl FnOnce(&Entry, &Entry) -> KeyEvent, why: &str) {
     let ledger = FakeDomainLedger::new();
     let one = ledger.holds(first(&person(1)));
     let two = ledger.holds(machine_by(
@@ -587,24 +755,13 @@ fn machine_counts_for_nothing(event: impl FnOnce(&Entry, &Entry) -> KeyEvent, wh
         &one.head(),
         &person(1),
     ));
-    let before = domain_of(&ledger);
-    let three = ledger.holds(event(&one, &two));
-    let after = domain_of(&ledger);
-    assert_eq!(after.principals, before.principals, "the keys moved");
-    assert_eq!(after.keys, before.keys, "the owner's keys moved");
-    assert_eq!(after.head, three.head());
-    assert_eq!(after.uncounted.len(), 1, "{:?}", after.uncounted);
-    assert_eq!(after.uncounted[0].entry, 3);
-    assert!(
-        after.uncounted[0].why.contains(why),
-        "{:?}",
-        after.uncounted
-    );
+    ledger.holds(event(&one, &two));
+    unreadable_at(&ledger, 3, why);
 }
 
 #[test]
-fn an_entry_whose_signature_is_over_other_fields_counts_for_nothing() {
-    machine_counts_for_nothing(
+fn an_entry_whose_signature_is_over_other_fields_refuses_the_ledger() {
+    third_refuses_the_ledger(
         |one, two| {
             let KeyEvent::MachineRevoked {
                 machine,
@@ -638,7 +795,7 @@ fn an_entry_whose_signature_is_over_other_fields_counts_for_nothing() {
         },
         "its signature does not verify",
     );
-    machine_counts_for_nothing(
+    third_refuses_the_ledger(
         |one, two| {
             let message = owner_revoked(&one.leaf, &person(1).line(), &one.leaf, &two.head());
             KeyEvent::Revoked {
@@ -655,8 +812,8 @@ fn an_entry_whose_signature_is_over_other_fields_counts_for_nothing() {
 }
 
 #[test]
-fn an_entry_signed_in_another_namespace_or_with_no_one_present_counts_for_nothing() {
-    machine_counts_for_nothing(
+fn an_entry_signed_in_another_namespace_or_with_no_one_present_refuses_the_ledger() {
+    third_refuses_the_ledger(
         |one, two| {
             let message = machine_registered(
                 &one.leaf,
@@ -680,7 +837,7 @@ fn an_entry_signed_in_another_namespace_or_with_no_one_present_counts_for_nothin
         },
         "namespace boom",
     );
-    machine_counts_for_nothing(
+    third_refuses_the_ledger(
         |one, two| {
             let new = untouched(3);
             later_by(one, &one.leaf, &two.head(), &new, &person(1), &new)
@@ -692,29 +849,20 @@ fn an_entry_signed_in_another_namespace_or_with_no_one_present_counts_for_nothin
 // Requirement: Each key event names its principal's previous key event
 
 #[test]
-fn an_entry_that_names_an_older_key_event_of_its_principal_counts_for_nothing() {
+fn an_entry_that_names_an_older_key_event_of_its_principal_refuses_the_ledger() {
     let ledger = FakeDomainLedger::new();
     let one = ledger.holds(first(&person(1)));
     let two = ledger.holds(later(&one, &spare(2), &person(1)));
-    let stale = ledger.holds(owner_gone(
+    ledger.holds(owner_gone(
         &one,
         &spare(2).line(),
         &one.leaf,
         &two.head(),
         &person(1),
     ));
-    let domain = domain_of(&ledger);
-    assert_eq!(domain.keys.len(), 2, "the stale revocation counted");
-    assert_eq!(domain.uncounted.len(), 1);
-    assert_eq!(domain.uncounted[0].entry, stale.number);
-    assert!(
-        domain.uncounted[0]
-            .why
-            .contains(&format!("the owner's last is {}", two.leaf)),
-        "{:?}",
-        domain.uncounted
-    );
-    machine_counts_for_nothing(
+    let last = format!("the owner's last is {}", two.leaf);
+    unreadable_at(&ledger, 3, &last);
+    third_refuses_the_ledger(
         |one, two| {
             machine_by(
                 one,
@@ -728,7 +876,7 @@ fn an_entry_that_names_an_older_key_event_of_its_principal_counts_for_nothing() 
         },
         "previous key event",
     );
-    machine_counts_for_nothing(
+    third_refuses_the_ledger(
         |one, two| {
             machine_by(
                 one,
@@ -745,8 +893,8 @@ fn an_entry_that_names_an_older_key_event_of_its_principal_counts_for_nothing() 
 }
 
 #[test]
-fn a_machines_entry_of_no_machines_key_or_name_counts_for_nothing() {
-    machine_counts_for_nothing(
+fn a_machines_entry_of_no_machines_key_or_name_refuses_the_ledger() {
+    third_refuses_the_ledger(
         |one, two| {
             machine_by(
                 one,
@@ -760,7 +908,7 @@ fn a_machines_entry_of_no_machines_key_or_name_counts_for_nothing() {
         },
         "a machine has no person to touch a key",
     );
-    machine_counts_for_nothing(
+    third_refuses_the_ledger(
         |one, two| {
             machine_by(
                 one,
@@ -774,7 +922,7 @@ fn a_machines_entry_of_no_machines_key_or_name_counts_for_nothing() {
         },
         "a machine's name is a lowercase letter",
     );
-    machine_counts_for_nothing(
+    third_refuses_the_ledger(
         |one, two| {
             machine_by(
                 one,
@@ -788,7 +936,7 @@ fn a_machines_entry_of_no_machines_key_or_name_counts_for_nothing() {
         },
         "which is no key ARN",
     );
-    machine_counts_for_nothing(
+    third_refuses_the_ledger(
         |one, two| {
             machine_by(
                 one,
@@ -802,7 +950,7 @@ fn a_machines_entry_of_no_machines_key_or_name_counts_for_nothing() {
         },
         "it names no key ARN in KMS",
     );
-    machine_counts_for_nothing(
+    third_refuses_the_ledger(
         |one, two| {
             machine_by(
                 one,
@@ -1018,7 +1166,6 @@ fn the_owners_second_key_is_asked_after_the_head_and_registered_signed_by_both_k
     );
     let three = appended(&ledger, &domain, &ask, &person(1), Some(&spare(2)));
     let after = domain_of(&ledger);
-    assert_eq!(after.uncounted, []);
     assert_eq!(
         keys_of(&after.principals[0]),
         [(person(1).line(), 1, None), (spare(2).line(), 3, None)]
@@ -1056,7 +1203,6 @@ fn a_key_that_stands_for_no_person_adds_no_persons_key() {
         &person(1),
     ));
     let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted, []);
     for (by, whose) in [
         (plain(5), "the machine delta's key"),
         (spare(2), "revoked at entry 4"),
@@ -1341,7 +1487,6 @@ fn the_owner_revokes_a_lost_key_and_a_machines_key_by_their_fingerprints() {
     );
     let five = appended(&ledger, &domain, &ask, &person(1), None);
     let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted, []);
     assert_eq!(
         domain.machine("delta").unwrap().keys[0].revoked,
         Some(five.number)
@@ -1737,8 +1882,10 @@ fn no_ask_is_made_where_the_second_key_is_named_or_two_keys_stand() {
 
 // Requirement: timber init warns while one key signs as an owner
 
+/// `timber init`, `timber keys`, a store's listing and a change of a key all
+/// refuse the ledger, and none asks a key to sign or writes an entry.
 #[test]
-fn init_over_a_second_key_with_no_signature_of_its_own_answers_one_owner_key_and_warns() {
+fn every_command_refuses_a_ledger_whose_second_key_has_no_signature_of_its_own() {
     let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
     let one = ledger.holds(first(&person(1)));
     ledger.holds(later_by(
@@ -1750,21 +1897,29 @@ fn init_over_a_second_key_with_no_signature_of_its_own_answers_one_owner_key_and
         &spare(3),
     ));
     let held = ledger.held();
-    for key in [None, Some("a")] {
-        let answer = run(&ledger, &keys, key, None).unwrap();
-        let keys_standing: Vec<_> = answer
-            .domain
-            .keys
-            .iter()
-            .map(|k| (k.key.clone(), k.entry))
-            .collect();
-        assert_eq!(keys_standing, [(person(1).line(), 1)], "{key:?}");
-        assert_eq!(answer.domain.uncounted.len(), 1, "{key:?}");
-        assert_eq!(answer.domain.uncounted[0].entry, 2, "{key:?}");
-        assert_eq!(answer.warning.as_deref(), Some(ONE_OWNER_KEY), "{key:?}");
-        assert_eq!(answer.written, [], "{key:?}");
-        assert_eq!(ledger.held(), held, "{key:?}");
+    let refused = [
+        run(&ledger, &keys, None, None).err(),
+        run(&ledger, &keys, Some("a"), Some("b")).err(),
+        domain::keys(&ledger).err(),
+        domain::stores(&ledger).err(),
+        domain::add_person_key(
+            &ledger,
+            &keys,
+            &weir_sign::Key::at("a"),
+            &weir_sign::Key::at("b"),
+            LATER_AT,
+        )
+        .err(),
+    ];
+    for not in refused {
+        let Some(SeamError::Unreadable(not)) = &not else {
+            panic!("a ledger with a bad entry 2 answered {not:?}");
+        };
+        let said = not.said.as_deref().unwrap_or_default();
+        assert!(said.starts_with("entry 2: "), "{said}");
     }
+    assert_eq!(ledger.held(), held);
+    assert_eq!(keys.asked(), [], "a key was asked to sign");
 }
 
 #[test]
@@ -2241,7 +2396,6 @@ fn a_stores_head_between_two_key_events_changes_no_key() {
     let (with, one) = revoked_after(&[5]);
     let (without, _) = revoked_after(&[]);
     let (with, without) = (domain_of(&with), domain_of(&without));
-    assert_eq!(with.uncounted, []);
     assert_eq!(with.keys.len(), without.keys.len());
     let lines = |domain: &Domain| -> Vec<(KeyLine, bool)> {
         domain.principals[0]
@@ -2405,7 +2559,6 @@ fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
     let four = ledger.holds(head_of("local", 4, newer, newer, &plain(5)));
     let five = ledger.holds(head_of("d1", 2, root, root, &plain(5)));
     let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted, []);
     assert_eq!(domain.uncounted_heads, []);
     let encoded =
         |root: TreeHash| Root::new(base64::engine::general_purpose::STANDARD.encode(root.0));
@@ -2462,11 +2615,6 @@ fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
 fn head_for_nothing(ledger: &FakeDomainLedger) -> String {
     let domain = domain_of(ledger);
     assert_eq!(domain.heads, [], "a head counted");
-    assert_eq!(
-        domain.uncounted,
-        [],
-        "a head is listed among the key entries"
-    );
     let [uncounted] = domain.uncounted_heads.as_slice() else {
         panic!("{:?}", domain.uncounted_heads);
     };
@@ -2652,7 +2800,6 @@ fn a_key_that_signs_its_own_revocation_names_itself() {
         THIRD_AT,
     ));
     let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted, []);
     assert_eq!(
         changes_of(&domain, &spare(2).line()),
         [
@@ -2701,7 +2848,6 @@ fn a_machines_key_names_the_owner_key_that_signed_each_change() {
         FOURTH_AT,
     ));
     let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted, []);
     assert_eq!(
         changes_of(&domain, &plain(5).line()),
         [
@@ -2719,32 +2865,6 @@ fn a_machines_key_names_the_owner_key_that_signed_each_change() {
             ),
         ]
     );
-}
-
-#[test]
-fn an_entry_signed_by_no_owner_key_leaves_no_key_with_a_change_at_its_number() {
-    let ledger = FakeDomainLedger::new();
-    let one = ledger.holds(first(&person(1)));
-    let two = ledger.holds(machine_by(
-        &one,
-        "delta",
-        &plain(5).line(),
-        None,
-        None,
-        &one.head(),
-        &person(9),
-    ));
-    let domain = domain_of(&ledger);
-    assert_eq!(domain.uncounted.len(), 1, "{:?}", domain.uncounted);
-    assert_eq!(domain.uncounted[0].entry, two.number);
-    let at_two: Vec<_> = domain
-        .principals
-        .iter()
-        .flat_map(|principal| &principal.keys)
-        .flat_map(|held| &held.changes)
-        .filter(|change| change.entry == two.number)
-        .collect();
-    assert_eq!(at_two, Vec::<&KeyChange>::new());
 }
 
 #[test]

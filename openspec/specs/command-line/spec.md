@@ -65,6 +65,16 @@ as JSON writes it.
 - **WHEN** a build whose name is `::warning::c`, or that name after spaces, begins a line of an answer
 - **THEN** the line's first `::` is printed with its second character escaped, and the rest of the name as it is
 
+### Requirement: A name from outside turns no line
+
+A command SHALL print each of the twelve marks that set a text's
+direction, and U+2028 and U+2029, in a name from outside as its escape.
+
+#### Scenario: A name that holds a direction mark
+
+- **WHEN** a name that holds U+202E is printed on a line of an answer
+- **THEN** the line holds `\u{202e}` in its place, and the rest of the name as it is
+
 ### Requirement: Publish and verify take what the statement gives them
 
 `timber publish <revision>` SHALL take the revision, `--branch` (by

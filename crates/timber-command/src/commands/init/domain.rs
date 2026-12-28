@@ -12,7 +12,10 @@
 //! repository, takes no drive, and writes no file of any repository: it
 //! prints the `[roots]` table that pins the domain, which the person lands
 //! through the merge gate
-//! (a-policy-pins-its-trust-domain-by-its-first-entry).
+//! (a-policy-pins-its-trust-domain-by-its-first-entry). Beside the ledger it
+//! keeps the file and the name of `--key`'s key, which signs for the person
+//! on this computer from then on, for each tool that asks timber
+//! (a-person-names-their-key-once-and-timber-asks-for-it).
 //!
 //! ```console
 //! $ timber init --key ~/.ssh/id_ed25519_sk
@@ -36,11 +39,11 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use timber_core::domain::{init, InitAsk, Initialized};
 use timber_seams::domain::Ledger;
-use timber_seams::{utc, SeamResult};
+use timber_seams::{utc, SeamError, SeamResult};
 use weir_sign::{Key, Keys, SshKeygen};
 
 use crate::commands::now;
-use crate::profiles::domain::LocalLedger;
+use crate::profiles::domain::{signing, LocalLedger};
 use crate::render;
 
 /// The root a local domain is pinned under in the policy file.
@@ -58,6 +61,10 @@ pub struct DomainArgs {
     /// the key of --key and by itself.
     #[arg(long = "second-key", conflicts_with_all = ["branch", "drive"])]
     pub second_key: Option<PathBuf>,
+    /// The name you give the key of --key, by which each tool shows it; the
+    /// name of its file where you give none.
+    #[arg(long, requires = "key", conflicts_with_all = ["branch", "drive"])]
+    pub name: Option<String>,
     /// Whether the answer is printed as one JSON document: `timber init`'s
     /// own `--json`, which the setup takes too.
     #[arg(skip)]
@@ -85,24 +92,29 @@ pub fn run(args: &DomainArgs, json: bool, out: &mut dyn Write) -> i32 {
         Ok(ledger) => ledger,
         Err(not) => {
             let answer: SeamResult<Initialized> = Err(not);
-            let _ = render_answer(args, &answer, out);
+            let _ = render_answer(args, &answer, None, out);
             return exit(&answer);
         }
     };
     let keys = SshKeygen::default();
     let mut ask = || on_terminal(home.as_deref());
-    answer(args, &ledger, &keys, &mut ask, out)
+    let keep = |file: &Path, name: Option<&str>| signing::keep(&ledger, file, name);
+    answer(args, &ledger, &keys, &mut ask, &keep, out)
 }
 
 /// `timber init` asked of the core over `ledger` and `keys`, the second
-/// key asked of `ask`, its answer rendered to `out`; answers the exit
+/// key asked of `ask`, and the file and the name of `--key`'s key, a
+/// standing owner key once the core answers, kept by `keep` as the key that
+/// signs on this computer; its answer rendered to `out`. Answers the exit
 /// code: 0 where the run ended as asked, and the refusal's or the
-/// answer's own code otherwise.
+/// answer's own code otherwise. A name of no name's form is refused before
+/// any key signs.
 pub fn answer(
     args: &DomainArgs,
     ledger: &dyn Ledger,
     keys: &dyn Keys,
     ask: &mut dyn FnMut() -> Option<Key>,
+    keep: Keep,
     out: &mut dyn Write,
 ) -> i32 {
     let request = InitAsk {
@@ -110,19 +122,38 @@ pub fn answer(
         second_key: args.second_key.as_deref().map(Key::at),
         at: utc(now()),
     };
-    let answer = init(ledger, keys, ask, &request);
-    let _ = render_answer(args, &answer, out);
-    exit(&answer)
+    let answer = match args.name.as_deref().map(signing::check_name) {
+        Some(Err(not)) => Err(not),
+        _ => init(ledger, keys, ask, &request),
+    };
+    let not_kept = match (&answer, &args.key) {
+        (Ok(_), Some(file)) => keep(file, args.name.as_deref()).err(),
+        _ => None,
+    };
+    let _ = render_answer(args, &answer, not_kept.as_ref(), out);
+    match (exit(&answer), &not_kept) {
+        (render::OK, Some(not)) => render::code(not),
+        (code, _) => code,
+    }
 }
+
+/// What keeps the file and the given name of the key that signs on this
+/// computer.
+pub type Keep<'a> = &'a dyn Fn(&Path, Option<&str>) -> SeamResult<()>;
 
 fn render_answer(
     args: &DomainArgs,
     answer: &SeamResult<Initialized>,
+    not_kept: Option<&SeamError>,
     out: &mut dyn Write,
 ) -> io::Result<()> {
+    let warnings: Vec<String> = not_kept.map(ToString::to_string).into_iter().collect();
     match (answer, args.json) {
-        (_, true) => render::json(out, answer),
-        (Ok(initialized), false) => text(out, initialized),
+        (_, true) => render::json_warned(out, answer, None, &warnings),
+        (Ok(initialized), false) => {
+            text(out, initialized)?;
+            render::warning_lines(out, &warnings)
+        }
         (Err(not), false) => render::not(out, "", not),
     }
 }
@@ -140,8 +171,7 @@ fn exit(answer: &SeamResult<Initialized>) -> i32 {
 }
 
 /// The answer as a person reads it: the domain's digest, the owner's id
-/// and each standing owner key, each entry that counts for nothing, the
-/// table that pins the domain, the refusal that ended the run, and the
+/// and each standing owner key, the table that pins the domain, the refusal that ended the run, and the
 /// warning while one key signs as an owner.
 fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
     let domain = &initialized.domain;
@@ -150,13 +180,6 @@ fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
     for key in &domain.keys {
         let kind = key.key.as_str().split(' ').next().unwrap_or_default();
         writeln!(out, "  {kind}  {}  entry {}", key.fingerprint, key.entry)?;
-    }
-    for uncounted in &domain.uncounted {
-        writeln!(
-            out,
-            "entry {} counts for nothing: {}",
-            uncounted.entry, uncounted.why
-        )?;
     }
     writeln!(out, "pin it in .config/timber.toml:")?;
     writeln!(out, "  [roots.{ROOT}]")?;
@@ -226,7 +249,6 @@ mod tests {
     use timber_core::answer_json;
     use timber_fakes::{FakeDomainLedger, SoftKey, SoftKeys, SoftType};
     use timber_seams::domain::{KeyEvent, Sshsig};
-    use timber_seams::SeamError;
 
     use super::*;
     use crate::profiles::drive_store::drive::open::folders;
@@ -244,6 +266,7 @@ mod tests {
         DomainArgs {
             key: key.map(PathBuf::from),
             second_key: second.map(PathBuf::from),
+            name: None,
             json,
         }
     }
@@ -258,7 +281,7 @@ mod tests {
     ) -> (i32, String) {
         let mut out = Vec::new();
         let mut ask = || asked.map(Key::at);
-        let code = answer(args, ledger, keys, &mut ask, &mut out);
+        let code = answer(args, ledger, keys, &mut ask, &|_, _| Ok(()), &mut out);
         (code, String::from_utf8(out).unwrap())
     }
 
@@ -284,6 +307,51 @@ mod tests {
                  add a second key: timber init --second-key <file> --key <file>\n"
             )
         );
+    }
+
+    // Requirement: timber init keeps which key signs on this computer
+
+    /// Each `--key` that the core took is kept with its name, one that it
+    /// refused is not, and what could not be kept leaves the domain made and
+    /// is said.
+    #[test]
+    fn init_keeps_the_key_it_took_and_no_other() {
+        let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+        let kept = std::cell::RefCell::new(Vec::new());
+        let keep = |file: &Path, name: Option<&str>| {
+            let name = name.map(str::to_string);
+            kept.borrow_mut().push((file.to_path_buf(), name));
+            Ok(())
+        };
+        let ran = |key: &str, name: Option<&str>, keep: Keep| {
+            let asked = DomainArgs {
+                name: name.map(str::to_string),
+                ..args(Some(key), None, false)
+            };
+            let mut out = Vec::new();
+            let code = answer(&asked, &ledger, &keys, &mut || None, keep, &mut out);
+            (code, String::from_utf8(out).unwrap())
+        };
+        let (code, printed) = ran("a", Some("two\nlines"), &keep);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(ledger.held().len(), 0, "a bad name made a domain");
+        assert_eq!(ran("a", Some("the blue key"), &keep).0, 0);
+        assert_eq!(ran("b", None, &keep).0, render::REFUSED);
+        assert_eq!(
+            *kept.borrow(),
+            [(PathBuf::from("a"), Some("the blue key".to_string()))]
+        );
+        let full = |_: &Path, _: Option<&str>| {
+            Err(SeamError::unreadable(
+                &LocalLedger::source(),
+                "the file",
+                Some("the disk is full".into()),
+            ))
+        };
+        let (code, printed) = ran("a", None, &full);
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert!(printed.contains("domain local "), "{printed}");
+        assert!(printed.contains("the disk is full"), "{printed}");
     }
 
     // Requirement: timber init warns while one key signs as an owner
@@ -314,6 +382,7 @@ mod tests {
             &ledger,
             &keys,
             &mut ask,
+            &|_, _| Ok(()),
             &mut out,
         );
         let printed = String::from_utf8(out).unwrap();
@@ -338,6 +407,7 @@ mod tests {
             &ledger,
             &keys,
             &mut ask,
+            &|_, _| Ok(()),
             &mut out,
         );
         let printed = String::from_utf8(out).unwrap();
@@ -384,7 +454,6 @@ mod tests {
             .map(|e| e["number"].as_u64().unwrap())
             .collect();
         assert_eq!(written, [1, 2]);
-        assert_eq!(value["domain"]["uncounted"], serde_json::json!([]));
         assert_eq!(value["warning"], Value::Null);
     }
 
@@ -540,6 +609,7 @@ mod tests {
                 &ledger,
                 &keys,
                 &mut || None,
+                &|_, _| Ok(()),
                 &mut out,
             );
             assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));

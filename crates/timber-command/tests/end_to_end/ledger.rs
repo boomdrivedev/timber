@@ -74,6 +74,30 @@ fn ledger_stores_on_a_host_with_no_domain_exits_4_naming_timber_init() {
     );
 }
 
+// Requirement: A host with no ledger is told from an error
+
+#[test]
+fn the_entries_and_the_signing_key_exit_4_on_a_host_with_no_ledger() {
+    let scratch = TempDir::new().unwrap();
+    let (home, dir) = (
+        scratch.path().join("home"),
+        scratch.path().join("elsewhere"),
+    );
+    fs::create_dir_all(&dir).unwrap();
+    for args in [
+        ["ledger", "entries", "--json"],
+        ["keys", "signing", "--json"],
+    ] {
+        let out = timber(&home, &dir, &args);
+        assert_eq!(out.status.code(), Some(4), "{}", said(&out));
+        let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(answer["version"], 1, "{answer}");
+        assert_eq!(answer["answer"], "absent", "{answer}");
+        assert!(said(&out).contains("timber init"), "{}", said(&out));
+    }
+    assert!(!ledger_local(&home).exists(), "a question made a ledger");
+}
+
 // Requirement: A host with no trust domain writes no head
 
 #[test]

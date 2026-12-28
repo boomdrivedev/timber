@@ -17,6 +17,9 @@
 //! timber  d1     size 3   root 8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=  entry 9  2026-12-15T10:05:00Z  delta
 //! entry 8 counts for nothing: its checkpoint is signed by no machine's standing key
 //! ```
+//!
+//! `timber ledger entries [--json]` gives every entry of that ledger, whole,
+//! to a tool on the host ([`of_host`]).
 
 use std::io::{self, Write};
 
@@ -26,6 +29,7 @@ use timber_seams::domain::Ledger;
 use timber_seams::SeamResult;
 
 use crate::commands::init::domain::ROOT;
+use crate::commands::of_host;
 use crate::profiles::domain::LocalLedger;
 use crate::render;
 
@@ -41,6 +45,18 @@ pub enum LedgerWhat {
     /// Each store whose signed head the ledger holds and counts, with its
     /// newest head, and each head that counts for nothing with why.
     Stores(StoresArgs),
+    /// Every entry of the ledger from the first, whole and as written, for a
+    /// tool that checks each one itself. timber gives none where a key entry
+    /// fails a check.
+    Entries(EntriesArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct EntriesArgs {
+    /// Print the answer as one JSON document, in the words that the serving
+    /// process answers the question `ledger` with.
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -53,10 +69,13 @@ pub struct StoresArgs {
 /// `timber ledger` asked over the store `ledger_local` of timber's data
 /// folder, which this process's `XDG_DATA_HOME`, or `HOME`, places.
 pub fn run(args: &LedgerArgs, out: &mut dyn Write) -> i32 {
+    let stores_args = match &args.what {
+        LedgerWhat::Stores(stores_args) => stores_args,
+        LedgerWhat::Entries(entries) => return of_host::entries_command(entries.json, out),
+    };
     match LocalLedger::of_host() {
-        Ok(ledger) => answer(args, &ledger, out),
+        Ok(ledger) => answer(stores_args, &ledger, out),
         Err(not) => {
-            let LedgerWhat::Stores(stores_args) = &args.what;
             let answer: SeamResult<Stores> = Err(not);
             let _ = rendered(stores_args.json, &answer, out);
             render::exit(&answer)
@@ -64,10 +83,9 @@ pub fn run(args: &LedgerArgs, out: &mut dyn Write) -> i32 {
     }
 }
 
-/// `timber ledger` asked of the core over `ledger`, its answer rendered
+/// `timber ledger stores` asked of the core over `ledger`, its answer rendered
 /// to `out`; answers the exit code.
-pub fn answer(args: &LedgerArgs, ledger: &dyn Ledger, out: &mut dyn Write) -> i32 {
-    let LedgerWhat::Stores(stores_args) = &args.what;
+pub fn answer(stores_args: &StoresArgs, ledger: &dyn Ledger, out: &mut dyn Write) -> i32 {
     let answer = stores(ledger);
     let _ = rendered(stores_args.json, &answer, out);
     render::exit(&answer)
@@ -190,6 +208,9 @@ mod tests {
         let cli = Cli::try_parse_from(words).unwrap();
         let Command::Ledger(args) = &cli.command else {
             panic!("timber ledger stores parsed as {:?}", cli.command);
+        };
+        let LedgerWhat::Stores(args) = &args.what else {
+            panic!("timber ledger stores parsed as {:?}", args.what);
         };
         let mut out = Vec::new();
         let code = answer(args, ledger, &mut out);

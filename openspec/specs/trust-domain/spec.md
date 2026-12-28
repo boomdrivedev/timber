@@ -236,12 +236,12 @@ standing owner key and by the new key
 #### Scenario: A second key with no signature of its own
 
 - **WHEN** the ledger's store holds an entry that registers a key for the owner, signed by the owner's standing key and with no valid signature by the new key
-- **THEN** that entry counts for nothing, and `timber init` answers one owner key and warns
+- **THEN** `timber init` answers unreadable naming that entry, and exits 3
 
 #### Scenario: A signature in another namespace
 
 - **WHEN** the ledger's store holds an entry whose signature verifies over its message in the namespace `boom`
-- **THEN** that entry counts for nothing
+- **THEN** the ledger is unreadable naming that entry
 
 ### Requirement: A security key's entry counts only with its touch
 
@@ -252,11 +252,11 @@ owner's (`timbers-key-store-decides-which-key-signs`).
 #### Scenario: A signature made with no one present
 
 - **WHEN** the ledger's store holds an entry that a security key signed with no user-presence flag
-- **THEN** that entry counts for nothing
+- **THEN** the ledger is unreadable naming that entry
 
 ### Requirement: A first entry that does not count leaves the ledger unreadable
 
-Where the ledger's first entry counts for nothing, `timber init` SHALL
+Where the ledger's first entry fails a check, `timber init` SHALL
 answer unreadable, naming the first entry and why it does not count,
 write nothing and exit 3, since no domain stands without it.
 
@@ -270,13 +270,12 @@ write nothing and exit 3, since no domain stands without it.
 `timber init --json` SHALL print one JSON document naming the domain's
 digest, the owner's id, each standing owner key with its line in
 OpenSSH's form, its fingerprint and the number of its entry, each entry
-the run wrote, each entry that counts for nothing with why, and whether
-it warns.
+the run wrote, and whether it warns.
 
 #### Scenario: The document of a new domain
 
 - **WHEN** `timber init --key <a> --second-key <b> --json` makes a domain
-- **THEN** the document names the digest, the owner's id, the two keys with their OpenSSH lines, fingerprints and entries 1 and 2, entries 1 and 2 as written by the run, no entry that counts for nothing, and no warning
+- **THEN** the document names the digest, the owner's id, the two keys with their OpenSSH lines, fingerprints and entries 1 and 2, entries 1 and 2 as written by the run, and no warning
 
 ### Requirement: The ledger holds no secret
 
@@ -289,3 +288,47 @@ signer that `ssh-keygen` is reads it
 
 - **WHEN** `timber init --key <a> --second-key <b>` makes a domain and the ledger's entries are read
 - **THEN** they hold the two keys' public halves and their signatures, and no byte of either key's file but its public half
+
+### Requirement: timber init keeps which key signs on this computer
+
+A run of `timber init --key <file>` that ends with the host's domain
+SHALL keep the file's absolute path, the key's name and its fingerprint
+in `ledger/host/signing-key.json`, as the key that signs on this computer
+(`a-person-names-their-key-once-and-timber-asks-for-it`). `--name` SHALL
+give the name. No entry of the ledger SHALL hold the path or the name.
+
+#### Scenario: No name given
+
+- **WHEN** `timber init --key <a>` runs with no `--name`
+- **THEN** the key keeps the name it was kept by for that file, or else takes the file's own name, and another key in that file takes the file's own name too
+
+#### Scenario: A domain that the host has already
+
+- **WHEN** `timber init --key <a>` runs on a host whose domain holds `a` as a standing owner key
+- **THEN** `a` is kept as the key that signs, and no key is asked to sign
+
+#### Scenario: A named key
+
+- **WHEN** `timber init --key <a> --name "the blue key"` makes a domain
+- **THEN** `a`'s absolute path is kept with the name `the blue key`, and no entry of the ledger holds either
+
+#### Scenario: A key that is no standing owner key
+
+- **WHEN** a domain holds one owner key `a`, and `timber init --key <x>` runs with `x` no key of the ledger
+- **THEN** it is refused, and the key kept before stays
+
+#### Scenario: A file that cannot be written
+
+- **WHEN** the domain is made and `signing-key.json` cannot be written
+- **THEN** the domain is answered with a warning that says why, and the run exits 3
+
+### Requirement: A key's name is one line that a person can read
+
+A key's name SHALL be one line of up to 64 characters with no mark that
+sets the text's direction. A name of another form, given with `--name`,
+taken from the file or read back, SHALL be neither kept nor answered.
+
+#### Scenario: A file whose name is no key's name
+
+- **WHEN** `timber init --key <a>` makes a domain with no `--name`, and `a`'s own name is longer than 64 characters
+- **THEN** the domain is answered with a warning that names `--name`, the run exits 1, and no key is kept

@@ -111,7 +111,7 @@ pub use kept::*;
 pub use landing::*;
 pub use merge::*;
 pub use policy::*;
-pub use printed::printable;
+pub use printed::{moves_text, printable};
 pub use projection::*;
 pub use root::*;
 pub use secrets::*;

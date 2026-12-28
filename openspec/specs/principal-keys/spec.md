@@ -32,14 +32,13 @@ that revoked it (`timber-manages-every-key-of-every-principal`,
 
 `timber keys --json` SHALL answer one JSON document naming the domain's
 digest, each principal with its kind, its name, its id and its last key
-event's leaf, each key with its line in OpenSSH's form, its
-fingerprint, its registration and its revocation, and each entry that
-counts for nothing with why.
+event's leaf, and each key with its line in OpenSSH's form, its
+fingerprint, its registration and its revocation.
 
 #### Scenario: The document
 
 - **WHEN** `timber keys --json` runs over a ledger of the owner's key and one machine's key
-- **THEN** the document names the domain's digest, two principals, each key's OpenSSH line and fingerprint, each registration's entry number, and no entry that counts for nothing
+- **THEN** the document names the domain's digest, two principals, each key's OpenSSH line and fingerprint, and each registration's entry number
 
 ### Requirement: timber keys with no domain is absent
 
@@ -72,7 +71,7 @@ SHALL never change while its later keys are registered and revoked
 
 Each key event but a principal's first SHALL name the leaf of its
 principal's last key event before it, and a key event that names
-another SHALL count for nothing
+another SHALL leave the ledger unreadable
 (`each-principals-key-events-form-their-own-chain`).
 
 #### Scenario: An entry signed against an older key event
@@ -84,19 +83,43 @@ another SHALL count for nothing
 
 timber SHALL check each entry of the ledger, in order from the first,
 against the keys that stand at its place: the signatures its rule asks,
-each an `sshsig` in `timber-key` over its message. An entry that fails
-SHALL count for nothing and change no key's standing
+each an `sshsig` in `timber-key` over its message
 (`a-key-event-counts-only-with-its-domains-proof`).
 
 #### Scenario: An entry written with no owner's signature
 
 - **WHEN** the ledger's store holds an entry that registers a machine's key, signed by a key that is not the owner's
-- **THEN** `timber keys` answers that entry as counting for nothing, naming why, and lists no key of it
+- **THEN** `timber keys` exits 3 naming that entry and why, and lists no key
 
 #### Scenario: An entry whose signature is not over its fields
 
 - **WHEN** the ledger's store holds an entry whose signature verifies over a message of other fields
-- **THEN** `timber keys` answers that entry as counting for nothing, naming the signature, and the domain's keys stand as before it
+- **THEN** `timber keys` exits 3 naming that entry and its signature, and lists no key
+
+### Requirement: A key entry that fails a check refuses the whole ledger
+
+Where a key entry fails a check, or an event is one that no owner's
+signature proves, timber SHALL answer the ledger unreadable to
+`timber keys`, to an append and to a tool that asks. The words SHALL
+give the entry's number, why, and that a backup of timber's data folder
+brings the ledger back, as weir's reader refuses it
+(`weir-reads-the-hosts-copy-of-the-ledger-for-every-tool`). A store's
+head that is not proved SHALL refuse nothing.
+
+#### Scenario: The entries that refuse a ledger
+
+- **WHEN** entry 4 of a ledger is signed by a key that may not sign it, names another previous key event, names a head that the ledger does not hold, registers a key held already, or is a second first entry
+- **THEN** the ledger is unreadable naming entry 4, as weir's reader refuses it at entry 4
+
+#### Scenario: A change over such a ledger
+
+- **WHEN** entry 2 of the ledger fails a check, and `timber keys add` or `timber init` runs
+- **THEN** it exits 3 naming entry 2, no key is asked for a signature, and the ledger holds what it held
+
+#### Scenario: A head that is not proved
+
+- **WHEN** entry 4 is a store's head that no machine's standing key signed
+- **THEN** `timber keys` lists the keys, and `timber ledger stores` names entry 4 as counting for nothing
 
 ### Requirement: timber keys warns while fewer than two keys sign as an owner
 
@@ -345,7 +368,7 @@ the user-presence flag (`a-person-signs-each-act-with-the-key-itself`).
 #### Scenario: A signature in another namespace
 
 - **WHEN** an entry's signature is made over its message in the namespace `boom`
-- **THEN** timber refuses the entry naming the namespace, and it counts for nothing where the ledger's store holds it
+- **THEN** timber refuses the entry naming the namespace, and a ledger whose store holds it is unreadable
 
 #### Scenario: A signature with no user-presence flag
 
@@ -378,8 +401,7 @@ key, key handle or token
 
 ### Requirement: timber keys passes over each store's head
 
-`timber keys` SHALL list no store's head among the keys and no head as
-an entry that counts for nothing, and a head SHALL change no
+`timber keys` SHALL list no store's head, and a head SHALL change no
 principal's key events; each head is `timber ledger stores`' to show.
 
 #### Scenario: A ledger of keys and heads
@@ -452,7 +474,48 @@ key among them, and never a person's new key's own signature
 - **WHEN** `timber keys add --machine delta --ssh-key delta.pub --key spare` registered `delta`'s key at entry 3, with `spare` a standing owner key, and `timber keys` runs
 - **THEN** the registration of `delta`'s key names `spare`'s fingerprint as its signer
 
-#### Scenario: An entry that counts for nothing
+#### Scenario: An entry that fails a check
 
 - **WHEN** the ledger's entry 2 registers a machine's key signed by a key that is not the owner's, and `timber keys` runs
-- **THEN** entry 2 is listed as counting for nothing with why, and no key names a change at entry 2
+- **THEN** it exits 3 naming entry 2 and why, and lists no key
+
+### Requirement: timber names the key that signs for the person
+
+timber SHALL say which key signs for the person on this computer: its
+name, the file that `ssh-keygen -Y sign -f` takes, whether a touch signs
+with it, its public half and its fingerprint
+(`timbers-key-store-decides-which-key-signs`). It SHALL read the key's
+public half alone, and name a key only while it is a standing key of the
+ledger's owner.
+
+#### Scenario: A security key and a plain one
+
+- **WHEN** the key kept for this computer is a security key, or a plain one, and a tool asks which key signs
+- **THEN** the answer gives its name and its file, with `touch` true for the security key and false for the plain one
+
+#### Scenario: A key that was revoked
+
+- **WHEN** the key kept for this computer was revoked, and a tool asks which key signs
+- **THEN** the answer is `absent`, with the key's fingerprint and `timber init --key`
+
+#### Scenario: A ledger with no key named
+
+- **WHEN** the host has a ledger and no key was kept for this computer
+- **THEN** the answer is `absent`, naming `timber init --key`
+
+### Requirement: The key named is the one that the file holds
+
+Where the file's public half is another key than the one that the person
+named, or the file that signs is not there, the answer to `signing_key`
+SHALL be `unreadable`. timber SHALL look whether that file is there and
+never open it.
+
+#### Scenario: Another key in the file
+
+- **WHEN** the file named for one of the owner's keys comes to hold the owner's other key, and a tool asks which key signs
+- **THEN** the answer is `unreadable`, says that the file now holds another key than the one named, and names `timber init --key`
+
+#### Scenario: A file that is gone
+
+- **WHEN** the key's public half is there and the file beside it that signs is not, and a tool asks which key signs
+- **THEN** the answer is `unreadable`, naming the file

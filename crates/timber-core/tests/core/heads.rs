@@ -429,6 +429,24 @@ fn a_store_begun_anew_writes_its_head_below_the_ledgers_newest() {
     assert_eq!(counted.counted_heads.len(), 3);
 }
 
+/// store-heads: A ledger with a key entry that fails a check.
+#[test]
+fn a_ledger_with_a_key_entry_that_fails_a_check_takes_no_head_and_warns() {
+    let (fakes, one, two) = domain_of("local");
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
+    // delta's first key again, which the ledger holds already.
+    fakes.domain.holds(registered(&one, &delta().line(), &two));
+    let held = fakes.domain.held();
+    let warning = warned(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
+    assert_eq!(fakes.domain.held(), held);
+    assert!(warning.contains("timber_local"), "{warning}");
+    assert!(warning.contains("entry 3: "), "{warning}");
+    assert!(
+        warning.contains("a backup of timber's data folder"),
+        "{warning}"
+    );
+}
+
 #[test]
 fn an_empty_store_writes_nothing() {
     let (fakes, _, _) = domain_of("local");

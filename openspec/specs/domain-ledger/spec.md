@@ -231,3 +231,90 @@ append SHALL make the store.
 
 - **WHEN** the ledger is read on a host whose data folder holds no `ledger/host/`
 - **THEN** it answers no entry, and no `ledger/host/` is made
+
+### Requirement: timber gives every entry of the host's own ledger, whole
+
+timber SHALL give a tool on the same computer that asks every entry of
+`ledger_local` from the first, as the store's log holds it: its number,
+parent, name, fields, client and session. Where a key entry fails a
+check, the answer SHALL be `unreadable`, naming the entry, and give none
+(`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself`).
+
+#### Scenario: A line for each entry
+
+- **WHEN** a person runs `timber ledger entries`
+- **THEN** it prints a line for each entry with its number, its name, its time and its leaf
+
+#### Scenario: A ledger with a security key and one with a plain key
+
+- **WHEN** a ledger's first entry holds a security key, or a plain one, and a tool asks for its entries
+- **THEN** it reads every entry from number 1 in order, and the leaf that it computes from each is the store's own
+
+#### Scenario: A key entry that fails a check
+
+- **WHEN** entry 2 registers a key that no standing owner key signed for, and a tool asks for the entries
+- **THEN** the answer is `unreadable`, naming entry 2, why, and that a backup of timber's data folder brings the ledger back
+
+#### Scenario: A head that is not proved
+
+- **WHEN** entry 2 is a store's head that no machine's standing key signed, and a tool asks for the entries
+- **THEN** entry 2 is given as written with the rest
+
+### Requirement: A part of the ledger is never given as the whole
+
+Where the number or the tree's root of the entries that the log gives is
+not that of the store's head, or the log numbers an entry below 0, the
+answer to `ledger` SHALL be `unreadable` and give no entry.
+
+#### Scenario: A log that lacks an entry
+
+- **WHEN** the log gives 4 entries and the store's head is at 2, and a tool asks for the entries
+- **THEN** the answer is `unreadable`, saying that the log gives 4 entries and the store's head is at 2
+
+### Requirement: The serving process and the command give one document
+
+The serving process SHALL answer the questions `ledger` and
+`signing_key` on `drive-store.sock` from protocol 12 on, and `timber
+ledger entries --json` and `timber keys signing --json` SHALL print the
+same documents where none runs
+(`every-record-is-readable-with-no-timber-process-running`). Each
+document SHALL name its `version`.
+
+#### Scenario: A process and none
+
+- **WHEN** a tool asks a question on the socket, the process ends, and the tool runs the question's command
+- **THEN** the two documents are equal
+
+### Requirement: The ledger's answer has no limit of length
+
+The serving process SHALL write the answer to `ledger` on one line, and
+timber SHALL give every entry, however long the line is.
+
+#### Scenario: A ledger that grows
+
+- **WHEN** an entry is written into the ledger and a tool asks for its entries again
+- **THEN** the answer is one line, longer by that entry
+
+### Requirement: A host with no ledger is told from an error
+
+Where the host has no ledger, the answers to `ledger` and `signing_key`
+SHALL be `absent`, naming `timber init`, with exit 4 from the commands,
+and SHALL make none. An answer that could not be read, and one over a
+store whose folder is there and holds no entry, SHALL be `unreadable` and
+never `absent`
+(`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: No ledger
+
+- **WHEN** a tool asks either question, of the serving process or of the command, on a host where `timber init` never ran
+- **THEN** the document says `absent`, names `timber init --key`, and no `ledger/host/` is made
+
+#### Scenario: A ledger emptied of its entries
+
+- **WHEN** the folder of `ledger_local` is there and holds no entry, and either question is asked
+- **THEN** the document says `unreadable`, that the folder holds no entry and that a ledger may be lost
+
+#### Scenario: No data folder
+
+- **WHEN** neither `XDG_DATA_HOME` nor `HOME` places timber's data folder, and either question is asked
+- **THEN** the document says `unreadable`

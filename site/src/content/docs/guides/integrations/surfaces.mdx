@@ -208,7 +208,7 @@ one JSON object on each line. Its first line, before anything is asked,
 names the protocol:
 
 ```json
-{"hello":"timber","protocol":11,"version":"0.51.0","managed":false}
+{"hello":"timber","protocol":12,"version":"0.51.0","managed":false}
 ```
 
 `version` is the timber that runs, empty where its installer named none,
@@ -339,6 +339,95 @@ An answer holds the repositories of the drive that the question names and
 nothing of another drive, also where one repository is in both. Asking
 records nothing and starts nothing: where nothing answers on the socket,
 no serving process runs, and the tool tries again later.
+
+### This computer's ledger, and the key that signs here
+
+A tool that checks a person's signature on a computer with no account asks
+timber for the computer's own ledger of keys, and checks each entry
+itself. A tool that needs a signature asks which key signs. Both questions
+name no drive, and are answered from protocol 12 on:
+
+```json
+{"question":"ledger"}
+{"question":"signing_key"}
+```
+
+Where nothing answers on the socket, or its `hello` names an earlier
+protocol, two commands print the same documents:
+
+```sh
+timber ledger entries --json
+timber keys signing --json
+```
+
+Each document has a `version`, now 1. Within a version a field can be
+added, and none is taken away. The ledger:
+
+```json
+{
+  "version": 1,
+  "answer": "ok",
+  "value": {
+    "store": "ledger_local",
+    "entries": [
+      {
+        "number": 1,
+        "parent": 0,
+        "name": "v4.LocalDomainMade",
+        "args": { "key": "ssh-ed25519 AAAA…", "signature": "-----BEGIN SSH SIGNATURE-----…", "at": "2026-12-13T09:00:00Z" },
+        "client": "…",
+        "session": "…"
+      }
+    ]
+  }
+}
+```
+
+The entries are whole, from the first, as the ledger's log holds them.
+Where a key entry fails a check, the answer is `unreadable` and names the
+entry, and timber gives none of them. A store's head that is not proved is
+among them. Still check each entry yourself. The leaf of an entry covers all six fields.
+
+Keep the first entry's digest, which is its leaf, and the size and root you
+last took, and refuse a ledger that does not go on from them: one with
+another first entry, or whose first entries, to that size, do not give that
+root. If you kept them, `absent` means that the ledger is lost, never that
+there was none. timber keeps no record of what you took, and its answer
+says nothing of it. weir's reader asks you what you know: `Nothing`,
+`Domain` or `Last`. Say `Nothing` only where you kept nothing.
+
+On the socket the answer is one line, and it grows with every head that a
+store writes into the ledger. timber sets no limit to its length and never
+shortens it. If you stop reading at a limit of your own, treat the answer
+as `unreadable`: a part of a ledger is no ledger.
+
+The key that signs:
+
+```json
+{
+  "version": 1,
+  "answer": "ok",
+  "value": {
+    "name": "the blue key",
+    "file": "/home/owner/.ssh/id_ed25519_sk",
+    "touch": true,
+    "key": "sk-ssh-ed25519@openssh.com AAAA…",
+    "fingerprint": "SHA256:Ab1…"
+  }
+}
+```
+
+`file` is what `ssh-keygen -Y sign -f` takes, and `touch` says whether the
+key asks for one. timber reads the public half beside the file. It looks
+whether the file is there, and never opens it, so it cannot say whether the
+two halves are of one key. After signing, check that the signature is by
+`key`.
+
+| `answer` | what it means | the command's exit |
+|---|---|---|
+| `ok` | the value is there | 0 |
+| `absent` | this computer has no ledger, or no key that signs; the words name `timber init --key <file>` | 4 |
+| `unreadable` | timber could not read it, a key entry of the ledger fails a check, or the ledger's folder is there and holds no entry, so there may be one, or one was lost; ask again, and show the person the words | 3 |
 
 ## The herdr pane
 

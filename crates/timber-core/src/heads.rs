@@ -5,9 +5,9 @@
 //! each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
 //!
 //! [`write`] takes design 7's order, each cheap check before a key is
-//! read: the domain read, where no domain whose first entry counts writes
-//! nothing and warns of none; the drive store's tree, where an empty store
-//! or a tree whose very size and root a counted head of the ledger has
+//! read: the domain read, where no domain writes nothing and warns of none,
+//! and a ledger with a key entry that fails a check is a warning; the drive
+//! store's tree, where an empty store or a tree whose very size and root a counted head of the ledger has
 //! writes nothing, and any other is written, one that is smaller than the
 //! ledger's newest head among them, since a head of another tree holds no
 //! act of this one; the key the host's signer signs a note with,
@@ -153,30 +153,33 @@ enum Written {
     Moved(Tree),
 }
 
+/// The warning that the head is not written, for `not`, why the ledger is not
+/// read, naming the store; none where the store holds no event.
+fn unread<T>(seams: &Seams, not: &SeamError) -> Result<Option<T>, HeadWarning> {
+    let store = match seams.drive_store.tree() {
+        Ok(tree) => store_id(&tree),
+        Err(SeamError::Absent(_)) => return Ok(None),
+        Err(_) => "timber's store".to_string(),
+    };
+    Err(HeadWarning {
+        store,
+        why: not.to_string(),
+    })
+}
+
 /// The ledger's entries and the domain they give; none where the ledger
-/// holds no domain whose first entry counts; where the ledger cannot be
-/// read, a warning naming the store as the drive store's tree names it,
+/// holds no entry; where the ledger cannot be read, or an entry of it fails
+/// a check, a warning naming the store as the drive store's tree names it,
 /// and none where the store holds no event, which leaves no head to write.
 fn read(seams: &Seams) -> Result<Option<(Vec<Entry>, Domain)>, HeadWarning> {
     let entries = match seams.domain.entries() {
         Ok(entries) => entries,
-        Err(not) => {
-            let store = match seams.drive_store.tree() {
-                Ok(tree) => store_id(&tree),
-                Err(SeamError::Absent(_)) => return Ok(None),
-                Err(_) => "timber's store".to_string(),
-            };
-            return Err(HeadWarning {
-                store,
-                why: not.to_string(),
-            });
-        }
+        Err(not) => return unread(seams, &not),
     };
     match domain::read(&entries) {
         Ok(Some(domain)) => Ok(Some((entries, domain))),
-        // No domain, or a first entry that counts for nothing: no domain
-        // stands, and nothing is written or warned of.
-        Ok(None) | Err(_) => Ok(None),
+        Ok(None) => Ok(None),
+        Err(not) => unread(seams, &not),
     }
 }
 

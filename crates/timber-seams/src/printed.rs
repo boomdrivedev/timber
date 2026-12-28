@@ -5,14 +5,31 @@
 //! that holds `##[` anywhere. All else, an address such as `[::1]` among it, is
 //! printed as it is.
 
-/// `text` with nothing in it that ends a line, moves a terminal or begins a CI
-/// job's command: each control character by its escape, as `\n` or `\u{1b}`,
-/// and by its own the second character of each `##`, and of a `::` that only
-/// whitespace that is no control character comes before. Every other `::` is
+/// Whether `c` changes the line that it is on rather than being read there: a
+/// control character, a line's or a paragraph's separator, U+2028 or U+2029,
+/// or one of the twelve marks that set the direction of the text after them,
+/// Unicode's property `Bidi_Control`.
+pub fn moves_text(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{61c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// `text` with nothing in it that ends a line, moves a terminal, turns the
+/// text's direction or begins a CI job's command: each character that
+/// [`moves_text`] by its escape, as `\n` or `\u{202e}`, and by its own the
+/// second character of each `##`, and of a `::` that only whitespace that is
+/// printed as it is comes before. Every other `::` is
 /// kept, since a line's end before it is printed as its escape and so it
 /// begins no line.
 pub fn printable(text: &str) -> String {
-    let begun = text.trim_start_matches(|c: char| c.is_whitespace() && !c.is_control());
+    let begun = text.trim_start_matches(|c: char| c.is_whitespace() && !moves_text(c));
     let command = begun
         .starts_with("::")
         .then(|| text.len() - begun.len() + 1);
@@ -20,7 +37,7 @@ pub fn printable(text: &str) -> String {
     let mut hash = false;
     for (at, c) in text.char_indices() {
         let pair = c == '#' && hash;
-        if c.is_control() {
+        if moves_text(c) {
             printed.extend(c.escape_default());
         } else if pair || command == Some(at) {
             printed.extend(c.escape_unicode());
@@ -53,18 +70,35 @@ mod tests {
             (":::", ":\\u{3a}:"),
             ("##[error]", "#\\u{23}[error]"),
             ("\u{1b}[2J\u{85}", "\\u{1b}[2J\\u{85}"),
+            ("a\u{202e}b\u{2028}::c", "a\\u{202e}b\\u{2028}::c"),
         ] {
             assert_eq!(printable(name), printed);
+        }
+    }
+
+    #[test]
+    fn each_mark_that_turns_or_ends_a_line_is_printed_as_its_escape() {
+        for mark in [
+            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}',
+            '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}', '\u{2028}', '\u{2029}',
+        ] {
+            let escape = format!("a\\u{{{:x}}}b", u32::from(mark));
+            assert_eq!(printable(&format!("a{mark}b")), escape);
+        }
+        // Letters written from right to left, and the characters beside the
+        // marks, are read as they are.
+        for text in ["\u{5d0}\u{5d1}", "a\u{200d}b", "a\u{202f}b"] {
+            assert_eq!(printable(text), text);
         }
     }
 
     proptest! {
         #[test]
         fn a_printed_name_is_on_one_line_and_printed_again_as_it_is(
-            name in "[ :#\n\r\t\\[a-c\u{1b}]{0,16}",
+            name in "[ :#\n\r\t\\[a-c\u{1b}\u{2028}\u{202e}]{0,16}",
         ) {
             let printed = printable(&name);
-            prop_assert!(!printed.contains(char::is_control), "{printed:?}");
+            prop_assert!(!printed.contains(moves_text), "{printed:?}");
             prop_assert!(!printed.contains("##"), "{printed:?}");
             prop_assert!(!printed.trim_start().starts_with("::"), "{printed:?}");
             prop_assert_eq!(printable(&printed), printed);

@@ -219,7 +219,7 @@ mod listings {
     }
 
     #[test]
-    fn a_revoked_key_an_uncounted_key_an_owners_key_and_another_machines_give_none() {
+    fn a_revoked_key_an_owners_key_and_another_machines_give_none() {
         let (fakes, one, two) = with_mac_1();
         // mac-1's second key, standing, then its first revoked.
         let three = fakes.domain.holds(registered(
@@ -238,17 +238,6 @@ mod listings {
             &three.leaf,
             &three.head(),
             &owner(1),
-        ));
-        // A third key of mac-1 signed by no owner's key: it counts for
-        // nothing.
-        fakes.domain.holds(registered(
-            &one,
-            "mac-1",
-            &ssh(7),
-            None,
-            Some(&four.leaf),
-            &four.head(),
-            &owner(9),
         ));
         // Another machine's key.
         let mac_2 = fakes.domain.holds(registered(
@@ -706,7 +695,7 @@ mod count {
     }
 
     #[test]
-    fn a_key_whose_entry_counts_for_nothing_counts_the_report_for_nothing() {
+    fn a_ledger_with_a_key_entry_that_fails_a_check_leaves_the_report_unreadable() {
         let (fakes, one, mac_1, mac_2) = domain();
         // mac-1's second key, registered by an entry no owner's key
         // signed.
@@ -721,12 +710,20 @@ mod count {
         ));
         let report = report_of("mac-1");
         kept(&fakes, &report, &ssh_signed(&report, &ssh_key(7)));
-        absent(newest_of(
+        let answer = newest_of(
             &fakes,
             "mac-1",
             &[every_machine_of(&one.leaf)],
             Some(&mac_1.leaf),
-        ));
+        );
+        let Err(not) = &answer else {
+            panic!("a ledger with a bad entry answered {answer:?}");
+        };
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        assert!(
+            not.to_string().contains("by no standing owner key"),
+            "{not}"
+        );
     }
 
     #[test]

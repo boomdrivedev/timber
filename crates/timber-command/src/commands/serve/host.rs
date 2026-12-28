@@ -29,6 +29,7 @@ use weir_resident::store::DriveId;
 
 use super::Bind;
 use crate::bindings::{self, For};
+use crate::profiles::domain::LocalLedger;
 use crate::profiles::drive_store::drive::open::local;
 use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::version;
@@ -149,6 +150,15 @@ impl Host {
                 start: crate::profiles::drive_store::drive::client::detached(self.state.clone()),
             },
         )
+    }
+
+    /// The ledger of this host's own trust domain, not yet opened.
+    pub fn ledger(&self) -> LocalLedger {
+        let data = bindings::data(
+            self.data.as_deref().map(Path::as_os_str),
+            self.home.as_deref(),
+        );
+        LocalLedger::under(data.as_deref(), &self.state)
     }
 
     fn repositories(&self) -> PathBuf {

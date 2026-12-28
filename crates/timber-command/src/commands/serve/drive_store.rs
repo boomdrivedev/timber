@@ -59,11 +59,12 @@ use weir_resident::tasks::Tasks;
 use super::host::Host;
 use super::resident::Resident;
 use super::versions;
+use crate::commands::of_host;
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, HostCredentials, SyncBy};
 use crate::profiles::drive_store::drive::protocol::{
-    answer, Answer, Ask, AskKeys, Asked, AskedKeys, AskedToEnd, Ends, Hello, Line, Question,
-    TakeOver, Waiting,
+    answer, Answer, Ask, AskKeys, Asked, AskedKeys, AskedToEnd, Ends, Hello, Line, OfHost,
+    Question, TakeOver, Waiting,
 };
 use crate::profiles::keys::account::{self, Copy};
 use crate::profiles::keys::{no_copy, of_no_account};
@@ -707,6 +708,9 @@ impl Leading {
         let given_up = given_up();
         Ok(Some(match asked {
             ToAnswer::Question(asked) => {
+                if let Some(read) = OfHost::read(asked) {
+                    return line(&of_host::answered(read, &host.ledger())).map(Some);
+                }
                 let answer = self.answered(asked, host, Instant::now());
                 if answer.as_ref().err() == Some(&given_up) {
                     return Ok(None);
@@ -772,7 +776,8 @@ impl Connection {
     /// The connection served: the `hello` first, then each line asked
     /// answered with one line, until the asker closes it or the process
     /// ends, which the last line says. A line that is an object with the
-    /// member `question` is another tool's [`Question`], answered in the
+    /// member `question` is another tool's [`Question`], or its question of
+    /// the host itself ([`OfHost`]), answered in the
     /// form of every `--json` answer, each checkout bound as `host` binds
     /// it; one with the member `take_over` asks the process to end; any
     /// other line is a command's ask. A line that does not read is answered
@@ -1665,6 +1670,62 @@ pub(super) mod tests {
         assert!(said.contains("drive"), "{said}");
         let line = r#"{"question":"versions","drive":"local"}"#;
         assert_eq!(put(&mut connection, line)["answer"], "ok");
+    }
+
+    /// The two questions of the host over its own ledger, answered in turn on
+    /// one connection with what the command gives where no process runs, and
+    /// the ledger let go again; before, with no ledger, absent.
+    #[test]
+    fn a_question_of_the_host_is_answered_as_its_command_answers_it() {
+        use crate::profiles::domain::signing::keep;
+        use crate::profiles::drive_store::drive::protocol::AboutHost;
+        use timber_fakes::{SoftKey, SoftType};
+        use timber_seams::domain::{KeyEvent, Ledger as _, Sshsig};
+
+        let state = TempDir::new().unwrap();
+        let leading = Arc::new(Leading::new(state.path(), None).unwrap());
+        let host = Host {
+            data: Some(state.path().join("data")),
+            ..Host::of_state(state.path())
+        };
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (served, of) = (Arc::clone(&leading), host.clone());
+        std::thread::spawn(move || served.serve(theirs, &of));
+        let mut connection = (BufReader::new(ours.try_clone().unwrap()), ours);
+        let mut hello = String::new();
+        connection.0.read_line(&mut hello).unwrap();
+        let questions = [
+            (r#"{"question":"ledger"}"#, AboutHost::Ledger),
+            (r#"{"question":"signing_key"}"#, AboutHost::SigningKey),
+        ];
+        for (line, _) in questions {
+            let answer = put(&mut connection, line);
+            assert_eq!(answer["answer"], "absent", "{answer}");
+        }
+
+        let key = SoftKey::new(SoftType::Plain, 1);
+        let at = "2026-12-13T09:00:00Z";
+        let made = timber_core::domain::domain_made(&key.line(), at);
+        let signature = key.sign(timber_core::domain::NAMESPACE, &made).unwrap();
+        let ledger = host.ledger();
+        let first = KeyEvent::First {
+            key: key.line(),
+            signature: Sshsig::new(signature),
+            at: at.into(),
+        };
+        ledger.append(None, &first).unwrap();
+        let file = state.path().join("id_ed25519");
+        std::fs::write(&file, "no key, which timber never reads").unwrap();
+        std::fs::write(weir_sign::public_key_path(&file), key.line().as_str()).unwrap();
+        keep(&ledger, &file, None).unwrap();
+        drop(ledger);
+        for (line, about) in questions {
+            let answer = put(&mut connection, line);
+            assert_eq!(answer["answer"], "ok", "{answer}");
+            assert_eq!(answer, of_host::answered(Ok(about), &host.ledger()));
+        }
+        let answer = put(&mut connection, r#"{"question":"ledger","drive":"d1"}"#);
+        assert_eq!(answer["answer"], "unreadable", "{answer}");
     }
 
     #[test]
