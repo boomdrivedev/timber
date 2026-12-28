@@ -172,10 +172,10 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_promotion_that_names_no_kind_met_by_every_check,
         },
         Scenario {
-            name: "one move refused alike by an apply and a layout",
+            name: "one move answered alike by an apply and a layout",
             plays: None,
             cites: &[9, 47],
-            run: one_move_refused_alike_by_an_apply_and_a_layout,
+            run: one_move_answered_alike_by_an_apply_and_a_layout,
         },
         Scenario {
             name: "a failed test",
@@ -2193,10 +2193,22 @@ fn a_promotion_that_names_no_kind_met_by_every_check(world: &FakeWorld) {
 /// version's index: the pin's refusal, its why and its words
 /// (a-given-layout-admits-what-a-counted-move-reached).
 fn laid_out_by(world: &FakeWorld, published: &Published, moves: &Envelope) -> (Why, String) {
+    let pin = laid_out(world, published, moves, CI);
+    refusal_of(pin.answer, "the consumer's layout of the version")
+}
+
+/// [`laid_out_by`], the consumer's file naming `promoter` for promotion: the
+/// layout's one pin.
+fn laid_out(
+    world: &FakeWorld,
+    published: &Published,
+    moves: &Envelope,
+    promoter: &str,
+) -> timber_core::PinAnswer {
     let revision = revision_of(published);
     let (version, index) = version_of(published);
     ok(world.fakes.store.attach(index, moves), "the move's attach");
-    let ci = named(CI, &[ClaimKind::Promotion], &[]);
+    let promoter = named(promoter, &[ClaimKind::Promotion], &[]);
     world.fakes.policy.require_at(
         &revision,
         Audience::Layout,
@@ -2207,11 +2219,11 @@ fn laid_out_by(world: &FakeWorld, published: &Published, moves: &Envelope) -> (W
                 installation: None,
                 suite: None,
                 soak_time: None,
-                signers: vec![ci.clone()],
+                signers: vec![promoter.clone()],
                 asked_of: AskedOf::Every,
             }],
             given: true,
-            signers: vec![ci],
+            signers: vec![promoter],
         },
     );
     let site = match published {
@@ -2237,10 +2249,10 @@ fn laid_out_by(world: &FakeWorld, published: &Published, moves: &Envelope) -> (W
     let [pin] = layout.pins.as_slice() else {
         panic!("the layout answered {:?}, not the one pin", layout.pins)
     };
-    refusal_of(pin.answer.clone(), "the consumer's layout of the version")
+    pin.clone()
 }
 
-fn one_move_refused_alike_by_an_apply_and_a_layout(world: &FakeWorld) {
+fn one_move_answered_alike_by_an_apply_and_a_layout(world: &FakeWorld) {
     // beta's head, a ci move signed by ci in a run on dev, met by an
     // apply and by a layout.
     let published = offered_for_ci(world, CI, &beta(), true);
@@ -2309,6 +2321,33 @@ fn one_move_refused_alike_by_an_apply_and_a_layout(world: &FakeWorld) {
         words,
         followed.to_string(),
         "the layout's words do not name the notes, the branch and the revision as the follow's"
+    );
+
+    // beta's head by studio, a computer that built the version: an apply and
+    // a layout that name it both count the move, and neither counts it where
+    // it names another promoter.
+    let computers = FakeWorld::new();
+    computers.by_key(STUDIO);
+    let published = offered_to(&computers, STUDIO, &[STUDIO]);
+    let (head, _) = head_signed_as(&computers, STUDIO, &beta(), &published, Asker::Ci, None);
+    let (applied, asked) = applied_on(&computers, &beta());
+    assert!(applied.is_ok() && asked, "studio's move answered {applied:?}");
+    let laid = laid_out(&computers, &published, &head, STUDIO);
+    assert!(
+        laid.answer.is_ok(),
+        "the layout of studio's version answered {:?}",
+        laid.answer
+    );
+
+    let unnamed = FakeWorld::new();
+    unnamed.by_key(STUDIO);
+    let published = offered_to(&unnamed, STUDIO, &[CI]);
+    let (head, _) = head_signed_as(&unnamed, STUDIO, &beta(), &published, Asker::Ci, None);
+    studio_is_no_promoter(&unnamed);
+    let (laid, _) = laid_out_by(&unnamed, &published, &head);
+    assert!(
+        matches!(&laid, Why::VersionWanting { wanting, .. } if wanting.kind == ClaimKind::Promotion),
+        "the layout refused the version naming another claim: {laid:?}"
     );
 }
 

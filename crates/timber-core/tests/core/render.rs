@@ -802,19 +802,37 @@ fn a_ci_promotion_made_in_a_run_on_main_with_the_build_record_holds_the_version(
     assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
 }
 
+/// `located`'s version built and moved by `laptop`, which every profile bound
+/// is told lists by a key, so what it signs is made in no run.
+fn moved_by_laptop(fakes: &Fakes, located: &Located) {
+    fakes.signer.by_key(&SignerId::new("laptop"));
+    moved_in(fakes, located, Asker::Ci, "laptop", None);
+    for artifact in &located.artifacts {
+        built_in(fakes, artifact, "laptop", None);
+    }
+}
+
 #[test]
-fn a_host_keys_ci_promotion_is_refused_its_move_made_in_no_run() {
+fn a_listed_keys_ci_promotion_admits_its_version() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
-    moved_in(&fakes, &located, Asker::Ci, "laptop", None);
-    for artifact in &located.artifacts {
-        built_in(&fakes, artifact, "laptop", None);
-    }
+    moved_by_laptop(&fakes, &located);
     let required = files_given(&fakes, &located, vec![laptop_key()]);
-    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["laptop"]);
+    assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
+    // The branch that the sync runs for asks nothing of a key.
+    assert_eq!(judged_for(&fakes, "trunk", &required, &located), Ok(vec![]));
+}
+
+#[test]
+fn a_key_that_the_layout_does_not_name_admits_nothing() {
+    let fakes = Fakes::new();
+    let located = published(&fakes.store, "pkg", "1.1.0");
+    moved_by_laptop(&fakes, &located);
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
     assert_eq!(
-        words,
-        "laptop's move was made in no run, and the policy's move counts only made in a run on main"
+        uncounted(judged_for(&fakes, "main", &required, &located), &["main"]),
+        "",
+        "a promotion by a key that the layout does not name was named"
     );
 }
 
@@ -1147,7 +1165,7 @@ fn a_promotion_by_a_signer_the_claim_does_not_name_goes_unnamed() {
 }
 
 #[test]
-fn under_the_hosts_trust_its_own_workflows_move_is_held_and_its_keys_is_refused() {
+fn under_the_hosts_trust_its_own_workflows_move_is_held_and_so_is_its_keys() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
     counted(&fakes.store, &located, "main");
@@ -1169,7 +1187,7 @@ fn under_the_hosts_trust_its_own_workflows_move_is_held_and_its_keys_is_refused(
 
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
-    moved_in(&fakes, &located, Asker::Ci, "laptop", None);
+    moved_by_laptop(&fakes, &located);
     let (_, required) = policy_for(
         &fakes.seams(),
         None,
@@ -1179,10 +1197,10 @@ fn under_the_hosts_trust_its_own_workflows_move_is_held_and_its_keys_is_refused(
     )
     .unwrap()
     .unwrap();
-    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["laptop"]);
     assert_eq!(
-        words,
-        "laptop's move was made in no run, and the policy's move counts only made in a run on main"
+        judged_for(&fakes, "main", &required, &located),
+        Ok(vec![]),
+        "the host's own key's move was not held"
     );
 }
 
