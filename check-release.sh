@@ -17,13 +17,13 @@
 #   input of that task among its component's paths; and [version] keeps
 #   the major version, `breaking_always_bump_major = false`;
 # - main's gate and each bolt's run #check-static on macos-arm64, trust
-#   forge, and require each output's task on its own system, the two
+#   forge, and run each output's task on its own system, the two
 #   Linux ones, the pool's Mac, pool-macos-arm64, for the macOS archive
 #   and linux-x64 for the site's, which only the pool has a runner for and
-#   deneb's signer does not claim, so a bolt's merge builds the same files
-#   as a merge into main
-#   (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`,
-#   `each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
+#   deneb's signer does not claim. main's gate alone requires those tasks:
+#   a merge into a bolt waits for no archive, which departs from
+#   `a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`
+#   (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
 # - the pool's checks job pushes each build's cache entry as the
 #   repository's own step, by `boomdrivedev/timber-action/push` at any
 #   ref, whose input `checkout` is the output `checkout` of the job's step
@@ -203,21 +203,21 @@ printf '%s\n' "$outputs" | while read -r component output task system; do
 done >"$scratch/component"
 said "$scratch/component"
 
-# The gates and the pool: main's and each bolt's, which build the same
-# files.
+# The gates and the pool: main's and each bolt's, of which main's alone
+# requires the archives.
 for branch in main 'bolt/*'; do
   [ "$(of "$sluice" '.branches[$v].require // [] | index("#check-static") != null' "$branch")" = true ] ||
     fail "$branch: requires no #check-static"
   [ "$(of "$sluice" '.branches[$v].systems // [] | join(" ")' "$branch")" = macos-arm64 ] ||
     fail "$branch: runs #check-static on $(of "$sluice" '.branches[$v].systems // [] | join(", ")' "$branch"), where it runs on macos-arm64"
   [ "$(of "$sluice" '.branches[$v].trust // [] | index("forge") != null' "$branch")" = true ] ||
-    fail "$branch: trusts no forge, whose verdicts of the archives it requires"
+    fail "$branch: trusts no forge, which alone signs the archives' verdicts"
 done
 sessions=$(of "$sluice" 'if .signers.sessions.systems == null then "every" else (.signers.sessions.systems | join(" ")) end')
 printf '%s\n' "$outputs" | while read -r component output task system; do
+  [ "$(of "$sluice" '.branches.main.require // [] | index($v) != null' "$task")" = true ] ||
+    echo "release: main: requires no $task, so a merge into it builds no $output"
   for branch in main 'bolt/*'; do
-    [ "$(of "$sluice" ".branches[\"$branch\"].require // [] | index(\$v) != null" "$task")" = true ] ||
-      echo "release: $branch: requires no $task, so a merge into it builds no $output"
     on=$(of "$sluice" ".branches[\"$branch\"].systems_for[\$v] // [] | join(\" \")" "$task")
     [ "$on" = "$system" ] ||
       echo "release: $branch: runs $task on ${on:-no system of its own}, where it runs on $system"

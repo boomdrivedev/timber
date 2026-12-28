@@ -21,7 +21,8 @@ use timber_command::profiles::landing::sluice::{as_written, Sluice};
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AskedCheck, Branch, IsLanded, Landing, Outcome, Read, Revision, SeamError, Verdict,
+    AskedCheck, Branch, Check, Digest, IsLanded, Landing, NamedResult, Outcome, Read, Revision,
+    SeamError, Verdict,
 };
 
 const SYSTEM: &str = "linux-x64";
@@ -230,13 +231,18 @@ impl SluiceRig {
     /// The parts `landed` is unreadable with, of `revision` on `main`, each
     /// of `says` among them.
     fn unreadable(&self, revision: &str, says: &[&str]) {
+        self.unreadable_in("Sluice-Judged-At", revision, says);
+    }
+
+    /// The same, where the trailer that cannot be read is `trailer`.
+    fn unreadable_in(&self, trailer: &str, revision: &str, says: &[&str]) {
         match self
             .landing
             .landed(&main_branch(), &Revision::new(revision))
         {
             Err(SeamError::Unreadable(u)) => {
                 let words = format!("{} {}", u.what, u.said.unwrap_or_default());
-                for part in [revision, "Sluice-Judged-At"].iter().chain(says) {
+                for part in [revision, trailer].iter().chain(says) {
                     assert!(words.contains(part), "{words:?} does not say {part:?}");
                 }
             }
@@ -252,6 +258,7 @@ fn read(landing: &Sluice, branch: &str, revision: &str) -> (bool, Option<String>
         landed,
         judging,
         read,
+        ..
     } = landing
         .landed(&Branch::new(branch), &Revision::new(revision))
         .unwrap();
@@ -376,6 +383,53 @@ fn a_landing_commit_that_names_none_is_landed_with_none() {
     let entry = rig.recorder.entry("feat: an entry");
     let landed = rig.recorder.land_entries(&[&entry], true, &[]);
     assert_eq!(rig.read(MAIN, &landed.commits[0]), (true, None));
+}
+
+/// The signed results that a landing commit names are read from its
+/// trailers, none where it says that it names none, and a commit that is no
+/// landing of the branch names none
+/// (timber-reads-each-landing-from-its-landing-commit-alone).
+#[test]
+fn a_landing_commit_names_its_signed_results() {
+    let rig = SluiceRig::new();
+    let (site, cli) = (Digest::of(b"one result"), Digest::of(b"another"));
+    let landed = rig.recorder.land_naming(&[
+        &format!("site:release@darwin-arm64 {site}"),
+        &format!("cli:dist@linux-x64 {cli}"),
+    ]);
+    let results = |revision: &str| {
+        rig.landing
+            .landed(&main_branch(), &Revision::new(revision))
+            .unwrap()
+            .results
+    };
+    let named = |check: &str, system: &str, digest: Digest| NamedResult {
+        check: Check::new(check),
+        system: system.into(),
+        digest,
+    };
+    assert_eq!(
+        results(&landed),
+        [
+            named("site:release", "darwin-arm64", site),
+            named("cli:dist", "linux-x64", cli),
+        ]
+    );
+    let pushed = rig.recorder.owners_push();
+    assert_eq!(results(&pushed), []);
+
+    let none = rig.recorder.land_naming(&["none"]);
+    assert_eq!(results(&none), []);
+}
+
+/// A landing whose trailer cannot be read is never answered as one that
+/// names no result.
+#[test]
+fn a_landing_whose_signed_result_cannot_be_read_is_unreadable() {
+    let rig = SluiceRig::new();
+    let short = "site:release@darwin-arm64 sha256:4be1";
+    let landed = rig.recorder.land_naming(&[short]);
+    rig.unreadable_in("Sluice-Signed-Result", &landed, &[short]);
 }
 
 #[test]
@@ -592,6 +646,7 @@ fn a_record_that_cannot_be_read_is_passed_over_and_named() {
             panic!("not the tested commit's alone: {:?}", answered.unread)
         };
         assert_eq!(unread.signer.as_str(), "forge");
+        assert!(unread.of_revision, "{unread:?}");
         assert!(unread.why.to_string().contains(&broken[0]), "{unread:?}");
         let named = landing.passed_over();
         assert_eq!(named.len(), 2, "{named:?}");
@@ -641,6 +696,8 @@ fn a_ref_that_points_at_no_commit_is_passed_over_and_named() {
         .map(|v| v.signer.as_str())
         .collect();
     assert_eq!(by, ["box", "whole"]);
+    let under_none = answered.unread.iter().all(|r| !r.of_revision);
+    assert!(under_none, "{:?}", answered.unread);
     let unread: Vec<&str> = answered.unread.iter().map(|r| r.signer.as_str()).collect();
     assert_eq!(unread, ["file", "folder", "tag"]);
     let named = rig.landing.passed_over();

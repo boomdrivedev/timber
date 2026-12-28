@@ -275,6 +275,7 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
         asked_by: None,
         asker: Some(timber_seams::Asker::Person),
         cause: None,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -1706,6 +1707,16 @@ mod on_publish {
         let (_, index) = version_of(&published);
         let (stable, lts) = (of("lib", "stable"), of("lib", "lts"));
         bound_to(&world, &stable, "beta", false, vec![]);
+        // `chuck`, who signs `stable`'s move below, is its approver.
+        world.fakes.policy.require(
+            Audience::Channel(stable.clone()),
+            Required::Channel {
+                claims: vec![],
+                bound_to: Some(ChannelName::new("beta")),
+                approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+                promoted_by: vec![host()],
+            },
+        );
         bound_to(&world, &lts, "stable", true, vec![]);
 
         let answer = channels(followed(&world, "0.2.0"));
@@ -1792,6 +1803,7 @@ mod on_publish {
             asked_by: Some(SignerId::new(signer)),
             asker,
             cause,
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: world.start.clone(),
                 claims: vec![],
@@ -2150,6 +2162,7 @@ mod drive_store_first {
             asked_by: Some(SignerId::new("rival")),
             asker: Some(Asker::Person),
             cause: None,
+            executor: None,
             policy: Satisfied {
                 revision: world.head.clone(),
                 claims: vec![],
@@ -2317,6 +2330,7 @@ pub(crate) mod on_requirements {
                 revision: to.revision.clone(),
                 index: to.index.clone(),
             }),
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: world.head.clone(),
                 claims: vec![],
@@ -2325,6 +2339,7 @@ pub(crate) mod on_requirements {
         };
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(GATE));
+        gate.in_run(&SignerId::new(GATE), Some(&world.main));
         let envelope = gate
             .sign(&promotion.claim(to.revision.clone()), &SignerId::new(GATE))
             .unwrap();
@@ -2422,8 +2437,20 @@ pub(crate) mod on_requirements {
     }
 
     /// `stable` auto, bound to `beta`, requiring `claims` and promoted by
-    /// the gate; `staging` declared following `beta`.
+    /// the gate; `beta` following each publish, the gate its promoter, so
+    /// each move that [`moved_on`] makes of it counts; `staging` declared
+    /// following `beta`.
     pub(crate) fn stable_on(world: &World, claims: Vec<RequiredClaim>, auto: bool) {
+        world.fakes.policy.require(
+            Audience::Channel(of("beta")),
+            Required::Channel {
+                claims: vec![],
+                bound_to: None,
+                promoted_by: vec![gate()],
+                approvers: Approvers::NoneNamed(vec![gate()]),
+            },
+        );
+        world.fakes.policy.auto(&of("beta"), false);
         world.fakes.policy.require(
             Audience::Channel(of("stable")),
             Required::Channel {
@@ -2437,6 +2464,13 @@ pub(crate) mod on_requirements {
             world.fakes.policy.auto(&of("stable"), false);
         }
         declared_on(world, "staging", "beta");
+    }
+
+    /// `stable` auto behind `beta` on an hour's soak of `staging`, which has
+    /// run `version` since [`AT`].
+    pub(crate) fn soaked(world: &World, version: &Held) {
+        stable_on(world, vec![soak_of("staging", "1h")], true);
+        a_day_apart(world, std::slice::from_ref(version));
     }
 
     /// `beta` moved to each of `versions` a day apart from [`AT`], and
@@ -2454,14 +2488,16 @@ pub(crate) mod on_requirements {
     }
 
     /// `eu` made by an `after` of `installations`, naming `soak_time`,
-    /// requiring `claims` of its own, bound to `stable`; each installation
-    /// declared following `stable`.
+    /// requiring `claims` of its own, bound to `stable`, which follows each
+    /// publish, so each move that [`moved_on`] makes of it counts; each
+    /// installation declared following `stable`.
     fn eu_after(
         world: &World,
         installations: &[&str],
         soak_time: &str,
         claims: Vec<RequiredClaim>,
     ) {
+        world.fakes.policy.auto(&of("stable"), false);
         for installation in installations {
             declared_on(world, installation, "stable");
         }
@@ -2797,6 +2833,7 @@ pub(crate) mod on_requirements {
     #[test]
     fn a_canary_on_reports_waits_on_a_soak_of_its_own_and_follows_back_at_once() {
         let (world, held) = grown(0);
+        world.fakes.policy.auto(&of("stable"), false);
         declared_on(&world, "us", "stable");
         world.fakes.policy.after(
             &of("eu"),
@@ -2876,4 +2913,56 @@ pub(crate) mod on_requirements {
             ]))
         );
     }
+}
+
+// Requirement: The policy's move states its executor
+
+/// Each move that the policy makes, on a publish, on reports and on
+/// requirements, states in its signed body the signer that made it as its
+/// executor, and that it was open
+/// (a-channels-policy-says-which-executors-it-trusts).
+#[test]
+fn each_policys_move_states_an_open_executor() {
+    let open = Some(timber_seams::Executor::open(&SignerId::new(GATE)));
+    let stated = |world: &World, channel: &str| {
+        let made = chain_of(world, &of(channel)).pop();
+        made.unwrap_or_else(|| panic!("{channel} did not move"))
+            .executor
+    };
+
+    let Two { world, first, .. } = two();
+    world.fakes.policy.require(
+        Audience::Channel(of("beta")),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![gate()],
+            approvers: Approvers::NoneNamed(vec![gate()]),
+        },
+    );
+    world.fakes.policy.auto(&of("beta"), false);
+    let on_publish = timber_core::follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &timber_core::FollowPublish {
+            branch: Branch::new("main"),
+            component: Some(lib()),
+            version: Version::new("0.2.0"),
+            signer: SignerId::new(GATE),
+            at: AT,
+        },
+    );
+    assert!(on_publish.is_ok(), "{on_publish:?}");
+    assert_eq!(stated(&world, "beta"), open, "on a publish");
+
+    after(&world, "eu", &["srv"], bound(vec![], &[gate()], &[]));
+    move_to(&world, to("0.1.0"), AT);
+    report(&world, DEPLOYER, "srv", ("0.1.0", &first), AT + HOUR);
+    followed(&world, AT + HOUR).unwrap();
+    assert_eq!(stated(&world, "eu"), open, "on reports");
+
+    let (world, held) = on_requirements::grown(0);
+    on_requirements::soaked(&world, &held[0]);
+    followed(&world, AT + 2 * HOUR).unwrap();
+    assert_eq!(stated(&world, "stable"), open, "on requirements");
 }

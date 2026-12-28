@@ -105,7 +105,8 @@ pub enum Command {
     /// channel's policy and held in the promotion chain before the store follows,
     /// or back to the version it moved from.
     Promote(commands::promote::PromoteArgs),
-    /// The policy's move, which main's CI job runs after its publish: each
+    /// The policy's move, which a host that signs as one of the channel's
+    /// promoters, a computer or a workflow, runs after a publish: each
     /// channel that follows each publish moved to the version given, or,
     /// with none, each channel an `after` makes moved to what its
     /// installations last reported and each auto channel bound to another
@@ -388,6 +389,7 @@ mod passed_over {
         tell_passed_over(&[record], &mut err).unwrap();
         let said = String::from_utf8(err).unwrap();
         assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
-        assert!(!said.contains("::"), "{said:?}");
+        let begins = |line: &str| line.trim_start().starts_with("::");
+        assert!(!said.lines().any(begins), "{said:?}");
     }
 }

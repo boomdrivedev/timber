@@ -17,6 +17,9 @@ use timber_seams::{BuildId, Check, Envelope, Outcome, IN_TOTO};
 use self::files::{Files, Pushed};
 
 pub mod files;
+mod written;
+
+pub use self::written::{digest, written, Dsse, DsseSignature};
 
 /// The type every in-toto statement names itself by.
 const STATEMENT: &str = "https://in-toto.io/Statement/v1";
@@ -42,8 +45,8 @@ struct Subject {
 }
 
 /// What timber reads of a run: its results, the system it ran on, the
-/// commit it is for, and whether it pushed the files that its results name;
-/// every other field is sluice's own.
+/// commit it is for, whether it pushed the files that its results name, and
+/// when it ran; every other field is sluice's own.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Run {
     pub results: Vec<RunResult>,
@@ -51,6 +54,9 @@ pub struct Run {
     pub combination: String,
     #[serde(default)]
     pub pushed: Pushed,
+    /// When the run says it ended, in RFC 3339, for a person to read.
+    #[serde(default)]
+    pub at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

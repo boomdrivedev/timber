@@ -563,3 +563,86 @@ fn the_fake_maker_keeps_the_adapters_contract() {
     })
     .assert();
 }
+
+/// An identity scripted as listed by a key is told as one, and what it signs
+/// as made by it in no run.
+#[test]
+fn a_scripted_key_is_told_as_one() {
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Branch, Claim, ClaimKind, Revision, Signer, SignerId};
+
+    let (fake, studio) = (FakeSigner::new(), SignerId::new("studio"));
+    fake.in_run(&studio, Some(&Branch::new("main")));
+    fake.by_key(&studio);
+    fake.hold(&studio);
+    assert!(fake.lists_a_key(&named(&studio)));
+    let promotion = Claim {
+        subject: Digest::of(b"an index"),
+        kind: ClaimKind::Promotion,
+        revision: Revision::new("4f2a9c1"),
+        build: None,
+        body: serde_json::json!({}),
+    };
+    let signed = fake.sign(&promotion, &studio).unwrap();
+    let made = fake
+        .verify(&signed, &[named(&studio)], SignedAs::Claim)
+        .unwrap();
+    assert_eq!((made.signer, made.ran), (studio, None));
+}
+
+/// The listing of an identity that no test scripted names no key, whether or
+/// not it signs in a run.
+#[test]
+fn an_identity_not_scripted_is_no_key() {
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Branch, Signer, SignerId};
+
+    let (fake, desk, main) = (
+        FakeSigner::new(),
+        SignerId::new("desk"),
+        SignerId::new("main"),
+    );
+    fake.by_key(&SignerId::new("studio"));
+    fake.in_run(&main, Some(&Branch::new("main")));
+    fake.in_no_run(&desk);
+    for id in [desk, main] {
+        assert!(!fake.lists_a_key(&named(&id)), "{id}");
+    }
+}
+
+/// A landing scripted with a signed result names it for the revision it is
+/// of, from the source and as last fetched, and for no other.
+#[test]
+fn a_landing_scripted_with_a_result_names_it() {
+    use timber_fakes::FakeLanding;
+    use timber_seams::{Branch, Check, Landing, NamedResult, Read, Revision};
+
+    let landing = FakeLanding::new();
+    let (main, first, second) = (
+        Branch::new("main"),
+        Revision::new("4f2a9c1"),
+        Revision::new("7b0e3d9"),
+    );
+    let result = NamedResult {
+        check: Check::new("site:release"),
+        system: "darwin-arm64".into(),
+        digest: Digest::of(b"a signed result"),
+    };
+    landing.land(&main, &first);
+    landing.land(&main, &second);
+    landing.names_result(&main, &second, result.clone());
+    let answer = |revision: &Revision| landing.landed(&main, revision).unwrap();
+    assert_eq!(answer(&second).results, std::slice::from_ref(&result));
+    assert_eq!(answer(&first).results, []);
+
+    landing.unreachable("connection refused");
+    let kept = answer(&second);
+    assert!(matches!(kept.read, Read::Kept { .. }), "{kept:?}");
+    assert_eq!(kept.results, std::slice::from_ref(&result));
+
+    // A revision that the branch has not landed names none.
+    let unlanded = FakeLanding::new();
+    unlanded.names_result(&main, &second, result);
+    let no = unlanded.landed(&main, &second).unwrap();
+    assert_eq!((no.landed, no.results), (false, vec![]));
+}

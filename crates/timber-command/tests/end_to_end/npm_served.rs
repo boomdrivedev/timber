@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use scratch::{on_path, Repo, Scratch, POLICY_FILE};
+use scratch::{free, on_path, Repo, Scratch, POLICY_FILE};
 use serde_json::{json, Value};
 use sha2::Digest as _;
 use ssh_key::rand_core::OsRng;
@@ -193,6 +193,8 @@ impl Publisher {
                 name: meta.name().clone(),
                 version: meta.version().clone(),
                 outcome: Outcome::Pass,
+                made_by: None,
+                executor: None,
                 carried: vec![],
             };
             let claim = provenance.claim(digest.clone(), Revision::new(self.repo().head()), build);
@@ -236,14 +238,6 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     )
     .unwrap();
     host
-}
-
-/// A port for the test's processes, never the core's: below the range the
-/// system hands to connections, and apart from every port the other
-/// tests' processes take.
-fn free() -> SocketAddr {
-    let port = 31_000 + (std::process::id() % 400) as u16 * 5 + 2;
-    SocketAddr::from(([127, 0, 0, 1], port))
 }
 
 /// The served layout's base at `address`, as the process answers it.

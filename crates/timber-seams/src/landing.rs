@@ -58,14 +58,29 @@ pub struct Replay {
 /// names the judging revision, the one whose gate judged the landing, on
 /// the landed commit's first-parent line, or none where the landed commit
 /// names none; a no names none
-/// (the-policy-is-read-from-a-landed-revision). The JSON leaves `judging`
-/// out where it is none, and reads back none where it is left out.
+/// (the-policy-is-read-from-a-landed-revision). A yes names too each signed
+/// result that the landing commit names, none where it names none
+/// (timber-reads-each-landing-from-its-landing-commit-alone). The JSON
+/// leaves `judging` and `results` out where there is none, and reads back
+/// none where they are left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IsLanded {
     pub landed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judging: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub results: Vec<NamedResult>,
     pub read: Read,
+}
+
+/// A signed result as a landing commit names it: its check, the system it
+/// ran on, and the digest of the whole signed result, by which alone it is
+/// known.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedResult {
+    pub check: Check,
+    pub system: String,
+    pub digest: Digest,
 }
 
 /// Every verdict the landing recorded for a revision, or every result
@@ -73,9 +88,12 @@ pub struct IsLanded {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
-    /// Each record of that revision that could not be read, which is none of
-    /// the verdicts. A publish and a sync go on without it where a pass
-    /// counts, and a publish names it where none does; a check that a channel
+    /// Each record that could not be read, which is none of the verdicts. A
+    /// publish and a sync go on without it where a pass counts, and a publish
+    /// names it where none does. Where there is no verdict, one found under
+    /// that revision ([`UnreadRecord::of_revision`]) stops a publish whose
+    /// policy lists a signer of results, and one found under no revision
+    /// stops no build of the publish's own; a check that a channel
     /// requires is unreadable where it names the record's signer
     /// (absent-refused-and-unreadable-are-three-answers).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -88,6 +106,10 @@ pub struct Verdicts {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadRecord {
     pub signer: SignerId,
+    /// Whether the landing found it under the revision asked for, so that it
+    /// could be one of that revision's verdicts; false where what was found
+    /// holds nothing under any revision.
+    pub of_revision: bool,
     pub why: SeamError,
 }
 
@@ -167,7 +189,8 @@ pub trait Landing {
     /// Whether `branch` has landed `revision`; with a yes, the revision
     /// whose gate judged the landing, on the landed commit's first-parent
     /// line, or none where the commit names none, and with a no, none
-    /// (the-policy-is-read-from-a-landed-revision).
+    /// (the-policy-is-read-from-a-landed-revision); and with a yes, each
+    /// signed result that the commit names.
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded>;
 
     /// Every verdict the landing recorded for `revision`, as it
@@ -246,6 +269,7 @@ mod tests {
         let answer = IsLanded {
             landed: true,
             judging: Some(Revision::new("4f2a9c1")),
+            results: vec![],
             read: Read::Source,
         };
         let written = serde_json::to_value(&answer).unwrap();
@@ -258,10 +282,46 @@ mod tests {
         let answer = IsLanded {
             landed: true,
             judging: None,
+            results: vec![],
             read: Read::Source,
         };
         let written = serde_json::to_value(&answer).unwrap();
         assert_eq!(written.get("judging"), None, "{written}");
+        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
+    }
+
+    #[test]
+    fn a_landed_answer_reads_back_with_its_results() {
+        let digest = Digest::of(b"a signed result of site:release");
+        let answer = IsLanded {
+            landed: true,
+            judging: None,
+            results: vec![NamedResult {
+                check: Check::new("site:release"),
+                system: "darwin-arm64".into(),
+                digest: digest.clone(),
+            }],
+            read: Read::Source,
+        };
+        let written = serde_json::to_value(&answer).unwrap();
+        assert_eq!(
+            written["results"],
+            json!([{ "check": "site:release", "system": "darwin-arm64", "digest": digest }]),
+            "{written}"
+        );
+        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
+    }
+
+    #[test]
+    fn an_answer_without_results_reads_back_as_none() {
+        let answer = IsLanded {
+            landed: true,
+            judging: None,
+            results: vec![],
+            read: Read::Source,
+        };
+        let written = serde_json::to_value(&answer).unwrap();
+        assert_eq!(written.get("results"), None, "{written}");
         assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
     }
 }

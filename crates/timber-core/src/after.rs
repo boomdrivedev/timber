@@ -47,8 +47,9 @@
 //! one index older than its head, on their reports, judged with no soak,
 //! since a soak gates only a move forward ([`check::for_cause`]).
 //! Otherwise the versions its bound channel's chain moved to that are
-//! newer, by semantic version, than its head are judged newest first, as
-//! of the act's moment, and it moves to the first whose every requirement
+//! newer, by semantic version, than its head, or each of them where its
+//! head does not count, are judged newest first, as of the act's moment,
+//! and it moves to the first whose every requirement
 //! holds, naming as its cause the bound channel's promotion to it and each
 //! claim that met a requirement of its own, in the policy's order, a soak
 //! by the report that started it and a check by its signed result, so a
@@ -60,8 +61,9 @@
 //! none and its bound channel's chain holds none it is not answered.
 //! Which channels an `after` makes is learned through the policy seam
 //! alone, its channels answer (a-channel-is-its-component-and-its-name).
-//! Nothing here starts on its own, and an apply moves no channel: main's
-//! CI job runs the move as a step of its own
+//! Nothing here starts on its own, and an apply moves no channel: a
+//! host that signs as one of a channel's promoters runs the move as a step of
+//! its own
 //! (the-core-starts-nothing-after-an-offer-or-a-landing).
 
 use serde::{Serialize, Serializer};
@@ -74,7 +76,8 @@ use timber_seams::{
 };
 
 use crate::check::{self, Asked, Chained, Gathered, Subject};
-use crate::promotion::{moved, Asking, Move, Moving, Wants};
+use crate::moves::Counting;
+use crate::promotion::{head_counts, moved, Asking, Move, Moving, Wants};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
     Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
@@ -266,7 +269,7 @@ pub fn newest(
 /// (a-version-belongs-to-a-declared-component,
 /// a-channel-is-its-component-and-its-name), the branch whose landed
 /// head holds the policy, the identity of the host running it, which
-/// signs each move as main's CI job and is recorded as who asked
+/// signs each move as one of its channel's promoters and is recorded as who asked
 /// (a-channel-move-is-signed-by-whoever-makes-it), and the moment of the
 /// act, in seconds since the Unix epoch, so the core reads no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -516,8 +519,8 @@ fn promotions(
 /// requirements ([`check::may_sign`]); an `after`'s channel followed back
 /// on its installations' reports where each last reported one index older
 /// than its head; otherwise the newest version its bound channel held,
-/// newer than its head, whose every requirement holds as of the act's
-/// moment, moved to by the one move every move makes; waiting on the
+/// newer than its head where that counts, whose every requirement holds as
+/// of the act's moment, moved to by the one move every move makes; waiting on the
 /// newest where none holds, there already where none is newer, and not
 /// answered, `None`, where it and its bound channel hold none.
 fn on_requirements(
@@ -601,13 +604,19 @@ fn on_requirements(
     }
 
     // 2: the versions its bound channel's chain moved to, newer than its
-    // head, each once by its newest promotion to it, newest first.
+    // head, each once by its newest promotion to it, newest first; and each
+    // of them where the head does not count, since such a head says nothing
+    // of where the channel is.
     let Some(bound) = listed.bound_channel() else {
         return Ok(None);
     };
+    let counted = match &head {
+        Some(at) if head_counts(seams, history, f.at_head, listed, &required)? => Some(at),
+        _ => None,
+    };
     let mut candidates: Vec<(Digest, Moved)> = Vec::new();
     for (digest, promotion) in promotions(drive_store, &bound)?.into_iter().rev() {
-        let newer = head.as_ref().is_none_or(|at| {
+        let newer = counted.is_none_or(|at| {
             check::by_version(&promotion.to.version, &at.version) == std::cmp::Ordering::Greater
         });
         if newer
@@ -629,10 +638,20 @@ fn on_requirements(
         };
     }
 
-    // 4: each judged as of the act's moment, the first counted moved to.
-    let mut newest: Option<Wants> = None;
+    // 4: each judged as of the act's moment, the first counted moved to; one
+    // that no move of the bound channel that counts moved to is passed over,
+    // and is the answer where every one is.
+    let bound = Counting::of(seams, history, f.at_head);
+    let (mut newest, mut not_held): (Option<Wants>, Option<SeamError>) = (None, None);
     for (promotion, to) in candidates {
-        check::held_by(&Chained(drive_store), listed, &to.index)?;
+        match check::held_by(&bound, listed, &to.index) {
+            Ok(()) => {}
+            Err(not @ SeamError::Refused(_)) => {
+                not_held.get_or_insert(not);
+                continue;
+            }
+            Err(not) => return Err(not),
+        }
         let subject = Subject::At(to.clone());
         let gathered = Gathered::of(
             seams,
@@ -663,8 +682,11 @@ fn on_requirements(
             }
         }
     }
-    let wants = newest.expect("a version was judged");
-    Ok(Some(wants.answered(channel, true)?))
+    match (newest, not_held) {
+        (Some(wants), _) => Ok(Some(wants.answered(channel, true)?)),
+        (None, Some(not)) => Err(not),
+        (None, None) => unreachable!("a version was judged or passed over"),
+    }
 }
 
 /// What every channel that comes after the installation is followed with.

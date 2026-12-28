@@ -301,7 +301,6 @@ pub(crate) fn find(
     (build, check): (&BuildId, &Check),
     verdicts: &[Verdict],
 ) -> SeamResult<Digest> {
-    let store = &seams.store;
     let mut named: Vec<&Digest> = Vec::new();
     for verdict in verdicts {
         if names_files(verdict, build, check) && listed.counts(seams, verdict)? {
@@ -309,9 +308,23 @@ pub(crate) fn find(
         }
     }
     if named.is_empty() {
-        return store.resolve(&cache_name(build));
+        return seams.store.resolve(&cache_name(build));
     }
-    for digest in &named {
+    at_one_of(seams, build, named)
+}
+
+/// The first of `files` that a name of the cache entry of `build` is at, an
+/// entry at any other bytes being none of them
+/// (a-pass-names-the-digest-of-each-file-its-check-made); absent where the
+/// store holds none.
+pub(crate) fn at_one_of<'v>(
+    seams: &Seams,
+    build: &BuildId,
+    files: impl IntoIterator<Item = &'v Digest>,
+) -> SeamResult<Digest> {
+    let store = &seams.store;
+    let files: Vec<&Digest> = files.into_iter().collect();
+    for digest in &files {
         for name in [cache_name_at(build, digest), cache_name(build)] {
             match store.resolve(&name) {
                 Ok(at) if at == **digest => return Ok(at),
@@ -320,7 +333,7 @@ pub(crate) fn find(
             }
         }
     }
-    let digests: Vec<&str> = named.iter().map(|d| d.as_str()).collect();
+    let digests: Vec<&str> = files.iter().map(|d| d.as_str()).collect();
     Err(SeamError::absent(
         &Source::new(Seam::Store, BOUND),
         format!("cache entry of {build} at {}", digests.join(" or ")),

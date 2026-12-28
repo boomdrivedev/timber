@@ -48,8 +48,8 @@
 //! through and verifies under, by the paths of its trusted root and its
 //! signing configuration; with none, it is Sigstore's public-good
 //! instance as the pinned Sigstore crates carry it. The file binds no gate: no act accepts a version, a
-//! publish moves nothing, and main's CI job runs `timber follow` as a step
-//! of its own after its publish
+//! publish moves nothing, and a host that signs as one of a channel's
+//! promoters runs `timber follow` as a step of its own after a publish
 //! (a-channel-move-is-signed-by-whoever-makes-it,
 //! the-core-starts-nothing-after-an-offer-or-a-landing). A `[gate]` table
 //! is unreadable naming it, as a `[ledger]` table is. `[trust.<signer>]` names a
@@ -527,8 +527,9 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                     file,
                     Some(&at),
                     format!(
-                        "{at} binds nothing: no gate accepts a version, and main's CI job \
-                         runs `timber follow` as a step of its own after its publish; \
+                        "{at} binds nothing: no gate accepts a version, and one of a \
+                         channel's promoters runs `timber follow` as a step of its own after a \
+                         publish; \
                          remove {at}"
                     ),
                 ))

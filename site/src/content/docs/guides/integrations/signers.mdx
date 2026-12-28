@@ -47,10 +47,11 @@ passes over it.
 | a member's passkey | a member under a root the policy names | a short-lived key on the member's own device, certified to their member id on a passkey assertion over it by the account's certificate authority and logged in the account's log; verification uses the trusted root the policy names and reaches no service; timber never signs with it | built |
 
 The operator binds the signers for a host (92). A machine an agent runs
-on holds an offering signer; main's CI job signs the policy's move by
-its own workflow identity, which no person keeps; a member signs their
-own move with their passkey, on their own device, and no key on a host
-stands for them. Every host binds the passkey profile, verify-only and
+on holds an offering signer, or one that the policy trusts to make
+its moves: a host key, a key in a key service, or a workflow's own
+identity, which no person keeps. A member signs their own move with
+their passkey, on their own device, and no key on a host stands for
+them. Every host binds the passkey profile, verify-only and
 last, and no `[signing]` names a member. There is no gate and no
 accepting signer: timber signs no acceptance.
 
@@ -137,9 +138,12 @@ one needs two merges: the first lists the signer, and the next is released.
 A file among sluice's records that timber cannot read is never counted, and
 the command prints its name and why. Beside a pass that counts it stops no
 publish and no sync. Where no pass counts, the refusal names each of the
-merge's own records that timber could not read. A check that a channel
-requires is stricter: such a record under the name of a signer that the check
-names leaves the check unreadable, and the move waits.
+merge's own records that timber could not read. A signer's ref that
+points at no commit is none of the merge's records: where the merge has no
+result at all, timber builds the outputs itself, and the command still names
+the ref. A check that a channel requires is stricter: a record that timber
+cannot read, or such a ref, under the name of a signer that the check names
+leaves the check unreadable, and the move waits.
 
 A refusal over a result by a key that the policy does not list gives the
 lines to write, with the key's fingerprint. The name in it is the one that
@@ -173,7 +177,7 @@ its table. An acceptance a store still holds from before stays readable
 as made and counts for no check.
 
 A channel's **promoters** sign the policy's move of it, `timber follow`,
-which main's CI job runs after its publish: for a given channel, or one
+which a host that signs as one of them runs after a publish: for a given channel, or one
 an installation's words make, every signer `[signers]` lets claim a
 `promotion`; for a channel declared by hand, the signers its `require`
 names that may claim one; a member is never a promoter. A channel's
@@ -192,8 +196,12 @@ it. A move's claim names its kind, `ci` or `person`, and every apply
 checks its signer against the list that kind names:
 
 ```toml
-[signers.main]                   # main's CI job, by its workflow identity
+[signers.main]                   # a workflow on main, by its identity
 workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+
+[signers.studio]                 # a computer of your own, by its host key
+ssh = "ssh-ed25519 AAAA… studio"
 kinds = ["provenance", "promotion"]
 
 [roots.acme]                     # the account's trusted root, committed
@@ -204,16 +212,62 @@ passkey = "mbr_7Q2@acme"         # the one who moves stable by hand
 kinds = ["promotion"]
 ```
 
-A move the policy makes counts only where main's workflow signed it in a
-run on the governed branch, and where each artifact of the version
-carries a provenance one of the channel's promoters made in a run on
-that branch at the version's revision: a key's move, or a version built
-on a laptop or another branch, moves no channel. A person's move is
+The policy names the executors that a channel trusts, each by its
+signer. timber judges a computer of your own, a workflow and a rented
+runner alike, and no check asks where one runs:
+
+- **The move** counts where one of the channel's promoters signed it. A
+  key signs it on any host that holds the key. A workflow signs it in a
+  run on the governed branch, since its identity says the branch.
+- **The version** counts where its revision landed on the governed branch,
+  and each of its artifacts carries a provenance of that revision that one
+  of the promoters made: by its key, or in a run on that branch at that
+  revision. The one that built and the one that moves need not be the same.
+
+A move or a provenance by a key that the policy does not list for it, or by
+a workflow on another branch, counts for nothing. Drop a computer's signer
+from the policy, and each move that it signed stops counting once the
+change lands. An apply of `beta` is then refused until a promoter that the
+policy lists moves it again. A `stable` bound to `beta` goes on: its apply
+counts `beta`'s moves by the policy that `stable`'s own move names, so a new
+promoter of `beta` stops no apply of what `stable` holds.
+
+Keep the old promoter listed as long as you may want to go back to a version
+that it moved. A move back is refused otherwise, and the refusal names the
+signer and the lines that list it again.
+
+`promotion` on a key is a wide trust: whatever runs as that computer's user,
+an agent among them, can move each auto channel that the key promotes. List a
+key for `promotion`, or leave one listed, only where it is to move them. A
+manual channel waits on a person, and no such key moves it.
+
+A key proves no branch, and a workflow's identity does. So a computer's move
+counts where timber can read the landing itself: in each apply, `timber
+follow`, `timber verify` and layout of the version's own repository. A layout
+in another repository, and a drive that follows the channel, cannot read it.
+They count a workflow's moves, and refuse a computer's, saying so. Have a
+workflow move a channel that others follow.
+
+Where the merge queue's landing commit names the signed result of a check,
+the file is held to it too. The publish takes the file that this result
+pushed, and the provenance names the check, the result's digest and the
+file. A move whose provenance names another result, or a file that the
+result did not push, is refused, whoever made it. A landing that names no
+result asks none.
+
+Each provenance, and each move that the policy makes, states its executor:
+the name of its signer, and that it was open, which means that nothing
+confined what ran there. That is a record and no proof. No claim counts, and
+none is refused, for what it states there: only the signature counts.
+
+A person's move is
 never made in a CI job's run, whatever list its signer is on, and counts
 only through a member's signature: a host key's, a key service's or a
 workflow identity's person's move counts for no move. For a channel
 bound to no other, a person's move asks the version's build record, as
-the policy's move does. Each move is told so before it is appended:
+the policy's move does. A bound channel's asks none, and takes only a version
+that the channel it is bound to held by a move that counts. Each move is told
+so before it is appended:
 `timber follow` verifies its own signed move, and `timber promote
 --signed` the member's move it is given, as an apply would, and a move
 no apply would count appends nothing.
@@ -426,7 +480,7 @@ The ref is part of the identity, so the same workflow on another branch
 is another signer. A listing of this form that names no ref, or does not
 parse, is unreadable, naming the signer.
 
-main's CI job binds it in its `[signing]`, naming the signer it signs
+A job of main's workflow binds it in its `[signing]`, naming the signer it signs
 as:
 
 ```toml

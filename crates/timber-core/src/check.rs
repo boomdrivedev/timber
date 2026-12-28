@@ -17,15 +17,35 @@ use std::cell::OnceCell;
 
 use timber_seams::{
     ActRefused, Branch, Chain, ChannelId, Check, Component, ComponentName, Digest, DriveStore,
-    Envelope, Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required,
-    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version, Why,
+    Envelope, Held, HeldReports, IndexMeta, InstallationName, Made, Manifest, Moved, Read,
+    Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version,
+    Why,
 };
-use timber_verify::checking::{Chains, Checking, Versions};
+use timber_verify::checking::{Bound, Chains, Checking, Versions};
 
+use crate::moves::Counting;
 use crate::stored::{self, Stored};
 use crate::{landed, History, Landed, BOUND, LOCAL};
 
 pub use timber_verify::check::*;
+
+/// `made`, the signature of a move that is being made, is one of a signer
+/// whose listing has not ended: a lapsed signer's older signatures count,
+/// and it makes no new one (a-lapsed-signers-signature-is-made-and-expired).
+pub fn not_lapsed(made: &Made) -> SeamResult<()> {
+    if !made.expired {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Policy, BOUND),
+        Why::Said,
+        Some(format!(
+            "the listing [signers.{}] has ended, and an ended listing signs no new move; what \
+             it signed before counts still",
+            made.signer
+        )),
+    ))
+}
 
 /// What a check judges: a version by its name, resolved in the store
 /// before anything of it is read
@@ -136,6 +156,7 @@ impl<'a> Gathered<'a> {
         Checking {
             versions: self,
             chains: &self.chains,
+            bound: self,
             policy: self.seams.policy.as_ref(),
             signers: &self.seams.signers,
         }
@@ -155,6 +176,7 @@ impl<'a> Gathered<'a> {
         let located = self.located()?;
         Ok(Found {
             revision: located.landed.revision().clone(),
+            results: located.landed.results().map(<[_]>::to_vec),
             store: located.stored.name.clone(),
         })
     }
@@ -181,6 +203,26 @@ impl<'a> Gathered<'a> {
                 acted: self.asked.acted,
             },
         )
+    }
+}
+
+impl Bound for Gathered<'_> {
+    /// What `bound` held ([`Counting`]), its policy read at the landed head
+    /// for a new move, and for a recorded head, whose claims are given as
+    /// counted, at the revision that the head names
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+        let at_head = self.asked.at_head;
+        let counting = Counting::of(self.seams, self.history, at_head);
+        let named = self.asked.counted.map(|satisfied| &satisfied.revision);
+        let landed = match named {
+            Some(named) if named != at_head.revision() => self.landed(named)?,
+            _ => None,
+        };
+        match &landed {
+            Some(landed) => counting.read_at(landed).held(bound, index),
+            None => counting.held(bound, index),
+        }
     }
 }
 

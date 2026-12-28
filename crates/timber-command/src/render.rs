@@ -303,12 +303,24 @@ mod tests {
         not(&mut out, "", &read).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
-            "the landing (fake) could not read a\\n:\\u{3a}error:\\u{3a}b\nfirst\nsecond\n"
+            "the landing (fake) could not read a\\n::error::b\nfirst\nsecond\n"
         );
         let line = told(&report(Some("x\r\n::error::y"), true));
         assert!(
-            line.ends_with("made by x\\r\\n:\\u{3a}error:\\u{3a}y; counts"),
+            line.ends_with("made by x\\r\\n::error::y; counts"),
             "{line}"
+        );
+    }
+
+    #[test]
+    fn an_address_in_a_reason_is_printed_as_it_is() {
+        let source = timber_seams::Source::new(timber_seams::Seam::Store, "registry");
+        let read = SeamError::unreadable(&source, "https://[::1]:5000/v2/", None);
+        let mut out = Vec::new();
+        not(&mut out, "", &read).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "the store (registry) could not read https://[::1]:5000/v2/\n"
         );
     }
 

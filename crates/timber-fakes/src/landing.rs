@@ -1,5 +1,5 @@
 //! The fake landing: the revisions each branch landed, the judging
-//! revision each landing names, the verdicts recorded for each and the
+//! revision and the signed results each landing names, the verdicts recorded for each and the
 //! results recorded at each, as a test scripts them, and what it held when
 //! it last answered, which it answers as last fetched once made
 //! unreachable; and what it answers to an ask for a check, which it runs
@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    AskState, AskedCheck, AsksAnswered, Branch, Check, IsLanded, Landing, NoAsk, Read, Revision,
-    Seam, SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts, Why,
+    AskState, AskedCheck, AsksAnswered, Branch, Check, IsLanded, Landing, NamedResult, NoAsk, Read,
+    Revision, Seam, SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -25,11 +25,13 @@ pub enum LandingOp {
 }
 
 /// What each branch landed, each revision with the judging revision its
-/// landing names, the verdicts recorded for each revision, and apart from
-/// them the results recorded at each.
+/// landing names, the signed results that each landing names, the verdicts
+/// recorded for each revision, and apart from them the results recorded at
+/// each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Held {
     landed: BTreeMap<Branch, BTreeMap<Revision, Option<Revision>>>,
+    named: BTreeMap<(Branch, Revision), Vec<NamedResult>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
     checks: BTreeMap<Revision, Vec<Verdict>>,
     unread: BTreeMap<Revision, Vec<UnreadRecord>>,
@@ -40,6 +42,12 @@ impl Held {
     /// none; `None` where the branch has not landed it.
     fn landed(&self, branch: &Branch, revision: &Revision) -> Option<Option<Revision>> {
         self.landed.get(branch)?.get(revision).cloned()
+    }
+
+    /// The signed results that `revision`'s landing on `branch` names.
+    fn named(&self, branch: &Branch, revision: &Revision) -> Vec<NamedResult> {
+        let landing = (branch.clone(), revision.clone());
+        self.named.get(&landing).cloned().unwrap_or_default()
     }
 
     fn verdicts(&self, revision: &Revision) -> Vec<Verdict> {
@@ -119,6 +127,15 @@ impl FakeLanding {
         self.landing(branch, revision, Some(judging.clone()));
     }
 
+    /// The landing of `revision` on `branch` names `result`, after those it
+    /// named before; asked of any other revision, or where `branch` has not
+    /// landed this one, landed names none of it.
+    pub fn names_result(&self, branch: &Branch, revision: &Revision, result: NamedResult) {
+        let landing = (branch.clone(), revision.clone());
+        let mut state = self.state();
+        state.held.named.entry(landing).or_default().push(result);
+    }
+
     fn landing(&self, branch: &Branch, revision: &Revision, judging: Option<Revision>) {
         self.state()
             .held
@@ -185,9 +202,14 @@ impl Landing for FakeLanding {
         let given = json!({ "branch": branch, "revision": revision });
         let what = format!("branch {branch}");
         self.ask(LandingOp::Landed, given, what.clone(), |s, source| {
-            let (landed, read) = s.read(source, what, |h| h.landed(branch, revision))?;
+            let ((landed, results), read) = s.read(source, what, |h| {
+                let landed = h.landed(branch, revision);
+                let results = landed.as_ref().map(|_| h.named(branch, revision));
+                (landed, results.unwrap_or_default())
+            })?;
             Ok(IsLanded {
                 landed: landed.is_some(),
+                results,
                 judging: landed.flatten(),
                 read,
             })
@@ -424,6 +446,7 @@ mod tests {
             IsLanded {
                 landed: true,
                 judging: Some(Revision::new("4f2a9c1")),
+                results: vec![],
                 read: Read::Kept {
                     at: NOW,
                     said: "connection refused".into()

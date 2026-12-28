@@ -41,17 +41,19 @@ setup = "proto"
 # No gate requires #check-timber until timber.yml is as `timber init actions`
 # writes it: `timber check` refuses the credentials it hands to the action's
 # input. Until then, by hand: `sluice exec main -- moon run cli:policy`.
-#
-# Each output's task too, so a bolt's version carries the files a version of
-# main does.
 [branches."bolt/*"]
 require = [
   "#check-static",
-  "#check-fast",
-  "cli:dist-x86_64-linux",
-  "cli:dist-aarch64-linux",
-  "cli:dist-aarch64-darwin",
-  "site:release",
+  # A bolt's slow tests run elsewhere, before the bolt goes to main, and a
+  # merge into a bolt waits for no archive. main still asks for them all.
+  # With each output's task back, a bolt's version carries the files a version
+  # of main does.
+  # "#check-fast",
+  # "#check-tools",
+  # "cli:dist-x86_64-linux",
+  # "cli:dist-aarch64-linux",
+  # "cli:dist-aarch64-darwin",
+  # "site:release",
 ]
 systems = ["macos-arm64"]
 parallel = 2
@@ -72,6 +74,7 @@ trust = ["sessions", "forge"]
 require = [
   "#check-static",
   "#check-fast",
+  "#check-tools",
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
   "cli:dist-aarch64-darwin",

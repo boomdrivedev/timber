@@ -1,6 +1,6 @@
 //! A run record as sluice writes it, in either of its two forms, read
-//! into the seams' envelope whole and written back as sluice wrote it, so
-//! every byte sluice wrote is carried
+//! into the seams' envelope whole and written back as sluice wrote it
+//! ([`timber_verify::run::written`]), so every byte sluice wrote is carried
 //! (timber-signs-only-what-its-own-party-observed,
 //! a-run-record-is-an-in-toto-statement-in-a-dsse-envelope):
 //!
@@ -24,30 +24,14 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use timber_seams::{Envelope, Signature, SignerId};
 use timber_verify::profiles::signer::workflow::CARRIED;
+use timber_verify::run::Dsse;
 
 /// The media type of the one form of Sigstore bundle sluice writes.
 pub(super) const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
-
-/// The envelope's JSON, its fields in the order sluice writes them.
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Dsse {
-    payload: String,
-    payload_type: String,
-    signatures: Vec<DsseSignature>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DsseSignature {
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    keyid: String,
-    sig: String,
-}
 
 /// What this reader takes of a Sigstore bundle: its media type, which
 /// tells a bundle from a bare envelope, and its DSSE envelope. The rest
@@ -135,39 +119,13 @@ fn opened(dsse: Dsse, signer: &SignerId) -> Result<Envelope, String> {
     })
 }
 
-/// `envelope` as sluice wrote it: the bundle its one signature carries,
-/// byte for byte, for a pool's record; DSSE's own form for a host's.
-pub(super) fn write(envelope: &Envelope) -> Vec<u8> {
-    if let Some(bundle) = carried(envelope) {
-        return bundle.as_bytes().to_vec();
-    }
-    serde_json::to_vec(&Dsse {
-        payload: STANDARD.encode(&envelope.payload),
-        payload_type: envelope.payload_type.clone(),
-        signatures: envelope
-            .signatures
-            .iter()
-            .map(|s| DsseSignature {
-                keyid: s.keyid.clone(),
-                sig: STANDARD.encode(&s.sig),
-            })
-            .collect(),
-    })
-    .expect("an envelope is plain data")
-}
-
-/// The bundle `envelope`'s one signature carries whole, where it
-/// carries one.
-fn carried(envelope: &Envelope) -> Option<&str> {
-    envelope.sole()?.material.as_ref()?.get(CARRIED)?.as_str()
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use ssh_key::SshSig;
     use timber_seams::{ClaimKind, Digest, NamedSigner, SignedAs, Signer, IN_TOTO};
     use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
+    use timber_verify::run::written;
 
     use super::super::fixtures::{HOST, NAMED, NAMED_KEY, NAMED_STATEMENT, POOL};
     use super::*;
@@ -207,10 +165,10 @@ mod tests {
         fn every_envelope_reads_back_whole_and_writes_back_byte_for_byte(
             envelope in envelopes()
         ) {
-            let written = write(&envelope);
-            let read = read(&written, &SignerId::new("forge")).unwrap();
+            let bytes = written(&envelope);
+            let read = read(&bytes, &SignerId::new("forge")).unwrap();
             prop_assert_eq!(&read, &envelope);
-            prop_assert_eq!(write(&read), written);
+            prop_assert_eq!(written(&read), bytes);
         }
     }
 
@@ -232,7 +190,7 @@ mod tests {
         assert!(signature
             .sig
             .starts_with(b"-----BEGIN SSH SIGNATURE-----\n"));
-        assert_eq!(write(&envelope), HOST.as_bytes());
+        assert_eq!(written(&envelope), HOST.as_bytes());
     }
 
     /// A pool's record is read from its bundle, and its signature carries
@@ -251,7 +209,7 @@ mod tests {
         let [signature] = <[Signature; 1]>::try_from(envelope.signatures.clone()).unwrap();
         assert_eq!(signature.signer, SignerId::new("forge"));
         assert_eq!(signature.material, Some(json!({ "bundle": POOL })));
-        assert_eq!(write(&envelope), POOL.as_bytes());
+        assert_eq!(written(&envelope), POOL.as_bytes());
     }
 
     /// sluice's example of a run that names its files is the one that

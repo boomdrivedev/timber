@@ -93,4 +93,4 @@ layer of checks or a commit check
 #### Scenario: The gate requires no job of CI's
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** each branch it names requires moon's tasks by the tags `#check-static` and `#check-fast`, and by each output's task, and no branch requires a job of a workflow
+- **THEN** each branch it names requires moon's tasks by the tag `#check-static`, `main` by `#check-fast`, `#check-tools` and each output's task too, and no branch requires a job of a workflow

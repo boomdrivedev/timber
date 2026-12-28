@@ -1,8 +1,9 @@
 # policy-moves Specification
 
 ## Purpose
-`timber follow`, the move the policy makes, which main's CI job runs as
-a step of its own after its publish: each channel that follows each
+`timber follow`, the move the policy makes, which a host that signs as one
+of the channel's promoters runs as a step of its own after a publish: each
+channel that follows each
 publish, on a publish, and each channel an `after` makes, on its
 installations' reports, each checked as every move is and signed by one
 of the channel's promoters (`a-channel-move-is-signed-by-whoever-makes-it`).
@@ -11,12 +12,12 @@ of the channel's promoters (`a-channel-move-is-signed-by-whoever-makes-it`).
 
 ### Requirement: The policy's move on a publish moves each channel that follows each publish
 
-`timber follow <version>`, which main's CI job runs after its publish,
-SHALL move each auto channel of the version's component bound to no
-other and coming after no installation to the version's index, as the
-policy's move, for the branch and component it is given, and no manual
-channel (`publish-offers-only-what-the-verdicts-name-and-moves-nothing`). A
-publish SHALL move no channel, and SHALL tell nothing to move one (20,
+`timber follow <version>`, run after a publish by a host that signs as one of
+the channel's promoters, SHALL move each auto channel of the version's
+component bound to no other and coming after no installation to the version's
+index, as the policy's move, and no manual channel
+(`publish-offers-only-what-the-verdicts-name-and-moves-nothing`). A publish
+SHALL move no channel, and SHALL tell nothing to move one (20,
 `the-core-starts-nothing-after-an-offer-or-a-landing`).
 
 #### Scenario: S3, beta moves on the policy's move
@@ -110,14 +111,12 @@ with nothing signed or appended for it
 
 ### Requirement: The policy's move is signed by one of the channel's promoters
 
-The policy's move SHALL be signed by the host's signer, main's CI job's
-workflow identity in a run on the governed branch, which SHALL be among
-the channel's promoters (9, C.9,
+The policy's move SHALL be signed by the host's signer, a key or a workflow's
+identity, which SHALL be among the channel's promoters (9, C.9,
 `a-channel-move-is-signed-by-whoever-makes-it`). Where it is not, that
-channel's answer SHALL be refused naming the host's signer and the
-channel's promoters, before anything is signed, and nothing SHALL be
-appended for it. A policy that lets no signer claim a promotion moves no
-channel.
+channel's answer SHALL be refused naming the host's signer and the channel's
+promoters, before anything is signed, and nothing SHALL be appended for it. A
+policy that lets no signer claim a promotion moves no channel.
 
 #### Scenario: A following channel the host may not promote
 
@@ -139,13 +138,18 @@ channel.
 - **WHEN** the policy lists `main` by `https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main` among `beta`'s promoters, and `timber follow 0.2.0` runs in a run of that workflow on `main` whose host binds `[signing]` to the job's workflow identity as `main`
 - **THEN** `beta`'s promotion is signed with a certificate for that identity, carries its certificate and the log's entry, names `ci` as its asker's kind, and counts at an apply of an installation on `beta`
 
-### Requirement: The policy's move names main's CI job and its cause
+#### Scenario: A computer's key signs beta's move
 
-The policy's move SHALL name `ci`, main's CI job, as its asker's kind,
-and its cause: on a publish, the version's revision and the index its
-name resolved to, for a channel bound to another as for one bound to
-none; on reports, the digest of each report it moved on, each among the
-claims the promotion names as counted
+- **WHEN** the policy lists `studio` by its host key among `beta`'s promoters, `0.2.0` was published by a host that signs as `studio`, and `timber follow 0.2.0` runs on that host, outside any workflow
+- **THEN** `beta`'s promotion is signed by `studio`'s key, names `ci` as its asker's kind, and counts at an apply of an installation on `beta`
+
+### Requirement: The policy's move names its kind and its cause
+
+The policy's move SHALL name `ci`, the name of the policy's kind of move
+whatever executor makes it, as its asker's kind, and its cause: on a publish,
+the version's revision and the index its name resolved to, for a channel bound
+to another too; on reports, the digest of each report it moved on, each among
+the claims the promotion names as counted
 (`a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
 
 #### Scenario: beta's approvers and a publish
@@ -298,8 +302,8 @@ record none.
 
 ### Requirement: A move the policy has made already appends nothing
 
-Where a channel's head already moved it to the index the policy's move
-would move it to, the move SHALL sign and append nothing, its answer
+Where a channel's head that counts already moved it to the index the policy's
+move would move it to, the move SHALL sign and append nothing, its answer
 SHALL say the channel is there already, and the store SHALL be brought
 to the promotion chain. Run again with nothing new, `timber follow` SHALL append
 nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
@@ -313,6 +317,31 @@ nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
 
 - **WHEN** `timber follow` moved `second` to `0.4.0` on `first`'s report, and runs again before any installation reports anything new
 - **THEN** nothing is appended to `second`'s chain, and the answer for `second` says it is there already
+
+### Requirement: A head that does not count is moved from anew
+
+A head that does not count SHALL never be answered as there already, for the
+policy's move and for a person's ask alike. The move SHALL be made anew
+after it, to the head's own version too. Where it cannot be told whether the
+head counts, nothing SHALL be signed.
+
+#### Scenario: A promoter moves the channel to the same version
+
+- **WHEN** the head of `beta`'s chain moved it to `0.2.0`, signed by no promoter of `beta`, and `main`'s job runs `timber follow 0.2.0`
+- **THEN** a move of `beta` to `0.2.0` that `main` signed is appended after it, and `beta`'s name follows
+
+### Requirement: A version of the bound channel is passed over where no counted move held it
+
+A move on requirements SHALL pass over a version to which no move of the
+bound channel that counts moved it, for the next older version that one did.
+Where every version is passed over, the move SHALL be refused naming the
+newest move of the bound channel to the newest of them and why it does not
+count (`move-checks`).
+
+#### Scenario: An older version that beta held
+
+- **WHEN** the one move of `beta` to `0.3.0` does not count, its move to `0.2.0` does, and every requirement of `stable` holds for both
+- **THEN** `timber follow` moves `stable` to `0.2.0`
 
 ### Requirement: A channel whose installations disagree is held
 
@@ -426,6 +455,17 @@ which every requirement holds
 
 - **WHEN** `eu` comes after `us`, names `soak_time = "1h"` and requires a passed test of `smoke` on `us`, `us` has run `0.4.0` for two hours, and `0.4.0`'s index carries that test
 - **THEN** `timber follow` moves `eu`'s channel to `0.4.0`
+
+### Requirement: A move on requirements is held back by no head that does not count
+
+Where the channel's head does not count, a move on requirements SHALL judge
+each version that its bound channel's chain moved to, newest first, whether
+or not it is newer than the one that the head names.
+
+#### Scenario: A head that does not count at a higher version
+
+- **WHEN** the head of `stable`'s chain names `9.9.9`, no promoter of `stable` signed it, `beta` held `1.4.2`, and every requirement of `stable` holds for it
+- **THEN** `timber follow` moves `stable` to `1.4.2`
 
 ### Requirement: A move on requirements names each claim as its cause
 
@@ -542,3 +582,21 @@ SHALL carry them in its JSON.
 
 - **WHEN** `stable` waits for `1.4.3`, `cli:test-tools` missing and `cli:test-e2e` failed by `forge`
 - **THEN** its line names `1.4.3`, `cli:test-tools` missing and `cli:test-e2e` failed by `forge`, and its JSON names both with the same standing
+
+### Requirement: The policy's move states its executor
+
+Each move that the policy makes SHALL state in its signed body the executor
+that made it: the name of the signer that it is signed as, and that the
+executor was not confined. It SHALL state no confined executor, whatever
+machine it runs on, and SHALL name no host
+(`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A computer's move
+
+- **WHEN** `timber follow 0.2.0` runs on a host that signs as `studio`
+- **THEN** `beta`'s promotion states the executor `studio`, not confined
+
+#### Scenario: A workflow's move on reports
+
+- **WHEN** a workflow's run that signs as `main` moves a channel on its installations' reports
+- **THEN** the promotion states the executor `main`, not confined, in the same form

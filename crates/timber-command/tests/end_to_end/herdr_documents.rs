@@ -134,6 +134,7 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
             asked_by: Some(SignerId::new("ci")),
             asker: Some(Asker::Ci),
             cause: None,
+            executor: None,
             policy: Satisfied {
                 revision: policy.clone(),
                 claims: vec![Digest::of(

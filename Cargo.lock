@@ -8685,6 +8685,7 @@ dependencies = [
  "http 1.5.0",
  "inquire",
  "insta",
+ "jiff 1.1.0",
  "libc",
  "livestore",
  "livestore-schema",

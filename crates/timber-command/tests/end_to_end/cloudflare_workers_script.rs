@@ -376,13 +376,16 @@ fn a_deploy_that_cloudflare_does_not_list_yet_marks_no_other_version() {
 // Requirement: The cloudflare_workers adapter reads the mark of the latest deployment
 
 #[test]
-fn a_read_installs_from_the_lockfile_and_runs_no_install_script() {
+fn an_apply_and_a_read_install_from_the_lockfile_and_run_no_install_script() {
     let world = World::new();
     let version = world.publish("one");
     world.apply(&version).unwrap();
+    assert!(
+        !world.at.join("scripts").exists(),
+        "the apply ran an install script"
+    );
     let modules = world.checkout.path.join("site/node_modules");
     fs::remove_dir_all(&modules).unwrap();
-    let _ = fs::remove_file(world.at.join("scripts"));
     assert_eq!(world.current(), Ok(version.index().clone()));
     assert!(modules.exists(), "nothing was installed");
     assert!(
@@ -394,6 +397,32 @@ fn a_read_installs_from_the_lockfile_and_runs_no_install_script() {
         "",
         "the read changed the checkout"
     );
+}
+
+// Requirement: A definition's packages are installed from the program's lockfile
+
+/// bun's own words of a lockfile that does not fit are those that timber
+/// knows it by, and with no lockfile bun is not asked.
+#[test]
+fn a_site_whose_lockfile_does_not_fit_or_is_not_there_is_refused() {
+    let mut world = World::new();
+    let refused = |answer: SeamResult<()>| match answer {
+        Err(SeamError::Refused(r)) => r.said.unwrap_or_default(),
+        other => panic!("answered {other:?}, not refused"),
+    };
+    let list = world.checkout.path.join("site/package.json");
+    let mut names: Value = serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+    names["dependencies"] = json!({ "another": "file:./wrangler" });
+    fs::write(&list, names.to_string()).unwrap();
+    world.revision = world.checkout.commit("feat: one more package");
+    let said = refused(world.apply(&world.publish("one")));
+    assert!(said.contains("does not fit"), "{said}");
+
+    fs::remove_file(world.checkout.path.join("site/bun.lock")).unwrap();
+    world.revision = world.checkout.commit("feat: no lockfile");
+    let said = refused(world.apply(&world.publish("two")));
+    assert!(said.contains("no bun.lock"), "{said}");
+    assert!(world.asked().is_empty(), "wrangler was run");
 }
 
 // Requirement: The cloudflare_workers adapter never guesses what runs

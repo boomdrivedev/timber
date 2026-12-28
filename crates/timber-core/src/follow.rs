@@ -1,5 +1,6 @@
-//! The policy's move on a publish, `timber follow <version>`, which main's
-//! CI job runs as a step of its own after its publish: each auto channel
+//! The policy's move on a publish, `timber follow <version>`, which a
+//! host that signs as one of a channel's promoters, a computer or a
+//! workflow, runs as a step of its own after a publish: each auto channel
 //! of the version's component that comes after no installation moved to
 //! the version's index, each judged as every move is
 //! ([`check`](crate::check)) and signed by the host's signer as one of the
@@ -34,6 +35,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Subject};
+use crate::moves::Counting;
 use crate::promotion::{moved, Asking, Move, Moving};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
@@ -43,7 +45,7 @@ use crate::{
 /// What the policy's move on a publish is asked: the version, of the one
 /// component named or the only one declared, on the branch whose landed
 /// head holds the policy; the identity of the host running it, which
-/// signs each move as main's CI job and is recorded as who asked; and the
+/// signs each move as one of its channel's promoters and is recorded as who asked; and the
 /// moment of the act, in seconds since the Unix epoch, so the core reads
 /// no clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -237,7 +239,7 @@ fn publish_followed(
         .into_iter()
         .filter_map(|listed| {
             let held = check::held_by(
-                &check::Chained(seams.drive_store.as_ref()),
+                &Counting::of(seams, history, &at_head),
                 &listed,
                 &judging.index,
             );

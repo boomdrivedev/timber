@@ -43,6 +43,22 @@ another revision or holds a change to a tracked file.
 - **WHEN** the checkout's head is not the revision the index names
 - **THEN** the apply is refused naming both revisions, and `alchemy` is not run
 
+### Requirement: The alchemy adapter installs the program's packages
+
+The definition SHALL name `packages = "bun"`, so the program's packages
+are installed from its own lockfile before the deploy and before the
+read, which loads the program too (`adapter-definitions`).
+
+#### Scenario: A fresh checkout
+
+- **WHEN** a stage is applied in a checkout whose program has a `bun.lock` and no `node_modules`
+- **THEN** `bun install --frozen-lockfile --ignore-scripts` is run in the program's folder, and then `alchemy deploy`
+
+#### Scenario: An install that fails
+
+- **WHEN** the install exits 1
+- **THEN** the apply answers unreadable in bun's last lines, and `alchemy deploy` is not run
+
 ### Requirement: The alchemy adapter's deploy asks in a terminal and is given yes in a job
 
 Where timber runs in a terminal, the deploy SHALL have it and SHALL be

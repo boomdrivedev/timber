@@ -55,7 +55,7 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 
 /// The answer over `signer`'s ref on `remote`, which points at no commit and so
 /// holds no record that can be read.
-fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
+pub(super) fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
     SeamError::unreadable(
         source,
         format!("{remote} {}", printable(&format!("{RUNS}{signer}"))),
@@ -185,7 +185,8 @@ impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
     /// given: each read once, by its blob, for the life of the handle. A
-    /// record that cannot be read, and a ref that points at no commit, is
+    /// record that cannot be read, found under the revision asked for, and a
+    /// ref that points at no commit, which holds nothing under any, is
     /// answered beside them as the signer's, stops no other record, and is kept to be
     /// named ([`Landing::passed_over`](timber_seams::Landing::passed_over)).
     pub(super) fn held(
@@ -202,6 +203,7 @@ impl Sluice {
                 self.pass_over((signer, ""), &not);
                 unread.push(UnreadRecord {
                     signer: SignerId::new(signer.clone()),
+                    of_revision: false,
                     why: not,
                 });
                 continue;
@@ -248,6 +250,7 @@ impl Sluice {
                             self.pass_over((&signer, &path), &not);
                             unread.push(UnreadRecord {
                                 signer: SignerId::new(signer),
+                                of_revision: true,
                                 why: not,
                             });
                             continue;
@@ -329,6 +332,7 @@ pub(super) mod tests {
     use timber_seams::{Seam, IN_TOTO};
     use timber_verify::run::files::Files;
 
+    use super::super::as_written;
     use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL};
     use super::*;
 
@@ -423,7 +427,7 @@ pub(super) mod tests {
             ]
         );
         for verdict in &read {
-            assert_eq!(dsse::write(&verdict.envelope), bytes);
+            assert_eq!(as_written(&verdict.envelope), bytes);
             assert_eq!(verdict.envelope.signatures[0].keyid, "SHA256:b0x");
             assert_eq!(
                 verdict.found,
@@ -601,7 +605,7 @@ pub(super) mod tests {
         let host = record(&source(), REMOTE, "box", path, NAMED.as_bytes()).unwrap();
         let pool = record(&source(), REMOTE, "box", path, &bundle).unwrap();
         assert_eq!(pool.run, host.run);
-        assert_eq!(dsse::write(&pool.envelope), bundle);
+        assert_eq!(as_written(&pool.envelope), bundle);
         let mut unbundled = pool.envelope.clone();
         assert!(unbundled.signatures[0].material.take().is_some());
         assert_eq!(unbundled, host.envelope);
@@ -706,8 +710,8 @@ pub(super) mod tests {
         assert_eq!(
             not.to_string(),
             "the landing (sluice) could not read origin refs/sluice/runs/box:c0ffee/x\\n\
-             :\\u{3a}warning:\\u{3a}y\\u{1b}[2J.json; it said: the envelope holds a\\n\
-             :\\u{3a}error:\\u{3a}b, not an in-toto statement"
+             ::warning::y\\u{1b}[2J.json; it said: the envelope holds a\\n\
+             ::error::b, not an in-toto statement"
         );
     }
 

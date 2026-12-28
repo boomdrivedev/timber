@@ -107,4 +107,14 @@ pub trait Signer {
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). It reads the
     /// listing's text alone: no file, no key and no service.
     fn reads(&self, listing: &NamedSigner) -> bool;
+
+    /// Whether `listing` names a key, whose signatures are made in no run:
+    /// yes for a listing of a key's own form alone, and never for one under
+    /// a root. A profile that does not say answers no, so a workflow's
+    /// signature that names no run is never taken for a key's
+    /// (`a-channels-policy-says-which-executors-it-trusts`). It reads the
+    /// listing alone, as [`Signer::reads`] does.
+    fn lists_a_key(&self, _listing: &NamedSigner) -> bool {
+        false
+    }
 }

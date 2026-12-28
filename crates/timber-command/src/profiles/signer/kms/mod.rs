@@ -345,4 +345,9 @@ impl Signer for Kms {
     fn reads(&self, listing: &NamedSigner) -> bool {
         half::Kms.reads(listing)
     }
+
+    /// As timber-verify's half answers it.
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        half::Kms.lists_a_key(listing)
+    }
 }

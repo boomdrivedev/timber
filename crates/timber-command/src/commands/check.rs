@@ -1509,6 +1509,7 @@ kinds = [\"verdict\"]
                 revision: s.head.clone(),
                 index: index.clone(),
             }),
+            executor: None,
             policy: Satisfied {
                 revision: s.head.clone(),
                 claims: vec![],

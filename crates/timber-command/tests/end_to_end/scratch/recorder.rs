@@ -188,6 +188,27 @@ impl Recorder {
     /// the branch moved to the last, and pushed where a remote is bound,
     /// only where `done`.
     pub fn land_entries(&self, entries: &[&str], done: bool, judged_at: &[&str]) -> Landed {
+        let judged: Vec<(&str, &str)> = judged_at
+            .iter()
+            .map(|at| ("Sluice-Judged-At", *at))
+            .collect();
+        self.land_with(entries, done, &judged)
+    }
+
+    /// One submission landed, its landing commit naming the revision before
+    /// it as the one whose gate judged it and carrying a
+    /// `Sluice-Signed-Result` for each of `results`; the commit's id.
+    pub fn land_naming(&self, results: &[&str]) -> String {
+        let from = self.repo.head();
+        let entry = self.entry("feat: an entry whose check made files");
+        let mut trailers = vec![("Sluice-Judged-At", from.as_str())];
+        trailers.extend(results.iter().map(|r| ("Sluice-Signed-Result", *r)));
+        self.land_with(&[&entry], true, &trailers).commits.remove(0)
+    }
+
+    /// [`Recorder::land_entries`], each landing commit carrying each of
+    /// `trailers`, a key and its value, after sluice's own.
+    fn land_with(&self, entries: &[&str], done: bool, trailers: &[(&str, &str)]) -> Landed {
         let combination = self.repo.git(&[
             "commit-tree",
             "HEAD^{tree}",
@@ -196,9 +217,9 @@ impl Recorder {
             "-m",
             "a candidate",
         ]);
-        let judged: String = judged_at
+        let trailers: String = trailers
             .iter()
-            .map(|at| format!("\nSluice-Judged-At: {at}"))
+            .map(|(key, value)| format!("\n{key}: {value}"))
             .collect();
         let mut before = self.repo.head();
         let mut commits = Vec::new();
@@ -220,7 +241,7 @@ impl Recorder {
                      Sluice-Submission: {id}\n\
                      Sluice-From: unit/{id} (unit/{id})\n\
                      Sluice-Tested: {combination}\n\
-                     Sluice-Result: passed (1 run, 0 replayed){judged}"
+                     Sluice-Result: passed (1 run, 0 replayed){trailers}"
                 ),
             ]);
             commits.push(before.clone());

@@ -1,6 +1,10 @@
 # timber's own alchemy adapter: a stage of an Alchemy program, deployed
 # at the version's revision and read from its stack's output, which the
 # program records `timber` in (timber-meets-each-system-through-an-adapter).
+# The program's packages are installed from its own lockfile before the
+# deploy and before the read, which loads the program too. So a program needs
+# a `bun.lock`, committed beside it or at its workspace's root, and the host
+# needs `bun`.
 # In a terminal, Alchemy shows its plan and asks the person there; with
 # none, as in a job, the deploy is given `--yes`, since no one is there to
 # ask.
@@ -8,6 +12,7 @@
 [adapters.alchemy]
 at_revision = true
 folder = "{{folder}}"
+packages = "bun"
 credentials = "value"
 drop = ["ALCHEMY_*", "CLOUDFLARE_*"]
 env = { ALCHEMY_HOME = "{{scratch}}", ALCHEMY_TELEMETRY_DISABLED = "1" }

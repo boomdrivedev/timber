@@ -387,6 +387,11 @@ impl Signer for HostKey {
     fn reads(&self, listing: &NamedSigner) -> bool {
         half::HostKey::at(0).reads(listing)
     }
+
+    /// As timber-verify's half answers it.
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        half::HostKey::at(0).lists_a_key(listing)
+    }
 }
 
 /// Seconds since the epoch, now, by the system's clock.

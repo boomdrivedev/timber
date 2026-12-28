@@ -34,6 +34,10 @@
 //! none, as in a job, such as `--yes`: the same runs in both places, and
 //! only the asking differs.
 //!
+//! A definition may name `packages`, what installs the packages of the
+//! program its runs run, from the program's own lockfile, before any run of
+//! its apply or its read ([`super::packages`]).
+//!
 //! A definition may name `code`, a code of timber's own that reads its
 //! system where one run does not say enough ([`super::code`]). It then
 //! names, under `runs`, each run that code asks for by its role, and no
@@ -54,6 +58,7 @@ use timber_verify::policy::{
 };
 
 use super::code::{self, Declared, Role, CODES};
+use super::packages::Installer;
 
 /// What timber gives every run, beside the settings: the installation's
 /// component, its name, an empty folder of the operation's own, and the
@@ -278,6 +283,9 @@ pub struct Definition {
     pub origin: String,
     pub at_revision: bool,
     pub folder: Option<String>,
+    /// What installs its program's packages before its runs, where it
+    /// names one.
+    pub packages: Option<Installer>,
     pub credentials: Option<Handed>,
     /// The variable its one credential is handed in, where it names one:
     /// its installations then name that credential by `credential`.
@@ -564,6 +572,22 @@ impl Reader<'_> {
                  runs run in",
             )),
         }
+    }
+
+    fn packages(&self, value: Option<&toml::Value>) -> Result<Option<Installer>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        value
+            .as_str()
+            .and_then(Installer::named)
+            .map(Some)
+            .ok_or_else(|| {
+                self.no(format!(
+                    "names packages = {value}, and packages is \"bun\", which installs the \
+                     program's packages from its bun.lock before any run"
+                ))
+            })
     }
 
     /// The runs `value` lists, as `place` names them.
@@ -910,11 +934,12 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     let env = reader.env(table.get("env"))?;
     let credential = reader.credential(table.get("credential"), credentials, &env)?;
     let folder = reader.folder(table.get("folder"))?;
+    let packages = reader.packages(table.get("packages"))?;
     let code = reader.code(table.get("code"))?;
     let asking = reader.asking(table.get(ASKING))?;
     let (apply, read, runs) = match code {
         Some(code) => {
-            for key in ["apply", ASKING, "read"] {
+            for key in ["packages", "apply", ASKING, "read"] {
                 if table.contains_key(key) {
                     return Err(reader.no(format!(
                         "names {key} beside code = {:?}: the {} code applies and reads through \
@@ -997,6 +1022,7 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         origin: origin.to_string(),
         at_revision,
         folder,
+        packages,
         credentials,
         credential,
         drop,
@@ -1109,6 +1135,7 @@ mod tests {
                 r#"
                 at_revision = true
                 folder = "{{folder}}"
+                packages = "bun"
                 credentials = "value"
                 credential = "CLOUDFLARE_API_TOKEN"
                 drop = ["ALCHEMY_*", "CLOUDFLARE_API_TOKEN"]
@@ -1146,6 +1173,7 @@ mod tests {
                 origin: ORIGIN.into(),
                 at_revision: true,
                 folder: Some("{{folder}}".into()),
+                packages: Some(Installer::Bun),
                 credentials: Some(Handed::Value),
                 credential: Some("CLOUDFLARE_API_TOKEN".into()),
                 drop: vec!["ALCHEMY_*".into(), "CLOUDFLARE_API_TOKEN".into()],

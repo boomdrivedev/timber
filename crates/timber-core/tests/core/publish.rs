@@ -1308,6 +1308,10 @@ impl timber_seams::Signer for LockedForLinks {
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.0.reads(listing)
     }
+
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        self.0.lists_a_key(listing)
+    }
 }
 
 #[test]

@@ -1361,6 +1361,7 @@ mod tests {
                     revision: landed.clone(),
                     index: index.clone(),
                 }),
+                executor: None,
                 policy: crate::Satisfied {
                     revision: landed,
                     claims: vec![Digest::of(b"acme's provenance")],

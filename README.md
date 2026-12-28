@@ -50,21 +50,23 @@ your account.
 - **serve.** The host's one serving process, at one fixed address: npm
   and Cargo read the checkout's layouts from it, and every repository
   the host knows is a page with its JSON beside it.
-- **follow.** The policy's move, which main's CI job runs as a step of
-  its own after its publish: each auto channel, such as `beta`, moved to
+- **follow.** The policy's move, which a host that signs as one of the
+  channel's promoters, a computer or a workflow, runs as a step of
+  its own after a publish: each auto channel, such as `beta`, moved to
   the version, one bound to another after it and only where it held the
   version, or, with no version, each channel an `after` makes moved to
-  what its installations last reported, each signed by a key the
-  channel's policy names among its promoters.
+  what its installations last reported, each signed by a
+  promoter that the channel's policy names.
 - **promote.** A person's move: a channel such as `stable` moved to a
   version by a claim the person's key signs, one the channel's
   approvers name, appended to its chain in timber's store for the
   drive; a rollback is a promotion back.
 - **apply.** Converges one installation on its channel's head, checking
-  the move first, its signer, the run it was made in, where it moves
+  the move first, its signer, where it moves
   from and the claims the version carries: a policy's move counts only
-  where main's workflow signed it in a run on the governed branch and
-  built each artifact of the version there, a person's move never comes
+  where one of the channel's promoters signed it, a workflow in a run on
+  the governed branch, and one of them built each artifact of the landed
+  version, a person's move never comes
   from a CI job, and each move was told so before it was appended. It
   converges a Nix binary cache through attic, or one machine of a clan
   fleet, whose report is a claim beside the version. It moves no

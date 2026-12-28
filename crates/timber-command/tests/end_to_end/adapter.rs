@@ -34,7 +34,6 @@
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
 use std::io::{Read as _, Write as _};
-use std::net::SocketAddr;
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -274,7 +273,9 @@ impl Host {
         let (leader, follower) =
             unsafe { (OwnedFd::from_raw_fd(leader), OwnedFd::from_raw_fd(follower)) };
         let mut command = self.command(args);
+        // A person's terminal, though a job runs this test.
         command
+            .env_remove("GITHUB_ACTIONS")
             .stdin(Stdio::from(follower.try_clone().unwrap()))
             .stdout(Stdio::from(follower.try_clone().unwrap()))
             .stderr(Stdio::from(follower));
@@ -351,12 +352,7 @@ impl Host {
     /// own, ending once nothing asks it for `idle`: once its socket
     /// answers, the thread it serves on.
     fn serving(&self, idle: Duration) -> std::thread::JoinHandle<timber_seams::SeamResult<Served>> {
-        use std::sync::atomic::{AtomicU16, Ordering};
-        static NEXT: AtomicU16 = AtomicU16::new(0);
-        // A port of the test's own, beyond the serving process's tests'.
-        let port =
-            28_000 + (std::process::id() % 400) as u16 * 4 + NEXT.fetch_add(1, Ordering::SeqCst);
-        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        let address = scratch::free();
         let host = timber_command::commands::serve::host::Host {
             state: self.drive.join("timber"),
             config: self.config.join("timber/config.toml"),
@@ -479,7 +475,15 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     let state = host.state_of("asked");
     let plan = format!("plan: deploy {version} to {}", state.display());
 
-    let (code, shown) = host.at_terminal(&["apply", "asked"], "Deploy? [y/n] ", || {}, "n");
+    // timber's own question comes first, and a no there runs nothing.
+    let (code, shown) = host.at_terminal(&["apply", "asked"], "live? [y/N] ", || {}, "n");
+    assert_ne!(code, Some(0), "{shown}");
+    assert!(shown.contains("built by"), "{shown}");
+    assert!(!shown.contains(&plan), "{shown}");
+    assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
+
+    let args = ["apply", "asked", "--yes"];
+    let (code, shown) = host.at_terminal(&args, "Deploy? [y/n] ", || {}, "n");
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("not deployed"), "{shown}");
@@ -488,7 +492,7 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     // With no serving process, the apply held the store alone until it
     // let it go to wait; the report it writes after opens it again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked"],
+        &["apply", "asked", "--yes"],
         "Deploy? [y/n] ",
         || host.status_answers_at_once(),
         "y",
@@ -514,7 +518,7 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     // the serving process ends idle meanwhile; the report it writes after
     // takes a way to the store again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked"],
+        &["apply", "asked", "--yes"],
         "Deploy? [y/n] ",
         || {
             host.status_answers_at_once();

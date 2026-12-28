@@ -21,6 +21,7 @@ mod follow;
 mod followed;
 mod history;
 mod in_force;
+mod moves;
 mod notes;
 mod promotion;
 mod prune;

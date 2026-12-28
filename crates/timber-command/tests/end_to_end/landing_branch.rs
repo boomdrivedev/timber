@@ -295,6 +295,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         Ok(IsLanded {
             landed: true,
             judging: None,
+            results: Vec::new(),
             read: Read::Source
         })
     );
@@ -347,6 +348,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         Ok(IsLanded {
             landed: false,
             judging: None,
+            results: Vec::new(),
             read: Read::Source
         })
     );
@@ -366,6 +368,7 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         landed: true,
         judging: None,
         read: Read::Kept { at, said },
+        ..
     }) = fresh.landed(&main_branch(), &pushed)
     else {
         panic!("a landed revision was not answered landed from the copy")
@@ -395,6 +398,7 @@ fn a_commit_that_carries_sluices_trailer_names_no_judging_revision() {
             Ok(IsLanded {
                 landed: true,
                 judging: None,
+                results: Vec::new(),
                 read: Read::Source
             }),
             "{remote:?}"
@@ -417,6 +421,7 @@ fn next_unheld() -> (Scratch, scratch::Repo, Revision) {
 const LANDED: IsLanded = IsLanded {
     landed: true,
     judging: None,
+    results: Vec::new(),
     read: Read::Source,
 };
 
@@ -498,6 +503,7 @@ fn a_remote_that_never_gives_what_it_lists_is_answered_as_one_that_does_not_answ
             landed: true,
             judging: None,
             read: Read::Kept { said, .. },
+            ..
         }) => assert!(said.contains(&missing), "{said}"),
         other => panic!("an object never given was not answered from the copy: {other:?}"),
     }

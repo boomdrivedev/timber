@@ -589,6 +589,7 @@ fn head_moved(
         asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
+        executor: None,
         policy: timber_seams::Satisfied {
             revision: world.start.clone(),
             claims: vec![],

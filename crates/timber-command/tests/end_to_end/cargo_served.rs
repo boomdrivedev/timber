@@ -3,8 +3,8 @@
 //! at four versions and put in a layout store as a publish writes them,
 //! each index but one carrying the promotion a member's move of `beta`
 //! attached, signed on the member's device beside a keyless stand-in, and
-//! the one carrying only the promotion the promoter's host key signed,
-//! made in no run; the consumer's policy requires a promotion by either,
+//! the one carrying only the promotion the promoter's host key signed, of
+//! another repository, whose landing the consumer can't read; the consumer's policy requires a promotion by either,
 //! and counts each only as each apply counts its move
 //! (a-given-layout-admits-what-a-counted-move-reached); the host's one serving process
 //! run in the test at an address of the test's own over the test's host
@@ -33,7 +33,7 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use scratch::{sealed_cargo, Repo, Scratch, POLICY_FILE};
+use scratch::{free, sealed_cargo, Repo, Scratch, POLICY_FILE};
 use serde_json::Value;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
@@ -68,8 +68,10 @@ const UNPROMOTED: &str = "1.2.0";
 const HELD: &str = "1.1.0";
 
 /// A signer the consumer's policy file lists for a promotion by a host
-/// key, as a laptop that moves a channel with its own key is: a `ci` move
-/// it signs is made in no run, so it counts for nothing.
+/// key, as a laptop that moves a channel with its own key is: the versions
+/// here are of another repository than the consumer's, whose landing it can't
+/// read, and a key proves no branch, so a `ci` move it signs counts for
+/// nothing.
 const PROMOTER: &str = "ci";
 
 /// The member whose yes moves a channel, as the consumer's policy file
@@ -276,6 +278,7 @@ impl Publisher {
                 revision: revision.clone(),
                 index: index.clone(),
             }),
+            executor: None,
             policy: Satisfied {
                 revision: revision.clone(),
                 claims: vec![],
@@ -289,8 +292,7 @@ impl Publisher {
 }
 
 /// Who signs a version's promotion: the member, as a person's move signed
-/// on their device, or the promoter's host key, as a `ci` move made in no
-/// run.
+/// on their device, or the promoter's host key, as a `ci` move.
 enum Mover<'a> {
     Member(&'a MemberDevice),
     HostKey(&'a HostKey),
@@ -368,14 +370,6 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     )
     .unwrap();
     host
-}
-
-/// A port for the test's process, never the core's: below the range the
-/// system hands to connections, and above every port the other tests'
-/// processes take.
-fn free() -> SocketAddr {
-    let port = 30_000 + (std::process::id() % 400) as u16 * 5;
-    SocketAddr::from(([127, 0, 0, 1], port))
 }
 
 /// `GET` of `path` asked of the process at `address`: the status and the
@@ -659,8 +653,8 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
             "the refusal names no claim found wanting: {said}"
         );
         assert!(
-            said.contains(&format!("{PROMOTER}'s move was made in no run")),
-            "the refusal does not name the host key's move as made in no run: {said}"
+            said.contains("the landing on main cannot be read here"),
+            "the refusal does not say that the landing is not read: {said}"
         );
     }
 

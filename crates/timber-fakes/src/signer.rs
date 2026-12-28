@@ -1,7 +1,7 @@
 //! The fake signer: the identity at hand, the identities that have
 //! expired, the listings it does not read, the identities a test
-//! scripts as a CI job's, signing in a run, those it scripts as a
-//! member under a root, and the listing it scripts for an identity. A signature is the digest of
+//! scripts as a CI job's, signing in a run, those it scripts as listed by
+//! a key, those it scripts as a member under a root, and the listing it scripts for an identity. A signature is the digest of
 //! the signer's id, the payload's type and the payload, so a changed
 //! claim fails verify and no key is used. It signs a claim in the form that
 //! timber signs in, or in the other within [`form::signed_in`]. The run a signature was made in
@@ -31,7 +31,7 @@ pub enum SignerOp {
 /// The identity at hand, the identities that have expired, the
 /// verifiers of the listings it does not read, the identities that sign
 /// in a CI job's run, by the branch it runs on, none for a run on no
-/// branch, and the identities that are members, by their member id and
+/// branch, the identities that a key lists, and the identities that are members, by their member id and
 /// the root they are certified under.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
@@ -39,6 +39,7 @@ pub struct SignerState {
     expired: BTreeSet<SignerId>,
     unread: BTreeSet<String>,
     runs: BTreeMap<SignerId, Option<Branch>>,
+    keys: BTreeSet<SignerId>,
     stray: BTreeSet<SignerId>,
     members: BTreeMap<SignerId, (MemberId, Root)>,
     /// The listing that `listing_of` answers of each identity's signatures.
@@ -112,9 +113,21 @@ impl FakeSigner {
             .insert(identity.clone(), listing.to_string());
     }
 
-    /// `identity` signs in no run from now, as a key does.
+    /// `identity` signs in no run from now. Its listing names no key, so a
+    /// policy's move that it signs is one made in no run; [`FakeSigner::by_key`]
+    /// scripts a key's.
     pub fn in_no_run(&self, identity: &SignerId) {
         self.state().runs.remove(identity);
+    }
+
+    /// `identity` is listed by a key from now, as a computer's is: it signs
+    /// in no run, and `lists_a_key` says yes of its listing. An identity not
+    /// so scripted is told as none
+    /// (`a-channels-policy-says-which-executors-it-trusts`).
+    pub fn by_key(&self, identity: &SignerId) {
+        let mut state = self.state();
+        state.runs.remove(identity);
+        state.keys.insert(identity.clone());
     }
 
     /// `identity` signs from now with a key that no listing of it names,
@@ -272,6 +285,13 @@ impl Signer for FakeSigner {
             Ok(!s.unread.contains(&listing.verified_by))
         })
         .unwrap_or(false)
+    }
+
+    /// The listing of an identity scripted with [`FakeSigner::by_key`], and
+    /// never one under a root. It is no operation of its own, so no call is
+    /// recorded.
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        listing.root.is_none() && self.state().keys.contains(&listing.id)
     }
 }
 

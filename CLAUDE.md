@@ -95,7 +95,9 @@ When to run tests:
 - Commit the piece, then run `sluice exec <branch>`, the branch your
   work lands on, and change nothing until it ends. It asks Moon for what
   your change affects, saves each pass, and the merge reuses it. A
-  `moon run` by hand saves nothing, and the merge runs it again.
+  `moon run` by hand saves nothing, and the merge runs it again. On a
+  branch that lands on a bolt, write the test and run none: the bolt's
+  whole tests run on another computer before it goes to main.
 - After a failure, run the failed test alone until it passes.
 - Start tests through Moon, not `cargo test`: a run past Moon reuses
   nothing and saves nothing. One test while you debug is the exception.
@@ -111,34 +113,35 @@ outside the devenv shell, whose sluice is older than the host's. A
 repository tool that builds, checks and tests nothing runs through the
 shell per command, `devenv shell -- <command>`.
 
-Every branch's gate requires `check-static` and `check-fast`, for the
-projects a candidate affects, and the archives, `check-binary`, each
-built on its own system on timber's pool, the two Linux ones on its
-Linux runners and the macOS one on its Mac, and the site's archive
-`site:release` on the pool, so a bolt's merge builds the same files as a
-merge into main (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
+Every branch's gate requires `check-static`, for the projects a candidate
+affects. Main's alone requires `check-fast` and `check-tools` too, and the
+archives, `check-binary`, each built on its own system on timber's pool, the two
+Linux ones on its Linux runners and the macOS one on its Mac, and the
+site's archive `site:release` on the pool. A merge into a bolt waits for
+none of these, which departs from
+`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`.
 No gate requires `nix:build`, the flake's package
 (`nix-users-take-each-tool-from-the-boomdrive-flake`), or
 `check-timber`, `timber check` over timber's own checkout: `timber.yml`
 hands its credentials through the action's input, which the installed
 timber reads, and `timber check` asks for the form that `timber init
 actions` writes. Run the gate's layers before a submit with
-`sluice exec main`. The slow layers, `check-tools` and each live check's
-tag, are run by hand, through `sluice exec` too.
+`sluice exec main`. Each live check's tag is run by hand, through
+`sluice exec` too.
 
 | layer | what | about |
 |---|---|---|
 | `check-static` | each project's format, lint and typecheck, a crate's lint, Clippy, being its type check too, the root's read of each crate's license by cargo-deny, the flake's evaluation against no store and the commit messages since the newest tag among them: `sluice exec main -- moon run ':#check-static'` | the gate |
-| `check-fast` | format, lint, each crate's unit and seam tests, the site's build and the check of its pages: `sluice exec main -- moon run ':#check-fast'` | the gate, about two minutes |
+| `check-fast` | format, lint, each crate's unit and seam tests, the site's build and the check of its pages: `sluice exec main -- moon run ':#check-fast'` | main's gate, about two minutes |
 | `check-timber` | `timber check --strict-workflows`, built from the tree, over timber's own `.config/timber.toml` and every workflow: `sluice exec main -- moon run cli:policy` | by hand; it refuses `timber.yml`'s credentials today |
-| `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | by hand |
-| `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | every gate, on the pool |
+| `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | main's gate, on a host |
+| `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | main's gate, on the pool |
 | `check-flake` | the flake's `default` package built, its binary held to the commit, and its log held to timber's own crates, since `libraries`, a Nix build of its own, holds every other one compiled: `sluice exec main -- moon run nix:build`, on a clean tree | by hand |
 
 ## The site
 
 `site/` is the Starlight site at https://timber.dev, the component `site`
-of timber's policy: every gate builds its archive, and timber's apply
+of timber's policy: main's gate builds its archive, and timber's apply
 deploys each version `beta` takes to the Worker `timber-site` through
 `cloudflare_workers`, in `.github/workflows/timber.yml`. `site/README.md`
 says where its pages and diagram live.

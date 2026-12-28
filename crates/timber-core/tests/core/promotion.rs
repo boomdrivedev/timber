@@ -99,22 +99,22 @@ fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
 /// Two published versions of `lib` and their indexes.
-struct Two {
-    world: World,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Two {
+    pub(crate) world: World,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
 /// index carrying the gate's acceptance and the second signer's rebuild,
 /// the policy for `stable` requiring both, and the host's signer holding
 /// the gate's identity.
-fn two() -> Two {
+pub(crate) fn two() -> Two {
     two_recorded_as(&world::store().profile)
 }
 
@@ -516,6 +516,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                                 asked_by: None,
                                 asker: Some(Asker::Person),
                                 cause: None,
+                                executor: None,
                                 policy: Satisfied {
                                     revision: world.head.clone(),
                                     claims: claims_of(&store, index, ClaimKind::Rebuild),
@@ -1455,6 +1456,7 @@ fn attached_promotion(
         asked_by: Some(SignerId::new(as_)),
         asker,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![],
@@ -2742,4 +2744,18 @@ fn claim_form_moves_follows_and_goes_back_over_a_chain_of_both_forms() {
             assert_eq!(pair[1].1.predecessor.as_ref(), Some(&pair[0].0));
         }
     }
+}
+
+/// The statement of a person's move states no executor: the person that
+/// signs it made it, and no executor did.
+#[test]
+fn a_persons_move_states_no_executor() {
+    let Two { world, .. } = two();
+    let answer = asked(&world, &ask(to("0.2.0")));
+    assert_eq!(the_move(&answer).executor, None);
+    let Ok(Asked::Move { statement, .. }) = &answer else {
+        panic!("stable asked answered {answer:?}")
+    };
+    let words = String::from_utf8(statement.payload.as_bytes().to_vec()).unwrap();
+    assert!(!words.contains("executor"), "{words}");
 }

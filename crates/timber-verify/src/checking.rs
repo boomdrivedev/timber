@@ -68,11 +68,21 @@ pub trait Chains {
     fn read(&self) -> SeamResult<Read>;
 }
 
+/// What a channel that the one moved is bound to held
+/// (a-channel-is-its-component-and-its-name).
+pub trait Bound {
+    /// Whether `bound` held the index `index`: a move of its chain to it
+    /// counts by the check that each move of `bound` is told by, whether or
+    /// not `bound` is still there. One that does not count held nothing.
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool>;
+}
+
 /// The view every check of a move judges over.
 #[derive(Clone, Copy)]
 pub struct Checking<'a> {
     pub versions: &'a dyn Versions,
     pub chains: &'a dyn Chains,
+    pub bound: &'a dyn Bound,
     pub policy: &'a dyn Policy,
     pub signers: &'a [Box<dyn Signer>],
 }

@@ -181,6 +181,19 @@ impl Policy for Judged<'_> {
         self.at(revision)?.tools_told()
     }
 
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        Ok(self.at(revision)?.written().map(str::to_string))
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.at(revision)?.written_for(channel, installation)
+    }
+
     fn older(&self) -> Box<dyn Policy + '_> {
         Box::new(Judged {
             older: true,
@@ -4329,4 +4342,49 @@ fn a_channels_check_schedule_stands_on_a_line_under_a_made_channel() {
         "{listed:?}"
     );
     assert_eq!(repo.policy().listed(&without), Ok(listed));
+}
+
+/// The tables of one installation and of the channel it follows, each whole
+/// under its full name however the file writes it, and no other table: a
+/// repository of components, one of none, a release's integration, and a
+/// channel that the file does not write. The file's text is answered as
+/// written.
+#[test]
+fn written_for_is_the_installations_tables_and_its_channels() {
+    let web = component("web");
+    let text = format!(
+        "{web}[installations.web]\nlive = {{ channel = \"edge\", target = {{ pushed = {{ at = \"a place\" }} }} }}\n\n\
+         [installations.web.staging]\nchannel = \"beta\"\n\n\
+         # the edge\n[channels.web.edge]\npolicy = \"auto\"\nprereleases = true\n"
+    );
+    let repo = Repo::new();
+    let at = repo.at(&text);
+    let read = repo.policy();
+    assert_eq!(read.written(&at), Ok(Some(text)));
+    let of = |channel: &str, installation: &str| {
+        let channel = id(Some("web"), channel);
+        read.written_for(&at, &channel, &InstallationName::new(installation))
+            .unwrap()
+    };
+    insta::assert_snapshot!(of("edge", "live"), @r#"
+    [installations.web.live]
+    channel = "edge"
+    [installations.web.live.target.pushed]
+    at = "a place"
+    [channels.web.edge]
+    policy = "auto"
+    prereleases = true
+    "#);
+    insta::assert_snapshot!(of("beta", "staging"), @r#"
+    [installations.web.staging]
+    channel = "beta"
+    "#);
+
+    let alone = repo.at("[installations.live]\nchannel = \"beta\"\n");
+    let read = repo.policy();
+    let tables = read.written_for(&alone, &id(None, "beta"), &InstallationName::new("live"));
+    assert_eq!(
+        tables.as_deref(),
+        Ok("[installations.live]\nchannel = \"beta\"\n")
+    );
 }
