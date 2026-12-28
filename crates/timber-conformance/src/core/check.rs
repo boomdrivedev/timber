@@ -106,6 +106,42 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: a_policys_move_by_a_key_or_on_another_branch,
         },
         Scenario {
+            name: "a computer's key moves beta, and an apply runs it",
+            plays: None,
+            cites: &[9, 32],
+            run: a_computers_key_moves_beta_and_an_apply_runs_it,
+        },
+        Scenario {
+            name: "a key named for provenance alone",
+            plays: None,
+            cites: &[9, 32],
+            run: a_key_named_for_provenance_alone_moves_nothing,
+        },
+        Scenario {
+            name: "a key taken out of the policy",
+            plays: None,
+            cites: &[9, 32],
+            run: a_key_taken_out_of_the_policy_moves_nothing,
+        },
+        Scenario {
+            name: "a computer's version that never landed",
+            plays: None,
+            cites: &[9, 32],
+            run: a_computers_version_that_never_landed_moves_nothing,
+        },
+        Scenario {
+            name: "built by a computer and moved by a workflow",
+            plays: None,
+            cites: &[9, 32],
+            run: a_computer_builds_and_a_workflow_moves,
+        },
+        Scenario {
+            name: "a person's move that a key signs",
+            plays: None,
+            cites: &[9, 32],
+            run: a_key_that_signs_a_persons_move_is_refused,
+        },
+        Scenario {
             name: "a version built elsewhere",
             plays: None,
             cites: &[13, 32],
@@ -288,7 +324,8 @@ pub(crate) fn offered_with(
 }
 
 /// [`offered_with`], the version published by `by`, which signs as
-/// main's CI job in a run on `main` ([`FakeWorld::in_run`]); the host's
+/// main's CI job in a run on `main` ([`FakeWorld::in_run`]), or by its key
+/// where it is listed by one ([`FakeWorld::by_key`]); the host's
 /// signer holds the host's identity again after. Each output's task's
 /// passing verdict is landed after `verdicts`, which a publish restores
 /// the output by.
@@ -316,7 +353,9 @@ pub(crate) fn offered_by(
     );
     policy.require(Audience::Channel(beta()), beta_requiring(vec![]));
     policy.auto(&beta(), false);
-    world.in_run(by);
+    if !world.is_by_key(by) {
+        world.in_run(by);
+    }
     world.fakes.signer.hold(&SignerId::new(by));
     let ask = timber_core::Ask {
         signer: SignerId::new(by),
@@ -1418,6 +1457,16 @@ fn applied_at(
     channel: &ChannelId,
     at: u64,
 ) -> (SeamResult<timber_core::Applied>, bool) {
+    applied_over(world, &world.seams(), channel, at)
+}
+
+/// [`applied_at`], over `seams`.
+fn applied_over(
+    world: &FakeWorld,
+    seams: &timber_seams::Seams,
+    channel: &ChannelId,
+    at: u64,
+) -> (SeamResult<timber_core::Applied>, bool) {
     let head = ok(world.history().head(&world.main), "main's head");
     world.fakes.policy.declares_at(
         &head,
@@ -1440,7 +1489,7 @@ fn applied_at(
     let target =
         world.fakes.targets[&timber_seams::TargetProfile::new(crate::world::TARGET)].clone();
     let answer = timber_core::apply(
-        &world.seams(),
+        seams,
         &world.history(),
         &timber_core::ApplyAsk {
             branch: world.main.clone(),
@@ -1498,6 +1547,221 @@ fn a_policys_move_by_a_key_or_on_another_branch(world: &FakeWorld) {
         !asked,
         "the target was asked of a head made on another branch"
     );
+}
+
+/// A computer, which signs with a key of its own wherever it runs.
+const STUDIO: &str = "studio";
+
+/// The version `by` published, `beta` following each publish and moved by
+/// `promoters` alone.
+fn offered_to(world: &FakeWorld, by: &str, promoters: &[&str]) -> Published {
+    let published = offered_for_ci_under(world, by, built_by_ci_or(by), &beta(), true);
+    beta_moved_by(world, promoters);
+    published
+}
+
+/// `beta`'s policy at the landed head: `promoters` its promoters, and
+/// `desk` its one approver.
+fn beta_moved_by(world: &FakeWorld, promoters: &[&str]) {
+    world.fakes.policy.require(
+        Audience::Channel(beta()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: promoters
+                .iter()
+                .map(|id| named(id, &[ClaimKind::Promotion], &[]))
+                .collect(),
+            approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
+        },
+    );
+}
+
+/// `timber follow` of `published`'s version on a host signing as `id`:
+/// `beta`'s answer.
+fn beta_followed_as(
+    world: &FakeWorld,
+    id: &str,
+    published: &Published,
+) -> SeamResult<timber_core::After> {
+    let (version, _) = version_of(published);
+    let followed = ok(
+        timber_core::follow_publish(
+            &world.seams_signing_as(id),
+            &world.history(),
+            &timber_core::FollowPublish {
+                signer: SignerId::new(id),
+                ..world.follow_ask(version.as_str(), None)
+            },
+        ),
+        "the policy's move",
+    );
+    let [(_, answer)] = <[_; 1]>::try_from(followed.channels).expect("beta alone follows");
+    answer
+}
+
+/// `beta` moved to `published`'s version by `id`, and an apply of an
+/// installation on it run: the one move of `beta`'s chain.
+fn moved_and_applied(world: &FakeWorld, id: &str, published: &Published) -> Promotion {
+    let answer = beta_followed_as(world, id, published);
+    assert!(
+        matches!(
+            answer,
+            Ok(timber_core::After::Promoted(
+                timber_core::Promoted::Moved { .. }
+            ))
+        ),
+        "beta did not move by {id}: {answer:?}"
+    );
+    let chain = ok(
+        timber_seams::DriveStore::chain(&world.fakes.drive_store, &beta()),
+        "beta's chain",
+    );
+    let [head] = chain.claims.as_slice() else {
+        panic!("beta's chain holds other than one move: {:?}", chain.claims)
+    };
+    assert_eq!(
+        head.sole().map(|s| s.signer.clone()),
+        Some(SignerId::new(id))
+    );
+    let (answer, asked) = applied_on(world, &beta());
+    assert!(answer.is_ok(), "the apply of {id}'s move answered {answer:?}");
+    assert!(asked, "the target was asked nothing");
+    let claim = Claim::from_envelope(head).expect("the head reads as a claim");
+    Promotion::of(&claim).expect("the head is a promotion")
+}
+
+/// An apply of an installation on `beta` refused as `studio`'s move, which
+/// is none of `ci`'s, `beta`'s one promoter, with the target asked nothing.
+fn studio_is_no_promoter(world: &FakeWorld) {
+    let (answer, asked) = applied_on(world, &beta());
+    assert_eq!(
+        refusal_of(answer, "the apply of a move by no promoter").0,
+        Why::NotPromoter {
+            channel: beta(),
+            signer: SignerId::new(STUDIO),
+            promoters: vec![SignerId::new(CI)],
+        }
+    );
+    assert!(!asked, "the target was asked of a move by no promoter");
+}
+
+/// One computer that the policy lists by its key builds a version and moves
+/// `beta` to it, and an apply runs it: the move is the policy's, by `studio`,
+/// stating it as an open executor
+/// (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch,
+/// a-channels-policy-says-which-executors-it-trusts).
+fn a_computers_key_moves_beta_and_an_apply_runs_it(world: &FakeWorld) {
+    world.by_key(STUDIO);
+    let published = offered_to(world, STUDIO, &[STUDIO]);
+    let made = moved_and_applied(world, STUDIO, &published);
+    let studio = SignerId::new(STUDIO);
+    assert_eq!(made.asker, Some(Asker::Ci));
+    assert!(matches!(made.cause, Some(Cause::Publish { .. })));
+    assert_eq!(
+        made.executor,
+        Some(timber_seams::Executor::open(&studio)),
+        "the move states another executor"
+    );
+}
+
+/// `studio` may claim provenance and no promotion: `timber follow` as it
+/// moves nothing, and a move that it signs all the same counts at no apply.
+fn a_key_named_for_provenance_alone_moves_nothing(world: &FakeWorld) {
+    world.by_key(STUDIO);
+    let published = offered_to(world, STUDIO, &[CI]);
+    let appends = world.drive_store_calls().len();
+    let (why, _) = refusal_of(
+        beta_followed_as(world, STUDIO, &published),
+        "beta's move by a key named for provenance alone",
+    );
+    assert!(matches!(why, Why::NotPromoter { .. }), "{why:?}");
+    assert!(
+        !world.drive_store_calls()[appends..].contains(&timber_fakes::DriveStoreOp::Append),
+        "a refused move was appended"
+    );
+    head_signed_as(world, STUDIO, &beta(), &published, Asker::Ci, None);
+    studio_is_no_promoter(world);
+}
+
+/// `studio` moved `beta` while the policy listed it, and the landed head
+/// lists it no more: the head of the chain counts at no apply.
+fn a_key_taken_out_of_the_policy_moves_nothing(world: &FakeWorld) {
+    world.by_key(STUDIO);
+    let published = offered_to(world, STUDIO, &[STUDIO]);
+    moved_and_applied(world, STUDIO, &published);
+    beta_moved_by(world, &[CI]);
+    let (answer, _) = applied_on(world, &beta());
+    let (why, _) = refusal_of(answer, "the apply of a move by a key taken out");
+    assert_eq!(
+        why,
+        Why::NotPromoter {
+            channel: beta(),
+            signer: SignerId::new(STUDIO),
+            promoters: vec![SignerId::new(CI)],
+        }
+    );
+}
+
+/// `studio`, a promoter, built a version of a revision that `main` has not
+/// landed, and signed `beta`'s move to it: an apply is refused naming both.
+fn a_computers_version_that_never_landed_moves_nothing(world: &FakeWorld) {
+    world.by_key(STUDIO);
+    let published = offered_to(world, STUDIO, &[STUDIO]);
+    head_signed_as(world, STUDIO, &beta(), &published, Asker::Ci, None);
+    let landing = timber_fakes::FakeLanding::new();
+    landing.land(&world.main, &world.grow());
+    let mut seams = world.seams();
+    seams.landing = Box::new(landing);
+    let (answer, asked) = applied_over(world, &seams, &beta(), crate::world::WHEN);
+    assert_eq!(
+        refusal_of(answer, "the apply of a version that never landed").0,
+        Why::NotLanded {
+            branch: world.main.clone(),
+            revision: revision_of(&published),
+        }
+    );
+    assert!(!asked, "the target was asked of a version that never landed");
+}
+
+/// `studio` and `ci`, a workflow, are both `beta`'s promoters: the version
+/// that the one built is moved by the other, and an apply runs it.
+fn a_computer_builds_and_a_workflow_moves(world: &FakeWorld) {
+    world.by_key(STUDIO);
+    let published = offered_to(world, STUDIO, &[STUDIO, CI]);
+    moved_and_applied(world, CI, &published);
+}
+
+/// A move that names `person` and that a computer's key signed counts at no
+/// apply, though the policy lets the key claim a promotion, since a person's
+/// move counts only through a member's signature
+/// (a-channel-move-is-signed-by-whoever-makes-it).
+fn a_key_that_signs_a_persons_move_is_refused(world: &FakeWorld) {
+    world.by_key(STUDIO);
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    let published = offered_for_ci_under(world, STUDIO, built_by_ci_or(STUDIO), &stable, false);
+    let studio = named(STUDIO, &[ClaimKind::Promotion], &[]);
+    world.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![studio.clone()],
+            approvers: Approvers::NoneNamed(vec![studio, crate::world::chuck()]),
+        },
+    );
+    head_signed_as(world, STUDIO, &stable, &published, Asker::Person, None);
+    let (answer, asked) = applied_on(world, &stable);
+    let (why, words) = refusal_of(answer, "the apply of a person's move a key signed");
+    assert_eq!(
+        why,
+        Why::NotAMember {
+            channel: stable,
+            signer: SignerId::new(STUDIO),
+        }
+    );
+    assert!(words.contains("member"), "{words}");
+    assert!(!asked, "the target was asked of a person's move a key signed");
 }
 
 /// `published`'s outputs each carrying `ci`'s provenance of the version

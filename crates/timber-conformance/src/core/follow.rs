@@ -1,5 +1,5 @@
-//! The policy's move's group: `timber follow`, which main's CI job runs
-//! as a step of its own after its publish, over the fakes
+//! The policy's move's group: `timber follow`, which a host that signs as
+//! one of a channel's promoters runs after a publish, over the fakes
 //! (a-channel-move-is-signed-by-whoever-makes-it): each auto channel of
 //! the version's component moved by the host's signer as one of its
 //! promoters, one bound to another after it and only to what it held, a

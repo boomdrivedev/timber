@@ -221,6 +221,9 @@ pub struct FakeWorld {
     /// The identities main's CI job signs as, each signing in a run on
     /// `main` in every signer the world binds.
     in_runs: RefCell<Vec<SignerId>>,
+    /// The identities that a policy lists by a key, as a computer's is,
+    /// each so in every signer the world binds.
+    by_keys: RefCell<Vec<SignerId>>,
 }
 
 /// A move of the world's repository: the root it left, bound with the
@@ -389,6 +392,7 @@ impl FakeWorld {
             moved: RefCell::new(None),
             signing: RefCell::new(Vec::new()),
             in_runs: RefCell::new(vec![SignerId::new(HOST)]),
+            by_keys: RefCell::new(Vec::new()),
         }
     }
 
@@ -405,14 +409,35 @@ impl FakeWorld {
         self.in_runs.borrow_mut().push(id);
     }
 
+    /// `id` is listed by a key from now, as a computer's is, and signs in no
+    /// run, in the host's signer and in every signer a move is bound to
+    /// after (a-channels-policy-says-which-executors-it-trusts).
+    pub fn by_key(&self, id: &str) {
+        let id = SignerId::new(id);
+        self.fakes.signer.by_key(&id);
+        for signer in self.signing.borrow().iter() {
+            signer.by_key(&id);
+        }
+        self.by_keys.borrow_mut().push(id);
+    }
+
+    /// Whether `id` is listed by a key ([`FakeWorld::by_key`]).
+    pub fn is_by_key(&self, id: &str) -> bool {
+        self.by_keys.borrow().iter().any(|key| key.as_str() == id)
+    }
+
     /// A signer holding `id`, signing in a run on `main` where `id` is one
-    /// main's CI job signs as ([`FakeWorld::in_run`]), and kept, so
+    /// main's CI job signs as ([`FakeWorld::in_run`]) and by a key where it
+    /// is one listed so ([`FakeWorld::by_key`]), and kept, so
     /// [`FakeWorld::signs`] counts what it is asked.
     fn signer_holding(&self, id: &str) -> FakeSigner {
         let signer = FakeSigner::new();
         signer.hold(&SignerId::new(id));
         for ci in self.in_runs.borrow().iter() {
             signer.in_run(ci, Some(&self.main));
+        }
+        for key in self.by_keys.borrow().iter() {
+            signer.by_key(key);
         }
         self.signing.borrow_mut().push(signer.clone());
         signer
