@@ -2784,6 +2784,24 @@ SHALL be ordered by the integration's name
 - **WHEN** the policy at a revision names no `deployments`
 - **THEN** the answer is an empty list
 
+### Requirement: The policy answers what is written
+
+The policy SHALL answer, for a landed revision, its text as written, none
+where the revision holds none, and the tables that it writes of one
+installation and of the channel that the installation follows, each whole
+under its full name. Both SHALL be for a person to read, and no check SHALL
+judge by them.
+
+#### Scenario: One installation's tables
+
+- **WHEN** the policy at a revision writes `[installations.web.live]`, which follows `beta`, `[channels.web.beta]` and another installation
+- **THEN** the tables of `live` are those two and no other
+
+#### Scenario: A channel that timber gives
+
+- **WHEN** `live` of `web` follows `beta`, and the policy writes no table for `beta`
+- **THEN** the tables of `live` are `[installations.web.live]` alone
+
 ### Requirement: The binding tells a tool of a deploy
 
 The binding SHALL hold one maker of tellings, which the core hands a tool, a

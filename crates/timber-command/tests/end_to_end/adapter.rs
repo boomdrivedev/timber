@@ -274,7 +274,9 @@ impl Host {
         let (leader, follower) =
             unsafe { (OwnedFd::from_raw_fd(leader), OwnedFd::from_raw_fd(follower)) };
         let mut command = self.command(args);
+        // A person's terminal, though a job runs this test.
         command
+            .env_remove("GITHUB_ACTIONS")
             .stdin(Stdio::from(follower.try_clone().unwrap()))
             .stdout(Stdio::from(follower.try_clone().unwrap()))
             .stderr(Stdio::from(follower));
@@ -479,7 +481,15 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     let state = host.state_of("asked");
     let plan = format!("plan: deploy {version} to {}", state.display());
 
-    let (code, shown) = host.at_terminal(&["apply", "asked"], "Deploy? [y/n] ", || {}, "n");
+    // timber's own question comes first, and a no there runs nothing.
+    let (code, shown) = host.at_terminal(&["apply", "asked"], "live? [y/N] ", || {}, "n");
+    assert_ne!(code, Some(0), "{shown}");
+    assert!(shown.contains("built by"), "{shown}");
+    assert!(!shown.contains(&plan), "{shown}");
+    assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
+
+    let args = ["apply", "asked", "--yes"];
+    let (code, shown) = host.at_terminal(&args, "Deploy? [y/n] ", || {}, "n");
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("not deployed"), "{shown}");
@@ -488,7 +498,7 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     // With no serving process, the apply held the store alone until it
     // let it go to wait; the report it writes after opens it again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked"],
+        &["apply", "asked", "--yes"],
         "Deploy? [y/n] ",
         || host.status_answers_at_once(),
         "y",
@@ -514,7 +524,7 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     // the serving process ends idle meanwhile; the report it writes after
     // takes a way to the store again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked"],
+        &["apply", "asked", "--yes"],
         "Deploy? [y/n] ",
         || {
             host.status_answers_at_once();

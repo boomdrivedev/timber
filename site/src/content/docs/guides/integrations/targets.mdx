@@ -28,6 +28,21 @@ target.nix_cache = { attic = "fleet:example", build = "packages", list = "exampl
 
 ## What runs an installation's apply
 
+At a terminal, `timber apply` shows what it changes and asks before it puts
+the version live:
+
+```text
+web.live   v0.4.0 -> v0.5.0
+built by   studio, not sealed, 27 December 10:41 PM
+timber.toml, 2 lines changed since v0.4.0
+  + [signers.studio]
+  - policy = "manual"
+Put v0.5.0 live? [y/N]
+```
+
+Every check runs before the question. `--yes` prints the same lines and
+doesn't ask. With `--json`, in a job or with no terminal, it applies at once.
+
 An installation converges when something runs `timber apply` for it. Its
 table names what that is with `runs`, a table of exactly one key, `ci`,
 `kind` or `schedule`, whose value is a name:
