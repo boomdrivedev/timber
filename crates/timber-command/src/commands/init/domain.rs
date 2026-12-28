@@ -18,13 +18,23 @@
 //! on this computer from then on, for each tool that asks timber
 //! (a-person-names-their-key-once-and-timber-asks-for-it).
 //!
+//! Right after the owner's key it registers this computer's own, the one that
+//! timber signs with here, under the name it signs as, so each store's head
+//! counts; where the given key's file is not there, it makes it, and it never
+//! replaces one. Run again, it adds that entry where the ledger lacks it.
+//! It registers none on a host attached to an account, whose ledger is frozen
+//! (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
+//!
 //! ```console
 //! $ timber init --key ~/.ssh/id_ed25519_sk
 //! the file of your second key, or nothing to add it later:
 //! touch your security key to sign the domain's first entry
+//! touch your security key to register this computer's key, the machine delta's
 //! domain local sha256:9be0c1…
 //! owner sha256:9be0c1…
 //!   sk-ssh-ed25519@openssh.com  SHA256:Ab1…  entry 1
+//! machine delta
+//!   ssh-ed25519  SHA256:Ef3…  entry 2
 //! pin it in .config/timber.toml:
 //!   [roots.local]
 //!   domain = "sha256:9be0c1…"
@@ -32,6 +42,7 @@
 //!   add a second key: timber init --second-key <file> --key <file>
 //! $ timber init --key ~/.ssh/id_ed25519
 //! your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so
+//! your key is asked to register this computer's key, the machine delta's; this key signs with no touch: each act it signs says so
 //! ```
 
 use std::ffi::OsString;
@@ -39,12 +50,15 @@ use std::io::{self, BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use timber_core::domain::{init, InitAsk, Initialized};
-use timber_seams::domain::Ledger;
+use timber_core::domain::{
+    fingerprint, init, key_type, ComputersKey, InitAsk, Initialized, OfComputer,
+};
+use timber_seams::domain::{KeyEvent, Ledger};
 use timber_seams::{utc, SeamError, SeamResult};
 use weir_sign::{Key, Keys, SshKeygen};
 
 use crate::commands::now;
+use crate::commands::serve::host::Host;
 use crate::profiles::domain::signing::{self, Said};
 use crate::profiles::domain::LocalLedger;
 use crate::render;
@@ -56,8 +70,8 @@ pub const ROOT: &str = "local";
 pub struct DomainArgs {
     /// The file of the owner's key, a security key or a plain SSH key, as
     /// `ssh-keygen -Y sign -f` takes it, its public half `<file>.pub`
-    /// beside it. It makes the host's local trust domain, and sets up no
-    /// installation.
+    /// beside it. It makes the host's local trust domain, registers this
+    /// computer's own key in it, and sets up no installation.
     #[arg(long, conflicts_with_all = ["branch", "drive"])]
     pub key: Option<PathBuf>,
     /// The file of the owner's second key, registered signed by
@@ -108,11 +122,27 @@ pub fn run(args: &DomainArgs, json: bool, out: &mut dyn Write) -> i32 {
     let keys = SshKeygen::default();
     let mut ask = || on_terminal(home.as_deref());
     let keep = |file: &Path, said: Said| signing::keep(&ledger, file, said);
-    answer(args, &ledger, &keys, &mut ask, &keep, out)
+    let mut computer = || computers_key(&ledger);
+    answer(args, &ledger, &keys, &mut ask, &mut computer, &keep, out)
+}
+
+/// The key that timber signs with on this computer and the name it signs as,
+/// the given key made where no file is there; none where the host attached to
+/// an account, which froze its ledger, or signs with no key of a file.
+fn computers_key(ledger: &LocalLedger) -> SeamResult<Option<ComputersKey>> {
+    if ledger.attachment().is_some() {
+        return Ok(None);
+    }
+    let own = Host::of_environment()?.own_key()?;
+    Ok(own.map(|(signer, key)| ComputersKey {
+        name: signer.to_string(),
+        key,
+    }))
 }
 
 /// `timber init` asked of the core over `ledger` and `keys`, the second
-/// key asked of `ask`, and the file and the name of `--key`'s key, a
+/// key asked of `ask`, the computer's own key of `computer`, and the file
+/// and the name of `--key`'s key, a
 /// standing owner key once the core answers, kept by `keep` as the key that
 /// signs on this computer; its answer rendered to `out`. Answers the exit
 /// code: 0 where the run ended as asked, and the refusal's or the
@@ -123,6 +153,7 @@ pub fn answer(
     ledger: &dyn Ledger,
     keys: &dyn Keys,
     ask: &mut dyn FnMut() -> Option<Key>,
+    computer: OfComputer,
     keep: Keep,
     out: &mut dyn Write,
 ) -> i32 {
@@ -133,7 +164,7 @@ pub fn answer(
     };
     let answer = match args.name.as_deref().map(signing::check_name) {
         Some(Err(not)) => Err(not),
-        _ => init(ledger, keys, ask, &request),
+        _ => init(ledger, keys, ask, computer, &request),
     };
     let said = Said {
         name: args.name.as_deref(),
@@ -184,7 +215,8 @@ fn exit(answer: &SeamResult<Initialized>) -> i32 {
 }
 
 /// The answer as a person reads it: the domain's digest, the owner's id
-/// and each standing owner key, the table that pins the domain, the refusal that ended the run, and the
+/// and each standing owner key, the computer's key where the run registered
+/// it, the table that pins the domain, the refusal that ended the run, and the
 /// warning while one key signs as an owner.
 fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
     let domain = &initialized.domain;
@@ -193,6 +225,13 @@ fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
     for key in &domain.keys {
         let kind = key.key.as_str().split(' ').next().unwrap_or_default();
         writeln!(out, "  {kind}  {}  entry {}", key.fingerprint, key.entry)?;
+    }
+    for entry in &initialized.written {
+        if let KeyEvent::MachineRegistered { machine, key, .. } = &entry.event {
+            let (kind, print) = (key_type(key), fingerprint(key));
+            writeln!(out, "machine {machine}")?;
+            writeln!(out, "  {kind}  {print}  entry {}", entry.number)?;
+        }
     }
     writeln!(out, "pin it in .config/timber.toml:")?;
     writeln!(out, "  [roots.{ROOT}]")?;
@@ -295,7 +334,15 @@ mod tests {
     ) -> (i32, String) {
         let mut out = Vec::new();
         let mut ask = || asked.map(Key::at);
-        let code = answer(args, ledger, keys, &mut ask, &|_, _| Ok(()), &mut out);
+        let code = answer(
+            args,
+            ledger,
+            keys,
+            &mut ask,
+            &mut || Ok(None),
+            &|_, _| Ok(()),
+            &mut out,
+        );
         (code, String::from_utf8(out).unwrap())
     }
 
@@ -323,6 +370,88 @@ mod tests {
         );
     }
 
+    // Requirement: timber init registers this computer's own key
+
+    /// The host whose folders lie under `at`, and its given key's file.
+    fn host(at: &Path) -> (Host, PathBuf) {
+        let host = Host {
+            data: Some(at.join("data")),
+            ..Host::of_state(&at.join("state"))
+        };
+        let key = at.join("data").join(crate::profiles::signer::HOST_KEY);
+        (host, key)
+    }
+
+    #[test]
+    fn setup_makes_the_given_key_and_never_replaces_the_one_that_is_there() {
+        let at = tempfile::TempDir::new().unwrap();
+        let (host, file) = host(at.path());
+        let (name, key) = host.own_key().unwrap().expect("a key of a file");
+        let made = std::fs::read(&file).unwrap();
+        let public = std::fs::read_to_string(weir_sign::public_key_path(&file)).unwrap();
+        assert_eq!(public, format!("{key} {name}\n"));
+        assert_eq!(host.own_key().unwrap(), Some((name, key)));
+        assert_eq!(std::fs::read(&file).unwrap(), made);
+
+        std::fs::write(&file, "no key").unwrap();
+        assert!(host.own_key().is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"no key");
+    }
+
+    #[test]
+    fn a_host_that_signs_with_a_key_services_key_makes_and_registers_none() {
+        let at = tempfile::TempDir::new().unwrap();
+        let (host, file) = host(at.path());
+        std::fs::create_dir_all(host.config.parent().unwrap()).unwrap();
+        let arn = "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+        std::fs::write(&host.config, format!("[signing]\nkms = \"{arn}\"\n")).unwrap();
+        assert_eq!(host.own_key().unwrap(), None);
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_host_attached_to_an_account_registers_no_key() {
+        let at = tempfile::TempDir::new().unwrap();
+        let accounts = at.path().join("accounts");
+        crate::profiles::domain::tests::attach(&accounts);
+        let ledger = LocalLedger::at(&folders(at.path())).attached_in(Some(&accounts));
+        assert_eq!(computers_key(&ledger).unwrap(), None);
+    }
+
+    #[test]
+    fn init_prints_the_computers_key_with_its_entry() {
+        let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+        let computer = SoftKey::new(SoftType::Plain, 5);
+        let mut own = || {
+            Ok(Some(ComputersKey {
+                name: "delta".into(),
+                key: computer.line(),
+            }))
+        };
+        let mut run = || {
+            let (asked, mut out) = (args(Some("a"), None, false), Vec::new());
+            let keep = |_: &Path, _: Said| Ok(());
+            let code = answer(
+                &asked,
+                &ledger,
+                &keys,
+                &mut || None,
+                &mut own,
+                &keep,
+                &mut out,
+            );
+            assert_eq!(code, 0);
+            String::from_utf8(out).unwrap()
+        };
+        let print = fingerprint(&computer.line());
+        let line = format!("machine delta\n  ssh-ed25519  {print}  entry 2\n");
+        let printed = run();
+        assert!(printed.contains(&line), "{printed}");
+        let again = run();
+        assert!(!again.contains("machine delta"), "{again}");
+        assert_eq!(ledger.held().len(), 2);
+    }
+
     // Requirement: timber init keeps which key signs on this computer
 
     /// Each `--key` that the core took is kept with its name, one that it
@@ -343,7 +472,15 @@ mod tests {
                 ..args(Some(key), None, false)
             };
             let mut out = Vec::new();
-            let code = answer(&asked, &ledger, &keys, &mut || None, keep, &mut out);
+            let code = answer(
+                &asked,
+                &ledger,
+                &keys,
+                &mut || None,
+                &mut || Ok(None),
+                keep,
+                &mut out,
+            );
             (code, String::from_utf8(out).unwrap())
         };
         let (code, printed) = ran("a", Some("two\nlines"), &keep);
@@ -388,7 +525,15 @@ mod tests {
             };
             let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
             let mut out = Vec::new();
-            let code = answer(&asked, &ledger, &keys, &mut || None, &keep, &mut out);
+            let code = answer(
+                &asked,
+                &ledger,
+                &keys,
+                &mut || None,
+                &mut || Ok(None),
+                &keep,
+                &mut out,
+            );
             assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
             assert_eq!(*kept.borrow(), Some(PathBuf::from(handed)));
         }
@@ -422,6 +567,7 @@ mod tests {
             &ledger,
             &keys,
             &mut ask,
+            &mut || Ok(None),
             &|_, _| Ok(()),
             &mut out,
         );
@@ -447,6 +593,7 @@ mod tests {
             &ledger,
             &keys,
             &mut ask,
+            &mut || Ok(None),
             &|_, _| Ok(()),
             &mut out,
         );
@@ -514,6 +661,7 @@ mod tests {
             &again,
             &same_keys,
             &mut || None,
+            &mut || Ok(None),
             &InitAsk {
                 key: Some(Key::at("a")),
                 second_key: Some(Key::at("b")),
@@ -649,6 +797,7 @@ mod tests {
                 &ledger,
                 &keys,
                 &mut || None,
+                &mut || Ok(None),
                 &|_, _| Ok(()),
                 &mut out,
             );

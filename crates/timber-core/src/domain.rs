@@ -1869,10 +1869,23 @@ pub struct InitAsk {
     pub at: String,
 }
 
+/// The key that timber's signer uses on this computer, and the name it signs
+/// as, by which the ledger knows the computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputersKey {
+    pub name: String,
+    pub key: KeyLine,
+}
+
+/// What gives [`init`] the computer's own key, made where there is none; none
+/// where the computer signs with no key of a file, or its ledger takes no
+/// entry.
+pub type OfComputer<'a> = &'a mut dyn FnMut() -> SeamResult<Option<ComputersKey>>;
+
 /// What `timber init` answers: the domain as its ledger holds it once the
 /// run is over, each entry the run wrote, the warning while fewer than
-/// two keys sign as an owner, and the refusal that ended the run after it
-/// wrote an entry, which stands.
+/// two keys sign as an owner, and the refusal that left a key of the run
+/// unregistered, each entry written standing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     pub domain: Domain,
@@ -2092,10 +2105,18 @@ fn register(
 /// moved meanwhile refuses it naming its head. A key that gives no
 /// signature writes no entry of its own, and an entry written before it
 /// stands, answered with the refusal.
+///
+/// Right after the owner's first entry, and before a second key's, it
+/// registers the computer's own key, which `computer` gives, signed by
+/// `--key`'s ([`ask_computer`]). A domain that stands without that key
+/// takes the one entry, so a run that stopped between the two is mended by
+/// the next. A computer's key that cannot be registered leaves the domain and
+/// a second key as they would be, and is answered as the refusal.
 pub fn init(
     ledger: &dyn Ledger,
     keys: &dyn weir_sign::Keys,
     ask: &mut dyn FnMut() -> Option<weir_sign::Key>,
+    computer: OfComputer,
     request: &InitAsk,
 ) -> SeamResult<Initialized> {
     let domain = domain_now(ledger)?;
@@ -2153,18 +2174,14 @@ pub fn init(
                 ))
             })?;
             let first = ledger.append(None, &event)?;
-            let mut written = vec![first];
-            let Some(second) = &second else {
-                return answered(ledger, written, None);
-            };
-            let made = domain_now(ledger)?.ok_or_else(|| refused("the ledger holds no domain"))?;
-            match register(ledger, &made, owner, second, &request.at) {
-                Ok(entry) => {
-                    written.push(entry);
-                    answered(ledger, written, None)
-                }
-                Err(not) => answered(ledger, written, Some(not)),
-            }
+            later_keys(
+                ledger,
+                owner,
+                computer,
+                second.as_ref(),
+                vec![first],
+                &request.at,
+            )
         }
         Some(domain) => {
             if let Some(key) = &key {
@@ -2205,11 +2222,80 @@ pub fn init(
                     second = Some(asked);
                 }
             }
-            let Some(second) = &second else {
-                return answered(ledger, Vec::new(), None);
-            };
-            let entry = register(ledger, domain, owner, second, &request.at)?;
-            answered(ledger, vec![entry], None)
+            later_keys(
+                ledger,
+                owner,
+                computer,
+                second.as_ref(),
+                Vec::new(),
+                &request.at,
+            )
         }
     }
+}
+
+/// The keys that a run of [`init`] registers after the owner's first, each
+/// signed by `owner`: the computer's own, then `second`, after the entries
+/// `written`. Where the owner's key does not sign for the computer's, the run
+/// asks it nothing more.
+fn later_keys(
+    ledger: &dyn Ledger,
+    owner: &Named,
+    computer: OfComputer,
+    second: Option<&Named>,
+    mut written: Vec<Entry>,
+    at: &str,
+) -> SeamResult<Initialized> {
+    let standing = || domain_now(ledger)?.ok_or_else(|| refused("the ledger holds no domain"));
+    let domain = standing()?;
+    let mut left_out = None;
+    match ask_computer(&domain, owner, computer, at) {
+        Ok(None) => {}
+        Ok(Some((name, ask))) => {
+            let told = Told::your(format!(
+                "register this computer's key, the machine {name}'s"
+            ));
+            match signed_and_appended(ledger, &domain, &ask, (owner, &told), None) {
+                Ok(entry) => written.push(entry),
+                Err(not) => return answered(ledger, written, Some(not)),
+            }
+        }
+        Err(not) => left_out = Some(not),
+    }
+    if let Some(second) = second {
+        match register(ledger, &standing()?, owner, second, at) {
+            Ok(entry) => written.push(entry),
+            Err(not) if written.is_empty() => return Err(not),
+            Err(not) => left_out = Some(not),
+        }
+    }
+    answered(ledger, written, left_out)
+}
+
+/// The entry that registers the key `computer` gives, with the name it signs
+/// as, for `by`, the owner's key, to sign; none where the ledger holds that
+/// key for a machine, a revoked one among them, since a key is registered
+/// once. Refused before any key signs where the name is no machine's, or the
+/// key is no machine's or the owner's own.
+fn ask_computer(
+    domain: &Domain,
+    by: &Named,
+    computer: OfComputer,
+    at: &str,
+) -> SeamResult<Option<(String, Ask)>> {
+    let Some(ComputersKey { name, key }) = computer()? else {
+        return Ok(None);
+    };
+    if matches!(domain.held(&key), Some((principal, _)) if principal.kind == Kind::Machine) {
+        return Ok(None);
+    }
+    if !machine_name(&name) {
+        return Err(refused(format!(
+            "this computer's key {} signs as {name:?}, and a machine's name is a lowercase letter, then up to 62 lowercase letters, digits and hyphens: register it with timber keys add --machine <name> --ssh-key <public half> --key {}",
+            fingerprint(&key),
+            by.file()
+        )));
+    }
+    let ask = ask_machine_key(domain, &by.line, &name, &key, None, at)?;
+    Ok(Some((name, ask)))
 }

@@ -299,6 +299,7 @@ fn a_host_whose_key_is_no_machines_signs_no_head_and_is_told_its_key() {
         fakes.signer.note_with(by.clone());
         let (said, _) = refused(&fakes, &rollway(2, None));
         assert!(said.contains("stands for no machine"), "{said}");
+        assert!(said.contains("timber init --key"), "{said}");
         assert!(said.contains(&domain::fingerprint(&by.line())), "{said}");
     }
 }

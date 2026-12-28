@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use timber_core::{origin, place, serves, History, Layouts, RepositoryName};
+use timber_seams::domain::KeyLine;
 use timber_seams::{Seam, SeamError, SeamResult, Signer, SignerId, Source};
 use weir_resident::store::DriveId;
 
@@ -162,6 +163,20 @@ impl Host {
     /// identity it signs as: the one `[signing]` names, or the given host key,
     /// which this does not make.
     pub fn signer(&self) -> SeamResult<(SignerId, Box<dyn Signer>)> {
+        let (signing, sigstore) = self.signing()?;
+        let instance = signer::instance(&self.config, sigstore.as_ref())?;
+        Ok((signing.signer(), signer::head_signer(&signing, &instance)))
+    }
+
+    /// The name this host signs as and its key's public half, the given key
+    /// made where none is there, as `timber init` registers it; none where
+    /// it signs with no key of a file ([`signer::own_key`]).
+    pub fn own_key(&self) -> SeamResult<Option<(SignerId, KeyLine)>> {
+        signer::own_key(&self.signing()?.0)
+    }
+
+    /// What this host signs with, and the Sigstore instance its file names.
+    fn signing(&self) -> SeamResult<(signer::Signing, Option<signer::Sigstore>)> {
         let bound = bindings::read(&self.config, self.home.as_deref())?;
         let signing = match bound.signing {
             Some(signing) => signing,
@@ -175,8 +190,7 @@ impl Host {
                 signer::given(&data)?
             }
         };
-        let instance = signer::instance(&self.config, bound.sigstore.as_ref())?;
-        Ok((signing.signer(), signer::head_signer(&signing, &instance)))
+        Ok((signing, bound.sigstore))
     }
 
     /// The user's data directory, if a variable places it.

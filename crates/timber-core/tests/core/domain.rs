@@ -9,7 +9,7 @@ use timber_core::domain::{self, check, holds, owner_registered, read, Domain, NA
 use timber_fakes::{all_own, FakeDomainLedger, SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
 use timber_seams::keys::{HeldHead, Holder, Place, PrincipalKind, Standing};
-use timber_seams::{Digest, Seam, SeamError};
+use timber_seams::{Digest, Seam, SeamError, Source};
 
 const AT: &str = "2026-12-13T09:00:00Z";
 const LATER_AT: &str = "2026-12-13T09:01:00Z";
@@ -1600,7 +1600,7 @@ fn check_holds_a_revocation_and_a_machines_key_to_reads_rules() {
 
 use std::path::PathBuf;
 
-use timber_core::domain::{init, InitAsk, Initialized, ONE_OWNER_KEY};
+use timber_core::domain::{init, ComputersKey, InitAsk, Initialized, ONE_OWNER_KEY};
 use timber_fakes::SoftKeys;
 use timber_seams::Why;
 use weir_sign::Key;
@@ -1631,7 +1631,13 @@ fn run(
     key: Option<&str>,
     second: Option<&str>,
 ) -> Result<Initialized, SeamError> {
-    init(ledger, keys, &mut || None, &ask_of(key, second))
+    init(
+        ledger,
+        keys,
+        &mut || None,
+        &mut || Ok(None),
+        &ask_of(key, second),
+    )
 }
 
 /// The words of a refusal, which must be one.
@@ -1682,6 +1688,7 @@ fn init_run_twice_answers_the_same_domain_and_writes_nothing() {
             was_asked = true;
             None
         },
+        &mut || Ok(None),
         &ask_of(None, None),
     )
     .unwrap();
@@ -1789,6 +1796,132 @@ fn the_second_key_at_a_later_run_is_the_next_entry_and_the_digest_stands() {
     assert_eq!(later.warning, None);
 }
 
+// Requirement: timber init registers this computer's own key
+
+/// `timber init` with `key` and `second` on the computer whose signer signs
+/// with `own`, as `name`.
+fn run_on(
+    ledger: &FakeDomainLedger,
+    keys: &SoftKeys,
+    (name, own): (&str, &SoftKey),
+    key: Option<&str>,
+    second: Option<&str>,
+) -> Result<Initialized, SeamError> {
+    let mut computer = || {
+        Ok(Some(ComputersKey {
+            name: name.into(),
+            key: own.line(),
+        }))
+    };
+    init(
+        ledger,
+        keys,
+        &mut || None,
+        &mut computer,
+        &ask_of(key, second),
+    )
+}
+
+/// The machine and the key that the entry registers.
+fn machine_of(entry: &Entry) -> (&str, &KeyLine) {
+    match &entry.event {
+        KeyEvent::MachineRegistered { machine, key, .. } => (machine, key),
+        other => panic!("the entry is {other:?}"),
+    }
+}
+
+/// The computer's key comes right after the owner's, and before the second
+/// key; each signature is told first, and the next run writes nothing.
+#[test]
+fn init_registers_the_computers_key_right_after_the_owners() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let own = person(5);
+    let made = run_on(&ledger, &keys, ("delta", &own), Some("a"), Some("b")).unwrap();
+    let held = ledger.held();
+    assert_eq!((made.written, made.refused), (held.clone(), None));
+    assert_eq!(held.len(), 3);
+    assert_eq!(machine_of(&held[1]), ("delta", &own.line()));
+    assert_eq!(held[2].event.key(), Some(&spare(2).line()));
+    assert!(made.domain.machine_standing(&own.line()).is_some());
+    let told = keys.told();
+    assert!(
+        told[0].contains("sign the domain's first entry"),
+        "{told:?}"
+    );
+    assert!(
+        told[1].contains("register this computer's key, the machine delta's"),
+        "{told:?}"
+    );
+    let asked = keys.asked().len();
+    for key in [Some("a"), None] {
+        let again = run_on(&ledger, &keys, ("delta", &own), key, None).unwrap();
+        assert_eq!((again.written, again.refused), (vec![], None));
+    }
+    assert_eq!((ledger.held(), keys.asked().len()), (held, asked));
+}
+
+/// A run that stopped after the owner's entry, or one of a timber that
+/// registered no computer, is mended by the next, which adds that entry alone.
+#[test]
+fn init_adds_the_computers_key_to_a_domain_that_stands_without_it() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let own = person(5);
+    let made = run(&ledger, &keys, Some("a"), None).unwrap();
+    let mended = run_on(&ledger, &keys, ("delta", &own), Some("a"), None).unwrap();
+    assert_eq!(mended.domain.digest, made.domain.digest);
+    assert_eq!((mended.written.len(), mended.refused), (1, None));
+    assert_eq!(machine_of(&mended.written[0]), ("delta", &own.line()));
+    assert_eq!(ledger.held().len(), 2);
+}
+
+/// The key could not be made or read: the owner's entry stands, the second key
+/// is registered, and the answer says why the computer's is not.
+#[test]
+fn a_computers_key_that_cannot_be_read_leaves_the_domain_and_is_said() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let not = SeamError::absent(&Source::new(Seam::Signer, "host_key"), "a key");
+    let made = init(
+        &ledger,
+        &keys,
+        &mut || None,
+        &mut || Err(not.clone()),
+        &ask_of(Some("a"), Some("b")),
+    )
+    .unwrap();
+    assert_eq!((made.written.len(), made.refused), (2, Some(not)));
+    assert_eq!(made.domain.keys.len(), 2);
+}
+
+/// A name of no machine's form, and the owner's own key, are refused with no
+/// signature for them.
+#[test]
+fn a_computers_key_that_is_no_machines_is_refused_before_the_owner_signs_for_it() {
+    for (name, own, words) in [
+        ("my_mac", person(5), "timber keys add --machine"),
+        ("delta", person(1), "the ledger"),
+    ] {
+        let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+        let made = run_on(&ledger, &keys, (name, &own), Some("a"), None).unwrap();
+        assert_eq!(ledger.held().len(), 1);
+        assert_eq!(keys.asked().len(), 1);
+        let said = made.refused.expect("a refusal").to_string();
+        assert!(said.contains(words), "{said}");
+    }
+}
+
+/// A key is registered once, so a revoked one is not registered again.
+#[test]
+fn a_revoked_computers_key_is_left_revoked() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let own = person(5);
+    run_on(&ledger, &keys, ("delta", &own), Some("a"), None).unwrap();
+    let print = domain::fingerprint(&own.line());
+    domain::revoke(&ledger, &keys, &Key::at("a"), &print, AT).unwrap();
+    let again = run_on(&ledger, &keys, ("delta", &own), Some("a"), None).unwrap();
+    assert_eq!((again.written, again.refused), (vec![], None));
+    assert_eq!(ledger.held().len(), 3);
+}
+
 // Requirement: timber init asks for the second key on a terminal
 
 #[test]
@@ -1802,6 +1935,7 @@ fn the_ask_answered_registers_the_key_it_names() {
             asked += 1;
             Some(Key::at("b"))
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), None),
     )
     .unwrap();
@@ -1822,6 +1956,7 @@ fn the_ask_passed_over_writes_the_first_entry_alone_and_warns() {
             asked += 1;
             None
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), None),
     )
     .unwrap();
@@ -1843,6 +1978,7 @@ fn no_ask_is_made_with_no_key_to_sign_the_second() {
             asked += 1;
             Some(Key::at("b"))
         },
+        &mut || Ok(None),
         &ask_of(None, None),
     )
     .unwrap();
@@ -1864,6 +2000,7 @@ fn no_ask_is_made_where_the_second_key_is_named_or_two_keys_stand() {
             asked += 1;
             None
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), Some("b")),
     )
     .unwrap();
@@ -1874,6 +2011,7 @@ fn no_ask_is_made_where_the_second_key_is_named_or_two_keys_stand() {
             asked += 1;
             None
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), None),
     )
     .unwrap();

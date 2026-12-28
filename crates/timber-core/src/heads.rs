@@ -12,7 +12,7 @@
 //! ledger's newest head among them, since a head of another tree holds no
 //! act of this one; the key the host's signer signs a note with,
 //! and the machine whose standing key it is, where none is a warning that
-//! names the key and `timber keys add --machine`
+//! names the key and `timber init --key`, which registers it
 //! (only-an-owner-adds-or-revokes-a-machines-key); the host's id from the
 //! key's 32 bytes, `hst-` and the first 32 hexadecimal digits of their
 //! SHA-256, the form in which the cloud names a host by its key; the
@@ -232,7 +232,7 @@ pub(crate) fn standing_key(
     let kind = signer.key_kind();
     let key = signer.note_key(identity).map_err(|not| {
         if kind == HEAD_KEY {
-            format!("the host's signer has no key to sign it: {not}")
+            format!("the host's signer has no key to sign it: {not}; an owner makes it and adds it with timber init --key <owner key>")
         } else {
             format!("only an {HEAD_KEY} host key signs a store's head, and the host's signer's key is {kind}")
         }
@@ -242,17 +242,14 @@ pub(crate) fn standing_key(
     }
     let fingerprint = domain::fingerprint(&key);
     let revoked = domain.held(&key).and_then(|(_, held)| held.revoked);
-    let why = match revoked {
+    Err(match revoked {
         Some(entry) => format!(
-            "the host's key {fingerprint} was revoked by entry {entry}; an owner adds another"
+            "the host's key {fingerprint} was revoked by entry {entry}; an owner adds another with timber keys add --machine <name> --ssh-key <public half> --key <owner key>"
         ),
         None => format!(
-            "the host's key {fingerprint} stands for no machine of the domain; an owner adds it"
+            "the host's key {fingerprint} stands for no machine of the domain; an owner adds it with timber init --key <owner key>"
         ),
-    };
-    Err(format!(
-        "{why} with timber keys add --machine <name> --ssh-key <public half> --key <owner key>"
-    ))
+    })
 }
 
 /// The head of `tree` as the ledger's event at `at`: its checkpoint, whose

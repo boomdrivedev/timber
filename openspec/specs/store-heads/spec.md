@@ -94,7 +94,7 @@ The host's signer, the key that `[signing]` names or the given host
 key, SHALL sign each head, and a head SHALL be written only where the
 signer's public half is a standing `ssh-ed25519` key of a machine of
 the domain; otherwise the act's answer SHALL warn, naming the key's
-fingerprint and `timber keys add --machine`
+fingerprint and `timber init --key`, which registers it
 (`only-an-owner-adds-or-revokes-a-machines-key`).
 
 #### Scenario: A host whose key is a machine's
@@ -105,7 +105,7 @@ fingerprint and `timber keys add --machine`
 #### Scenario: A host whose key no machine holds
 
 - **WHEN** the domain holds no machine whose standing key is the host's signer's, and a publish is recorded
-- **THEN** the ledger takes no entry, the publish answers as it would, and its answer warns naming the key's fingerprint and `timber keys add --machine`
+- **THEN** the ledger takes no entry, the publish answers as it would, and its answer warns naming the key's fingerprint and `timber init --key`
 
 #### Scenario: A revoked machine key
 
@@ -269,7 +269,7 @@ with why, nothing SHALL be signed, and the ledger SHALL hold what it held.
 #### Scenario: A key that is no machine's
 
 - **WHEN** the key that the host signs with stands for no machine of the domain, and a tool gives a head
-- **THEN** it is refused, naming that key
+- **THEN** it is refused, naming that key and `timber init --key`
 
 ### Requirement: A given head goes on from the last one of its store
 

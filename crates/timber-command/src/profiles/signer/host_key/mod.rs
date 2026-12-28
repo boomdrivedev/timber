@@ -13,7 +13,7 @@
 //! `valid-before` is told against the system's clock, or a moment a test
 //! sets. The given key, which a host whose
 //! bindings file names no `[signing]` signs with, is made the first time
-//! it signs, with its public half beside it as a policy lists it
+//! it signs, or by `timber init` before, with its public half beside it as a policy lists it
 //! (the-host-binds-its-seams-in-one-file). A host that only verifies
 //! binds it with neither, and signs nothing.
 //!
@@ -134,6 +134,24 @@ impl HostKey {
     /// verifies.
     pub fn key(&self) -> Option<&Path> {
         self.signing.as_ref().map(|s| s.key.as_path())
+    }
+
+    /// The bound key's public half, the given key made first where no file is
+    /// at its path, as its first sign makes it, for the setup that registers
+    /// it
+    /// (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign);
+    /// absent where no key is bound, and otherwise refused as sign refuses
+    /// the key.
+    pub fn made(&self) -> SeamResult<KeyLine> {
+        let source = HostKey::source();
+        let Some(signing) = &self.signing else {
+            return Err(SeamError::absent(&source, "a key: this host binds none"));
+        };
+        if signing.given {
+            signing.make(&source)?;
+        }
+        let key = signing.read_key(&source)?;
+        Ok(KeyLine::new(weir_sign::key_line(key.public_key())))
     }
 
     /// The signer seam and this profile, which every answer names.

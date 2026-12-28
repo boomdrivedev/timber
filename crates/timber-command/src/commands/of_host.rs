@@ -587,9 +587,7 @@ pub(crate) mod tests {
             let answer = gave(&host, wrong);
             assert_eq!(answer["answer"], "unreadable", "{answer}");
             assert!(answer.to_string().contains("host"), "{answer}");
-            let account = host.accounts().unwrap().join("acc-a");
-            std::fs::create_dir_all(&account).unwrap();
-            std::fs::write(account.join("host.toml"), "").unwrap();
+            crate::profiles::domain::tests::attach(&host.accounts().unwrap());
             let answer = gave(&host, tools_head("rollway", 1, None));
             assert_eq!(answer["answer"], "refused", "{answer}");
             let warning = answer["warning"].as_str().unwrap();
