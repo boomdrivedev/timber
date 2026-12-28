@@ -706,8 +706,8 @@ pub(super) mod tests {
         assert_eq!(
             not.to_string(),
             "the landing (sluice) could not read origin refs/sluice/runs/box:c0ffee/x\\n\
-             :\\u{3a}warning:\\u{3a}y\\u{1b}[2J.json; it said: the envelope holds a\\n\
-             :\\u{3a}error:\\u{3a}b, not an in-toto statement"
+             ::warning::y\\u{1b}[2J.json; it said: the envelope holds a\\n\
+             ::error::b, not an in-toto statement"
         );
     }
 

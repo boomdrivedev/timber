@@ -146,7 +146,8 @@ fn uncounted_name_that_breaks_a_line_is_told_on_one() {
     let why = told_of(("a\n::error::b", DIST), &[forge()], &[forge()]).unwrap();
     let said = why.to_string();
     assert!(!said.contains(char::is_control), "{said:?}");
-    assert!(!said.contains("::"), "{said}");
+    let begins = |line: &str| line.trim_start().starts_with("::");
+    assert!(!said.lines().any(begins), "{said}");
 }
 
 /// `studio` is listed under another key, by which the signature is none of

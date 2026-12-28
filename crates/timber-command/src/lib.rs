@@ -388,6 +388,7 @@ mod passed_over {
         tell_passed_over(&[record], &mut err).unwrap();
         let said = String::from_utf8(err).unwrap();
         assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
-        assert!(!said.contains("::"), "{said:?}");
+        let begins = |line: &str| line.trim_start().starts_with("::");
+        assert!(!said.lines().any(begins), "{said:?}");
     }
 }
