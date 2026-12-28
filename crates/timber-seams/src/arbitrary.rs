@@ -456,6 +456,25 @@ fn unbuilt() -> impl Strategy<Value = Unbuilt> {
         signer().prop_map(|signer| Unbuilt::NoRun { signer }),
         (signer(), ran()).prop_map(|(signer, ran)| Unbuilt::OtherBranch { signer, ran }),
         (signer(), ran()).prop_map(|(signer, ran)| Unbuilt::OtherRevision { signer, ran }),
+        Just(Unbuilt::NoPromotersProvenance),
+        signer().prop_map(|signer| Unbuilt::NoResult { signer }),
+        (
+            signer(),
+            check(),
+            digests(),
+            proptest::option::of(digest())
+        )
+            .prop_map(|(signer, check, named, result)| Unbuilt::OtherResult {
+                signer,
+                check,
+                named,
+                result,
+            }),
+        (signer(), check(), digest()).prop_map(|(signer, check, file)| Unbuilt::OtherFile {
+            signer,
+            check,
+            file,
+        }),
     ]
 }
 
