@@ -211,16 +211,13 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 
 ### Requirement: Every gate requires the static layer, and main's the fast layer and the archives
 
-timber's `.config/sluice.toml` SHALL require of `bolt/*` and of `main`
-`#check-static`, and of `main` alone `#check-fast` and each output's
-task: a bolt's slow tests run elsewhere, before the bolt goes to main, and
-a merge into a bolt waits for no archive, which departs from
-`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`. No gate SHALL
-require `nix:build`, `#check-timber`, `#check-tools` or
-a live check's tag, which agents and people run by hand.
-The tasks tagged `check-static` SHALL be the format, lint and typecheck
-tasks and `root:commits`, each tagged
-`check-fast` too (core.25).
+timber's `.config/sluice.toml` SHALL require `#check-static` of `bolt/*`
+and of `main`, and of `main` alone `#check-fast` and each output's task: a
+bolt's slow tests run elsewhere, before it goes to main. No gate SHALL
+require `nix:build`, `#check-timber`, `#check-tools` or a live check's tag,
+which are run by hand. The tasks tagged `check-static` SHALL be the format,
+lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
+(core.25).
 
 #### Scenario: timber's policy
 
