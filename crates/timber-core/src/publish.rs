@@ -71,7 +71,7 @@ use timber_seams::cause::Cause;
 use timber_seams::{
     artifact_name, printable, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
     BuildTask, Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName, Declarations,
-    DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest,
+    DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Executor, Held, IndexMeta, Link, Manifest,
     Mark, Name, NamedResult, Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record,
     Report, RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
     Source, Takes, UnknownKey, Verdict, Verdicts, Version, Why,
@@ -1678,6 +1678,7 @@ impl<'a> Run<'a> {
                 version: versioned.version.clone(),
                 outcome: output.report.outcome,
                 made_by: output.made_by.clone(),
+                executor: Some(Executor::open(&self.ask.signer)),
                 carried: output
                     .verdicts
                     .iter()
@@ -1717,7 +1718,7 @@ impl<'a> Run<'a> {
             kind: ClaimKind::Provenance,
             revision: revision.clone(),
             build: None,
-            body: notes_body(versioned),
+            body: notes_body(versioned, &self.ask.signer),
         };
         let envelope = signer.sign(&claim, &self.ask.signer)?;
         let attached = store.attach(&notes, &envelope)?;
@@ -1880,9 +1881,12 @@ fn notes_meta(versioned: &Versioned) -> SeamResult<ArtifactMeta> {
 
 /// The body of the notes' claim: the component, the version, the last
 /// release tag and every commit the notes were rendered from, by its full
-/// revision.
-fn notes_body(versioned: &Versioned) -> Value {
+/// revision; and the executor that made the claim, `signer`'s, as each
+/// output's provenance states it
+/// (a-channels-policy-says-which-executors-it-trusts).
+fn notes_body(versioned: &Versioned, signer: &SignerId) -> Value {
     json!({
+        "executor": Executor::open(signer),
         "notes": {
             "component": versioned.component,
             "version": versioned.version,

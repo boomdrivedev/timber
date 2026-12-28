@@ -225,13 +225,22 @@ fn provenance(claim: &Claim) -> Value {
         Some(_) => (
             catalogue::OUTPUT_BUILD,
             picked(body, &["output"]),
-            picked(body, &["ecosystem", "name", "version", "made_by"]),
+            picked(
+                body,
+                &["ecosystem", "name", "version", "made_by", "executor"],
+            ),
         ),
-        None => (
-            catalogue::NOTES_BUILD,
-            picked(&body["notes"], &["component"]),
-            picked(&body["notes"], &["version", "last", "commits"]),
-        ),
+        None => {
+            let mut internal = picked(&body["notes"], &["version", "last", "commits"]);
+            if let Some(executor) = body.get("executor") {
+                internal["executor"] = executor.clone();
+            }
+            (
+                catalogue::NOTES_BUILD,
+                picked(&body["notes"], &["component"]),
+                internal,
+            )
+        }
     };
     let byproducts: Vec<Value> = body["carried"]
         .as_array()

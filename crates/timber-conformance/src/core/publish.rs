@@ -47,7 +47,9 @@
 //! the one named and from no other pass, a version refused where that one is
 //! not recorded, does not count or pushed no file, and a landing that names
 //! none published as before
-//! (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch).
+//! (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch); and
+//! each provenance stating the executor that made it
+//! (a-channels-policy-says-which-executors-it-trusts).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -284,6 +286,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: NAMED_CITES,
             run: a_landing_that_names_none_publishes_as_before,
+        },
+        Scenario {
+            name: "each provenance states the signer and an open executor",
+            plays: None,
+            cites: &[7, 11],
+            run: each_provenance_states_the_signer_and_an_open_executor,
         },
     ]
 }
@@ -2531,5 +2539,46 @@ fn a_landing_that_names_none_publishes_as_before(world: &FakeWorld) {
         let (provenance, body) = provenance_on(world, &artifact.digest);
         assert_eq!(provenance.made_by, None);
         assert_eq!(body.get("made_by"), None, "{body}");
+    }
+}
+
+/// Each provenance, an output's and the notes', states the signer that the
+/// publish signs as and that it was not confined, in one form whether the
+/// signer is a computer's key or a workflow in a run.
+fn each_provenance_states_the_signer_and_an_open_executor(world: &FakeWorld) {
+    let studio = SignerId::new("studio");
+    world.fakes.signer.by_key(&studio);
+    let main = SignerId::new("main");
+    world.fakes.signer.in_run(&main, Some(&world.main));
+    let next = world.grow();
+    for (revision, signer) in [(&world.head, &studio), (&next, &main)] {
+        passing(world, revision);
+        let ask = timber_core::Ask {
+            signer: signer.clone(),
+            ..world.ask(revision)
+        };
+        let published = ok(one(world.publish(&ask)), "the publish");
+        let Published::Version {
+            artifacts, notes, ..
+        } = &published
+        else {
+            panic!("{published:?}")
+        };
+        let notes = notes.as_ref().expect("the publish answered no notes");
+        let each = artifacts.iter().map(|a| &a.digest).chain([&notes.digest]);
+        let mut stated = 0;
+        for artifact in each {
+            let claims = ok(world.fakes.store.claims_of(artifact), "the claims");
+            for claim in claims.iter().filter_map(Claim::from_envelope) {
+                assert_eq!(claim.kind, ClaimKind::Provenance);
+                assert_eq!(
+                    claim.body["executor"],
+                    serde_json::json!({ "name": signer, "confined": false }),
+                    "{artifact}"
+                );
+                stated += 1;
+            }
+        }
+        assert_eq!(stated, OUTPUTS.len() + 1, "a claim states no executor");
     }
 }

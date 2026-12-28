@@ -523,6 +523,7 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
         version: meta.version().clone(),
         outcome: Outcome::Pass,
         made_by: None,
+executor: None,
         carried,
     };
     let claim = body.claim(

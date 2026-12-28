@@ -8,16 +8,18 @@ use base64::prelude::{Engine, BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use timber_seams::catalogue::NOTES_BUILD;
 use timber_seams::{
-    BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Outcome,
-    OutputName, Revision, Seam, SignerId, TestOutcome, Verdict, Version,
+    BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Executor,
+    Outcome, OutputName, Revision, Seam, SignerId, TestOutcome, Verdict, Version,
 };
 
 /// The body of a provenance claim: the output, what its projection made
 /// of it, the build's outcome, what the output's file came from, and every
 /// verdict of the landing naming the output's build identity
 /// (timber-signs-only-what-its-own-party-observed,
-/// every-claim-names-its-revision-and-its-build). `made_by` is left out
-/// where there is none, so a provenance that names none keeps its bytes.
+/// every-claim-names-its-revision-and-its-build), and the executor that made
+/// the claim (a-channels-policy-says-which-executors-it-trusts). `made_by`
+/// and `executor` are each left out where there is none, so a provenance that
+/// names none keeps its bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provenance {
     pub output: OutputName,
@@ -27,6 +29,8 @@ pub struct Provenance {
     pub outcome: Outcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_by: Option<MadeBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executor: Option<Executor>,
     pub carried: Vec<Carried>,
 }
 
@@ -171,6 +175,7 @@ struct Internal {
     name: EcosystemName,
     version: Version,
     made_by: Option<MadeBy>,
+    executor: Option<Executor>,
 }
 
 #[derive(Deserialize)]
@@ -216,6 +221,7 @@ impl Slsa {
                     name,
                     version,
                     made_by,
+                    executor,
                 },
         } = self.build_definition;
         Some(Provenance {
@@ -225,6 +231,7 @@ impl Slsa {
             version,
             outcome: Outcome::Pass,
             made_by,
+            executor,
             carried: self
                 .run_details
                 .byproducts
@@ -431,6 +438,7 @@ mod tests {
                 version: Version::new("1.4.0"),
                 outcome: Outcome::Pass,
                 made_by: None,
+                executor: None,
                 carried: vec![
                     carried("test", true, theirs("ok")),
                     carried("e2e", false, theirs("no")),
@@ -596,6 +604,7 @@ mod tests {
             version: Version::new("0.2.0"),
             outcome: Outcome::Pass,
             made_by,
+            executor: None,
             carried: vec![],
         }
     }
@@ -653,6 +662,51 @@ mod tests {
             assert_eq!(claim.body.get("made_by"), None, "{}", claim.body);
             assert_eq!(Provenance::of(&read), Some(made(None)), "{form:?}");
         }
+    }
+
+    /// The executor that a provenance states, read alike from timber's layout
+    /// and from SLSA's, a member that timber does not know beside the two
+    /// passed over.
+    #[test]
+    fn a_provenance_reads_its_executor_in_both_layouts() {
+        for confined in [false, true] {
+            let provenance = Provenance {
+                executor: Some(Executor {
+                    name: SignerId::new("studio"),
+                    confined,
+                }),
+                ..made(None)
+            };
+            for form in Form::ALL {
+                let (claim, mut read) = signed_in(&provenance, form);
+                assert_eq!(
+                    claim.body["executor"],
+                    serde_json::json!({ "name": "studio", "confined": confined })
+                );
+                assert_eq!(Provenance::of(&read).as_ref(), Some(&provenance), "{form:?}");
+                let stated = match form {
+                    Form::Before => &mut read.body["executor"],
+                    Form::Stays => {
+                        &mut read.body["buildDefinition"]["internalParameters"]["executor"]
+                    }
+                };
+                stated["later"] = serde_json::json!(1);
+                assert_eq!(Provenance::of(&read).as_ref(), Some(&provenance), "{form:?}");
+            }
+        }
+    }
+
+    /// One made before the statement reads as stating none, and is written
+    /// again as it was.
+    #[test]
+    fn a_provenance_that_states_no_executor_keeps_its_bytes() {
+        let (claim, read) = signed_in(&made(None), Form::Before);
+        assert_eq!(claim.body.get("executor"), None, "{}", claim.body);
+        let again = Provenance::of(&read).expect("a provenance");
+        assert_eq!(again.executor, None);
+        assert_eq!(signed_in(&again, Form::Before).0.payload(), claim.payload());
+        let (_, stays) = signed_in(&made(None), Form::Stays);
+        assert_eq!(Provenance::of(&stays), Some(made(None)));
     }
 
     fn outcome(pass: bool) -> Outcome {
@@ -736,6 +790,7 @@ mod tests {
                 version: Version::new("1.3.0"),
                 outcome: outcome(pass),
                 made_by: None,
+                executor: None,
                 carried: verdicts
                     .iter()
                     .map(|v| Carried::from_landing(v, &revision))

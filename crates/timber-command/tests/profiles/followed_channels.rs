@@ -338,6 +338,7 @@ impl Shop {
             version: Version::new(version),
             outcome: Outcome::Pass,
             made_by: None,
+executor: None,
             carried: verdict.into_iter().collect(),
         };
         let provenance = provenance.claim(artifact.clone(), revision(n), build);
