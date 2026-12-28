@@ -305,14 +305,18 @@ fn result_of(line: &str) -> Option<LandedResult> {
 /// of the forms known here with a part missing or wrong: nothing at all, a
 /// word that stands alone beside another line, a `<check>@<system>` with no
 /// hash, or a name and a `sha256:` hash of which one is not whole. Any other
-/// line, as one with another word, another hash or a further part, has a form
-/// that a newer sluice may write.
+/// line, as one with another word, another hash, a further part or other white
+/// space between a whole name and a whole hash, has a form that a newer
+/// sluice may write.
 fn is_plainly_broken(line: &str) -> bool {
     let parts: Vec<&str> = line.split_whitespace().collect();
     match parts[..] {
         [] | [NO_RESULT] | [LATER_ENTRY] => true,
         [name] => name.contains('@'),
-        [_, hash] => hash.starts_with("sha256:"),
+        // Both whole, and not read as they stand: the form is another.
+        [name, hash] => {
+            hash.starts_with("sha256:") && result_of(&format!("{name} {hash}")).is_none()
+        }
         _ => false,
     }
 }
@@ -717,6 +721,7 @@ mod tests {
             &format!("cli:build@linux-x64 sha512:{hex}{hex}"),
             &format!("cli:build@linux-x64 {hex}"),
             &format!("cli:build@linux-x64 sha256:{hex} again"),
+            &format!("cli:build@linux-x64  sha256:{hex}"),
         ] {
             assert!(forms(unknown), "{unknown:?}");
         }

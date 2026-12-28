@@ -48,6 +48,7 @@ passes then, it passed.
 - [x] 5.4 In `crates/timber-core/src/prune.rs`, answer each line that cannot be read of a recent landing of the branch pruned under `unread`, and keep each signed result as `Fate::MayBeNamed` where a line has a form that is not known (cache-keeping "A line that cannot be read is said"). Tests: `a_line_that_cannot_be_read_is_said_and_one_of_an_unknown_form_keeps_each_result` and `another_branchs_unread_line_holds_no_result`. Check: `moon run core:test-files -- --test core prune::` passes.
 - [x] 5.5 In `crates/timber-command/src/commands/prune.rs`, say both, with an exit that neither changes (command-line "The text of a prune says each line that cannot be read"). Add `a_prunes_text_says_each_line_that_cannot_be_read_and_the_exit_is_0`. Check: `moon run command:test-files -- --lib commands::prune::` passes.
 - [x] 5.6 Say it in `stores.mdx`, "Keeping cache entries", and in `landings.mdx`. Check: `moon run site:build` passes.
+- [x] 5.7 In `crates/timber-command/src/profiles/landing/sluice/commit.rs`, answer a line of a name and a `sha256:` hash as plainly broken only where one of the two is not whole (sluice-landing "Each line of a landing is read on its own"; design decision 11). Add the line with two spaces between a whole name and a whole hash to the unknown forms of `a_broken_line_is_told_from_one_in_a_form_that_is_not_known`. Check: `moon run command:test-files -- --lib landing::sluice::commit::` passes.
 
 ## Workflow follow-up
 
