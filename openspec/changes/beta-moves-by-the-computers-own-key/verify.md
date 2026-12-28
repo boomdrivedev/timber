@@ -1,33 +1,47 @@
 # Verify: beta-moves-by-the-computers-own-key
 
-Verified on 2026-12-27 at `aa7da1518`, cut from
+Verified on 2026-12-27 at `adbba2a9d`, cut from
 `bolt/timber-releases-from-your-own-computer` at `d0c3a8a`. Each requirement
 was read against the code, its tests and the site's pages, and nothing was
-found that falls short. No test ran: the verdict is by reading alone.
+found that falls short. The verdict is by reading: the gate did not finish
+here.
 
 ## The checks
 
-`sluice exec bolt/timber-releases-from-your-own-computer` was started once and
-ended while it still waited for room on the host, before any check began: exit
-130, "stopped: the run was ended; nothing recorded". By the person's word of
-the same day, tests of this bolt run on the Mac Studio and not on this
-computer.
+`sluice exec bolt/timber-releases-from-your-own-computer` was started once at
+`adbba2a9d`, and this stage ended its own run before it finished, by the
+person's word of the same day that tests of this bolt run on the Mac Studio
+and not on this computer: exit 130, "stopped: the run was ended; nothing
+recorded".
+
+Before it ended, Moon reused from its cache, for these same inputs, passes of
+`command:lint`, `core:lint`, `conformance:lint` and `verify:test`. No failure
+stood in what it had printed. The rest did not finish.
 
 Owed there, on the bolt's newest head:
 
 - The whole gate for what the change touches: format, lint, which is each
   crate's type check too, and the unit, seam and conformance tests of `seams`,
   `verify`, `fakes`, `core`, `conformance` and `command`, and the site's build
-  and page checks. This stage did not compile the code.
+  and page checks.
+- The four tests that task 7.2 mends, which failed on the bolt before and have
+  not run since: `a_layout_that_reads_the_landing_holds_a_file_to_its_named_result`,
+  the publish cases over `two_sites`, `a_key_that_signs_a_persons_move_is_refused`
+  and `one_computer_builds_moves_and_applies_a_version`.
 - `check-tools`, which no gate requires. It alone holds the end-to-end tests:
   `own_computer.rs`, `landing_sluice.rs`, `cargo_served.rs` and
   `npm_served.rs`.
 
-`cargo fmt --all -- --check` is clean at `aa7da1518`.
+`cargo fmt --all -- --check` is clean at `adbba2a9d`.
+
+Read of task 7.2: `adbba2a9d` changes test setup alone, and no code that the
+tests judge. Each mended setup now gives what its case says: a provenance that
+names a build, a policy that lists `maker` alone for the results, the words
+of the refusal itself, and a policy with no signer but the file's own.
 
 ## OpenSpec
 
-- `openspec instructions apply --change ... --json`: 23 of 23 tasks done.
+- `openspec instructions apply --change ... --json`: 24 of 24 tasks done.
 - `openspec validate ... --strict`: valid.
 
 Each test that a task names stands in the tree. `.config/timber.toml` does not
