@@ -89,3 +89,23 @@ the claims the promotion names as counted
 
 - **WHEN** the host signing as `deployer` runs `timber follow`, and it moves `second`'s channel on `first`'s report
 - **THEN** the promotion is made by `deployer`, names `ci` as its asker's kind and as its cause the reports, naming `first`'s report by its digest, and names that report among the counted claims
+
+## ADDED Requirements
+
+### Requirement: The policy's move states its executor
+
+Each move that the policy makes SHALL state in its signed body the executor
+that made it: the name of the signer that it is signed as, and that the
+executor was not confined. It SHALL state no confined executor, whatever
+machine it runs on, and SHALL name no host
+(`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A computer's move
+
+- **WHEN** `timber follow 0.2.0` runs on a host that signs as `studio`
+- **THEN** `beta`'s promotion states the executor `studio`, not confined
+
+#### Scenario: A workflow's move on reports
+
+- **WHEN** a workflow's run that signs as `main` moves a channel on its installations' reports
+- **THEN** the promotion states the executor `main`, not confined, in the same form

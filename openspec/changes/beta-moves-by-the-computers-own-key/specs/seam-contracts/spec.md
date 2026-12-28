@@ -53,3 +53,37 @@ without it reads back as one that names none.
 
 - **WHEN** an answer of landed whose JSON holds no results is read
 - **THEN** it reads as one that names none
+
+### Requirement: A provenance and a policy's move state their executor in one form
+
+The body of a provenance and of a `ci` promotion SHALL state its executor as
+`"executor": { "name": <signer>, "confined": <true or false> }`, one type for
+both. A provenance in SLSA's layout SHALL hold it among its internal
+parameters. A person's move SHALL state none.
+
+#### Scenario: Both read back
+
+- **WHEN** a provenance and a `ci` promotion that state the executor `studio`, not confined, are each written and read back
+- **THEN** each states the same executor, and that it was not confined
+
+#### Scenario: SLSA's layout
+
+- **WHEN** a provenance in SLSA's layout holds the member in its internal parameters
+- **THEN** it reads as the same statement
+
+#### Scenario: A person's move
+
+- **WHEN** `timber promote` answers the statement that a member signs
+- **THEN** its body holds no executor
+
+### Requirement: A body that states no executor reads as an open one's
+
+A provenance or a promotion that states no executor SHALL read as made by an
+executor that was not confined, naming none, and SHALL be written again in the
+form that it had, so its claim keeps its digest
+(`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A body written before
+
+- **WHEN** a provenance and a `ci` promotion made before the statement was written are read and written again
+- **THEN** each reads as an open executor's, and gives the same form

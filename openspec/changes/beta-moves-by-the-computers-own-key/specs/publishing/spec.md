@@ -32,7 +32,7 @@ Where the landing commit names a signed result, each output's provenance SHALL
 name the check that made the output and, where the commit names a result for
 that check, the digest of the result and of the file taken from it, and SHALL
 carry that result as made. Where the commit names none, the provenance SHALL
-hold no such member and be byte for byte as it was.
+name neither check nor result.
 
 #### Scenario: A result named
 
@@ -42,9 +42,27 @@ hold no such member and be byte for byte as it was.
 #### Scenario: No result named
 
 - **WHEN** a version is published from a landing whose commit names none
-- **THEN** each provenance holds the members that it held before
+- **THEN** no provenance of the version names a check that made its output, or a signed result
 
 #### Scenario: A check that the commit does not name
 
 - **WHEN** the commit names a result for `cli:dist` alone, and the site is made by `site:release`
 - **THEN** the site's provenance names `site:release` and no result
+
+### Requirement: Each provenance states its executor
+
+Each provenance that a publish signs, an output's and the notes' alike, SHALL
+state in its signed body the executor that made it: the name of the signer
+that the publish signs as, and that the executor was not confined. A publish
+SHALL state no confined executor, whatever machine it runs on, and SHALL name
+no host (`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A computer's publish
+
+- **WHEN** a host that signs as `studio` publishes `0.2.0`
+- **THEN** the provenance of each output and of the notes states the executor `studio`, not confined
+
+#### Scenario: A workflow's publish
+
+- **WHEN** a workflow's run that signs as `main` publishes `0.2.0`
+- **THEN** each provenance states the executor `main`, not confined, in the same form

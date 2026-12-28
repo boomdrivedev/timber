@@ -101,8 +101,7 @@ name it was found under, and is not that digest.
 
 `Provenance` gains `made_by: Option<MadeBy>`: the check, and, where the commit
 names a result for it, the digest of the result and of the file. It is written
-only where the commit names any result, so every other provenance keeps its
-bytes. Both layouts read it: timber's own, and SLSA's under
+only where the commit names any result. Both layouts read it: timber's own, and SLSA's under
 `internalParameters`.
 
 A publish filters an output's passes to those that the commit names for its
@@ -137,14 +136,48 @@ provenance, which name the revision, and the policy trusts that key
 (`a-follower-counts-only-what-a-signature-or-an-anchored-head-proves`).
 timber's own `follow` signs no move to a revision that did not land.
 
-### 8. Where the sealed half comes in
+### 8. Each provenance and each policy's move states its executor
 
-The next change adds `confined = true` on `[signers.<name>]`, on a channel's
-table and on `[layout]`, and the executor, with whether it was confined, to the
-signed body of each provenance and each `ci` promotion. Its two tests stand
-beside `by_key` in `ran` and `unbuilt`: where the channel asks, the claim
-states a confined executor and its signer may claim one. Nothing here reads or
-writes any of it, and no key is said to be sealed.
+`timber-seams` gains `Executor { name: SignerId, confined: bool }`.
+`Promotion` and `Provenance` each gain `executor: Option<Executor>`, left out
+where none, and the notes' body gains the same member:
+
+```json
+"executor": { "name": "studio", "confined": false }
+```
+
+Written now, the member spares the sealed half a second form of both records.
+An unknown member beside the two is passed over, as the rest of both bodies
+does.
+
+- **The name is the signer's**, the one identity that a policy trusts an
+  executor by. The body names no host and no kind of machine: a registry can
+  be public, and no check may ask either. A workflow's certificate names its
+  run already.
+- **`confined` is `false` from a constructor, `Executor::open(signer)`**, the
+  one that timber's writers call. No setting, flag or variable changes it, so
+  no host can claim what no policy can yet let it claim.
+- **It is a statement and no proof.** A check goes by the signature. It does
+  not hold `name` to the signer either: a consumer's file may list the same key
+  under a name of its own, and that would refuse an honest claim.
+- **A body with none reads as an open executor's**, as the rule says, and is
+  written back as it was, so each claim of before keeps its digest.
+- **A person's move states none.** A member signs it on their own device, and
+  the rule asks the statement of the policy's moves alone.
+
+The other way is a statement that says `open` or `sealed` in one word. Two
+words for one yes or no is a form that the policy's `confined = true` would
+then have to be read against.
+
+### 9. Where the sealed half comes in
+
+The change `a-channel-can-ask-for-a-sealed-machine` adds `confined = true` on
+`[signers.<name>]`, on a channel's table and on `[layout]`, and the way by
+which a sealed executor writes `"confined": true`. Its test stands beside
+`by_key` in `ran` and `unbuilt`: where the channel asks, the claim states a
+confined executor and its signer may claim one. It reads the member that this
+change writes, and changes the form of neither record. Until then a stated
+`true` counts for no more than `false`, and no key is said to be sealed.
 
 ## Risks / Trade-offs
 
@@ -168,7 +201,7 @@ writes any of it, and no key is said to be sealed.
 
 ## Migration Plan
 
-Nothing migrates. An older timber reads the new provenance and passes over
-`made_by`, and refuses a computer's move as before, so each host that applies
+Nothing migrates. An older timber reads the new bodies and passes over
+`executor` and `made_by`, and refuses a computer's move as before, so each host that applies
 takes the release before its policy names a key. To go back, take the key's
 `promotion` out of the policy and land that.

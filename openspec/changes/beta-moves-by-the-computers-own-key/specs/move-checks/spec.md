@@ -249,3 +249,26 @@ nothing.
 
 - **WHEN** `studio`, a host key that the policy lets claim a promotion, signs a move of `stable` that names `person`
 - **THEN** each check refuses it, saying that a person's move is signed by a member
+
+### Requirement: What a claim states of its executor counts for nothing by itself
+
+Each check SHALL tell who made a move or a provenance by its signature and the
+policy alone. The executor that a body states SHALL make no claim count, and
+none SHALL be refused for stating an open executor, for stating none, or for
+naming its signer by another name than the reader's policy does
+(`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A claim that names a trusted executor
+
+- **WHEN** a `ci` move signed by `laptop`, which is no promoter of `beta`, states the executor `main`
+- **THEN** it is refused naming `laptop` and `beta`'s promoters
+
+#### Scenario: A claim that says it was confined
+
+- **WHEN** a promoter's `ci` move or provenance states a confined executor
+- **THEN** it counts just where the same claim stating an open executor counts
+
+#### Scenario: Claims made before the statement
+
+- **WHEN** a version and its move by a promoter state no executor
+- **THEN** they count as they did
