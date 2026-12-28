@@ -1,0 +1,185 @@
+//! Which key signs for the person on this computer: the path of its file and
+//! the name that they gave it, kept beside the host's own ledger, in
+//! `ledger/host/signing-key.json` of timber's data folder
+//! (a-person-names-their-key-once-and-timber-asks-for-it). `timber init
+//! --key` writes it, and each run that names another standing key writes it
+//! again. No entry of the ledger and no file of a repository holds either.
+//! It holds no key, and nothing here opens the file that it names.
+
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use timber_seams::{SeamError, SeamResult, Why};
+
+use super::LocalLedger;
+
+/// The version of the file's form.
+const VERSION: u32 = 1;
+
+/// The longest name of a key, in characters.
+const LONGEST: usize = 64;
+
+/// The key that signs on this computer: its name and its file, absolute, as
+/// `ssh-keygen -Y sign -f` takes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Kept {
+    version: u32,
+    pub name: String,
+    pub file: PathBuf,
+}
+
+impl Kept {
+    /// The key in `file` named `name`.
+    pub fn new(name: &str, file: &Path) -> Kept {
+        Kept {
+            version: VERSION,
+            name: name.to_string(),
+            file: file.to_path_buf(),
+        }
+    }
+}
+
+/// Refused where `name` is no name of a key: one line of up to 64
+/// characters that a person can read.
+pub fn check_name(name: &str) -> SeamResult<()> {
+    let said = if name.trim().is_empty() {
+        "--name is empty, and a key's name is what you read it by".to_string()
+    } else if name.chars().any(char::is_control) || name.chars().count() > LONGEST {
+        format!("--name is one line of up to {LONGEST} characters")
+    } else {
+        return Ok(());
+    };
+    Err(SeamError::refused(
+        &LocalLedger::source(),
+        Why::Said,
+        Some(said),
+    ))
+}
+
+fn unreadable(path: &Path, said: impl ToString) -> SeamError {
+    SeamError::unreadable(
+        &LocalLedger::source(),
+        format!("which key signs on this computer, {}", path.display()),
+        Some(said.to_string()),
+    )
+}
+
+/// The key kept beside `ledger`, none where none was named yet.
+pub fn kept(ledger: &LocalLedger) -> SeamResult<Option<Kept>> {
+    let path = ledger.signing_key()?;
+    let text = match fs::read(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(unreadable(&path, error)),
+    };
+    let kept: Kept = serde_json::from_slice(&text).map_err(|error| unreadable(&path, error))?;
+    if kept.version != VERSION {
+        return Err(unreadable(
+            &path,
+            format!(
+                "it is of version {}, and this timber reads {VERSION}",
+                kept.version
+            ),
+        ));
+    }
+    Ok(Some(kept))
+}
+
+/// `file` kept beside `ledger` as the key that signs on this computer, named
+/// `name`; with none, by the name it was kept by, or else by its file's.
+pub fn keep(ledger: &LocalLedger, file: &Path, name: Option<&str>) -> SeamResult<()> {
+    let path = ledger.signing_key()?;
+    let file = std::path::absolute(file).map_err(|error| unreadable(&path, error))?;
+    let name = match name {
+        Some(name) => name.to_string(),
+        // One that does not read is written over: the person names the key now.
+        None => match kept(ledger) {
+            Ok(Some(before)) if before.file == file => before.name,
+            _ => file.file_name().map_or_else(
+                || file.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+        },
+    };
+    let text = serde_json::to_vec_pretty(&Kept::new(&name, &file))
+        .map_err(|error| unreadable(&path, error))?;
+    written(&path, &text).map_err(|error| unreadable(&path, error))
+}
+
+/// `text` written to `path`, beside it first and renamed, so a reader never
+/// sees half of it.
+fn written(path: &Path, text: &[u8]) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let beside = path.with_extension(format!("json.{}", std::process::id()));
+    fs::write(&beside, text)?;
+    fs::rename(&beside, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::drive_store::drive::open::folders;
+
+    fn ledger(at: &Path) -> LocalLedger {
+        LocalLedger::at(&folders(at))
+    }
+
+    fn named(ledger: &LocalLedger) -> (String, PathBuf) {
+        let kept = kept(ledger).unwrap().expect("a key is kept");
+        (kept.name, kept.file)
+    }
+
+    #[test]
+    fn a_key_is_kept_by_its_absolute_file_and_the_name_given() {
+        let at = tempfile::TempDir::new().unwrap();
+        let ledger = ledger(at.path());
+        assert_eq!(kept(&ledger), Ok(None));
+        let blue = Path::new("/keys/id_ed25519_sk");
+        keep(&ledger, blue, None).unwrap();
+        assert_eq!(named(&ledger), ("id_ed25519_sk".into(), blue.into()));
+        keep(&ledger, blue, Some("the blue key")).unwrap();
+        // Named again with no name, it keeps the one that it has.
+        keep(&ledger, blue, None).unwrap();
+        assert_eq!(named(&ledger), ("the blue key".into(), blue.into()));
+        keep(&ledger, Path::new("other"), None).unwrap();
+        let (name, file) = named(&ledger);
+        assert_eq!(name, "other");
+        assert!(file.is_absolute(), "{}", file.display());
+        let beside = at.path().join("ledger/host/signing-key.json");
+        assert_eq!(ledger.signing_key(), Ok(beside));
+        assert!(!at.path().join("ledger/host/stores").exists());
+    }
+
+    #[test]
+    fn a_file_of_another_form_is_unreadable_naming_it() {
+        let at = tempfile::TempDir::new().unwrap();
+        let ledger = ledger(at.path());
+        let path = ledger.signing_key().unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for text in ["{", r#"{"version":2,"name":"a","file":"/a"}"#] {
+            fs::write(&path, text).unwrap();
+            match kept(&ledger) {
+                Err(SeamError::Unreadable(not)) => {
+                    assert!(not.what.contains("signing-key.json"), "{not:?}");
+                }
+                other => panic!("{text} read as {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_is_one_line_that_a_person_can_read() {
+        assert_eq!(check_name("the blue key"), Ok(()));
+        for name in ["", "  ", "two\nlines", &"x".repeat(65)] {
+            assert!(
+                matches!(check_name(name), Err(SeamError::Refused(_))),
+                "{name:?}"
+            );
+        }
+    }
+}

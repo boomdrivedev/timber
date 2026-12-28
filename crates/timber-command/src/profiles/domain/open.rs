@@ -49,6 +49,13 @@ pub fn folder(data: &Path) -> PathBuf {
     place(data).join(STORES).join(STORE_ID)
 }
 
+/// The file beside the store that keeps which key signs for the person on
+/// this computer, in timber's data folder `data`:
+/// `ledger/host/signing-key.json`.
+pub fn signing_key(data: &Path) -> PathBuf {
+    place(data).join("signing-key.json")
+}
+
 /// The folder in timber's state folder `state` that a store is moved from
 /// ([`moved`]): `stores/ledger_local/`.
 pub fn moved_from(state: &Path) -> PathBuf {

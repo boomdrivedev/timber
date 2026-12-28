@@ -150,11 +150,13 @@ pub enum Command {
     /// Every key of every principal of the host's local trust domain, the
     /// owner's and each machine's, each with the entry that registered it
     /// and any that revoked it, and the warning while fewer than two keys
-    /// sign as an owner.
+    /// sign as an owner. `keys signing` says which key signs for you on this
+    /// computer.
     Keys(commands::keys::KeysArgs),
     /// The host's trust domain's ledger: `stores`, each store whose signed
     /// head it holds and counts, with its newest head, and each head that
-    /// counts for nothing with why.
+    /// counts for nothing with why; `entries`, every entry of it, whole, for
+    /// a tool that checks them itself.
     Ledger(commands::ledger::LedgerArgs),
     /// The host's one serving process: every repository a checkout named,
     /// each as a page and as JSON, at the core's address, until idle or for

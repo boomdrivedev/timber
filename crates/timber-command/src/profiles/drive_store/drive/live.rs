@@ -973,33 +973,40 @@ impl<'a> LiveDriveStore<'a> {
     /// the tree reads an event; none that LiveStore keeps on the client
     /// alone.
     fn events_to(&self, last: u64, what: &str) -> SeamResult<Vec<export::Event>> {
-        let log = self.store.log().ok_or_else(|| {
-            self.unreadable(what, format!("the store {} is shut", self.store.id()))
-        })?;
-        let number = |at: i64| u64::try_from(at).unwrap_or_default();
-        let events = log
-            .events(&EventQuery {
-                batch_size: Some(usize::try_from(last).unwrap_or(usize::MAX)),
-                ..EventQuery::default()
-            })
-            .map_err(|error| self.unreadable(what, error))?;
-        Ok(events
-            .into_iter()
-            .map(|event| export::Event {
-                number: number(event.seq_num.global),
-                parent: number(event.parent_seq_num.global),
-                name: event.name,
-                args: event.args,
-                client: event.client_id,
-                session: event.session_id,
-            })
-            .collect())
+        logged(self.store, last).map_err(|said| self.unreadable(what, said))
     }
 
     /// The store's sync, read with no call to a remote.
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
     }
+}
+
+/// The first `last` events of `store`'s log, in the log's order, each as the
+/// store's tree reads it; none that LiveStore keeps on the client alone. The
+/// words why they cannot be read otherwise.
+pub(crate) fn logged(store: &OpenStore, last: u64) -> Result<Vec<export::Event>, String> {
+    let log = store
+        .log()
+        .ok_or_else(|| format!("the store {} is shut", store.id()))?;
+    let number = |at: i64| u64::try_from(at).unwrap_or_default();
+    let events = log
+        .events(&EventQuery {
+            batch_size: Some(usize::try_from(last).unwrap_or(usize::MAX)),
+            ..EventQuery::default()
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(events
+        .into_iter()
+        .map(|event| export::Event {
+            number: number(event.seq_num.global),
+            parent: number(event.parent_seq_num.global),
+            name: event.name,
+            args: event.args,
+            client: event.client_id,
+            session: event.session_id,
+        })
+        .collect())
 }
 
 /// A tree's root as the ledger writes one: its 32 bytes in base64 with its

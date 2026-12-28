@@ -61,6 +61,9 @@
 //!   ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
 //!     registered  entry 4  2026-12-13T10:40:00Z  signed by SHA256:Ab1…
 //! ```
+//!
+//! `timber keys signing [--json]` says which key signs for the person on this
+//! computer, to them or to a tool ([`of_host`]).
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -81,6 +84,7 @@ use weir_sign::{Key, Keys, SshKeygen};
 
 use crate::commands::init::domain::ROOT;
 use crate::commands::now;
+use crate::commands::of_host;
 use crate::profiles::domain::LocalLedger;
 use crate::profiles::policy;
 use crate::profiles::signer::kms::{KeyArn, Kms};
@@ -95,7 +99,8 @@ pub struct KeysArgs {
     pub json: bool,
 }
 
-/// A change of a key of the domain, each by an entry that --key signs.
+/// A change of a key of the domain, each by an entry that --key signs, or
+/// the question which key signs on this computer.
 #[derive(Debug, Subcommand)]
 pub enum KeysChange {
     /// Register the owner's next key, a security key or a plain SSH key,
@@ -106,6 +111,11 @@ pub enum KeysChange {
     /// of the owner, the revoked key among them, and a machine's by a
     /// standing owner key.
     Revoke(RevokeArgs),
+    /// Which key signs for you on this computer: its name, its file and
+    /// whether it asks for a touch. `timber init --key` names it. With
+    /// --json, in the words that the serving process answers the question
+    /// `signing_key` with.
+    Signing,
 }
 
 #[derive(Debug, Args)]
@@ -197,6 +207,9 @@ pub type ReadKms<'a> = &'a dyn Fn(&KeyArn) -> SeamResult<String>;
 /// credentials, and a revoked key looked for in the policy of the
 /// repository at `at`.
 pub fn run(args: &KeysArgs, at: &Path, out: &mut dyn Write) -> i32 {
+    if matches!(args.change, Some(KeysChange::Signing)) {
+        return of_host::signing_key_command(args.json, out);
+    }
     match LocalLedger::of_host() {
         Ok(ledger) => {
             let host = |arn: &KeyArn| Kms::verifying().public_key(arn);
@@ -254,6 +267,7 @@ pub fn answer(
             }
             (None, None) => unreachable!("clap asks --me, with --ssh-key, or --machine"),
         },
+        Some(KeysChange::Signing) => unreachable!("run answers it from the host's own files"),
         Some(KeysChange::Revoke(asked)) => revoke(
             ledger,
             keys_of,

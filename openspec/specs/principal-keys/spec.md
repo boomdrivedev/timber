@@ -456,3 +456,27 @@ key among them, and never a person's new key's own signature
 
 - **WHEN** the ledger's entry 2 registers a machine's key signed by a key that is not the owner's, and `timber keys` runs
 - **THEN** entry 2 is listed as counting for nothing with why, and no key names a change at entry 2
+
+### Requirement: timber names the key that signs for the person
+
+timber SHALL say which key signs for the person on this computer: its
+name, the file that `ssh-keygen -Y sign -f` takes, whether a touch signs
+with it, its public half and its fingerprint
+(`timbers-key-store-decides-which-key-signs`). It SHALL read the key's
+public half alone, and name a key only while it is a standing key of the
+ledger's owner.
+
+#### Scenario: A security key and a plain one
+
+- **WHEN** the key kept for this computer is a security key, or a plain one, and a tool asks which key signs
+- **THEN** the answer gives its name and its file, with `touch` true for the security key and false for the plain one
+
+#### Scenario: A key that was revoked
+
+- **WHEN** the key kept for this computer was revoked, and a tool asks which key signs
+- **THEN** the answer is `absent`, with the key's fingerprint and `timber init --key`
+
+#### Scenario: A ledger with no key named
+
+- **WHEN** the host has a ledger and no key was kept for this computer
+- **THEN** the answer is `absent`, naming `timber init --key`

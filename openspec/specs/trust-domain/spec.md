@@ -289,3 +289,37 @@ signer that `ssh-keygen` is reads it
 
 - **WHEN** `timber init --key <a> --second-key <b>` makes a domain and the ledger's entries are read
 - **THEN** they hold the two keys' public halves and their signatures, and no byte of either key's file but its public half
+
+### Requirement: timber init keeps which key signs on this computer
+
+A run of `timber init --key <file>` that ends with the host's domain
+SHALL keep the file's absolute path and the key's name in
+`ledger/host/signing-key.json`, as the key that signs on this computer
+(`a-person-names-their-key-once-and-timber-asks-for-it`). `--name` SHALL
+give the name, one line of up to 64 characters. No entry of the ledger
+SHALL hold either.
+
+#### Scenario: No name given
+
+- **WHEN** `timber init --key <a>` runs with no `--name`
+- **THEN** the key keeps the name it was kept by for that file, or else takes the file's own name
+
+#### Scenario: A domain that the host has already
+
+- **WHEN** `timber init --key <a>` runs on a host whose domain holds `a` as a standing owner key
+- **THEN** `a` is kept as the key that signs, and no key is asked to sign
+
+#### Scenario: A named key
+
+- **WHEN** `timber init --key <a> --name "the blue key"` makes a domain
+- **THEN** `a`'s absolute path is kept with the name `the blue key`, and no entry of the ledger holds either
+
+#### Scenario: A key that is no standing owner key
+
+- **WHEN** a domain holds one owner key `a`, and `timber init --key <x>` runs with `x` no key of the ledger
+- **THEN** it is refused, and the key kept before stays
+
+#### Scenario: A file that cannot be written
+
+- **WHEN** the domain is made and `signing-key.json` cannot be written
+- **THEN** the domain is answered with a warning that says why, and the run exits 3

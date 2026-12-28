@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 use timber_seams::domain::{head_of, Entry, Head, KeyEvent, Ledger};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, Why};
+use timber_verify::export;
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -33,6 +34,7 @@ use weir_resident::store::{CommitError, Folders, OpenError, OpenStore};
 
 use super::map;
 use super::open::{self, STORE_ID};
+use crate::profiles::drive_store::drive::live::logged;
 use crate::profiles::drive_store::drive::open::Accounts;
 
 /// How long a command waits for the store that another process holds.
@@ -199,6 +201,15 @@ impl LocalLedger {
             .map_err(Clone::clone)
     }
 
+    /// The file beside the store that keeps which key signs for the person;
+    /// absent where no variable places it.
+    pub fn signing_key(&self) -> SeamResult<PathBuf> {
+        self.at
+            .as_ref()
+            .map(|at| open::signing_key(&at.data))
+            .map_err(Clone::clone)
+    }
+
     /// Whether the host has the store, in its folder or in the one it is
     /// moved from.
     fn exists(&self) -> SeamResult<bool> {
@@ -277,6 +288,34 @@ impl LocalLedger {
             return Ok(None);
         }
         Self::read(&self.open()?).map(Some)
+    }
+
+    /// Every event of the store's log from the first, whole, as weir's tree
+    /// reads an event and as the store holds it, none of them checked: the
+    /// tool that asks for them checks each. The store is let go again where
+    /// no operation held it before. None where the host has no such store,
+    /// which it does not make, or one that holds no event.
+    pub fn events_once(&self) -> SeamResult<Option<Vec<export::Event>>> {
+        let what = "the ledger's entries";
+        let read = |opened: &Opened| {
+            let store = opened.store();
+            let head = store
+                .head()
+                .map_err(|error| Self::unreadable(what, error.to_string()))?;
+            if head.size == 0 {
+                return Ok(None);
+            }
+            logged(store, head.size)
+                .map(Some)
+                .map_err(|said| Self::unreadable(what, said))
+        };
+        if let Some(opened) = self.opened().as_ref() {
+            return read(opened);
+        }
+        if !self.exists()? {
+            return Ok(None);
+        }
+        read(&self.open()?)
     }
 
     /// `act` over the store, opened at the first operation and held after,

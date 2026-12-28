@@ -809,11 +809,30 @@ warning: one key signs as an owner; a lost key leaves no owner who can sign
 `timber init --key` reads no repository and writes no file of one. Add
 the table it prints to `.config/timber.toml` and land it through the
 merge gate like any change to the policy, so your git remote witnesses
-the pin. Run again, it answers the domain the host has and writes
-nothing; `timber init` with no key sets up the policy's installations
+the pin. Run again, it answers the domain the host has and writes no
+entry; `timber init` with no key sets up the policy's installations
 instead. A key of another type, the same key twice, a third owner key,
 or a `--key` that is no standing owner key is refused before any key
 signs.
+
+#### The key that signs on this computer
+
+The key you name with `--key` is the one that signs for you on this
+computer. timber keeps its file's path and its name beside the ledger, and
+every other tool asks timber for them. Give the name with `--name`; with
+none, it is the file's. To sign with your other key, or to name the key of
+a ledger that you have already, run `timber init --key` again:
+
+```console
+$ timber init --key ~/.ssh/id_ed25519_sk --name "the blue key"
+$ timber keys signing
+the blue key signs for you on this computer, and asks for a touch
+  /home/owner/.ssh/id_ed25519_sk
+  sk-ssh-ed25519@openssh.com  SHA256:Ab1…
+```
+
+[Surfaces](/guides/integrations/surfaces/#this-computers-ledger-and-the-key-that-signs-here)
+says how a tool asks for the key and for the ledger's entries.
 
 #### The domain's keys
 

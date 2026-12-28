@@ -1,0 +1,482 @@
+//! What another tool on this computer asks timber about the host itself: the
+//! entries of its own ledger of keys, and which key signs for the person on
+//! it (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself,
+//! timbers-key-store-decides-which-key-signs). The serving process answers
+//! each on `drive-store.sock`, and `timber ledger entries --json` and
+//! `timber keys signing --json` give the same document where none runs, from
+//! the same functions (every-record-is-readable-with-no-timber-process-running).
+//!
+//! The document is the one answer form with the member `version` beside
+//! `answer`. `absent` always means that this computer has no ledger, or no
+//! key that signs, and its words name `timber init --key <file>`; what could
+//! not be read is `unreadable`, and never `absent`
+//! (absent-refused-and-unreadable-are-three-answers).
+//!
+//! timber gives the entries as the store's log holds them and judges none:
+//! the asking tool checks each through weir's reader, whose event each one
+//! is. Of the key it reads the public half alone, `<file>.pub`.
+//!
+//! ```console
+//! $ timber keys signing
+//! the blue key signs for you on this computer, and asks for a touch
+//!   /home/owner/.ssh/id_ed25519_sk
+//!   sk-ssh-ed25519@openssh.com  SHA256:Ab1…
+//! $ timber ledger entries
+//! ledger_local holds 2 entries, which timber did not check here
+//! entry 1  v4.LocalDomainMade  2026-12-13T09:00:00Z  sha256:9be0c1…
+//! entry 2  v4.LocalOwnerKeyRegistered  2026-12-13T09:01:00Z  sha256:77ab…
+//! ```
+
+use std::io::{self, Write};
+use std::path::PathBuf;
+
+use serde::Serialize;
+use serde_json::Value;
+use timber_core::answer_json;
+use timber_core::domain::{key_type, read, Domain};
+use timber_seams::domain::KeyLine;
+use timber_seams::{printable, SeamError, SeamResult};
+use timber_verify::export::Event;
+use weir_sign::Touch;
+
+use crate::profiles::domain::open::{leaf, STORE_ID};
+use crate::profiles::domain::signing::{kept, Kept};
+use crate::profiles::domain::LocalLedger;
+use crate::profiles::drive_store::drive::protocol::AboutHost;
+use crate::render;
+
+/// The version of both documents. A field can be added within a version, and
+/// none is taken away or changed.
+pub const VERSION: u32 = 1;
+
+/// Every entry of the host's own ledger from the first, each the event as the
+/// log of `store` records it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Entries {
+    pub store: &'static str,
+    pub entries: Vec<Event>,
+}
+
+/// The key that signs for the person on this computer: its name, the file
+/// that `ssh-keygen -Y sign -f` takes, whether a touch signs with it, and its
+/// public half with its fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SigningKey {
+    pub name: String,
+    pub file: PathBuf,
+    pub touch: bool,
+    pub key: KeyLine,
+    pub fingerprint: String,
+}
+
+fn no_ledger() -> SeamError {
+    SeamError::absent(
+        &LocalLedger::source(),
+        "a ledger of keys on this computer: it has none; make one with timber init --key <file>",
+    )
+}
+
+/// `answer`, where what was not there is no answer to the question, such as
+/// a folder that no variable places: unreadable, since `absent` tells a tool
+/// that there is no ledger.
+fn unplaced<T>(answer: SeamResult<T>) -> SeamResult<T> {
+    answer.map_err(|not| match not {
+        SeamError::Absent(absent) => SeamError::unreadable(&absent.source, absent.what, None),
+        not => not,
+    })
+}
+
+/// Every entry of `ledger` from the first, whole and unchecked; absent where
+/// the host has no ledger, which this does not make.
+pub fn entries(ledger: &LocalLedger) -> SeamResult<Entries> {
+    let entries = unplaced(ledger.events_once())?.ok_or_else(no_ledger)?;
+    Ok(Entries {
+        store: STORE_ID,
+        entries,
+    })
+}
+
+/// The key that signs for the person on this computer: the one kept beside
+/// `ledger`, where its public half is a standing key of the ledger's owner;
+/// absent where the host has no ledger, or no such key.
+pub fn signing_key(ledger: &LocalLedger) -> SeamResult<SigningKey> {
+    let held = unplaced(ledger.entries_once())?.unwrap_or_default();
+    let domain = read(&held)?.ok_or_else(no_ledger)?;
+    let kept = unplaced(kept(ledger))?.ok_or_else(|| {
+        SeamError::absent(
+            &LocalLedger::source(),
+            "a key that signs for you on this computer: none was named yet; name yours with timber init --key <file>",
+        )
+    })?;
+    signs(kept, &domain)
+}
+
+/// `kept` as the key that signs for the owner of `domain`, read from its
+/// public half alone.
+fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
+    let half = weir_sign::public_key_path(&kept.file);
+    let unreadable = |said: String| {
+        SeamError::unreadable(
+            &LocalLedger::source(),
+            format!("the public half {}", half.display()),
+            Some(said),
+        )
+    };
+    let public =
+        weir_sign::read_public_key(&half).map_err(|error| unreadable(error.to_string()))?;
+    let touch = weir_sign::check_key_type(&public).map_err(|not| unreadable(not.to_string()))?;
+    let key = KeyLine::new(weir_sign::key_line(&public));
+    let fingerprint = weir_sign::fingerprint(&public);
+    if domain.owner_key(&key).is_none() {
+        return Err(SeamError::absent(
+            &LocalLedger::source(),
+            format!(
+                "a key that signs for you on this computer: {fingerprint}, {}, is no standing key of the ledger's owner; name one that is with timber init --key <file>",
+                kept.file.display()
+            ),
+        ));
+    }
+    Ok(SigningKey {
+        name: kept.name,
+        file: kept.file,
+        touch: touch == Touch::Yes,
+        key,
+        fingerprint,
+    })
+}
+
+/// `answer` as a program reads it, from the serving process and from the
+/// command alike.
+fn document<T: Serialize>(answer: &SeamResult<T>) -> Value {
+    let mut value = answer_json(answer);
+    value["version"] = VERSION.into();
+    value
+}
+
+/// What a tool asked of the host, or why its question does not read, answered
+/// over `ledger` as one document.
+pub fn answered(about: Result<AboutHost, serde_json::Error>, ledger: &LocalLedger) -> Value {
+    match about {
+        Ok(AboutHost::Ledger) => document(&entries(ledger)),
+        Ok(AboutHost::SigningKey) => document(&signing_key(ledger)),
+        Err(error) => document::<()>(&Err(SeamError::unreadable(
+            &LocalLedger::source(),
+            "the question",
+            Some(error.to_string()),
+        ))),
+    }
+}
+
+/// `timber ledger entries` over this host's ledger.
+pub fn entries_command(json: bool, out: &mut dyn Write) -> i32 {
+    let answer = unplaced(LocalLedger::of_host()).and_then(|ledger| entries(&ledger));
+    told(json, &answer, entries_text, out)
+}
+
+/// `timber keys signing` over this host's ledger.
+pub fn signing_key_command(json: bool, out: &mut dyn Write) -> i32 {
+    let answer = unplaced(LocalLedger::of_host()).and_then(|ledger| signing_key(&ledger));
+    told(json, &answer, signing_key_text, out)
+}
+
+/// `answer` written to `out`, as its document or, by `text`, as a person
+/// reads it; its exit code.
+fn told<T: Serialize>(
+    json: bool,
+    answer: &SeamResult<T>,
+    text: fn(&mut dyn Write, &T) -> io::Result<()>,
+    out: &mut dyn Write,
+) -> i32 {
+    let _ = match answer {
+        _ if json => render::document(out, &document(answer)),
+        Ok(value) => text(out, value),
+        Err(not) => render::not(out, "", not),
+    };
+    render::exit(answer)
+}
+
+fn entries_text(out: &mut dyn Write, held: &Entries) -> io::Result<()> {
+    let count = match held.entries.len() {
+        1 => "1 entry".to_string(),
+        n => format!("{n} entries"),
+    };
+    writeln!(
+        out,
+        "{} holds {count}, which timber did not check here",
+        held.store
+    )?;
+    for event in &held.entries {
+        let at = event.args.get("at").and_then(Value::as_str).unwrap_or("-");
+        writeln!(
+            out,
+            "entry {}  {}  {}  {}",
+            event.number,
+            printable(&event.name),
+            printable(at),
+            leaf(event)
+        )?;
+    }
+    Ok(())
+}
+
+fn signing_key_text(out: &mut dyn Write, key: &SigningKey) -> io::Result<()> {
+    let touch = if key.touch {
+        "asks for a touch"
+    } else {
+        "signs with no touch"
+    };
+    writeln!(
+        out,
+        "{} signs for you on this computer, and {touch}",
+        printable(&key.name)
+    )?;
+    writeln!(out, "  {}", printable(&key.file.display().to_string()))?;
+    writeln!(out, "  {}  {}", key_type(&key.key), key.fingerprint)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+    use timber_core::domain::{ask_person_key, ask_revoke, domain_made, Revocation, NAMESPACE};
+    use timber_fakes::{SoftKey, SoftType};
+    use timber_seams::domain::{KeyEvent, Ledger as _, Sshsig};
+
+    use super::*;
+    use crate::profiles::domain::signing::keep;
+    use crate::profiles::drive_store::drive::open::folders;
+
+    const AT: &str = "2026-12-13T09:00:00Z";
+
+    /// `test` run with the resident kit's state folder on the kit's
+    /// blocking pool, where `ledger_local` runs its own runtime.
+    fn in_kit(test: impl FnOnce(PathBuf) + Send + 'static) {
+        weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+            let state = kit.state().to_path_buf();
+            tokio::task::spawn_blocking(move || test(state))
+                .await
+                .expect("the test ran");
+        });
+    }
+
+    fn ledger(at: &Path) -> LocalLedger {
+        LocalLedger::at(&folders(at))
+    }
+
+    fn plain(seed: u8) -> SoftKey {
+        SoftKey::new(SoftType::Plain, seed)
+    }
+
+    fn signed(key: &SoftKey, message: &[u8]) -> Sshsig {
+        Sshsig::new(key.sign(NAMESPACE, message).unwrap())
+    }
+
+    /// The first entry of a domain whose owner's key is `key`.
+    fn first(key: &SoftKey) -> KeyEvent {
+        KeyEvent::First {
+            key: key.line(),
+            signature: signed(key, &domain_made(&key.line(), AT)),
+            at: AT.into(),
+        }
+    }
+
+    /// The file of `key` under `at`, of which the public half alone is
+    /// there: what reads the private one fails.
+    fn file(at: &Path, name: &str, key: &SoftKey) -> PathBuf {
+        let file = at.join(name);
+        std::fs::write(
+            weir_sign::public_key_path(&file),
+            format!("{} a comment\n", key.line()),
+        )
+        .unwrap();
+        file
+    }
+
+    fn absent<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+        match answer {
+            Err(SeamError::Absent(absent)) => absent.what,
+            other => panic!("not absent: {other:?}"),
+        }
+    }
+
+    // Requirement: timber gives every entry of the host's own ledger, whole
+
+    /// More entries than LiveStore reads at once by itself, the first a
+    /// security key's whose signature marks no touch: each is given as
+    /// written, in order, its leaf the store's own.
+    #[test]
+    fn every_entry_is_given_whole_from_the_first_and_none_is_judged() {
+        in_kit(|at| {
+            let made = SoftKey::new(SoftType::Ed25519Sk, 1);
+            let of = ledger(&at);
+            let mut head = of.append(None, &first(&made)).unwrap().head();
+            for _ in 1..120 {
+                head = of.append(Some(&head), &first(&plain(2))).unwrap().head();
+            }
+            drop(of);
+            let held = ledger(&at).entries().unwrap();
+            let given = entries(&ledger(&at)).unwrap();
+            assert_eq!(given.store, "ledger_local");
+            assert_eq!(given.entries.len(), 120);
+            for (n, (event, entry)) in given.entries.iter().zip(&held).enumerate() {
+                assert_eq!(event.number, n as u64 + 1);
+                assert_eq!(event.parent, n as u64);
+                assert_eq!(leaf(event), entry.leaf.to_string());
+            }
+            let one = &given.entries[0];
+            assert_eq!(one.name, "v4.LocalDomainMade");
+            assert_eq!(one.args["key"], made.line().as_str());
+            assert_eq!(one.args["at"], AT);
+        });
+    }
+
+    // Requirement: timber names the key that signs for the person
+
+    #[test]
+    fn a_plain_key_is_named_with_its_file_and_no_touch() {
+        in_kit(|at| {
+            let file = file(&at, "id_ed25519", &plain(1));
+            let of = ledger(&at);
+            of.append(None, &first(&plain(1))).unwrap();
+            keep(&of, &file, Some("the desk's key")).unwrap();
+            let answer = document(&signing_key(&of));
+            assert_eq!(
+                answer,
+                json!({
+                    "version": 1,
+                    "answer": "ok",
+                    "value": {
+                        "name": "the desk's key",
+                        "file": file,
+                        "touch": false,
+                        "key": plain(1).line().as_str(),
+                        "fingerprint": weir_sign::fingerprint(&plain(1).public_key()),
+                    },
+                })
+            );
+        });
+    }
+
+    /// The domain is made with a plain key and its owner's key then set to
+    /// the security key's line, since no test signs with a software key that
+    /// marks a touch.
+    #[test]
+    fn a_security_key_is_named_as_one_that_asks_for_a_touch() {
+        let at = tempfile::TempDir::new().unwrap();
+        let fake = timber_fakes::FakeDomainLedger::new();
+        fake.holds(first(&plain(1)));
+        let domain = read(&fake.held()).unwrap().unwrap();
+        for made in [SoftType::Ed25519Sk, SoftType::EcdsaSk] {
+            let key = SoftKey::new(made, 3);
+            let mut domain = domain.clone();
+            domain.keys[0].key = key.line();
+            let file = file(at.path(), "id_sk", &key);
+            let named = signs(Kept::new("the blue key", &file), &domain).unwrap();
+            assert!(named.touch);
+            assert_eq!(named.file, file);
+            assert_eq!(named.key, key.line());
+            let mut text = Vec::new();
+            signing_key_text(&mut text, &named).unwrap();
+            let text = String::from_utf8(text).unwrap();
+            assert!(
+                text.starts_with(
+                    "the blue key signs for you on this computer, and asks for a touch\n"
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    /// A key that was named and then revoked signs for no one.
+    #[test]
+    fn a_revoked_key_is_absent_naming_timber_init() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            let one = of.append(None, &first(&plain(1))).unwrap();
+            let domain = read(&of.entries().unwrap()).unwrap().unwrap();
+            let ask = ask_person_key(&domain, &plain(1).line(), &plain(2).line(), AT).unwrap();
+            let event = ask.signed(
+                signed(&plain(1), &ask.message),
+                Some(signed(&plain(2), ask.possession.as_ref().unwrap())),
+            );
+            let two = of.append(Some(&one.head()), &event).unwrap();
+            keep(&of, &file(&at, "one", &plain(1)), None).unwrap();
+            assert_eq!(signing_key(&of).unwrap().name, "one");
+            let domain = read(&of.entries().unwrap()).unwrap().unwrap();
+            let gone = weir_sign::fingerprint(&plain(1).public_key());
+            let Revocation::Ask(ask) = ask_revoke(&domain, &plain(2).line(), &gone, AT).unwrap()
+            else {
+                panic!("the key was revoked already");
+            };
+            let event = ask.signed(signed(&plain(2), &ask.message), None);
+            of.append(Some(&two.head()), &event).unwrap();
+            let what = absent(signing_key(&of));
+            assert!(what.contains(&gone), "{what}");
+            assert!(what.contains("timber init --key"), "{what}");
+        });
+    }
+
+    /// A ledger made before timber kept the key's file names how to say it,
+    /// and a public half that is gone is no absence.
+    #[test]
+    fn a_ledger_with_no_key_named_is_absent_and_a_lost_public_half_unreadable() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            of.append(None, &first(&plain(1))).unwrap();
+            let what = absent(signing_key(&of));
+            assert!(what.contains("timber init --key"), "{what}");
+            keep(&of, &at.join("gone"), None).unwrap();
+            match signing_key(&of) {
+                Err(SeamError::Unreadable(not)) => {
+                    assert!(not.what.contains("gone.pub"), "{not:?}");
+                }
+                other => panic!("no public half answered {other:?}"),
+            }
+        });
+    }
+
+    // Requirement: A host with no ledger is told from an error
+
+    #[test]
+    fn a_host_with_no_ledger_is_absent_naming_timber_init_and_makes_none() {
+        let at = tempfile::TempDir::new().unwrap();
+        for about in [AboutHost::Ledger, AboutHost::SigningKey] {
+            let answer = answered(Ok(about), &ledger(at.path()));
+            assert_eq!(answer["answer"], "absent", "{answer}");
+            assert_eq!(answer["version"], 1, "{answer}");
+            let what = answer["absent"]["what"].as_str().unwrap();
+            assert!(what.contains("timber init --key"), "{what}");
+        }
+        assert!(!at.path().join("ledger").exists());
+    }
+
+    /// A host whose data folder no variable places may have a ledger, so it
+    /// is not told as one that has none.
+    #[test]
+    fn a_folder_that_no_variable_places_is_unreadable() {
+        let at = tempfile::TempDir::new().unwrap();
+        for about in [AboutHost::Ledger, AboutHost::SigningKey] {
+            let answer = answered(Ok(about), &LocalLedger::under(None, at.path()));
+            assert_eq!(answer["answer"], "unreadable", "{answer}");
+        }
+    }
+
+    #[test]
+    fn the_entries_read_as_lines_for_a_person() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            let one = of.append(None, &first(&plain(1))).unwrap();
+            let mut text = Vec::new();
+            entries_text(&mut text, &entries(&of).unwrap()).unwrap();
+            assert_eq!(
+                String::from_utf8(text).unwrap(),
+                format!(
+                    "ledger_local holds 1 entry, which timber did not check here\n\
+                     entry 1  v4.LocalDomainMade  {AT}  {}\n",
+                    one.leaf
+                )
+            );
+        });
+    }
+}

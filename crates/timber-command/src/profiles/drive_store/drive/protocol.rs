@@ -52,14 +52,16 @@ pub const SOCKET: &str = "drive-store.sock";
 /// of a ledger, and asks `standing` by the entry of the head that holds the
 /// act, since a head holds an act only by the store's own tree; a serving
 /// process of version 10 or before would count by a head's size alone.
+/// Version 12 answers a question of the host ([`OfHost`]), which a serving
+/// process of version 11 reads as a question of a drive that does not read.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
-/// `hello` names 8 or later. An answer to a question can gain a field within
+/// `hello` names 8 or later, or 12 or later for one of the host. An answer to a question can gain a field within
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -216,6 +218,37 @@ pub enum About {
     Versions,
 }
 
+/// One line another tool on the host writes that asks about the host itself
+/// and names no drive: its own ledger of keys, or the key that signs on it
+/// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself,
+/// a-person-names-their-key-once-and-timber-asks-for-it). A field it does
+/// not know is refused, as a [`Question`]'s is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfHost {
+    pub question: AboutHost,
+}
+
+/// What an [`OfHost`] asks about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AboutHost {
+    /// Every entry of the host's own ledger, from the first.
+    Ledger,
+    /// Which key signs for the person on this computer.
+    SigningKey,
+}
+
+impl OfHost {
+    /// What `line` asks about the host, or why it does not read; none where
+    /// it asks nothing about the host.
+    pub fn read(line: &str) -> Option<Result<AboutHost, serde_json::Error>> {
+        let value: Value = serde_json::from_str(line).ok()?;
+        AboutHost::deserialize(value.get("question")?).ok()?;
+        Some(serde_json::from_value::<OfHost>(value).map(|asked| asked.question))
+    }
+}
+
 /// One of the keys' operations, over the ledger of the domain it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -331,21 +364,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_11_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_12_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":11,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":12,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":11,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":12,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10, 11] {
+        for protocol in [7, 8, 9, 10, 11, 12] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(
@@ -413,6 +446,27 @@ mod tests {
             serde_json::to_value(Ask::Tree).unwrap(),
             serde_json::json!({ "op": "tree" })
         );
+    }
+
+    #[test]
+    fn a_question_of_the_host_names_no_drive_and_takes_no_other_field() {
+        let read = |line: &str| OfHost::read(line).map(|read| read.map_err(|e| e.to_string()));
+        assert_eq!(
+            read(r#"{"question":"ledger"}"#),
+            Some(Ok(AboutHost::Ledger))
+        );
+        assert_eq!(
+            read(r#"{"question":"signing_key"}"#),
+            Some(Ok(AboutHost::SigningKey))
+        );
+        let refused = read(r#"{"question":"ledger","drive":"d1"}"#);
+        assert!(
+            matches!(&refused, Some(Err(said)) if said.contains("drive")),
+            "{refused:?}"
+        );
+        for of_no_host in [r#"{"question":"versions","drive":"d1"}"#, "{}", "no line"] {
+            assert_eq!(read(of_no_host), None, "{of_no_host}");
+        }
     }
 
     #[test]
