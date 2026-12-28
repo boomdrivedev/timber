@@ -495,6 +495,8 @@ fn of_one_computer(studio: &Computer) -> String {
 fn one_computer_builds_moves_and_applies_a_version() {
     let (studio, dir) = (Computer::new(), tempfile::tempdir().unwrap());
     let world = under(&of_one_computer(&studio));
+    // The policy's text lists each signer, and the fake adds none to them.
+    world.fakes.policy.makers(&[]);
     let head = &world.head;
 
     // The check's run pushed the archive, and the landing names its result.

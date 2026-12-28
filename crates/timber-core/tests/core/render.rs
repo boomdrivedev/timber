@@ -194,6 +194,17 @@ fn provenance() -> RequiredClaim {
 
 /// A claim of `kind` about `subject` with `body`, signed as `signer`.
 fn signed(subject: &Digest, kind: ClaimKind, body: serde_json::Value, signer: &str) -> Envelope {
+    signed_of(subject, kind, None, body, signer)
+}
+
+/// [`signed`], naming `build`. A provenance that names none is of the notes.
+fn signed_of(
+    subject: &Digest,
+    kind: ClaimKind,
+    build: Option<BuildId>,
+    body: serde_json::Value,
+    signer: &str,
+) -> Envelope {
     let id = SignerId::new(signer);
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&id);
@@ -201,7 +212,7 @@ fn signed(subject: &Digest, kind: ClaimKind, body: serde_json::Value, signer: &s
         subject: subject.clone(),
         kind,
         revision: Revision::new("p1b11s4"),
-        build: None,
+        build,
         body,
     };
     theirs.sign(&claim, &id).unwrap()
@@ -920,7 +931,18 @@ fn a_workflows_ci_promotion_asks_no_landing() {
 fn a_layout_that_reads_the_landing_holds_a_file_to_its_named_result() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
-    moved_by_laptop(&fakes, &located);
+    fakes.signer.by_key(&SignerId::new("laptop"));
+    moved_in(&fakes, &located, Asker::Ci, "laptop", None);
+    for artifact in &located.artifacts {
+        let built = signed_of(
+            &artifact.digest,
+            ClaimKind::Provenance,
+            Some(BuildId::new("b7e1")),
+            json!(null),
+            "laptop",
+        );
+        fakes.store.attach(&artifact.digest, &built).unwrap();
+    }
     fakes.landing.land(&governed(), &released());
     let result = NamedResult {
         check: Check::new("site:release"),

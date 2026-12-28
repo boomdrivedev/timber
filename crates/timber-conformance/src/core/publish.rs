@@ -2409,9 +2409,18 @@ fn provenance_on(world: &FakeWorld, artifact: &Digest) -> (Provenance, serde_jso
 
 /// The world's head landed, with a pass of the site's task on `b7e1` and then
 /// one on `c3d4`, by `first` and `second`, each with the file it made, and the
-/// server's task passed; the site's two.
+/// server's task passed; the site's two. The policy lists [`MAKER`] alone for
+/// a result of either task, so one by any other signer does not count.
 fn two_sites(world: &FakeWorld, first: &str, second: &str) -> [Verdict; 2] {
     let head = &world.head;
+    world.fakes.policy.signers(&[NamedSigner {
+        id: SignerId::new(MAKER),
+        verified_by: format!("{MAKER}'s key"),
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("site:make"), Check::new("server:make")],
+        root: None,
+        installations: None,
+    }]);
     let server = world.verdict(
         head,
         "server:make",

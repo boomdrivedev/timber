@@ -1761,7 +1761,8 @@ fn a_key_that_signs_a_persons_move_is_refused(world: &FakeWorld) {
     );
     head_signed_as(world, STUDIO, &stable, &published, Asker::Person, None);
     let (answer, asked) = applied_on(world, &stable);
-    let (why, words) = refusal_of(answer, "the apply of a person's move a key signed");
+    let (why, _) = refusal_of(answer, "the apply of a person's move a key signed");
+    let words = why.to_string();
     assert_eq!(
         why,
         Why::NotAMember {
