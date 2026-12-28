@@ -16,8 +16,11 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Value};
 use timber_command::profiles::domain::LocalLedger;
-use timber_core::domain::{add_person_key, fingerprint, init, revoke, InitAsk};
+use timber_core::domain::{
+    add_person_key, ask_machine_key, fingerprint, init, read, revoke, InitAsk, NAMESPACE,
+};
 use timber_fakes::{SoftKey, SoftKeys, SoftType};
+use timber_seams::domain::{KeyLine, Ledger as _, Sshsig};
 use timber_seams::{Digest, Envelope, Signature, SignerId, IN_TOTO};
 use timber_verify::profiles::signer::host_key::pae;
 use weir_sign::Key;
@@ -115,6 +118,24 @@ impl Person {
         revoke(ledger, &keys, &held, &fingerprint(&self.key.line()), at)
             .expect("the key held is revoked");
         self.key = next;
+    }
+
+    /// The machine `name`'s key registered in `ledger`, the person's own
+    /// domain's, signed by the key that they hold.
+    pub fn adds_machine(&self, ledger: &LocalLedger, name: &str, key: &KeyLine) {
+        let domain = read(&ledger.entries().expect("the ledger reads"))
+            .expect("the domain reads")
+            .expect("the domain was made");
+        let at = "2026-12-22T09:30:00.000Z";
+        let ask = ask_machine_key(&domain, &self.key.line(), name, key, None, at)
+            .expect("the machine's key is asked");
+        let signature = self
+            .key
+            .sign(NAMESPACE, &ask.message)
+            .expect("the key signs");
+        ledger
+            .append(Some(&ask.head), &ask.signed(Sshsig::new(signature), None))
+            .expect("the entry is written");
     }
 
     /// `payload` signed, as timber carries it.

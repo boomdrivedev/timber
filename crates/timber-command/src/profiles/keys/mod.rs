@@ -25,14 +25,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::de::DeserializeOwned;
 use timber_core::domain::{self, Domain};
 use timber_seams::domain::KeyLine;
-use timber_seams::keys::{Holder, LedgerKeys, Place, Standing};
+use timber_seams::keys::{first_own, HeldHead, Holder, LedgerKeys, OwnTree, Place, Standing};
 use timber_seams::{Digest, RepositoryName, Seam, SeamError, SeamResult, Source};
 use weir_resident::store::DriveId;
 
 use super::domain::open::STORE_ID;
 use super::domain::LocalLedger;
 use super::drive_store::drive::client::{LetGo, Starter};
-use super::drive_store::drive::open::Accounts;
+use super::drive_store::drive::open::{Accounts, Attaching};
 use super::drive_store::drive::protocol::{AskKeys, AskedKeys};
 use super::drive_store::drive::reach::{Asking, Put, Reaching};
 
@@ -52,6 +52,9 @@ pub const LEDGERS: &str = "ledgers";
 const NO_ACCOUNT: &str =
     "this host holds no copy of it: no host.toml attaches the host to an account";
 
+/// Why a CI job holds no copy of an account's ledger.
+const IN_A_JOB: &str = "a CI job holds no copy of an account's ledger";
+
 /// The source that an answer of no one ledger names.
 fn source() -> Source {
     Source::new(Seam::Domain, LEDGERS)
@@ -67,15 +70,21 @@ fn unheld(domain: &Digest, why: impl Into<String>) -> SeamError {
     )
 }
 
+/// Why this host holds no copy of a domain's ledger, `held` saying what each
+/// account's ledger is of.
+pub(crate) fn no_copy(held: &[String]) -> String {
+    if held.is_empty() {
+        NO_ACCOUNT.to_string()
+    } else {
+        format!("this host holds no copy of it: {}", held.join(", "))
+    }
+}
+
 /// The domain `domain` that none of the accounts attaching the host has a
 /// ledger of: `held` says what each account's ledger is of, and `unread`
 /// names each `host.toml` that does not read.
 pub(crate) fn of_no_account(domain: &Digest, held: &[String], unread: &[String]) -> SeamError {
-    let mut why = if held.is_empty() {
-        NO_ACCOUNT.to_string()
-    } else {
-        format!("this host holds no copy of it: {}", held.join(", "))
-    };
+    let mut why = no_copy(held);
     for host_toml in unread {
         why.push_str("; ");
         why.push_str(host_toml);
@@ -89,7 +98,7 @@ pub(crate) fn of_no_account(domain: &Digest, held: &[String], unread: &[String])
 /// each account.
 #[derive(Default)]
 struct Kept {
-    local: Option<(u64, Option<Domain>)>,
+    local: Option<(u64, Option<Arc<Domain>>)>,
     asking: Option<Asking>,
 }
 
@@ -145,23 +154,25 @@ impl HostKeys {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `ask` answered from the ledger of its domain: by `ours` where that is
-    /// the host's own, else by the serving process.
-    fn ask<T: DeserializeOwned>(
-        &self,
-        ask: AskKeys,
-        ours: impl FnOnce(&Domain) -> T,
-    ) -> SeamResult<T> {
+    /// The host's own domain as its ledger gives it now, read again once the
+    /// command appended to it, where it is `domain`; none where it is
+    /// another or the host has none.
+    fn own_domain(&self, domain: &Digest) -> SeamResult<Option<Arc<Domain>>> {
         let mut kept = self.kept();
         let appended = self.local.appended();
         if kept.local.as_ref().is_none_or(|(at, _)| *at != appended) {
             let entries = self.local.entries_once()?.unwrap_or_default();
-            kept.local = Some((appended, domain::read(&entries)?));
+            kept.local = Some((appended, domain::read(&entries)?.map(Arc::new)));
         }
         let local = kept.local.as_ref().and_then(|(_, local)| local.as_ref());
-        if let Some(local) = local.filter(|local| local.digest == *ask.domain()) {
-            return Ok(ours(local));
-        }
+        Ok(local.filter(|local| local.digest == *domain).cloned())
+    }
+
+    /// `ask` answered by the serving process, of a domain that is not the
+    /// host's own, which the words of a domain held nowhere name too.
+    fn ask_account<T: DeserializeOwned>(&self, ask: AskKeys) -> SeamResult<T> {
+        let mut kept = self.kept();
+        let local = kept.local.as_ref().and_then(|(_, local)| local.as_ref());
         let also = local.map(|local| format!("{STORE_ID} is of the domain {}", local.digest));
         self.account(&mut kept.asking, ask)
             .map_err(|not| match (not, also) {
@@ -188,17 +199,10 @@ impl HostKeys {
     ) -> SeamResult<T> {
         let domain = ask.domain().clone();
         if self.job {
-            return Err(unheld(
-                &domain,
-                "a CI job holds no copy of an account's ledger",
-            ));
+            return Err(unheld(&domain, IN_A_JOB));
         }
         if asking.is_none() {
-            let attaching = self
-                .accounts
-                .as_deref()
-                .map(|folder| Accounts::at(folder).attaching(&self.drive))
-                .unwrap_or_default();
+            let attaching = self.attaching();
             if attaching.accounts.is_empty() {
                 return Err(of_no_account(&domain, &[], &attaching.unread));
             }
@@ -233,6 +237,15 @@ impl HostKeys {
         ))
     }
 
+    /// The accounts whose `host.toml` attaches the host, the one of the
+    /// command's drive first, and each `host.toml` that does not read.
+    fn attaching(&self) -> Attaching {
+        self.accounts
+            .as_deref()
+            .map(|folder| Accounts::at(folder).attaching(&self.drive))
+            .unwrap_or_default()
+    }
+
     /// The serving process, started where none answers.
     fn serving(&self) -> SeamResult<Asking> {
         let repository = self.repository.clone()?;
@@ -244,31 +257,70 @@ impl HostKeys {
 }
 
 impl LedgerKeys for HostKeys {
-    fn holder(&self, domain: &Digest, key: &KeyLine) -> SeamResult<Holder> {
-        self.ask(
-            AskKeys::Holder {
-                domain: domain.clone(),
-                key: key.clone(),
-            },
-            |local| local.holder(key),
-        )
+    /// A CI job holds no copy of an account's ledger, and nor does a host
+    /// that no account attaches; one that is attached asks the serving
+    /// process whose ledger each account's copy is. A `host.toml` that does
+    /// not read may attach the host to the domain's account, so it is
+    /// unreadable.
+    fn unheld(&self, domain: &Digest) -> SeamResult<Option<String>> {
+        if self.own_domain(domain)?.is_some() {
+            return Ok(None);
+        }
+        if self.job {
+            return Ok(Some(IN_A_JOB.into()));
+        }
+        let attaching = self.attaching();
+        if !attaching.unread.is_empty() {
+            return Err(of_no_account(domain, &[], &attaching.unread));
+        }
+        if attaching.accounts.is_empty() {
+            return Ok(Some(NO_ACCOUNT.into()));
+        }
+        self.ask_account(AskKeys::Unheld {
+            domain: domain.clone(),
+        })
     }
 
+    fn holder(&self, domain: &Digest, key: &KeyLine) -> SeamResult<Holder> {
+        match self.own_domain(domain)? {
+            Some(local) => Ok(local.holder(key)),
+            None => self.ask_account(AskKeys::Holder {
+                domain: domain.clone(),
+                key: key.clone(),
+            }),
+        }
+    }
+
+    /// The host's own ledger answers whole. An account's is asked for the
+    /// heads that reach the act, and then for its standing by the first of
+    /// them that is of the store's own tree, since the store is the
+    /// command's to ask.
     fn standing(
         &self,
         domain: &Digest,
         key: &KeyLine,
         principal: &Digest,
         place: Option<&Place>,
+        own: &OwnTree,
     ) -> SeamResult<Standing> {
-        self.ask(
-            AskKeys::Standing {
-                domain: domain.clone(),
-                key: key.clone(),
-                principal: principal.clone(),
-                place: place.cloned(),
-            },
-            |local| local.standing(key, principal, place),
-        )
+        if let Some(local) = self.own_domain(domain)? {
+            return local.standing(key, principal, place, own);
+        }
+        let head = match place {
+            Some(place) => {
+                let heads: Vec<HeldHead> = self.ask_account(AskKeys::Heads {
+                    domain: domain.clone(),
+                    place: place.clone(),
+                })?;
+                first_own(&heads, own)?.map(|head| head.entry)
+            }
+            None => None,
+        };
+        self.ask_account(AskKeys::Standing {
+            domain: domain.clone(),
+            key: key.clone(),
+            principal: principal.clone(),
+            head,
+        })
     }
 }

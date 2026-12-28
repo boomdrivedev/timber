@@ -480,6 +480,25 @@ version's store for this (`offering-is-never-trusting`).
 - **WHEN** the signer seam cannot read what it tells the move's signature by
 - **THEN** `live`'s checks are unreadable with its words, and the rest of status is answered
 
+### Requirement: Status and verify count a move as an apply does
+
+Where `timber status` or `timber verify` counts what a recorded move
+counted, it SHALL count the move by the tests that an apply makes of it, its
+key's standing in the ledger among them, the ledger and the signed policies
+as last read. Where a check could not see a revocation, the answer of each,
+and of `timber sync`, SHALL warn, as text and as `warnings` of its JSON
+document.
+
+#### Scenario: A head whose key was revoked first
+
+- **WHEN** the head of `live`'s chain counted a pass, and its key was revoked before any head held it
+- **THEN** `timber status` tells `live`'s checks without what that move counted
+
+#### Scenario: A host with no copy of the ledger
+
+- **WHEN** the policy pins a domain whose ledger the host lacks, and `studio`'s listed key moved `live`
+- **THEN** `timber status`, `timber verify` and `timber sync` each warn that a revocation of `studio`'s key can't be seen
+
 ### Requirement: Status prints each version of a move on one line
 
 As text, status SHALL print each version that it reads from a move or from an

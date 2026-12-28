@@ -190,14 +190,20 @@ no build as sealed for what its provenance states of its executor.
 ### Requirement: An apply makes exactly what a yes was given to
 
 After a yes the core SHALL read the branch's head, the channel's chain and
-the newest report again. Where one moved, it SHALL make the whole apply
-again, and SHALL ask again unless the move, the policy, the report and what
+the newest report again, and SHALL make the whole check of the head's move
+again. Where one moved, or the move counts no more,
+it SHALL make the whole apply again, and SHALL ask again unless the move, the policy, the report and what
 is shown are the same.
 
 #### Scenario: A head that moved before the yes
 
 - **WHEN** the head of `stable` moves from `0.2.0` to `0.1.0` between the question and the yes
 - **THEN** nothing is put live by that yes, and the person is asked of `0.1.0`
+
+#### Scenario: An approver taken off before the yes
+
+- **WHEN** the head of `stable` is `chuck`'s move, and a signed policy that takes `chuck` off `stable`'s approvers is recorded between the question and the yes
+- **THEN** nothing is put live, and the apply is refused naming `chuck` and who may sign
 
 ### Requirement: Apply does not apply what the installation already runs
 
@@ -278,7 +284,6 @@ moves; for a person's move the members the policy lets claim a
 promotion, none where the channel names teams. Any other SHALL refuse
 the apply naming the signer and who may sign; a head naming no kind,
 naming the head.
-
 #### Scenario: A policy's move by no promoter
 
 - **WHEN** `[signers]` lets `main` alone claim a promotion, and the head of `beta`'s chain is a policy's move signed by `laptop`
@@ -298,6 +303,17 @@ naming the head.
 
 - **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
 - **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the drive store records one refusal of the act `apply` naming the installation and the version
+
+### Requirement: The refusal of a policy's move names how the channel is moved anew
+
+Where apply refuses the policy's move for who signed it, the refusal SHALL
+name the command by which another signer that the policy lists for promotions
+moves the channel anew, to the same version.
+
+#### Scenario: A policy's move whose key does not stand
+
+- **WHEN** the head of `beta`'s chain is `studio`'s move of `lib` to `0.2.0`, whose key was revoked with no head before the revocation that holds the move
+- **THEN** the apply is refused naming the revocation's entry and `timber follow 0.2.0 --component lib`, and the target is asked nothing
 
 ### Requirement: Apply checks the head moves from where its predecessor moved to
 

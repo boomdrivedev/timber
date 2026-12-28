@@ -708,6 +708,7 @@ mod tests {
                 standing: Standing::ForGood {
                     entry: registered + 1,
                 },
+                other_tree: None,
             }
         }
 

@@ -302,8 +302,8 @@ record none.
 
 ### Requirement: A move the policy has made already appends nothing
 
-Where a channel's head already moved it to the index the policy's move
-would move it to, the move SHALL sign and append nothing, its answer
+Where a channel's head that counts already moved it to the index the
+policy's move would move it to, the move SHALL sign and append nothing, its answer
 SHALL say the channel is there already, and the store SHALL be brought
 to the promotion chain. Run again with nothing new, `timber follow` SHALL append
 nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
@@ -317,6 +317,23 @@ nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
 
 - **WHEN** `timber follow` moved `second` to `0.4.0` on `first`'s report, and runs again before any installation reports anything new
 - **THEN** nothing is appended to `second`'s chain, and the answer for `second` says it is there already
+
+### Requirement: A head that does not count is moved from anew
+
+A head that does not count SHALL never be answered as there already. A
+promoter's move SHALL move the channel from it as from any other, to the
+same version too. A move on requirements SHALL then judge the version that
+the channel is at, where its bound channel holds none newer.
+
+#### Scenario: A head by a key revoked since
+
+- **WHEN** `studio`'s key moved `beta` to `0.2.0`, the key was revoked with no head before the revocation that holds the move, and `main`, another promoter, runs `timber follow 0.2.0`
+- **THEN** `beta`'s chain takes `main`'s move to `0.2.0` after `studio`'s
+
+#### Scenario: A head that counts
+
+- **WHEN** a head of the store's own tree holds `studio`'s move before the revocation, and `main` runs `timber follow 0.2.0`
+- **THEN** nothing is appended, and the answer for `beta` says it was there already
 
 ### Requirement: A channel whose installations disagree is held
 

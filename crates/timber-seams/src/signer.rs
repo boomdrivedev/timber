@@ -122,6 +122,16 @@ pub trait Signer {
         false
     }
 
+    /// The public half of the key that `listing` lists, as the line by which
+    /// a trust domain's ledger holds it, for a profile whose signatures give
+    /// no such line ([`Signer::listing_of`]): the half that the listing
+    /// carries, or as its key service answers it now. None for a listing
+    /// that is not of this profile's keys, and for a profile that answers by
+    /// the signature.
+    fn public_half(&self, _listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        Ok(None)
+    }
+
     /// The kind of the key this profile signs with, as a refusal of a
     /// note names it: its OpenSSH type, or the words of a key of none.
     fn key_kind(&self) -> String {

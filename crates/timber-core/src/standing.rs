@@ -13,17 +13,24 @@
 //! alone ([`Stands::for_good`],
 //! a-release-moves-only-on-a-yes-that-counts-for-good).
 //!
+//! A head holds an act only by the store's own tree: its size reaches the
+//! act, and its root is the root of the store, as the store lies now, at
+//! that size ([`OwnTrees`]). A head of another tree, one of the store before
+//! it was rebuilt among them, holds nothing, and the answer names it.
+//!
 //! The signer is the principal for whom the ledger holds the key that made
 //! the signature, as the signer seam told it, never a name that the
 //! envelope writes (who-signed-is-read-from-the-key). Nothing here reads a
 //! clock or a time that a claim names: the ledger's order alone decides.
 
+use std::cell::RefCell;
 use std::fmt;
 
 use serde::Serialize;
-use timber_seams::keys::Standing;
+use timber_seams::keys::{HeldHead, Place, Standing};
 use timber_seams::{
-    Digest, Made, NamedSigner, Placed, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
+    Digest, DriveStore, Made, NamedSigner, Placed, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, Why,
 };
 
 use crate::domain::fingerprint;
@@ -33,7 +40,8 @@ use crate::BOUND;
 /// made it, as the policy lists them, and the fingerprint of the key that
 /// did; the store and the drive that hold it, none where the drive's store
 /// holds it not; and its standing in the ledger of the domain that the
-/// signer's root pins.
+/// signer's root pins, with the first head of the ledger whose size reaches
+/// the act and that is of another tree than the store's, so holds it not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Stands {
     pub act: Digest,
@@ -44,6 +52,65 @@ pub struct Stands {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drive: Option<String>,
     pub standing: Standing,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_tree: Option<HeldHead>,
+}
+
+/// Which heads of a ledger are of the tree of the store that holds an act,
+/// as the drive store answers the root of its own tree at each head's size,
+/// with the first one that is of another.
+pub(crate) struct OwnTrees<'a> {
+    drive_store: &'a dyn DriveStore,
+    other: RefCell<Option<HeldHead>>,
+}
+
+impl<'a> OwnTrees<'a> {
+    pub(crate) fn of(drive_store: &'a dyn DriveStore) -> Self {
+        OwnTrees {
+            drive_store,
+            other: RefCell::default(),
+        }
+    }
+
+    /// Whether each of `heads` has the root of the store's own tree at its
+    /// size; one of a size past the store's log has not.
+    pub(crate) fn own(&self, heads: &[HeldHead]) -> SeamResult<Vec<bool>> {
+        let sizes: Vec<u64> = heads.iter().map(|head| head.size).collect();
+        let roots = self.drive_store.roots(&sizes)?;
+        let owned: Vec<bool> = heads
+            .iter()
+            .enumerate()
+            .map(|(at, head)| roots.get(at).and_then(Option::as_ref) == Some(&head.root))
+            .collect();
+        if let Some((other, _)) = heads.iter().zip(&owned).find(|(_, owned)| !**owned) {
+            self.other.borrow_mut().get_or_insert_with(|| other.clone());
+        }
+        Ok(owned)
+    }
+
+    /// The first head answered that is of another tree.
+    pub(crate) fn other(self) -> Option<HeldHead> {
+        self.other.into_inner()
+    }
+}
+
+/// The place of the act whose envelope's digest is `act` in the drive's
+/// store, none where it has none yet, with the store and the drive that hold
+/// it, none where the store holds it not.
+pub(crate) fn placed(
+    drive_store: &dyn DriveStore,
+    act: &Digest,
+) -> SeamResult<(Option<Place>, Option<(String, String)>)> {
+    Ok(match drive_store.place(act) {
+        Err(SeamError::Absent(_)) => (None, None),
+        answer => match answer? {
+            Placed::At(place) => {
+                let held = (place.store.clone(), place.drive.clone());
+                (Some(place), Some(held))
+            }
+            Placed::NoneYet { store, drive } => (None, Some((store, drive))),
+        },
+    })
 }
 
 /// How the act in the envelope whose digest is `act` stands, `made` what
@@ -81,21 +148,17 @@ pub fn stands(
             )),
         ));
     };
-    let placed = match seams.drive_store.place(act) {
-        Err(SeamError::Absent(_)) => None,
-        answer => Some(answer?),
-    };
-    let (place, held) = match placed {
-        Some(Placed::At(place)) => {
-            let held = (place.store.clone(), place.drive.clone());
-            (Some(place), Some(held))
-        }
-        Some(Placed::NoneYet { store, drive }) => (None, Some((store, drive))),
-        None => (None, None),
-    };
+    let (place, held) = placed(seams.drive_store.as_ref(), act)?;
+    let trees = OwnTrees::of(seams.drive_store.as_ref());
     let standing = seams
         .keys
-        .standing(&root.domain, &member.key, &member.principal, place.as_ref())
+        .standing(
+            &root.domain,
+            &member.key,
+            &member.principal,
+            place.as_ref(),
+            &|heads| trees.own(heads),
+        )
         .map_err(|not| {
             SeamError::unreadable(
                 &source,
@@ -114,6 +177,7 @@ pub fn stands(
         store,
         drive,
         standing,
+        other_tree: trees.other(),
     })
 }
 
@@ -138,7 +202,17 @@ impl Stands {
         Err(SeamError::refused(
             &Source::new(Seam::Domain, BOUND),
             why,
-            None,
+            self.other_words(),
+        ))
+    }
+
+    /// The words of the head that is of another tree than the store's, where
+    /// one reached the act.
+    fn other_words(&self) -> Option<String> {
+        let head = self.other_tree.as_ref()?;
+        Some(format!(
+            "the ledger's head at the entry {}, over {} events, is of another tree than the store's own, and holds nothing",
+            head.entry, head.size
         ))
     }
 
@@ -158,7 +232,7 @@ impl Stands {
                     store: store.clone(),
                     drive: drive.clone(),
                 },
-                None,
+                self.other_words(),
             )),
             _ => Err(SeamError::absent(
                 &Source::new(Seam::DriveStore, BOUND),
@@ -170,7 +244,7 @@ impl Stands {
 
 /// How the act stands, as every surface says it: for good with the ledger's
 /// entry, waiting for its store's head, revoked with the entry, or never
-/// held.
+/// held; and then the head that is of another tree than the store's.
 impl fmt::Display for Stands {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.standing, &self.store, &self.drive) {
@@ -192,6 +266,10 @@ impl fmt::Display for Stands {
                 "it counts for nothing: the ledger did not hold its key {} for {} there",
                 self.key, self.signer
             ),
+        }?;
+        match self.other_words() {
+            Some(words) => write!(f, "; {words}"),
+            None => Ok(()),
         }
     }
 }

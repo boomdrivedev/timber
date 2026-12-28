@@ -403,6 +403,32 @@ fn a_head_the_ledger_holds_at_that_size_is_not_written_again() {
     assert_eq!(fakes.domain.held(), held);
 }
 
+/// store-heads: A store smaller than its newest head. The store was begun
+/// anew, and its first write is written into the ledger though the ledger
+/// holds a larger head, and so is a tree of the same size with another root.
+#[test]
+fn a_store_begun_anew_writes_its_head_below_the_ledgers_newest() {
+    let (fakes, _, _) = domain_of("local");
+    let seams = fakes.seams();
+    let write = || heads::write(&seams, &fakes.signer, &host(), NOW);
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&publish("0.3.0")).unwrap();
+    let (first, larger) = written(&write());
+    assert_eq!(larger.size, 2);
+    fakes.drive_store.rebuilt();
+    fakes.drive_store.record(&refusal()).unwrap();
+    let (second, smaller) = written(&write());
+    assert_eq!((second.number, smaller.size), (first.number + 1, 1));
+    assert_eq!(write(), Wrote::Nothing, "the head of this tree is held");
+    fakes.drive_store.record(&refusal()).unwrap();
+    let (_, equal) = written(&write());
+    assert_eq!(equal.size, larger.size);
+    assert_ne!(equal.root, larger.root);
+    let counted = domain::read(&fakes.domain.held()).unwrap().unwrap();
+    assert_eq!(counted.uncounted_heads, []);
+    assert_eq!(counted.counted_heads.len(), 3);
+}
+
 #[test]
 fn an_empty_store_writes_nothing() {
     let (fakes, _, _) = domain_of("local");

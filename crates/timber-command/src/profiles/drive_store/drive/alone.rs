@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::path::Path;
 
-use timber_seams::domain::Tree;
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReports, InstallationName, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
@@ -158,6 +158,10 @@ impl DriveStore for Alone {
 
     fn tree(&self) -> SeamResult<Tree> {
         self.with_drive_store(|drive_store| drive_store.tree())
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.with_drive_store(|drive_store| drive_store.roots(sizes))
     }
 
     fn across(&self, roots: &[RepositoryName]) {

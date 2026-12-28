@@ -287,6 +287,26 @@ machine's key where `--key` is an owner's
 - **WHEN** `timber keys revoke SHA256:delta --key owner` runs with `delta` a machine's standing key
 - **THEN** the ledger's next entry revokes it, signed by `owner`
 
+### Requirement: A revocation names each signer of the policy that still lists the key
+
+The answer of `timber keys revoke`, its JSON too, SHALL name each signer of
+the policy at the landed head of the repository that it runs in whose table
+still lists the revoked key, an SSH key or a key in a key service, and SHALL
+say that another repository whose policy lists the key needs the same change.
+In no repository, or in one with no policy, it SHALL say the second alone. A
+policy that cannot be read SHALL leave the revocation as made, and the answer
+SHALL warn why.
+
+#### Scenario: A signer that lists the revoked key
+
+- **WHEN** `[signers.studio]` lists the key `SHA256:delta`, and an owner revokes it in that repository
+- **THEN** the answer names `[signers.studio]`, and says that other repositories which list the key need the same change
+
+#### Scenario: Outside a repository
+
+- **WHEN** the owner revokes the key in a folder of no repository
+- **THEN** the key is revoked, and the answer says that each repository which lists the key needs the change
+
 ### Requirement: No revocation is refused for the owner keys it leaves
 
 timber SHALL take a revocation that leaves fewer than two standing owner

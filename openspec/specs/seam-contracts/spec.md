@@ -3159,13 +3159,29 @@ reads no machine's key opens no ledger (core.2,
 Beside the trust domain's ledger, the keys SHALL be one interface that
 reads and never writes, by which the core learns who holds a key and how
 an act stands in a pinned domain, whichever ledger of the host holds that
-domain. It SHALL hold `holder` and `standing` and no other operation, and
-SHALL name no event of any ledger (core.2).
+domain. It SHALL hold `unheld`, `holder` and `standing` and no other
+operation, and SHALL name no event of any ledger (core.2).
 
 #### Scenario: The keys' operations
 
 - **WHEN** a reader lists the operations of the keys' interface
-- **THEN** it has holder and standing, and no other, and its code imports nothing of any profile
+- **THEN** it has unheld, holder and standing, and no other, and its code imports nothing of any profile
+
+### Requirement: unheld answers whether the host holds a domain's ledger
+
+unheld SHALL answer, given a domain's digest, none where a ledger of the
+host's begins with it, and why the host holds no copy of it otherwise. It
+SHALL be unreadable where the host cannot tell.
+
+#### Scenario: A CI job
+
+- **WHEN** unheld is asked in a CI job for the domain of an account
+- **THEN** it answers that a CI job holds no copy of an account's ledger
+
+#### Scenario: A domain held
+
+- **WHEN** unheld is asked for the domain of the host's own ledger
+- **THEN** it answers none
 
 ### Requirement: holder answers who holds a key
 
@@ -3197,11 +3213,12 @@ naming the domain, and never answered as holding no key.
 
 ### Requirement: standing answers how an act stands
 
-standing SHALL answer, given a domain, a key, a principal and an act's
-place, one of four: for good, with the entry of the head that holds the
+standing SHALL answer, given a domain, a key, a principal, an act's place
+and what tells the store's own heads, one of four: for good, with the entry of the head that holds the
 act; waiting; revoked, with the revocation's entry; or never held. Given
 no place, it SHALL answer by the last head alone, waiting where the key
-stands. Each answer SHALL be readable by a program and read back as the
+stands. A head that is not of the store's own tree SHALL hold no act. Each
+answer SHALL be readable by a program and read back as the
 same value (57).
 
 #### Scenario: An act no head holds
@@ -3326,6 +3343,35 @@ form that it had, so its claim keeps its digest
 
 - **WHEN** a provenance and a `ci` promotion made before the statement was written are read and written again
 - **THEN** each reads as an open executor's, and gives the same form
+
+### Requirement: The drive store answers its root at a size
+
+The drive store SHALL answer roots, given sizes, with the root of its own
+tree at each, in the order given, and none for a size of 0 or past the
+events that its log holds.
+
+#### Scenario: A size that the log reached
+
+- **WHEN** roots is asked for 2 and 9 of a store that holds 3 events
+- **THEN** it answers the root of the tree over the first 2, and none for 9
+
+### Requirement: A signer answers the public half of a key that a listing names
+
+A signer's profile SHALL answer public_half, given a listing, with the
+public half of the key that the listing names, in OpenSSH's form, where the
+profile reads a listing by a key service's key; and none for any other
+listing. A half that the service does not give SHALL be unreadable, naming
+the key.
+
+#### Scenario: A KMS key listed by its ARN
+
+- **WHEN** public_half is asked for a listing of a KMS key
+- **THEN** it answers its `ecdsa-sha2-nistp256` line
+
+#### Scenario: A listing of another form
+
+- **WHEN** public_half is asked of the KMS profile for a listing by an `ssh` line
+- **THEN** it answers none
 
 ### Requirement: The drive store answers its tree
 

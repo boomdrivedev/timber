@@ -28,7 +28,7 @@ use timber_seams::{
 };
 
 use timber_fakes::FakeKeys;
-use timber_seams::keys::{LedgerKeys, Place, Standing};
+use timber_seams::keys::{HeldHead, LedgerKeys, Place};
 
 use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
@@ -1342,8 +1342,12 @@ impl FakeKeysRig {
             waiting: place(6),
             late: place(7),
         };
-        keys.stands_at(&written.held, Standing::ForGood { entry: 3 });
-        keys.stands_at(&written.waiting, Standing::Waits);
+        let head = HeldHead {
+            entry: written.head,
+            size: 5,
+            root: timber_fakes::fake_root(5),
+        };
+        keys.holds_heads(&written.domain, vec![head]);
         FakeKeysRig { keys, written }
     }
 }

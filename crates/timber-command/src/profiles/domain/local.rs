@@ -11,8 +11,8 @@
 //! it runs on after its write; the append is taken only after the head
 //! the caller read, so another writer between the two is refused and the
 //! core reads again (each-store-writes-its-signed-head-into-the-ledger).
-//! A read where the state folder holds no `stores/ledger_local/` answers
-//! no entry and makes none: only an append makes the store. A store's
+//! A read where the data folder holds no `ledger/host/stores/ledger_local/`
+//! answers no entry and makes none: only an append makes the store. A store's
 //! head is refused where an account's `host.toml` is in flume's
 //! configuration folder, since the host's earliest attach froze its
 //! ledger (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
@@ -365,9 +365,9 @@ fn row_of(row: &Map<String, Value>) -> Result<(u64, String, Value, Digest), Stri
 }
 
 impl Ledger for LocalLedger {
-    /// Every entry the store holds; none where the state folder holds no
-    /// `stores/ledger_local/` and the store is not open, with no folder
-    /// made.
+    /// Every entry the store holds; none where the data folder holds no
+    /// `ledger/host/stores/ledger_local/` and the store is not open, with no
+    /// folder made.
     fn entries(&self) -> SeamResult<Vec<Entry>> {
         let held = self.opened().is_some();
         if !held && !self.exists()? {

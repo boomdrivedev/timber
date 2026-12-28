@@ -102,19 +102,23 @@ pub fn run_on(
         .as_ref()
         .ok()
         .and_then(|synced| serving(synced, &repository, host, at, address, reach));
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
         let mut value = answer_json(&answer);
         if let Some(serving) = &serving {
             value["serving"] = answer_json(serving);
         }
+        render::with_warnings(&mut value, &warnings);
         serde_json::to_writer_pretty(&mut *out, &value)
             .map_err(io::Error::from)
             .and_then(|()| writeln!(out))
     } else {
-        text(out, &answer).and_then(|()| match &serving {
-            Some(serving) => serving_text(out, address, serving),
-            None => Ok(()),
-        })
+        text(out, &answer)
+            .and_then(|()| match &serving {
+                Some(serving) => serving_text(out, address, serving),
+                None => Ok(()),
+            })
+            .and_then(|()| render::warning_lines(out, &warnings))
     };
     render::worst([
         exit(&answer),

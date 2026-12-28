@@ -164,3 +164,62 @@ say that no one signed.
 
 - **WHEN** a CI job applies an installation whose channel's head is a person's move
 - **THEN** the apply is unreadable naming the signer, the root and the domain, and the target is asked nothing
+
+### Requirement: The policy's move needs no copy of the pinned domain's ledger
+
+On a host with no copy of a pinned domain's ledger, a check of the policy's
+move by a key SHALL count it by the policy alone, and warn (`move-checks`).
+Where a `host.toml` does not read, the check SHALL be unreadable, since that
+file can attach the domain's account.
+
+#### Scenario: A host that no account attaches
+
+- **WHEN** a host with no `host.toml` applies a move of `beta` that a listed `ssh` key signed, and the policy pins an account's domain
+- **THEN** the move counts by the policy, and the answer warns that a revocation of the key can't be seen
+
+#### Scenario: A host.toml that does not read
+
+- **WHEN** the host's one `host.toml` is no table, and the same move is applied
+- **THEN** the apply is unreadable naming the domain, and the target is asked nothing
+
+### Requirement: Each head of an account's ledger is checked by timber
+
+A head of an account's ledger SHALL hold an act only where its checkpoint is
+a note of its store's origin whose size and root are the entry's, signed by a
+key that the ledger holds for the host that the entry names, registered
+before the head and not revoked before it. Any other head SHALL hold nothing
+(`store-heads`).
+
+#### Scenario: A head by its host's key
+
+- **WHEN** `hst-a`'s key is registered at entry 4, and a head that names `hst-a` at entry 9 is signed by it
+- **THEN** the head holds each act of the store's own tree up to its size
+
+#### Scenario: A head by another host's key
+
+- **WHEN** a head names `hst-a`, and the key of `hst-b` signed it
+- **THEN** the head holds nothing
+
+#### Scenario: A key registered after the head
+
+- **WHEN** a head that names `hst-a` is at entry 4, and `hst-a`'s key is registered at entry 9
+- **THEN** the head holds nothing
+
+### Requirement: An hourly head is checked by the key of the cloud's heads
+
+A head that a store's object wrote, which names no host, SHALL hold an act
+only where the key that signs the cloud's heads signed its checkpoint. The
+key SHALL be read from the account's cloud where the ledger holds such a
+head, and the last one read SHALL serve while the cloud is out of reach.
+Where none was read, an act that such a head reaches SHALL be unreadable
+naming why, and never answered as one that waits.
+
+#### Scenario: An hourly head
+
+- **WHEN** the ledger's hourly head of `timber_d1` at size 41 verifies by the key that the cloud answers
+- **THEN** it holds each act of the store's own tree up to 41
+
+#### Scenario: A key never read
+
+- **WHEN** the serving process has read no key of the cloud's heads, the cloud is out of reach, and an hourly head reaches the act
+- **THEN** the act's standing is unreadable naming the head's entry

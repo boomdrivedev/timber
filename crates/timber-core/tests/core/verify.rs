@@ -614,6 +614,85 @@ fn a_forged_move_revives_no_dropped_signer() {
     assert!(!provenance_counts(&world, &world.fakes.seams()));
 }
 
+/// `beta`'s promoter is listed by a key, which the pinned domain holds: its
+/// move counts a claim while the key stands for a machine, and no more once
+/// it is revoked with no head before, or where it is a person's.
+#[test]
+fn a_move_by_a_key_that_does_not_stand_revives_no_dropped_signer() {
+    use timber_seams::keys::PrincipalKind;
+    for (kind, revoked, counts) in [
+        (PrincipalKind::Machine, false, true),
+        (PrincipalKind::Machine, true, false),
+        (PrincipalKind::Member, false, false),
+    ] {
+        let (world, published, claims) = unmoved();
+        let head = (&world.head, &claims[..]);
+        moved(&world, ("beta", HOST), &published, head, 1);
+        publisher_dropped(&world);
+        world.fakes.signer.by_key(&SignerId::new(HOST));
+        let held = timber_seams::Member {
+            key: timber_seams::domain::KeyLine::new(format!("the key of {HOST}")),
+            ..timber_fakes::person(world::MEMBER)
+        };
+        let domain = world::acme().domain;
+        world.fakes.policy.pins("acme", domain.clone());
+        world.fakes.keys.holds_as(&domain, &held, kind, 12);
+        if revoked {
+            world.fakes.keys.revokes(&domain, &held.key, 28);
+        }
+        assert_eq!(
+            provenance_counts(&world, &world.fakes.seams()),
+            counts,
+            "{kind}, revoked: {revoked}"
+        );
+    }
+}
+
+/// `alice` moved `stable` as an approver whom a signed change brought: her
+/// move counts a claim once that change counts for good, and not while it
+/// waits for its store's head.
+#[test]
+fn a_persons_move_counts_a_claim_once_the_change_that_brought_them_counts_for_good() {
+    use timber_seams::keys::Standing;
+    for (standing, counts) in [
+        (Standing::ForGood { entry: 30 }, true),
+        (Standing::Waits, false),
+    ] {
+        let (world, _, _) = unmoved();
+        let provenance = acceptance().claims()[..1].to_vec();
+        let acceptance = Required::Acceptance { claims: provenance };
+        world.fakes.policy.require(Audience::Acceptance, acceptance);
+        world.approvers_change(&lib("stable"), &moved_by_host());
+        let signed = world.policy_signed(&world.head, world::CHUCK);
+        world.fakes.keys.stands(&signed.envelope.digest(), standing);
+        world
+            .fakes
+            .drive_store
+            .record(&timber_seams::Record::SignedPolicy(signed))
+            .unwrap();
+        world::person_moves(
+            &world.fakes.seams(),
+            &world.history(),
+            &timber_core::PromoteAsk {
+                branch: world.main.clone(),
+                component: Some(ComponentName::new("lib")),
+                channel: ChannelName::new("stable"),
+                to: timber_core::To::Version(Version::new("0.2.0")),
+                from: None,
+                at: timber_fakes::NOW,
+            },
+            world::ALICE,
+        )
+        .unwrap();
+        publisher_dropped(&world);
+        assert_eq!(
+            provenance_counts(&world, &world.fakes.seams()),
+            counts,
+            "{standing:?}"
+        );
+    }
+}
+
 /// `stable` moved by a member's signature, as a person's move is made.
 #[test]
 fn a_persons_move_that_counted_a_claim_names_its_entry() {

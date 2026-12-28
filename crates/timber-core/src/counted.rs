@@ -34,6 +34,7 @@ use timber_seams::{
 
 use crate::check::{self, Signed};
 use crate::heads;
+use crate::moves::Moves;
 use crate::promotion::Statement;
 use crate::standing::{stands, Stands};
 use crate::tell_run;
@@ -622,11 +623,12 @@ fn head_alone(
         .map(|m| m.signer)
 }
 
-/// Whether `envelope`, a move of `channel` holding `promotion`, counts by
-/// its signature, and a person's for good by the ledger, as an apply tells
-/// it: made by one the channel's policy at the head names for its kind, a
-/// person's by a counted approver, and made as its kind is; refused as the
-/// check of it refuses otherwise. The
+/// Whether `envelope`, a move of `channel` holding `promotion`, counts as an
+/// apply tells it ([`Moves::for_good`]): made by one the channel's policy at
+/// the head names for its kind, as its kind is made, by a key that stands; a
+/// person's by a counted approver, for good by the ledger, the signed policy
+/// that brought its signer too; refused as the check of it refuses
+/// otherwise. The
 /// signed policies serve as last read, as `timber policy` reads them, since
 /// verify and status, which ask it, move nothing; and each key that the
 /// counted policy was read without is the answer
@@ -642,37 +644,9 @@ pub(crate) fn move_counts(
 ) -> SeamResult<Vec<UnknownKey>> {
     let of = Audience::Channel(channel.channel.clone());
     let required = policy_at(seams.policy.as_ref(), at_head, &of)?;
-    let (signed, unknown_keys) = if promotion.asker == Some(Asker::Person) {
-        let approvers = counted_from(
-            seams,
-            history,
-            at_head,
-            &channel.channel,
-            &required,
-            &|| signed_policies(seams).map(|held| held.signed),
-        )?;
-        let signed = signed(
-            seams, &approvers, channel, &required, envelope, promotion, None,
-        )?;
-        (signed, approvers.unknown_keys)
-    } else {
-        let signed = check::signed(seams, channel, &required, envelope, promotion, None)?;
-        (signed, Vec::new())
-    };
-    let promoters = required.promoted_by();
-    let governed = (at_head.branch(), check::Reads::of(at_head.results()));
-    check::ran(
-        &seams.signers,
-        promoters,
-        governed,
-        signed.asker,
-        &signed.made,
-    )?;
-    check::by_no_persons_key(seams, at_head, promoters, envelope, &signed)?;
-    if let Some(stands) = &signed.stands {
-        stands.for_good()?;
-    }
-    Ok(unknown_keys)
+    let moves = Moves::of(seams, history, at_head, channel, &required).last_read(true);
+    moves.for_good(envelope, promotion)?;
+    Ok(moves.unknown_keys())
 }
 
 /// What the record of a signed policy is given: the branch whose landed

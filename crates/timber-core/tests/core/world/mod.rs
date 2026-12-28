@@ -346,6 +346,13 @@ impl Signer for Keyed {
         self.inner.lists_a_key(listing)
     }
 
+    fn public_half(
+        &self,
+        listing: &NamedSigner,
+    ) -> SeamResult<Option<timber_seams::domain::KeyLine>> {
+        self.inner.public_half(listing)
+    }
+
     /// The key that `under` gives the envelope, for a result alone.
     fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
         let key = self.under.get(&attestation.digest()).cloned();
@@ -963,6 +970,10 @@ impl timber_seams::DriveStore for NoNotes {
     }
     fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
         self.0.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.0.roots(sizes)
     }
 
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {

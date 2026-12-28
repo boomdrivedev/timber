@@ -30,6 +30,7 @@ use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::VerifyingKey;
 use p256::pkcs8::DecodePublicKey;
 use sha2::{Digest as _, Sha256};
+use timber_seams::domain::KeyLine;
 use timber_seams::{
     Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
     SignerId, Source, Why, IN_TOTO,
@@ -413,6 +414,17 @@ impl Signer for Kms {
     /// As timber-verify's half answers it.
     fn lists_a_key(&self, listing: &NamedSigner) -> bool {
         half::Kms.lists_a_key(listing)
+    }
+
+    /// The half that `listing` carries, and otherwise as KMS answers it now.
+    fn public_half(&self, listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        let Ok(key) = KeyArn::parse(&listing.verified_by) else {
+            return Ok(None);
+        };
+        match half::carried(listing) {
+            Some(line) => Ok(Some(line.clone())),
+            None => Ok(Some(KeyLine::new(self.public_key(&key)?))),
+        }
     }
 
     /// A key in KMS is a P-256 key, which signs no C2SP note: a note's

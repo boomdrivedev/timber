@@ -17,9 +17,10 @@ use timber_fakes::{SoftKey, SoftType};
 use timber_seams::domain::{head_of as after_of, KeyEvent, Ledger as _, Root, Sshsig, StoreHead};
 use timber_seams::keys::Place;
 use timber_seams::Digest;
+use timber_verify::export::{TreeHash, TIMBER_STORE};
 use weir_attach::HeadWords;
 use weir_ledger::Words;
-use weir_resident::kit::cloud::{CLIENT, DOMAIN, HOST, SESSION};
+use weir_resident::kit::cloud::{head_note, CLIENT, DOMAIN, HOST, SESSION};
 use weir_resident::kit::Cloud;
 use weir_resident::sync::Tokens;
 use weir_resident::tasks::Tasks;
@@ -217,6 +218,18 @@ impl Log {
         self.push_key(machine, "v2.MachineKeyRegistered", args)
     }
 
+    /// Appends the registration of the key of `host`, [`key_of`], as the
+    /// cloud writes it at the host's attach, and gives its entry.
+    pub(crate) fn host_key(&mut self, host: &str) -> u64 {
+        let args = json!({
+            "host": host,
+            "key": key_of(host).line(),
+            "code": "2a9d4f6c-3e1b-4a7d-8c5e-9f0b1d2e3c4a",
+            "at": "2026-12-14T09:30:00Z",
+        });
+        self.push_key(host, "v1.HostKeyRegistered", args)
+    }
+
     /// Appends a head of timber's store in [`DRIVE`] at `size`, and gives
     /// its entry.
     pub(crate) fn head(&mut self, size: u64) -> u64 {
@@ -226,7 +239,25 @@ impl Log {
     /// Appends a head of timber's store in `drive`, written by `host`, at
     /// `size`, and gives its entry.
     pub(crate) fn head_of(&mut self, drive: &str, host: &str, size: u64) -> u64 {
-        self.push("v1.HeadWritten", head_args(drive, host, size))
+        self.head_signed(drive, host, size, &key_of(host))
+    }
+
+    /// Appends a head of timber's store in `drive`, which names `host`, at
+    /// `size`, signed by `key`, and gives its entry.
+    pub(crate) fn head_signed(&mut self, drive: &str, host: &str, size: u64, key: &SoftKey) -> u64 {
+        let args = head_args(host, (drive, size), checkpoint(key, drive, host, size));
+        self.push("v1.HeadWritten", args)
+    }
+
+    /// Appends the hourly head of timber's store in [`DRIVE`] at `size`, as
+    /// the store's object writes it, signed by the key of `seed`, and gives
+    /// its entry. The cloud's heads are signed by the key of the
+    /// kit's own seed.
+    pub(crate) fn hourly_head(&mut self, size: u64, seed: [u8; 32]) -> u64 {
+        let origin = format!("{DOMAIN}/{TIMBER_STORE}/{STORE}_{DRIVE}");
+        let mut args = head_args(HOST, (DRIVE, size), head_note(&origin, size, TREE, seed));
+        args.as_object_mut().unwrap().remove("host");
+        self.push("v1.HourlyHeadWritten", args)
     }
 }
 
@@ -421,13 +452,14 @@ impl Host {
                 .unwrap();
         }
         let after = after_of(&ledger.entries().unwrap());
+        let host = timber_core::heads::host_id(&key).unwrap();
         let head = StoreHead {
             store: STORE.into(),
             drive: drive.into(),
-            host: HOST.into(),
             size,
             root: Root::new(ROOT),
-            checkpoint: checkpoint(drive, HOST, size),
+            checkpoint: checkpoint(&host_key(), drive, &host, size),
+            host,
             at: at.into(),
         };
         ledger
@@ -458,31 +490,42 @@ pub(crate) fn write_to(cloud: &Cloud, events: &[(&'static str, Value)]) {
 /// The root of each head that a stand-in writes.
 const ROOT: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
 
+/// The hash that [`ROOT`] writes.
+const TREE: TreeHash = TreeHash([1; 32]);
+
 /// The key that signs each head that a stand-in writes: a plain one, as a
 /// host's is.
 pub(crate) fn host_key() -> SoftKey {
     SoftKey::new(SoftType::Plain, 9)
 }
 
+/// The key of `host`, as an account's ledger holds it: [`host_key`] for the
+/// test's own host, and another for any other.
+pub(crate) fn key_of(host: &str) -> SoftKey {
+    match host {
+        HOST => host_key(),
+        _ => SoftKey::new(SoftType::Plain, 11),
+    }
+}
+
 /// The checkpoint of timber's store in `drive` of `host` at `size`, signed
-/// by [`host_key`].
-fn checkpoint(drive: &str, host: &str, size: u64) -> String {
+/// by `key`.
+fn checkpoint(key: &SoftKey, drive: &str, host: &str, size: u64) -> String {
     let origin = origin(STORE, drive, host);
-    host_key()
-        .sign_note(&format!("{origin}\n{size}\n{ROOT}\n"))
+    key.sign_note(&format!("{origin}\n{size}\n{ROOT}\n"))
         .expect("a plain key signs a note")
 }
 
 /// The arguments of the head of timber's store in `drive` at `size`, as
-/// `host` writes it.
-fn head_args(drive: &str, host: &str, size: u64) -> Value {
+/// `host` writes it, with `checkpoint`.
+fn head_args(host: &str, (drive, size): (&str, u64), checkpoint: String) -> Value {
     json!({
         "store": STORE,
         "drive": drive,
         "host": host,
         "size": size,
         "root": ROOT,
-        "checkpoint": checkpoint(drive, host, size),
+        "checkpoint": checkpoint,
         "at": "2026-12-14T12:00:00Z",
     })
 }

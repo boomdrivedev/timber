@@ -20,7 +20,7 @@ use timber_fakes::{
     Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
     TargetOp, Times, ToolsOp,
 };
-use timber_seams::keys::Standing;
+use timber_seams::keys::{PrincipalKind, Standing};
 use timber_seams::{
     channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
@@ -1877,6 +1877,10 @@ impl DriveStore for SignedKept {
         self.0.tree()
     }
 
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.0.roots(sizes)
+    }
+
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
         self.0.place(envelope)
     }
@@ -2054,6 +2058,10 @@ impl DriveStore for LettingGo {
     }
     fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
         self.store.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.store.roots(sizes)
     }
 
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
@@ -4706,62 +4714,156 @@ fn the_policys_head_is_applied_where_no_ledger_can_be_read() {
     assert_eq!(asked(&world), before, "the policy's move asked a ledger");
 }
 
+/// [`applying`], `stable` following each publish and moved to 0.1.0 by the
+/// key of the computer `gate`, which the pinned domain's ledger holds for a
+/// principal of `kind` from its entry 12.
+fn moved_by_a_computers_key(kind: PrincipalKind) -> (Applying, timber_seams::Member) {
+    let applying = applying();
+    let (world, listed) = (&applying.world, gate().id);
+    let held = timber_fakes::person(MEMBER);
+    stable_follows_publishes(world);
+    world.fakes.signer.by_key(&listed);
+    world.fakes.signer.lists(&listed, held.key.as_str());
+    let domain = acme().domain;
+    world.fakes.policy.pins("acme", domain.clone());
+    world.fakes.keys.holds_as(&domain, &held, kind, 12);
+    let cause = timber_seams::Cause::Publish {
+        revision: world.start.clone(),
+        index: applying.first.clone(),
+    };
+    head_moved_under(
+        world,
+        &world.head.clone(),
+        listed.as_str(),
+        None,
+        (Some(timber_seams::Asker::Ci), Some(cause)),
+        ("0.2.0", &applying.second),
+        ("0.1.0", &applying.first),
+    );
+    (applying, held)
+}
+
+/// The command that a refusal of the policy's move to 0.1.0 names.
+const ANEW: &str = "`timber follow 0.1.0 --component lib`";
+
 /// A computer's key that an `ssh` line lists moved the channel, and the
 /// pinned domain's ledger holds that key: held for a person it is refused
-/// naming the person, and the target is asked nothing; held for a machine,
-/// or in a ledger that this host can't read, the policy's word stands.
+/// naming the person and how another signer moves the channel anew, and the
+/// target is asked nothing; held for a machine, the policy's word stands.
 #[test]
 fn a_key_that_the_ledger_holds_for_a_person_signs_no_move_of_the_policy() {
-    use timber_seams::keys::PrincipalKind;
-    let held = timber_fakes::person(MEMBER);
-    let applying_by_the_key = |kind: PrincipalKind, readable: bool| {
-        let applying = applying();
-        let (world, listed) = (&applying.world, gate().id);
-        stable_follows_publishes(world);
-        world.fakes.signer.by_key(&listed);
-        world.fakes.signer.lists(&listed, held.key.as_str());
-        let domain = crate::world::acme().domain;
-        world.fakes.policy.pins("acme", domain.clone());
-        world.fakes.keys.holds_as(&domain, &held, kind, 12);
-        let cause = timber_seams::Cause::Publish {
-            revision: world.start.clone(),
-            index: applying.first.clone(),
-        };
-        head_moved_under(
-            world,
-            &world.head.clone(),
-            listed.as_str(),
-            None,
-            (Some(timber_seams::Asker::Ci), Some(cause)),
-            ("0.2.0", &applying.second),
-            ("0.1.0", &applying.first),
-        );
-        if !readable {
-            world.fakes.keys.fault(
-                timber_fakes::KeysOp::Holder,
-                Fault::Unreadable("this host holds no ledger".into()),
-                Times::Once,
-            );
-        }
-        let answer = applied(world);
-        (answer, ops(&applying.target))
-    };
     for kind in [PrincipalKind::Owner, PrincipalKind::Member] {
-        let (answer, asked) = applying_by_the_key(kind, true);
-        match answer {
+        let (it, _) = moved_by_a_computers_key(kind);
+        match applied(&it.world) {
             Err(SeamError::Refused(not)) => {
                 let said = not.said.unwrap_or_default();
                 assert!(said.contains(MEMBER), "{said}");
                 assert!(said.contains(&format!("the {kind}")), "{said}");
+                assert!(said.contains(ANEW), "{said}");
             }
             other => panic!("a person's key moved the channel as a computer's: {other:?}"),
         }
-        assert_eq!(asked, Vec::<TargetOp>::new(), "the target was asked");
+        assert_eq!(
+            ops(&it.target),
+            Vec::<TargetOp>::new(),
+            "the target was asked"
+        );
     }
-    let (answer, _) = applying_by_the_key(PrincipalKind::Machine, true);
+    let (it, _) = moved_by_a_computers_key(PrincipalKind::Machine);
+    let answer = applied(&it.world);
     assert!(answer.is_ok(), "{answer:?}");
-    let (answer, _) = applying_by_the_key(PrincipalKind::Member, false);
+}
+
+/// A host that holds no ledger of the pinned domain takes the policy's word
+/// and warns that a revocation can't be seen; one whose ledger can't be read
+/// is unreadable, and the target is asked nothing.
+#[test]
+fn a_host_with_no_copy_of_the_ledger_says_that_a_revocation_cannot_be_seen() {
+    let (it, _) = moved_by_a_computers_key(PrincipalKind::Machine);
+    let another = Digest::of(b"another domain's first entry");
+    it.world.fakes.policy.pins("acme", another.clone());
+    let seams = it.world.fakes.seams();
+    let answer = apply(&seams, &it.world.history(), &ask());
     assert!(answer.is_ok(), "{answer:?}");
+    let warned = seams.heads.warnings();
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.contains("can't be seen") && w.contains(another.as_str())),
+        "{warned:?}"
+    );
+
+    let (it, _) = moved_by_a_computers_key(PrincipalKind::Machine);
+    it.world.fakes.keys.fault(
+        timber_fakes::KeysOp::Holder,
+        Fault::Unreadable("the ledger's head is refused".into()),
+        Times::UntilHealed,
+    );
+    let answer = applied(&it.world);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(
+        ops(&it.target),
+        Vec::<TargetOp>::new(),
+        "the target was asked"
+    );
+}
+
+/// The computer's key was revoked after it moved the channel: the move is
+/// applied where a head of the store's own tree holds it before the
+/// revocation, and is refused where none does, naming the revocation and how
+/// another signer moves the channel anew.
+#[test]
+fn an_earlier_move_by_a_revoked_key_counts_only_by_a_head_before_the_revocation() {
+    for (entry, own, counts) in [
+        (Some(20), true, true),
+        (Some(20), false, false),
+        (Some(30), true, false),
+        (None, true, false),
+    ] {
+        let (it, held) = moved_by_a_computers_key(PrincipalKind::Machine);
+        let (world, domain) = (&it.world, acme().domain);
+        world.fakes.keys.revokes(&domain, &held.key, 28);
+        let tree = world.fakes.drive_store.tree().unwrap();
+        let root = if own {
+            tree.root
+        } else {
+            timber_seams::domain::Root::new("another tree's root")
+        };
+        let heads = entry.map(|entry| timber_seams::keys::HeldHead {
+            entry,
+            size: tree.size,
+            root,
+        });
+        world
+            .fakes
+            .keys
+            .holds_heads(&domain, heads.into_iter().collect());
+        let answer = applied(world);
+        if counts {
+            assert!(answer.is_ok(), "{answer:?}");
+            continue;
+        }
+        match answer {
+            Err(SeamError::Refused(not)) => {
+                assert!(
+                    matches!(not.why, Why::KeyRevoked { entry: 28, .. }),
+                    "{:?}",
+                    not.why
+                );
+                let said = not.said.unwrap_or_default();
+                assert!(said.contains(ANEW), "{said}");
+            }
+            other => panic!("a revoked key's move answered {other:?}"),
+        }
+        assert_eq!(
+            ops(&it.target),
+            Vec::<TargetOp>::new(),
+            "the target was asked"
+        );
+    }
 }
 
 // Requirement: Apply asks once every check passed
@@ -4989,6 +5091,71 @@ fn a_head_that_moved_before_the_yes_is_shown_and_asked_again() {
     };
     assert_eq!(applied.version, Version::new("0.1.0"));
     assert_eq!(reports_on(&world, &second), []);
+}
+
+/// The change that takes `chuck` off `stable`'s approvers is signed while
+/// the person reads: the move at the head, which `chuck` signed, counts no
+/// more, so the yes puts nothing live and the apply is refused.
+#[test]
+fn a_head_whose_approver_was_taken_off_before_the_yes_is_refused() {
+    let Applying { world, target, .. } = applying();
+    alice_waits(&world);
+    world.fakes.policy.require_at(
+        &world.head,
+        Audience::Channel(stable()),
+        crate::world::naming(&stable_policy(REBUILD), vec![crate::world::alice()]),
+    );
+    let (answer, times) = asked_of(&world, |_, _| {
+        let signed = world.policy_signed(&world.head, CHUCK);
+        world
+            .fakes
+            .drive_store
+            .record(&timber_seams::Record::SignedPolicy(signed))
+            .unwrap();
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("the apply answered {answer:?}")
+    };
+    match not.why {
+        Why::NotApprover {
+            asker, approvers, ..
+        } => {
+            assert_eq!(asker, SignerId::new(CHUCK));
+            assert_eq!(approvers, [SignerId::new(crate::world::ALICE)]);
+        }
+        other => panic!("refused for {other:?}"),
+    }
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+}
+
+/// The ledger takes the revocation of the key that signed the policy's move
+/// while the person reads: the whole check of the head is made again after
+/// the yes, so nothing goes live and the refusal names how the channel is
+/// moved anew.
+#[test]
+fn a_head_whose_key_was_revoked_before_the_yes_is_refused() {
+    let (it, held) = moved_by_a_computers_key(PrincipalKind::Machine);
+    let keys = &it.world.fakes.keys;
+    let domain = acme().domain;
+    keys.holds_heads(&domain, vec![]);
+    let (answer, times) = asked_of(&it.world, |_, _| {
+        keys.revokes(&domain, &held.key, 28);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("the apply answered {answer:?}")
+    };
+    assert!(
+        matches!(not.why, Why::KeyRevoked { entry: 28, .. }),
+        "{:?}",
+        not.why
+    );
+    let said = not.said.unwrap_or_default();
+    assert!(said.contains(ANEW), "{said}");
+    assert!(!ops(&it.target).contains(&TargetOp::Apply));
 }
 
 /// What an apply refuses it refuses with no question, and one that has

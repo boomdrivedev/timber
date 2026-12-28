@@ -1989,6 +1989,10 @@ mod drive_store_first {
         fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
             self.inner.tree()
         }
+
+        fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+            self.inner.roots(sizes)
+        }
         fn read(&self) -> SeamResult<timber_seams::Read> {
             self.inner.read()
         }
@@ -2338,6 +2342,7 @@ pub(crate) mod on_requirements {
         };
         let gate = FakeSigner::new();
         gate.hold(&SignerId::new(GATE));
+        gate.in_run(&SignerId::new(GATE), Some(&world.main));
         let envelope = gate
             .sign(&promotion.claim(to.revision.clone()), &SignerId::new(GATE))
             .unwrap();
@@ -2948,4 +2953,69 @@ fn each_policys_move_states_an_open_executor() {
     on_requirements::soaked(&world, &held[0]);
     followed(&world, AT + 2 * HOUR).unwrap();
     assert_eq!(stated(&world, "stable"), open, "on requirements");
+}
+
+// Requirement: The policy's move on requirements moves each auto channel
+// bound to another
+
+/// `eu`, bound to `stable`, moved there by the gate's key, revoked since
+/// with no head of the ledger before it: another promoter moves it on its
+/// requirements anew, to the version that it is at, and with the key
+/// standing it is there already.
+#[test]
+fn a_move_on_requirements_moves_from_a_head_that_counts_for_nothing_to_its_version_anew() {
+    for revoked in [true, false] {
+        let Two { world, second, .. } = two();
+        let other = named("other", &[ClaimKind::Promotion]);
+        world.fakes.policy.require(
+            Audience::Channel(of("eu")),
+            bound(vec![], &[gate(), other.clone()], &[world::CHUCK]),
+        );
+        world.fakes.policy.auto(&of("eu"), false);
+        move_to(&world, to("0.2.0"), AT);
+        let (gate, domain) = (SignerId::new(GATE), world::acme().domain);
+        let held = timber_seams::Member {
+            key: timber_seams::domain::KeyLine::new(format!("the key of {GATE}")),
+            ..timber_fakes::person(Digest::of(b"the machine gate").as_str())
+        };
+        world.fakes.signer.by_key(&gate);
+        world.fakes.policy.pins("acme", domain.clone());
+        let machine = timber_seams::keys::PrincipalKind::Machine;
+        world.fakes.keys.holds_as(&domain, &held, machine, 12);
+        let answer = only(followed(&world, AT + HOUR), "eu");
+        assert_eq!(moved_to(&answer), (Version::new("0.2.0"), second.clone()));
+        if revoked {
+            world.fakes.keys.revokes(&domain, &held.key, 28);
+        }
+        world.fakes.signer.hold(&other.id);
+        world.fakes.signer.in_run(&other.id, Some(&world.main));
+        let answer = only(
+            follow(
+                &world.fakes.seams(),
+                &world.history(),
+                &FollowAsk {
+                    branch: Branch::new("main"),
+                    component: Some(lib()),
+                    signer: other.id.clone(),
+                    at: AT + 2 * HOUR,
+                },
+            ),
+            "eu",
+        );
+        let chain = chain_of(&world, &of("eu"));
+        if revoked {
+            assert_eq!(moved_to(&answer), (Version::new("0.2.0"), second));
+            assert_eq!(chain.len(), 2, "{chain:?}");
+            assert_eq!(chain[1].asked_by, Some(other.id));
+        } else {
+            assert!(
+                matches!(
+                    answer,
+                    Ok(After::Promoted(timber_core::Promoted::There { .. }))
+                ),
+                "{answer:?}"
+            );
+            assert_eq!(chain.len(), 1, "{chain:?}");
+        }
+    }
 }

@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use timber_conformance::seams::drive_store::{self, DriveStoreRig};
 use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
-use timber_seams::domain::Tree;
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, DriveStore,
     Envelope, HeldReports, InstallationName, Moved, Promotion, Publish, Read, Record,
@@ -219,6 +219,10 @@ impl DriveStore for DriveRig {
     }
     fn tree(&self) -> SeamResult<Tree> {
         self.alone(|alone| alone.tree())
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.alone(|alone| alone.roots(sizes))
     }
 }
 
@@ -850,4 +854,15 @@ fn the_tree_of_a_publish_and_a_refusal_is_the_export_checks_root_over_its_log() 
         tree.root.as_str(),
         base64::engine::general_purpose::STANDARD.encode(chained.roots[&2].0)
     );
+    let root = |size: u64| {
+        timber_seams::domain::Root::new(
+            base64::engine::general_purpose::STANDARD.encode(chained.roots[&size].0),
+        )
+    };
+    assert_eq!(
+        alone.roots(&[2, 1, 3]),
+        Ok(vec![Some(root(2)), Some(root(1)), None]),
+        "the store's own roots, and none past its log"
+    );
+    assert_eq!(alone.roots(&[7]), Ok(vec![None]));
 }

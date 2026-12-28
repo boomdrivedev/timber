@@ -100,6 +100,18 @@ SHALL move nothing
 - **WHEN** the data folder lies on another file system than the state folder's ledger
 - **THEN** the ledger is copied whole beside its new place, renamed into it, and only then taken from the state folder
 
+### Requirement: A move of the ledger that was cut short is finished
+
+A move of the ledger between folders that ended part way SHALL be finished
+by the next opening, where the copy in the new place carries the move's mark
+and holds the same files. Two commands that open the ledger at once SHALL
+move it once.
+
+#### Scenario: A move cut short
+
+- **WHEN** a command ended after the copy was renamed into its new place and before the state folder's ledger was taken away, and `timber keys` runs
+- **THEN** the move is finished, the domain is listed, and the state folder holds the ledger no more
+
 ### Requirement: A command opens the ledger alone and waits its turn
 
 A command SHALL open `ledger_local` alone, with no backend, for its own
@@ -154,7 +166,8 @@ timber SHALL read each entry of `ledger_local` that holds a store's head:
 the store, its drive, the size and the entry's number. Such an entry SHALL
 count as no key event and change no key. The head of `ledger_local` that
 holds an act SHALL be the first of the act's store and drive that counts
-(`store-heads`) and whose size is at least the act's number.
+(`store-heads`), whose size is at least the act's number, and which is of
+the store's own tree (`act-standing`).
 
 #### Scenario: A head beside key events
 

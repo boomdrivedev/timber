@@ -15,18 +15,29 @@
 //! under one head counts for good under each later one. A head refused is
 //! unreadable until a take takes one, and so is a copy that has taken none.
 //! [`Read`] answers the keys' seam from that one read.
+//!
+//! The ledger takes a store's head as its writer gives it, and weir's reader
+//! gives it as the ledger holds it, so timber checks each head's signature
+//! itself before the head holds an act, and one that does not check holds
+//! nothing: a host's by a key that the ledger holds for that host there, and
+//! a store's object's hourly one by the key that signs the cloud's heads,
+//! which a copy reads where the ledger holds such a head
+//! (each-store-writes-its-signed-head-into-the-ledger).
 
 use std::path::Path;
 use std::time::Duration;
 
 use ssh_key::PublicKey;
-use timber_seams::domain::KeyLine;
-use timber_seams::keys::{Holder, Place, PrincipalKind, Standing};
+use timber_core::domain::{origin, states};
+use timber_seams::domain::{KeyLine, Root};
+use timber_seams::keys::{HeldHead, Holder, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source};
+use timber_verify::export::{head_key, read_head, HeadKey, TIMBER_STORE};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use weir_attach::HeadWords;
-use weir_ledger::{Act, Answer, At, Counted, Ledger, Stop, Words};
+use weir_attach::{tree_head_key, HeadWords};
+use weir_bounded::Halt;
+use weir_ledger::{Answer, At, Ledger, Principal, Stop, StoreHead, Words};
 use weir_resident::health::SyncHealth;
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{DriveId, OpenError, OpenStore, LEDGER, STORES};
@@ -78,9 +89,12 @@ pub struct Copy {
     store: OpenStore,
     words: Words,
     within: Duration,
-    /// Held through each take and its read, so two commands' takes run one
-    /// after the other.
-    taking: tokio::sync::Mutex<()>,
+    /// The key that signs the cloud's heads, as the last read of it gave it,
+    /// none before the first. Held through each take and its read, so two
+    /// commands' takes run one after the other.
+    taking: tokio::sync::Mutex<Option<HeadKey>>,
+    /// Cancelled once the copy is shut, which ends a read of that key.
+    ended: CancellationToken,
 }
 
 impl Copy {
@@ -105,12 +119,14 @@ impl Copy {
         moved(&state.join(STORES).join(&id), &place.join(STORES).join(&id))?;
         let mut opening = weir_ledger::opening(&folders(&place), account, build());
         opening.attached = Some(attached);
+        let ended = stop.child_token();
         let store = weir_resident::store::open(opening, tasks, stop).await?;
         Ok(Copy {
             store,
             words,
             within: WITHIN,
             taking: tokio::sync::Mutex::default(),
+            ended,
         })
     }
 
@@ -134,12 +150,13 @@ impl Copy {
     /// refuses the copy, in its words, which name the entry and its event
     /// (a-gate-check-fails-what-it-cannot-read).
     pub async fn read(&self) -> SeamResult<Read> {
-        let _one = self.taking.lock().await;
+        let mut clouds = self.taking.lock().await;
         let id = self.store.id();
         let taken = self
             .store
             .take_ledger_head(self.words.head(), self.within)
             .await;
+        let reached = !matches!(taken, Err(HeadError::Call(_) | HeadError::AtLimit { .. }));
         let none = match taken {
             Ok(HeadTake::Taken { .. } | HeadTake::Kept { .. }) => None,
             Ok(HeadTake::NoSnapshot) => Some("the cloud keeps no snapshot of the ledger".into()),
@@ -168,8 +185,21 @@ impl Copy {
                 },
             )
         })?;
+        let hourly = ledger.heads().iter().any(|head| head.host.is_none());
+        let unread = match hourly && reached {
+            true => match self.clouds_key().await {
+                Ok(key) => {
+                    *clouds = Some(key);
+                    None
+                }
+                Err(why) => Some(why),
+            },
+            false => none_of_the_key(reached),
+        };
         Ok(Read {
             id: id.to_string(),
+            origins: self.words.head().clone(),
+            clouds: clouds.ok_or_else(|| unread.unwrap_or_default()),
             host: match self.store.backend() {
                 Backend::Cloud { host, .. } => Some(host.clone()),
                 Backend::Given { .. } | Backend::None => None,
@@ -178,10 +208,34 @@ impl Copy {
         })
     }
 
+    /// The key that signs the cloud's heads, read at the copy's cloud within
+    /// the bound of a take's wait; or why it was not read.
+    async fn clouds_key(&self) -> Result<HeadKey, String> {
+        let (Backend::Cloud { origin, .. } | Backend::Given { origin, .. }) = self.store.backend()
+        else {
+            return Err("the copy syncs with no cloud".into());
+        };
+        let halt = Halt::default();
+        let key = tree_head_key(origin, self.words.head(), &halt);
+        tokio::select! {
+            key = tokio::time::timeout(self.within, key) => match key {
+                Ok(key) => key.map_err(|not| not.to_string()),
+                Err(_) => Err(format!("the cloud did not give it in {:?}", self.within)),
+            },
+            () = self.ended.cancelled() => Err("the copy was shut".into()),
+        }
+    }
+
     /// Shuts the copy.
     pub async fn shut(&self) {
+        self.ended.cancel();
         let _ = self.store.shut().await;
     }
+}
+
+/// Why a read holds no key of the cloud's heads that it did not ask for.
+fn none_of_the_key(reached: bool) -> Option<String> {
+    (!reached).then(|| "the cloud was not reached".to_string())
 }
 
 /// One read of an account's ledger, under one head: what a command asks
@@ -190,6 +244,10 @@ pub struct Read {
     id: String,
     host: Option<String>,
     ledger: Ledger,
+    /// The words of the origin of each head that the cloud signs.
+    origins: HeadWords,
+    /// The key that signs the cloud's heads, or why it was not read.
+    clouds: Result<HeadKey, String>,
 }
 
 impl Read {
@@ -261,52 +319,99 @@ impl Read {
         }
     }
 
-    /// How an act at `place` that `line` signed as the principal whose id
-    /// is `principal` stands, by weir's count; with no place, by the key's
-    /// holder at the head. An act that counts for good, and one whose key
-    /// is revoked, rest on entries before any stop of the read, and every
-    /// other answer is unreadable where the read stopped. A place in the
-    /// drive `local` is this host's own store's, so it is counted by the
-    /// heads that the host wrote as the account knows it.
-    pub fn standing(
-        &self,
-        line: &KeyLine,
-        principal: &Digest,
-        place: Option<&Place>,
-    ) -> SeamResult<Standing> {
-        let key = self.key(line)?;
-        let answer = self.held(&key)?;
-        let Some(held) = answer.value else {
-            return self.settled(Standing::NeverHeld, answer.stale);
-        };
-        if self.id(&held)? != *principal {
-            return Ok(Standing::NeverHeld);
-        }
-        let Some(place) = place else {
-            return match held.revoked {
-                Some(entry) => Ok(Standing::Revoked { entry }),
-                None => self.settled(Standing::Waits, answer.stale),
-            };
-        };
+    /// The heads whose signature checks ([`Read::checked`]) and whose size
+    /// reaches the act at `place`, in the ledger's order: of its store and
+    /// drive, and of its host for the drive `local`, whose store is this
+    /// host's own, so its heads are those that the host wrote as the account
+    /// knows it. One whose signature does not check holds nothing and is left
+    /// out; whether one is of the store's own tree the asker answers.
+    pub fn heads(&self, place: &Place) -> SeamResult<Vec<HeldHead>> {
         let host = match &self.host {
             Some(host) if place.drive == LOCAL => host.clone(),
             _ => place.host.clone(),
         };
-        let counted = self.ledger.counts(
-            &key,
-            &held.principal,
-            &Act {
-                store: place.store.clone(),
-                drive: place.drive.clone(),
-                host,
-                number: place.number,
-            },
-        );
-        match counted.value {
-            Counted::ForGood { entry } => Ok(Standing::ForGood { entry }),
-            Counted::Revoked { entry } => Ok(Standing::Revoked { entry }),
-            Counted::HostOnly => self.settled(Standing::Waits, counted.stale),
-            Counted::NeverHeld => self.settled(Standing::NeverHeld, counted.stale),
+        let reaching = self.ledger.heads().iter().filter(|head| {
+            let of_host = place.drive != LOCAL || head.host.as_deref() == Some(host.as_str());
+            head.store == place.store
+                && head.drive == place.drive
+                && of_host
+                && head.size >= place.number
+        });
+        let mut heads = Vec::new();
+        for head in reaching {
+            if self.checked(head)? {
+                heads.push(HeldHead {
+                    entry: head.entry,
+                    size: head.size,
+                    root: Root::new(&head.root),
+                });
+            }
+        }
+        Ok(heads)
+    }
+
+    /// Whether `head`'s checkpoint is a signed note of its store's origin,
+    /// its size and its root, signed by the key that signs that store's
+    /// heads: for a head that names a host, a key that the ledger holds for
+    /// the host at the head's entry, registered before it and not revoked
+    /// before it; and for an hourly one, which the store's object wrote, the
+    /// key of the cloud's heads, unreadable where that key was not read.
+    fn checked(&self, head: &StoreHead) -> SeamResult<bool> {
+        let (origin, keys) = match &head.host {
+            Some(host) => {
+                let of_host = Principal::Host(host.clone());
+                let standing = self
+                    .ledger
+                    .keys(&of_host, At::Entry(head.entry))
+                    .map_err(|behind| self.unreadable(behind.to_string()))?;
+                let keys = standing.value.iter().filter_map(|standing| {
+                    let line = standing.key.to_openssh().ok()?;
+                    head_key(&line).ok()
+                });
+                (origin(&head.store, &head.drive, host), keys.collect())
+            }
+            None => {
+                let key = self.clouds.clone().map_err(|why| {
+                    self.unreadable(format!(
+                        "the key that signs its head at entry {} was not read: {why}",
+                        head.entry
+                    ))
+                })?;
+                let store = format!("{}_{}", head.store, head.drive);
+                (self.origins.origin(TIMBER_STORE, &store), vec![key])
+            }
+        };
+        let root = Root::new(&head.root);
+        let keys: Vec<HeadKey> = keys;
+        Ok(states(&head.checkpoint, &origin, head.size, &root).is_ok()
+            && read_head(&head.checkpoint, &origin, &keys).signed.is_ok())
+    }
+
+    /// How an act that `line` signed as the principal whose id is
+    /// `principal` stands, `head` the entry of the first head of its store's
+    /// own tree that holds it: for good there where the key was registered
+    /// before it and not revoked before it; and with no head, by the key's
+    /// holder at the last one. An act that counts for good, and one whose
+    /// key is revoked, rest on entries before any stop of the read, and
+    /// every other answer is unreadable where the read stopped.
+    pub fn standing(
+        &self,
+        line: &KeyLine,
+        principal: &Digest,
+        head: Option<u64>,
+    ) -> SeamResult<Standing> {
+        let answer = self.held(&self.key(line)?)?;
+        let Some(held) = answer.value else {
+            return self.settled(Standing::NeverHeld, answer.stale);
+        };
+        let before = |entry: u64| head.is_none_or(|head| entry < head);
+        if self.id(&held)? != *principal || !before(held.registered) {
+            return Ok(Standing::NeverHeld);
+        }
+        match (held.revoked.filter(|entry| before(*entry)), head) {
+            (Some(entry), _) => Ok(Standing::Revoked { entry }),
+            (None, Some(entry)) => Ok(Standing::ForGood { entry }),
+            (None, None) => self.settled(Standing::Waits, answer.stale),
         }
     }
 }
@@ -314,12 +419,15 @@ impl Read {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use weir_resident::kit::cloud::HOST;
+    use weir_resident::kit::cloud::{HOST, OTHER_SEED, SEED};
 
     use super::*;
     use crate::profiles::keys::stand_in::{
-        act, dana, member, runtime, Log, Scene, ACCOUNT, CHUCK, DANA,
+        act, dana, key_of, member, runtime, Log, Scene, ACCOUNT, CHUCK, DANA, DRIVE,
     };
+
+    /// Another host of the account.
+    const ANOTHER: &str = "hst-00000000000000000000000000000002";
 
     /// An unreadable answer's source and words.
     fn unread<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
@@ -327,6 +435,21 @@ mod tests {
             Err(SeamError::Unreadable(u)) => (u.source.profile, u.said.unwrap_or_default()),
             other => panic!("answered {other:?}"),
         }
+    }
+
+    /// How the act at `place` that `line` signed as `principal` stands in
+    /// `read`, each head that reaches it of its store's own tree.
+    fn standing(
+        read: &Read,
+        line: &KeyLine,
+        principal: &Digest,
+        place: Option<&Place>,
+    ) -> SeamResult<Standing> {
+        let head = match place {
+            Some(place) => read.heads(place)?.into_iter().next(),
+            None => None,
+        };
+        read.standing(line, principal, head.map(|head| head.entry))
     }
 
     /// A copy lies in `ledger/<account>/` of the state folder, and one that
@@ -367,7 +490,8 @@ mod tests {
             let mut log = Log::new();
             assert_eq!(log.first_key(CHUCK, &member()), 1);
             log.first_key(DANA, &dana());
-            log.head(41);
+            log.host_key(HOST);
+            let head = log.head(41);
             let revoked = log.revoke(DANA, &dana(), &dana());
             let scene = Scene::over(&log).await;
             let read = scene.copy.read().await.unwrap();
@@ -393,24 +517,131 @@ mod tests {
             );
             let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 109);
             assert_eq!(read.holder(&stranger.line()), Ok(Holder::Never));
-            let chucks = |place: Option<&Place>| read.standing(&member().line(), &id(1), place);
-            let danas = |place: Option<&Place>| read.standing(&dana().line(), &id(2), place);
-            assert_eq!(chucks(Some(&act(41))), Ok(Standing::ForGood { entry: 3 }));
+            let chucks = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
+            let danas = |place: Option<&Place>| standing(&read, &dana().line(), &id(2), place);
+            let for_good = Ok(Standing::ForGood { entry: head });
+            assert_eq!(chucks(Some(&act(41))), for_good);
             assert_eq!(chucks(Some(&act(42))), Ok(Standing::Waits));
             assert_eq!(chucks(None), Ok(Standing::Waits));
-            assert_eq!(danas(Some(&act(41))), Ok(Standing::ForGood { entry: 3 }));
+            assert_eq!(danas(Some(&act(41))), for_good);
             assert_eq!(
                 danas(Some(&act(42))),
                 Ok(Standing::Revoked { entry: revoked })
             );
             assert_eq!(danas(None), Ok(Standing::Revoked { entry: revoked }));
             assert_eq!(
-                read.standing(&member().line(), &id(2), Some(&act(41))),
+                standing(&read, &member().line(), &id(2), Some(&act(41))),
                 Ok(Standing::NeverHeld)
             );
             assert_eq!(
-                read.standing(&stranger.line(), &id(1), None),
+                standing(&read, &stranger.line(), &id(1), None),
                 Ok(Standing::NeverHeld)
+            );
+            scene.end().await;
+        });
+    }
+
+    /// How `chuck`'s act at 5 stands in `log`, which opens with his key, as
+    /// the host's copy of it reads.
+    async fn chucks_act(log: &Log) -> SeamResult<Standing> {
+        let scene = Scene::over(log).await;
+        let id = Digest::parse(&log.digest(1)).unwrap();
+        let read = scene.copy.read().await.unwrap();
+        let stood = standing(&read, &member().line(), &id, Some(&act(5)));
+        scene.end().await;
+        stood
+    }
+
+    /// store-heads: A head that was not checked holds nothing. The ledger
+    /// takes a head as the host gives it, so it holds an act only where a key
+    /// that the ledger holds for that host there signed it.
+    #[test]
+    fn a_hosts_head_holds_an_act_only_by_a_key_the_ledger_holds_for_it_there() {
+        let key = key_of(HOST);
+        let cases: [(&str, &dyn Fn(&mut Log) -> Option<u64>); 5] = [
+            ("the host's own key", &|log| {
+                log.host_key(HOST);
+                Some(log.head_signed(DRIVE, HOST, 5, &key))
+            }),
+            ("no key of the host", &|log| {
+                log.head_signed(DRIVE, HOST, 5, &key);
+                None
+            }),
+            ("another host's key", &|log| {
+                log.host_key(HOST);
+                log.host_key(ANOTHER);
+                log.head_signed(DRIVE, HOST, 5, &key_of(ANOTHER));
+                None
+            }),
+            ("a key registered after the head", &|log| {
+                log.head_signed(DRIVE, HOST, 5, &key);
+                log.host_key(HOST);
+                None
+            }),
+            ("a later head that checks", &|log| {
+                log.host_key(HOST);
+                log.head_signed(DRIVE, HOST, 5, &member());
+                Some(log.head_signed(DRIVE, HOST, 6, &key))
+            }),
+        ];
+        runtime().block_on(async {
+            for (by, written) in cases {
+                let mut log = Log::new();
+                log.first_key(CHUCK, &member());
+                let stands = match written(&mut log) {
+                    Some(entry) => Standing::ForGood { entry },
+                    None => Standing::Waits,
+                };
+                assert_eq!(chucks_act(&log).await, Ok(stands), "signed by {by}");
+            }
+        });
+    }
+
+    /// store-heads: The hourly head of a store's object, which no host
+    /// signs, holds an act by the key that signs the cloud's heads alone.
+    #[test]
+    fn an_hourly_head_holds_an_act_only_by_the_key_of_the_clouds_heads() {
+        runtime().block_on(async {
+            for (seed, checks) in [(SEED, true), (OTHER_SEED, false)] {
+                let mut log = Log::new();
+                log.first_key(CHUCK, &member());
+                let entry = log.hourly_head(5, seed);
+                let stands = match checks {
+                    true => Standing::ForGood { entry },
+                    false => Standing::Waits,
+                };
+                assert_eq!(chucks_act(&log).await, Ok(stands));
+            }
+        });
+    }
+
+    /// store-heads: The key of the cloud's heads, once read, serves while
+    /// the cloud is out of reach; a copy that has read none answers an act
+    /// that such a head reaches as unreadable, and never as one that waits.
+    #[test]
+    fn an_hourly_head_is_unreadable_where_the_key_of_the_clouds_heads_was_not_read() {
+        runtime().block_on(async {
+            let mut log = Log::new();
+            log.first_key(CHUCK, &member());
+            let entry = log.hourly_head(5, SEED);
+            let id = Digest::parse(&log.digest(1)).unwrap();
+            let line = member().line();
+            let scene = Scene::over(&log).await;
+            scene.copy.read().await.unwrap();
+            scene.cloud.answer_key(Some(404));
+            let read = scene.copy.read().await.unwrap();
+            assert_eq!(
+                standing(&read, &line, &id, Some(&act(5))),
+                Ok(Standing::ForGood { entry })
+            );
+            let scene = scene.again(|_| {}).await;
+            let read = scene.copy.read().await.unwrap();
+            let (named, said) = unread(standing(&read, &line, &id, Some(&act(5))));
+            assert_eq!(named, scene.id());
+            assert!(said.contains(&format!("entry {entry}")), "{said}");
+            assert_eq!(
+                standing(&read, &line, &id, Some(&act(6))),
+                Ok(Standing::Waits)
             );
             scene.end().await;
         });
@@ -423,7 +654,9 @@ mod tests {
         runtime().block_on(async {
             let mut log = Log::new();
             log.first_key(CHUCK, &member());
-            log.head_of(LOCAL, "hst-00000000000000000000000000000002", 9);
+            log.host_key(HOST);
+            log.host_key(ANOTHER);
+            log.head_of(LOCAL, ANOTHER, 9);
             let mine = log.head_of(LOCAL, HOST, 7);
             let scene = Scene::over(&log).await;
             let read = scene.copy.read().await.unwrap();
@@ -434,7 +667,7 @@ mod tests {
                 ..act(7)
             };
             assert_eq!(
-                read.standing(&member().line(), &id, Some(&own)),
+                standing(&read, &member().line(), &id, Some(&own)),
                 Ok(Standing::ForGood { entry: mine })
             );
             scene.end().await;
@@ -454,13 +687,13 @@ mod tests {
             scene.write(&log.from(revoked));
             let id = Digest::parse(&log.digest(1)).unwrap();
             assert_eq!(
-                first.standing(&member().line(), &id, Some(&act(1))),
+                standing(&first, &member().line(), &id, Some(&act(1))),
                 Ok(Standing::Waits)
             );
             let next = scene.copy.read().await.unwrap();
             assert_eq!((first.size(), next.size()), (1, 2));
             assert_eq!(
-                next.standing(&member().line(), &id, Some(&act(1))),
+                standing(&next, &member().line(), &id, Some(&act(1))),
                 Ok(Standing::Revoked { entry: revoked })
             );
             scene.end().await;
@@ -561,6 +794,7 @@ mod tests {
             let mut log = Log::new();
             log.first_key(CHUCK, &member());
             log.first_key(DANA, &dana());
+            log.host_key(HOST);
             let head = log.head(41);
             let revoked = log.revoke(DANA, &dana(), &dana());
             let unknown = log.push(
@@ -570,13 +804,13 @@ mod tests {
             let scene = Scene::over(&log).await;
             let read = scene.copy.read().await.unwrap();
             let id = |entry| Digest::parse(&log.digest(entry)).unwrap();
-            let chucks = |place: Option<&Place>| read.standing(&member().line(), &id(1), place);
+            let chucks = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
             assert_eq!(
                 chucks(Some(&act(41))),
                 Ok(Standing::ForGood { entry: head })
             );
             assert_eq!(
-                read.standing(&dana().line(), &id(2), Some(&act(42))),
+                standing(&read, &dana().line(), &id(2), Some(&act(42))),
                 Ok(Standing::Revoked { entry: revoked })
             );
             assert!(matches!(
@@ -588,7 +822,7 @@ mod tests {
                 unread(chucks(Some(&act(42)))),
                 unread(chucks(None)),
                 unread(read.holder(&stranger.line())),
-                unread(read.standing(&stranger.line(), &id(1), Some(&act(42)))),
+                unread(standing(&read, &stranger.line(), &id(1), Some(&act(42)))),
             ] {
                 let (named, said) = unsettled;
                 assert_eq!(named, scene.id());

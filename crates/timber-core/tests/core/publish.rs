@@ -1313,6 +1313,13 @@ impl timber_seams::Signer for LockedForLinks {
     fn lists_a_key(&self, listing: &NamedSigner) -> bool {
         self.0.lists_a_key(listing)
     }
+
+    fn public_half(
+        &self,
+        listing: &NamedSigner,
+    ) -> SeamResult<Option<timber_seams::domain::KeyLine>> {
+        self.0.public_half(listing)
+    }
 }
 
 #[test]

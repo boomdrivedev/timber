@@ -37,8 +37,12 @@ const HOST: &str = "fake";
 /// `fake tree` and the size, in base64 with its padding, as a checkpoint
 /// writes a root, a function of the size alone.
 pub fn fake_root(size: u64) -> Root {
-    let hash = Sha256::digest(format!("fake tree {size}").as_bytes());
-    Root::new(STANDARD.encode(hash))
+    words_root(&format!("fake tree {size}"))
+}
+
+/// The SHA-256 of `words` as a checkpoint writes a root.
+fn words_root(words: &str) -> Root {
+    Root::new(STANDARD.encode(Sha256::digest(words.as_bytes())))
 }
 
 /// The fake drive store's operations.
@@ -57,6 +61,7 @@ pub enum DriveStoreOp {
     Read,
     Across,
     Tree,
+    Roots,
 }
 
 /// The act of a record, which a test faults apart from the others: a
@@ -126,12 +131,22 @@ pub struct DriveStoreState {
     reported: BTreeMap<(InstallationName, ComponentName), (Vec<HeldReport>, u64)>,
     signed_answered: Option<u64>,
     read: Option<u64>,
+    rebuilt: u64,
     sync: StoreSync,
     unreachable: Option<String>,
     recording: Vec<(Recording, Fault, Times)>,
 }
 
 impl DriveStoreState {
+    /// The root of the store's own tree at `size`: another at each size
+    /// once a test rebuilt the store.
+    fn root(&self, size: u64) -> Root {
+        match self.rebuilt {
+            0 => fake_root(size),
+            times => words_root(&format!("fake tree {size} rebuilt {times}")),
+        }
+    }
+
     /// The latest moment the drive store answered from the source: its read,
     /// a chain, reports or the signed policies.
     fn last_read(&self) -> Option<u64> {
@@ -170,6 +185,7 @@ impl Default for DriveStoreState {
             reported: BTreeMap::new(),
             signed_answered: None,
             read: None,
+            rebuilt: 0,
             sync: StoreSync::NoBackend,
             unreachable: None,
             recording: Vec::new(),
@@ -330,6 +346,26 @@ impl FakeDriveStore {
     /// The store is of `drive` from now, as its tree and each place name it.
     pub fn set_drive(&self, drive: impl Into<String>) {
         self.state().drive = drive.into();
+    }
+
+    /// The store deleted and begun anew: it holds nothing, its numbers
+    /// begin at 1 again, and its tree has another root at each size than
+    /// the one it had.
+    pub fn rebuilt(&self) {
+        let mut state = self.state();
+        state.events.clear();
+        state.chains.clear();
+        state.answered.clear();
+        state.publishes.clear();
+        state.reports.clear();
+        state.refusals.clear();
+        state.policies.clear();
+        state.signed.clear();
+        state.reported.clear();
+        state.unplaced.clear();
+        state.signed_answered = None;
+        state.read = None;
+        state.rebuilt += 1;
     }
 
     /// Every refusal recorded, in the order recorded, read with no call.
@@ -745,9 +781,27 @@ impl DriveStore for FakeDriveStore {
                 store: STORE.into(),
                 drive: s.drive.clone(),
                 size,
-                root: fake_root(size),
+                root: s.root(size),
             })
         })
+    }
+
+    /// The root at each size: [`fake_root`] of it up to the events held,
+    /// that of the tree that [`FakeDriveStore::rebuilt`] made once a test
+    /// did, and none past them.
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.ask(
+            DriveStoreOp::Roots,
+            json!({ "sizes": sizes }),
+            "the tree",
+            |s, _| {
+                let held = s.events.len() as u64;
+                Ok(sizes
+                    .iter()
+                    .map(|size| (*size <= held).then(|| s.root(*size)))
+                    .collect())
+            },
+        )
     }
 
     /// From the source where reachable, the moment kept; once

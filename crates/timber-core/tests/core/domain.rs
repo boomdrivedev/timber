@@ -6,9 +6,9 @@
 
 use proptest::strategy::Strategy as _;
 use timber_core::domain::{self, check, holds, owner_registered, read, Domain, NAMESPACE};
-use timber_fakes::{FakeDomainLedger, SoftKey, SoftType};
+use timber_fakes::{all_own, FakeDomainLedger, SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
-use timber_seams::keys::{Holder, Place, PrincipalKind, Standing};
+use timber_seams::keys::{HeldHead, Holder, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError};
 
 const AT: &str = "2026-12-13T09:00:00Z";
@@ -1988,7 +1988,10 @@ fn revoked_after(sizes: &[u64]) -> (FakeDomainLedger, Entry) {
 
 /// How the act numbered `number` that `key` signed as the owner stands.
 fn stands(domain: &Domain, key: &SoftKey, number: u64) -> Standing {
-    domain.standing(&key.line(), &domain.owner, Some(&act(number)))
+    let place = act(number);
+    domain
+        .standing(&key.line(), &domain.owner, Some(&place), &all_own)
+        .unwrap()
 }
 
 /// domain-ledger: A head beside key events; act-standing: The head entered
@@ -2028,7 +2031,11 @@ fn an_act_no_head_holds_waits_while_its_key_stands() {
     host_in(&ledger, &one, &two.head());
     let four = ledger.holds(store_head(40));
     let domain = domain_of(&ledger);
-    let no_place = |domain: &Domain| domain.standing(&person(1).line(), &domain.owner, None);
+    let no_place = |domain: &Domain| {
+        domain
+            .standing(&person(1).line(), &domain.owner, None, &all_own)
+            .unwrap()
+    };
     assert_eq!(stands(&domain, &person(1), 41), Standing::Waits);
     assert_eq!(no_place(&domain), Standing::Waits);
     ledger.holds(owner_gone(
@@ -2070,8 +2077,8 @@ fn an_act_whose_key_the_ledger_did_not_hold_there_counts_for_nothing() {
     assert_eq!(stands(&domain, &person(3), 7), Standing::NeverHeld);
     let another = Digest::of(b"another principal");
     assert_eq!(
-        domain.standing(&person(1).line(), &another, Some(&act(7))),
-        Standing::NeverHeld
+        domain.standing(&person(1).line(), &another, Some(&act(7)), &all_own),
+        Ok(Standing::NeverHeld)
     );
     for other in [
         Place {
@@ -2084,8 +2091,8 @@ fn an_act_whose_key_the_ledger_did_not_hold_there_counts_for_nothing() {
         },
     ] {
         assert_eq!(
-            domain.standing(&person(1).line(), &domain.owner, Some(&other)),
-            Standing::Waits,
+            domain.standing(&person(1).line(), &domain.owner, Some(&other), &all_own),
+            Ok(Standing::Waits),
             "{other}"
         );
     }
@@ -2100,7 +2107,7 @@ fn only_a_head_that_a_machines_key_signed_makes_an_act_count_for_good() {
     let KeyEvent::Head(mut unsigned) = store_head(5) else {
         unreachable!("a store's head is a head")
     };
-    let origin = domain::origin("timber", "local", HOST);
+    let origin = domain::origin("timber", "local", &host());
     unsigned.checkpoint = format!("{}\nno key signed it\n", checkpoint_text(&origin, 5, root));
     for uncounted in [
         KeyEvent::Head(unsigned),
@@ -2149,6 +2156,83 @@ fn an_act_stands_by_the_first_head_that_holds_it() {
         stands(&domain, &person(1), 6),
         Standing::ForGood { entry: 5 }
     );
+}
+
+/// How the act numbered `number` that `key` signed as the owner stands
+/// where the store's own tree has the root of the bytes `seed` at `size`,
+/// and no other root of the ledger's heads.
+fn stands_by(domain: &Domain, key: &SoftKey, number: u64, size: u64, seed: u8) -> Standing {
+    let root = Root::new(base64::engine::general_purpose::STANDARD.encode([seed; 32]));
+    let own = |heads: &[HeldHead]| {
+        let of_store = |head: &HeldHead| head.size == size && head.root == root;
+        Ok(heads.iter().map(of_store).collect())
+    };
+    domain
+        .standing(&key.line(), &domain.owner, Some(&act(number)), &own)
+        .unwrap()
+}
+
+/// act-standing: A head of another tree holds no act. The ledger's head of
+/// size 500 comes before the key's revocation, and the store that holds the
+/// act has another root there; the head of its own tree comes after.
+#[test]
+fn a_head_of_another_tree_than_the_stores_holds_no_act() {
+    let (ledger, _) = revoked_after(&[500]);
+    let four = TreeHash([4; 32]);
+    let own = ledger.holds(head_of("local", 30, four, four, &plain(5)));
+    let domain = domain_of(&ledger);
+    let by_own = |key: &SoftKey| stands_by(&domain, key, 30, 30, 4);
+    assert_eq!(by_own(&person(1)), Standing::Revoked { entry: 5 });
+    assert_eq!(by_own(&spare(2)), Standing::ForGood { entry: own.number });
+    assert_eq!(
+        stands_by(&domain, &person(1), 30, 500, 3),
+        Standing::ForGood { entry: 4 },
+        "the head is of the store's own tree"
+    );
+}
+
+/// act-standing: A key registered after a head of another tree. An act of
+/// it waits, and counts for good once a head of the store's own tree holds
+/// it.
+#[test]
+fn a_key_registered_after_a_head_of_another_tree_counts_by_the_stores_own() {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&person(1)));
+    host_in(&ledger, &one, &one.head());
+    let head = ledger.holds(store_head(500));
+    ledger.holds(later_by(
+        &one,
+        &one.leaf,
+        &head.head(),
+        &spare(2),
+        &person(1),
+        &spare(2),
+    ));
+    let stands = |ledger: &FakeDomainLedger| stands_by(&domain_of(ledger), &spare(2), 3, 3, 4);
+    assert_eq!(stands(&ledger), Standing::Waits);
+    let four = TreeHash([4; 32]);
+    let own = ledger.holds(head_of("local", 3, four, four, &plain(5)));
+    assert_eq!(stands(&ledger), Standing::ForGood { entry: own.number });
+}
+
+/// act-standing: An act of the drive `local` is held by its own host's
+/// head, where its place names the host by its id.
+#[test]
+fn an_act_of_a_named_host_is_held_by_that_hosts_head_alone() {
+    let (ledger, _) = revoked_after(&[5]);
+    let domain = domain_of(&ledger);
+    let on = |name: String| Place {
+        host: name,
+        ..act(5)
+    };
+    let stands = |place: Place| {
+        domain
+            .standing(&person(1).line(), &domain.owner, Some(&place), &all_own)
+            .unwrap()
+    };
+    assert_eq!(stands(on(host())), Standing::ForGood { entry: 4 });
+    let another = "hst-00000000000000000000000000000002".to_string();
+    assert_eq!(stands(on(another)), Standing::Revoked { entry: 5 });
 }
 
 /// domain-ledger: Keys unchanged; and who holds each key.
@@ -2245,7 +2329,9 @@ proptest::proptest! {
             for number in 1..8 {
                 let mut settled = None;
                 for domain in &domains {
-                    let stands = domain.standing(&held.key, &machine.id, Some(&act(number)));
+                    let stands = domain
+                        .standing(&held.key, &machine.id, Some(&act(number)), &all_own)
+                        .unwrap();
                     if let Some(before) = settled {
                         proptest::prop_assert_eq!(stands, before);
                     } else if matches!(stands, Standing::ForGood { .. }) {
@@ -2267,7 +2353,9 @@ use timber_seams::domain::{Root, StoreHead};
 use timber_verify::export::{checkpoint_text, TreeHash};
 
 /// The host every head of these tests names.
-const HOST: &str = "hst-21fe31dfa154a261626bf854046fd227";
+fn host() -> String {
+    timber_core::heads::host_id(&plain(5).line()).expect("a plain key names its host")
+}
 
 /// The head of `timber_<drive>` at `size` with the root `root`, its
 /// checkpoint of `checkpoint_root` signed by `by` under its origin.
@@ -2278,12 +2366,12 @@ fn head_of(
     checkpoint_root: TreeHash,
     by: &SoftKey,
 ) -> KeyEvent {
-    let origin = domain::origin("timber", drive, HOST);
+    let origin = domain::origin("timber", drive, &host());
     let text = checkpoint_text(&origin, size, checkpoint_root);
     KeyEvent::Head(StoreHead {
         store: "timber".into(),
         drive: drive.into(),
-        host: HOST.into(),
+        host: host(),
         size,
         root: Root::new(base64::engine::general_purpose::STANDARD.encode(root.0)),
         checkpoint: by.sign_note(&text).expect("a plain key signs a note"),
@@ -2331,7 +2419,7 @@ fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
                 root: encoded(newer),
                 entry: four.number,
                 at: "2026-12-15T10:00:00Z".into(),
-                host: HOST.into(),
+                host: host(),
                 machine: "delta".into(),
             },
             CountedHead {
@@ -2341,7 +2429,7 @@ fn a_head_signed_by_a_machines_standing_key_counts_and_changes_no_principal() {
                 root: encoded(root),
                 entry: five.number,
                 at: "2026-12-15T10:00:00Z".into(),
-                host: HOST.into(),
+                host: host(),
                 machine: "delta".into(),
             },
         ]
@@ -2434,6 +2522,26 @@ fn a_head_signed_by_no_machines_key_or_of_another_origin_counts_for_nothing() {
     ledger.holds(KeyEvent::Head(head));
     let why = head_for_nothing(&ledger);
     assert!(why.contains("boomdrive.dev/timber/d2"), "{why}");
+}
+
+/// store-heads: A head that names another host than its signer's counts for
+/// nothing.
+#[test]
+fn a_head_that_names_another_host_than_its_signers_counts_for_nothing() {
+    let (ledger, _, _) = with_delta();
+    let another = "hst-00000000000000000000000000000002";
+    let root = TreeHash([3; 32]);
+    let KeyEvent::Head(head) = head_of("local", 3, root, root, &plain(5)) else {
+        unreachable!()
+    };
+    let text = checkpoint_text(&domain::origin("timber", "local", another), 3, root);
+    ledger.holds(KeyEvent::Head(StoreHead {
+        host: another.into(),
+        checkpoint: plain(5).sign_note(&text).expect("a plain key signs a note"),
+        ..head
+    }));
+    let why = head_for_nothing(&ledger);
+    assert!(why.contains(another) && why.contains(&host()), "{why}");
 }
 
 // Each change of a key, with its entry, the time its entry writes and the

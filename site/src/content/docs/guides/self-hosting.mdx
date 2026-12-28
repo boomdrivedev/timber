@@ -1741,7 +1741,8 @@ holds it is in the domain's ledger, with the key not revoked before it.
 timber writes that head right after the move, signed by the host's key,
 where the domain holds that key for a machine
 ([each store's head](/guides/integrations/signers/#each-stores-head));
-only a head that a machine's key signed counts.
+only a head that a machine's key signed, and whose root is that of the
+store as it is now, counts.
 Until then the answer says that it waits, the exit is 0, and an apply of
 it is refused saying the same. Ask `timber promote 0.2.0 --to stable`
 again after the head, and the name moves with nothing signed.

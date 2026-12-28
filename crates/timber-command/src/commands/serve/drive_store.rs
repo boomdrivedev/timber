@@ -66,7 +66,7 @@ use crate::profiles::drive_store::drive::protocol::{
     TakeOver, Waiting,
 };
 use crate::profiles::keys::account::{self, Copy};
-use crate::profiles::keys::of_no_account;
+use crate::profiles::keys::{no_copy, of_no_account};
 
 /// How long the serving process waits for a store a command holds alone
 /// before it answers that store unreadable.
@@ -112,6 +112,14 @@ struct Connections {
 /// The one read of each account's ledger that a connection asked, or why
 /// it was not read, by the account's id.
 type Reads = BTreeMap<String, SeamResult<account::Read>>;
+
+/// No account's ledger on the host is of the domain asked: what each that
+/// was looked in is of, and each `host.toml` that does not read.
+#[derive(Default)]
+struct NoneHolds {
+    held: Vec<String>,
+    unread: Vec<String>,
+}
 
 /// The stores the serving process leads, by drive, on its runtime, in
 /// timber's state folder, attached through the accounts of flume's
@@ -475,8 +483,38 @@ impl Leading {
     /// was read, `domain` is unreadable as one that the host holds no copy
     /// of, naming those it holds.
     fn holding(&self, reads: &mut Reads, drive: &DriveId, domain: &Digest) -> SeamResult<String> {
+        match self.looked(reads, drive, domain)? {
+            Ok(account) => Ok(account),
+            Err(NoneHolds { held, unread }) => Err(of_no_account(domain, &held, &unread)),
+        }
+    }
+
+    /// Why no account's copy on this host is of `domain`, none where one is:
+    /// unreadable where a copy or a `host.toml` did not read, since it may be
+    /// the domain's.
+    fn unheld(
+        &self,
+        reads: &mut Reads,
+        drive: &DriveId,
+        domain: &Digest,
+    ) -> SeamResult<Option<String>> {
+        match self.looked(reads, drive, domain)? {
+            Ok(_) => Ok(None),
+            Err(NoneHolds { held, unread }) if unread.is_empty() => Ok(Some(no_copy(&held))),
+            Err(NoneHolds { held, unread }) => Err(of_no_account(domain, &held, &unread)),
+        }
+    }
+
+    /// The account whose ledger is of `domain`, or what each that was looked
+    /// in is of ([`Leading::holding`]).
+    fn looked(
+        &self,
+        reads: &mut Reads,
+        drive: &DriveId,
+        domain: &Digest,
+    ) -> SeamResult<Result<String, NoneHolds>> {
         let Some(accounts) = &self.accounts else {
-            return Err(of_no_account(domain, &[], &[]));
+            return Ok(Err(NoneHolds::default()));
         };
         let attaching = accounts.attaching(drive);
         let mut held = Vec::new();
@@ -487,7 +525,9 @@ impl Leading {
                 self.runtime.block_on(copy.read())
             });
             match read {
-                Ok(read) if read.domain() == Some(domain.as_str()) => return Ok(account.clone()),
+                Ok(read) if read.domain() == Some(domain.as_str()) => {
+                    return Ok(Ok(account.clone()))
+                }
                 Ok(read) => held.push(match read.domain() {
                     Some(other) => {
                         format!("{} is of the domain {other}", account::store_id(account))
@@ -502,26 +542,35 @@ impl Leading {
         if let Some(why) = unread {
             return Err(why);
         }
-        Err(of_no_account(domain, &held, &attaching.unread))
+        Ok(Err(NoneHolds {
+            held,
+            unread: attaching.unread,
+        }))
     }
 
     /// `asked` answered from the one read of the domain's ledger among a
     /// connection's `reads`.
     fn keys(&self, reads: &mut Reads, asked: &AskedKeys) -> SeamResult<serde_json::Value> {
         let drive = open::drive(Some(&asked.drive), None)?;
+        if let AskKeys::Unheld { domain } = &asked.keys {
+            let unheld = self.unheld(reads, &drive, domain)?;
+            return Ok(serde_json::to_value(unheld).expect("words are plain data"));
+        }
         let account = self.holding(reads, &drive, asked.keys.domain())?;
         let read = match &reads[&account] {
             Ok(read) => read,
             Err(why) => return Err(why.clone()),
         };
         let value = match &asked.keys {
+            AskKeys::Unheld { .. } => unreachable!("answered above"),
             AskKeys::Holder { key, .. } => serde_json::to_value(read.holder(key)?),
+            AskKeys::Heads { place, .. } => serde_json::to_value(read.heads(place)?),
             AskKeys::Standing {
                 key,
                 principal,
-                place,
+                head,
                 ..
-            } => serde_json::to_value(read.standing(key, principal, place.as_ref())?),
+            } => serde_json::to_value(read.standing(key, principal, *head)?),
         };
         Ok(value.expect("a seam's answer is plain data"))
     }
@@ -978,6 +1027,12 @@ impl DriveStore for LedDriveStore {
         self.ask(Ask::Tree)
     }
 
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.ask(Ask::Roots {
+            sizes: sizes.to_vec(),
+        })
+    }
+
     fn across(&self, roots: &[RepositoryName]) {
         *self.roots.borrow_mut() = roots.to_vec();
     }
@@ -1022,7 +1077,7 @@ pub(super) mod tests {
     use crate::profiles::drive_store::drive::conformance::nth;
     use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
     use crate::profiles::keys::stand_in::{
-        act, dana, member, write_to, Host as KeysHost, Log, ACCOUNT, CHUCK, DANA, DRIVE,
+        dana, member, write_to, Host as KeysHost, Log, ACCOUNT, CHUCK, DANA, DRIVE,
     };
 
     fn app() -> RepositoryName {
@@ -2014,7 +2069,7 @@ pub(super) mod tests {
             domain: Digest::parse(&log.domain()).unwrap(),
             key: member().line(),
             principal: Digest::parse(&log.digest(1)).unwrap(),
-            place: Some(act(1)),
+            head: None,
         };
         assert_eq!(
             ask_keys(&mut first, "local", standing.clone()),

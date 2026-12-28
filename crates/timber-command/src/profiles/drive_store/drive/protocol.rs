@@ -48,6 +48,10 @@ pub const SOCKET: &str = "drive-store.sock";
 /// `place` and `tree` of a drive's store and the asks `holder` and
 /// `standing` of a ledger, which a serving process of version 9 cannot read
 /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+/// Version 11 takes the ask `roots` of a drive's store and the ask `heads`
+/// of a ledger, and asks `standing` by the entry of the head that holds the
+/// act, since a head holds an act only by the store's own tree; a serving
+/// process of version 10 or before would count by a head's size alone.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
@@ -55,7 +59,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -170,6 +174,9 @@ pub enum Ask {
     Sync,
     Read,
     Tree,
+    Roots {
+        sizes: Vec<u64>,
+    },
 }
 
 /// One line an asker writes: the drive whose store it asks, the
@@ -213,15 +220,29 @@ pub enum About {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum AskKeys {
+    /// Why no copy of an account's ledger on the host is of the domain, none
+    /// where one is.
+    Unheld {
+        domain: Digest,
+    },
     Holder {
         domain: Digest,
         key: KeyLine,
     },
+    /// The heads that the ledger counts whose size reaches the act at
+    /// `place`, in the ledger's order.
+    Heads {
+        domain: Digest,
+        place: Place,
+    },
+    /// How an act that `key` signed as `principal` stands, `head` the entry
+    /// of the first head of its store's own tree that holds it, none where
+    /// no head does.
     Standing {
         domain: Digest,
         key: KeyLine,
         principal: Digest,
-        place: Option<Place>,
+        head: Option<u64>,
     },
 }
 
@@ -229,7 +250,10 @@ impl AskKeys {
     /// The digest of the domain asked.
     pub fn domain(&self) -> &Digest {
         match self {
-            AskKeys::Holder { domain, .. } | AskKeys::Standing { domain, .. } => domain,
+            AskKeys::Unheld { domain }
+            | AskKeys::Holder { domain, .. }
+            | AskKeys::Heads { domain, .. }
+            | AskKeys::Standing { domain, .. } => domain,
         }
     }
 }
@@ -298,6 +322,7 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
         Ask::Sync => value(drive_store.sync()?),
         Ask::Read => value(drive_store.read_now()?),
         Ask::Tree => value(drive_store.tree()?),
+        Ask::Roots { sizes } => value(drive_store.roots(&sizes)?),
     })
 }
 
@@ -306,21 +331,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_10_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_11_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":10,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":11,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":10,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":11,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10] {
+        for protocol in [7, 8, 9, 10, 11] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(

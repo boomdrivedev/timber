@@ -236,8 +236,9 @@ impl Command {
                     "binding, since check reads the checkout's policy alone",
                 ))
             }
-            // Keys reads no repository and takes no drive, as init: it
-            // binds the trust domain's ledger, ledger_local, itself.
+            // Keys takes no drive, as init: it binds the trust domain's
+            // ledger, ledger_local, itself, and a revocation reads the
+            // repository's policy with no binding.
             Command::Keys(_) => {
                 return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
@@ -296,7 +297,7 @@ impl Binding {
     }
 
     /// The words of each store's head the binding's act left out of the
-    /// trust domain's ledger, in order
+    /// trust domain's ledger, and of what a check could not see, in order
     /// (each-store-writes-its-signed-head-into-the-ledger).
     pub fn head_warnings(&self) -> Vec<String> {
         self.seams.heads.warnings()
@@ -377,7 +378,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
         Command::Serve(args) => commands::serve::run(args, out),
         Command::Init(args) => commands::init::run(args, binding, at, out),
-        Command::Keys(args) => commands::keys::run(args, out),
+        Command::Keys(args) => commands::keys::run(args, at, out),
         Command::Ledger(args) => commands::ledger::run(args, out),
     }
 }
