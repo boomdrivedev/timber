@@ -685,8 +685,10 @@ impl Leading {
     }
 
     /// The process id of the asker at the other end of `stream`, as the
-    /// system gives it, 0 where it gives none.
-    fn asker(&self, stream: &UnixStream) -> u32 {
+    /// system gives it, 0 where it gives none; refused where the asker is of
+    /// another user than this process, or of one that the system does not
+    /// give.
+    fn asker(&self, stream: &UnixStream) -> io::Result<u32> {
         let _on = self.runtime.enter();
         let read = || {
             // Every copy of the socket is non-blocking while tokio holds one,
@@ -694,9 +696,13 @@ impl Leading {
             stream.set_nonblocking(true)?;
             tokio::net::UnixStream::from_std(stream.try_clone()?)?.peer_cred()
         };
-        let asker = read().ok().and_then(|asker| asker.pid());
+        let asker = read();
         let _ = stream.set_nonblocking(false);
-        asker.and_then(|pid| pid.try_into().ok()).unwrap_or(0)
+        let asker = asker?;
+        // SAFETY: geteuid takes nothing, writes nothing and never fails.
+        own_user(asker.uid(), unsafe { libc::geteuid() })?;
+        let pid = asker.pid().and_then(|pid| pid.try_into().ok());
+        Ok(pid.unwrap_or(0))
     }
 
     /// `asked`, a command's ask or a question, answered as the line to
@@ -751,6 +757,18 @@ impl Leading {
     }
 }
 
+/// Refused where `asker`, the user at the other end of a connection, is not
+/// `own`, this process's: timber signs and answers for its own user alone.
+fn own_user(asker: u32, own: u32) -> io::Result<()> {
+    if asker == own {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "the process at the other end is another user's",
+    ))
+}
+
 /// What a line asks that counts as an ask in progress.
 enum ToAnswer<'a> {
     Question(&'a str),
@@ -788,10 +806,12 @@ impl Connection {
     /// unreadable with the parser's words, and one without its end is taken
     /// as none. An ask of a store or of a ledger, a head and a question start the
     /// process's idle time again, and nothing else on the connection does.
+    /// A connection of another user's process is closed with nothing read and
+    /// nothing written.
     pub fn serve(self, host: &Host) -> io::Result<()> {
         let leading = &self.leading;
         let resident = &leading.resident;
-        let asker = leading.asker(&self.stream);
+        let asker = leading.asker(&self.stream)?;
         let mut writer = self.stream.try_clone()?;
         let hello = Hello::of(resident.version(), resident.managed());
         put(&mut writer, &line(&hello)?)?;
@@ -1153,6 +1173,17 @@ pub(super) mod tests {
         let mut answer = String::new();
         connection.0.read_line(&mut answer).unwrap();
         serde_json::from_str(&answer).unwrap()
+    }
+
+    /// No test can connect as another user, so the decision is held alone;
+    /// each other test here is of an asker of the same user.
+    #[test]
+    fn an_asker_of_another_user_is_refused() {
+        assert!(own_user(501, 501).is_ok());
+        for (asker, own) in [(502, 501), (0, 501), (501, 0)] {
+            let refused = own_user(asker, own).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
+        }
     }
 
     #[test]

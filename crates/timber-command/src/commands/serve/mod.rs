@@ -26,8 +26,10 @@
 //! one-serving-process-answers-a-host). The process holds no layout of its
 //! own. Its working directory is the state directory, never a checkout.
 
+use std::fs::Permissions;
 use std::io::{self, BufRead as _, BufReader, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -333,7 +335,9 @@ fn accepted<T>(accept: io::Result<T>) -> io::Result<Option<T>> {
 impl Listening {
     /// `address` and `host`'s socket bound, the socket made again over one
     /// that a process before left: the lock is this process's, so no other
-    /// answers on it.
+    /// answers on it. Its own user alone may connect to it, and a connection
+    /// that came before its mode was set is told by its user
+    /// ([`Leading::serve`]).
     fn on(address: SocketAddr, host: &Host) -> SeamResult<Listening> {
         let listener = TcpListener::bind(address)
             .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
@@ -341,7 +345,10 @@ impl Listening {
         let socket = host.state.join(SOCKET);
         let _ = std::fs::remove_file(&socket);
         let drive_stores = UnixListener::bind(&socket)
-            .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
+            .and_then(|listener| {
+                std::fs::set_permissions(&socket, Permissions::from_mode(0o600))?;
+                listener.set_nonblocking(true).map(|()| listener)
+            })
             .map_err(|e| unsocketed(&socket, &e))?;
         Ok(Listening {
             address,
