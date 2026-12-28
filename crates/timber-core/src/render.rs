@@ -953,10 +953,16 @@ pub fn judge(
                             .iter()
                             .map(|(artifact, own)| (artifact, own.as_slice()))
                             .collect();
+                        // A checkout has no history of the publisher's
+                        // branch, so no landing to read a result from.
+                        let landed = check::Landing {
+                            branch,
+                            revision: &claim.revision,
+                            results: None,
+                        };
                         match check::build_record(
                             &seams.signers,
-                            branch,
-                            &claim.revision,
+                            &landed,
                             &wanted.signers,
                             &artifacts,
                         ) {

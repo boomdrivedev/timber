@@ -635,6 +635,7 @@ fn counted_at_head<'l>(
         let found = || {
             Ok(Found {
                 revision: publish.revision.clone(),
+                results: None,
                 store: publish.store.clone(),
             })
         };
