@@ -1,0 +1,4 @@
+# A member listed with no root.
+[signers.chuck]
+passkey = "mbr_7Q2"
+kinds = ["promotion"]

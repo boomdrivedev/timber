@@ -413,54 +413,48 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     assert_eq!(json["published"]["answer"], "absent", "{json}");
 }
 
-/// A person's move whose body names no one who asked: shown by the
-/// fingerprint of the key that its signature carries, whatever its envelope
-/// calls its signer, and by that name where the signature carries no key;
-/// neither a signer nor the keys' seam is asked anything.
+/// A member's move: a person's move whose body names no one who asked,
+/// signed by `mbr_7Q2`, the member its bundle's certificate named.
 #[test]
-fn a_persons_move_is_shown_by_the_key_its_signature_carries_and_no_ledger_is_reached() {
-    let key = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 7);
-    let sig = key.sign("timber-key", b"a move").unwrap();
-    let fingerprint = weir_sign::fingerprint(&weir_sign::signing_key(&sig).unwrap());
-    for (sig, shown) in [
-        (sig.into_bytes(), fingerprint.as_str()),
-        (b"no SSH signature".to_vec(), "the envelope's name"),
-    ] {
-        let world = World::new();
-        declare(&world, &stable(), None);
-        let promotion = Promotion {
-            asked_by: None,
-            asker: Some(timber_seams::Asker::Person),
-            ..sealed_to(&world, &stable(), &moved("0.1.0"), None, None, AT).0
-        };
-        let device = FakeSigner::new();
-        let name = SignerId::new("the envelope's name");
-        device.hold(&name);
-        let mut envelope = device
-            .sign(&promotion.claim(world.start.clone()), &name)
-            .unwrap();
-        envelope.signatures[0].sig = sig;
-        world
-            .fakes
-            .drive_store
-            .append(&stable(), &envelope, None)
-            .unwrap();
-        let before = world.fakes.signer.calls().len();
+fn a_members_move_is_shown_asked_by_its_signatures_signer_and_no_signer_is_reached() {
+    let world = World::new();
+    declare(&world, &stable(), None);
+    let promotion = Promotion {
+        asked_by: None,
+        asker: Some(timber_seams::Asker::Person),
+        ..sealed_to(&world, &stable(), &moved("0.1.0"), None, None, AT).0
+    };
+    let member = FakeSigner::new();
+    member.hold(&SignerId::new("mbr_7Q2"));
+    let envelope = member
+        .sign(
+            &promotion.claim(world.start.clone()),
+            &SignerId::new("mbr_7Q2"),
+        )
+        .unwrap();
+    world
+        .fakes
+        .drive_store
+        .append(&stable(), &envelope, None)
+        .unwrap();
+    let before = world.fakes.signer.calls().len();
 
-        let answer = asked(&world, &ask(&world));
-        let Ok(Channel::At { head, chain, .. }) = &channels_of(&answer)[0].at else {
-            panic!("stable answered {:?}", channels_of(&answer)[0].at)
-        };
-        assert_eq!(head.asked_by, Some(SignerId::new(shown)));
-        assert_eq!(chain[0].1.asked_by, Some(SignerId::new(shown)));
-        let json = serde_json::to_value(&answer).unwrap();
-        assert_eq!(
-            json["channels"]["value"]["channels"][0]["at"]["value"]["head"]["asked_by"], shown,
-            "{json}"
-        );
-        assert_eq!(world.fakes.signer.calls().len(), before);
-        assert_eq!(world.fakes.keys.calls(), vec![], "status asked a ledger");
-    }
+    let answer = asked(&world, &ask(&world));
+    let Ok(Channel::At { head, chain, .. }) = &channels_of(&answer)[0].at else {
+        panic!("stable answered {:?}", channels_of(&answer)[0].at)
+    };
+    assert_eq!(head.asked_by, Some(SignerId::new("mbr_7Q2")));
+    assert_eq!(chain[0].1.asked_by, Some(SignerId::new("mbr_7Q2")));
+    let json = serde_json::to_value(&answer).unwrap();
+    assert_eq!(
+        json["channels"]["value"]["channels"][0]["at"]["value"]["head"]["asked_by"], "mbr_7Q2",
+        "{json}"
+    );
+    assert_eq!(
+        world.fakes.signer.calls().len(),
+        before,
+        "status reached a signer"
+    );
 }
 
 #[test]
@@ -719,7 +713,6 @@ fn deployer() -> timber_seams::NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -1839,13 +1832,6 @@ impl DriveStore for ReportsUnreadable {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.drive_store.sync()
     }
-    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
-        self.drive_store.tree()
-    }
-
-    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
-        self.drive_store.place(envelope)
-    }
     fn read(&self) -> SeamResult<Read> {
         self.drive_store.read()
     }
@@ -2531,7 +2517,6 @@ fn printed_over(form: Form) -> (serde_json::Value, serde_json::Value) {
             &inst("srv"),
             &ComponentName::new("lib"),
             &[deployer()],
-            None,
         );
         (
             placed(serde_json::to_value(asked(&world, &ask(&world))).unwrap()),

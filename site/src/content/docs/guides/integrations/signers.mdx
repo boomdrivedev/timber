@@ -1,6 +1,6 @@
 ---
 title: Signers
-description: The signer seam, and the key in a key service, the host key, a CI job's workflow identity through Sigstore and a person's own key that fill it.
+description: The signer seam, and the key in a key service, the host key, a CI job's workflow identity through Sigstore and a member's passkey that fill it.
 sidebar:
   order: 4
 ---
@@ -22,8 +22,8 @@ it as that, or that none of them did. timber decides which it asks by
 where it found the attestation, and never by what the attestation says. **reads** takes a signer as a policy lists it and answers
 whether its listing is of the profile's own form: a host key's names an
 SSH key type, a KMS key's is a key ARN, a workflow identity's is a
-GitHub workflow's URL on a ref, and a person's names their principal's
-id under a root that pins a trust domain. It reads the listing's text
+GitHub workflow's URL on a ref, and a member's is handed with the root
+the policy lists it under. It reads the listing's text
 alone, and a listing of the profile's form that does not parse is still
 the profile's, so verify answers it unreadable, naming the signer. A
 claim counts for a verdict only through a signer the policy names and a
@@ -32,7 +32,7 @@ itself.
 
 Before timber tells any attestation by the signers a policy names, it
 asks every signer profile the host binds whether it reads each listing.
-A listing that no bound profile reads, such as `ssh = "hello"`, makes
+A listing that no bound profile reads, such as `key = "hello"`, makes
 every verify that tells by it unreadable, naming the signer and the
 listing: the signer it names could have made a claim, so timber never
 passes over it.
@@ -44,15 +44,15 @@ passes over it.
 | a key in AWS KMS | C.7, a key in a key service | a key the host's cloud identity may use and never export, through the host's role; the signer's name is the key's, and verification uses its public half | built |
 | a host key | C.8 | a key file on the host, as sluice's signers hold theirs, read at each signature and kept nowhere; verification uses the public key the policy lists | built |
 | keyless with Sigstore | C.9, a CI job's workflow identity | a short-lived certificate Sigstore's certificate authority issues for a GitHub Actions job's ID token at each signature, logged in Sigstore's transparency log, the public-good instance or another; verification uses a trusted root timber is given and reaches no service | built |
-| a person's own key | a principal of a trust domain the policy pins | the passkey or security key the person holds, signing the act itself with a touch; verification asks the domain's ledger whose key made the signature; timber never signs with it | built |
+| a member's passkey | a member under a root the policy names | a short-lived key on the member's own device, certified to their member id on a passkey assertion over it by the account's certificate authority and logged in the account's log; verification uses the trusted root the policy names and reaches no service; timber never signs with it | built |
 
 The operator binds the signers for a host (92). A machine an agent runs
 on holds an offering signer, or one that the policy trusts to make
 its moves: a host key, a key in a key service, or a workflow's own
-identity, which no person keeps. A person signs their own move with
-their own key, a touch each time, and no key on a host stands for
-them. Every host binds the profile of a person's key,
-verify-only and last, and no `[signing]` names a person. There is no gate and no
+identity, which no person keeps. A member signs their own move with
+their passkey, on their own device, and no key on a host stands for
+them. Every host binds the passkey profile, verify-only and
+last, and no `[signing]` names a member. There is no gate and no
 accepting signer: timber signs no acceptance.
 
 ## What a signer may claim
@@ -180,17 +180,17 @@ A channel's **promoters** sign the policy's move of it, `timber follow`,
 which a host that signs as one of them runs after a publish: for a given channel, or one
 an installation's words make, every signer `[signers]` lets claim a
 `promotion`; for a channel declared by hand, the signers its `require`
-names that may claim one; a person is never a promoter. A channel's
+names that may claim one; a member is never a promoter. A channel's
 **approvers** are a manual channel's, and sign a person's move of it,
 which `timber promote` asks: the members of the teams its `approvers`
 names, each team of the account written `@<name>`, or, where it names
-none, every person listed who may claim a `promotion`. `approvers` names
-teams and never a person. timber reads no team's members, so a channel that
-names teams counts no person's signature, and a person's move of it is
+none, every member that may claim a `promotion`. A file names a team
+and never a person. timber reads no team's members, so a channel that
+names teams counts no member's signature, and a person's move of it is
 refused naming its teams. An auto channel names no approvers, since
 only a manual channel waits for an approval: a person's move of it, the
-way a wrong move is undone, is signed by any person listed who may claim
-a `promotion`.
+way a wrong move is undone, is signed by any member that may claim a
+`promotion`.
 A line under a channel narrows who signs a move of it and never widens
 it. A move's claim names its kind, `ci` or `person`, and every apply
 checks its signer against the list that kind names:
@@ -204,11 +204,11 @@ kinds = ["provenance", "promotion"]
 ssh = "ssh-ed25519 AAAA… studio"
 kinds = ["provenance", "promotion"]
 
-[roots.acme]                     # the account's trust domain, pinned
-domain = "sha256:4c1f…"
+[roots.acme]                     # the account's trusted root, committed
+trusted_root = ".config/timber/roots/acme.json"
 
-[signers.chuck]                  # a person of acme, by their principal's
-key = "sha256:7c2f…@acme"        # id, the one who moves stable by hand
+[signers.chuck]                  # a member under acme, by their passkey,
+passkey = "mbr_7Q2@acme"         # the one who moves stable by hand
 kinds = ["promotion"]
 ```
 
@@ -254,12 +254,12 @@ none is refused, for what it states there: only the signature counts.
 
 A person's move is
 never made in a CI job's run, whatever list its signer is on, and counts
-only through a person's own signature: a host key's, a key service's or a
+only through a member's signature: a host key's, a key service's or a
 workflow identity's person's move counts for no move. For a channel
 bound to no other, a person's move asks the version's build record, as
 the policy's move does. Each move is told so before it is appended:
 `timber follow` verifies its own signed move, and `timber promote
---signed` the person's move it is given, as an apply would, and a move
+--signed` the member's move it is given, as an apply would, and a move
 no apply would count appends nothing.
 
 ### The installations a report counts for
@@ -311,146 +311,89 @@ second key that verifies the signer, answers the policy unreadable and
 applies nothing. Move each host and each job that reads the policy to a
 timber that knows the key first, and land the key in the policy after.
 
-### A person's own key
+### A member's passkey
 
-A person signs a move, or a change of who signs one, with the key they
-hold: a passkey, or a security key of either type OpenSSH makes, each
-signature with a touch. timber never signs as a person, and no key on a
-host stands for one. The keys are in a trust domain's ledger: an
-account's, which Boomdrive Cloud keeps and each attached host holds a
-copy of, or the host's own, which `timber init --key` makes (see
-[a local trust domain](#a-local-trust-domain)).
+A person is a member of an account, and signs a move on their own
+device; timber never signs as a member, and no key on a host stands for
+one. The policy names the account's trusted root by a file the
+repository holds, `[roots.<name>] trusted_root`, in Sigstore's trusted
+root form, read with git at the revision the policy is read at. It
+lists each member under it as `passkey = "<member id>@<root>"`: one
+member id, under one root, never moving.
 
-The policy pins the domain by the digest of its ledger's first entry,
-and lists each person under it by their principal's id, which is the
-leaf of their first key event in that ledger:
+A member's yes is timber's promotion statement, the in-toto statement
+`timber promote` answers, in a DSSE envelope, signed with a short-lived
+P-256 key and carried as a Sigstore bundle v0.3:
 
-```toml
-[roots.acme]
-domain = "sha256:4c1f…"
+- `verificationMaterial.certificate`: the key's certificate, issued by
+  an authority the root names;
+- `verificationMaterial.tlogEntries`: the root's log entry for the
+  envelope, of Rekor's `dsse` kind, with its inclusion proof and a
+  checkpoint signed by a log key the root names;
+- `dsseEnvelope`: the statement and the one signature.
 
-[signers.chuck]
-key = "sha256:7c2f…@acme"
-kinds = ["promotion"]
-```
-
-The listing names a person and no key, so it stays as it is when they
-add a key or revoke one. `timber keys` prints the owner's id in the
-host's own domain, where it is the domain's digest too, since the
-owner's first key event is the domain's first entry.
-
-#### What a person signs
-
-A person's yes is timber's promotion statement, the in-toto statement
-`timber promote` answers. Their key signs DSSE's encoding of it as an
-SSH signature in the namespace `timber-claim`, so no signature made for
-git, for `timber-key` or for another tool counts as a claim. The signed
-file is a DSSE envelope with one signature:
+The certificate carries one extension of timber's, the passkey
+extension, under the OID `1.3.6.1.4.1.68056.1`: the first arc under
+68056, the private enterprise number
+[IANA assigned Boomdrive](https://www.iana.org/assignments/enterprise-numbers/).
+The extension's value is an OCTET STRING holding UTF-8 JSON:
 
 ```json
 {
-  "payloadType": "application/vnd.in-toto+json",
-  "payload": "<the statement, in base64>",
-  "signatures": [{ "sig": "<the SSH signature's blob, in base64>" }]
+  "member": "mbr_7Q2",
+  "rp_id": "<the relying party's id>",
+  "credential": { "id": "<base64url>", "public_key": "<base64url COSE_Key>" },
+  "assertion": {
+    "authenticator_data": "<base64url>",
+    "client_data_json": "<base64url>",
+    "signature": "<base64url>"
+  }
 }
 ```
 
-`sig` is the body of the `.sig` file that `ssh-keygen` writes, without
-its first and last lines and its line breaks. The signature carries its
-public key, so the envelope names no signer. A `keyid`, where the file
-has one, is the key's fingerprint, and one that names another key is
-refused.
+The assertion's challenge is the SHA-256 of the certificate's own
+SubjectPublicKeyInfo, so the passkey was asked over this key. The
+account's authority checks the assertion before it issues the
+certificate, and timber checks it again under the authority's
+signature.
 
-#### Signing at the machine
+verify rebuilds the bundle from the envelope and the material its
+signature carries, and checks it under the root each member's listing
+is handed with: the certificate chains to an authority the root names,
+valid at the time the root's log gives the entry; the entry is included
+under a log key the root names; and the signature verifies over the
+envelope. It then reads the passkey extension and checks the client
+data's type, `webauthn.get`, its challenge, the relying party the
+authenticator data names, the user present and verified, and the
+assertion's signature with the member's public key, ES256 alone. The
+first listing that names the member the certificate names is the
+answer, never expired. It reaches no service: no authority, no log and
+no relying party. A root that rotates its authority keeps the old one
+with an end to its validity, and a move signed before the rotation
+keeps counting. A root that does not parse, or names no authority or no
+log, is unreadable, naming the signer and the root.
 
-With `--json`, the ask carries the statement and, beside it in `signs`,
-the bytes to sign, in base64. Keep the one answer: an ask names its own
-moment, so a second one is another statement. Sign those bytes with
-your security key:
-
-```sh
-timber promote 0.2.0 --to stable --json > ask.json
-jq -r .value.signs ask.json | base64 -d > move
-ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk -n timber-claim move
-```
-
-`ssh-keygen` asks for a touch and writes `move.sig`. Build the envelope
-from the ask and that signature, and record it:
-
-```sh
-jq --rawfile sig move.sig '{
-  payloadType: .value.statement.payload_type,
-  payload: (.value.statement.payload | @base64),
-  signatures: [{ sig: ($sig | split("\n") | map(select(startswith("-----") | not)) | add) }]
-}' ask.json > yes.json
-timber promote --signed yes.json
-```
-
-`timber promote --signed` reads the envelope with no verifying, and the
-core checks it as every check does before it appends it as made. A file
-that is no DSSE envelope, one with two signatures, or a Sigstore bundle
-is unreadable, naming the file.
-
-#### When a yes counts
-
-timber tells who signed from the key alone: it asks the ledger of the
-pinned domain which principal holds the key that made the signature,
-and the first listing that names that principal is the answer. A
-signature without the touch, one in another namespace, and one by a key
-the ledger holds for no listed person are refused, naming the signers
-checked. No certificate, no log and no time decides it.
-
-A person who loses a key revokes it, so whether an act counts rests on
-the ledger's order. The store that holds the act writes its signed head
-into the ledger, and the act counts for good once a head that holds it
-is in the ledger after the key was registered and before any revocation
-of it. Every answer about a person's act says where it stands:
-
-| the ledger holds | the act |
-|---|---|
-| a head over the act, then perhaps a revocation of its key | counts for good, at that head's entry |
-| no head over the act, and its key stands | counts on this host, and waits for its store's head |
-| the key's revocation, and no head over the act before it | counts for nothing, naming the revocation's entry |
-| no registration of the key before the act's head | counts for nothing |
-
-A move that waits is recorded: it is in the promotion chain, and
-`timber promote --signed` exits 0. It moves nothing yet: the channel's
-name in the store stays where it was, and an apply of it is refused,
-saying that it waits. Once the head is in the ledger, `timber promote`
-of the same version moves the name, with no new signature. A move that counts for
-nothing stays in the chain and moves nothing, and the ask of the same
-version answers a move to sign after it.
-
-An account's drive takes its heads as Boomdrive Cloud writes them, so a
-move can wait for the next one. The drive `local` is counted by the
-heads that the host's own ledger holds of its store: timber writes the
-head after each write, signed by the host's key where the domain holds
-it for a machine. Where it does not, a person's move in it is recorded
-and waits, and the answer warns why.
-
-A host reads an account's ledger through timber's serving process,
-which keeps a copy of it, takes the ledger's newest signed head at each
-command and refuses one that does not extend the last it took. With the
-cloud out of reach it answers from the last head taken. A host that
-holds no ledger of the pinned domain, as a CI job holds none, answers a
-person's act unreadable, naming the signer, the root and the domain,
-and never that no one signed.
+`timber promote --signed <bundle>` reads the bundle into timber's
+envelope with no verifying, its signature carrying the bundle's
+verification material and named for the member the extension names,
+and the core checks it as every check does before it appends it as
+made. The passkey profile's sign answers that no identity is at hand
+for every identity: a member signs on their own device.
 
 #### Signing a change of the policy
 
-A commit that changes who signs a person's move of a channel, a person
-added, removed or listed by another principal's id, a root that pins
-another domain, or a team added or removed, counts only once a person
-among the channel's counted approvers signs it, and never where the
-counted approvers are teams, whose members timber does not read; every
-other part of the policy counts as it lands (see the self-hosting
-guide's policy sections). A person signs the change as they sign a
-move: the same key, the same namespace and the same envelope, over a
-statement of timber's own kind, `policy_change`, since the public
-catalogue holds none for a person's signature over a policy. Its
-subject is the digest of `.config/timber.toml` at the landed head, whose
-bytes hold each pinned domain, and its body names each root of that
-policy that is a file, by its name and path, with the file's digest:
+A commit that changes who signs a person's move of a channel, a member
+added, removed or listed by another member id, a root file replaced, or
+a team added or removed, counts only once a member among the channel's
+counted approvers signs it, and never where the counted approvers are
+teams, whose members timber does not read; every other part of the policy counts as it lands
+(see the self-hosting guide's policy sections). A member signs the
+change as they sign a move: the same passkey, the same short-lived key
+and the same bundle, over a statement of timber's own kind,
+`policy_change`, since the public catalogue holds none for a member's
+signature over a policy. Its subject is the digest of
+`.config/timber.toml` at the landed head, and its body names each root
+file of that policy by its name and path, with the file's digest:
 
 ```json
 {
@@ -459,53 +402,40 @@ policy that is a file, by its name and path, with the file's digest:
   "predicateType": "https://agentplot.github.io/timber/claim/policy_change/v1",
   "predicate": {
     "revision": "<the landed head>",
-    "body": { "roots": [] }
+    "body": {
+      "roots": [
+        { "name": "acme", "path": ".config/timber/roots/acme.json", "digest": "sha256:<…>" }
+      ]
+    }
   }
 }
 ```
 
 It names no channel and no moment, so one head gives one statement,
 and one signature counts for each channel whose counted approvers
-include its signer. `timber policy` shows each change that waits,
+include its member. `timber policy` shows each change that waits,
 beneath the channels: the head's revision, the policy's digest, what
 the change adds, removes or changes for each channel, and who may sign
-it. `timber policy --json` carries, for each, the statement and the
-bytes to sign, so the same commands sign it from one channel's change:
+it; `timber policy --json` carries the statement to sign, its payload
+type and its payload. The passkey profile tells the signature as it
+tells a move's, under the root the counted policy names for the member.
 
-```sh
-timber policy --json | jq '{ value: (.value.channels.value.in_force[]
-  | select(.channel.name == "stable") | .counted.value.waits) }' > ask.json
-jq -r .value.signs ask.json | base64 -d > change
-ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk -n timber-claim change
-jq --rawfile sig change.sig '{
-  payloadType: .value.statement.payload_type,
-  payload: (.value.statement.payload | @base64),
-  signatures: [{ sig: ($sig | split("\n") | map(select(startswith("-----") | not)) | add) }]
-}' ask.json > yes.json
-timber policy --signed yes.json
-```
-
-`timber policy --signed` records it: the core checks that the statement
-is a `policy_change` over the digests of the policy and its roots at a
+`timber policy --signed <bundle>` records it, read as `timber promote
+--signed` reads a move: the core checks that the statement is a
+`policy_change` over the digests of the policy and its roots at a
 landed revision, and holds it in timber's store for the drive only
-where it moves some channel's counted policy, printing who signed, the
-channels it counts for and how it stands. A held signed policy stands as
-a move does: it counts on the host while it waits, for good once its
-store's head is in the ledger, and for nothing once its key is revoked
-first, when the change waits again. A person's move counts for good only
-where each signed policy that it rests on does too.
-
-A signed policy by a person who is no counted approver, one by a
-revoked key, one over other bytes, one where nothing waits, and a signed
-move given in its place are refused, each recorded as a refusal of the
-act `policy`. So is one over a revision before a later landed revision
-that names again the counted approvers of any channel it would move,
-since that revision counted as it landed. It is refused whole, though it
-would move another channel too, since each check counts a held signed
-policy for every channel: a person signs the statement at the head, as
-`timber policy` shows it, which counts for each channel whose change
-waits. No kind under a signer's `kinds` and no `require` names
-`policy_change`: the policy file refuses either, since a person signs a
+where it moves some channel's counted policy, printing the channels it
+counts for. A signed policy by a member who is no counted approver, one
+over other bytes, one where nothing waits, and a signed move given in
+its place are refused, each recorded as a refusal of the act `policy`.
+So is one over a revision before a later landed revision that names
+again the counted approvers of any channel it would move, since that
+revision counted as it landed. It is refused whole, though it would move
+another channel too, since each check counts a held signed policy for
+every channel: a member signs the statement at the head, as `timber
+policy` shows it, which counts for each channel whose change waits.
+No kind under a signer's `kinds` and no `require` names
+`policy_change`: the policy file refuses either, since a member signs a
 change of the policy as an approver of the counted policy alone.
 Neither names `policy_landing`, the record that a policy landed: the
 repository's timber workflow alone signs this kind, never a member and
@@ -709,225 +639,6 @@ when it moved the channel. Enable it again and they are reported not expired.
 Never schedule a key's deletion while anything it signed is in use:
 once deletion is scheduled, KMS gives out its public half no more, and
 every claim it signed is answered unreadable.
-
-### A local trust domain
-
-With no cloud, the host's own trust domain holds the owner's keys: a
-ledger in `~/.local/share/timber/ledger/host/`, whose first entry registers
-the owner's security key, signed by that key with a touch. The domain's
-digest is the leaf of that entry, and a policy pins the domain by it.
-Every later entry counts only where each signature its rule asks
-verifies, in the namespace `timber-key`, with the key's touch.
-
-This computer holds the ledger's only copy, so back that folder up. A
-ledger that an earlier timber made in `~/.local/state/timber/stores/` is
-moved there, whole, the first time that timber reads it. The copy of an
-account's ledger, which the cloud can give back, lies in
-`~/.local/state/timber/ledger/<account>/`.
-
-Make two security keys, one to keep apart, of either type a person's
-act takes:
-
-```sh
-ssh-keygen -t ed25519-sk -f ~/.ssh/id_ed25519_sk
-ssh-keygen -t ecdsa-sk -f ~/.ssh/id_ecdsa_sk
-```
-
-Then make the domain with the first and register the second. `--key`
-and `--second-key` name each key's file as `ssh-keygen -Y sign -f`
-takes it, its public half beside it. Without `--second-key`, timber
-asks for the second key's file on a terminal:
-
-```console
-$ timber init --key ~/.ssh/id_ed25519_sk --second-key ~/.ssh/id_ecdsa_sk
-touch your security key to sign the domain's first entry
-touch your security key to register the owner's second key
-touch your second security key to sign that the owner holds it
-domain local sha256:9be0c1…
-owner sha256:9be0c1…
-  sk-ssh-ed25519@openssh.com  SHA256:Ab1…  entry 1
-  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…  entry 2
-pin it in .config/timber.toml:
-  [roots.local]
-  domain = "sha256:9be0c1…"
-```
-
-While one key signs as an owner, timber warns, since a lost key leaves
-no owner who can sign:
-
-```text
-warning: one key signs as an owner; a lost key leaves no owner who can sign
-  add a second security key: timber init --second-key <file> --key <file>
-```
-
-`timber init --key` reads no repository and writes no file of one. Add the
-table it prints to `.config/timber.toml` and land it through the merge
-gate like any change to the policy, so your git remote witnesses the
-pin. Run again, it answers the domain the host has and writes nothing;
-`timber init` with no key sets up the policy's installations instead. A
-key that is no security key, the same key twice, a third owner key, or a
-`--key` that is no standing owner key is refused before any key signs.
-
-#### The domain's keys
-
-`timber keys` lists every key of every principal of the domain: the
-owner, then each machine in the order of its first key event, each by
-its id, the leaf of its first key event, with every key it holds or
-held, its type and its fingerprint. Beneath each key it lists the key's
-registration and any revocation, each with its entry, the time its
-entry writes and the fingerprint of the standing key that signed it,
-which you find under its principal in the same listing: the first
-entry's own key for the domain's first entry, and a standing owner key
-for every later change. timber reads the ledger again from its first
-entry each time, and lists an entry that counts for nothing with why.
-
-A machine signs with a key no person touches: an `ssh-ed25519` key, or
-a P-256 key in AWS KMS, whose public half timber reads with the host's
-credentials and takes only where its spec is `ECC_NIST_P256` and its
-usage `SIGN_VERIFY`. Only an owner's key registers one:
-
-```console
-$ timber keys add --machine delta --ssh-key ~/.ssh/delta.pub --key ~/.ssh/id_ed25519_sk
-touch your security key to register the machine delta's key
-registered ssh-ed25519 SHA256:Ef3… for machine delta sha256:5a1f… at entry 3
-$ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key ~/.ssh/id_ed25519_sk
-touch your security key to register the machine deploy's key
-registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 4
-$ timber keys
-domain local sha256:9be0c1…
-owner sha256:9be0c1…
-  sk-ssh-ed25519@openssh.com          SHA256:Ab1…
-    registered  entry 1  2026-12-13T09:00:00Z  signed by SHA256:Ab1…
-  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…
-    registered  entry 2  2026-12-13T09:00:00Z  signed by SHA256:Ab1…
-machine delta sha256:5a1f…
-  ssh-ed25519                         SHA256:Ef3…
-    registered  entry 3  2026-12-13T10:30:00Z  signed by SHA256:Ab1…
-machine deploy sha256:3c7d…
-  ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
-    registered  entry 4  2026-12-13T10:40:00Z  signed by SHA256:Ab1…
-```
-
-Revoke a lost or stolen key by its fingerprint, as `timber keys` prints
-it: the owner's with any standing owner key, the lost key among them,
-and a machine's with an owner's key alone. timber never refuses a
-revocation for the owner keys it leaves, so an owner can always revoke
-a stolen key, and warns while fewer than two keys sign as an owner:
-
-```console
-$ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
-touch your security key to revoke the key SHA256:Cd2…
-revoked sk-ecdsa-sha2-nistp256@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 5
-warning: one key signs as an owner; a lost key leaves no owner who can sign
-  add a second security key: timber keys add --security-key <file> --key <file>
-```
-
-`timber keys add --security-key <file> --key <file>` registers the
-owner's next security key, signed by a standing owner key and by the
-new key itself. A key the ledger has held, standing or revoked, is
-never registered again, and while two keys sign as an owner a third is
-refused. Each change is refused before any key signs where its rule
-does not hold, and is appended only after the head its signer read.
-
-#### Each store's head
-
-After each write to timber's store for a drive, a publish, a report, a
-promotion, a member's signed move, a refusal or a declared policy,
-timber writes the store's head into the domain's ledger: the number of
-events in the store's log and the root of its tree, in a checkpoint
-signed as a C2SP note under `boomdrive.dev/timber/<drive>`, or
-`boomdrive.dev/timber/local/<host>` for the drive `local`. The ledger
-then orders every act against every key event, and each head fixes the
-store's order up to it. A write
-that holds nothing new writes no head, so no hour passes in which the
-store moved and the ledger did not take it.
-
-The host's signer signs each head, the key `[signing]` names or the
-given host key, and only where its public half is a standing
-`ssh-ed25519` key of a machine of the domain. Register the host's key
-once, with an owner's key:
-
-```console
-$ timber keys add --machine delta --ssh-key ~/.local/share/timber/host/signing.key.pub --key ~/.ssh/id_ed25519_sk
-touch your security key to register the machine delta's key
-registered ssh-ed25519 SHA256:Ef3… for machine delta sha256:5a1f… at entry 3
-```
-
-A head that cannot be written leaves the act as it is, with its exit,
-and the act's answer warns why; the next write writes the head that
-covers it. A host whose key no machine holds, a key in KMS, which signs
-no C2SP note, a ledger another process holds past its wait, and a host
-that has attached to an account, whose ledger its attach froze, each
-warn so:
-
-```text
-warning: the head of timber_local is not in the ledger: the host's key SHA256:Ef3… stands for no machine of the domain; an owner adds it with timber keys add --machine <name> --ssh-key <public half> --key <owner key>
-```
-
-A host where `timber init` never ran writes no head and warns of none.
-
-`timber ledger stores` lists each store whose head the ledger holds and
-counts: its store and drive, its newest head's size and root, the entry
-that holds it, when it was written and the machine that signed it. A
-head counts only where its checkpoint is a signed note of its store's
-origin with the entry's size and root, signed by a machine's key that
-stood at its place; each other head is listed with why. With `--json`
-it answers one JSON document. `timber keys` lists no head.
-
-```console
-$ timber ledger stores
-domain local sha256:9be0c2…
-timber  local  size 12  root bQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=  entry 7  2026-12-15T10:00:00Z  delta
-timber  d1     size 3   root 8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=  entry 9  2026-12-15T10:05:00Z  delta
-entry 8 counts for nothing: its checkpoint is signed by no machine's standing key
-```
-
-### Every machine of a trust domain
-
-One signer can name every machine of a domain the policy pins, so a
-machine that joins the domain reports with no `[signers]` line of its
-own. Name the root that pins the domain by `machines`, in place of a
-key:
-
-```toml
-[roots.local]
-domain = "sha256:9be0c1…"
-
-[signers.machines]
-machines = "local"         # every machine principal of local's domain
-kinds    = ["report"]
-```
-
-The signer claims a report and nothing else, since a machine's key
-signs only for its machine. The policy is unreadable, naming the table,
-where `kinds` holds any other kind, where the table names `checks`,
-where the root is named by no `[roots]` table or names a
-`trusted_root` file, and where a `require` of `[acceptance]`,
-`[layout]` or a channel names the signer. Every other check passes over
-it and judges each claim by the policy's other signers, as with no
-`machines`. `timber policy` shows the signer beneath the root it names:
-
-```console
-trust domains
-  local pins sha256:9be0c1…
-    every machine of it reports through machines
-```
-
-A report counts through the signer only by a key that stands in the
-host's copy of the domain's ledger for the one machine that the roster
-gives the installation, and only for that installation. A report signed
-by another machine's key, an owner's key, a key whose entry counts for
-nothing, or a key that an owner has revoked counts for nothing, and it
-stays attached. A machine's key in KMS is told by the public half the
-ledger holds, so no key service is reached. A host whose copy of the
-ledger holds no entry, or is of another domain, answers such a count
-unreadable, naming the signer, the root and the domain.
-
-No target of timber answers a roster yet, so no installation is any
-machine's instance, and no report counts through the signer until a
-target answers one. Until then, an installation whose only reporters are
-signers of every machine has no newest report, saying that no roster
-gives it a machine, and its host reads no ledger.
 
 ## Adding one
 

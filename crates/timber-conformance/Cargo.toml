@@ -9,20 +9,10 @@ publish = false
 timber-seams = { path = "../timber-seams" }
 timber-core = { path = "../timber-core" }
 timber-fakes = { path = "../timber-fakes" }
-# The check of a signed note by its key, the one the check of a drive's
-# export reads a head by, so a note a signer signs is held to it.
-timber-verify = { path = "../timber-verify" }
 anyhow.workspace = true
 git2.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-
-[dev-dependencies]
-# The suite's test of the software keys holds each signature to weir-sign's
-# check of a person's act
-# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
-weir-sign.workspace = true
 
 [lib]
 doctest = false

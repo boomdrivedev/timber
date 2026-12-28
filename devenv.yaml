@@ -8,9 +8,8 @@ inputs:
         follows: nixpkgs
   dash0-cli:
     url: github:dash0hq/dash0-cli/v1.20.0
-  # The published schemas: timber's store's events are built from
-  # stores/timber and the trust domain's ledger's from stores/ledger. To move
-  # the pin: the commit here, then `devenv update schemas`.
+  # The published schemas. To move the pin: the commit here, then `devenv
+  # update schemas`.
   schemas:
-    url: github:boomdrivedev/schemas/24b8acb5260d2cf1b58c520474f6976efd4f6529
+    url: github:boomdrivedev/schemas/a18422ed48c81210f40834067f37a261b17ed236
     flake: false

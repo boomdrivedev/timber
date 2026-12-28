@@ -1,3 +1,0 @@
-# A root that pins a domain by text of no digest's form.
-[roots.local]
-domain = "sha256:9BE0"

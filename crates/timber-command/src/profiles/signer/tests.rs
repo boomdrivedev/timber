@@ -99,6 +99,7 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::HostKey(HostKey::new(SignerId::new("laptop"), "/no/such/key")),
             Bound::Kms(None),
             Bound::Workflow(None),
+            Bound::Passkey,
         ]
     );
     assert_eq!(
@@ -107,6 +108,7 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::Kms(Some(key())),
             Bound::HostKey(HostKey::verifying()),
             Bound::Workflow(None),
+            Bound::Passkey,
         ]
     );
     assert_eq!(
@@ -115,6 +117,7 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
             Bound::Workflow(None),
+            Bound::Passkey,
         ]
     );
     let main = Signing::Workflow {
@@ -126,12 +129,13 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::Workflow(Some(SignerId::new("main"))),
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
+            Bound::Passkey,
         ]
     );
     let instance = workflow::Instance::public_good();
-    assert_eq!(bind(Some(&host_key), &instance).len(), 3);
-    assert_eq!(bind(Some(&main), &instance).len(), 3);
-    assert_eq!(bind(None, &instance).len(), 3);
+    assert_eq!(bind(Some(&host_key), &instance).len(), 4);
+    assert_eq!(bind(Some(&main), &instance).len(), 4);
+    assert_eq!(bind(None, &instance).len(), 4);
 }
 
 #[test]
@@ -158,15 +162,16 @@ fn a_key_service_host_is_bound_for_publish_signing_as_the_arn() {
     };
     // Asked as another identity, each answers absent, reaching nothing,
     // and names itself: the KMS key first, then the verify-only host key,
-    // the verify-only workflow identity and a person's key.
-    let [first, second, third, last] = binding.seams.signers.as_slice() else {
+    // the verify-only workflow identity and the passkey profile, which
+    // signs as no one.
+    let [first, second, third, fourth] = binding.seams.signers.as_slice() else {
         panic!("{} signers are bound", binding.seams.signers.len())
     };
     for (signer, source) in [
         (first, Kms::source()),
         (second, HostKey::source()),
         (third, workflow::Workflow::source()),
-        (last, person_key::PersonKey::source()),
+        (fourth, passkey::Passkeys::source()),
     ] {
         match signer.sign(&claim, &SignerId::new("laptop")) {
             Err(SeamError::Absent(a)) => {
@@ -332,6 +337,7 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
             Bound::HostKey(HostKey::given(laptop, &key)),
             Bound::Kms(None),
             Bound::Workflow(None),
+            Bound::Passkey,
         ]
     );
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
@@ -382,6 +388,7 @@ fn a_host_naming_no_signer_binds_both_verify_only_for_every_other_command() {
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
             Bound::Workflow(None),
+            Bound::Passkey,
         ]
     );
     assert_eq!(names(public.parent().unwrap()), ["signing.key.pub"]);
@@ -432,6 +439,7 @@ fn a_key_service_alone_signs_through_it_into_the_given_layout_and_makes_no_host_
             Bound::Kms(Some(key())),
             Bound::HostKey(HostKey::verifying()),
             Bound::Workflow(None),
+            Bound::Passkey,
         ]
     );
     let layout = data.join("timber/layout");
@@ -530,7 +538,6 @@ mod own {
                 checks: vec![],
                 root: None,
                 installations: None,
-                machines: None,
             }))
         );
     }
@@ -548,7 +555,6 @@ mod own {
                 checks: vec![],
                 root: None,
                 installations: None,
-                machines: None,
             }))
         );
     }

@@ -2,10 +2,9 @@
 //! `fam-a` depending by path on `fam-b`, packed by the Cargo projection
 //! at four versions and put in a layout store as a publish writes them,
 //! each index but one carrying the promotion a member's move of `beta`
-//! attached, signed with the member's own key, and
+//! attached, signed on the member's device beside a keyless stand-in, and
 //! the one carrying only the promotion the promoter's host key signed, of
-//! another repository, whose landing the consumer can't read; the consumer's
-//! policy requires a promotion by either,
+//! another repository, whose landing the consumer can't read; the consumer's policy requires a promotion by either,
 //! and counts each only as each apply counts its move
 //! (a-given-layout-admits-what-a-counted-move-reached); the host's one serving process
 //! run in the test at an address of the test's own over the test's host
@@ -20,16 +19,17 @@
 //! under a `CARGO_HOME` and `HOME` of the test's own. Needs cargo, so it
 //! is in the tools layer.
 
-use crate::person::{Person, Signs};
+use crate::keyless::member::{self, Device};
+use crate::keyless::StandIn;
 use crate::scratch;
 
+use std::cell::RefCell;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -39,9 +39,8 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber_command::bindings::For;
 use timber_command::commands::serve::host::{find_or_start, name, Host};
-use timber_command::commands::serve::{serve_on, serve_with, Started};
+use timber_command::commands::serve::{serve_on, Started};
 use timber_command::commands::sync::{run_on, SyncArgs};
-use timber_command::profiles::domain::LocalLedger;
 use timber_command::profiles::projection::cargo::{CargoProjection, ECOSYSTEM};
 use timber_command::profiles::signer::host_key::HostKey;
 use timber_command::profiles::store::layout::Layout;
@@ -76,8 +75,13 @@ const HELD: &str = "1.1.0";
 const PROMOTER: &str = "ci";
 
 /// The member whose yes moves a channel, as the consumer's policy file
-/// names them.
+/// names them, and the member id the stand-in's authority certifies their
+/// device as.
 const MEMBER: &str = "chuck";
+const MEMBER_ID: &str = "mbr_7Q2";
+
+/// Where the consumer commits the stand-in's trusted root.
+const ROOT: &str = ".config/timber/roots/acme.json";
 
 /// The family crates, in the order the publisher's component declares
 /// their outputs.
@@ -288,9 +292,9 @@ impl Publisher {
 }
 
 /// Who signs a version's promotion: the member, as a person's move signed
-/// with their own key, or the promoter's host key, as a `ci` move.
+/// on their device, or the promoter's host key, as a `ci` move.
 enum Mover<'a> {
-    Member(&'a Person),
+    Member(&'a MemberDevice),
     HostKey(&'a HostKey),
 }
 
@@ -298,9 +302,39 @@ impl Mover<'_> {
     /// `claim` signed as this mover signs it.
     fn signs(&self, claim: &Claim) -> Envelope {
         match self {
-            Mover::Member(person) => person.envelope(claim.payload()),
+            Mover::Member(device) => device.signs(claim),
             Mover::HostKey(key) => key.sign(claim, &SignerId::new(PROMOTER)).unwrap(),
         }
+    }
+}
+
+/// The member's device beside the stand-in instance whose root the
+/// consumer commits, as `promote.rs` holds one.
+struct MemberDevice {
+    stand_in: StandIn,
+    device: RefCell<Device>,
+}
+
+impl MemberDevice {
+    /// The stand-in instance started, and the member's device made on it.
+    fn new() -> MemberDevice {
+        let stand_in = StandIn::start();
+        let device = RefCell::new(stand_in.device(MEMBER_ID));
+        MemberDevice { stand_in, device }
+    }
+
+    /// The trusted root's text, as the consumer commits it.
+    fn root(&self) -> String {
+        String::from_utf8(self.stand_in.root_bytes()).unwrap()
+    }
+
+    /// `claim` signed on the device as the member's yes, carried as
+    /// timber carries one.
+    fn signs(&self, claim: &Claim) -> Envelope {
+        let bundle = self
+            .stand_in
+            .yes(&mut self.device.borrow_mut(), &claim.payload());
+        member::envelope(&bundle, MEMBER)
     }
 }
 
@@ -371,18 +405,17 @@ fn get(address: SocketAddr, path: &str) -> (u16, Vec<u8>) {
 }
 
 /// The consumer: a checkout of `agentplot/consumer` with no lockfile,
-/// whose landed policy pins the host's own domain as `acme`, lists the
-/// member under it and the promoter by its host key, and requires of every version
+/// whose landed policy names the stand-in's root `acme`, the member under
+/// it and the promoter by its host key, and requires of every version
 /// laid out a promotion by either, a move of a channel that reached it;
 /// and whose cargo configuration names `timber` at the test's process.
 struct Consumer {
     scratch: Scratch,
     cargo: PathBuf,
-    member: Signs,
 }
 
 impl Consumer {
-    fn new(address: SocketAddr, promoter: &str, person: &Person) -> Consumer {
+    fn new(address: SocketAddr, promoter: &str, root: &str) -> Consumer {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
         repo.write("Cargo.toml", CONSUMER);
@@ -399,11 +432,13 @@ impl Consumer {
         repo.write(
             POLICY_FILE,
             &format!(
-                "{}[signers.{PROMOTER}]\nssh = \"{promoter}\"\nkinds = [\"promotion\"]\n\n\
-                 [layout]\nrequire = [{{ kind = \"promotion\", signers = [\"{MEMBER}\", \"{PROMOTER}\"] }}]\n",
-                person.listed(MEMBER)
+                "[roots.acme]\ntrusted_root = \"{ROOT}\"\n\n\
+                 [signers.{MEMBER}]\npasskey = \"{MEMBER_ID}@acme\"\nkinds = [\"promotion\"]\n\n\
+                 [signers.{PROMOTER}]\nssh = \"{promoter}\"\nkinds = [\"promotion\"]\n\n\
+                 [layout]\nrequire = [{{ kind = \"promotion\", signers = [\"{MEMBER}\", \"{PROMOTER}\"] }}]\n"
             ),
         );
+        repo.write(ROOT, root);
         repo.commit("feat: a consumer of the family");
         repo.push();
         // The remote's address names the repository; git reads it from
@@ -416,12 +451,7 @@ impl Consumer {
             named,
         ]);
         let cargo = sealed_cargo(&scratch.path());
-        let member = person.signs_in();
-        Consumer {
-            scratch,
-            cargo,
-            member,
-        }
+        Consumer { scratch, cargo }
     }
 
     fn at(&self) -> &Path {
@@ -440,9 +470,7 @@ impl Consumer {
         let mut out = Vec::new();
         let code = run_on(
             &args,
-            &host
-                .bind_for(self.at(), For::Sync)
-                .map(|binding| self.member.over(binding)),
+            &host.bind_for(self.at(), For::Sync),
             self.at(),
             &mut out,
             &Ok(host.clone()),
@@ -532,36 +560,32 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     let layout_at = dir.join("layout");
     let layout = Layout::create(&layout_at).unwrap();
     let (promoter, promoter_public) = promoter_key(&dir.join("keys"));
-    let host = host_in(&dir.join("host"), &layout_at);
-    let person = Person::owning(&LocalLedger::under(host.data.as_deref(), &host.state), 1);
+    let device = MemberDevice::new();
     let mut packed = Vec::new();
     for version in VERSIONS {
         let mover = if version == UNPROMOTED {
             Mover::HostKey(&promoter)
         } else {
-            Mover::Member(&person)
+            Mover::Member(&device)
         };
         packed.push(publisher.publish(&layout, &mover, version));
     }
     let held = &packed[VERSIONS.iter().position(|v| *v == HELD).unwrap()];
 
+    let host = host_in(&dir.join("host"), &layout_at);
     let address = free();
-    let (process, signs) = (host.clone(), person.signs_in());
+    let process = host.clone();
     thread::spawn(move || {
-        let bound = process.clone();
-        serve_with(
+        serve_on(
             address,
             &process,
             Duration::from_secs(60),
             &Started::default(),
-            Arc::new(move |checkout: &Path, command| {
-                bound.bind_for(checkout, command).map(|b| signs.over(b))
-            }),
         )
     });
     find_or_start(address, || Ok(())).expect("the test's process answers");
 
-    let consumer = Consumer::new(address, &promoter_public, &person);
+    let consumer = Consumer::new(address, &promoter_public, &device.root());
     let repository = RepositoryName {
         owner: "agentplot".into(),
         name: "consumer".into(),

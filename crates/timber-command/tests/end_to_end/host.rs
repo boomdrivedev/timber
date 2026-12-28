@@ -131,7 +131,6 @@ impl HostRig for BindingsRig {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         }
     }
 }

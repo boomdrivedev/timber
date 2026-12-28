@@ -6,10 +6,10 @@
 //! remote, its address naming `agentplot/site`; machine A, a clone bound
 //! by a file of its own to a plain branch landing, an OCI layout and a
 //! host key, which signs each version's provenance, and which asks each
-//! person's move through `timber_command::run`, `chuck`, the owner of the
-//! host's own trust domain, signing the answered statement with a
-//! plain key in the test and `timber promote --signed` recording it,
-//! the repository pinning that domain; and machine B, a second clone on a host with
+//! person's move through `timber_command::run`, the stand-in member's device
+//! signing the answered statement as `chuck` in the test and `timber
+//! promote --signed` recording it, the repository committing the
+//! stand-in's trusted root; and machine B, a second clone on a host with
 //! no bindings file, bound to the givens
 //! (a-host-with-no-bindings-file-is-bound-to-the-givens); both keeping
 //! their records in the one drive's store of a state directory between
@@ -18,14 +18,15 @@
 //! branch landing's copy's, and each installation's line the core's and
 //! the command line's unit tests'. Runs git, so it is in the binary tier.
 
+use std::cell::RefCell;
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use crate::person::{host_ledger, Person};
+use crate::keyless::member::Device;
+use crate::keyless::StandIn;
 use crate::scratch;
 use crate::scratch::{Repo, Scratch, MAIN, POLICY_FILE};
 use clap::Parser;
@@ -35,7 +36,7 @@ use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber_command::bindings::{self, For};
 use timber_command::commands::serve::host::{find_or_start, name, Host};
 use timber_command::commands::serve::page::escape;
-use timber_command::commands::serve::{serve_with, Started};
+use timber_command::commands::serve::{serve_on, Started};
 use timber_command::profiles::store::layout::Layout;
 use timber_command::{run, Binding, Cli};
 use timber_core::{History, RepositoryName};
@@ -46,6 +47,12 @@ use timber_seams::{
 
 /// The identity machine A signs as: a host key at the desk.
 const DESK: &str = "desk";
+
+/// The member id the stand-in's authority certifies `chuck`'s device as.
+const CHUCK: &str = "mbr_7Q2";
+
+/// Where the repository commits the stand-in's trusted root.
+const ROOT: &str = ".config/timber/roots/acme.json";
 
 /// `args` asked through `timber_command::run` in the repository at `at` over
 /// `binding`: the exit and what it printed.
@@ -110,10 +117,11 @@ fn files(dir: &Path, git: bool) -> Vec<(PathBuf, Vec<u8>)> {
 /// the second, each a person's move `chuck` signed, `beta` and `stable`
 /// left empty; and machine B, a clone of the remote with no bindings file
 /// and an empty home; the state directory whose drive's store both keep
-/// their records in; and `chuck`, the owner of its ledger's domain.
+/// their records in; and the stand-in instance with `chuck`'s device.
 struct Two {
     scratch: Scratch,
-    person: Person,
+    stand_in: StandIn,
+    device: RefCell<Device>,
     a: Repo,
     a_binding: PathBuf,
     a_home: PathBuf,
@@ -125,24 +133,26 @@ struct Two {
 
 impl Two {
     /// The desk's key the policy's for provenance and promotion, `chuck` a
-    /// member of the host's own domain that may claim a promotion, and
+    /// member under the stand-in's root that may claim a promotion, and
     /// each channel requiring the desk's provenance.
     fn new() -> Two {
         let scratch = Scratch::new();
         scratch.named("agentplot/site");
-        let state = scratch.path().join("state");
-        let person = Person::owning(&host_ledger(&state), 1);
+        let stand_in = StandIn::start();
+        let device = RefCell::new(stand_in.device(CHUCK));
         let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
         let a = scratch.repo.clone();
+        a.write(ROOT, &String::from_utf8(stand_in.root_bytes()).unwrap());
         a.write(
             POLICY_FILE,
             &format!(
                 "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-                 {}[signers.{DESK}]\nssh = \"{}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
+                 [roots.acme]\ntrusted_root = \"{ROOT}\"\n\n\
+                 [signers.chuck]\npasskey = \"{CHUCK}@acme\"\nkinds = [\"promotion\"]\n\n\
+                 [signers.{DESK}]\nssh = \"{}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
                  [channels.beta]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.stable]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n",
-                person.listed("chuck"),
                 key.public_key().to_openssh().unwrap()
             ),
         );
@@ -176,11 +186,12 @@ impl Two {
         let b = scratch.clone_as("b");
         scratch::named_origin(&b, &scratch.remote, "agentplot/site");
         let two = Two {
-            person,
+            stand_in,
+            device,
             b,
             b_home: scratch.path().join("b-host/home"),
             nowhere: scratch.path().join("b-host/config/timber/config.toml"),
-            state,
+            state: scratch.path().join("state"),
             scratch,
             a,
             a_binding,
@@ -224,8 +235,8 @@ impl Two {
         two
     }
 
-    /// The person's move `args` asks on machine A, signed with `chuck`'s
-    /// key in the test, and recorded with `timber promote --signed`:
+    /// The person's move `args` asks on machine A, signed on `chuck`'s
+    /// device in the test, and recorded with `timber promote --signed`:
     /// the record's exit and what it printed.
     fn moves(&self, args: &[&str]) -> (i32, String) {
         let binding = self.bind_a(For::Promote);
@@ -236,11 +247,14 @@ impl Two {
         let statement = answer["value"]["statement"]["payload"]
             .as_str()
             .unwrap_or_else(|| panic!("{args:?} asked no move to sign: {answer}"));
-        let text = self.person.signs(statement.as_bytes()).to_string();
-        let path = self
-            .scratch
-            .path()
-            .join(format!("yes-{}.json", Digest::of(text.as_bytes()).hex()));
+        let bundle = self
+            .stand_in
+            .yes(&mut self.device.borrow_mut(), statement.as_bytes());
+        let text = bundle.to_string();
+        let path = self.scratch.path().join(format!(
+            "yes-{}.sigstore.json",
+            Digest::of(text.as_bytes()).hex()
+        ));
         fs::write(&path, text).unwrap();
         ask(
             &binding,
@@ -267,13 +281,12 @@ impl Two {
         bindings::bind_in(
             &self.a_binding,
             Some(&self.a_home),
-            Some(self.state.as_os_str()),
+            None,
             &self.a.path,
             command,
             &timber_command::profiles::drive_store::drive::open::local(),
             &self.place(),
         )
-        .map(|binding| self.person.signs_in().over(binding))
     }
 
     /// Machine B's binding: a bindings file's path that is not there,
@@ -289,7 +302,6 @@ impl Two {
             &timber_command::profiles::drive_store::drive::open::local(),
             &self.place(),
         )
-        .map(|binding| self.person.signs_in().over(binding))
     }
 
     /// Machine B as its serving process reads the host, leading the
@@ -336,7 +348,7 @@ fn get(address: SocketAddr, path: &str) -> Value {
 
 /// B's serving process, named `o/r`, answering at a port of its own.
 fn serve_b(two: &Two) -> SocketAddr {
-    let (host, signs) = (two.b_host(), two.person.signs_in());
+    let host = two.b_host();
     let repository = RepositoryName {
         owner: "o".into(),
         name: "r".into(),
@@ -350,16 +362,7 @@ fn serve_b(two: &Two) -> SocketAddr {
     .unwrap();
     let address = free();
     std::thread::spawn(move || {
-        let bound = host.clone();
-        serve_with(
-            address,
-            &host,
-            Duration::from_secs(30),
-            &Started::default(),
-            Arc::new(move |checkout: &Path, command| {
-                bound.bind_for(checkout, command).map(|b| signs.over(b))
-            }),
-        )
+        serve_on(address, &host, Duration::from_secs(30), &Started::default())
     });
     find_or_start(address, || Ok(())).expect("B's process answers");
     address

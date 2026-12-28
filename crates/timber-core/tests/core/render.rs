@@ -19,7 +19,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
-use crate::world::MEMBER;
 use proptest::prelude::*;
 use serde_json::json;
 use tempfile::TempDir;
@@ -32,13 +31,12 @@ use timber_fakes::form::{ran, signed_by, signed_in};
 use timber_fakes::{
     FakeProjection, FakeSigner, Fakes, Fault, Form, PolicyOp, ProjectionOp, StoreOp, Times,
 };
-use timber_seams::keys::Standing;
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
-    ClaimKind, ComponentName, Digest, DriveStore as _, Ecosystem, EcosystemName, Envelope,
-    IndexMeta, Manifest, Moved, NamedResult, NamedSigner, Outcome, OutputName, Pin, Pinned,
-    Promotion, Ran, Range, Required, RequiredClaim, Requirement, Revision, Satisfied, Seam,
-    SeamError, Signer, SignerId, Store, Verdict, Version, Why,
+    ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope, IndexMeta, Manifest,
+    Moved, NamedResult, NamedSigner, Outcome, OutputName, Pin, Pinned, Promotion, Ran, Range,
+    Required, RequiredClaim, Requirement, Revision, Satisfied, Seam, SeamError, Signer, SignerId,
+    Store, Verdict, Version, Why,
 };
 
 const ECO: &str = "eco";
@@ -165,7 +163,6 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -314,7 +311,6 @@ fn trusts(ids: &[&str]) -> Vec<NamedSigner> {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         })
         .collect()
 }
@@ -372,7 +368,6 @@ fn file_signer(id: usize, kinds: u8, checks: u8) -> NamedSigner {
             .collect(),
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -652,7 +647,7 @@ proptest! {
                     verified_by: format!("{}'s key", SIGNERS[*signer]),
                     kinds: kinds(*mask),
                     checks: vec![],
-                    root: None, installations: None, machines: None,
+                    root: None, installations: None,
                 })
                 .collect(),
             asked_of: AskedOf::Every,
@@ -1116,25 +1111,22 @@ fn a_build_record_made_at_another_revision_is_refused_naming_the_first_artifact_
 fn acme() -> timber_seams::Root {
     timber_seams::Root {
         name: "acme".into(),
-        domain: Digest::of(b"acme's first entry"),
+        bytes: b"acme's trusted root".to_vec(),
     }
 }
 
 /// `chuck`, listed with the root `acme` as the consumer's file lists a
-/// person by their principal's id, and scripted in `fakes`' signer as the member
-/// `sha256:7c2f…` under it.
+/// member by its passkey, and scripted in `fakes`' signer as the member
+/// `mbr_7Q2` under it.
 fn chuck_a_member(fakes: &Fakes) -> NamedSigner {
-    fakes.member(
+    fakes.signer.member(
         &SignerId::new("chuck"),
-        &timber_fakes::person(MEMBER),
+        &timber_seams::MemberId::new("mbr_7Q2"),
         &acme(),
     );
     NamedSigner {
         root: Some(acme()),
-        ..promoter(
-            "chuck",
-            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme",
-        )
+        ..promoter("chuck", "mbr_7Q2@acme")
     }
 }
 
@@ -1270,86 +1262,6 @@ fn a_promotion_whose_claim_names_the_indexs_revision_holds_the_version() {
     assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
 }
 
-// Requirement: A layout counts a person's promotion by the host's copy of the
-// ledger; A layout that needs a ledger the host lacks is unreadable
-
-/// `pkg` 1.1.0, `chuck`'s promotion of it, and the claims a consumer's file
-/// that names him requires.
-fn chucks_promotion(fakes: &Fakes) -> (Located, Envelope, Vec<RequiredClaim>) {
-    let located = published(&fakes.store, "pkg", "1.1.0");
-    let act = moved_in(fakes, &located, Asker::Person, "chuck", None);
-    let required = files_given(fakes, &located, vec![chuck_a_member(fakes)]);
-    (located, act, required)
-}
-
-/// `chuck`'s key revoked since: his promotion that the drive's store holds,
-/// which counts for good, holds the version, and so does one that waits;
-/// one the store holds not is told by the key, and refused naming its
-/// fingerprint and the revocation's entry.
-#[test]
-fn a_persons_promotion_of_a_key_revoked_since_counts_only_where_the_store_holds_it() {
-    let member = timber_fakes::person(MEMBER);
-    for standing in [Standing::ForGood { entry: 20 }, Standing::Waits] {
-        let fakes = Fakes::new();
-        let (located, act, required) = chucks_promotion(&fakes);
-        let beta = timber_seams::ChannelId::new(
-            Some(timber_seams::ComponentName::new("pkg")),
-            timber_seams::ChannelName::new("beta"),
-        );
-        fakes.drive_store.append(&beta, &act, None).unwrap();
-        fakes.keys.revokes(&acme().domain, &member.key, 35);
-        fakes.keys.stands(&act.digest(), standing);
-        assert_eq!(
-            judged_for(&fakes, "main", &required, &located),
-            Ok(vec![]),
-            "{standing:?}"
-        );
-    }
-
-    let fakes = Fakes::new();
-    let (located, _, required) = chucks_promotion(&fakes);
-    fakes.keys.revokes(&acme().domain, &member.key, 35);
-    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
-    let key = timber_core::domain::fingerprint(&member.key);
-    assert!(
-        words.contains(&key) && words.contains("entry 35"),
-        "{words}"
-    );
-}
-
-/// A consumer whose file requires a promotion by `chuck` under a domain
-/// that the host holds no ledger of: the judging answers nothing, unreadable
-/// naming `chuck`, the root and the domain.
-#[test]
-fn a_layout_that_needs_a_ledger_the_host_lacks_is_unreadable() {
-    let fakes = Fakes::new();
-    let located = published(&fakes.store, "pkg", "1.1.0");
-    moved_in(&fakes, &located, Asker::Person, "chuck", None);
-    let chuck = chuck_a_member(&fakes);
-    fakes.keys.fault(
-        timber_fakes::KeysOp::Standing,
-        Fault::Unreadable("this host is attached to no account".into()),
-        Times::Once,
-    );
-    let required = files_given(&fakes, &located, vec![chuck]);
-    let on_index = fakes.store.claims_of(&located.index).unwrap();
-    match judge(
-        &fakes.seams(),
-        &governed(),
-        (&required, &provenance().signers),
-        &located,
-        &on_index,
-        &[],
-    ) {
-        Err(SeamError::Unreadable(not)) => {
-            for part in ["chuck", "acme", acme().domain.as_str()] {
-                assert!(not.what.contains(part), "{}", not.what);
-            }
-        }
-        other => panic!("judged {other:?}"),
-    }
-}
-
 // Requirement: A promotion that counts for nothing is named beside the
 // refusal; The given where neither writes a layout policy requires a
 // counted move
@@ -1441,7 +1353,6 @@ fn given_by_trusted(ids: &[&str]) -> (PolicyOf, Vec<RequiredClaim>) {
             checks: vec![],
             root: None,
             installations: None,
-            machines: None,
         })
         .collect();
     let promotion = RequiredClaim {

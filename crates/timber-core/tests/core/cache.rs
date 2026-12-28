@@ -323,7 +323,6 @@ fn a_build_whose_run_pushed_its_files_is_synced_only_at_a_digest_that_its_pass_n
         checks: vec![Check::new("test")],
         root: None,
         installations: None,
-        machines: None,
     }]);
     // Another run's bytes under the build's own name are no entry of it.
     written(write(&fakes.seams(), &site(), &b7e1()));

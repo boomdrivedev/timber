@@ -10,7 +10,6 @@
 // store writes it with. A test below checks it byte for byte.
 pub use timber_verify::events;
 pub mod alone;
-
 pub mod client;
 #[cfg(test)]
 mod cloud;

@@ -6,10 +6,9 @@
 //!
 //! With `TIMBER_VERIFY_CHANNELS=write` this program writes every case
 //! again: the stand-in instance signs each record as the workflow file and
-//! the branch that a job of `acme/shop` would run on, a plain SSH key made
-//! in memory, whose signature marks no touch, signs a person's move and a
-//! review, and no key is kept (no-credential-in-the-repository,
-//! no-gate-task-signs-with-a-persons-key). Without it, each case
+//! the branch that a job of `acme/shop` would run on, a member's device
+//! signs a person's move and a review, and every key is made in memory and
+//! none is kept (no-credential-in-the-repository). Without it, each case
 //! that the folder holds is one written here, and each one written here is
 //! there, so no example outlives its case.
 
@@ -22,14 +21,13 @@ use timber_fakes::form::ran;
 use timber_seams::{
     Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
     Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
-    Revision, RootFile, Satisfied, Seam, Signature, Signer, SignerId, Version, IN_TOTO,
+    Revision, RootFile, Satisfied, Seam, Signer, SignerId, Version,
 };
 use timber_verify::followed::{Bytes, Records};
 use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
-use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 use timber_verify::provenance::{Carried, Found, Provenance};
-use weir_sign::soft::{Made, SoftKey};
 
+use crate::keyless::member::{envelope, Device};
 use crate::keyless::StandIn;
 
 /// The publisher's policy: main's timber workflow records each build and
@@ -44,9 +42,6 @@ prefix = "v"
 
 [roots.acme]
 trusted_root = ".config/timber/roots/acme.json"
-
-[roots.people]
-domain = "sha256:4c1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee9be0c1a"
 
 [signers.main]
 workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main"
@@ -63,7 +58,7 @@ kinds = ["verdict"]
 checks = ["cli:test"]
 
 [signers.chuck]
-key = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@people"
+passkey = "mbr_7Q2@acme"
 kinds = ["review", "promotion"]
 
 [channels.shop.stable]
@@ -96,7 +91,7 @@ type Case = (&'static str, fn() -> Shop, &'static [&'static str]);
 const CASES: [Case; 10] = [
     ("a-bound-channels-move", a_bound_channels_move, &["ok"]),
     ("a-claim-missing", a_claim_missing, &["ok", "wanting"]),
-    ("a-members-review", a_members_review, &["wanting"]),
+    ("a-members-review", a_members_review, &["ok"]),
     ("a-persons-move", a_persons_move, &["no_signed_head", "ok"]),
     ("a-policy-file-missing", a_policy_file_missing, &["absent"]),
     (
@@ -193,6 +188,7 @@ struct Published {
 /// The publisher of `shop` and the records given of it.
 struct Shop {
     stand_in: StandIn,
+    chuck: Device,
     /// The root's bytes, which the policy's `acme` names too.
     root: Vec<u8>,
     records: Records,
@@ -207,6 +203,7 @@ impl Shop {
     fn new() -> Shop {
         let stand_in = StandIn::start();
         Shop {
+            chuck: stand_in.device("mbr_7Q2"),
             root: stand_in.root_bytes(),
             stand_in,
             records: Records {
@@ -250,20 +247,10 @@ impl Shop {
         Workflow::new(signer.clone(), self.stand_in.instance()).asking(self.stand_in.job())
     }
 
-    /// `claim` signed by chuck's plain SSH key, which marks no touch.
-    fn yes(claim: &Claim) -> Envelope {
-        let payload = claim.payload();
-        let sig = SoftKey::new(Made::Plain, 7).sign(NAMESPACE, &pae(IN_TOTO, &payload));
-        Envelope::signed(
-            IN_TOTO,
-            payload,
-            Signature {
-                signer: SignerId::new("chuck"),
-                keyid: String::new(),
-                sig: sig.into_bytes(),
-                material: None,
-            },
-        )
+    /// `claim` signed on chuck's device.
+    fn yes(&mut self, claim: &Claim) -> Envelope {
+        let bundle = self.stand_in.yes(&mut self.chuck, &claim.payload());
+        envelope(&bundle, "chuck")
     }
 
     /// `policy` landed at the revision `n` after `predecessor`, recorded
@@ -457,14 +444,12 @@ fn a_persons_move() -> Shop {
     let one = shop.publishes("0.1.0", 1, true);
     let two = shop.publishes("0.2.0", 2, true);
     let claim = Shop::move_to("beta", &one, None, Asker::Person, None);
-    let yes = Shop::yes(&claim);
+    let yes = shop.yes(&claim);
     let first = shop.moved(yes);
     shop.beta(&two, Some((&first, &one)));
     shop
 }
 
-/// A person's review that the policy asks for: the records hold no ledger to
-/// tell whose key signed it, so the move wants it.
 fn a_members_review() -> Shop {
     let mut shop = Shop::new();
     let asking = POLICY.replace(
@@ -473,7 +458,7 @@ fn a_members_review() -> Shop {
     );
     shop.lands(&asking, 1, None, MAIN);
     let one = shop.publishes("0.1.0", 1, true);
-    let review = Shop::yes(&Claim {
+    let review = shop.yes(&Claim {
         subject: one.artifact.clone(),
         kind: ClaimKind::Review,
         revision: one.revision.clone(),

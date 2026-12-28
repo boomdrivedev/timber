@@ -73,14 +73,14 @@
 //! ssh = "ssh-ed25519 QQQQ… qa@staging"
 //! kinds = ["test"]
 //!
-//! # A person, by the id of their principal in the trust domain that acme
-//! # pins: any key its ledger holds for them signs a person's move, and
-//! # they promote nothing.
+//! # A member of the account, under the trusted root the repository holds
+//! # at .config/timber/roots/acme.json: a person, whose passkey signs a
+//! # person's move, and who promotes nothing.
 //! [roots.acme]
-//! domain = "sha256:4c1f…"
+//! trusted_root = ".config/timber/roots/acme.json"
 //!
 //! [signers.chuck]
-//! key = "sha256:7c2f…@acme"
+//! passkey = "mbr_7Q2@acme"
 //! kinds = ["promotion"]
 //!
 //! [acceptance]
@@ -143,14 +143,12 @@
 //! A signer's table names exactly one key besides `kinds`, `checks` and
 //! `installations`, whose text is what its signer profile verifies it by, handed on whole so
 //! each signer profile reads its own
-//! (a-claim-counts-only-through-a-signer-the-policy-names). `key` lists
-//! a person as `<principal id>@<root>`, the id of their principal and the
-//! name of a `[roots]` table that pins a trust domain, and the signer is
-//! handed with that root's name and domain
-//! (a-policy-pins-its-trust-domain-by-its-first-entry); one with no `@`,
-//! an id of no digest's form, or a root that no table holds or that pins
-//! no domain, is unreadable naming the signer's table, as is a `passkey`.
-//! `installations`, on a
+//! (a-claim-counts-only-through-a-signer-the-policy-names). `passkey` lists
+//! a member as `<member id>@<root>`, the member id the root's authority
+//! certifies and the name of a `[roots]` table, and the signer is handed
+//! with that root's name and bytes, so the profile that verifies a member
+//! reads no file; one with no `@`, or naming a root no table holds, is
+//! unreadable naming the signer's table (143). `installations`, on a
 //! signer whose `kinds` hold `report`, lists the installations its reports
 //! count for, each one the file declares, written `<name>` where the file
 //! declares no component and `<component>.<name>` where it declares some
@@ -171,46 +169,16 @@
 //! `require` keeps its order, which fixes the first claim found wanting
 //! (absent-refused-and-unreadable-are-three-answers).
 //!
-//! A `[roots.<name>]` table names one of two, by its one key: a trusted
-//! root by `trusted_root`, the path from the repository's top of a file
-//! in Sigstore's trusted root form, which the reader takes from
-//! the same tree as the policy file, never from a checkout, and checks
-//! names a certificate authority and a log (143,
-//! the-policy-is-read-from-a-landed-revision,
-//! another-systems-root-counts-only-where-the-policy-names-it); or a
-//! trust domain it pins by `domain`, the domain's digest, `sha256:` and
-//! the lowercase hex of its first entry's leaf, answered among the
-//! domains the policy pins, in order by the root's name
-//! (a-policy-pins-its-trust-domain-by-its-first-entry,
-//! a-policy-root-names-a-trusted-roots-file-or-pins-a-trust-domain):
-//!
-//! ```toml
-//! [roots.local]
-//! domain = "sha256:9be0c1…"
-//! ```
-//!
-//! A table naming neither, both, a path that leaves the
+//! A `[roots.<name>]` table names one trusted root by `trusted_root`, the
+//! path from the repository's top of a file in Sigstore's trusted root
+//! form, which the reader takes from the same tree as the policy file, never
+//! from a checkout, and checks names a certificate
+//! authority and a log; the signer profile that verifies under it reads
+//! the rest (143, the-policy-is-read-from-a-landed-revision,
+//! another-systems-root-counts-only-where-the-policy-names-it). A table
+//! naming no `trusted_root`, a path that leaves the
 //! repository, a file the tree does not hold or one that is no such
-//! trusted root, or a `domain` of no digest's form, makes the file
-//! unreadable naming the table.
-//!
-//! A `[signers.<name>]` table may name `machines`, a root that pins a
-//! trust domain, in place of a key: its signer is every machine principal
-//! of that domain, answered with the root's name and the domain's digest
-//! as the revision read pins them, and it claims a report alone
-//! (a-policy-signer-names-every-machine-of-its-domain-for-reports,
-//! only-an-owner-adds-or-revokes-a-machines-key):
-//!
-//! ```toml
-//! [signers.machines]
-//! machines = "local"
-//! kinds = ["report"]
-//! ```
-//!
-//! A root no table names, a root of a trusted root's file, a kind but
-//! `report`, a `checks`, or a `require` of `[acceptance]`, `[layout]` or
-//! a channel that names the signer makes the file unreadable naming the
-//! table and what it names.
+//! trusted root makes the file unreadable naming the table.
 //!
 //! Each claim `[acceptance]` or a channel requires is answered with the
 //! artifacts it is asked of, read from its kind alone
@@ -460,15 +428,13 @@ use timber_seams::{
     given_upstream, AccessRefusal, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
     AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
-    PinnedDomain, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision,
-    RootFile, Seam, SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId, SoakTime,
-    Source, Suite, TargetProfile, TargetTable, Team, ToolTold, UnknownKey, WorkflowPolicy,
+    InstallationAddress, InstallationName, Keeping, NamedSigner, OutputName, Policy,
+    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Root, RootFile, Seam,
+    SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId, SoakTime, Source, Suite,
+    TargetProfile, TargetTable, Team, ToolTold, UnknownKey, WorkflowPolicy,
 };
 use toml::Spanned;
 use weir_cadence::Schedule;
-
-use crate::trust::Roots;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
 pub use integrations::no_such_adapter;
@@ -492,27 +458,9 @@ mod tests;
 /// The policy file, at the root of the revision's tree.
 pub const POLICY_FILE: &str = ".config/timber.toml";
 
-/// The key of a `[roots.<name>]` table that names a trusted root: the
-/// path, in the repository, of its file (143).
+/// The one key of a `[roots.<name>]` table: the path, in the repository,
+/// of the trusted root it names (143).
 const TRUSTED_ROOT: &str = "trusted_root";
-
-/// The key of a `[roots.<name>]` table that pins a trust domain: the
-/// domain's digest, the leaf of its first entry
-/// (a-policy-pins-its-trust-domain-by-its-first-entry).
-const DOMAIN: &str = "domain";
-
-/// The key of a `[signers.<name>]` table that names every machine
-/// principal of the trust domain a `[roots.<name>]` table pins, by that
-/// table's name, in place of a key
-/// (a-policy-signer-names-every-machine-of-its-domain-for-reports).
-const MACHINES: &str = "machines";
-
-/// What a `[roots.<name>]` table names: a trusted root's file, read, or
-/// the trust domain it pins.
-enum RootTable {
-    Trusted(RootFile),
-    Domain(Digest),
-}
 
 /// A file that the revision or the checkout read holds, by its path in
 /// the repository, as its reader answers it: `None` where it holds none.
@@ -680,24 +628,12 @@ struct InstallationTable {
 }
 
 /// The file at a revision, parsed whole, with its signers read, by name
-/// and as written in the file's order, each member with its root, each
-/// root file it names, by name, with its path and its digest, and the
-/// trust domains its roots pin, in order by the root's name.
+/// and as written in the file's order, each member with its root, and
+/// each root file it names, by name, with its path and its digest.
 struct Read {
     file: File,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
-    domains: Vec<PinnedDomain>,
-    roots: Vec<RootFile>,
-}
-
-/// What `[signers]` and `[roots]` hold: the signers in the file's order,
-/// each trust domain a root pins, and each trusted root's file, each in
-/// order by the root's name.
-#[derive(Clone, Default)]
-struct Signed {
-    written: Vec<NamedSigner>,
-    domains: Vec<PinnedDomain>,
     roots: Vec<RootFile>,
 }
 
@@ -1019,19 +955,14 @@ impl Parsed {
         at.unknown = unknown;
         at.text = Some(text);
         let signed = at.signers_of(&file, blob);
-        let Signed {
-            written,
-            domains,
-            roots,
-        } = signed.clone().unwrap_or_default();
+        let (written, roots) = signed.clone().unwrap_or_default();
         at.read = Some(Read {
             file,
             signers: by_name(&written),
             written,
-            domains,
             roots,
         });
-        Ok((at, signed.map(|signed| signed.written)))
+        Ok((at, signed.map(|(written, _)| written)))
     }
 
     /// Each key of the file that timber does not know, as the policy at
@@ -1040,54 +971,30 @@ impl Parsed {
         self.unknown.iter().map(|key| key.at(revision)).collect()
     }
 
-    /// The signers `file` names, in its order, each trust domain it pins,
-    /// and each trusted root it names, its file read through `blob`.
-    fn signers_of(&self, file: &File, blob: Blob) -> SeamResult<Signed> {
+    /// The signers `file` names, in its order, and each root it names, its
+    /// file read through `blob`.
+    fn signers_of(&self, file: &File, blob: Blob) -> SeamResult<(Vec<NamedSigner>, Vec<RootFile>)> {
         let unreadable = |said: String| self.unreadable(said);
-        let mut roots = Roots::new();
-        let mut domains = Vec::new();
+        let mut roots = BTreeMap::new();
         let mut files = Vec::new();
         for (name, table) in &file.roots {
-            match root(name, table, self.from.holder(), blob)?.map_err(unreadable)? {
-                RootTable::Trusted(file) => {
-                    files.push(file);
-                    roots.insert(name.clone(), None);
-                }
-                RootTable::Domain(domain) => {
-                    domains.push(PinnedDomain {
-                        root: name.clone(),
-                        domain: domain.clone(),
-                    });
-                    roots.insert(name.clone(), Some(domain));
-                }
-            }
+            let (read, path) = root(name, table, self.from.holder(), blob)?.map_err(unreadable)?;
+            files.push(RootFile {
+                name: name.clone(),
+                path,
+                digest: Digest::of(&read.bytes),
+            });
+            roots.insert(name.clone(), read);
         }
         let mut written = Vec::new();
         for (name, table) in &file.signers {
-            let named = match table.get(MACHINES) {
-                Some(value) => every_machine(name.as_ref(), table, value, &roots),
-                None => crate::trust::signer(name.as_ref(), table, &roots),
-            }
-            .map_err(unreadable)?;
+            let named = crate::trust::signer(name.as_ref(), table, &roots).map_err(unreadable)?;
             written.push((name.span().start, named));
         }
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
         reporters_installations(file, &written).map_err(unreadable)?;
-        Ok(Signed {
-            written,
-            domains,
-            roots: files,
-        })
-    }
-
-    /// Each trust domain the file pins, in order by the root's name; none
-    /// where there is no file
-    /// (a-policy-pins-its-trust-domain-by-its-first-entry).
-    pub fn domains(&self) -> Vec<PinnedDomain> {
-        self.read
-            .as_ref()
-            .map_or_else(Vec::new, |read| read.domains.clone())
+        Ok((written, files))
     }
 
     /// The signers of `[signers]`, in the file's order, each as every
@@ -2948,9 +2855,8 @@ fn after(
 /// installation and a soak time as a soak
 /// (a-soak-names-an-installation-and-a-duration-in-timber-and-weir). The
 /// words that make the file unreadable where one names a signer it does
-/// not hold, or a signer of every machine, which claims a report alone; is
-/// a check in an audience's table, judged of a version's files; names a
-/// suite, an installation or a soak time in an
+/// not hold; is a check in an audience's table, judged of a version's
+/// files; names a suite, an installation or a soak time in an
 /// audience's table, judged before any installation runs a version; names
 /// `check` on a kind but a verdict or a check, or none or a tag on a
 /// check, a suite on a kind but a test or of no characters, an
@@ -3093,12 +2999,6 @@ fn claims_of(
                     "{table} requires a claim of the signer {id}, which [signers] does not name"
                 )
             })?;
-            if let Some(machines) = &held.machines {
-                return Err(format!(
-                    "{table} requires a claim of the signer {id}, every machine of the root {}, which claims a report alone, and no require names a report: a report is required of the installations an after names, by the channel it makes (C.10)",
-                    machines.root
-                ));
-            }
             if let (Within::Channel(component), ClaimKind::Report, Some(installation), Some(list)) =
                 (within, kind, &entry.installation, &held.installations)
             {
@@ -3295,61 +3195,26 @@ fn channel_policy(
     })
 }
 
-/// The `[roots.<name>]` table `table`: the trusted root's file its key
-/// `trusted_root` names by its path in the repository, as `blob` answers
-/// it in the tree read, `holder` as an answer names it, which parses as Sigstore's trusted root
-/// naming a certificate authority and a log (143,
-/// another-systems-root-counts-only-where-the-policy-names-it), or the
-/// trust domain its key `domain` pins by its digest
-/// (a-policy-pins-its-trust-domain-by-its-first-entry), one of the two;
-/// git's answer where it cannot read the tree, and the words why the
-/// table cannot be read otherwise. Beside a trusted root, the path its
-/// file is read at.
+/// `[roots.<name>]` read as the root a policy names: the file its one
+/// key, `trusted_root`, names by its path in the repository, as `blob`
+/// answers it in the tree read, `holder` as an answer names it, which
+/// parses as Sigstore's trusted root naming a certificate authority and a
+/// log (143,
+/// another-systems-root-counts-only-where-the-policy-names-it); git's
+/// answer where it cannot read the tree, and the words why the table
+/// cannot be read otherwise. Beside the root, the path its file is read at.
 fn root(
     name: &str,
     table: &toml::Table,
     holder: &str,
     blob: Blob,
-) -> SeamResult<Result<RootTable, String>> {
+) -> SeamResult<Result<(Root, String), String>> {
     let header = format!("[roots.{name}]");
-    match (table.get(TRUSTED_ROOT), table.get(DOMAIN)) {
-        (Some(_), Some(_)) => Ok(Err(format!(
-            "{header} names both {TRUSTED_ROOT} and {DOMAIN}, and a root names one of the two: a trusted root's file or the trust domain it pins"
-        ))),
-        (None, None) => Ok(Err(format!(
-            "{header} names neither {TRUSTED_ROOT} nor {DOMAIN}, and a root names one of the two: {TRUSTED_ROOT}, the path in the repository of the trusted root it names, or {DOMAIN}, the digest of the trust domain it pins"
-        ))),
-        (None, Some(value)) => Ok(domain(&header, value).map(RootTable::Domain)),
-        (Some(value), None) => {
-            Ok(trusted_root(name, &header, value, holder, blob)?
-                .map(RootTable::Trusted))
-        }
-    }
-}
-
-/// The trust domain `value`, a root's `domain`, pins: `sha256:` and 64
-/// lowercase hexadecimal digits, or the words why `header` cannot be
-/// read (a-policy-pins-its-trust-domain-by-its-first-entry).
-fn domain(header: &str, value: &toml::Value) -> Result<Digest, String> {
-    let form =
-        "a domain is `sha256:` and 64 lowercase hexadecimal digits, the leaf of its first entry";
-    let Some(written) = value.as_str() else {
-        return Err(format!("{header} {DOMAIN} is not a string; {form}"));
+    let Some(value) = table.get(TRUSTED_ROOT) else {
+        return Ok(Err(format!(
+            "{header} names no {TRUSTED_ROOT}, the path in the repository of the trusted root it names"
+        )));
     };
-    Digest::parse(written)
-        .map_err(|bad| format!("{header} names {DOMAIN} = {written:?}: {bad}; {form}"))
-}
-
-/// The trusted root `value`, a root's `trusted_root`, names by its path
-/// in the repository, read through `blob` from what `holder` names; git's answer where it cannot
-/// read the tree, and the words why `header` cannot be read otherwise.
-fn trusted_root(
-    name: &str,
-    header: &str,
-    value: &toml::Value,
-    holder: &str,
-    blob: Blob,
-) -> SeamResult<Result<RootFile, String>> {
     let Some(written) = value.as_str() else {
         return Ok(Err(format!(
             "{header} {TRUSTED_ROOT} is not a path, the path in the repository of the trusted root it names"
@@ -3366,17 +3231,20 @@ fn trusted_root(
         )));
     };
     Ok(trusted(&bytes)
-        .map(|_| RootFile {
-            name: name.to_string(),
-            path: path.clone(),
-            digest: Digest::of(&bytes),
+        .map(|_| {
+            (
+                Root {
+                    name: name.to_string(),
+                    bytes,
+                },
+                path.clone(),
+            )
         })
         .map_err(|said| format!("{header} names {path}, which is no trusted root: {said}")))
 }
 
-/// Each trusted root the policy file `text` names, by its name, with the
-/// path of its file as [`root`] reads it, and no root that pins a trust
-/// domain, which names no file; none where the file or a root's table
+/// Each root the policy file `text` names, by its name, with the path of
+/// its file as [`root`] reads it; none where the file or a root's table
 /// breaks its form, which [`Parsed::new`] answers in its own words.
 pub(crate) fn roots_named(text: &[u8]) -> Option<BTreeMap<String, String>> {
     let file: toml::Table = toml::from_str(std::str::from_utf8(text).ok()?).ok()?;
@@ -3386,100 +3254,11 @@ pub(crate) fn roots_named(text: &[u8]) -> Option<BTreeMap<String, String>> {
     roots
         .as_table()?
         .iter()
-        .filter(|(_, table)| table.get(DOMAIN).is_none())
         .map(|(name, table)| {
             let path = inside(table.get(TRUSTED_ROOT)?.as_str()?)?;
             Some((name.clone(), path))
         })
         .collect()
-}
-
-/// `[signers.<name>]`, `table`, read as the signer of every machine
-/// principal of the trust domain that the root its `machines`, `value`,
-/// names pins: its table's name, the root's name as what verifies it, the
-/// kinds its table names, and the root and the domain's digest, as the
-/// revision read pins it
-/// (a-policy-signer-names-every-machine-of-its-domain-for-reports).
-/// Its `installations` narrow its reports as any signer's do
-/// (a-report-signer-that-names-installations-counts-only-for-them).
-/// Why it cannot be read otherwise: another key beside `machines`, `kinds`
-/// and `installations`; a root that `roots` does not hold, or one of a trusted root's
-/// file, which pins no trust domain;
-/// `checks`, or a kind but `report`, since a machine's key signs only for
-/// its machine (only-an-owner-adds-or-revokes-a-machines-key).
-fn every_machine(
-    name: &str,
-    table: &toml::Table,
-    value: &toml::Value,
-    roots: &Roots,
-) -> Result<NamedSigner, String> {
-    let header = format!("[signers.{name}]");
-    let mut others: Vec<&str> = table
-        .keys()
-        .map(String::as_str)
-        .filter(|key| !matches!(*key, MACHINES | "kinds" | "checks" | "installations"))
-        .collect();
-    if !others.is_empty() {
-        others.insert(0, MACHINES);
-        others.sort_unstable();
-        return Err(format!(
-            "{header} names {} besides kinds, checks and installations, and a signer is verified by one key",
-            others.join(", ")
-        ));
-    }
-    let root = value
-        .as_str()
-        .ok_or_else(|| format!("{header} {MACHINES} is not a string"))?;
-    let Some(domain) = roots.get(root).and_then(Option::as_ref) else {
-        let why = if roots.contains_key(root) {
-            format!("[roots.{root}] names a trusted root's file and pins no trust domain")
-        } else {
-            "no [roots] table holds it".to_string()
-        };
-        return Err(format!(
-            "{header} names every machine of the root {root}, and {why}: a signer of every machine is named under a root that pins a trust domain, [roots.{root}] {DOMAIN}"
-        ));
-    };
-    if table.contains_key("checks") {
-        return Err(format!(
-            "{header} names checks, and a signer of every machine claims a report alone, which names no check"
-        ));
-    }
-    let kinds: Vec<ClaimKind> = match table.get("kinds") {
-        Some(kinds) => kinds
-            .clone()
-            .try_into()
-            .map_err(|e: toml::de::Error| format!("{header} kinds: {e}"))?,
-        None => Vec::new(),
-    };
-    let installations = match table.get("installations") {
-        Some(named) => Some(
-            named
-                .clone()
-                .try_into()
-                .map_err(|e: toml::de::Error| format!("{header} installations: {e}"))?,
-        ),
-        None => None,
-    };
-    if let Some(other) = kinds.iter().find(|kind| **kind != ClaimKind::Report) {
-        return Err(format!(
-            "{header} names {} among its kinds, and a signer of every machine claims a report alone: a machine's key signs only for its machine",
-            other.name()
-        ));
-    }
-    Ok(NamedSigner {
-        id: SignerId::new(name),
-        verified_by: root.to_string(),
-        kinds,
-        checks: Vec::new(),
-        root: None,
-        installations,
-        machines: Some(Machines {
-            root: root.to_string(),
-            domain: domain.clone(),
-            machine: None,
-        }),
-    })
 }
 
 /// `written`, a path in the repository from its top, as git names it,
@@ -3740,10 +3519,6 @@ impl Policy for Parsed {
 
     fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
         Ok(self.held(revision)?.signers())
-    }
-
-    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
-        Ok(self.held(revision)?.domains())
     }
 
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {

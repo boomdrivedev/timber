@@ -49,7 +49,6 @@ fn forge() -> NamedSigner {
         checks: vec![Check::new(X64.1), Check::new(ARM64.1)],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 

@@ -27,9 +27,8 @@ use std::path::{Path, PathBuf};
 use timber_core::reading::{followed, Stated};
 use timber_seams::{
     ActionCommit, Audience, ChannelId, ChannelPattern, Declarations, DeclaredInstallation,
-    InstallationName, Keeping, NamedSigner, PinnedDomain, Policy, PolicyChannels, Required,
-    Revision, SeamError, SeamResult, Secrets, SignedOver, Source, ToolTold, UnknownKey,
-    WorkflowPolicy,
+    InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, Required, Revision, SeamError,
+    SeamResult, Secrets, SignedOver, Source, ToolTold, UnknownKey, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
@@ -379,10 +378,6 @@ impl Policy for PolicyFile {
 
     fn signers(&self, revision: &Revision) -> SeamResult<Vec<NamedSigner>> {
         Ok(self.at(revision)?.signers())
-    }
-
-    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
-        Ok(self.at(revision)?.domains())
     }
 
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {

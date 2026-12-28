@@ -973,7 +973,6 @@ fn a_layout_holds_a_version_only_on_a_result_that_says_its_check_passed() {
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
             installations: None,
-            machines: None,
         };
         let required = RequiredClaim {
             kind: ClaimKind::Verdict,
@@ -1034,7 +1033,6 @@ fn standing(
             checks: vec![Check::new(TEST)],
             root: None,
             installations: None,
-            machines: None,
         }],
         asked_of: AskedOf::Every,
     };

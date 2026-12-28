@@ -21,14 +21,14 @@ use timber_seams::{
     catalogue, Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask,
     Cause, ChannelId, ChannelName, Check, CheckWanting, Claim, ClaimKind, Component, ComponentName,
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, Executor, InstallationName,
-    InstallationReport, Moved, NamedResult, NamedSigner, Outcome, OutputName, Promotion,
+    InstallationReport, MemberId, Moved, NamedResult, NamedSigner, Outcome, OutputName, Promotion,
     PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
     SignedAs, Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome,
     TestResult, Unbuilt, Unmet, Verdict, Version, Why,
 };
 use timber_verify::profiles::signer::host_key::{NAMESPACE, RESULT_NAMESPACE};
 
-pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
+fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
     NamedSigner {
         id: SignerId::new(id),
         verified_by: format!("{id}'s key"),
@@ -36,11 +36,10 @@ pub(crate) fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSign
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
-pub(crate) fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredClaim {
+fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) -> RequiredClaim {
     RequiredClaim {
         kind,
         check: None,
@@ -52,7 +51,7 @@ pub(crate) fn wanted(kind: ClaimKind, signer: NamedSigner, asked_of: AskedOf) ->
     }
 }
 
-pub(crate) fn provenance() -> RequiredClaim {
+fn provenance() -> RequiredClaim {
     wanted(
         ClaimKind::Provenance,
         named(HOST, &[ClaimKind::Provenance], &[]),
@@ -73,7 +72,7 @@ fn tested() -> RequiredClaim {
 }
 
 /// A channel's policy requiring `claims`, promoted by `main`.
-pub(crate) fn channel(claims: Vec<RequiredClaim>) -> Required {
+fn channel(claims: Vec<RequiredClaim>) -> Required {
     let main = named("main", &[ClaimKind::Promotion], &[]);
     Required::Channel {
         claims,
@@ -86,7 +85,7 @@ pub(crate) fn channel(claims: Vec<RequiredClaim>) -> Required {
 /// A world whose `lib` was published at its head, each output's build
 /// carrying the landing's passing `test` and its task's passing verdict,
 /// the claims each version requires being `each_version`.
-pub(crate) fn published(each_version: Vec<RequiredClaim>) -> (World, Published) {
+fn published(each_version: Vec<RequiredClaim>) -> (World, Published) {
     let world = World::new();
     for o in ["lib-pack", "lib-docs"] {
         world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
@@ -202,13 +201,13 @@ fn named_version(version: &str) -> Subject {
     Subject::Named(Version::new(version))
 }
 
-pub(crate) fn count(world: &World, required: &Required) -> Count {
+fn count(world: &World, required: &Required) -> Count {
     judged(world, &named_version("0.2.0"), required)
         .expect("the check answered")
         .1
 }
 
-pub(crate) fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
+fn wanting(count: Count) -> (Digest, RequiredClaim, WhyWanting) {
     match count.clone() {
         Count::Wanting {
             artifact,
@@ -280,13 +279,7 @@ fn counts(world: &World) -> (usize, usize, usize) {
 
 /// A claim of `kind` about `subject` for the head, signed by `signer`
 /// and attached.
-pub(crate) fn attach(
-    world: &World,
-    subject: &Digest,
-    kind: ClaimKind,
-    signer: &str,
-    body: serde_json::Value,
-) {
+fn attach(world: &World, subject: &Digest, kind: ClaimKind, signer: &str, body: serde_json::Value) {
     let theirs = FakeSigner::new();
     theirs.hold(&SignerId::new(signer));
     let claim = Claim {
@@ -1979,11 +1972,7 @@ fn claims_that_cannot_be_read_are_unreadable_naming_the_digest() {
 
 /// `name` of `lib`, of `policy`, bound to `bound_to` where it names one,
 /// coming after no installation and taking no prerelease.
-pub(crate) fn declared(
-    name: &str,
-    policy: PromotionPolicy,
-    bound_to: Option<&str>,
-) -> DeclaredChannel {
+fn declared(name: &str, policy: PromotionPolicy, bound_to: Option<&str>) -> DeclaredChannel {
     DeclaredChannel {
         channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name)),
         policy,
@@ -2243,7 +2232,7 @@ proptest! {
             signer: SignerId::new(signer),
             expired,
             ran: ran.clone(),
-            member: (listed == "member").then(|| timber_fakes::person(MEMBER)),
+            member: (listed == "member").then(|| MemberId::new(MEMBER)),
         };
         let expected = match (asker, ran) {
             (Asker::Person, None) => Ok(()),
@@ -2679,7 +2668,7 @@ fn the_member_test_refuses_a_persons_move_by_a_host_key_and_passes_a_members_and
     );
 
     let by_member = person_made_through(&world, CHUCK, chuck());
-    assert_eq!(by_member.member, Some(timber_fakes::person(MEMBER)));
+    assert_eq!(by_member.member, Some(MemberId::new(MEMBER)));
     assert_eq!(check::member(&channel, Asker::Person, &by_member), Ok(()));
 }
 
@@ -4575,93 +4564,6 @@ fn claim_form_counts_no_summary_of_another_policy() {
     assert_eq!(claim, rebuild());
     let signer = SignerId::new("verifier");
     assert_eq!(why, WhyWanting::Unmatched { signer });
-}
-
-// Requirement: A person's move counts only through a member's signature
-
-/// `stable`, bound to `beta`, promoted by `ci` and moved by a person
-/// through `approvers`, and what [`check::signed`] tells of its move by
-/// `signer` of `asker`'s kind.
-fn signed_through(
-    world: &World,
-    approvers: Vec<NamedSigner>,
-    signer: &str,
-    asker: Asker,
-) -> SeamResult<check::Signed> {
-    let (stable, required) = stable_of(PromotionPolicy::Auto);
-    let required = crate::world::naming(&required, approvers);
-    let promotion = Promotion {
-        asked_by: None,
-        asker: Some(asker),
-        cause: (asker == Asker::Ci).then(a_publish),
-        ..a_move(None, "0.2.0")
-    };
-    let signer = SignerId::new(signer);
-    let device = FakeSigner::new();
-    device.hold(&signer);
-    let envelope = device
-        .sign(&promotion.claim(Revision::new("4f2a9c1")), &signer)
-        .unwrap();
-    check::signed(
-        &world.fakes.seams(),
-        &stable,
-        &required,
-        &envelope,
-        &promotion,
-        None,
-    )
-}
-
-/// A move that `chuck`, a member, signed: told as made by the member, and
-/// how it stands is asked once, of the domain that the member's root pins.
-#[test]
-fn a_members_move_is_told_with_how_it_stands_in_the_ledger_its_root_pins() {
-    let world = World::new();
-    let signed = signed_through(&world, vec![chuck()], CHUCK, Asker::Person).unwrap();
-    assert_eq!(signed.made.member, Some(timber_fakes::person(MEMBER)));
-    assert!(signed.stands.is_some());
-    assert_eq!(signed.counts(), Ok(()));
-    let calls = world.fakes.keys.calls();
-    assert_eq!(calls.len(), 1, "{calls:?}");
-    assert_eq!(
-        calls[0].given["domain"],
-        crate::world::acme().domain.as_str()
-    );
-}
-
-/// A person's move that the host key `desk` signed, listed as an approver:
-/// refused naming `desk` and that a member signs it, no ledger asked.
-#[test]
-fn a_persons_move_a_host_key_signed_is_refused_and_asks_no_ledger() {
-    let world = World::new();
-    let desk = named("desk", &[ClaimKind::Promotion], &[]);
-    let Err(SeamError::Refused(not)) =
-        signed_through(&world, vec![desk, chuck()], "desk", Asker::Person)
-    else {
-        panic!("a host key's move was told as a person's")
-    };
-    assert_eq!(
-        not.why,
-        Why::NotAMember {
-            channel: stable_of(PromotionPolicy::Auto).0.channel,
-            signer: SignerId::new("desk"),
-        }
-    );
-    assert_eq!(world.fakes.keys.calls(), vec![]);
-}
-
-/// The policy's move that `ci` signed, under a policy that lists `chuck`:
-/// told and counted, and the keys' seam asked nothing, though no ledger of
-/// the domain is held.
-#[test]
-fn a_ci_signature_under_a_policy_that_lists_a_person_asks_no_ledger() {
-    let world = World::new();
-    let mut elsewhere = chuck();
-    elsewhere.root.as_mut().unwrap().domain = Digest::of(b"a domain with no ledger here");
-    let signed = signed_through(&world, vec![elsewhere], "ci", Asker::Ci).unwrap();
-    assert_eq!((signed.asker, &signed.stands), (Asker::Ci, &None));
-    assert_eq!(signed.counts(), Ok(()));
-    assert_eq!(world.fakes.keys.calls(), vec![]);
 }
 
 // Requirement: What a claim states of its executor counts for nothing by

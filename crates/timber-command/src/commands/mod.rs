@@ -5,11 +5,10 @@
 //! none.
 
 pub mod apply;
+pub mod bundle;
 pub mod check;
 pub mod follow;
 pub mod init;
-pub mod keys;
-pub mod ledger;
 pub mod policy;
 pub mod promote;
 pub mod prune;
@@ -18,7 +17,6 @@ pub mod push;
 pub mod qualify;
 pub mod rebuild;
 pub mod serve;
-pub mod signed_file;
 pub mod status;
 pub mod sync;
 pub mod verify;

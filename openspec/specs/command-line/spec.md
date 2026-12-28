@@ -11,11 +11,11 @@ program.
 ### Requirement: Each command calls the one core and renders its answer
 
 `timber publish`, `timber verify`, `timber status`, `timber
-sync`, `timber push`, `timber rebuild`, `timber promote`,
-`timber policy` and `timber init` SHALL each turn their arguments into
-one question to the core and render the core's answer; no command SHALL
-read a seam, a file of the record or the history itself, or compute a
-version, a digest, a signer or a channel of its own (56, core.31).
+sync`, `timber push`, `timber rebuild`, `timber promote` and
+`timber policy` SHALL each turn their arguments into one question to
+the core and render the core's answer; no command SHALL read a seam, a
+file of the record or the history itself, or compute a version, a
+digest, a signer or a channel of its own (56, core.31).
 
 #### Scenario: The same answer through the command line
 
@@ -510,18 +510,18 @@ with the worst code among them (51, 54, 57, 99).
 - **WHEN** `timber sync` runs over the fakes for a revision whose verdicts name one build identity the store holds no entry for, in a checkout whose lockfile pins one version the store names nothing of
 - **THEN** it answers the entry and the pin absent, and exits 0
 
-### Requirement: Promote is bound by the host's bindings and signs nothing but its store's head
+### Requirement: Promote is bound by the host's bindings and signs nothing
 
 `timber promote` SHALL be bound by the host's bindings file or the
 givens: the landing, the policy, the store opened and never made, the
-drive store of the drive's store, the host's signer to sign its store's
-head alone, and every other signer profile verify-only. It SHALL sign no
-claim, and SHALL make no host key (118, `only-the-gate-accepts-or-promotes`).
+drive store of the drive's store, and every signer profile verify-only. It
+SHALL sign nothing, and SHALL read and make no host key (118,
+`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A promote with a ledger and a signer written
 
 - **WHEN** `timber promote --signed` runs with a move a member signed on a host whose file names a `[signing]` signer
-- **THEN** the move is appended to the chain in the drive's store, that signer signs no claim, and the store it is bound to is not made
+- **THEN** the move is appended to the chain in the drive's store, that signer signs nothing, and the store it is bound to is not made
 
 ### Requirement: Promote prints the move
 
@@ -811,6 +811,30 @@ among it, value for value (57).
 - **WHEN** `timber promote 0.2.0 --to stable` runs over the fakes for a version every claim counts for, while `stable` is at 0.1.0
 - **THEN** it prints `stable`, 0.2.0 and 0.1.0 with their indexes, the head's digest as the predecessor and the policy's revision, the exit is 0, and the chain holds nothing new
 
+### Requirement: Promote records a signed move given as a Sigstore bundle
+
+`timber promote --signed <path>` SHALL read the file at `path`, a
+Sigstore bundle holding the member's signed move as a DSSE envelope,
+and hand it to the core to record, taking `--branch`, `--drive` and
+`--json` beside it and no version, `--to`, `--back`, `--from` or
+`--component`. A file that cannot be read or is no such bundle SHALL
+be unreadable naming the path, and the core SHALL not be asked.
+
+#### Scenario: A signed move recorded
+
+- **WHEN** `timber promote --signed yes.sigstore.json --json` runs over the fakes with a move `chuck` signed
+- **THEN** the printed JSON is the core's answer value for value, naming the claim's digest, and the exit is 0
+
+#### Scenario: A signed move and a version together
+
+- **WHEN** `timber promote 0.2.0 --signed yes.sigstore.json` is run
+- **THEN** it exits 2 naming the arguments it cannot take together, and the core is not asked
+
+#### Scenario: A file that is no bundle
+
+- **WHEN** `timber promote --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
+- **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
+
 ### Requirement: Apply converges one installation
 
 `timber apply <installation>` SHALL ask the core's apply for that
@@ -985,6 +1009,31 @@ the core's answer, the statement to sign among it.
 - **WHEN** `timber policy` runs at a head whose approvers of each channel are its counted approvers
 - **THEN** it shows no change that waits
 
+### Requirement: Policy records a signed policy given as a Sigstore bundle
+
+`timber policy --signed <path>` SHALL read the file at `path`, a Sigstore
+bundle that holds a member's signed policy as a DSSE envelope, and SHALL
+hand it to the core to record. It SHALL take `--branch`, `--drive` and
+`--json` beside it. A file that cannot be read, or is no such bundle,
+SHALL be unreadable naming the path, and the core SHALL not be asked. It
+SHALL print the revision, the policy's digest, the member and each channel
+that the signed policy counts for.
+
+#### Scenario: A signed policy recorded
+
+- **WHEN** `timber policy --signed yes.sigstore.json` runs over the fakes with a signed policy that `chuck`, `stable`'s counted approver, signed over the head
+- **THEN** it prints the head's revision, the policy's digest, `chuck` and `stable`, and the exit is 0
+
+#### Scenario: A signed policy refused
+
+- **WHEN** `timber policy --signed yes.sigstore.json` runs with a signed policy that `alice`, who is no counted approver, signed
+- **THEN** it exits 1, naming `alice` and, for `stable`, `chuck` as who may sign
+
+#### Scenario: A file that is no bundle
+
+- **WHEN** `timber policy --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
+- **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
+
 ### Requirement: Sync names where each public package came from
 
 Sync's answer SHALL name each public package held as fetched from its
@@ -1106,8 +1155,8 @@ is left for.
 
 ### Requirement: Init sets up each installation
 
-`timber init` with no subcommand and no key of an owner's SHALL set up each
-installation of the policy, and take `--branch` (by default `main`), `--drive` and `--json`.
+`timber init` with no subcommand SHALL set up each installation of the
+policy, and take `--branch` (by default `main`), `--drive` and `--json`.
 Its drive SHALL be `--drive`, else `TIMBER_DRIVE`, else `local`. It SHALL
 write no file of the checkout, and `timber init actions` SHALL stay a
 command of its own
@@ -1362,153 +1411,3 @@ reads one only at the beginning of a line.
 
 - **WHEN** a store at `https://[::1]:5000/v2/` cannot be read, and the reason names that address
 - **THEN** the command prints `https://[::1]:5000/v2/` in the reason, character for character
-
-### Requirement: Policy shows the trust domains it pins
-
-`timber policy` SHALL show, beneath the keeping time, each root that
-pins a trust domain, with its name and the domain's digest, or that the
-policy pins none, and its JSON SHALL carry them as `domains`, value for
-value with the core's answer
-(`a-policy-pins-its-trust-domain-by-its-first-entry`).
-
-#### Scenario: A pinned domain shown
-
-- **WHEN** `timber policy` runs at a head whose policy file holds `[roots.local]` with `domain = "sha256:9be0…"`
-- **THEN** it shows the root `local` pinning `sha256:9be0…`, and with `--json` the document's `domains` names `local` with that digest, and the exit is 0
-
-#### Scenario: No domain pinned
-
-- **WHEN** `timber policy --json` runs at a head whose policy file pins no domain
-- **THEN** the document's `domains` answers `ok` with an empty list as its value, in the form of `cache` and `channels` beside it
-
-### Requirement: Init with an owner's key takes no repository and no drive
-
-`timber init` given `--key` or `--second-key` SHALL set up no installation,
-take `--json` beside them and refuse `--branch` and `--drive`, read no
-repository and no landing, and make or answer the host's local trust
-domain whatever folder it runs in and whatever drive `TIMBER_DRIVE`
-names.
-
-#### Scenario: init outside any repository
-
-- **WHEN** the built binary runs `timber init --second-key <file>` in a folder that is no git repository, on a host whose ledger holds no entry
-- **THEN** it is refused naming `--key` and exits 1, and reads no repository
-
-### Requirement: Policy shows each signer of every machine under its root
-
-`timber policy` SHALL show, beneath each root that pins a trust domain,
-each signer of every machine that names that root, saying that every
-machine of the domain reports through it. Its JSON SHALL carry each such
-signer among the layout's signers with its root and the domain's
-digest, value for value with the core's answer
-(`a-policy-signer-names-every-machine-of-its-domain-for-reports`).
-
-#### Scenario: Every machine of local shown
-
-- **WHEN** `timber policy` runs at a head whose policy file holds `[roots.local]` with `domain = "sha256:9be0…"`, and `[signers.machines]` with `machines = "local"` and `kinds = ["report"]`
-- **THEN** it shows `local` pinning `sha256:9be0…` and, beneath it, every machine of it reporting through `machines`, and with `--json` the layout's signer `machines` names the root `local` and that digest, and the exit is 0
-
-#### Scenario: A pinned root no signer names
-
-- **WHEN** `timber policy` runs at a head whose policy file pins `sha256:9be0…` under `[roots.local]` and names no signer of every machine
-- **THEN** it shows `local` pinning `sha256:9be0…` and nothing beneath it, as before
-
-### Requirement: Promote records a signed move given as a DSSE envelope
-
-`timber promote --signed <path>` SHALL read the file at `path`, a DSSE
-envelope in JSON with one signature, and hand it to the core to record,
-taking `--branch`, `--drive` and `--json` beside it and no version,
-`--to`, `--back`, `--from` or `--component`. A file that cannot be read
-or is no such envelope SHALL be unreadable naming the path, and the core
-SHALL not be asked.
-
-#### Scenario: A signed move recorded
-
-- **WHEN** `timber promote --signed yes.json --json` runs over the fakes with a move `chuck` signed
-- **THEN** the printed JSON is the core's answer value for value, naming the claim's digest, and the exit is 0
-
-#### Scenario: A signed move and a version together
-
-- **WHEN** `timber promote 0.2.0 --signed yes.json` is run
-- **THEN** it exits 2 naming the arguments it cannot take together, and the core is not asked
-
-#### Scenario: A Sigstore bundle
-
-- **WHEN** `timber promote --signed yes.sigstore.json` runs, and the file holds a Sigstore bundle
-- **THEN** it exits 3 naming the file, saying a signed move is a DSSE envelope, and the core is not asked
-
-### Requirement: Policy records a signed policy given as a DSSE envelope
-
-`timber policy --signed <path>` SHALL read the file at `path` as
-`timber promote --signed` reads one, and hand it to the core to record,
-taking `--branch`, `--drive` and `--json` beside it. It SHALL print the
-revision, the policy's digest, the person who signed and each channel
-that the signed policy counts for.
-
-#### Scenario: A signed policy recorded
-
-- **WHEN** `timber policy --signed yes.json` runs over the fakes with a signed policy that `chuck`, `stable`'s counted approver, signed over the head
-- **THEN** it prints the head's revision, the policy's digest, `chuck` and `stable`, and the exit is 0
-
-#### Scenario: A signed policy refused
-
-- **WHEN** `timber policy --signed yes.json` runs with a signed policy that `alice`, who is no counted approver, signed
-- **THEN** it exits 1, naming `alice` and, for `stable`, `chuck` as who may sign
-
-#### Scenario: A file that is no envelope
-
-- **WHEN** `timber policy --signed notes.txt` runs, and `notes.txt` holds no DSSE envelope
-- **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
-
-### Requirement: A signed file is DSSE's JSON as the cloud's page writes it
-
-The file SHALL hold `payloadType`, `payload` in standard base64, and
-`signatures` with one entry, whose `sig` is the standard base64 of the
-`SSHSIG` blob and whose `keyid`, where it names one, is the key's
-fingerprint. timber SHALL take the key from the signature, and SHALL
-refuse a `keyid` that names another.
-
-#### Scenario: The page's committed vector
-
-- **WHEN** the envelope of the cloud's committed vector is read
-- **THEN** its payload, its one signature and its key's fingerprint are the vector's
-
-#### Scenario: Two signatures
-
-- **WHEN** the file's `signatures` holds two entries
-- **THEN** it is unreadable naming the path, saying a person's act holds one signature
-
-#### Scenario: A key id of another key
-
-- **WHEN** the file's `keyid` is not the fingerprint of the key that its signature carries
-- **THEN** it is unreadable naming the path and both fingerprints
-
-### Requirement: The asks give the bytes to sign
-
-The JSON of `timber promote`'s ask, and of each change that waits in
-`timber policy`, SHALL carry beside the statement the bytes that a person
-signs, in base64: the DSSE encoding of the statement's payload type and
-the statement.
-
-#### Scenario: Signed at the machine
-
-- **WHEN** the bytes of an ask's JSON are decoded into a file, `ssh-keygen -Y sign -n timber-claim` signs it with a security key that the ledger holds for `chuck`, and the envelope of the statement and that signature is given to `timber promote --signed`
-- **THEN** the move is recorded as `chuck`'s
-
-### Requirement: A command says how a person's act stands
-
-`timber promote --signed`, `timber promote`, `timber policy --signed` and
-`timber apply` SHALL say, for the person's act they answer, whether it
-counts for good, with the ledger's entry, or waits for its store's head.
-A move recorded that waits SHALL exit 0. An apply of a move that waits
-SHALL exit as a refusal.
-
-#### Scenario: A move that waits
-
-- **WHEN** `timber promote --signed yes.json` records `chuck`'s move of `stable` to `0.2.0`, and no head that holds it is in the ledger
-- **THEN** it prints that the move is recorded and waits for its store's head before `stable` moves, and the exit is 0
-
-#### Scenario: An apply of it
-
-- **WHEN** `timber apply prod` runs, `prod` following `stable`, before that head is in the ledger
-- **THEN** it prints that the move waits for its store's head, and exits as a refusal

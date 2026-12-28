@@ -38,8 +38,6 @@
 //! | apply | [`core::apply`] | the `FakeWorld` |
 //! | after | [`core::after`] | the `FakeWorld` |
 //! | the adapters | [`seams::adapters`] | an [`AdaptersRig`](seams::adapters::AdaptersRig) |
-//! | the trust domain's ledger | [`seams::domain`] | a [`DomainRig`](seams::domain::DomainRig) |
-//! | the keys of the host's ledgers | [`seams::keys`] | a [`KeysRig`](seams::keys::KeysRig) |
 //!
 //! A seam's group runs over a rig: the seam's profile, what a scenario
 //! sets up through it, and how it makes the source unreachable. The core's
@@ -143,8 +141,8 @@ pub fn groups() -> Vec<Group> {
         status, surfaces, verify, version, version_stores,
     };
     use crate::seams::{
-        adapters, binding, build, domain, drive_store, host, keys, landing, policy, projection,
-        signer, store, target,
+        adapters, binding, build, drive_store, host, landing, policy, projection, signer, store,
+        target,
     };
     vec![
         group(store::GROUP, store::scenarios()),
@@ -174,8 +172,6 @@ pub fn groups() -> Vec<Group> {
         group(after::GROUP, after::scenarios()),
         group(version_stores::GROUP, version_stores::scenarios()),
         group(adapters::GROUP, adapters::scenarios()),
-        group(domain::GROUP, domain::scenarios()),
-        group(keys::GROUP, keys::scenarios()),
     ]
 }
 

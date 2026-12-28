@@ -15,124 +15,17 @@
 
 use std::cell::OnceCell;
 
-use timber_seams::domain::KeyLine;
-use timber_seams::keys::Holder;
 use timber_seams::{
-    ActRefused, Asker, Branch, Chain, ChannelId, Check, Component, ComponentName, DeclaredChannel,
-    Digest, DriveStore, Envelope, Held, HeldReports, IndexMeta, InstallationName, Made, Manifest,
-    Moved, NamedSigner, Promotion, Read, Required, Revision, Satisfied, Seam, SeamError,
-    SeamResult, Seams, SignedAs, Source, Verdicts, Version, Why,
+    ActRefused, Branch, Chain, ChannelId, Check, Component, ComponentName, Digest, DriveStore,
+    Envelope, Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required,
+    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version, Why,
 };
 use timber_verify::checking::{Chains, Checking, Versions};
 
-use crate::standing::{stands, Stands};
 use crate::stored::{self, Stored};
 use crate::{landed, History, Landed, BOUND, LOCAL};
 
 pub use timber_verify::check::*;
-
-/// A move told by its signature ([`signed`]): its asker's kind, what the
-/// signer seam told of the signature, and, for a person's move, how it
-/// stands; none for the policy's move, which asks no ledger.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Signed {
-    pub asker: Asker,
-    pub made: Made,
-    pub stands: Option<Stands>,
-}
-
-impl Signed {
-    /// The move counts where it is recorded or read back in a chain: the
-    /// policy's as told, and a person's for good or while it waits
-    /// ([`Stands::counts`]).
-    pub fn counts(&self) -> SeamResult<()> {
-        self.stands.as_ref().map_or(Ok(()), Stands::counts)
-    }
-}
-
-/// `envelope`, a move of `channel` holding `promotion`, told by its
-/// signature as every check of a move tells it
-/// ([`timber_verify::check::signed`]). How a person's move stands is asked
-/// of the ledger that the member's root pins ([`stands`]) and answered
-/// beside, for each caller to count: one that records or reads back by
-/// [`Signed::counts`], and a gate only for good
-/// (a-release-moves-only-on-a-yes-that-counts-for-good). The policy's move
-/// asks no ledger.
-pub fn signed(
-    seams: &Seams,
-    channel: &DeclaredChannel,
-    required: &Required,
-    envelope: &Envelope,
-    promotion: &Promotion,
-    said: Option<String>,
-) -> SeamResult<Signed> {
-    let (asker, made) =
-        timber_verify::check::signed(&seams.signers, channel, required, envelope, promotion, said)?;
-    let stands = match asker {
-        Asker::Person => {
-            let cause = promotion.cause.as_ref();
-            let signers = signers_for(channel, required, &made.signer, asker, cause)?;
-            Some(stands(seams, signers, &made, &envelope.digest())?)
-        }
-        Asker::Ci => None,
-    };
-    Ok(Signed {
-        asker,
-        made,
-        stands,
-    })
-}
-
-/// The policy's move in `envelope`, told as `signed` through `listings`,
-/// was signed by no person's key: refused naming the signer, its key and
-/// the person where a trust domain that the policy at `at_head` pins holds
-/// the key that an `ssh` line lists for an owner or a member
-/// (who-signed-is-read-from-the-key). A person's move, and one by a signer
-/// that no key lists, asks no ledger. Where the host reads no ledger of a
-/// pinned domain, as in a CI job, the policy alone says who may sign its
-/// moves.
-pub fn by_no_persons_key(
-    seams: &Seams,
-    at_head: &Landed,
-    listings: &[NamedSigner],
-    envelope: &Envelope,
-    signed: &Signed,
-) -> SeamResult<()> {
-    let signer = &signed.made.signer;
-    if signed.asker != Asker::Ci || !by_key(&seams.signers, listings, signer) {
-        return Ok(());
-    }
-    let Some(line) = seams
-        .signers
-        .iter()
-        .find_map(|profile| profile.listing_of(envelope, SignedAs::Claim))
-    else {
-        return Ok(());
-    };
-    let key = KeyLine::new(line);
-    for pinned in seams.policy.domains(at_head.revision())? {
-        let Ok(Holder::Held {
-            principal, kind, ..
-        }) = seams.keys.holder(&pinned.domain, &key)
-        else {
-            continue;
-        };
-        if kind.is_person() {
-            return Err(SeamError::refused(
-                &Source::new(Seam::Policy, BOUND),
-                Why::Said,
-                Some(format!(
-                    "[signers.{signer}] lists the key {} as a computer's, and the domain of the \
-                     root {} holds it for the {kind} {principal}: a person's key signs no move of \
-                     the policy, so list another key",
-                    crate::domain::fingerprint(&key),
-                    pinned.root,
-                )),
-            ));
-        }
-    }
-    Ok(())
-}
 
 /// What a check judges: a version by its name, resolved in the store
 /// before anything of it is read

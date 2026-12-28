@@ -20,15 +20,14 @@ use timber_fakes::{
     Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
     TargetOp, Times, ToolsOp,
 };
-use timber_seams::keys::Standing;
 use timber_seams::{
     channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
     DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
-    InstallationName, IntegrationName, NamedSigner, Outcome, OutputName, OutputSetting, Report,
-    RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult,
-    Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target, TargetProfile,
-    TargetTable, ToolTold, Untold, Verified, Version, Why,
+    InstallationName, IntegrationName, MemberId, NamedSigner, Outcome, OutputName, OutputSetting,
+    Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
+    SeamResult, Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target,
+    TargetProfile, TargetTable, ToolTold, Untold, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -59,7 +58,6 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -234,11 +232,10 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
         );
     }
     world.fakes.signer.hold(&SignerId::new(GATE));
-    world.fakes.member(
-        &SignerId::new(CHUCK),
-        &timber_fakes::person(MEMBER),
-        &acme(),
-    );
+    world
+        .fakes
+        .signer
+        .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &acme());
     world
         .fakes
         .policy
@@ -733,11 +730,10 @@ fn the_verified_version_names_the_components_tag() {
     let index = index_of(&published, "1.2.0");
     attach(&world, &index, GATE, ClaimKind::Acceptance, json!({}));
     world.fakes.signer.hold(&SignerId::new(GATE));
-    world.fakes.member(
-        &SignerId::new(CHUCK),
-        &timber_fakes::person(MEMBER),
-        &acme(),
-    );
+    world
+        .fakes
+        .signer
+        .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &acme());
     let web = of("web", "stable");
     world.fakes.policy.require(
         Audience::Channel(web.clone()),
@@ -837,7 +833,6 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
                     "value": { "digest": second, "converged_at": CONVERGED },
                 },
                 "report": { "answer": "ok", "value": report },
-                "stands": answer.unwrap().stands,
             },
         })
     );
@@ -1247,25 +1242,23 @@ fn head_moved_in(
     to: (&str, &Digest),
 ) {
     let policy = world.head.clone();
-    head_moved_under(world, &policy, signer, Some(run), (asker, cause), from, to);
+    head_moved_under(world, &policy, signer, run, (asker, cause), from, to);
 }
 
 /// [`head_moved_in`], the move naming `policy` as the revision of the
-/// policy it satisfied, made in `run`, or in none as a key signs.
+/// policy it satisfied.
 fn head_moved_under(
     world: &World,
     policy: &Revision,
     signer: &str,
-    run: Option<&Branch>,
+    run: &Branch,
     (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
     from: (&str, &Digest),
     to: (&str, &Digest),
 ) {
     let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&SignerId::new(signer));
-    if let Some(run) = run {
-        theirs.in_run(&SignerId::new(signer), Some(run));
-    }
+    theirs.in_run(&SignerId::new(signer), Some(run));
     let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
     let predecessor = chain.last().map(Envelope::digest);
     let moved = |(version, index): (&str, &Digest)| timber_seams::Moved {
@@ -1581,7 +1574,7 @@ fn a_move_naming_a_revision_not_landed_refuses_the_apply() {
         &at.world,
         &elsewhere,
         crate::world::HOST,
-        Some(&at.world.main),
+        &at.world.main,
         (Some(timber_seams::Asker::Ci), Some(cause)),
         ("0.2.0", &at.second),
         ("0.1.0", &at.first),
@@ -1629,11 +1622,11 @@ fn an_acceptance_landed_after_the_move_stops_no_apply() {
 // landed head
 
 #[test]
-fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
+fn a_person_head_whose_members_root_no_longer_names_its_authority_is_refused() {
     let Applying { world, target, .. } = applying();
-    // The landed head's `acme` pins another domain than the one that holds
-    // chuck's key: the fake signer tells chuck only through the root it
-    // scripts chuck under.
+    // The landed head's `acme` names none of the authorities that issued
+    // chuck's certificate: the fake signer tells chuck only through the
+    // root it was certified under.
     let Required::Channel {
         claims,
         bound_to,
@@ -1646,7 +1639,7 @@ fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
     let rotated = NamedSigner {
         root: Some(Root {
             name: "acme".into(),
-            domain: Digest::of(b"another domain's first entry"),
+            bytes: b"acme's trusted root, naming only a newer authority".to_vec(),
         }),
         ..chuck()
     };
@@ -1873,13 +1866,6 @@ impl DriveStore for SignedKept {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
     }
-    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
-        self.0.tree()
-    }
-
-    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
-        self.0.place(envelope)
-    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.0.read()
     }
@@ -2051,13 +2037,6 @@ impl DriveStore for LettingGo {
     }
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.store.sync()
-    }
-    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
-        self.store.tree()
-    }
-
-    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
-        self.store.place(envelope)
     }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.store.read()
@@ -3332,7 +3311,6 @@ fn claim_form_soaks_over_reports_of_both_forms() {
             &InstallationName::new("staging"),
             &ComponentName::new("lib"),
             std::slice::from_ref(&deployer),
-            None,
         )
         .unwrap();
         assert_eq!(newest.newest.claim, again);
@@ -4588,180 +4566,6 @@ fn note_is_answered_with_what_runs_and_signed_by_no_claim() {
     let with = answered(Some("not sent to Jira"));
     assert!(!json!(with).to_string().contains("not sent"));
     assert_eq!(with, answered(None));
-}
-
-// Requirement: Apply runs a person's move only once it counts for good;
-// A gate counts a person's move only once it counts for good
-
-/// The digest of the move at the head of `stable`'s chain.
-fn head_of(world: &World) -> Digest {
-    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
-    chain.last().expect("stable has a head").digest()
-}
-
-/// `chuck`'s move, which no head in the ledger holds: refused naming the
-/// move and the store's head it waits for, the target asked nothing and the
-/// refusal recorded; and once a head that holds it entered, the same apply
-/// hands the target the version and names the ledger's entry.
-#[test]
-fn a_head_that_waits_is_refused_and_applied_once_it_counts_for_good() {
-    let Applying {
-        world,
-        target,
-        second,
-        ..
-    } = applying();
-    let act = head_of(&world);
-    world.fakes.keys.stands(&act, Standing::Waits);
-    let answer = applied(&world);
-    let words = answer.as_ref().unwrap_err().to_string();
-    match refused(answer) {
-        Why::ActWaits {
-            signer,
-            act: named,
-            store,
-            ..
-        } => {
-            assert_eq!((signer, named), (SignerId::new(CHUCK), act.clone()));
-            assert!(words.contains(&store), "{words}");
-        }
-        other => panic!("refused for {other:?}"),
-    }
-    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
-    let refusals = world.fakes.drive_store.refusals_recorded();
-    assert_eq!(refusals.len(), 1, "{refusals:?}");
-    assert_eq!(refusals[0].act, timber_seams::Act::Apply);
-    assert_eq!(refusals[0].words, words);
-
-    world
-        .fakes
-        .keys
-        .stands(&act, Standing::ForGood { entry: 31 });
-    let applied = applied(&world).expect("the apply answered");
-    assert_eq!(applied.index, second);
-    assert_eq!(
-        applied.stands.map(|s| s.standing),
-        Some(Standing::ForGood { entry: 31 })
-    );
-    assert!(ops(&target).contains(&TargetOp::Apply));
-}
-
-/// `chuck`'s move whose key was revoked before any head held it: refused
-/// naming `chuck`, the key's fingerprint and the revocation's entry.
-#[test]
-fn a_head_whose_key_was_revoked_first_is_refused_naming_the_entry() {
-    let Applying { world, target, .. } = applying();
-    world
-        .fakes
-        .keys
-        .stands(&head_of(&world), Standing::Revoked { entry: 28 });
-    assert_eq!(
-        refused(applied(&world)),
-        Why::KeyRevoked {
-            signer: SignerId::new(CHUCK),
-            key: timber_core::domain::fingerprint(&timber_fakes::person(MEMBER).key),
-            entry: 28,
-        }
-    );
-    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
-}
-
-/// A host with no ledger of the pinned domain: a person's head is
-/// unreadable there, and the policy's own move is applied with the keys'
-/// seam asked nothing.
-#[test]
-fn the_policys_head_is_applied_where_no_ledger_can_be_read() {
-    let Applying {
-        world,
-        target,
-        first,
-        second,
-    } = applying();
-    let asked = |world: &World| world.fakes.keys.calls().len();
-    world.fakes.keys.fault(
-        timber_fakes::KeysOp::Standing,
-        Fault::Unreadable("this host holds no ledger".into()),
-        Times::Once,
-    );
-    assert!(matches!(applied(&world), Err(SeamError::Unreadable(_))));
-    assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
-    stable_follows_publishes(&world);
-    head_moved_in(
-        &world,
-        crate::world::HOST,
-        &world.main,
-        (
-            Some(timber_seams::Asker::Ci),
-            Some(timber_seams::Cause::Publish {
-                revision: world.start.clone(),
-                index: first.clone(),
-            }),
-        ),
-        ("0.2.0", &second),
-        ("0.1.0", &first),
-    );
-    let before = asked(&world);
-    let applied = applied(&world).expect("the apply answered");
-    assert_eq!((applied.index, applied.stands), (first, None));
-    assert_eq!(asked(&world), before, "the policy's move asked a ledger");
-}
-
-/// A computer's key that an `ssh` line lists moved the channel, and the
-/// pinned domain's ledger holds that key: held for a person it is refused
-/// naming the person, and the target is asked nothing; held for a machine,
-/// or in a ledger that this host can't read, the policy's word stands.
-#[test]
-fn a_key_that_the_ledger_holds_for_a_person_signs_no_move_of_the_policy() {
-    use timber_seams::keys::PrincipalKind;
-    let held = timber_fakes::person(MEMBER);
-    let applying_by_the_key = |kind: PrincipalKind, readable: bool| {
-        let applying = applying();
-        let (world, listed) = (&applying.world, gate().id);
-        stable_follows_publishes(world);
-        world.fakes.signer.by_key(&listed);
-        world.fakes.signer.lists(&listed, held.key.as_str());
-        let domain = crate::world::acme().domain;
-        world.fakes.policy.pins("acme", domain.clone());
-        world.fakes.keys.holds_as(&domain, &held, kind, 12);
-        let cause = timber_seams::Cause::Publish {
-            revision: world.start.clone(),
-            index: applying.first.clone(),
-        };
-        head_moved_under(
-            world,
-            &world.head.clone(),
-            listed.as_str(),
-            None,
-            (Some(timber_seams::Asker::Ci), Some(cause)),
-            ("0.2.0", &applying.second),
-            ("0.1.0", &applying.first),
-        );
-        if !readable {
-            world.fakes.keys.fault(
-                timber_fakes::KeysOp::Holder,
-                Fault::Unreadable("this host holds no ledger".into()),
-                Times::Once,
-            );
-        }
-        let answer = applied(world);
-        (answer, ops(&applying.target))
-    };
-    for kind in [PrincipalKind::Owner, PrincipalKind::Member] {
-        let (answer, asked) = applying_by_the_key(kind, true);
-        match answer {
-            Err(SeamError::Refused(not)) => {
-                let said = not.said.unwrap_or_default();
-                assert!(said.contains(MEMBER), "{said}");
-                assert!(said.contains(&format!("the {kind}")), "{said}");
-            }
-            other => panic!("a person's key moved the channel as a computer's: {other:?}"),
-        }
-        assert_eq!(asked, Vec::<TargetOp>::new(), "the target was asked");
-    }
-    let (answer, _) = applying_by_the_key(PrincipalKind::Machine, true);
-    assert!(answer.is_ok(), "{answer:?}");
-    let (answer, _) = applying_by_the_key(PrincipalKind::Member, false);
-    assert!(answer.is_ok(), "{answer:?}");
 }
 
 // Requirement: Apply asks once every check passed

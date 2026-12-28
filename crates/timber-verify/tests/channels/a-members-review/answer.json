@@ -1,29 +1,20 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:ba9624c51cfd7b62887f089463ffd4b1bdc8549245aefa5050f1566b196a2461",
+    "record": "sha256:ff226d3ad8906db5c32883744bf70caf093147a24f84ed465ea7da96d0d2c12a",
     "revision": "0000000000000000000000000000000000000001",
-    "policy": "sha256:a203647d0d23502b41ebaef4283655cdb298e2370358e7dfb54d947a8e7599a5",
+    "policy": "sha256:a9fd15eeef60255f6169e2e6b6ba049a4eb32528222dc245b2dd9d64736abfee",
     "moves": [
       {
-        "answer": "refused",
-        "refused": {
-          "source": {
-            "seam": "policy",
-            "profile": "bound"
-          },
-          "why": {
-            "wanting": {
-              "kind": "review",
-              "check": null,
-              "signers": [
-                "chuck"
-              ]
-            }
-          },
-          "said": "the artifact sha256:8859561c10eefaa543c564497a2cb09de1002ee03731ef9ee483637b4e2de833 of 0.1.0 lacks review: no claim attached counts for it"
+        "answer": "ok",
+        "value": {
+          "claims": [
+            "sha256:d77ae2c2b2e37c68b16200d183bc5ad0227eab5e90d8942607e3be88ef399918",
+            "sha256:055d8310f1e9e3cb8f71a160bec3eb641f171db7881aa80f0ef123bc378b6cce",
+            "sha256:445de79c9fa64ef4529b39bbdf1b1c8bd76cd1c12e6c8e50e3e3267d0f4daf76"
+          ]
         },
-        "claim": "sha256:e7faf4d7d54016c48faa065021723c20b4522c17f6c4016fc83408408175f84e",
+        "claim": "sha256:bfadf27206b531906c8f06fe78146488b7939550d0c1dd046d1e023011c0df18",
         "version": "0.1.0",
         "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
       }

@@ -36,7 +36,6 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
-        machines: None,
     }
 }
 
@@ -889,7 +888,7 @@ fn a_move_on_reports_judges_the_index_they_name_and_resolves_no_name() {
 /// The policy's move on a publish, `timber follow <version>`: each channel
 /// that follows each publish moved by the host's signer as one of its
 /// promoters, naming `ci` and the publish.
-pub(crate) mod on_publish {
+mod on_publish {
     use crate::world::{build_of, required_check, version_of, World, E2E, HOST, LANDING, TOOLS};
     use timber_core::{follow_publish, After, FollowPublish, Promoted, PublishFollowed, Published};
     use timber_fakes::{DriveStoreOp, Fault, PolicyOp, Recording, SignerOp, StoreOp, Times};
@@ -911,16 +910,15 @@ pub(crate) mod on_publish {
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
             installations: None,
-            machines: None,
         }
     }
 
     /// The host, whose key stands for main's CI job, as a promoter.
-    pub(crate) fn host() -> NamedSigner {
+    fn host() -> NamedSigner {
         named(HOST, &[ClaimKind::Provenance, ClaimKind::Promotion], &[])
     }
 
-    pub(crate) fn of(component: &str, name: &str) -> ChannelId {
+    fn of(component: &str, name: &str) -> ChannelId {
         ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
     }
 
@@ -954,7 +952,7 @@ pub(crate) mod on_publish {
 
     /// `channel` follows each publish, taking prereleases where
     /// `prereleases`, requires `claims` and is promoted by `promoters`.
-    pub(crate) fn follows(
+    fn follows(
         world: &World,
         channel: &ChannelId,
         prereleases: bool,
@@ -1006,7 +1004,7 @@ pub(crate) mod on_publish {
 
     /// `lib` published, `beta` following each publish under no claim of
     /// its own, the host its promoter.
-    pub(crate) fn beta_world() -> (World, Published) {
+    fn beta_world() -> (World, Published) {
         let (world, published) = published_in(World::new());
         follows(&world, &beta(), false, vec![], vec![host()]);
         (world, published)
@@ -1981,13 +1979,6 @@ mod drive_store_first {
         }
         fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
             self.inner.sync()
-        }
-        fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
-            self.inner.place(envelope)
-        }
-
-        fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
-            self.inner.tree()
         }
         fn read(&self) -> SeamResult<timber_seams::Read> {
             self.inner.read()

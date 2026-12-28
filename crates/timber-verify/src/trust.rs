@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use timber_seams::{ClaimKind, Digest, NamedSigner, Root, SeamError, SeamResult, SignerId, Source};
+use timber_seams::{ClaimKind, NamedSigner, Root, SeamError, SeamResult, SignerId, Source};
 
 use crate::export::HeadKey;
 
@@ -113,7 +113,8 @@ pub fn trust(text: &str, named: &str, home: Option<&Path>) -> SeamResult<Trust> 
                 .as_table()
                 .ok_or_else(|| unreadable(named, Some(&at), format!("{at} is not a table")))?;
             signers.push(
-                signer(id, listing, &Roots::new()).map_err(|e| unreadable(named, Some(&at), e))?,
+                signer(id, listing, &BTreeMap::new())
+                    .map_err(|e| unreadable(named, Some(&at), e))?,
             );
         }
     }
@@ -162,33 +163,23 @@ fn head_keys(named: &str, heads: &toml::Value) -> SeamResult<Vec<HeadKey>> {
         .collect()
 }
 
-/// The key of a `[signers.<name>]` table that lists a person, as
-/// `<principal id>@<root>`, under a root that pins a trust domain
-/// (a-policy-pins-its-trust-domain-by-its-first-entry).
-pub const KEY: &str = "key";
-
-/// A key no `[signers.<name>]` table names: a person is listed by
-/// [`KEY`], and each table that names it is told so.
-const PASSKEY: &str = "passkey";
-
-/// The roots a file names, by name: each with the trust domain it pins,
-/// none where it names a trusted root's file.
-pub type Roots = BTreeMap<String, Option<Digest>>;
+/// The key of a `[signers.<name>]` table that lists a member under a
+/// root, as `<member id>@<root>` (143).
+pub const PASSKEY: &str = "passkey";
 
 /// `[signers.<name>]` read as the signer a policy names: its one
 /// verifier, the one key besides `kinds`, `checks` and `installations`;
 /// what it may claim; and the installations its reports count for, as
 /// written, none where the table names none, each entry for its reader to
-/// judge; for a person, listed by `key`, the root of `roots` they are
-/// listed under with the trust domain it pins. The policy file and an
+/// judge; for a member, listed by `passkey`, the root of `roots` it is
+/// listed under (143). The policy file and an
 /// export's trusted root each read their `[signers.<name>]` with it, in
-/// the same form; a trusted root names no roots, so it lists no person.
-pub fn signer(name: &str, table: &toml::Table, roots: &Roots) -> Result<NamedSigner, String> {
-    if table.contains_key(PASSKEY) {
-        return Err(format!(
-            "[signers.{name}] names {PASSKEY}, and a person is listed by {KEY}, as {KEY} = \"<principal id>@<root>\""
-        ));
-    }
+/// the same form; a trusted root names no roots, so it lists no member.
+pub fn signer(
+    name: &str,
+    table: &toml::Table,
+    roots: &BTreeMap<String, Root>,
+) -> Result<NamedSigner, String> {
     let verifiers: Vec<(&String, &toml::Value)> = table
         .iter()
         .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks" | "installations"))
@@ -212,8 +203,8 @@ pub fn signer(name: &str, table: &toml::Table, roots: &Roots) -> Result<NamedSig
     let verified_by = value
         .as_str()
         .ok_or_else(|| format!("[signers.{name}] {key} is not a string"))?;
-    let root = if key == KEY {
-        Some(person_root(name, verified_by, roots)?)
+    let root = if key == PASSKEY {
+        Some(member_root(name, verified_by, roots)?)
     } else {
         None
     };
@@ -258,42 +249,27 @@ pub fn signer(name: &str, table: &toml::Table, roots: &Roots) -> Result<NamedSig
         } else {
             None
         },
-        machines: None,
     })
 }
 
-/// The root of `roots` the person `listed`, `<principal id>@<root>`, is
+/// The root of `roots` the member `listed`, `<member id>@<root>`, is
 /// listed under, or why `[signers.<name>]` cannot be read: a listing with
-/// no `@` or no root, an id of no digest's form, or a root that no
-/// `[roots]` table holds or that pins no trust domain
-/// (a-policy-pins-its-trust-domain-by-its-first-entry).
-fn person_root(name: &str, listed: &str, roots: &Roots) -> Result<Root, String> {
-    let (id, root) = listed
+/// no `@`, no member id or no root, or naming a root no `[roots]` table
+/// holds (143).
+fn member_root(name: &str, listed: &str, roots: &BTreeMap<String, Root>) -> Result<Root, String> {
+    let (member, root) = listed
         .split_once('@')
-        .filter(|(_, root)| !root.is_empty())
+        .filter(|(member, root)| !member.is_empty() && !root.is_empty())
         .ok_or_else(|| {
             format!(
-                "[signers.{name}] names {KEY} = {listed:?}, and a person is listed as <principal id>@<root>"
+                "[signers.{name}] names {PASSKEY} = {listed:?}, and a member is listed as <member id>@<root>"
             )
         })?;
-    Digest::parse(id).map_err(|bad| {
+    roots.get(root).cloned().ok_or_else(|| {
         format!(
-            "[signers.{name}] names {KEY} = {listed:?}, and a person is listed by their principal's id, `sha256:` and 64 lowercase hexadecimal digits: {bad}"
+            "[signers.{name}] lists {member} under the root {root}, which no [roots] table holds; name it as [roots.{root}]"
         )
-    })?;
-    let why = match roots.get(root) {
-        Some(Some(domain)) => {
-            return Ok(Root {
-                name: root.to_string(),
-                domain: domain.clone(),
-            })
-        }
-        Some(None) => "which names a trusted root's file and pins no trust domain",
-        None => "which no [roots] table holds",
-    };
-    Err(format!(
-        "[signers.{name}] lists {id} under the root {root}, {why}: a person is listed under a root that pins a trust domain, [roots.{root}] domain"
-    ))
+    })
 }
 
 /// A signer's `field`, a list, empty where the table names none.
@@ -437,105 +413,6 @@ signing = "~/sigstore/signing_config.json"
         assert!(said.contains("no home directory is set"), "{said}");
     }
 
-    /// The id of a principal, and the digest of the domain `acme` pins.
-    const CHUCK: &str = "sha256:7c2f0ac4bd0ff2d5bb8b8e0b6d6a3a7f0f7c1d7f5e6b4a3928170605f4e3d2c1";
-    const ACME: &str = "sha256:4c1f9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100";
-
-    /// `[signers.chuck]` holding `line` and claiming a promotion, read
-    /// where `acme` pins [`ACME`] and `files` names a trusted root's file.
-    fn listed(line: &str) -> Result<NamedSigner, String> {
-        let table: toml::Table =
-            toml::from_str(&format!("{line}\nkinds = [\"promotion\"]\n")).unwrap();
-        let roots = Roots::from([
-            ("acme".to_string(), Some(Digest::parse(ACME).unwrap())),
-            ("files".to_string(), None),
-        ]);
-        signer("chuck", &table, &roots)
-    }
-
-    /// A person is listed by their principal's id under a root that pins a
-    /// trust domain, and handed with the root's name and that domain
-    /// (policy-file: A person is listed by their principal's id under a
-    /// pinned domain).
-    #[test]
-    fn a_person_is_listed_by_their_principals_id_under_a_pinned_domain() {
-        let read = listed(&format!("key = \"{CHUCK}@acme\"")).unwrap();
-        assert_eq!(
-            read,
-            NamedSigner {
-                id: SignerId::new("chuck"),
-                verified_by: format!("{CHUCK}@acme"),
-                kinds: vec![ClaimKind::Promotion],
-                checks: vec![],
-                root: Some(Root {
-                    name: "acme".into(),
-                    domain: Digest::parse(ACME).unwrap(),
-                }),
-                machines: None,
-                installations: None,
-            }
-        );
-        assert_eq!(read.principal(), Some(Digest::parse(CHUCK).unwrap()));
-    }
-
-    /// `passkey` is refused naming the table, itself and how a person is
-    /// listed, beside another key and alone (policy-file: `passkey` is no
-    /// key of a signer's table).
-    #[test]
-    fn a_passkey_is_refused_saying_how_a_person_is_listed() {
-        for line in [
-            "passkey = \"mbr_7Q2@acme\"".to_string(),
-            format!("passkey = \"mbr_7Q2@acme\"\nkey = \"{CHUCK}@acme\""),
-        ] {
-            assert_eq!(
-                listed(&line).unwrap_err(),
-                "[signers.chuck] names passkey, and a person is listed by key, as key = \"<principal id>@<root>\""
-            );
-        }
-    }
-
-    /// A `key` of another form is refused naming the table and what is
-    /// wrong with it (policy-file: A person's listing outside its form is
-    /// unreadable).
-    #[test]
-    fn a_key_of_another_form_is_refused_naming_what_is_wrong() {
-        for (key, said) in [
-            (
-                "hello".to_string(),
-                "a person is listed as <principal id>@<root>".to_string(),
-            ),
-            (
-                format!("{CHUCK}@"),
-                "a person is listed as <principal id>@<root>".to_string(),
-            ),
-            (
-                "mbr_7Q2@acme".to_string(),
-                "a person is listed by their principal's id".to_string(),
-            ),
-            (
-                format!("{CHUCK}@other"),
-                "under the root other, which no [roots] table holds".to_string(),
-            ),
-            (
-                format!("{CHUCK}@files"),
-                "under the root files, which names a trusted root's file and pins no trust domain"
-                    .to_string(),
-            ),
-        ] {
-            let refused = listed(&format!("key = {key:?}")).unwrap_err();
-            assert!(refused.starts_with("[signers.chuck] "), "{refused}");
-            assert!(refused.contains(&said), "{refused}");
-        }
-        // An export's trusted root names no roots, so it lists no person.
-        let (what, said) = unread(trust(
-            &format!("[signers.chuck]\nkey = \"{CHUCK}@acme\"\n"),
-            NAMED,
-            None,
-        ));
-        assert_eq!(what, format!("{NAMED}, [signers.chuck]"));
-        assert!(said.contains("which no [roots] table holds"), "{said}");
-    }
-
     #[test]
     fn trust_short_key_is_unreadable() {
         let (what, said) = unread(trust(
@@ -554,7 +431,7 @@ signing = "~/sigstore/signing_config.json"
     #[test]
     fn trust_with_no_head_key_reads() {
         let trust = trust(
-            "[signers.ops]\nssh = \"ops-key\"\nkinds = [\"report\"]\n",
+            "[signers.ops]\nkey = \"ops-key\"\nkinds = [\"report\"]\n",
             NAMED,
             None,
         )

@@ -82,7 +82,6 @@ use crate::cache::{at_one_of, fill, find, two_tasks, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::check;
-use crate::heads;
 use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
@@ -334,7 +333,7 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
         component: ask.component.clone(),
         ..Refusing::of(Act::Publish, ask.at)
     };
-    recorded(seams, answer, refusing)
+    recorded(seams.drive_store.as_ref(), answer, refusing)
 }
 
 /// The publish `ask` names, its whole refusal unrecorded.
@@ -362,7 +361,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
     let declared = match root.declared {
         Some(declared) => Ok(declared),
         None => recorded(
-            seams,
+            seams.drive_store.as_ref(),
             declared_judged(judged.policy(), &judging),
             Refusing {
                 branch: Some(ask.branch.clone()),
@@ -455,7 +454,11 @@ fn components(
                     version: last.as_ref().map(|t| Version::new(t.version.to_string())),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(seams, unchanged(seams, &component, last), refusing);
+                let answer = recorded(
+                    seams.drive_store.as_ref(),
+                    unchanged(seams, &component, last),
+                    refusing,
+                );
                 (component, answer)
             }
             Derived::Versioned(versioned) => {
@@ -466,7 +469,11 @@ fn components(
                     version: Some(versioned.version.clone()),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(seams, run.component(&versioned), refusing);
+                let answer = recorded(
+                    seams.drive_store.as_ref(),
+                    run.component(&versioned),
+                    refusing,
+                );
                 (versioned.component, answer)
             }
         })
@@ -564,7 +571,6 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
         |channel| asked.policy_for(revision, &Audience::Channel(channel.clone())),
     )?;
     seams.drive_store.record(&Record::Policy(policy.clone()))?;
-    heads::after(seams);
     Ok(policy)
 }
 
@@ -1795,7 +1801,6 @@ impl<'a> Run<'a> {
                 link: Some(envelope),
             }))
             .map_err(|not| self.unrecorded(versioned, revision, not))?;
-        heads::after(self.seams);
         Ok(Published::Version {
             component: component.name.clone(),
             version: versioned.version.clone(),
