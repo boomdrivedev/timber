@@ -15,6 +15,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use timber_seams::domain::Ledger as _;
 use timber_seams::{moves_text, SeamError, SeamResult, Why};
 
 use super::LocalLedger;
@@ -118,6 +119,28 @@ pub fn kept(ledger: &LocalLedger) -> SeamResult<Option<Kept>> {
         return Err(unreadable(&path, why));
     }
     Ok(Some(kept))
+}
+
+/// Unreadable where `ledger` holds no entry and a key is kept beside it: only
+/// a run that ended with a domain keeps one, so this computer had a ledger, and
+/// its first entry is not made a second time.
+pub fn not_lost(ledger: &LocalLedger) -> SeamResult<()> {
+    let path = ledger.signing_key()?;
+    let kept = path
+        .try_exists()
+        .map_err(|error| unreadable(&path, error))?;
+    if !kept || !ledger.entries()?.is_empty() {
+        return Ok(());
+    }
+    let folder = path.parent().unwrap_or(&path);
+    Err(SeamError::unreadable(
+        &LocalLedger::source(),
+        "this computer's ledger of keys",
+        Some(format!(
+            "this computer had a ledger, and none is there now: put {0} back from a backup; to begin a new one, in which nothing you signed before counts, move {0} away first",
+            folder.display()
+        )),
+    ))
 }
 
 /// The key in `file`, by its public half, kept beside `ledger` as the one that
@@ -254,6 +277,27 @@ mod tests {
         holds(blue, 2);
         keep(&ledger, blue, Said::default()).unwrap();
         assert_eq!(kept(), None);
+    }
+
+    /// A key kept with no ledger beside it says that the ledger is lost, and a
+    /// computer that never had one says nothing.
+    #[test]
+    fn a_key_kept_beside_no_entry_says_that_the_ledger_is_lost() {
+        let at = tempfile::TempDir::new().unwrap();
+        let ledger = ledger(at.path());
+        assert_eq!(not_lost(&ledger), Ok(()));
+        let blue = &at.path().join("id_ed25519_sk");
+        holds(blue, 1);
+        keep(&ledger, blue, Said::default()).unwrap();
+        match not_lost(&ledger) {
+            Err(SeamError::Unreadable(not)) => {
+                let said = not.said.unwrap_or_default();
+                assert!(said.contains("a backup"), "{said}");
+                assert!(said.contains("ledger/host away"), "{said}");
+            }
+            other => panic!("a lost ledger answered {other:?}"),
+        }
+        assert!(!ledger.folder().unwrap().exists());
     }
 
     /// A key whose public half cannot be read is not kept, and the one kept

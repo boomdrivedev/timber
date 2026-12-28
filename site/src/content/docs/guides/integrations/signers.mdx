@@ -754,7 +754,10 @@ security key's with its touch.
 makes is for trying alone: pin its domain in no policy that others rely
 on.
 
-This computer holds the ledger's only copy, so back that folder up. A
+This computer holds the ledger's only copy, so back that folder up. If the
+ledger is gone, `timber init --key` makes no second one: it says which folder
+to put back. To begin anew, move that folder away first; nothing you signed
+before counts in a new ledger. A
 ledger that an earlier timber made in `~/.local/state/timber/stores/` is
 moved there, whole, the first time that timber reads it. The copy of an
 account's ledger, which the cloud can give back, lies in

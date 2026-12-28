@@ -22,6 +22,8 @@
 //! timber signs with here, under the name it signs as, so each store's head
 //! counts; where the given key's file is not there, it makes it, and it never
 //! replaces one. Run again, it adds that entry where the ledger lacks it.
+//! Where a key is kept beside a ledger that is gone, it asks no key to sign and
+//! makes no second first entry.
 //! It registers none on a host attached to an account, whose ledger is frozen
 //! (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
 //!
@@ -111,7 +113,11 @@ pub fn run(args: &DomainArgs, json: bool, out: &mut dyn Write) -> i32 {
         ..args.clone()
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let ledger = match LocalLedger::of_host() {
+    let ledger = LocalLedger::of_host().and_then(|ledger| {
+        signing::not_lost(&ledger)?;
+        Ok(ledger)
+    });
+    let ledger = match ledger {
         Ok(ledger) => ledger,
         Err(not) => {
             let answer: SeamResult<Initialized> = Err(not);
@@ -397,6 +403,26 @@ mod tests {
         std::fs::write(&file, "no key").unwrap();
         assert!(host.own_key().is_err());
         assert_eq!(std::fs::read(&file).unwrap(), b"no key");
+    }
+
+    /// A link to a key is that key, and a link to nothing is left as it is,
+    /// with no key made at either end of it.
+    #[test]
+    fn a_key_file_that_is_a_link_is_read_and_never_replaced() {
+        let at = tempfile::TempDir::new().unwrap();
+        let (host, file) = host(at.path());
+        let away = at.path().join("away");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&away, &file).unwrap();
+        assert!(host.own_key().is_err());
+        assert!(!away.exists());
+        let computer = SoftKey::new(SoftType::Plain, 5);
+        std::fs::write(&away, computer.openssh_file("delta")).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        std::fs::set_permissions(&away, mode).unwrap();
+        let (_, key) = host.own_key().unwrap().expect("a key of a file");
+        assert_eq!(key, computer.line());
+        assert_eq!(std::fs::read_link(&file).unwrap(), away);
     }
 
     #[test]

@@ -277,6 +277,30 @@ fn init_run_again_reads_the_first_entry_of_ledger_local_and_makes_no_store_of_ti
     );
 }
 
+// Requirement: timber init makes no second ledger
+
+#[test]
+fn init_where_the_ledger_is_gone_makes_no_second_one() {
+    let scratch = TempDir::new().unwrap();
+    let (home, dir) = (
+        scratch.path().join("home"),
+        scratch.path().join("elsewhere"),
+    );
+    fs::create_dir_all(&dir).unwrap();
+    let key = made_key(scratch.path(), "id_ed25519");
+    computers_key(&home);
+    let init = ["init", "--key", key.to_str().unwrap()];
+    let out = timber(&home, &dir, &init);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let store = ledger(&home).folder().unwrap();
+    fs::remove_dir_all(&store).unwrap();
+    let out = timber(&home, &dir, &init);
+    assert_eq!(out.status.code(), Some(3), "{}", said(&out));
+    assert!(said(&out).contains("ledger/host"), "{}", said(&out));
+    assert!(!said(&out).contains("no touch"), "{}", said(&out));
+    assert!(!store.exists(), "init made a second ledger");
+}
+
 // Requirement: A command opens the ledger alone and waits its turn
 
 #[test]
@@ -290,6 +314,8 @@ fn init_against_a_ledger_held_past_the_wait_is_unreadable_naming_ledger_local() 
     fs::create_dir_all(&dir).unwrap();
     let key = made_key(scratch.path(), "id_ed25519");
     let holder = ledger(&home);
+    // A store that is not there is not held by a read of it.
+    fs::create_dir_all(holder.folder().unwrap()).unwrap();
     assert_eq!(holder.entries().unwrap(), []);
 
     let started = Instant::now();

@@ -63,6 +63,19 @@ not hold it, and SHALL exit 0.
 - **WHEN** `timber init --key <file>` makes a domain, and the same command runs again with standard input not a terminal
 - **THEN** the second answers the same digest and the owner's key, the ledger holds what it held, and no key is asked to sign
 
+### Requirement: timber init makes no second ledger
+
+Where `ledger/host/signing-key.json` is there and the ledger holds no
+entry, the computer had a ledger that is gone, and `timber init --key` SHALL
+be `unreadable`, SHALL ask no key to sign and SHALL write nothing. Its words
+SHALL name the folder that a backup brings back, and that a person moves away
+to begin a new ledger.
+
+#### Scenario: A ledger that is gone
+
+- **WHEN** `timber init --key <a>` made a domain, the store's folder is then deleted, and the same command runs again
+- **THEN** it exits 3 naming `ledger/host`, no key is asked to sign, and no store is made
+
 ### Requirement: A host with no domain names the owner's key
 
 On a host whose ledger holds no entry, `timber init --second-key` with no
