@@ -360,15 +360,15 @@ line written, and where the repository declares components a channel
 is its component and its name, `channel/lib/stable` in the store and a
 chain of its own in timber's store for the drive, so two components'
 channels never share a chain (125). A landing
-on `main` makes a version, and main's CI job, as a step of its own after
-its publish, runs `timber follow <version>`, the policy's move: it moves
-`beta` to the version once the version carries every claim each version
-requires and every claim `beta` requires, signed by main's workflow,
-which the channel's policy names among its promoters by its workflow
-identity. The policy's move counts only where main's workflow signed it
-in a run on the governed branch, and built each artifact of the version
-there, at the version's revision: a key's move, or a version built on a
-laptop or another branch, moves no channel.
+on `main` makes a version, and a host that signs as one of `beta`'s
+promoters, as a step of its own after a publish, runs `timber follow
+<version>`, the policy's move: it moves `beta` to the version once the
+version carries every claim each version requires and every claim `beta`
+requires. The policy names the promoters that it trusts, a computer of your
+own by its key or a workflow by its identity, and judges them alike. The
+policy's move counts only where one of them signed it, and one of them built
+each artifact of the version, whose revision landed on the governed branch;
+a workflow's signature must be made in a run on that branch.
 A person's move of `stable` to a version `beta` has held is asked, then
 signed by the person, then recorded. `timber promote <version> --to
 stable` asks it: it checks the move but for its signature and answers
@@ -499,7 +499,7 @@ same convergence in reverse.
 |---|---|---|
 | a cache hit | someone built this | any machine an agent runs on |
 | an artifact | the merge queue built and signed it | sluice, then timber |
-| a release | a move reached it, signed by whoever made it, checked at every apply | main's CI job, or a person, under the policy |
+| a release | a move reached it, signed by whoever made it, checked at every apply | a promoter that the policy trusts, or a person, under the policy |
 
 The bytes each move was checked against are the bytes that run. Trust is
 centralized only as a thin layer: identity, policy and the signed ledger.
