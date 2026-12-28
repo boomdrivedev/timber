@@ -12,12 +12,12 @@ of the channel's promoters (`a-channel-move-is-signed-by-whoever-makes-it`).
 
 ### Requirement: The policy's move on a publish moves each channel that follows each publish
 
-`timber follow <version>`, which main's CI job runs after its publish,
-SHALL move each auto channel of the version's component bound to no
-other and coming after no installation to the version's index, as the
-policy's move, for the branch and component it is given, and no manual
-channel (`publish-offers-only-what-the-verdicts-name-and-moves-nothing`). A
-publish SHALL move no channel, and SHALL tell nothing to move one (20,
+`timber follow <version>`, run after a publish by a host that signs as one of
+the channel's promoters, SHALL move each auto channel of the version's
+component bound to no other and coming after no installation to the version's
+index, as the policy's move, and no manual channel
+(`publish-offers-only-what-the-verdicts-name-and-moves-nothing`). A publish
+SHALL move no channel, and SHALL tell nothing to move one (20,
 `the-core-starts-nothing-after-an-offer-or-a-landing`).
 
 #### Scenario: S3, beta moves on the policy's move
@@ -111,14 +111,12 @@ with nothing signed or appended for it
 
 ### Requirement: The policy's move is signed by one of the channel's promoters
 
-The policy's move SHALL be signed by the host's signer, main's CI job's
-workflow identity in a run on the governed branch, which SHALL be among
-the channel's promoters (9, C.9,
+The policy's move SHALL be signed by the host's signer, a key or a workflow's
+identity, which SHALL be among the channel's promoters (9, C.9,
 `a-channel-move-is-signed-by-whoever-makes-it`). Where it is not, that
-channel's answer SHALL be refused naming the host's signer and the
-channel's promoters, before anything is signed, and nothing SHALL be
-appended for it. A policy that lets no signer claim a promotion moves no
-channel.
+channel's answer SHALL be refused naming the host's signer and the channel's
+promoters, before anything is signed, and nothing SHALL be appended for it. A
+policy that lets no signer claim a promotion moves no channel.
 
 #### Scenario: A following channel the host may not promote
 
@@ -140,13 +138,18 @@ channel.
 - **WHEN** the policy lists `main` by `https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main` among `beta`'s promoters, and `timber follow 0.2.0` runs in a run of that workflow on `main` whose host binds `[signing]` to the job's workflow identity as `main`
 - **THEN** `beta`'s promotion is signed with a certificate for that identity, carries its certificate and the log's entry, names `ci` as its asker's kind, and counts at an apply of an installation on `beta`
 
-### Requirement: The policy's move names main's CI job and its cause
+#### Scenario: A computer's key signs beta's move
 
-The policy's move SHALL name `ci`, main's CI job, as its asker's kind,
-and its cause: on a publish, the version's revision and the index its
-name resolved to, for a channel bound to another as for one bound to
-none; on reports, the digest of each report it moved on, each among the
-claims the promotion names as counted
+- **WHEN** the policy lists `studio` by its host key among `beta`'s promoters, `0.2.0` was published by a host that signs as `studio`, and `timber follow 0.2.0` runs on that host, outside any workflow
+- **THEN** `beta`'s promotion is signed by `studio`'s key, names `ci` as its asker's kind, and counts at an apply of an installation on `beta`
+
+### Requirement: The policy's move names its kind and its cause
+
+The policy's move SHALL name `ci`, the name of the policy's kind of move
+whatever executor makes it, as its asker's kind, and its cause: on a publish,
+the version's revision and the index its name resolved to, for a channel bound
+to another too; on reports, the digest of each report it moved on, each among
+the claims the promotion names as counted
 (`a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
 
 #### Scenario: beta's approvers and a publish
@@ -543,3 +546,21 @@ SHALL carry them in its JSON.
 
 - **WHEN** `stable` waits for `1.4.3`, `cli:test-tools` missing and `cli:test-e2e` failed by `forge`
 - **THEN** its line names `1.4.3`, `cli:test-tools` missing and `cli:test-e2e` failed by `forge`, and its JSON names both with the same standing
+
+### Requirement: The policy's move states its executor
+
+Each move that the policy makes SHALL state in its signed body the executor
+that made it: the name of the signer that it is signed as, and that the
+executor was not confined. It SHALL state no confined executor, whatever
+machine it runs on, and SHALL name no host
+(`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A computer's move
+
+- **WHEN** `timber follow 0.2.0` runs on a host that signs as `studio`
+- **THEN** `beta`'s promotion states the executor `studio`, not confined
+
+#### Scenario: A workflow's move on reports
+
+- **WHEN** a workflow's run that signs as `main` moves a channel on its installations' reports
+- **THEN** the promotion states the executor `main`, not confined, in the same form
