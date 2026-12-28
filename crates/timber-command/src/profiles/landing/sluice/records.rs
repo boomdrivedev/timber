@@ -185,7 +185,8 @@ impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
     /// given: each read once, by its blob, for the life of the handle. A
-    /// record that cannot be read, and a ref that points at no commit, is
+    /// record that cannot be read, found under the revision asked for, and a
+    /// ref that points at no commit, which holds nothing under any, is
     /// answered beside them as the signer's, stops no other record, and is kept to be
     /// named ([`Landing::passed_over`](timber_seams::Landing::passed_over)).
     pub(super) fn held(
@@ -202,6 +203,7 @@ impl Sluice {
                 self.pass_over((signer, ""), &not);
                 unread.push(UnreadRecord {
                     signer: SignerId::new(signer.clone()),
+                    of_revision: false,
                     why: not,
                 });
                 continue;
@@ -248,6 +250,7 @@ impl Sluice {
                             self.pass_over((&signer, &path), &not);
                             unread.push(UnreadRecord {
                                 signer: SignerId::new(signer),
+                                of_revision: true,
                                 why: not,
                             });
                             continue;

@@ -201,6 +201,7 @@ fn unread(world: &FakeWorld, name: &str) -> UnreadRecord {
     let path = format!("{}/x/broken.json", world.head);
     UnreadRecord {
         signer: SignerId::new(name),
+        of_revision: true,
         why: records::record(&source, "origin", name, &path, b"no record").unwrap_err(),
     }
 }
