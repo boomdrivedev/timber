@@ -1,5 +1,5 @@
-//! The landing seam bound to sluice's landings: landed, and the revision
-//! whose gate judged it, from the landing commit that sluice writes on the
+//! The landing seam bound to sluice's landings: landed, the revision whose
+//! gate judged it and the signed results that it names, from the landing commit that sluice writes on the
 //! branch, verdicts-of from the signed run records of the combination that
 //! landed the revision, and checks-at from those of the revision itself,
 //! which sluice writes of a check it runs once a revision has landed, each
@@ -98,7 +98,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NoAsk, Read, Revision, Seam,
+    AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NamedResult, NoAsk, Read, Revision, Seam,
     SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts,
 };
 
@@ -325,19 +325,21 @@ impl Landing for Sluice {
     /// Landed only where the revision is one of sluice's landing commits
     /// on the first-parent line of the branch's head, the head among
     /// them; with a yes, the judging revision its `Sluice-Judged-At`
-    /// trailer names, or none where it carries none
+    /// trailer names, or none where it carries none, and each result that
+    /// its `Sluice-Signed-Result` trailers name
     /// (timber-reads-each-landing-from-its-landing-commit-alone,
     /// the-policy-is-read-from-a-landed-revision).
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
         let opened = self.open(Some(branch))?;
-        let (landed, judging) = match self.landed_over(&opened, revision)? {
+        let (read, results) = self.landed_over(&opened, revision)?;
+        let (landed, judging) = match read {
             commit::Read::NotLanded => (false, None),
             commit::Read::Landed(judging) => (true, judging),
         };
         Ok(IsLanded {
             landed,
             judging,
-            results: Vec::new(),
+            results,
             read: opened.read,
         })
     }
@@ -405,17 +407,21 @@ impl Landing for Sluice {
 
 impl Sluice {
     /// `revision` read as a landing of the branch whose head `opened`
-    /// holds; a branch with no head, and a revision the repository does
+    /// holds, with the signed results that a landing names; a branch with no head, and a revision the repository does
     /// not hold, have landed nothing.
-    fn landed_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<commit::Read> {
+    fn landed_over(
+        &self,
+        opened: &Opened,
+        revision: &Revision,
+    ) -> SeamResult<(commit::Read, Vec<NamedResult>)> {
         let Some(head) = &opened.head else {
-            return Ok(commit::Read::NotLanded);
+            return Ok((commit::Read::NotLanded, Vec::new()));
         };
         let Some(id) = self.commit(revision.as_str())? else {
-            return Ok(commit::Read::NotLanded);
+            return Ok((commit::Read::NotLanded, Vec::new()));
         };
         if !self.on_the_line(head, &id)? {
-            return Ok(commit::Read::NotLanded);
+            return Ok((commit::Read::NotLanded, Vec::new()));
         }
         let format = commit::format();
         let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
@@ -426,13 +432,19 @@ impl Sluice {
                 named.push(self.judging(&landing, value)?);
             }
         }
-        landing.read(&named).map_err(|why| {
-            SeamError::unreadable(
-                self.source(),
-                format!("{} of {id}", commit::JUDGED_AT),
-                Some(why),
-            )
-        })
+        let unreadable = |trailer: &str, why: String| {
+            SeamError::unreadable(self.source(), format!("{trailer} of {id}"), Some(why))
+        };
+        let read = landing
+            .read(&named)
+            .map_err(|why| unreadable(commit::JUDGED_AT, why))?;
+        let results = match read {
+            commit::Read::NotLanded => Vec::new(),
+            commit::Read::Landed(_) => landing
+                .results()
+                .map_err(|why| unreadable(commit::SIGNED_RESULT, why))?,
+        };
+        Ok((read, results))
     }
 
     /// `value`, one that `landing` gives `Sluice-Judged-At`, resolved
