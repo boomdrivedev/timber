@@ -4697,6 +4697,47 @@ fn an_installation_with_no_report_shows_its_tables() {
     }
 }
 
+/// A build that states a confined executor is shown as not sealed: the
+/// statement is the build's own, and the policy lets no signer claim it
+/// (a-channels-policy-says-which-executors-it-trusts).
+#[test]
+fn a_build_that_says_it_was_confined_is_shown_as_not_sealed() {
+    let Applying { world, second, .. } = applying();
+    let store = &world.fakes.store;
+    let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) = store.read(&second)
+    else {
+        panic!("no index at {second}")
+    };
+    let host = SignerId::new(crate::world::HOST);
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&host);
+    let mut stated = 0;
+    for artifact in meta.artifacts() {
+        for envelope in store.claims_of(&artifact.digest).unwrap() {
+            let mut claim = Claim::from_envelope(&envelope).unwrap();
+            if claim.kind != ClaimKind::Provenance {
+                continue;
+            }
+            claim.body["executor"] = json!({ "name": "studio", "confined": true });
+            let signed = theirs.sign(&claim, &host).unwrap();
+            store.attach(&artifact.digest, &signed).unwrap();
+            stated += 1;
+        }
+    }
+    assert!(stated > 0, "0.2.0 carries no provenance");
+    let (answer, times) = asked_of(&world, |_, shown| {
+        let built: Vec<(&SignerId, bool)> = shown
+            .built_by
+            .iter()
+            .map(|by| (&by.signer, by.sealed))
+            .collect();
+        assert_eq!(built, [(&host, false)]);
+        None
+    });
+    assert_eq!(times, 1);
+    assert!(matches!(answer, Ok(Answered::Declined(_))), "{answer:?}");
+}
+
 /// A no hands the target nothing, signs and records nothing, and tells no
 /// tool of a deploy.
 #[test]

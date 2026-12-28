@@ -169,12 +169,18 @@ report names, each signer that the policy names whose build record the
 version carries, and each line of the policy that changed between the
 revision of the version that runs and the landed head
 (`the-policy-is-read-from-a-landed-revision`). Where no report counts, it
-SHALL show the tables of the installation and of its channel.
+SHALL show the tables of the installation and of its channel. It SHALL show
+no build as sealed for what its provenance states of its executor.
 
 #### Scenario: A policy that did not change
 
 - **WHEN** the policy is the same at the revision of `0.1.0`, which runs, and at the landed head
 - **THEN** the question shows no changed line
+
+#### Scenario: A build that says it was confined
+
+- **WHEN** the provenance of `studio`, a signer that the policy names, states a confined executor
+- **THEN** the question shows `studio`, not sealed
 
 #### Scenario: No version before
 

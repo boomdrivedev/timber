@@ -48,7 +48,8 @@ pub struct BuiltBy {
     pub signer: SignerId,
     /// Whether the build counts as a confined executor's: one whose place no
     /// session could reach. The policy lets no signer claim it yet, so none
-    /// counts as one, whatever a build says of itself
+    /// counts as one: what a provenance states of its
+    /// [`Executor`](timber_seams::Executor) is a record and no proof
     /// (a-channels-policy-says-which-executors-it-trusts).
     pub sealed: bool,
     /// When the build ran, in seconds since the Unix epoch, where the signed
