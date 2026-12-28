@@ -626,6 +626,30 @@ as last read SHALL serve, since a chain only grows.
 - **WHEN** `stable` is bound to `beta`, and the host signing as one of `stable`'s approvers runs `timber promote 0.3.0 --to stable` for a version `beta` was never promoted to
 - **THEN** the move is refused naming `stable` and `beta`, before it is signed, and nothing is appended
 
+### Requirement: Only the bound channel's moves that count open a channel
+
+A move of a channel that is bound to another SHALL count only by a move of
+the bound channel that counts itself, by each test that an apply of it
+makes: its signer, its run and the version it moved from. `timber verify`,
+`timber status`, an apply, a follower and the move itself SHALL count the
+bound channel's moves alike.
+
+#### Scenario: A move of beta that does not count
+
+- **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` was signed by no promoter of `beta`
+- **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and why it does not count, and `timber status` counts it for nothing
+
+### Requirement: A listing that has ended signs no new move
+
+A new move by a signer whose listing has ended, as an `ssh` line past its
+`valid-before` has, SHALL be refused naming the signer. A move that it signed
+before SHALL count still (`a-lapsed-signers-signature-is-made-and-expired`).
+
+#### Scenario: A line past its end
+
+- **WHEN** `laptop`'s `ssh` line names a `valid-before` that has passed, and `laptop` runs `timber follow 0.2.0`
+- **THEN** `beta` is refused naming `laptop`, and nothing is appended
+
 ### Requirement: Every check refuses a move that names no asker's kind
 
 Each check of a move SHALL refuse a promotion whose body names no

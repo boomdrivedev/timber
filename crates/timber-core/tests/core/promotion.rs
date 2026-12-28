@@ -99,22 +99,22 @@ fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
 /// Two published versions of `lib` and their indexes.
-struct Two {
-    world: World,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Two {
+    pub(crate) world: World,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
 /// index carrying the gate's acceptance and the second signer's rebuild,
 /// the policy for `stable` requiring both, and the host's signer holding
 /// the gate's identity.
-fn two() -> Two {
+pub(crate) fn two() -> Two {
     two_recorded_as(&world::store().profile)
 }
 

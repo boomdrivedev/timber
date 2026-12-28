@@ -76,7 +76,9 @@
 //! put live. Every check above is made first, so what would be refused is
 //! refused with no question; then what changes is shown ([`crate::shown`])
 //! and the drive store let go while the person answers. After a yes the
-//! branch, the channel's chain and the newest report are read again. Where
+//! branch, the channel's chain and the newest report are read again, and the
+//! head's move is checked again as it was before the question, the channel's
+//! counted approvers included; one that counts no more is refused. Where
 //! one moved, the whole apply starts again, and it asks again where what it
 //! would show, or the move or the policy under it, is another.
 
@@ -94,8 +96,9 @@ use timber_verify::checking::Versions;
 
 use crate::actions::given_by_its_run;
 use crate::check::{self, Chained, Subject};
-use crate::counted::{self, Waits};
+use crate::counted::Waits;
 use crate::issues;
+use crate::moves::Moves;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{head_move, held, listed, HeadMove};
 use crate::shown::{Agreed, ApplyShown, Checked};
@@ -444,61 +447,51 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (asker, made, waits, mut unknown_keys) = if head_move.promotion.asker == Some(Asker::Person)
-    {
-        let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
-        let (asker, made) = counted::signed(
-            seams,
-            &counted,
-            &listed,
-            &required,
-            &head_move.envelope,
-            &head_move.promotion,
-            None,
-        )?;
-        (asker, made, counted.waits, counted.unknown_keys)
-    } else {
-        let (asker, made) = check::signed(
-            &seams.signers,
-            &listed,
-            &required,
-            &head_move.envelope,
-            &head_move.promotion,
-            None,
-        )?;
-        (asker, made, None, Vec::new())
+    let moves = Moves::of(seams, history, &at_head, &listed, &required);
+    let (asker, made) = moves.told(&head_move.envelope, &head_move.promotion, None)?;
+    let (waits, mut unknown_keys) = match asker {
+        Asker::Person => (moves.approvers()?.waits.clone(), moves.unknown_keys()),
+        Asker::Ci => (None, Vec::new()),
     };
     let moved = Subject::At(Moved {
         version: version.clone(),
         index: index.clone(),
     });
-    let gathered = check::Gathered::of(
-        seams,
-        history,
-        &check::Asked {
-            branch: &ask.branch,
-            at_head: &at_head,
-            component,
-            subject: &moved,
-            counted: Some(&head_move.promotion.policy),
-            at: head_move.promotion.at,
-            acted: false,
-        },
-    );
-    let counted = check::head(
-        &gathered.checking(),
-        &check::Head {
-            at_head: &at_head,
-            listed: &listed,
-            required: &required,
-            asker,
-            made: &made,
-            promotion: &head_move.promotion,
-            revision: &head_move.revision,
-            before: head_move.before.as_ref(),
-            found: &|| gathered.found(),
-        },
-    )?;
+    let of_the_head = check::Asked {
+        branch: &ask.branch,
+        at_head: &at_head,
+        component,
+        subject: &moved,
+        counted: Some(&head_move.promotion.policy),
+        at: head_move.promotion.at,
+        acted: false,
+    };
+    let gathered = check::Gathered::of(seams, history, &of_the_head);
+    let judged_by = |gathered: &check::Gathered<'_>, asker: Asker, made: &timber_seams::Made| {
+        check::head(
+            &gathered.checking(),
+            &check::Head {
+                at_head: &at_head,
+                listed: &listed,
+                required: &required,
+                asker,
+                made,
+                promotion: &head_move.promotion,
+                revision: &head_move.revision,
+                before: head_move.before.as_ref(),
+                found: &|| gathered.found(),
+            },
+        )
+    };
+    let counted = judged_by(&gathered, asker, &made)?;
+    // The same check of the head, each thing it rests on read again: what a
+    // person's yes waited beside may have changed any of it.
+    let again = || {
+        let moves = Moves::of(seams, history, &at_head, &listed, &required);
+        let (asker, made) = moves.told(&head_move.envelope, &head_move.promotion, None)?;
+        let gathered = check::Gathered::of(seams, history, &of_the_head);
+        judged_by(&gathered, asker, &made).map(drop)
+    };
     also(&mut unknown_keys, counted.judging.unknown_keys);
     // The store the head's record names, which the version was judged in,
     // its report is attached in and the target reads it in
@@ -515,6 +508,7 @@ fn applying(
         history,
         ask,
         head: &head_claim,
+        again: &again,
         at_head: &at_head,
         component,
         table: &table,
@@ -606,6 +600,8 @@ struct Judged<'a> {
     ask: &'a ApplyAsk,
     /// The claim of the move at the channel's head.
     head: &'a Digest,
+    /// The whole check of that move, made again.
+    again: &'a dyn Fn() -> SeamResult<()>,
     at_head: &'a Landed,
     component: &'a Component,
     table: &'a TargetTable,
@@ -801,7 +797,8 @@ fn converge(
 /// `installation`, which `runs` nothing only where the target says so: the ask's
 /// own where they said yes to the same in an earlier round. The drive store
 /// is let go while they answer
-/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person), and the
+/// head's move is checked whole again after their yes.
 fn agreed(
     judged: &Judged<'_>,
     installation: &Installation,
@@ -832,10 +829,13 @@ fn agreed(
     };
     let moved = checked.moved(&now).map_err(at(Step::Desired))?;
     asking.agreed = Some(now);
-    match moved {
-        true => Err(Unmade::Moved(yes)),
-        false => Ok(yes),
+    if moved {
+        return Err(Unmade::Moved(yes));
     }
+    // The head's move counts still, its counted approvers among what is read
+    // again (each-apply-checks-the-whole-move-it-runs).
+    (judged.again)().map_err(at(Step::Desired))?;
+    Ok(yes)
 }
 
 /// What an apply knew once the target converged, which its report

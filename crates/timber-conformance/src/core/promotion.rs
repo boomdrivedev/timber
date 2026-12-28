@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use serde_json::json;
 use timber_core::{
-    channel, follow, mirror, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
+    channel, follow, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
 };
 use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
@@ -844,8 +844,13 @@ fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
         "another writer's move",
     );
     let appends = written(world).1;
+    let Ok(timber_core::Asked::There { store, .. }) =
+        world.ask_move(&world.promote_ask(STABLE, to("0.2.0")))
+    else {
+        panic!("a move to where stable is moved it")
+    };
     assert_eq!(
-        ok(mirror(&world.fakes.seams(), &stable()), "the mirror"),
+        ok(store, "the store brought to the chain"),
         Mirrored {
             attached: vec![],
             name: Followed::LostRace {

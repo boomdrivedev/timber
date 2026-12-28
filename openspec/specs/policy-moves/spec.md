@@ -302,8 +302,8 @@ record none.
 
 ### Requirement: A move the policy has made already appends nothing
 
-Where a channel's head already moved it to the index the policy's move
-would move it to, the move SHALL sign and append nothing, its answer
+Where a channel's head that counts already moved it to the index the policy's
+move would move it to, the move SHALL sign and append nothing, its answer
 SHALL say the channel is there already, and the store SHALL be brought
 to the promotion chain. Run again with nothing new, `timber follow` SHALL append
 nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
@@ -317,6 +317,31 @@ nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
 
 - **WHEN** `timber follow` moved `second` to `0.4.0` on `first`'s report, and runs again before any installation reports anything new
 - **THEN** nothing is appended to `second`'s chain, and the answer for `second` says it is there already
+
+### Requirement: A head that does not count is moved from anew
+
+A head that does not count SHALL never be answered as there already, for the
+policy's move and for a person's ask alike. The move SHALL be made anew
+after it, to the head's own version too. Where it cannot be told whether the
+head counts, nothing SHALL be signed.
+
+#### Scenario: A promoter moves the channel to the same version
+
+- **WHEN** the head of `beta`'s chain moved it to `0.2.0`, signed by no promoter of `beta`, and `main`'s job runs `timber follow 0.2.0`
+- **THEN** a move of `beta` to `0.2.0` that `main` signed is appended after it, and `beta`'s name follows
+
+### Requirement: A version of the bound channel is passed over where no counted move held it
+
+A move on requirements SHALL pass over a version to which no move of the
+bound channel that counts moved it, for the next older version that one did.
+Where every version is passed over, the move SHALL be refused naming the
+newest move of the bound channel to the newest of them and why it does not
+count (`move-checks`).
+
+#### Scenario: An older version that beta held
+
+- **WHEN** the one move of `beta` to `0.3.0` does not count, its move to `0.2.0` does, and every requirement of `stable` holds for both
+- **THEN** `timber follow` moves `stable` to `0.2.0`
 
 ### Requirement: A channel whose installations disagree is held
 

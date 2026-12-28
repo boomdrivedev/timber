@@ -190,7 +190,9 @@ no build as sealed for what its provenance states of its executor.
 ### Requirement: An apply makes exactly what a yes was given to
 
 After a yes the core SHALL read the branch's head, the channel's chain and
-the newest report again. Where one moved, it SHALL make the whole apply
+the newest report again, and SHALL check the head's move again as it did
+before the question, the channel's counted approvers included. A head that
+counts no more SHALL refuse the apply. Where one moved, it SHALL make the whole apply
 again, and SHALL ask again unless the move, the policy, the report and what
 is shown are the same.
 
@@ -198,6 +200,11 @@ is shown are the same.
 
 - **WHEN** the head of `stable` moves from `0.2.0` to `0.1.0` between the question and the yes
 - **THEN** nothing is put live by that yes, and the person is asked of `0.1.0`
+
+#### Scenario: A head that counts no more
+
+- **WHEN** the head of `stable` counted at the question, and a change of the counted approvers takes its signer out before the yes
+- **THEN** the apply is refused naming the signer, and the target is asked to apply nothing
 
 ### Requirement: Apply does not apply what the installation already runs
 
@@ -387,8 +394,8 @@ signer before its run is asked (`move-checks`).
 Where the installation's channel is bound to another, the core SHALL
 check, before the target is asked anything, once the head's signer and
 where it moves from are checked and before its version is judged, that
-the bound channel's chain holds a promotion to the index the head moved
-to (37, `move-checks`, `a-reconciler-verifies-before-every-apply`). A
+the bound channel's chain holds a promotion that counts, to the index the
+head moved to (37, `move-checks`, `a-reconciler-verifies-before-every-apply`). A
 head it never held SHALL refuse the apply naming the channel and the
 channel it is bound to, recorded as a refusal of the act `apply`.
 

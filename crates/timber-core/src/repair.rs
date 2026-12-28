@@ -102,7 +102,17 @@ pub fn follow(
     name: &Name,
     expected: Option<&Digest>,
 ) -> SeamResult<Followed> {
-    let to = head(drive_store, channel)?;
+    brought(store, name, head(drive_store, channel)?, expected)
+}
+
+/// `name` moved from `expected` to `to`, the index of a head that the caller
+/// read, as [`follow`] moves it.
+pub(crate) fn brought(
+    store: &dyn Store,
+    name: &Name,
+    to: Digest,
+    expected: Option<&Digest>,
+) -> SeamResult<Followed> {
     let found = match store.name(name, &to, expected) {
         Ok(()) => return Ok(Followed::Moved { to }),
         Err(SeamError::Refused(r)) => match &r.why {
