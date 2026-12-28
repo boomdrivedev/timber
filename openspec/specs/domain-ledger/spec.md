@@ -269,7 +269,8 @@ The serving process SHALL answer the questions `ledger` and
 ledger entries --json` and `timber keys signing --json` SHALL print the
 same documents where none runs
 (`every-record-is-readable-with-no-timber-process-running`). Each
-document SHALL name its `version`.
+document SHALL name its `version`. The serving process SHALL write each
+on one line, and timber SHALL give the ledger's whole, however long.
 
 #### Scenario: A process and none
 

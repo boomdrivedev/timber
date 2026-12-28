@@ -384,6 +384,24 @@ mod tests {
         });
     }
 
+    /// As the serving process writes it, the answer is one line, longer by
+    /// each entry, and a part of it reads as no document.
+    #[test]
+    fn the_answer_is_one_line_that_grows_and_a_part_of_it_does_not_read() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            let head = of.append(None, &first(&plain(1))).unwrap().head();
+            let line = || document(&entries(&of)).to_string();
+            let one = line();
+            of.append(Some(&head), &first(&plain(2))).unwrap();
+            let two = line();
+            assert!(two.len() > one.len());
+            assert!(!two.contains('\n'), "{two}");
+            let part = &two[..one.len()];
+            assert!(serde_json::from_str::<Value>(part).is_err(), "{part}");
+        });
+    }
+
     // Requirement: timber names the key that signs for the person
 
     #[test]

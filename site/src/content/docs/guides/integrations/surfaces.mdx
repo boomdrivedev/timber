@@ -395,6 +395,11 @@ there was none. timber keeps no record of what you took, and its answer
 says nothing of it. weir's reader asks you what you know: `Nothing`,
 `Domain` or `Last`. Say `Nothing` only where you kept nothing.
 
+On the socket the answer is one line, and it grows with every head that a
+store writes into the ledger. timber sets no limit to its length and never
+shortens it. If you stop reading at a limit of your own, treat the answer
+as `unreadable`: a part of a ledger is no ledger.
+
 The key that signs:
 
 ```json
