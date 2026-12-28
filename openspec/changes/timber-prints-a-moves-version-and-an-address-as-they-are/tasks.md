@@ -25,3 +25,7 @@ names a private repository, a person or a computer.
 ## 4. The format, the lint and the types
 
 - [x] 4.1 Once, and one command at a time: format with `devenv shell -- treefmt`, then run `sluice exec main -- moon run seams:lint verify:lint core:lint command:lint`, each crate's Clippy being its type check too, and mend what it names. Commit what changed. Check: that command passes, and `devenv shell -- treefmt --ci` changes nothing.
+
+## 5. The base
+
+- [x] 5.1 Hold the base's revision `d0c3a8a3989b4d0519903564eb9c2db297fa077f` on this change's branch, with the change out of the archive and each spec as the base has it, so that the change merges with `bolt/timber-releases-from-your-own-computer` with no conflict. Check: `git merge-base --is-ancestor d0c3a8a3989b4d0519903564eb9c2db297fa077f HEAD` and `git merge-tree --write-tree HEAD bolt/timber-releases-from-your-own-computer` each exit 0, and `git diff --quiet d0c3a8a3989b4d0519903564eb9c2db297fa077f -- openspec/specs` does.
