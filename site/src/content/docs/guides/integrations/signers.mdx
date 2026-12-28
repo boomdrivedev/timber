@@ -227,10 +227,18 @@ runner alike, and no check asks where one runs:
 A move or a provenance by a key that the policy does not list for it, or by
 a workflow on another branch, counts for nothing. Drop a computer's signer
 from the policy, and each move that it signed stops counting once the
-change lands.
+change lands. An apply of `beta` is then refused until a promoter that the
+policy lists moves it again. A `stable` bound to `beta` goes on: its apply
+counts `beta`'s moves by the policy that `stable`'s own move names, so a new
+promoter of `beta` stops no apply of what `stable` holds.
+
+Keep the old promoter listed as long as you may want to go back to a version
+that it moved. A move back is refused otherwise, and the refusal names the
+signer and the lines that list it again.
 
 `promotion` on a key is a wide trust: whatever runs as that computer's user,
-an agent among them, can move each auto channel that the key promotes. A
+an agent among them, can move each auto channel that the key promotes. List a
+key for `promotion`, or leave one listed, only where it is to move them. A
 manual channel waits on a person, and no such key moves it.
 
 A key proves no branch, and a workflow's identity does. So a computer's move
@@ -257,7 +265,9 @@ never made in a CI job's run, whatever list its signer is on, and counts
 only through a member's signature: a host key's, a key service's or a
 workflow identity's person's move counts for no move. For a channel
 bound to no other, a person's move asks the version's build record, as
-the policy's move does. Each move is told so before it is appended:
+the policy's move does. A bound channel's asks none, and takes only a version
+that the channel it is bound to held by a move that counts. Each move is told
+so before it is appended:
 `timber follow` verifies its own signed move, and `timber promote
 --signed` the member's move it is given, as an apply would, and a move
 no apply would count appends nothing.

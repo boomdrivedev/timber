@@ -21,7 +21,7 @@ use timber_seams::{
     Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version,
     Why,
 };
-use timber_verify::checking::{Chains, Checking, Versions};
+use timber_verify::checking::{Bound, Chains, Checking, Versions};
 
 use crate::moves::Counting;
 use crate::stored::{self, Stored};
@@ -137,7 +137,6 @@ pub struct Gathered<'a> {
     history: &'a History,
     asked: Asked<'a>,
     chains: Chained<'a>,
-    bound: Counting<'a>,
     located: OnceCell<Located<'a>>,
 }
 
@@ -148,7 +147,6 @@ impl<'a> Gathered<'a> {
             history,
             asked: *asked,
             chains: Chained(seams.drive_store.as_ref()),
-            bound: Counting::of(seams, history, asked.at_head),
             located: OnceCell::new(),
         }
     }
@@ -158,7 +156,7 @@ impl<'a> Gathered<'a> {
         Checking {
             versions: self,
             chains: &self.chains,
-            bound: &self.bound,
+            bound: self,
             policy: self.seams.policy.as_ref(),
             signers: &self.seams.signers,
         }
@@ -205,6 +203,26 @@ impl<'a> Gathered<'a> {
                 acted: self.asked.acted,
             },
         )
+    }
+}
+
+impl Bound for Gathered<'_> {
+    /// What `bound` held ([`Counting`]), its policy read at the landed head
+    /// for a new move, and for a recorded head, whose claims are given as
+    /// counted, at the revision that the head names
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+        let at_head = self.asked.at_head;
+        let counting = Counting::of(self.seams, self.history, at_head);
+        let named = self.asked.counted.map(|satisfied| &satisfied.revision);
+        let landed = match named {
+            Some(named) if named != at_head.revision() => self.landed(named)?,
+            _ => None,
+        };
+        match &landed {
+            Some(landed) => counting.read_at(landed).held(bound, index),
+            None => counting.held(bound, index),
+        }
     }
 }
 

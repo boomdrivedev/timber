@@ -335,8 +335,8 @@
 //! `require` where it is made, then its line's claims, the claims each
 //! version requires being asked by every check beside them, and names as
 //! its promoters, who may sign the policy's move of it, every signer
-//! `[signers]` lets claim a promotion, whatever the line names, but a
-//! member (a-channel-move-is-signed-by-whoever-makes-it,
+//! `[signers]` lets claim a promotion, whatever the line names, a key as
+//! well as a workflow, but a member (a-channel-move-is-signed-by-whoever-makes-it,
 //! a-channels-line-narrows-who-asks-and-never-widens-who-signs). A channel
 //! an `after` makes then requires a report of each installation it comes
 //! after, in `after`'s order, a soak for its installation's `soak_time`

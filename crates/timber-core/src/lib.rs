@@ -161,11 +161,6 @@ pub use timber_verify::told::*;
 // names the layout's, and every move's is `check::judge`.
 pub use render::judge;
 
-// A channel's name in the store follows its chain, and a channel an
-// `after` makes follows its installations' reports; the root names the
-// store's, and the policy's move on reports is `after::follow`.
-pub use repair::follow;
-
 // The root's `render` is a consumer layout's; a version's notes are
 // rendered by `notes::render`.
 pub use notes::{noted_of, Noted, NOTES};

@@ -58,7 +58,7 @@ pub struct ApplyArgs {
     #[arg(long)]
     pub drive: Option<String>,
     /// Put the version live without the question that a terminal is asked,
-    /// after the same lines.
+    /// after the same lines. A script that runs at a terminal gives it.
     #[arg(long)]
     pub yes: bool,
     /// Print the answer as one JSON document.

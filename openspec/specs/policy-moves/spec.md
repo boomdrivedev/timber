@@ -456,6 +456,17 @@ which every requirement holds
 - **WHEN** `eu` comes after `us`, names `soak_time = "1h"` and requires a passed test of `smoke` on `us`, `us` has run `0.4.0` for two hours, and `0.4.0`'s index carries that test
 - **THEN** `timber follow` moves `eu`'s channel to `0.4.0`
 
+### Requirement: A move on requirements is held back by no head that does not count
+
+Where the channel's head does not count, a move on requirements SHALL judge
+each version that its bound channel's chain moved to, newest first, whether
+or not it is newer than the one that the head names.
+
+#### Scenario: A head that does not count at a higher version
+
+- **WHEN** the head of `stable`'s chain names `9.9.9`, no promoter of `stable` signed it, `beta` held `1.4.2`, and every requirement of `stable` holds for it
+- **THEN** `timber follow` moves `stable` to `1.4.2`
+
 ### Requirement: A move on requirements names each claim as its cause
 
 The policy's move on requirements SHALL name `ci` as its asker's kind

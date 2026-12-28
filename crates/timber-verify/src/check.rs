@@ -1254,8 +1254,8 @@ impl Judging {
     /// `required`, the channel's policy: the policy's move always, and a
     /// person's move of a channel bound to no other, since a version that no
     /// executor the channel trusts built moves no channel; a bound
-    /// channel's person's move asks none, its version asked it at its bound
-    /// channel's move (a-channel-move-is-signed-by-whoever-makes-it,
+    /// channel's person's move asks none, since a person's move rests on its
+    /// signature and on the version that the bound channel held (a-channel-move-is-signed-by-whoever-makes-it,
     /// only-the-gate-accepts-or-promotes).
     pub fn built_for(
         &self,

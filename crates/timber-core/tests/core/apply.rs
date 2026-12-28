@@ -501,6 +501,56 @@ impl Target for ReportsOther {
     }
 }
 
+// Requirement: A recorded head reads the bound channel's policy at the
+// revision it names
+
+/// `beta`'s promoter is another computer since `stable` moved: `stable`'s
+/// apply goes on, for what `beta` held by the policy that `stable`'s head
+/// names.
+#[test]
+fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renamed() {
+    use crate::moves::{appended, promoter, STUDIO};
+    let of_beta = |id: &str| Required::Channel {
+        claims: vec![],
+        bound_to: None,
+        promoted_by: vec![promoter(id)],
+        approvers: Approvers::NoneNamed(vec![chuck()]),
+    };
+    let beta = Audience::Channel(of("lib", "beta"));
+    let applying = applying_after(|world, second| {
+        let policy = &world.fakes.policy;
+        policy.require(beta.clone(), of_beta(STUDIO));
+        let Required::Channel {
+            claims,
+            promoted_by,
+            approvers,
+            ..
+        } = stable_policy(REBUILD)
+        else {
+            unreachable!("stable's policy is a channel's")
+        };
+        policy.require(
+            Audience::Channel(stable()),
+            Required::Channel {
+                claims,
+                bound_to: Some(ChannelName::new("beta")),
+                promoted_by,
+                approvers,
+            },
+        );
+        world.fakes.signer.by_key(&SignerId::new(STUDIO));
+        appended(world, &of("lib", "beta"), STUDIO, ("0.2.0", second));
+    });
+    let world = &applying.world;
+    let next = world.next("chore: another computer");
+    let policy = &world.fakes.policy;
+    policy.require_at(&next, beta, of_beta("studio-2"));
+    policy.declares_at(&next, cache_on(stable(), Some("fake")));
+
+    let answer = applied(world).unwrap();
+    assert_eq!(answer.index, applying.second);
+}
+
 // Requirement: Apply finds the installation at the landed head
 
 #[test]
