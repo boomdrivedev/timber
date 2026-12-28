@@ -13,9 +13,9 @@ use serde_json::{json, Value};
 
 use crate::{
     standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
-    CheckWanting, ClaimKind, ComponentName, Digest, InstallationName, Moved, Outcome, OutputName,
-    PolicyDigests, PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId,
-    SoakTime, Suite, Team,
+    CheckWanting, ClaimKind, ComponentName, Digest, InstallationName, MisnamedClaim, Moved,
+    Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran, RepositoryName, RequiredClaim,
+    Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -764,6 +764,10 @@ pub enum Why {
     /// by its fingerprint `key`, for them there
     /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
     KeyNeverHeld { signer: SignerId, key: String },
+    /// A claim by a listed signer names another repository or another
+    /// component than the one that it is read for, or no repository
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    Misnamed(MisnamedClaim),
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
@@ -826,6 +830,9 @@ pub enum Unbuilt {
         check: Check,
         file: Digest,
     },
+    /// A promoter's provenance names another repository or another component
+    /// than the version's, or no repository.
+    Misnamed(MisnamedClaim),
 }
 
 impl Unbuilt {
@@ -897,6 +904,7 @@ impl fmt::Display for Unbuilt {
                 "{signer}'s provenance names the file {file}, which the signed result of {check} \
                  that it carries does not hold"
             ),
+            Unbuilt::Misnamed(misnamed) => write!(f, "{misnamed}"),
         }
     }
 }
@@ -1545,6 +1553,7 @@ impl fmt::Display for Why {
                 f,
                 "{signer}'s act counts for nothing: the ledger did not hold its key {key} for {signer} there"
             ),
+            Why::Misnamed(misnamed) => write!(f, "{misnamed}"),
             Why::Said => write!(f, "it refused"),
         }
     }

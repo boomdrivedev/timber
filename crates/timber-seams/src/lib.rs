@@ -64,6 +64,7 @@ macro_rules! text {
     };
 }
 
+pub mod address;
 pub mod artifact;
 pub mod bind;
 pub mod build;
@@ -82,7 +83,9 @@ pub mod kept;
 pub mod keys;
 pub mod landing;
 pub mod merge;
+pub mod misnamed;
 pub mod moment;
+pub mod naming;
 pub mod policy;
 pub mod printed;
 pub mod projection;
@@ -95,6 +98,7 @@ pub mod store;
 pub mod target;
 pub mod tool;
 
+pub use address::*;
 pub use artifact::*;
 pub use bind::*;
 pub use build::*;
@@ -110,6 +114,8 @@ pub use issue::*;
 pub use kept::*;
 pub use landing::*;
 pub use merge::*;
+pub use misnamed::*;
+pub use naming::{NamedRepository, Origin};
 pub use policy::*;
 pub use printed::{moves_text, printable};
 pub use projection::*;

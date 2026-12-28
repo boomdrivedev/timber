@@ -10,15 +10,16 @@
 //! of the two a body is. A catalogued claim that leaves that member out
 //! names no revision, so it counts for no version.
 //!
-//! timber signs none of these yet: each claim is signed under the type of
-//! before ([`ClaimKind::predicate_type`]), and the constructors here stand
-//! beside the readers that they are held to.
+//! timber signs none of the catalogued kinds so yet: each is signed under the
+//! type of before ([`ClaimKind::predicate_type`]), and the constructors here
+//! stand beside the readers that they are held to. A kind of timber's own that
+//! names its repository is signed under [`OWN`], `/v2` ([`crate::naming`]).
 
 use serde_json::{json, Map, Value};
 
 use crate::{
-    utc, BuildId, Claim, ClaimKind, Digest, InstallationName, Link, Revision, Suite, TestOutcome,
-    TestResult, PREDICATES,
+    naming, utc, BuildId, Claim, ClaimKind, Digest, InstallationName, Link, Revision, Suite,
+    TestOutcome, TestResult, PREDICATES,
 };
 
 /// SLSA's provenance: where an artifact came from.
@@ -29,8 +30,9 @@ pub const VERIFICATION_SUMMARY: &str = "https://slsa.dev/verification_summary/v1
 pub const TEST_RESULT: &str = "https://in-toto.io/attestation/test-result/v0.1";
 /// in-toto's link: a publish's, to its landing.
 pub const LINK: &str = "https://in-toto.io/attestation/link/v0.3";
-/// What the type of each kind of timber's own begins with; the kind and
-/// `/v1` follow.
+/// What the type of each kind of timber's own begins with; the kind follows,
+/// and `/v2` for a claim that names its repository or says that it has none,
+/// else `/v1`.
 pub const OWN: &str = "https://timber.dev/claim/";
 
 /// The builder that a provenance of timber's names.
@@ -50,8 +52,9 @@ pub const PUBLISH_STEP: &str = "publish";
 /// Where a claim's revision, build and body stand in its predicate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Layout {
-    /// timber's own: `{ revision, build, body }`.
-    Own,
+    /// timber's own: `{ revision, build, body }`, whose body holds the names
+    /// of its repository where it is `named`.
+    Own { named: bool },
     /// A catalogued kind's, whose whole predicate is the body.
     Catalogued,
 }
@@ -89,6 +92,12 @@ pub fn type_that_stays(kind: ClaimKind) -> Option<String> {
     }
 }
 
+/// The type that a claim of `kind`, one of timber's own, is signed under once
+/// it names its repository or says that it has none.
+pub(crate) fn named_type(kind: ClaimKind) -> String {
+    format!("{OWN}{}/v2", kind.name())
+}
+
 /// The kind that a statement of `predicate_type` is a claim of, and where
 /// its facts stand; none for a type that is no claim of timber's.
 pub(crate) fn kind_of(predicate_type: &str) -> Option<(ClaimKind, Layout)> {
@@ -97,14 +106,17 @@ pub(crate) fn kind_of(predicate_type: &str) -> Option<(ClaimKind, Layout)> {
         .and_then(|rest| rest.strip_suffix("/v1"));
     ClaimKind::CLAIMED.into_iter().find_map(|kind| {
         if before == Some(kind.name()) {
-            return Some((kind, Layout::Own));
+            return Some((kind, Layout::Own { named: false }));
+        }
+        if naming::is_own(kind) && named_type(kind) == predicate_type {
+            return Some((kind, Layout::Own { named: true }));
         }
         if type_that_stays(kind).as_deref() != Some(predicate_type) {
             return None;
         }
         let layout = match catalogued(kind) {
             Some(_) => Layout::Catalogued,
-            None => Layout::Own,
+            None => Layout::Own { named: false },
         };
         Some((kind, layout))
     })
@@ -487,6 +499,7 @@ mod tests {
             "https://timber.dev/claim/link/v1",
             "https://timber.dev/claim/check/v1",
             "https://timber.dev/claim/promotion/v2",
+            "https://timber.dev/claim/promotion/v3",
             "https://timber.dev/claim/promotion",
             "https://slsa.dev/provenance/v0.2",
             "https://in-toto.io/attestation/test-result/v0.2",

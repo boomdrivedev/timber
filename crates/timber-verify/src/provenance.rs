@@ -19,7 +19,9 @@ use timber_seams::{
 /// every-claim-names-its-revision-and-its-build), and the executor that made
 /// the claim (a-channels-policy-says-which-executors-it-trusts). `made_by`
 /// and `executor` are each left out where there is none, so a provenance that
-/// names none keeps its bytes.
+/// names none keeps its bytes. The repository and the component stand beside
+/// these in the claim's body, at SLSA's paths, which [`Claim::names`] and
+/// [`Claim::names_component`] read in either layout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provenance {
     pub output: OutputName,
@@ -303,7 +305,9 @@ pub fn policies(claim: &Claim) -> Vec<Option<Digest>> {
 mod tests {
     use proptest::prelude::*;
     use timber_fakes::form::{sealed, Form};
-    use timber_seams::{canonical, Signature, IN_TOTO};
+    use timber_seams::{
+        canonical, Address, Branch, ComponentName, NamedRepository, Origin, Signature, IN_TOTO,
+    };
 
     use super::*;
 
@@ -662,6 +666,77 @@ mod tests {
                     "{form:?}"
                 );
             }
+        }
+    }
+
+    fn shop(address: Option<&str>) -> Origin {
+        Origin {
+            address: address.and_then(Address::parse),
+            branch: Some(Branch::new("main")),
+        }
+    }
+
+    /// The address, the branch and the component that an output's build record
+    /// and the notes' each name, read alike from timber's layout and from
+    /// SLSA's, every other fact as it was.
+    #[test]
+    fn names_of_a_build_record_read_alike_in_both_layouts() {
+        let provenance = made(None);
+        let output = provenance.claim(
+            Digest::of(b"the site"),
+            Revision::new(COMMIT),
+            BuildId::new("b7e1"),
+        );
+        let notes = Claim {
+            build: None,
+            body: serde_json::json!({ "notes": {
+                "component": "web", "version": "0.2.0", "last": null, "commits": [COMMIT],
+            } }),
+            ..output.clone()
+        };
+        let web = ComponentName::new("web");
+        let shop_at = "https://github.com/acme/shop";
+        for (claim, of_notes) in [(output, false), (notes, true)] {
+            for (origin, names) in [
+                (
+                    shop(Some(shop_at)),
+                    NamedRepository::At(Address::parse(shop_at).unwrap()),
+                ),
+                (shop(None), NamedRepository::NoAddress),
+            ] {
+                let named = claim.clone().naming(&origin, Some(&web));
+                for form in Form::ALL {
+                    let read = Claim::from_envelope(&sealed(&named, form, "studio")).unwrap();
+                    assert_eq!(read.names(), names, "{form:?}");
+                    assert_eq!(read.names_component(), Some(web.clone()), "{form:?}");
+                    assert_eq!(read.revision, Revision::new(COMMIT));
+                    assert_eq!(is_of_notes(&read), of_notes, "{form:?}");
+                    assert_eq!(in_slsas_layout(&read), form == Form::Stays);
+                    assert_eq!(
+                        Provenance::of(&read),
+                        (!of_notes).then(|| provenance.clone())
+                    );
+                    let source = &read.body["buildDefinition"]["resolvedDependencies"][0];
+                    let uri = origin
+                        .address
+                        .as_ref()
+                        .map(|_| format!("git+{shop_at}@refs/heads/main"));
+                    assert_eq!(
+                        source.get("uri").cloned(),
+                        uri.map(|u| serde_json::json!(u))
+                    );
+                }
+            }
+        }
+    }
+
+    /// One made before the names says nothing of them in either layout.
+    #[test]
+    fn names_of_a_build_record_of_before_are_not_said() {
+        for form in Form::ALL {
+            let (_, read) = signed_in(&made(None), form);
+            assert_eq!(read.names(), NamedRepository::NotSaid, "{form:?}");
+            assert_eq!(read.names_component(), None, "{form:?}");
         }
     }
 
