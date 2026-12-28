@@ -191,12 +191,17 @@ impl ToolTree {
         })
     }
 
-    /// The event's leaf: the SHA-256 of the byte 0 and the canonical JSON of
-    /// the event with the SHA-256 of its arguments in their place.
+    /// The event's leaf, as weir's tree computes it: the SHA-256 of the byte
+    /// 0 and the RFC 8785 JSON of the event with the SHA-256 of its arguments
+    /// in their place. The members are sorted here, since serde_json keeps an
+    /// object's own order where a crate of the build takes its
+    /// `preserve_order`; the arguments have one member.
     fn leaf(self, number: u64) -> [u8; 32] {
         let mut event = self.event(number);
         event["args"] = Digest::of(&canonical(&event["args"])).hex().into();
-        let leaf = [&[0][..], &canonical(&event)].concat();
+        let members = event.as_object().expect("an event is an object");
+        let sorted: BTreeMap<&String, &Value> = members.iter().collect();
+        let leaf = [&[0][..], &canonical(&sorted)].concat();
         Sha256::digest(leaf).into()
     }
 

@@ -1,6 +1,8 @@
 //! The head of another tool's store taken into the host's own ledger, over
 //! the fake ledger, software keys and a made-up tool's tree (store-heads).
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use serde_json::json;
 use timber_core::domain::{
     self, ask_person_key, ask_revoke, domain_made, machine_registered, machine_revoked, Domain,
@@ -11,6 +13,7 @@ use timber_fakes::{Fakes, SignerOp, SoftKey, SoftType, ToolTree, NOW};
 use timber_seams::domain::{Entry, KeyEvent, Root, Sshsig};
 use timber_seams::keys::{HeldHead, Place, Standing};
 use timber_seams::{Seam, SeamError, Signer, SignerId, Source};
+use timber_verify::export::{chain_of, Document};
 
 const AT: &str = "2026-12-13T09:00:00Z";
 
@@ -154,6 +157,27 @@ fn yes(fakes: &Fakes) -> Standing {
     domain
         .standing(&owner().line(), &domain.owner, Some(&place), &own)
         .unwrap()
+}
+
+/// The made-up tree is weir's of the same events: each root that it gives is
+/// the one that weir's crate computes, so the heads of these tests are of the
+/// form that a tool's own store has.
+#[test]
+fn the_made_up_tools_roots_are_weirs_of_its_events() {
+    for (size, from) in [(2, 1), (3, 1), (3, 2)] {
+        let given = rollway(size, Some(from));
+        let chained = chain_of(&Document {
+            store: given.drive.clone(),
+            class: given.store.clone(),
+            events: given.events.clone(),
+            heads: Vec::new(),
+            before: given.before.clone(),
+            consistency: Vec::new(),
+            included: Vec::new(),
+        });
+        let root = Root::new(STANDARD.encode(chained.roots[&size].0));
+        assert_eq!(given.root, root, "size {size} from {from}");
+    }
 }
 
 // Requirement: timber signs the head of another tool's store
