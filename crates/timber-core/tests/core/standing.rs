@@ -246,6 +246,7 @@ fn a_move_in_a_store_begun_anew_is_held_by_no_head_of_the_store_before() {
         entry: 7,
         size: 500,
         root: fake_root(500),
+        unlisted: None,
     };
     let heads = |heads: &[&HeldHead]| {
         let heads = heads.iter().map(|head| (*head).clone()).collect();
@@ -271,9 +272,37 @@ fn a_move_in_a_store_begun_anew_is_held_by_no_head_of_the_store_before() {
         entry: 21,
         size: 1,
         root: acts.fakes.drive_store.tree().unwrap().root,
+        unlisted: None,
     };
     heads(&[&before, &own]);
     assert_eq!(acts.stands(&act).standing, Standing::Revoked { entry: 20 });
+}
+
+/// act-standing: A head by a key that the cloud does not list. It holds no
+/// act, and the answer names the key by its fingerprint.
+#[test]
+fn a_head_by_an_unlisted_key_holds_no_act_and_its_key_is_named() {
+    let acts = Acts::new();
+    let act = acts.recorded();
+    let head = HeldHead {
+        entry: 7,
+        size: 500,
+        root: timber_seams::domain::Root::new(""),
+        unlisted: Some("1a2b3c4d".into()),
+    };
+    acts.fakes
+        .keys
+        .holds_heads(&acme().domain, vec![head.clone()]);
+    let stood = acts.stands(&act);
+    assert_eq!(stood.standing, Standing::Waits);
+    assert_eq!(stood.other_tree.as_ref(), Some(&head));
+    let said = stood.to_string();
+    assert!(
+        said.contains("the ledger's head at the entry 7")
+            && said.contains("the key 1a2b3c4d")
+            && said.contains("holds nothing"),
+        "{said}"
+    );
 }
 
 /// act-standing: A key registered after a head of another tree. Its act
@@ -287,6 +316,7 @@ fn an_act_of_a_later_key_counts_by_the_head_of_the_stores_own_tree() {
         entry: 7,
         size: 500,
         root: fake_root(500),
+        unlisted: None,
     };
     acts.fakes
         .keys
@@ -306,6 +336,7 @@ fn an_act_of_a_later_key_counts_by_the_head_of_the_stores_own_tree() {
         entry: 11,
         size: 1,
         root: acts.fakes.drive_store.tree().unwrap().root,
+        unlisted: None,
     };
     acts.fakes
         .keys

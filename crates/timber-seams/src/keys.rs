@@ -112,12 +112,17 @@ impl Standing {
 }
 
 /// A store's head that a ledger holds and counts, as one that may hold an
-/// act: the ledger's entry that holds it, and its tree's size and root.
+/// act: the ledger's entry that holds it, and its tree's size and root. A
+/// head by a key that the cloud does not list for its heads holds no act: it
+/// is given to be named, by the key's fingerprint, and with an empty root,
+/// which no store's tree has.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldHead {
     pub entry: u64,
     pub size: u64,
     pub root: Root,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlisted: Option<String>,
 }
 
 /// Whether each head given is a head of the store's own tree: the store,
@@ -129,12 +134,13 @@ pub type OwnTree<'a> = dyn Fn(&[HeldHead]) -> SeamResult<Vec<bool>> + 'a;
 
 /// The first of `heads`, in the ledger's order, that is of the store's own
 /// tree, as `own` answers: the first alone is asked, and the rest only
-/// where it is of another.
+/// where it is of another. One by an unlisted key is asked, so that its
+/// asker can name it, and is never the store's.
 pub fn first_own(heads: &[HeldHead], own: &OwnTree) -> SeamResult<Option<HeldHead>> {
     let Some((first, rest)) = heads.split_first() else {
         return Ok(None);
     };
-    if own(std::slice::from_ref(first))? == [true] {
+    if own(std::slice::from_ref(first))? == [true] && first.unlisted.is_none() {
         return Ok(Some(first.clone()));
     }
     if rest.is_empty() {
@@ -144,7 +150,7 @@ pub fn first_own(heads: &[HeldHead], own: &OwnTree) -> SeamResult<Option<HeldHea
     Ok(rest
         .iter()
         .zip(owned)
-        .find_map(|(head, owned)| owned.then(|| head.clone())))
+        .find_map(|(head, owned)| (owned && head.unlisted.is_none()).then(|| head.clone())))
 }
 
 /// The keys of the ledgers that the host holds.
@@ -214,6 +220,7 @@ mod tests {
             entry,
             size: 5,
             root: Root::new(root),
+            unlisted: None,
         };
         let heads = [head(4, "another"), head(7, "own"), head(9, "own")];
         let asked = std::cell::RefCell::new(Vec::new());
@@ -227,6 +234,15 @@ mod tests {
         assert_eq!(asked.take(), [1]);
         assert_eq!(first_own(&heads[..1], &own), Ok(None));
         assert_eq!(first_own(&[], &own), Ok(None));
+        let unlisted = HeldHead {
+            unlisted: Some("1a2b3c4d".into()),
+            ..head(3, "own")
+        };
+        assert_eq!(first_own(std::slice::from_ref(&unlisted), &own), Ok(None));
+        assert_eq!(
+            first_own(&[heads[0].clone(), unlisted, heads[2].clone()], &own),
+            Ok(Some(heads[2].clone()))
+        );
     }
 
     /// Each of the four answers names itself and its entry where it names

@@ -16,7 +16,9 @@
 //! A head holds an act only by the store's own tree: its size reaches the
 //! act, and its root is the root of the store, as the store lies now, at
 //! that size ([`OwnTrees`]). A head of another tree, one of the store before
-//! it was rebuilt among them, holds nothing, and the answer names it.
+//! it was rebuilt among them, holds nothing, and the answer names it. Nor does
+//! a head by a key that the cloud does not list for its heads, which the
+//! answer names by that key's fingerprint.
 //!
 //! The signer is the principal for whom the ledger holds the key that made
 //! the signature, as the signer seam told it, never a name that the
@@ -41,7 +43,8 @@ use crate::BOUND;
 /// did; the store and the drive that hold it, none where the drive's store
 /// holds it not; and its standing in the ledger of the domain that the
 /// signer's root pins, with the first head of the ledger whose size reaches
-/// the act and that is of another tree than the store's, so holds it not.
+/// the act and that is of another tree than the store's, or by a key that the
+/// cloud does not list, so holds it not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Stands {
     pub act: Digest,
@@ -58,7 +61,7 @@ pub struct Stands {
 
 /// Which heads of a ledger are of the tree of the store that holds an act,
 /// as the drive store answers the root of its own tree at each head's size,
-/// with the first one that is of another.
+/// with the first one that is of another, or by an unlisted key.
 pub(crate) struct OwnTrees<'a> {
     drive_store: &'a dyn DriveStore,
     other: RefCell<Option<HeldHead>>,
@@ -88,7 +91,8 @@ impl<'a> OwnTrees<'a> {
         Ok(owned)
     }
 
-    /// The first head answered that is of another tree.
+    /// The first head answered that is of another tree, or by an unlisted
+    /// key.
     pub(crate) fn other(self) -> Option<HeldHead> {
         self.other.into_inner()
     }
@@ -206,12 +210,18 @@ impl Stands {
         ))
     }
 
-    /// The words of the head that is of another tree than the store's, where
-    /// one reached the act.
+    /// The words of the head that is of another tree than the store's, or by
+    /// an unlisted key, where one reached the act.
     fn other_words(&self) -> Option<String> {
         let head = self.other_tree.as_ref()?;
+        let why = match &head.unlisted {
+            Some(key) => {
+                format!("is signed by the key {key}, which the cloud does not list for its heads")
+            }
+            None => "is of another tree than the store's own".into(),
+        };
         Some(format!(
-            "the ledger's head at the entry {}, over {} events, is of another tree than the store's own, and holds nothing",
+            "the ledger's head at the entry {}, over {} events, {why}, and holds nothing",
             head.entry, head.size
         ))
     }
@@ -244,7 +254,8 @@ impl Stands {
 
 /// How the act stands, as every surface says it: for good with the ledger's
 /// entry, waiting for its store's head, revoked with the entry, or never
-/// held; and then the head that is of another tree than the store's.
+/// held; and then the head that is of another tree than the store's, or by an
+/// unlisted key.
 impl fmt::Display for Stands {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.standing, &self.store, &self.drive) {

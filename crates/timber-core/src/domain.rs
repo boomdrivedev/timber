@@ -335,6 +335,7 @@ impl CountedHead {
             entry: self.entry,
             size: self.size,
             root: self.root.clone(),
+            unlisted: None,
         }
     }
 }
