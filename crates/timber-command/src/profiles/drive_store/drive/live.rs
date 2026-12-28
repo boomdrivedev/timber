@@ -984,29 +984,35 @@ impl<'a> LiveDriveStore<'a> {
 
 /// The first `last` events of `store`'s log, in the log's order, each as the
 /// store's tree reads it; none that LiveStore keeps on the client alone. The
-/// words why they cannot be read otherwise.
+/// words why they cannot be read otherwise, a number below 0 among them.
 pub(crate) fn logged(store: &OpenStore, last: u64) -> Result<Vec<export::Event>, String> {
     let log = store
         .log()
         .ok_or_else(|| format!("the store {} is shut", store.id()))?;
-    let number = |at: i64| u64::try_from(at).unwrap_or_default();
     let events = log
         .events(&EventQuery {
             batch_size: Some(usize::try_from(last).unwrap_or(usize::MAX)),
             ..EventQuery::default()
         })
         .map_err(|error| error.to_string())?;
-    Ok(events
+    events
         .into_iter()
-        .map(|event| export::Event {
-            number: number(event.seq_num.global),
-            parent: number(event.parent_seq_num.global),
-            name: event.name,
-            args: event.args,
-            client: event.client_id,
-            session: event.session_id,
+        .map(|event| {
+            Ok(export::Event {
+                number: number_of(event.seq_num.global)?,
+                parent: number_of(event.parent_seq_num.global)?,
+                name: event.name,
+                args: event.args,
+                client: event.client_id,
+                session: event.session_id,
+            })
         })
-        .collect())
+        .collect()
+}
+
+/// `at` as an event's number, or the words why it is none.
+fn number_of(at: i64) -> Result<u64, String> {
+    u64::try_from(at).map_err(|_| format!("the log numbers an event {at}, which is below 0"))
 }
 
 /// A tree's root as the ledger writes one: its 32 bytes in base64 with its
@@ -1574,6 +1580,14 @@ mod tests {
                 },
             ),
         }
+    }
+
+    #[test]
+    fn a_number_below_0_is_an_error_and_never_event_0() {
+        assert_eq!(number_of(0), Ok(0));
+        assert_eq!(number_of(7), Ok(7));
+        let said = number_of(-1).unwrap_err();
+        assert!(said.contains("-1"), "{said}");
     }
 
     /// A signed policy recorded twice is held once, by its envelope's

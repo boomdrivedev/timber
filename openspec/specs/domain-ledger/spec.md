@@ -238,6 +238,9 @@ timber SHALL give a tool on the same computer that asks every entry of
 `ledger_local` from the first, as the store's log holds it: its number,
 parent, name, fields, client and session. timber SHALL judge none of them
 (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself`).
+Where the number or the tree's root of the entries that the log gives is
+not that of the store's head, or the log numbers an entry below 0, the
+answer SHALL be `unreadable` and give no entry.
 
 #### Scenario: A line for each entry
 
@@ -253,6 +256,11 @@ parent, name, fields, client and session. timber SHALL judge none of them
 
 - **WHEN** the ledger holds an entry whose signature marks no touch where its key asks for one, and a tool asks for the entries
 - **THEN** the entry is given as written, with no word on whether it counts
+
+#### Scenario: A log that lacks an entry
+
+- **WHEN** the log gives 4 entries and the store's head is at 2, and a tool asks for the entries
+- **THEN** the answer is `unreadable`, saying that the log gives 4 entries and the store's head is at 2
 
 ### Requirement: The serving process and the command give one document
 

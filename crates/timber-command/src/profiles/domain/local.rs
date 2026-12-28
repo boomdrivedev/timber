@@ -26,10 +26,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 use timber_seams::domain::{head_of, Entry, Head, KeyEvent, Ledger};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, Why};
-use timber_verify::export;
+use timber_verify::export::{self, chain_of, Document};
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use weir_resident::ledger_head::HeadAt;
 use weir_resident::store::{CommitError, Folders, OpenError, OpenStore};
 
 use super::map;
@@ -293,8 +294,10 @@ impl LocalLedger {
     /// Every event of the store's log from the first, whole, as weir's tree
     /// reads an event and as the store holds it, none of them checked: the
     /// tool that asks for them checks each. The store is let go again where
-    /// no operation held it before. None where the host has no such store,
-    /// which it does not make, or one that holds no event.
+    /// no operation held it before. Unreadable where the log's events and
+    /// the store's head differ, so a part is never given as the whole. None
+    /// where the host has no such store, which it does not make, or one that
+    /// holds no event.
     pub fn events_once(&self) -> SeamResult<Option<Vec<export::Event>>> {
         let what = "the ledger's entries";
         let read = |opened: &Opened| {
@@ -302,12 +305,12 @@ impl LocalLedger {
             let head = store
                 .head()
                 .map_err(|error| Self::unreadable(what, error.to_string()))?;
-            if head.size == 0 {
-                return Ok(None);
-            }
-            logged(store, head.size)
-                .map(Some)
-                .map_err(|said| Self::unreadable(what, said))
+            // Every event of the log, not the head's number of them, which
+            // stops where the log's chain breaks.
+            let events = logged(store, u64::MAX)
+                .and_then(|events| whole(events, &head))
+                .map_err(|said| Self::unreadable(what, said))?;
+            Ok(Some(events).filter(|events| !events.is_empty()))
         };
         if let Some(opened) = self.opened().as_ref() {
             return read(opened);
@@ -368,6 +371,34 @@ impl LocalLedger {
         }
         Ok(entries)
     }
+}
+
+/// `events`, every one that the log gives, where their number and their
+/// tree's root are those of `head`, the store's; the words of the
+/// difference otherwise.
+fn whole(events: Vec<export::Event>, head: &HeadAt) -> Result<Vec<export::Event>, String> {
+    let count = events.len();
+    if u64::try_from(count) != Ok(head.size) {
+        return Err(format!(
+            "the log gives {count} entries and the store's head is at {}",
+            head.size
+        ));
+    }
+    let document = Document {
+        store: STORE_ID.into(),
+        class: String::new(),
+        events,
+        heads: Vec::new(),
+        before: Vec::new(),
+        consistency: Vec::new(),
+        included: Vec::new(),
+    };
+    if chain_of(&document).roots.get(&head.size) != Some(&head.root) {
+        return Err(format!(
+            "the log gives {count} entries, and their root is not that of the store's head"
+        ));
+    }
+    Ok(document.events)
 }
 
 /// `wait` in whole seconds, as a person reads it.
@@ -463,5 +494,63 @@ impl Ledger for LocalLedger {
                     )
                 })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `count` events of one chain from the first.
+    fn events(count: u64) -> Vec<export::Event> {
+        (1..=count)
+            .map(|number| export::Event {
+                number,
+                parent: number - 1,
+                name: "v1.HeadWritten".into(),
+                args: serde_json::json!({ "size": number }),
+                client: "client".into(),
+                session: "session".into(),
+            })
+            .collect()
+    }
+
+    fn head(events: Vec<export::Event>) -> HeadAt {
+        let size = events.len() as u64;
+        let document = Document {
+            store: STORE_ID.into(),
+            class: String::new(),
+            events,
+            heads: Vec::new(),
+            before: Vec::new(),
+            consistency: Vec::new(),
+            included: Vec::new(),
+        };
+        let root = chain_of(&document).roots[&size];
+        HeadAt { size, root }
+    }
+
+    // Requirement: timber gives every entry of the host's own ledger, whole
+
+    #[test]
+    fn a_log_whose_entries_are_not_the_heads_is_not_given_as_whole() {
+        assert_eq!(whole(events(5), &head(events(5))), Ok(events(5)));
+        assert_eq!(whole(Vec::new(), &head(Vec::new())), Ok(Vec::new()));
+        for (given, at) in [(3, 5), (5, 3), (0, 2)] {
+            assert_eq!(
+                whole(events(given), &head(events(at))),
+                Err(format!(
+                    "the log gives {given} entries and the store's head is at {at}"
+                ))
+            );
+        }
+        // A log that lacks its third entry: the head ends before the gap.
+        let mut gap = events(5);
+        gap.remove(2);
+        assert!(whole(gap, &head(events(2))).is_err());
+        let mut other = events(5);
+        other[1].args = serde_json::json!({ "size": 9 });
+        let said = whole(other, &head(events(5))).unwrap_err();
+        assert!(said.contains("root"), "{said}");
     }
 }
