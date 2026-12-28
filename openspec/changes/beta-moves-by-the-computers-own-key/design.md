@@ -1,0 +1,174 @@
+# Design
+
+## Context
+
+Two functions of `crates/timber-verify/src/check.rs` hold what stops a
+computer today. `ran` refuses a `ci` move whose signature names no run, and
+`unbuilt`, under `build_record`, refuses a provenance that names none. Every
+surface reaches them: an apply and a follower through `check::head`,
+`timber follow` and a recorded move through `timber-core`'s `promotion.rs`,
+verify and status through `counted::move_counts`, and a layout through
+`render::judge`. Who may sign is asked before, in `check::signed`, through the
+promoters that the channel's policy names.
+
+That the policy counts a computer's signed check result is there already. The
+landing commit's `Sluice-Signed-Result` trailer is read nowhere.
+
+The rules that bind this change, in Boom:
+
+- `a-channels-policy-says-which-executors-it-trusts@776dbcef422a`
+- `a-policys-move-counts-only-for-a-version-that-landed-on-its-branch@fe8a6b73b460`
+- `a-channel-move-is-signed-by-whoever-makes-it@b5fb78dd77cf`
+- `offering-is-never-trusting@21dac087abd3`
+- `only-the-gate-accepts-or-promotes@75f8b849953e`
+- `each-apply-checks-the-whole-move-it-runs@9a2226cdd430`
+- `a-moves-kind-names-the-list-its-signer-counts-through@df300824ca72`
+- `a-promotion-is-asked-only-through-the-gate@5bd0b8c12f74`
+- `a-signers-name-names-one-key-and-never-moves@5a406da09a24`
+- `a-hosts-identity-is-a-key-pair-made-on-the-host@aaea7d8eb019`: this change
+  makes no key and sends none. It uses the signing key that the host's
+  `[signing]` names already.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- One path judges every executor. What differs is only how each proves itself.
+- A mistake in a signer profile refuses a move and never counts one.
+- A site can go live by `timber publish`, `timber follow` and `timber apply` on
+  one computer, with no forge.
+
+**Non-Goals:**
+
+- To prove that an artifact's bytes were packed from the file that its
+  provenance names. No check of a move reads an artifact's bytes.
+
+## Decisions
+
+### 1. The signer seam says whether a listing names a key
+
+`Signer::lists_a_key(&self, listing: &NamedSigner) -> bool` answers `false` by
+default. The host key and the key service, in both their halves, answer it as
+they answer `reads`, and never for a listing under a root.
+A small function of `check.rs`, `by_key(bound, listings, signer)`, finds the
+signer's listing and asks the bound profiles.
+
+The other way is to read a signature with no run as a key's. A workflow's
+certificate that names no revision gives no run either, so that way counts a
+workflow's move from no known branch. The default `false` keeps it refused.
+
+### 2. `ran` and `unbuilt` take a key's signature with no run
+
+`check::ran` is given the bound signers and the listings that the move was told
+through. A `ci` move by a signer that `by_key` finds counts with no run; one by
+a workflow counts by its run's branch as now; anything else is
+`Why::MoveRun`, in the words of now. In `unbuilt`, a provenance of the
+version's revision by a promoter listed by a key is a build record; a
+workflow's is asked for its branch and revision as now. A member is no
+promoter, and one that signs a `ci` move is refused as now.
+
+The version's revision is landed before either is asked: `check::Gathered`
+reads it through `Landed::check`, which this change does not touch.
+
+### 3. The refusal's words follow the promoters
+
+`Unbuilt::NoProvenance` keeps its words, and is answered where no promoter is
+listed by a key. `Unbuilt::NoPromotersProvenance` is answered where one is.
+`Why::BuildRecord` writes "has no build record made in a run on `<branch>` at
+`<revision>`" for the variants of now, and "has no build record of
+`<revision>`, which landed on `<branch>`" for the new ones. So a policy that
+names no key reads as it did, and one that names a key is told nothing untrue.
+
+`ci` stays the recorded name of the policy's kind of move, since signed
+claims hold it. It names the kind and no machine.
+
+### 4. The landing seam names the commit's signed results
+
+`IsLanded` and `Landed` gain `results: Vec<NamedResult>`, each a check, a
+system and a digest. The sluice landing reads them in `commit.rs` beside
+`Sluice-Judged-At`, with git's trailer rules: `<check>@<system>` is cut at its
+last `@`. `none`, `later-entry` and no trailer give none, and a value of any
+other form is unreadable. The plain branch's landing gives none.
+
+The digest is of the whole signed result as sluice wrote it. `dsse::write`
+gives those bytes back from the seams' envelope, so it moves from the sluice
+landing to `timber-verify`'s `run` module as `run::written`, beside
+`run::digest`, and a check reads the digest from the envelope that a provenance
+carries. The envelope's own `digest()` is of timber's form of it, with the
+name it was found under, and is not that digest.
+
+### 5. A provenance says what its file came from
+
+`Provenance` gains `made_by: Option<MadeBy>`: the check, and, where the commit
+names a result for it, the digest of the result and of the file. It is written
+only where the commit names any result, so every other provenance keeps its
+bytes. Both layouts read it: timber's own, and SLSA's under
+`internalParameters`.
+
+A publish filters an output's passes to those that the commit names for its
+check, then asks of them what it asks now. It takes `find`'s digest as the
+file. Verdicts carry the result whole already.
+
+### 6. A build record is held to the named result
+
+`Found` and `Judging` carry the landing's results, `None` where the check has
+no landing to read. In `unbuilt`, a provenance that counts by its maker is then
+held to them:
+
+| the commit's results | the provenance | answer |
+|---|---|---|
+| unknown, or none named | names no result | counts |
+| some named | is of the notes | counts |
+| some named | names no check | refused |
+| some named, none for its check | names that check | counts |
+| some for its check | names one of them, carries it, and its file is one that the result pushed for the build | counts |
+| some for its check | anything else | refused, naming the check, the digests named and what the provenance names |
+| unknown | names a result | carries it, and the file is one of its files, or refused |
+
+The test is one for every promoter, a workflow's build too, as the rule says.
+It adds nothing for a landing that names no result, which is each landing
+before sluice writes the trailer.
+
+### 7. A follower and a layout take the landing from the promoter's signature
+
+Neither holds the publisher's branch. A workflow's certificate tells them the
+branch. A computer's key tells them by its signature over the move and over the
+provenance, which name the revision, and the policy trusts that key
+(`a-follower-counts-only-what-a-signature-or-an-anchored-head-proves`).
+timber's own `follow` signs no move to a revision that did not land.
+
+### 8. Where the sealed half comes in
+
+The next change adds `confined = true` on `[signers.<name>]`, on a channel's
+table and on `[layout]`, and the executor, with whether it was confined, to the
+signed body of each provenance and each `ci` promotion. Its two tests stand
+beside `by_key` in `ran` and `unbuilt`: where the channel asks, the claim
+states a confined executor and its signer may claim one. Nothing here reads or
+writes any of it, and no key is said to be sealed.
+
+## Risks / Trade-offs
+
+- [Whatever runs as the computer's user can use its key, and move each channel
+  that the policy moves on its own to any landed version] → The accepted
+  decision takes this. The signers' guide says it beside the example, with the
+  channel that waits on a person as the way out until the sealed half lands.
+- [A policy that lists a key with `promotion` today sees its moves refused, and
+  counted after this change] → The policy names that key to promote. The guide
+  says that `promotion` on a key lets it move each auto channel.
+- [A promoter's key can state the right file in a provenance over other bytes]
+  → The check holds the signed words to the landing, and no more. A rebuild by
+  a second signer is the policy's way to ask for the bytes.
+- [A version published by an older timber from a landing that names a result has
+  no `made_by`, and its move is refused] → No landing names one until sluice
+  writes the trailer. The refusal says what is missing, and the next version
+  has it. This timber lands first.
+- [A workflow's version is refused where its file is not the named result's] →
+  The publish takes only that file, so a version published by this timber
+  passes.
+
+## Migration Plan
+
+Nothing migrates. An older timber reads the new provenance and passes over
+`made_by`, and refuses a computer's move as before, so each host that applies
+takes the release before its policy names a key. To go back, take the key's
+`promotion` out of the policy and land that.

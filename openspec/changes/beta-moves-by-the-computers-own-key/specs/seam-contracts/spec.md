@@ -1,0 +1,55 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: The refusals of a move's run and of a version's build record
+
+A move's refusal SHALL name, besides those a promotion gives: a policy's move
+by no key and made in no run on the branch the policy governs, naming its
+signer, the branch and where it ran; a version whose build record is wanting,
+naming the first artifact, the branch, the version's revision and why, the
+signed result or the file that it lacks among them; and a person's move made
+in a CI job's run, naming its signer and the run (58).
+
+#### Scenario: Each refusal read back
+
+- **WHEN** each of the three refusals is written in its machine-readable form and read back
+- **THEN** it is the same refusal, naming what it names
+
+## ADDED Requirements
+
+### Requirement: A signer says whether a listing names a key
+
+The signer seam SHALL answer, for a signer as a policy lists it, whether the
+listing names a key, whose signatures are made in no run. The host key and the
+key service SHALL answer yes for a listing of their own form, and every other
+profile no. A profile that does not say SHALL be read as no, so a workflow's
+signature that names no run is never taken for a key's.
+
+#### Scenario: Each form of listing
+
+- **WHEN** each bound profile is asked of a host key's line, a key service's key ARN, a workflow's identity and a member under a root
+- **THEN** the first two are told as keys and the last two are not
+
+#### Scenario: A profile that does not say
+
+- **WHEN** a signer profile gives no answer of its own
+- **THEN** no listing is told as a key through it
+
+### Requirement: Landed names the signed results that the landing commit names
+
+With a yes, landed SHALL also answer each signed result that the landing
+commit names: its check, its system and the digest of the whole signed result.
+It SHALL answer none where the commit names none, and a no SHALL name none.
+The answer's JSON SHALL leave the key out where there are none, so an answer
+without it reads back as one that names none.
+
+#### Scenario: A result read back
+
+- **WHEN** landed answers yes naming the result `sha256:4be1…` of `site:release` on `darwin-arm64`, and the answer is read back from its JSON
+- **THEN** it is the same answer
+
+#### Scenario: An answer that names none
+
+- **WHEN** an answer of landed whose JSON holds no results is read
+- **THEN** it reads as one that names none
