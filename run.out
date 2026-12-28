@@ -1,0 +1,851 @@
+:tests::a_promotion_that_states_no_executor_keeps_its_bytes ... ok
+                 seams:test | test drive_store::tests::each_record_and_answer_round_trips_through_json ... ok
+                 seams:test | test claim::tests::every_claim_reads_back_from_its_envelope ... ok
+                 seams:test | test digest::tests::a_digest_is_sha256_and_64_lowercase_hex_digits_and_nothing_else ... ok
+                 seams:test | test drive_store::tests::the_policys_move_on_a_publish_reads_back_naming_ci_its_revision_and_index ... ok
+                 seams:test | test drive_store::tests::the_policys_move_on_requirements_reads_back_naming_ci_and_each_claim ... ok
+                 seams:test | test drive_store::tests::two_policies_of_two_revisions_declare_the_same ... ok
+                 seams:test | test error::tests::a_build_records_words_name_a_run_only_for_a_workflow ... ok
+                 seams:test | test error::tests::a_cause_of_requirements_is_worded_with_its_digests ... ok
+                 seams:test | test error::tests::a_moment_reads_as_a_time_in_utc ... ok
+                 seams:test | test error::tests::a_moment_reads_back_from_its_time_in_utc_and_nothing_else_reads ... ok
+                 seams:test | test cause::tests::a_bumps_trailers_read_back ... ok
+                 seams:test | test error::tests::a_persons_refusal_names_the_change_that_waits_and_one_from_before_reads_as_it_was ... ok
+                 seams:test | test error::tests::a_refusal_carries_the_words_beside_the_reason ... ok
+                 seams:test | test error::tests::a_time_run_is_written_in_hours_and_minutes ... ok
+                 seams:test | test error::tests::a_refusal_for_checks_names_each_and_the_command ... ok
+                 seams:test | test error::tests::a_wait_for_checks_names_each ... ok
+                 seams:test | test error::tests::a_wait_reads_back_naming_its_version_its_soak_and_the_time_it_ran ... ok
+                 seams:test | test error::tests::answer_json_names_an_answer_and_its_value ... ok
+                 seams:test | test error::tests::each_refusal_of_a_followed_move_reads_back_naming_what_it_names ... ok
+                 seams:test | test error::tests::each_refusal_of_a_signed_policy_reads_back_naming_what_it_names ... ok
+                 seams:test | test drive_store::tests::every_promotion_reads_back_from_its_claim_and_no_other_claim_reads_as_one ... ok
+                 seams:test | test error::tests::answer_json_names_each_answer_that_is_not_one ... ok
+                 seams:test | test error::tests::every_answer_that_is_not_one_keeps_its_kind_its_source_and_its_words ... ok
+                 seams:test | test issue::tests::issue_key_in_another_form_is_refused ... ok
+                 seams:test | test issue::tests::issue_key_is_ordered_by_project_and_then_by_number ... ok
+                 seams:test | test issue::tests::issue_key_none_where_a_version_is_made_without_them ... ok
+                 seams:test | test error::tests::every_ask_not_taken_reads_back_from_its_json ... ok
+                 seams:test | test issue::tests::issue_key_of_a_verified_version_reads_back_from_its_json ... ok
+                 seams:test | test landing::tests::a_landed_answer_reads_back_with_its_judging_revision ... ok
+                 seams:test | test landing::tests::a_landed_answer_reads_back_with_its_results ... ok
+                 seams:test | test landing::tests::an_answer_without_judging_reads_back_as_one_that_names_none ... ok
+                 seams:test | test landing::tests::an_answer_without_results_reads_back_as_none ... ok
+                 seams:test | test issue::tests::issue_key_reads_back_from_its_text_and_its_json ... ok
+                 seams:test | test moment::tests::claim_form_time_is_written_by_each_body_as_before ... ok
+                 seams:test | test moment::tests::claim_form_time_reads_one_moment_in_each_form ... ok
+                 seams:test | test moment::tests::claim_form_time_refuses_what_is_no_moment ... ok
+                 seams:test | test moment::tests::claim_form_time_that_is_none_makes_no_body_of_its_kind ... ok
+                 seams:test | test policy::tests::a_declared_channel_is_written_in_the_gates_words ... ok
+                 seams:test | test policy::tests::a_layout_policy_written_before_asks_every_artifact ... ok
+                 seams:test | test policy::tests::a_promotion_policy_is_spelled_auto_or_manual ... ok
+                 seams:test | test policy::tests::a_soak_time_outside_its_form_makes_none ... ok
+                 seams:test | test policy::tests::agents_access_reads_its_form ... ok
+                 seams:test | test policy::tests::agents_rules_are_written_and_read_back ... ok
+                 seams:test | test policy::tests::an_installations_address_is_written_as_the_file_writes_it ... ok
+                 seams:test | test policy::tests::an_upstream_policy_round_trips_through_json ... ok
+                 seams:test | test policy::tests::channel_patterns_absent_from_an_answer_read_as_none ... ok
+                 seams:test | test policy::tests::channel_patterns_are_written_and_read_back ... ok
+                 seams:test | test error::tests::every_wait_reads_back_from_its_json ... ok
+                 seams:test | test landing::tests::every_answer_to_an_ask_reads_back_from_its_json ... ok
+                 seams:test | test policy::tests::every_soak_time_of_the_form_answers_its_seconds_and_its_written_form ... ok
+                 seams:test | test policy::tests::no_text_outside_the_form_makes_a_soak_time ... ok
+                 seams:test | test policy::tests::setup_is_written_and_read_back ... ok
+                 seams:test | test policy::tests::the_installations_a_channels_followers_see_are_written_as_the_policy_names_them ... ok
+                 seams:test | test printed::tests::a_name_keeps_all_but_what_ends_a_line_or_begins_a_command ... ok
+                 seams:test | test printed::tests::a_printed_name_is_on_one_line_and_printed_again_as_it_is ... ok
+                 seams:test | test policy::tests::how_a_channel_moves_is_read_from_its_policy_binding_after_and_soak_time ... ok
+                 seams:test | test projection::tests::a_checksum_matches_the_bytes_it_was_given ... ok
+                 seams:test | test projection::tests::a_fetched_version_round_trips_through_json ... ok
+                 seams:test | test printed::tests::a_text_with_nothing_to_escape_is_printed_as_it_is ... ok
+                 seams:test | test root::tests::bytes_that_are_no_mark_read_as_none ... ok
+                 seams:test | test secrets::tests::a_name_outside_its_form_is_refused_by_name ... ok
+                 seams:test | test secrets::tests::a_sign_ins_variable_is_its_name_in_capitals ... ok
+                 seams:test | test secrets::tests::a_store_and_its_sign_in_are_answered_as_written ... ok
+                 seams:test | test secrets::tests::a_store_that_is_no_address_is_refused ... ok
+                 seams:test | test secrets::tests::a_store_with_a_password_is_refused_in_words_that_hold_none_of_it ... ok
+                 seams:test | test secrets::tests::a_store_with_another_word_in_braces_is_refused ... ok
+                 seams:test | test root::tests::a_marks_bytes_name_the_root_lowercased_and_read_back ... ok
+                 seams:test | test secrets::tests::two_names_that_differ_by_case_are_refused ... ok
+                 seams:test | test target::tests::running_note_is_left_out_where_there_is_none ... ok
+                 seams:test | test drive_store::tests::every_record_and_answer_of_the_drive_store_reads_back_from_its_json ... ok
+                 seams:test | test tool::tests::failure_is_a_line_of_a_closed_list_and_no_word_of_the_answer ... ok
+                 seams:test | test tool::tests::inactive_is_told_where_the_repository_defines_the_tell ... ok
+                 seams:test | test tool::tests::inactive_is_written_with_the_version_before ... ok
+                 seams:test | test tool::tests::tools_told_are_written_without_what_they_lack ... ok
+                 seams:test | test tool::tests::tools_told_by_timbers_own_code_take_a_key_and_by_a_program_as_it_says ... ok
+                 seams:test | test tool::tests::tools_told_of_an_installation_know_it_by_its_component_too ... ok
+                 seams:test | test secrets::tests::each_accepted_name_gives_a_variables_name ... ok
+                 seams:test | test tool::tests::tools_told_with_settings_are_written_with_them ... ok
+                 seams:test | test target::tests::running_note_reads_back_from_its_json ... ok
+                 seams:test | test tool::tests::tools_told_read_back_from_their_json ... ok
+                 seams:test | test policy::tests::every_answer_of_the_policy_reads_back_from_its_json ... ok
+                 seams:test | 
+                 seams:test | test result: ok. 144 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+                 seams:test | Blocking waiting for file lock on build directory
+                 seams:test |    Compiling typenum v1.20.1
+                 seams:test |    Compiling num-traits v0.2.19
+                 seams:test |    Compiling once_cell v1.21.4
+                 seams:test |    Compiling serde v1.0.229
+                 seams:test |    Compiling tempfile v3.27.0
+                 seams:test |    Compiling generic-array v0.14.7
+                 seams:test |    Compiling crypto-common v0.1.7
+                 seams:test |    Compiling block-buffer v0.10.4
+                 seams:test |    Compiling rusty-fork v0.3.1
+                 seams:test |    Compiling memchr v2.8.3
+                 seams:test |    Compiling digest v0.10.7
+                 seams:test |    Compiling jiff v1.1.0
+                 seams:test |    Compiling serde_json v1.0.154
+                 seams:test |    Compiling proptest v1.12.0
+                 seams:test |    Compiling sha2 v0.10.9
+                 seams:test |    Compiling zeroize v1.9.1
+                 seams:test |    Compiling semver v1.0.28
+                 seams:test |    Compiling timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F13/crates/timber-seams)
+                 seams:test |     Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 14s
+                 seams:test |      Running unittests src/lib.rs (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F13/target/debug/deps/timber_seams-7c63b5bddc66e694)
+▮▮▮▮ seams:test (cached, 1ms, ad86e616)
+▮▮▮▮ verify:module (b3951003)
+           conformance:lint |     Checking tokio-stream v0.1.19
+           conformance:lint |     Checking globwalk v0.9.1
+           conformance:lint |     Checking rust-embed-utils v8.13.0
+           conformance:lint |     Checking git2 v0.21.0
+           conformance:lint |     Checking croner v4.0.3
+           conformance:lint |     Checking passkey-crypto v0.1.2
+           conformance:lint |     Checking rand v0.8.8
+           conformance:lint |     Checking futures v0.3.34
+           conformance:lint |     Checking signed_note v0.2.0
+           conformance:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-seams)
+           conformance:lint |     Checking sigstore-trust-root v0.18.0
+           conformance:lint |     Checking sigstore-merkle v0.18.0
+              verify:module |    Compiling unicode-ident v1.0.27
+              verify:module |    Compiling proc-macro2 v1.0.107
+              verify:module |    Compiling quote v1.0.47
+              verify:module |    Compiling serde_core v1.0.229
+              verify:module |    Compiling serde v1.0.229
+           conformance:lint |     Checking tlog_tiles v0.2.0
+           conformance:lint |     Checking sigstore-bundle v0.18.0
+           conformance:lint |     Checking sigstore-rekor v0.18.0
+           conformance:lint |     Checking sha1 v0.10.7
+              verify:module |    Compiling cfg-if v1.0.5
+              verify:module |    Compiling wasm-bindgen-shared v0.2.127
+              verify:module |    Compiling rustversion v1.0.23
+           conformance:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+              verify:module |    Compiling once_cell v1.21.4
+              verify:module |    Compiling version_check v0.9.5
+           conformance:lint |     Checking memmap2 v0.5.10
+              verify:module |    Compiling syn v2.0.119
+              verify:module |    Compiling syn v3.0.9
+           conformance:lint |     Checking deranged v0.5.9
+           conformance:lint |     Checking lazy_static v1.5.1
+           conformance:lint |     Checking cacache v13.1.0
+           conformance:lint |     Checking tera v1.20.1
+           conformance:lint |     Checking time v0.3.55
+              verify:module |    Compiling serde_derive v1.0.229
+              verify:module |    Compiling zeroize_derive v1.5.0
+              verify:module |    Compiling bumpalo v3.20.3
+           conformance:lint |     Checking config v0.15.27
+              verify:module |    Compiling wasm-bindgen-macro-support v0.2.127
+           conformance:lint |     Checking sigstore-verify v0.18.0
+              verify:module |    Compiling wasm-bindgen v0.2.127
+           conformance:lint |     Checking humantime-serde v1.1.1
+              verify:module |    Compiling wasm-bindgen-macro v0.2.127
+              verify:module |    Compiling typenum v1.20.1
+           conformance:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+           conformance:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+              verify:module |    Compiling const-oid v0.9.6
+              verify:module |    Compiling subtle v2.6.1
+              verify:module |    Compiling generic-array v0.14.7
+           conformance:lint |     Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+              verify:module |    Compiling pin-project-lite v0.2.17
+           conformance:lint |     Checking passkey-types v0.6.1
+              verify:module |    Compiling futures-task v0.3.34
+              verify:module |    Compiling futures-core v0.3.34
+           conformance:lint |     Checking weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+              verify:module |    Compiling slab v0.4.12
+           conformance:lint |     Checking rust-embed v8.13.0
+              verify:module |    Compiling memchr v2.8.3
+           conformance:lint |     Checking ssh-key v0.6.7
+              verify:module |    Compiling futures-util v0.3.34
+           conformance:lint |     Checking p256 v0.13.2
+              verify:module |    Compiling equivalent v1.0.3
+           conformance:lint |     Checking p384 v0.13.1
+              verify:module |    Compiling foldhash v0.2.0
+              verify:module |    Compiling zmij v1.0.23
+              verify:module |    Compiling allocator-api2 v0.2.21
+           conformance:lint |     Checking git-conventional v0.12.9
+              verify:module |    Compiling zeroize v1.9.1
+              verify:module |    Compiling hashbrown v0.17.1
+▮▮▮▮ verify:lint (running for 30s)
+              verify:module |    Compiling serde_json v1.0.154
+           conformance:lint |     Checking serde_regex v1.2.0
+           conformance:lint |     Checking secrecy v0.8.0
+           conformance:lint |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-fakes)
+           conformance:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-verify)
+              verify:module |    Compiling js-sys v0.3.104
+              verify:module |    Compiling indexmap v2.14.2
+           conformance:lint |     Checking git-cliff-core v2.14.2
+              verify:module |    Compiling synstructure v0.14.0
+              verify:module |    Compiling base64ct v1.8.3
+              verify:module |    Compiling itoa v1.0.18
+              verify:module |    Compiling crypto-common v0.1.7
+              verify:module |    Compiling block-buffer v0.10.4
+              verify:module |    Compiling pem-rfc7468 v0.7.0
+              verify:module |    Compiling digest v0.10.7
+              verify:module |    Compiling zerofrom-derive v0.1.8
+              verify:module |    Compiling yoke-derive v0.8.4
+              verify:module |    Compiling zerofrom v0.1.8
+              verify:module |    Compiling der_derive v0.7.3
+              verify:module |    Compiling flagset v0.4.7
+              verify:module |    Compiling stable_deref_trait v1.2.1
+              verify:module |    Compiling semver v1.0.28
+              verify:module |    Compiling yoke v0.8.4
+              verify:module |    Compiling rustc_version v0.4.1
+              verify:module |    Compiling getrandom v0.2.17
+              verify:module |    Compiling zerovec-derive v0.11.7
+              verify:module |    Compiling rand_core v0.6.4
+              verify:module |    Compiling der v0.7.10
+              verify:module |    Compiling displaydoc v0.2.7
+              verify:module |    Compiling zerocopy v0.8.63
+              verify:module |    Compiling smallvec v1.15.2
+              verify:module |    Compiling zerovec v0.11.9
+              verify:module |    Compiling autocfg v1.5.1
+              verify:module |    Compiling num-traits v0.2.19
+              verify:module |    Compiling zerocopy-derive v0.8.63
+           conformance:lint |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-core)
+              verify:module |    Compiling thiserror v2.0.21
+              verify:module |    Compiling tinystr v0.8.5
+              verify:module |    Compiling spki v0.7.3
+              verify:module |    Compiling sha2 v0.10.9
+              verify:module |    Compiling thiserror-impl v2.0.21
+              verify:module |    Compiling jiff-tzdb v1.0.0
+              verify:module |    Compiling writeable v0.6.4
+              verify:module |    Compiling litemap v0.8.3
+              verify:module |    Compiling jiff-tzdb-platform v1.0.0
+              verify:module |    Compiling icu_locale_core v2.4.0
+              verify:module |    Compiling potential_utf v0.1.6
+              verify:module |    Compiling zerotrie v0.2.5
+              verify:module |    Compiling utf8_iter v1.0.4
+              verify:module |    Compiling jiff-core v1.1.0
+              verify:module |    Compiling ryu-js v1.0.4
+              verify:module |    Compiling icu_normalizer_data v2.4.0
+              verify:module |    Compiling icu_properties_data v2.4.0
+           conformance:lint |     Checking timber-conformance v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-conformance)
+              verify:module |    Compiling jiff v1.1.0
+              verify:module |    Compiling icu_provider v2.4.0
+              verify:module |    Compiling serde_json_canonicalizer v0.4.1
+              verify:module |    Compiling icu_collections v2.4.0
+              verify:module |    Compiling heck v0.5.0
+              verify:module |    Compiling base64 v0.23.1
+              verify:module |    Compiling percent-encoding v2.3.2
+              verify:module |    Compiling pem v4.0.0
+              verify:module |    Compiling num-integer v0.1.47
+              verify:module |    Compiling signature v2.2.0
+              verify:module |    Compiling tls_codec_derive v0.4.2
+              verify:module |    Compiling ident_case v1.0.1
+              verify:module |    Compiling fnv v1.0.7
+              verify:module |    Compiling hex v0.4.3
+              verify:module |    Compiling strsim v0.11.1
+              verify:module |    Compiling icu_properties v2.4.0
+              verify:module |    Compiling darling_core v0.20.11
+              verify:module |    Compiling tls_codec v0.4.2
+              verify:module |    Compiling icu_normalizer v2.4.0
+              verify:module |    Compiling pkcs8 v0.10.2
+              verify:module |    Compiling curve25519-dalek v5.1.0
+              verify:module |    Compiling hmac v0.12.1
+              verify:module |    Compiling base16ct v0.2.0
+              verify:module |    Compiling regex-syntax v0.8.11
+              verify:module |    Compiling getrandom v0.4.3
+              verify:module |    Compiling sec1 v0.7.3
+           conformance:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 09s
+▮▮▮▮ conformance:lint (3m 9s 946ms, 2ba8081d)
+▮▮▮▮ site:build (b2b9d7e4)
+              verify:module |    Compiling idna_adapter v1.2.2
+                 site:build | $ astro build
+                  core:lint |     Checking getrandom v0.4.3
+              verify:module |    Compiling x509-cert v0.2.5
+              verify:module |    Compiling darling_macro v0.20.11
+                  core:lint |     Checking wait-timeout v0.2.1
+                  core:lint |     Checking chacha20 v0.10.2
+                  core:lint |     Checking console v0.16.6
+              verify:module |    Compiling num-bigint v0.4.8
+                  core:lint |     Checking ahash v0.8.16
+                  core:lint |     Checking tempfile v3.27.0
+                  core:lint |     Checking rand v0.10.4
+              verify:module |    Compiling ff v0.13.1
+                  core:lint |     Checking cacache v13.1.0
+                  core:lint |     Checking rusty-fork v0.3.1
+              verify:module |    Compiling curve25519-dalek v4.1.3
+              verify:module |    Compiling rustls-pki-types v1.15.1
+                  core:lint |     Checking insta v1.49.0
+                  core:lint |     Checking referencing v0.60.2
+                  core:lint |     Checking jsonschema-value v0.60.2
+              verify:module |    Compiling aho-corasick v1.1.5
+                  core:lint |     Checking proptest v1.12.0
+              verify:module |    Compiling ahash v0.8.16
+              verify:module |    Compiling getrandom v0.3.4
+                  core:lint |     Checking git-cliff-core v2.14.2
+                  core:lint |     Checking jsonschema v0.60.2
+              verify:module |    Compiling parking_lot_core v0.9.12
+              verify:module |    Compiling ref-cast v1.0.27
+              verify:module |    Compiling sigstore-types v0.18.0
+              verify:module |    Compiling regex-automata v0.4.18
+              verify:module |    Compiling group v0.13.0
+              verify:module |    Compiling darling v0.20.11
+              verify:module |    Compiling num-rational v0.4.2
+              verify:module |    Compiling idna v1.1.0
+              verify:module |    Compiling hkdf v0.12.4
+              verify:module |    Compiling half v2.7.1
+              verify:module |    Compiling num-iter v0.1.46
+              verify:module |    Compiling form_urlencoded v1.2.3
+              verify:module |    Compiling num-complex v0.4.6
+              verify:module |    Compiling crypto-bigint v0.5.5
+              verify:module |    Compiling hybrid-array v0.4.15
+              verify:module |    Compiling ref-cast-impl v1.0.27
+              verify:module |    Compiling thiserror v1.0.69
+                 site:build | 00:10:24 [content] Syncing content
+                 site:build | 00:10:24 [content] Synced content
+                 site:build | 00:10:24 [types] Generated 398ms
+                 site:build | 00:10:24 [build] output: "static"
+                 site:build | 00:10:24 [build] mode: "static"
+                 site:build | 00:10:24 [build] directory: /Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/site/dist/
+                 site:build | 00:10:24 [build] Collecting build info...
+                 site:build | 00:10:24 [build] ✓ Completed in 538ms.
+                 site:build | 00:10:24 [build] Building static entrypoints...
+              verify:module |    Compiling futures-io v0.3.34
+              verify:module |    Compiling ciborium-io v0.2.2
+              verify:module |    Compiling scopeguard v1.2.0
+              verify:module |    Compiling ciborium-ll v0.2.2
+              verify:module |    Compiling lock_api v0.4.14
+              verify:module |    Compiling num v0.4.3
+              verify:module |    Compiling url v2.5.9
+              verify:module |    Compiling sigstore-crypto v0.18.0
+              verify:module |    Compiling elliptic-curve v0.13.8
+                 site:build | 00:10:25 [vite] ✓ built in 619ms
+                 site:build | 00:10:25 [vite] ✓ built in 40ms
+                 site:build | 00:10:25 [build] Rearranging server assets...
+                 site:build | 
+                 site:build |  generating static routes 
+                 site:build | 00:10:25 [WARN] [content] The collection "i18n" does not exist or is empty. Please check your content config file for errors.
+                 site:build | 00:10:25   ├─ /404.html00:10:25 [WARN] [content] Entry docs → 404 was not found.
+                 site:build |  (+13ms) 
+                 site:build | 00:10:25   ├─ /design/index.html (+14ms) 
+                 site:build | 00:10:25   ├─ /guides/claude-code/index.html (+4ms) 
+                 site:build | 00:10:25   ├─ /guides/herdr/index.html (+4ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/index.html (+3ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/builds/index.html (+4ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/landings/index.html (+3ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/ledgers/index.html (+3ms) 
+              verify:module |    Compiling derive_builder_core v0.20.2
+                 site:build | 00:10:25   ├─ /guides/integrations/projections/index.html (+4ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/signers/index.html (+4ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/stores/index.html (+3ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/surfaces/index.html (+3ms) 
+                 site:build | 00:10:25   ├─ /guides/integrations/targets/index.html (+7ms) 
+                 site:build | 00:10:25   ├─ /guides/self-hosting/index.html (+27ms) 
+                 site:build | 00:10:25   ├─ /how-it-fits/index.html (+9ms) 
+                 site:build | 00:10:25   ├─ /how-it-works/index.html (+5ms) 
+                 site:build | 00:10:25   ├─ /index.html (+4ms) 
+                 site:build | 00:10:25   ├─ /overview/index.html (+5ms) 
+                 site:build | 00:10:25   ├─ /roadmap/index.html (+3ms) 
+                 site:build | 00:10:25 ✓ Completed in 168ms.
+                 site:build | 
+                 site:build | 00:10:25 [build] ✓ Completed in 858ms.
+                 site:build | 00:10:25 [starlight:pagefind] Building search index with Pagefind...
+                  core:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+              verify:module |    Compiling ed25519 v2.2.3
+                  core:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-verify)
+              verify:module |    Compiling strum_macros v0.27.2
+              verify:module |    Compiling tracing-attributes v0.1.31
+                 site:build | 00:10:26 [starlight:pagefind] Found 19 HTML files.
+                 site:build | 00:10:26 [starlight:pagefind] Finished building search index in 598ms.
+                 site:build | 
+                 site:build |  validating links 
+                 site:build | 00:10:26 [@astrojs/sitemap] `sitemap-index.xml` created at `dist`
+                 site:build | 00:10:26 [build] 19 page(s) built in 2.01s
+                 site:build | 00:10:26 [build] Complete!
+              verify:module |    Compiling thiserror-impl v1.0.69
+                 site:build | 
+                 site:build | ╭─                             ─╮
+                 site:build | · All internal links are valid. ·
+                 site:build | ╰─                             ─╯
+                 site:build | 
+              verify:module |    Compiling tracing-core v0.1.36
+              verify:module |    Compiling unicode-general-category v1.1.0
+              verify:module |    Compiling bit-vec v0.8.0
+              verify:module |    Compiling borrow-or-share v0.2.4
+              verify:module |    Compiling jsonschema-value v0.60.2
+              verify:module |    Compiling jiff-tzdb v0.1.10
+              verify:module |    Compiling fluent-uri v0.4.1
+              verify:module |    Compiling jiff-tzdb-platform v0.1.3
+              verify:module |    Compiling strum v0.27.2
+              verify:module |    Compiling bit-set v0.8.0
+              verify:module |    Compiling tracing v0.1.44
+              verify:module |    Compiling ed25519-dalek v2.2.0
+              verify:module |    Compiling parking_lot v0.12.5
+              verify:module |    Compiling derive_builder_macro v0.20.2
+▮▮▮▮ site:build (5s 15ms, b2b9d7e4)
+▮▮▮▮ site:test (cdaef9f2)
+              verify:module |    Compiling fraction v0.17.0
+              verify:module |    Compiling ciborium v0.2.2
+              verify:module |    Compiling block-buffer v0.12.1
+                  site:test | 
+                  site:test | scripts/pages.test.mjs:
+                  site:test | (pass) faults > a page with no fault has none [3.83ms]
+                  site:test | (pass) faults > a canonical link outside timber.dev is an address [0.16ms]
+                  site:test | (pass) faults > a link or a source under /timber/ is an address [0.07ms]
+                  site:test | (pass) faults > the old address is an address [0.10ms]
+                  site:test | (pass) faults > a header without Pricing is a header [0.07ms]
+                  site:test | (pass) faults > a header without Sign up is a header [0.07ms]
+                  site:test | (pass) faults > a header with Sign up before Pricing is a header [0.07ms]
+                  site:test | (pass) faults > a header with Pricing at another address is a header [0.09ms]
+                  site:test | (pass) faults > a page with no header is a header [0.09ms]
+                  site:test | (pass) faults > the start page's hero without Get started or See pricing is a hero [0.21ms]
+                  site:test | (pass) faults > a hero with the header's words is a hero [0.12ms]
+                  site:test | (pass) faults > another page's actions are no hero [0.06ms]
+                  site:test | (pass) faults > a start page whose h1 is not the promise is a story [0.06ms]
+                  site:test | (pass) faults > a start page that lacks one of the six is a story, naming it [0.08ms]
+                  site:test | (pass) faults > a start page with the six out of order is a story [0.07ms]
+                  site:test | (pass) faults > the six with other headings between them, in spans and with ’, are no story [0.16ms]
+                  site:test | (pass) faults > another page's headings are no story [0.04ms]
+                  site:test | (pass) faults > a start page that lacks a route is routes, naming it [0.06ms]
+                  site:test | (pass) faults > a route whose first step leads elsewhere is routes, naming the call [0.06ms]
+                  site:test | (pass) faults > a start page with the routes out of order is routes [0.07ms]
+                  site:test | (pass) faults > a start page that lacks a question is routes, naming it [0.06ms]
+                  site:test | (pass) faults > another page has no routes [0.03ms]
+                  site:test | (pass) faults > an amount of money in a page's words is a price, naming the page and the amount [0.05ms]
+                  site:test | (pass) faults > euros and pounds, written as entities too, are prices [0.07ms]
+                  site:test | (pass) faults > an amount only inside code is no price [0.05ms]
+                  site:test | (pass) faults > a dollar sign with no digit after it is no price [0.05ms]
+                  site:test | bun test v1.4.4 (38afee6c8)
+                  site:test | (pass) the built site > holds a start page and no CNAME [4.66ms]
+                  site:test | (pass) the built site > is at the root of timber.dev [16.42ms]
+              verify:module |    Compiling crypto-common v0.2.2
+                  site:test | (pass) the built site > links Pricing and Sign up in every header [15.23ms]
+                  site:test | (pass) the built site > links Get started and See pricing in the start page's hero [15.23ms]
+                  site:test | (pass) the built site > holds no amount of money [14.15ms]
+              verify:module |    Compiling regex v1.13.1
+                  site:test | (pass) the built site > holds the start page's story [14.35ms]
+                  site:test | (pass) the built site > holds the start page's routes [13.28ms]
+                  site:test | (pass) the built site > links the overview from the start page [0.28ms]
+                  site:test | (pass) the built site > starts the documentation at its overview [0.25ms]
+                  site:test | 
+                  site:test | scripts/routes.test.mjs:
+                  site:test | (pass) routeFor > no cloud names timber open source [0.06ms]
+                  site:test | (pass) routeFor > the family names Boomdrive [0.01ms]
+                  site:test | (pass) routeFor > several hosts with timber alone name timber's cloud
+                  site:test | (pass) routeFor > one machine with timber alone names timber open source
+                  site:test | (pass) routeFor > an unanswered question names no route [0.03ms]
+                  site:test | (pass) routeFor > every answer names a route with a reason [0.04ms]
+                  site:test | (pass) routes > each route's calls lead to their addresses [0.02ms]
+                  site:test | 
+                  site:test |  42 pass
+                  site:test |  0 fail
+                  site:test |  90 expect() calls
+                  site:test | Ran 42 tests across 2 files. [111.00ms]
+▮▮▮▮ site:test (216ms, cdaef9f2)
+              verify:module |    Compiling rfc6979 v0.4.0
+              verify:module |    Compiling strum_macros v0.28.0
+              verify:module |    Compiling inout v0.1.4
+              verify:module |    Compiling bytecount v0.6.9
+              verify:module |    Compiling micromap v0.3.0
+              verify:module |    Compiling jiff-core v0.1.8
+              verify:module |    Compiling num-cmp v0.1.0
+              verify:module |    Compiling untrusted v0.9.0
+              verify:module |    Compiling vsimd v0.8.0
+              verify:module |    Compiling base64 v0.21.7
+              verify:module |    Compiling const-oid v0.10.2
+              verify:module |    Compiling data-encoding v2.11.1
+              verify:module |    Compiling outref v0.5.2
+              verify:module |    Compiling base64 v0.22.1
+              verify:module |    Compiling digest v0.11.3
+              verify:module |    Compiling uuid-simd v0.8.0
+              verify:module |    Compiling rustls-webpki v0.103.16
+              verify:module |    Compiling jiff v0.2.46
+              verify:module |    Compiling strum v0.28.0
+                  core:lint |     Checking timber-core v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-core)
+              verify:module |    Compiling referencing v0.60.2
+              verify:module |    Compiling coset v0.4.2
+              verify:module |    Compiling cipher v0.4.4
+              verify:module |    Compiling ecdsa v0.16.9
+              verify:module |    Compiling derive_builder v0.20.2
+              verify:module |    Compiling fancy-regex v0.19.2
+              verify:module |    Compiling primeorder v0.13.6
+              verify:module |    Compiling cms v0.2.3
+              verify:module |    Compiling jsonschema-regex v0.60.2
+              verify:module |    Compiling ssh-encoding v0.2.0
+              verify:module |    Compiling email_address v0.2.10
+              verify:module |    Compiling log v0.4.34
+              verify:module |    Compiling winnow v1.0.4
+              verify:module |    Compiling ssh-cipher v0.2.0
+              verify:module |    Compiling jsonschema v0.60.2
+              verify:module |    Compiling toml_parser v1.1.5+spec-1.1.0
+              verify:module |    Compiling passkey-crypto v0.1.2
+              verify:module |    Compiling croner v4.0.3
+              verify:module |    Compiling sha2 v0.11.1
+              verify:module |    Compiling tlog_tiles v0.2.0
+              verify:module |    Compiling signed_note v0.2.0
+              verify:module |    Compiling sigstore-tsa v0.18.0
+              verify:module |    Compiling sigstore-merkle v0.18.0
+              verify:module |    Compiling sigstore-trust-root v0.18.0
+              verify:module |    Compiling sigstore-rekor v0.18.0
+              verify:module |    Compiling sigstore-bundle v0.18.0
+              verify:module |    Compiling livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+              verify:module |    Compiling toml_datetime v0.7.5+spec-1.1.0
+              verify:module |    Compiling serde_spanned v1.1.2
+              verify:module |    Compiling livestore-macros v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+              verify:module |    Compiling bitflags v2.13.2
+              verify:module |    Compiling winnow v0.7.15
+              verify:module |    Compiling toml_writer v1.1.3+spec-1.1.0
+              verify:module |    Compiling weir-words v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+              verify:module |    Compiling livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+              verify:module |    Compiling toml v0.9.12+spec-1.1.0
+              verify:module |    Compiling timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-seams)
+              verify:module |    Compiling passkey-types v0.6.1
+                  core:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 51s
+▮▮▮▮ core:lint (1m 52s 130ms, 7e8136ba)
+                verify:lint |     Checking serde_core v1.0.229
+                verify:lint |     Checking zerofrom v0.1.8
+                verify:lint |     Checking thiserror v2.0.21
+                verify:lint |     Checking ref-cast v1.0.27
+                verify:lint |     Checking yoke v0.8.4
+                verify:lint |     Checking winnow v1.0.4
+                verify:lint |     Checking winnow v0.7.15
+                verify:lint |     Checking toml_parser v1.1.5+spec-1.1.0
+                verify:lint |     Checking zerovec v0.11.9
+                verify:lint |     Checking zerotrie v0.2.5
+              verify:module |    Compiling sigstore-verify v0.18.0
+                verify:lint |     Checking tinystr v0.8.5
+                verify:lint |     Checking potential_utf v0.1.6
+                verify:lint |     Checking icu_collections v2.4.0
+                verify:lint |     Checking serde v1.0.229
+                verify:lint |     Checking indexmap v2.14.2
+                verify:lint |     Checking icu_locale_core v2.4.0
+              verify:module |    Compiling weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                verify:lint |     Checking jiff v1.1.0
+                verify:lint |     Checking zeroize v1.9.1
+                verify:lint |     Checking serde_json v1.0.154
+                verify:lint |     Checking generic-array v0.14.7
+                verify:lint |     Checking der v0.7.10
+              verify:module |    Compiling weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+              verify:module |    Compiling ssh-key v0.6.7
+              verify:module |    Compiling p384 v0.13.1
+                verify:lint |     Checking crypto-common v0.1.7
+                verify:lint |     Checking block-buffer v0.10.4
+                verify:lint |     Checking serde_json_canonicalizer v0.4.1
+                verify:lint |     Checking digest v0.10.7
+                verify:lint |     Checking spki v0.7.3
+                verify:lint |     Checking icu_provider v2.4.0
+                verify:lint |     Checking pkcs8 v0.10.2
+                verify:lint |     Checking sha2 v0.10.9
+                verify:lint |     Checking signature v2.2.0
+                verify:lint |     Checking icu_properties v2.4.0
+                verify:lint |     Checking icu_normalizer v2.4.0
+                verify:lint |     Checking sigstore-types v0.18.0
+                verify:lint |     Checking hmac v0.12.1
+                verify:lint |     Checking tls_codec v0.4.2
+                verify:lint |     Checking sec1 v0.7.3
+                verify:lint |     Checking x509-cert v0.2.5
+                verify:lint |     Checking rustls-pki-types v1.15.1
+                verify:lint |     Checking hkdf v0.12.4
+                verify:lint |     Checking idna_adapter v1.2.2
+              verify:module |    Compiling p256 v0.13.2
+                verify:lint |     Checking idna v1.1.0
+                verify:lint |     Checking crypto-bigint v0.5.5
+              verify:module |    Compiling glob v0.3.4
+                verify:lint |     Checking aws-lc-rs v1.19.0
+                verify:lint |     Checking url v2.5.9
+                verify:lint |     Checking ed25519 v2.2.3
+                verify:lint |     Checking curve25519-dalek v4.1.3
+                verify:lint |     Checking elliptic-curve v0.13.8
+                verify:lint |     Checking ahash v0.8.16
+                verify:lint |     Checking ed25519-dalek v2.2.0
+                verify:lint |     Checking rfc6979 v0.4.0
+                verify:lint |     Checking inout v0.1.4
+                verify:lint |     Checking sigstore-crypto v0.18.0
+                verify:lint |     Checking ciborium v0.2.2
+                verify:lint |     Checking fluent-uri v0.4.1
+                verify:lint |     Checking cipher v0.4.4
+                verify:lint |     Checking ecdsa v0.16.9
+                verify:lint |     Checking primeorder v0.13.6
+                verify:lint |     Checking coset v0.4.2
+                verify:lint |     Checking referencing v0.60.2
+                verify:lint |     Checking jsonschema-value v0.60.2
+                verify:lint |     Checking cms v0.2.3
+                verify:lint |     Checking rustls-webpki v0.103.16
+                verify:lint |     Checking ssh-encoding v0.2.0
+                verify:lint |     Checking email_address v0.2.10
+                verify:lint |     Checking toml_datetime v0.7.5+spec-1.1.0
+                verify:lint |     Checking serde_spanned v1.1.2
+                verify:lint |     Checking semver v1.0.28
+                verify:lint |     Checking sigstore-tsa v0.18.0
+                verify:lint |     Checking ssh-cipher v0.2.0
+                verify:lint |     Checking toml v0.9.12+spec-1.1.0
+                verify:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-seams)
+                verify:lint |     Checking jsonschema v0.60.2
+                verify:lint |     Checking passkey-crypto v0.1.2
+                verify:lint |     Checking sigstore-merkle v0.18.0
+                verify:lint |     Checking sigstore-trust-root v0.18.0
+                verify:lint |     Checking signed_note v0.2.0
+                verify:lint |     Checking tlog_tiles v0.2.0
+                verify:lint |     Checking sigstore-rekor v0.18.0
+                verify:lint |     Checking sigstore-bundle v0.18.0
+                verify:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+                verify:lint |     Checking sigstore-verify v0.18.0
+                verify:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+                verify:lint |     Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                verify:lint |     Checking passkey-types v0.6.1
+                verify:lint |     Checking ssh-key v0.6.7
+                verify:lint |     Checking p384 v0.13.1
+                verify:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                verify:lint |     Checking p256 v0.13.2
+                verify:lint |     Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-fakes)
+                verify:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-verify)
+▮▮▮▮ verify:module (running for 30s)
+              verify:module |    Compiling weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+              verify:module |    Compiling timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-verify)
+                verify:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 59.77s
+▮▮▮▮ verify:lint (running for 60s)
+                verify:lint |    Compiling serde_core v1.0.229
+                verify:lint |    Compiling serde v1.0.229
+                verify:lint |     Checking cfg-if v1.0.5
+                verify:lint |    Compiling wasm-bindgen-shared v0.2.127
+                verify:lint |     Checking once_cell v1.21.4
+                verify:lint |    Compiling bumpalo v3.20.3
+                verify:lint |    Compiling wasm-bindgen v0.2.127
+                verify:lint |     Checking unicode-ident v1.0.27
+                verify:lint |     Checking typenum v1.20.1
+                verify:lint |    Compiling wasm-bindgen-macro-support v0.2.127
+                verify:lint |     Checking const-oid v0.9.6
+                verify:lint |     Checking subtle v2.6.1
+                verify:lint |     Checking pin-project-lite v0.2.17
+                verify:lint |    Compiling generic-array v0.14.7
+                verify:lint |    Compiling wasm-bindgen-macro v0.2.127
+                verify:lint |     Checking futures-core v0.3.34
+                verify:lint |     Checking slab v0.4.12
+                verify:lint |     Checking futures-task v0.3.34
+                verify:lint |     Checking memchr v2.8.3
+                verify:lint |     Checking futures-util v0.3.34
+                verify:lint |     Checking foldhash v0.2.0
+                verify:lint |     Checking allocator-api2 v0.2.21
+                verify:lint |     Checking equivalent v1.0.3
+                verify:lint |     Checking zeroize v1.9.1
+                verify:lint |    Compiling zmij v1.0.23
+                verify:lint |     Checking hashbrown v0.17.1
+                verify:lint |    Compiling serde_json v1.0.154
+                verify:lint |     Checking indexmap v2.14.2
+                verify:lint |     Checking base64ct v1.8.3
+                verify:lint |     Checking js-sys v0.3.104
+                verify:lint |     Checking itoa v1.0.18
+                verify:lint |     Checking crypto-common v0.1.7
+                verify:lint |     Checking block-buffer v0.10.4
+                verify:lint |     Checking pem-rfc7468 v0.7.0
+                verify:lint |     Checking digest v0.10.7
+                verify:lint |     Checking zerofrom v0.1.8
+                verify:lint |     Checking flagset v0.4.7
+                verify:lint |     Checking stable_deref_trait v1.2.1
+                verify:lint |     Checking der v0.7.10
+                verify:lint |     Checking smallvec v1.15.2
+                verify:lint |     Checking getrandom v0.2.17
+                verify:lint |     Checking yoke v0.8.4
+                verify:lint |    Compiling zerocopy v0.8.63
+                verify:lint |     Checking rand_core v0.6.4
+                verify:lint |    Compiling thiserror v2.0.21
+                verify:lint |     Checking zerovec v0.11.9
+                verify:lint |    Compiling num-traits v0.2.19
+                verify:lint |     Checking sha2 v0.10.9
+                verify:lint |     Checking spki v0.7.3
+                verify:lint |     Checking tinystr v0.8.5
+                verify:lint |     Checking litemap v0.8.3
+                verify:lint |     Checking jiff-tzdb v1.0.0
+                verify:lint |     Checking writeable v0.6.4
+                verify:lint |     Checking jiff-tzdb-platform v1.0.0
+                verify:lint |     Checking icu_locale_core v2.4.0
+                verify:lint |     Checking potential_utf v0.1.6
+                verify:lint |     Checking zerotrie v0.2.5
+                verify:lint |     Checking utf8_iter v1.0.4
+                verify:lint |     Checking jiff-core v1.1.0
+                verify:lint |     Checking ryu-js v1.0.4
+                verify:lint |    Compiling icu_normalizer_data v2.4.0
+                verify:lint |     Checking icu_provider v2.4.0
+                verify:lint |     Checking jiff v1.1.0
+                verify:lint |     Checking serde_json_canonicalizer v0.4.1
+                verify:lint |     Checking icu_collections v2.4.0
+                verify:lint |    Compiling icu_properties_data v2.4.0
+                verify:lint |     Checking base64 v0.23.1
+                verify:lint |     Checking percent-encoding v2.3.2
+                verify:lint |     Checking pem v4.0.0
+                verify:lint |     Checking num-integer v0.1.47
+                verify:lint |     Checking signature v2.2.0
+                verify:lint |     Checking hex v0.4.3
+                verify:lint |     Checking tls_codec v0.4.2
+                verify:lint |     Checking icu_properties v2.4.0
+                verify:lint |     Checking icu_normalizer v2.4.0
+                verify:lint |     Checking pkcs8 v0.10.2
+                verify:lint |     Checking hmac v0.12.1
+                verify:lint |     Checking sigstore-types v0.18.0
+                verify:lint |     Checking base16ct v0.2.0
+                verify:lint |     Checking regex-syntax v0.8.11
+                verify:lint |    Compiling getrandom v0.4.3
+                verify:lint |     Checking idna_adapter v1.2.2
+                verify:lint |     Checking sec1 v0.7.3
+                verify:lint |    Compiling curve25519-dalek v5.1.0
+                verify:lint |     Checking x509-cert v0.2.5
+                verify:lint |     Checking num-bigint v0.4.8
+                verify:lint |     Checking ff v0.13.1
+                verify:lint |     Checking rustls-pki-types v1.15.1
+                verify:lint |     Checking aho-corasick v1.1.5
+                verify:lint |    Compiling getrandom v0.3.4
+                verify:lint |    Compiling ref-cast v1.0.27
+                verify:lint |    Compiling parking_lot_core v0.9.12
+                verify:lint |     Checking regex-automata v0.4.18
+                verify:lint |    Compiling ahash v0.8.16
+                verify:lint |     Checking num-rational v0.4.2
+                verify:lint |     Checking group v0.13.0
+                verify:lint |    Compiling curve25519-dalek v4.1.3
+                verify:lint |     Checking idna v1.1.0
+                verify:lint |     Checking hkdf v0.12.4
+                verify:lint |     Checking num-iter v0.1.46
+                verify:lint |     Checking form_urlencoded v1.2.3
+                verify:lint |     Checking half v2.7.1
+                verify:lint |     Checking num-complex v0.4.6
+                verify:lint |     Checking crypto-bigint v0.5.5
+                verify:lint |     Checking hybrid-array v0.4.15
+                verify:lint |     Checking futures-io v0.3.34
+                verify:lint |     Checking ciborium-io v0.2.2
+                verify:lint |     Checking scopeguard v1.2.0
+                verify:lint |    Compiling thiserror v1.0.69
+                verify:lint |     Checking ciborium-ll v0.2.2
+                verify:lint |     Checking lock_api v0.4.14
+                verify:lint |     Checking sigstore-crypto v0.18.0
+                verify:lint |     Checking num v0.4.3
+              verify:module |     Finished `wasm` profile [optimized] target(s) in 42.95s
+                verify:lint |     Checking url v2.5.9
+                verify:lint |     Checking elliptic-curve v0.13.8
+                verify:lint |     Checking ed25519 v2.2.3
+                verify:lint |     Checking tracing-core v0.1.36
+                verify:lint |     Checking bit-vec v0.8.0
+                verify:lint |     Checking borrow-or-share v0.2.4
+                verify:lint |     Checking jiff-tzdb v0.1.10
+                verify:lint |     Checking tracing v0.1.44
+                verify:lint |     Checking bit-set v0.8.0
+                verify:lint |     Checking fluent-uri v0.4.1
+                verify:lint |     Checking jiff-tzdb-platform v0.1.3
+                verify:lint |    Compiling jsonschema-value v0.60.2
+                verify:lint |     Checking ed25519-dalek v2.2.0
+                verify:lint |    Compiling unicode-general-category v1.1.0
+                verify:lint |     Checking parking_lot v0.12.5
+                verify:lint |     Checking strum v0.27.2
+                verify:lint |     Checking fraction v0.17.0
+                verify:lint |     Checking ciborium v0.2.2
+                verify:lint |     Checking block-buffer v0.12.1
+                verify:lint |     Checking crypto-common v0.2.2
+                verify:lint |     Checking regex v1.13.1
+                verify:lint |     Checking rfc6979 v0.4.0
+                verify:lint |     Checking inout v0.1.4
+                verify:lint |     Checking base64 v0.21.7
+                verify:lint |     Checking const-oid v0.10.2
+                verify:lint |     Checking outref v0.5.2
+                verify:lint |     Checking data-encoding v2.11.1
+                verify:lint |     Checking base64 v0.22.1
+                verify:lint |     Checking bytecount v0.6.9
+                verify:lint |     Checking untrusted v0.9.0
+                verify:lint |     Checking micromap v0.3.0
+                verify:lint |     Checking num-cmp v0.1.0
+                verify:lint |     Checking jiff-core v0.1.8
+                verify:lint |     Checking vsimd v0.8.0
+                verify:lint |     Checking referencing v0.60.2
+                verify:lint |     Checking jiff v0.2.46
+                verify:lint |     Checking uuid-simd v0.8.0
+              verify:module | bun test v1.4.4 (38afee6c8)
+              verify:module | 
+              verify:module | crates/timber-verify/module/exports.test.mjs:
+                verify:lint |     Checking rustls-webpki v0.103.16
+                verify:lint |     Checking digest v0.11.3
+              verify:module | (pass) timber-verify as WebAssembly > exports verify [0.21ms]
+              verify:module | (pass) timber-verify as WebAssembly > holds no custom section: no debug data, no names, no producers and no target features [1.21ms]
+              verify:module | (pass) timber-verify as WebAssembly > finds the custom section of a module that holds one [1.74ms]
+              verify:module | (pass) timber-verify as WebAssembly > finds example exports [0.80ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export event-changed-after-its-head as written [20.18ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export head-of-another-key as written [6.41ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export holds as written [6.12ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export lapsed-signer as written [4.43ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export sigstore-in-files as written [1.30ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export unproved-head as written [4.87ms]
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export unreadable-document as written [1.72ms]
+                verify:lint |     Checking cipher v0.4.4
+              verify:module | (pass) timber-verify as WebAssembly > answers the example export workflow-identity as written [1.85ms]
+              verify:module | 
+              verify:module | crates/timber-verify/module/channels.test.mjs:
+              verify:module | (pass) timber-verify's moves as WebAssembly > exports moves [0.01ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > finds example channels
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers an input of no form, and throws no error [0.84ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-bound-channels-move as written [125.39ms]
+                verify:lint |     Checking ecdsa v0.16.9
+                verify:lint |     Checking coset v0.4.2
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-claim-missing as written [82.28ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-members-review as written [59.13ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-persons-move as written [49.51ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-policy-file-missing as written [8.44ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-policy-file-of-other-bytes as written [7.10ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-policy-record-missing as written [14.03ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel a-policy-record-of-another-branch as written [11.02ms]
+                verify:lint |     Checking strum v0.28.0
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel an-index-missing as written [52.04ms]
+              verify:module | (pass) timber-verify's moves as WebAssembly > answers the example channel moves-that-count as written [83.48ms]
+              verify:module | 
+              verify:module |  25 pass
+              verify:module |  0 fail
+              verify:module |  12 expect() calls
+              verify:module | Ran 25 tests across 2 files. [863.00ms]
+▮▮▮▮ verify:module (46s 700ms, b3951003)
+                verify:lint |     Checking derive_builder v0.20.2
+                verify:lint |     Checking fancy-regex v0.19.2
+                verify:lint |     Checking primeorder v0.13.6
+                verify:lint |     Checking cms v0.2.3
+                verify:lint |     Checking jsonschema-regex v0.60.2
+                verify:lint |     Checking ssh-encoding v0.2.0
+                verify:lint |     Checking email_address v0.2.10
+                verify:lint |     Checking log v0.4.34
+                verify:lint |     Checking winnow v1.0.4
+                verify:lint |     Checking jsonschema v0.60.2
+                verify:lint |     Checking ssh-cipher v0.2.0
+                verify:lint |     Checking sigstore-tsa v0.18.0
+                verify:lint |     Checking toml_parser v1.1.5+spec-1.1.0
+                verify:lint |     Checking passkey-crypto v0.1.2
+                verify:lint |     Checking croner v4.0.3
+                verify:lint |     Checking sha2 v0.11.1
+                verify:lint |     Checking tlog_tiles v0.2.0
+                verify:lint |     Checking signed_note v0.2.0
+                verify:lint |     Checking sigstore-merkle v0.18.0
+                verify:lint |     Checking sigstore-trust-root v0.18.0
+                verify:lint |     Checking sigstore-bundle v0.18.0
+                verify:lint |     Checking sigstore-rekor v0.18.0
+                verify:lint |     Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+                verify:lint |     Checking semver v1.0.28
+                verify:lint |     Checking toml_datetime v0.7.5+spec-1.1.0
+                verify:lint |     Checking serde_spanned v1.1.2
+                verify:lint |     Checking weir-words v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                verify:lint |     Checking winnow v0.7.15
+                verify:lint |     Checking bitflags v2.13.2
+                verify:lint |     Checking toml_writer v1.1.3+spec-1.1.0
+                verify:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=edeedc8a6522c08229500c429f71e0ccf4d11b4f#edeedc8a)
+                verify:lint |     Checking passkey-types v0.6.1
+                verify:lint |     Checking toml v0.9.12+spec-1.1.0
+                verify:lint |     Checking sigstore-verify v0.18.0
+                verify:lint |     Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-seams)
+                verify:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                verify:lint |     Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                verify:lint |     Checking weir-cadence v0.0.0 (https://github.com/boomdrivedev/weir?rev=f107dcc803e152a323a99ec2b5c2397ef47299c4#f107dcc8)
+                verify:lint |     Checking ssh-key v0.6.7
+                verify:lint |     Checking p256 v0.13.2
+                verify:lint |     Checking p384 v0.13.1
+                verify:lint |     Checking strsim v0.11.1
+                verify:lint |     Checking glob v0.3.4
+                verify:lint |     Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-releases-from-your-own-computer+2F18/crates/timber-verify)
+                verify:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 20.61s
+                verify:lint | timber-verify takes none of git2 libgit2-sys rusqlite libsqlite3-sys tokio mio socket2 hyper reqwest ureq aws-config aws-sdk-kms, for the machine or wasm32-unknown-unknown; it takes weir-tree itself and none of tlog_tiles signed_note serde_json_canonicalizer; and timber takes git2 and tokio
+▮▮▮▮ verify:lint (1m 23s 327ms, 3b925eff)
+
+Tasks: 28 completed (8 cached), 1 failed
+ Time: 9m 2s 478ms
+
