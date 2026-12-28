@@ -18,11 +18,11 @@ use crate::promotion::{stable, two, Two};
 use crate::world::{self, World};
 
 /// The computer whose key the policy lists for a promotion.
-const STUDIO: &str = "studio";
+pub(crate) const STUDIO: &str = "studio";
 
 const AT: u64 = 1_767_225_600;
 
-fn promoter(id: &str) -> NamedSigner {
+pub(crate) fn promoter(id: &str) -> NamedSigner {
     NamedSigner {
         id: SignerId::new(id),
         verified_by: format!("{id}'s key"),
@@ -94,7 +94,7 @@ fn follow(seams: &Seams, world: &World, signer: &str, version: &str) -> SeamResu
 /// `channel` moved to `version` at `index` by `signer` on the publish of it,
 /// appended at the head of its chain with no check, as a program that can
 /// write the drive store's file appends it; its envelope.
-fn appended(
+pub(crate) fn appended(
     world: &World,
     channel: &ChannelId,
     signer: &str,
@@ -429,4 +429,117 @@ fn a_move_on_requirements_is_made_anew_over_a_head_that_does_not_count() {
         assert_eq!(chain(&world).len(), moves);
         assert_eq!(named(&world), Ok(second.clone()));
     }
+}
+
+/// `stable` following `beta` on its requirements, moved by `studio` and by
+/// main's CI job.
+fn stable_behind_beta(world: &World) {
+    let bound = Required::Channel {
+        claims: vec![],
+        bound_to: Some(ChannelName::new("beta")),
+        promoted_by: vec![promoter(STUDIO), host()],
+        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+    };
+    let of = Audience::Channel(stable());
+    world.fakes.policy.require(of, bound);
+}
+
+// Requirement: A recorded head reads the bound channel's policy at the
+// revision it names
+
+/// `channel`'s policy at `revision`, `promoters` its promoters.
+fn promoted_at(
+    world: &World,
+    revision: &timber_seams::Revision,
+    (channel, bound_to): (&ChannelId, Option<&str>),
+    promoters: Vec<NamedSigner>,
+) {
+    let required = Required::Channel {
+        claims: vec![],
+        bound_to: bound_to.map(ChannelName::new),
+        promoted_by: promoters,
+        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+    };
+    let of = Audience::Channel(channel.clone());
+    world.fakes.policy.require_at(revision, of, required);
+}
+
+/// `chuck`'s ask to move `channel` to `version`.
+fn to(world: &World, channel: &ChannelId, version: &str) -> timber_core::PromoteAsk {
+    timber_core::PromoteAsk {
+        branch: world.main.clone(),
+        component: Some(ComponentName::new("lib")),
+        channel: channel.name.clone(),
+        to: timber_core::To::Version(Version::new(version)),
+        from: None,
+        at: AT,
+    }
+}
+
+/// `studio` moved `beta` to 0.1.0 and 0.2.0, and the head lists another
+/// computer in its place: `stable` goes back to 0.1.0 only once the policy
+/// lists `studio` again, as the refusal says.
+#[test]
+fn a_move_back_to_what_a_dropped_promoter_moved_is_refused_naming_it_and_its_line() {
+    let Two {
+        world,
+        first,
+        second,
+    } = keyed();
+    stable_behind_beta(&world);
+    appended(&world, &beta(), STUDIO, ("0.1.0", &first));
+    appended(&world, &beta(), STUDIO, ("0.2.0", &second));
+    let answer = world.chuck_moves(&to(&world, &stable(), "0.2.0"));
+    assert!(matches!(answer, Ok(Promoted::Moved { .. })), "{answer:?}");
+
+    let promoters = |id: &str| vec![promoter(id), host()];
+    let next = world.next("chore: another computer");
+    promoted_at(&world, &next, (&beta(), None), promoters("studio-2"));
+    promoted_at(
+        &world,
+        &next,
+        (&stable(), Some("beta")),
+        promoters("studio-2"),
+    );
+    let refused = refusal(world.chuck_moves(&to(&world, &stable(), "0.1.0")));
+    let said = refused.said.unwrap();
+    let line = "[signers.studio]: ssh = \"studio's key\", kinds = [\"promotion\"]";
+    for word in ["0.1.0", line] {
+        assert!(said.contains(word), "{said}");
+    }
+    assert_eq!(chain(&world).len(), 1);
+
+    let next = world.next("chore: the first computer again");
+    promoted_at(&world, &next, (&beta(), None), promoters(STUDIO));
+    let answer = world.chuck_moves(&to(&world, &stable(), "0.1.0"));
+    assert!(matches!(answer, Ok(Promoted::Moved { .. })), "{answer:?}");
+}
+
+/// Main's CI job built 0.1.0, which `beta` held, and the head lists the job
+/// for nothing: the refusal of `beta`'s move back names it and its line.
+#[test]
+fn a_move_back_to_what_a_dropped_promoter_built_is_refused_naming_it_and_its_line() {
+    let Two {
+        world,
+        first,
+        second,
+    } = keyed();
+    appended(&world, &beta(), STUDIO, ("0.1.0", &first));
+    appended(&world, &beta(), STUDIO, ("0.2.0", &second));
+    let next = world.next("chore: another builder");
+    for channel in [beta(), stable()] {
+        promoted_at(&world, &next, (&channel, None), vec![promoter(STUDIO)]);
+    }
+    let refused = refusal(world.chuck_moves(&to(&world, &beta(), "0.1.0")));
+    assert!(
+        matches!(refused.why, Why::BuildRecord { .. }),
+        "{refused:?}"
+    );
+    let said = refused.said.unwrap();
+    assert!(
+        said.contains(&format!("[signers.{}]", world::HOST)),
+        "{said}"
+    );
+    let of_beta = world.fakes.drive_store.chain(&beta()).unwrap();
+    assert_eq!(of_beta.claims.len(), 2);
 }

@@ -598,9 +598,9 @@ pub(crate) fn standings(
 /// would refuse among them, since a chain can hold a forged move, and the
 /// results that one names prove nothing (offering-is-never-trusting). The
 /// move passes each step of an apply's check that reads no version's store:
-/// its signature and its run ([`move_counts`]), its place in the chain
-/// ([`check::placed`]) and the policy that it names
-/// ([`check::policy_of_move`]). The steps that status leaves out read the version's
+/// its signature and its run ([`move_counts`]), the policy that it names
+/// ([`check::policy_of_move`]) and its place in the chain, a bound channel's
+/// told by that policy ([`check::placed`], [`Counting::read_at`]). The steps that status leaves out read the version's
 /// store, which status asks nothing
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); they can
 /// refuse a move for what its artifacts lack, and say nothing of who made
@@ -640,10 +640,12 @@ fn counted_at_head<'l>(
                 store: publish.store.clone(),
             })
         };
-        let bound = Counting::of(seams, history, &heads.landed).last_read();
-        check::placed(&bound, &moved, &found)?;
         let (named, landing) = (&promotion.policy.revision, &publish.revision);
-        check::policy_of_move(seams, history, &heads.landed, named, landing)?;
+        let named = check::policy_of_move(seams, history, &heads.landed, named, landing)?;
+        let bound = Counting::of(seams, history, &heads.landed)
+            .last_read()
+            .read_at(&named);
+        check::placed(&bound, &moved, &found)?;
         Ok(left_out)
     });
     match counts {

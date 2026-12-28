@@ -31,8 +31,9 @@ use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Executor,
     Moved, Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, UnknownKey, Version, Why, IN_TOTO,
+    Source, Unbuilt, UnknownKey, Version, Why, IN_TOTO,
 };
+use timber_verify::checking::Versions;
 
 pub use timber_seams::Promotion;
 
@@ -40,7 +41,7 @@ use crate::attached;
 use crate::carry;
 use crate::check::{self, promotion_of, Gathered, Lacks, Subject, WhyWanting};
 use crate::counted::{self, Counted, Waits};
-use crate::moves::{Counting, Moves};
+use crate::moves::{dropped, Counting, Moves};
 use crate::repair::brought;
 use crate::stored;
 use crate::After;
@@ -923,7 +924,9 @@ fn prepare(
         Asking::Person { .. } => Asker::Person,
         Asking::Policy { .. } => Asker::Ci,
     };
-    judging.built_for(&seams.signers, m.branch, m.listed, m.required, kind)?;
+    judging
+        .built_for(&seams.signers, m.branch, m.listed, m.required, kind)
+        .map_err(|not| builder_dropped(seams, history, m, &gathered, (&kept.chain, &to), not))?;
 
     // The version judged artifact by artifact against the claims each
     // version requires and then the channel's own, as every check judges
@@ -957,6 +960,55 @@ fn prepare(
         revision,
         claims,
     }))
+}
+
+/// `not`, with, where it refuses a move back to `to`, a version that a move
+/// of `chain` took the channel to, since no promoter made an artifact's build
+/// record, the signer that made it and the head has dropped, and the lines
+/// that list it again ([`dropped`]).
+fn builder_dropped(
+    seams: &Seams,
+    history: &History,
+    m: &Move<'_>,
+    gathered: &Gathered<'_>,
+    (chain, to): (&[Envelope], &Moved),
+    not: SeamError,
+) -> SeamError {
+    let SeamError::Refused(mut refused) = not else {
+        return not;
+    };
+    if let Why::BuildRecord {
+        artifact,
+        why: Unbuilt::NoProvenance | Unbuilt::NoPromotersProvenance,
+        ..
+    } = &refused.why
+    {
+        let channel = &m.listed.channel;
+        let again = || {
+            let (moved, revision) = chain
+                .iter()
+                .rev()
+                .filter_map(|envelope| check::move_of(channel, envelope).ok())
+                .find(|(moved, _)| moved.to.index == to.index)?;
+            let named = &moved.policy.revision;
+            let there = check::policy_of_move(seams, history, m.at_head, named, &revision).ok()?;
+            let own = gathered.claims_of(artifact).ok()?;
+            own.iter()
+                .filter(|envelope| {
+                    Claim::from_envelope(envelope)
+                        .is_some_and(|claim| claim.kind == ClaimKind::Provenance)
+                })
+                .filter_map(|envelope| envelope.sole())
+                .find_map(|made| {
+                    let revisions = (m.at_head, &there);
+                    dropped(seams, revisions, &made.signer, channel, &to.version)
+                })
+        };
+        if let Some(again) = again() {
+            refused.said = Some(again);
+        }
+    }
+    SeamError::Refused(refused)
 }
 
 /// Whether the move in `envelope`, holding `promotion`, counts, told through

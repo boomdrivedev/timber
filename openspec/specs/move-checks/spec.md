@@ -629,15 +629,51 @@ as last read SHALL serve, since a chain only grows.
 ### Requirement: Only the bound channel's moves that count open a channel
 
 A move of a channel that is bound to another SHALL count only by a move of
-the bound channel that counts itself, by each test that an apply of it
-makes: its signer, its run and the version it moved from. `timber verify`,
-`timber status`, an apply, a follower and the move itself SHALL count the
-bound channel's moves alike.
+the bound channel that counts itself: by its signer, its run and the version
+it moved from. `timber verify`, `timber status`, an apply and the move itself
+SHALL count the bound channel's moves alike, and SHALL ask no build record of
+them.
 
 #### Scenario: A move of beta that does not count
 
 - **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` was signed by no promoter of `beta`
 - **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and why it does not count, and `timber status` counts it for nothing
+
+### Requirement: A follower holds each move of a bound channel to the whole check
+
+A follower SHALL hold each move of the bound channel to the whole check of a
+move, the build record of a policy's move among it
+(`a-policys-move-counts-only-for-a-version-that-landed-on-its-branch`).
+
+#### Scenario: A move of beta to a version that no promoter built
+
+- **WHEN** a follower checks a policy's move of `stable`, bound to `beta`, to `0.3.0`, and no promoter of `beta` made the build record of `0.3.0`
+- **THEN** the move of `beta` counts for nothing, and `stable`'s is refused naming it and why
+
+### Requirement: A recorded head reads the bound channel's policy at the revision it names
+
+An apply of a channel that is bound to another, and `timber status`, SHALL
+read the bound channel's policy, its promoters among it, at the revision that
+the channel's head names, so a change of the bound channel's promoters stops
+no apply of what the channel holds. A new move, a move back among them, SHALL
+read it at the landed head
+(`each-check-of-a-move-works-out-the-acceptance`,
+`each-apply-checks-the-whole-move-it-runs`).
+
+#### Scenario: A promoter of beta is renamed
+
+- **WHEN** `stable` is bound to `beta` and is at `0.2.0`, `studio` moved `beta` to it, and the policy at the landed head lists `studio-2` in `studio`'s place
+- **THEN** an apply of an installation on `stable` hands the target `0.2.0`
+
+#### Scenario: A move back to what a dropped promoter moved
+
+- **WHEN** `stable` is bound to `beta`, `studio` moved `beta` to `0.1.0`, the landed head lists no `studio`, and `chuck` moves `stable` back to `0.1.0`
+- **THEN** the move is refused naming `studio` and the lines that list it again under `[signers.studio]`, and nothing is appended
+
+#### Scenario: A move back to what a dropped promoter built
+
+- **WHEN** `beta` is bound to no other, `runner` built `0.1.0`, `beta` held it, the landed head lists no `runner`, and `chuck` moves `beta` back to `0.1.0`
+- **THEN** the move is refused naming the artifact, `runner` and the lines that list it again, and nothing is appended
 
 ### Requirement: A listing that has ended signs no new move
 
@@ -694,8 +730,8 @@ is on (`only-the-gate-accepts-or-promotes`,
 
 Each check of a `person` move of a channel bound to no other SHALL ask the
 version's build record as a move the policy makes does, through the channel's
-promoters. A bound channel's SHALL ask none, since its bound channel's move
-asked it.
+promoters. A bound channel's SHALL ask none: it rests on the person's
+signature and on the version that the bound channel held.
 
 #### Scenario: A version built on a laptop moved by a person
 
