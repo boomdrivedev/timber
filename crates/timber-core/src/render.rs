@@ -928,7 +928,9 @@ pub fn judge(
                         continue;
                     };
                     let moved = check::member(&channel_of(&promotion), asker, &made)
-                        .and_then(|()| check::ran(branch, asker, &made))
+                        .and_then(|()| {
+                            check::ran(&seams.signers, &wanted.signers, branch, asker, &made)
+                        })
                         .and_then(|()| match &located.revision {
                             Some(revision) => check::names_revision(&claim.revision, revision),
                             None => Ok(()),

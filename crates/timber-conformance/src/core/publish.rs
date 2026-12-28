@@ -2553,6 +2553,7 @@ fn each_provenance_states_the_signer_and_an_open_executor(world: &FakeWorld) {
     let next = world.grow();
     for (revision, signer) in [(&world.head, &studio), (&next, &main)] {
         passing(world, revision);
+        world.fakes.signer.hold(signer);
         let ask = timber_core::Ask {
             signer: signer.clone(),
             ..world.ask(revision)

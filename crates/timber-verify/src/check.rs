@@ -700,19 +700,42 @@ pub fn member(channel: &ChannelId, asker: Asker, made: &timber_seams::Made) -> S
     Ok(())
 }
 
-/// The run `made`, a move of `asker`'s kind as the signer seam told it
-/// ([`signed`]), was made in fits that kind: the policy's move, `ci`,
-/// made in a CI job's run on `branch`, the branch whose landed head holds
-/// the policy, refused [`Why::MoveRun`] naming its signer, the branch and
-/// where it was made otherwise; and a person's move made in no CI job's
-/// run, refused [`Why::PersonInRun`] naming its signer and the run, since
-/// main's CI job never signs a move that waits on a person
-/// (a-channel-move-is-signed-by-whoever-makes-it,
-/// offering-is-never-trusting,
+/// Whether `listings` list `signer` by a key, as a bound profile reads its
+/// listing ([`Signer::lists_a_key`]): a signature by one is made in no run,
+/// and proves its signer with none. No for a signer that they do not list,
+/// for one of two listings that are not both a key's, and for each listing
+/// that no bound profile says is a key's, so a workflow whose signature
+/// names no run is never taken for a key
+/// (a-channels-policy-says-which-executors-it-trusts).
+pub fn by_key(bound: &[Box<dyn Signer>], listings: &[NamedSigner], signer: &SignerId) -> bool {
+    let mut own = listings.iter().filter(|l| l.id == *signer).peekable();
+    own.peek().is_some()
+        && own.all(|listing| bound.iter().any(|profile| profile.lists_a_key(listing)))
+}
+
+/// `made`, a move of `asker`'s kind as the signer seam told it through
+/// `listings` ([`signed`]), was made as that kind is. The policy's move,
+/// `ci`, is made by an executor that the policy lists, and each proves
+/// itself its own way: one listed by a key by its signature alone
+/// ([`by_key`]), and a workflow by a run on `branch`, the branch whose
+/// landed head holds the policy; refused [`Why::MoveRun`] naming its signer,
+/// the branch and where it was made otherwise. A person's move is made in no
+/// run, refused [`Why::PersonInRun`] naming its signer and the run
+/// otherwise, since no workflow signs a move that waits on a person
+/// (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch,
+/// a-channels-policy-says-which-executors-it-trusts,
+/// a-channel-move-is-signed-by-whoever-makes-it,
 /// a-channels-line-narrows-who-asks-and-never-widens-who-signs).
-pub fn ran(branch: &Branch, asker: Asker, made: &timber_seams::Made) -> SeamResult<()> {
+pub fn ran(
+    bound: &[Box<dyn Signer>],
+    listings: &[NamedSigner],
+    branch: &Branch,
+    asker: Asker,
+    made: &timber_seams::Made,
+) -> SeamResult<()> {
     let why = match (asker, &made.ran) {
         (Asker::Person, None) => return Ok(()),
+        (Asker::Ci, None) if by_key(bound, listings, &made.signer) => return Ok(()),
         (Asker::Ci, Some(ran)) if ran.branch.as_ref() == Some(branch) => return Ok(()),
         (Asker::Ci, ran) => Why::MoveRun {
             signer: made.signer.clone(),
@@ -961,7 +984,7 @@ pub fn placed(
 }
 
 /// `head`, a move whose signer is told, checked as every check of a move
-/// checks it, in this order: made in the run its kind asks ([`ran`]), at a
+/// checks it, in this order: made as its kind is ([`ran`]), at a
 /// place in its chain that a move can be at ([`placed`]), to a version whose
 /// build record it asks ([`Judging::built_for`]), and the version judged
 /// against the claims each version requires and the channel's own, as of
@@ -978,7 +1001,8 @@ pub fn placed(
 /// a-lapsed-signers-signature-is-made-and-expired).
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
-    ran(branch, head.asker, head.made)?;
+    let promoters = head.required.promoted_by();
+    ran(checking.signers, promoters, branch, head.asker, head.made)?;
     let moved = Placing {
         listed: head.listed,
         promotion,
@@ -1169,8 +1193,8 @@ impl Judging {
     /// The version's build record ([`Judging::built`]) where a move of
     /// `asker`'s kind of `channel` asks it, through the promoters of
     /// `required`, the channel's policy: the policy's move always, and a
-    /// person's move of a channel bound to no other, since a version built
-    /// anywhere but the governed branch's runs moves no channel; a bound
+    /// person's move of a channel bound to no other, since a version that no
+    /// executor the channel trusts built moves no channel; a bound
     /// channel's person's move asks none, its version asked it at its bound
     /// channel's move (a-channel-move-is-signed-by-whoever-makes-it,
     /// only-the-gate-accepts-or-promotes).
@@ -1949,12 +1973,14 @@ impl Judging {
 /// makes counts on: each of `artifacts`, an artifact's digest with its
 /// own claims in the index's order, carries a provenance naming
 /// `revision` told through `promoters`, each given the kind of a
-/// provenance, and made in a run on `branch`, the governed branch, at
-/// that revision. The first artifact with none refuses the move
-/// [`Why::BuildRecord`], naming it, the branch, the revision and why,
-/// from the first provenance by a promoter that came nearest: made in no
-/// run, on another branch, or at another revision; or no promoter's
-/// provenance at all (a-channel-move-is-signed-by-whoever-makes-it,
+/// provenance: by one listed by a key ([`by_key`]), or by a workflow in a
+/// run on `branch`, the governed branch, at that revision. The first
+/// artifact with none refuses the move [`Why::BuildRecord`], naming it, the
+/// branch, the revision and why, from the first provenance by a promoter
+/// that came nearest: a workflow's made in no run, on another branch, or at
+/// another revision; or no promoter's provenance at all
+/// (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch,
+/// a-channels-policy-says-which-executors-it-trusts,
 /// offering-is-never-trusting). A promoter's identity that has since
 /// expired still built what it built. It reads nothing itself: each
 /// apply asks it through the channel's promoters ([`Judging::built`]),

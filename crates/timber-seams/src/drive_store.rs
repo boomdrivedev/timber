@@ -49,8 +49,10 @@ pub struct Satisfied {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Asker {
-    /// The policy's move, which main's CI job makes, signed by one of the
-    /// channel's promoters.
+    /// The policy's move, signed by one of the channel's promoters, an
+    /// executor that the policy trusts by its signer. The name is the
+    /// kind's, which signed claims hold, and names no machine
+    /// (a-channels-policy-says-which-executors-it-trusts).
     Ci,
     /// A move a person asks for, signed by one of the channel's approvers.
     Person,

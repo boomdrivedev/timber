@@ -542,8 +542,8 @@ fn head_alone(
 
 /// Whether `envelope`, a move of `channel` holding `promotion`, counts by
 /// its signature as an apply tells it: made by one the channel's policy at
-/// the head names for its kind, a person's by a counted approver, and in
-/// the run its kind asks; refused as the check of it refuses otherwise. The
+/// the head names for its kind, a person's by a counted approver, and made
+/// as its kind is; refused as the check of it refuses otherwise. The
 /// signed policies serve as last read, as `timber policy` reads them, since
 /// verify and status, which ask it, move nothing; and each key that the
 /// counted policy was read without is the answer
@@ -583,7 +583,8 @@ pub(crate) fn move_counts(
         )?;
         (asker, made, Vec::new())
     };
-    check::ran(at_head.branch(), asker, &made)?;
+    let promoters = required.promoted_by();
+    check::ran(&seams.signers, promoters, at_head.branch(), asker, &made)?;
     Ok(unknown_keys)
 }
 

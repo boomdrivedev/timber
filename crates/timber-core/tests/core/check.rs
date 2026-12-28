@@ -2191,11 +2191,13 @@ proptest! {
         }
     }
 
-    /// The policy's move counts only made in a CI job's run on the
-    /// governed branch, and a person's only made in no CI job's run, so a
-    /// key on a build host moves no channel and main's CI job never signs
-    /// a move that waits on a person
-    /// (only-the-gate-accepts-or-promotes,
+    /// The policy's move counts by an executor that the policy lists: by a
+    /// key made in no run, and by a workflow made in a run on the governed
+    /// branch alone, so a workflow whose signature names no run counts for
+    /// nothing, and nor does a member that signs the policy's move. A
+    /// person's counts only made in no run
+    /// (a-channels-policy-says-which-executors-it-trusts,
+    /// a-policys-move-counts-only-for-a-version-that-landed-on-its-branch,
     /// a-channel-move-is-signed-by-whoever-makes-it).
     #[test]
     fn a_move_counts_only_made_where_its_kind_is_made(
@@ -2204,9 +2206,23 @@ proptest! {
             prop::sample::select(vec!["main", "dev", "main2"]),
         )),
         signer in prop::sample::select(MOVERS.to_vec()),
+        listed in prop::sample::select(vec!["key", "workflow", "member", "not listed"]),
         expired in any::<bool>(),
     ) {
         let main = Branch::new("main");
+        let profile = FakeSigner::new();
+        if matches!(listed, "key" | "member") {
+            profile.by_key(&SignerId::new(signer));
+        }
+        let listings: Vec<NamedSigner> = match listed {
+            "not listed" => vec![],
+            "member" => vec![NamedSigner {
+                root: chuck().root,
+                ..named(signer, &[ClaimKind::Promotion], &[])
+            }],
+            _ => vec![named(signer, &[ClaimKind::Promotion], &[])],
+        };
+        let bound: Vec<Box<dyn Signer>> = vec![Box::new(profile)];
         let ran = ran.map(|branch| Ran {
             branch: branch.map(Branch::new),
             revision: Revision::new("4f2a9c1"),
@@ -2215,10 +2231,11 @@ proptest! {
             signer: SignerId::new(signer),
             expired,
             ran: ran.clone(),
-            member: None,
+            member: (listed == "member").then(|| MemberId::new(MEMBER)),
         };
         let expected = match (asker, ran) {
             (Asker::Person, None) => Ok(()),
+            (Asker::Ci, None) if listed == "key" => Ok(()),
             (Asker::Ci, Some(ran)) if ran.branch.as_ref() == Some(&main) => Ok(()),
             (Asker::Ci, ran) => Err(Why::MoveRun {
                 signer: made.signer.clone(),
@@ -2230,7 +2247,7 @@ proptest! {
                 ran,
             }),
         };
-        prop_assert_eq!(why(check::ran(&main, asker, &made)), expected);
+        prop_assert_eq!(why(check::ran(&bound, &listings, &main, asker, &made)), expected);
     }
 }
 

@@ -100,7 +100,7 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             run: one_judgment_for_three_callers,
         },
         Scenario {
-            name: "a policy's move by a key, or on another branch",
+            name: "a policy's move by a workflow in no run, or on another branch",
             plays: None,
             cites: &[9, 32],
             run: a_policys_move_by_a_key_or_on_another_branch,
@@ -1461,7 +1461,7 @@ fn a_policys_move_by_a_key_or_on_another_branch(world: &FakeWorld) {
     let first = ci_head(world, &beta(), &published, Asker::Ci, None);
     let (answer, asked) = applied_on(world, &beta());
     assert_eq!(
-        refusal_of(answer, "the apply of a head a key signed").0,
+        refusal_of(answer, "the apply of a workflow's head made in no run").0,
         Why::MoveRun {
             signer: ci.clone(),
             branch: world.main.clone(),
@@ -1469,7 +1469,7 @@ fn a_policys_move_by_a_key_or_on_another_branch(world: &FakeWorld) {
         },
         "a policy's move made in no run was refused for another reason"
     );
-    assert!(!asked, "the target was asked of a head a key signed");
+    assert!(!asked, "the target was asked of a workflow's head made in no run");
 
     let dev = timber_seams::Branch::new("dev");
     world.fakes.signer.in_run(&ci, Some(&dev));
