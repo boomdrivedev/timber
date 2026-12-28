@@ -296,13 +296,19 @@ A run of `timber init --key <file>` that ends with the host's domain
 SHALL keep the file's absolute path, the key's name and its fingerprint
 in `ledger/host/signing-key.json`, as the key that signs on this computer
 (`a-person-names-their-key-once-and-timber-asks-for-it`). `--name` SHALL
-give the name, one line of up to 64 characters. No entry of the ledger
-SHALL hold the path or the name.
+give the name, one line of up to 64 characters. A name that is none,
+given, taken from the file or read back, SHALL be neither kept nor
+answered. No entry of the ledger SHALL hold the path or the name.
 
 #### Scenario: No name given
 
 - **WHEN** `timber init --key <a>` runs with no `--name`
 - **THEN** the key keeps the name it was kept by for that file, or else takes the file's own name, and another key in that file takes the file's own name too
+
+#### Scenario: A file whose name is no key's name
+
+- **WHEN** `timber init --key <a>` makes a domain with no `--name`, and `a`'s own name is longer than 64 characters
+- **THEN** the domain is answered with a warning that names `--name`, the run exits 1, and no key is kept
 
 #### Scenario: A domain that the host has already
 

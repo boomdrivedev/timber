@@ -47,21 +47,29 @@ impl Kept {
     }
 }
 
-/// Refused where `name` is no name of a key: one line of up to 64
-/// characters that a person can read.
-pub fn check_name(name: &str) -> SeamResult<()> {
-    let said = if name.trim().is_empty() {
-        "--name is empty, and a key's name is what you read it by".to_string()
+/// Why `name` is no name of a key, which is one line of up to 64 characters
+/// that a person can read; none where it is one.
+fn no_name(name: &str) -> Option<String> {
+    if name.trim().is_empty() {
+        Some("a key's name is what you read it by, and this one is empty".into())
     } else if name.chars().any(char::is_control) || name.chars().count() > LONGEST {
-        format!("--name is one line of up to {LONGEST} characters")
+        Some(format!(
+            "a key's name is one line of up to {LONGEST} characters"
+        ))
     } else {
-        return Ok(());
-    };
-    Err(SeamError::refused(
-        &LocalLedger::source(),
-        Why::Said,
-        Some(said),
-    ))
+        None
+    }
+}
+
+/// Refused, naming `--name`, where `name` is no name of a key.
+pub fn check_name(name: &str) -> SeamResult<()> {
+    no_name(name).map_or(Ok(()), |why| {
+        Err(SeamError::refused(
+            &LocalLedger::source(),
+            Why::Said,
+            Some(format!("{why}; give one with --name")),
+        ))
+    })
 }
 
 fn unreadable(path: &Path, said: impl ToString) -> SeamError {
@@ -90,12 +98,16 @@ pub fn kept(ledger: &LocalLedger) -> SeamResult<Option<Kept>> {
             ),
         ));
     }
+    if let Some(why) = no_name(&kept.name) {
+        return Err(unreadable(&path, why));
+    }
     Ok(Some(kept))
 }
 
 /// The key in `file`, by its public half, kept beside `ledger` as the one that
 /// signs on this computer, named `name`; with none, by the name that this key
-/// was kept by in this file, or else by its file's.
+/// was kept by in this file, or else by its file's. Refused, with nothing
+/// kept, where that is no name of a key.
 pub fn keep(ledger: &LocalLedger, file: &Path, name: Option<&str>) -> SeamResult<()> {
     let path = ledger.signing_key()?;
     let file = std::path::absolute(file).map_err(|error| unreadable(&path, error))?;
@@ -115,6 +127,7 @@ pub fn keep(ledger: &LocalLedger, file: &Path, name: Option<&str>) -> SeamResult
             ),
         },
     };
+    check_name(&name)?;
     let text = serde_json::to_vec_pretty(&Kept::new(&name, &file, &fingerprint))
         .map_err(|error| unreadable(&path, error))?;
     written(&path, &text).map_err(|error| unreadable(&path, error))
@@ -193,6 +206,29 @@ mod tests {
         assert_eq!(named(&ledger), ("one".into(), one));
     }
 
+    /// A file whose own name is no name of a key is kept only by a name that
+    /// the person gives.
+    #[test]
+    fn a_files_name_is_taken_only_where_it_is_a_keys_name() {
+        let at = tempfile::TempDir::new().unwrap();
+        let ledger = ledger(at.path());
+        for name in ["two\nlines".to_string(), "x".repeat(65)] {
+            let file = at.path().join(name);
+            holds(&file, 1);
+            match keep(&ledger, &file, None) {
+                Err(SeamError::Refused(not)) => {
+                    let said = not.said.unwrap_or_default();
+                    assert!(said.contains("--name"), "{said}");
+                }
+                other => panic!("the file's name was taken: {other:?}"),
+            }
+            assert_eq!(kept(&ledger), Ok(None));
+        }
+        let file = at.path().join("x".repeat(65));
+        keep(&ledger, &file, Some("the blue key")).unwrap();
+        assert_eq!(named(&ledger).0, "the blue key");
+    }
+
     #[test]
     fn a_file_of_another_form_is_unreadable_naming_it() {
         let at = tempfile::TempDir::new().unwrap();
@@ -203,6 +239,8 @@ mod tests {
             "{",
             r#"{"version":1,"name":"a","file":"/a"}"#,
             r#"{"version":2,"name":"a","file":"/a","fingerprint":"SHA256:a"}"#,
+            r#"{"version":1,"name":"","file":"/a","fingerprint":"SHA256:a"}"#,
+            r#"{"version":1,"name":"a\nb","file":"/a","fingerprint":"SHA256:a"}"#,
         ] {
             fs::write(&path, text).unwrap();
             match kept(&ledger) {
