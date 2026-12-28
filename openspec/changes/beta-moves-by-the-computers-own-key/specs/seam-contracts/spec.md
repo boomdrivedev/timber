@@ -56,10 +56,13 @@ without it reads back as one that names none.
 
 ### Requirement: A provenance and a policy's move state their executor in one form
 
-The body of a provenance and of a `ci` promotion SHALL state its executor as
+The body of timber's own form of a provenance, and that of a `ci` promotion,
+SHALL state its executor as
 `"executor": { "name": <signer>, "confined": <true or false> }`, one type for
-both. A provenance in SLSA's layout SHALL hold it among its internal
-parameters. A person's move SHALL state none.
+both. A provenance in SLSA's layout SHALL hold the same two members as
+`timber_executor` in `runDetails.builder`, the form that SLSA asks of an
+extension field (`timbers-claims-move-to-the-catalogued-kinds`). A person's
+move SHALL state none.
 
 #### Scenario: Both read back
 
@@ -68,8 +71,13 @@ parameters. A person's move SHALL state none.
 
 #### Scenario: SLSA's layout
 
-- **WHEN** a provenance in SLSA's layout holds the member in its internal parameters
+- **WHEN** a provenance in SLSA's layout holds `timber_executor` in `runDetails.builder`
 - **THEN** it reads as the same statement
+
+#### Scenario: The member under another name or in another place
+
+- **WHEN** a provenance in SLSA's layout holds `executor` in its builder, or among its internal parameters, and no `timber_executor`
+- **THEN** it reads as one that states no executor
 
 #### Scenario: A person's move
 

@@ -20,8 +20,13 @@ each by its signer, and no check asks where one runs
   a publish takes that result's file alone, keeps the result in the file's
   provenance, and each later check holds the file to it. timber reads the
   `Sluice-Signed-Result` trailer for that.
-- An apply, a follower, a layout, `timber follow` and `timber verify` count
-  such a move alike, through one path for every executor.
+- An apply, `timber follow`, `timber verify` and a layout of the version's own
+  repository count such a move alike, through one path for every executor.
+- A layout in another repository, and a drive that follows, read no landing.
+  Each counts a workflow's moves, whose signature proves the branch, and
+  refuses a computer's, naming that the landing cannot be read there
+  (`a-layout-counts-a-move-on-the-branch-its-sync-runs-for@e0e58a7fcc29`,
+  `a-machine-that-the-policy-names-vouches-for-the-publishers-ledger@1d71ecc3cab2`).
 - The record names the signer whose key made the move, as the policy's move and
   never as a person's.
 - Each provenance, the notes' too, and each move that the policy makes states
@@ -61,8 +66,10 @@ None.
 - `move-checks`: a promoter's key signs a move and makes a build record, a file
   is the one of its landing's named result, the words that say so, and that no
   claim counts by the executor that it states.
-- `followed-moves`: a follower counts a computer's move as the publisher does.
-- `consumer-layouts`: a layout admits a version by a listed key's move.
+- `followed-moves`: a follower refuses a computer's move, since it reads no
+  landing.
+- `consumer-layouts`: a layout of the version's own repository admits a version
+  by a listed key's move, and one in another repository refuses it.
 - `policy-moves`: `timber follow` runs on any host that signs as a promoter, and
   each move states its executor.
 - `channel-movement`: a key among a given channel's promoters signs for itself.

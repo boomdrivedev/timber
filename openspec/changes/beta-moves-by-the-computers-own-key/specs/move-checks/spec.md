@@ -198,22 +198,42 @@ the version's notes. The test SHALL be the same for each promoter.
 - **WHEN** the landing commit names no signed result
 - **THEN** no provenance is asked for one, and the version is judged as before this requirement
 
+### Requirement: What a key signed counts only where the check reads the landing
+
+A key proves no branch. So a `ci` move or a provenance by a key SHALL count
+only where the check reads the landing of the version's revision itself. It
+SHALL be refused elsewhere, naming the signer, the branch and that the landing
+cannot be read there. A person's move SHALL be asked none of this
+(`a-layout-counts-a-move-on-the-branch-its-sync-runs-for`,
+`a-machine-that-the-policy-names-vouches-for-the-publishers-ledger`).
+
+#### Scenario: A check of the publisher's own repository
+
+- **WHEN** an apply runs in the repository where `0.2.0`'s revision landed, and `studio`, a host key, built and moved it
+- **THEN** the move and the build record count
+
+#### Scenario: A check that reads no landing
+
+- **WHEN** a check that reads no landing meets the same move
+- **THEN** it is refused naming `studio`, the branch `main` and that the landing cannot be read there
+
 ### Requirement: A check with no landing to read holds a file to its provenance's own result
 
-A check that has no history of the publisher's branch, a follower's and a
-layout's, SHALL hold a provenance that names a signed result to it: the
+A check that reads no landing of the version's revision, a follower's and that
+of a layout which read none, SHALL count no key's provenance, and SHALL hold a
+workflow's that names a signed result to it: the
 provenance carries the result at that digest, and the result pushed the file
 that the provenance names. A provenance that names none SHALL be asked for
 none there.
 
 #### Scenario: A result named and not carried
 
-- **WHEN** a layout or a follower reads `studio`'s provenance, which names a signed result that it does not carry
+- **WHEN** a layout or a follower reads the provenance of `main`, a workflow, which names a signed result that it does not carry
 - **THEN** the promotion counts for nothing, and the words name the artifact and the check
 
 #### Scenario: A provenance that names none
 
-- **WHEN** `studio`'s provenance names no signed result
+- **WHEN** the provenance of `main`, a workflow, names no signed result
 - **THEN** the promotion counts by its signer and the build record alone
 
 ### Requirement: A policy that lists no key to promote reads as before

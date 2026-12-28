@@ -12,7 +12,7 @@
 A promotion naming `ci` SHALL count toward a promotion that a layout's policy
 requires only where a signer that the required claim names made it: by a key
 that is listed, or by a workflow in a run on the layout's governed branch, the
-branch that landed the revision its sync, or its render on a miss, runs for. A
+branch that its sync, or its render on a miss, runs for. A
 workflow's made in no run or on another branch SHALL count for nothing (47,
 `a-given-layout-admits-what-a-counted-move-reached`).
 
@@ -23,7 +23,7 @@ workflow's made in no run or on another branch SHALL count for nothing (47,
 
 #### Scenario: A host key's move
 
-- **WHEN** a consumer whose file names `laptop`, listed by a host key, for promotion and holds no layout line syncs a version whose index carries one promotion, by `laptop`, naming `ci`, and each artifact of whose index carries `laptop`'s provenance of the revision that the promotion names
+- **WHEN** a consumer whose file names `laptop`, listed by a host key, for promotion and holds no layout line syncs for `main` a version of its own repository, whose revision landed on `main`, whose index carries one promotion, by `laptop`, naming `ci`, and each artifact of whose index carries `laptop`'s provenance of the revision that the promotion names
 - **THEN** the version is held under the given at the consumer's revision
 
 #### Scenario: A host key that the file does not name
@@ -69,7 +69,7 @@ index's order, SHALL leave it counting for nothing (47, 13).
 
 ### Requirement: The given where neither writes a layout policy requires a counted move
 
-**Reason**: Its scenario of a host's own key held that such a key's move admits nothing. A listed key's move counts as a workflow's does (`a-given-layout-admits-what-a-counted-move-reached`).
+**Reason**: Its scenario of a host's own key held that such a key's move admits nothing. A listed key's move counts in a layout of the version's own repository (`a-layout-counts-a-move-on-the-branch-its-sync-runs-for`).
 
 **Migration**: The requirement "A version is judged under the given where neither writes a layout policy" holds the rest of it unchanged.
 
@@ -97,7 +97,7 @@ counted move reached it, and never with no policy (core.17).
 - **THEN** the version is held under the given, read through the host's own signer
 
 #### Scenario: A host's own key moves what a layout admits
-- **WHEN** a consumer with no policy file syncs on a host whose bindings file names `[signing]` for the signer `laptop` by a host key and no `[trust]`, a version whose index carries a promotion by `laptop` naming `ci`, each artifact of whose index carries `laptop`'s provenance of the version's revision
+- **WHEN** a consumer with no policy file syncs on a host whose bindings file names `[signing]` for the signer `laptop` by a host key and no `[trust]`, a version of its own repository, whose revision landed on the branch it syncs for, whose index carries a promotion by `laptop` naming `ci`, each artifact of whose index carries `laptop`'s provenance of the version's revision
 - **THEN** the version is held under the given, read through the host's own signer
 
 #### Scenario: One publisher in the file is no reader's promoter
@@ -111,3 +111,28 @@ counted move reached it, and never with no policy (core.17).
 #### Scenario: A host that trusts no signer
 - **WHEN** a consumer with no policy file syncs on a host whose bindings file names no `[signing]` and no `[trust]`
 - **THEN** every version the store names is refused naming the promotion with no signer checked, and the layout holds none
+
+### Requirement: A layout counts what a key signed only on a landing that it reads
+
+A promotion or a provenance by a key SHALL count toward the required promotion
+only where the layout's own history holds the landing of the revision on its
+governed branch, and then as an apply counts it, the landing's signed results
+among it. Elsewhere, as in another repository, it SHALL count for nothing, the
+words naming that the landing cannot be read there. A landing that cannot be
+read SHALL be unreadable
+(`a-layout-counts-a-move-on-the-branch-its-sync-runs-for`).
+
+#### Scenario: A host key's move in another repository
+
+- **WHEN** a consumer in another repository, whose file names `laptop` for promotion, syncs for `main` a version that `laptop` built and moved
+- **THEN** the version is refused naming the promotion as the claim found wanting, its words naming `laptop`, the branch `main` and that the landing cannot be read there
+
+#### Scenario: A landing that cannot be read
+
+- **WHEN** a consumer whose file names `laptop` for promotion syncs that version, and its landing answers unreadable for the revision
+- **THEN** the sync answers the landing's own words, and no version is refused for it
+
+#### Scenario: A workflow's move of a version that a key built, in another repository
+
+- **WHEN** a consumer in another repository names `main`, a workflow, and `laptop`, a host key, for promotion, and syncs for `main` a version that `main` moved in a run on `main` and whose artifacts carry `laptop`'s provenance alone
+- **THEN** the version is refused, its words naming the first artifact, `laptop` and that the landing cannot be read there

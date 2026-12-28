@@ -18,6 +18,9 @@ The rules that bind this change, in Boom:
 
 - `a-channels-policy-says-which-executors-it-trusts@776dbcef422a`
 - `a-policys-move-counts-only-for-a-version-that-landed-on-its-branch@fe8a6b73b460`
+- `a-layout-counts-a-move-on-the-branch-its-sync-runs-for@e0e58a7fcc29`
+- `a-machine-that-the-policy-names-vouches-for-the-publishers-ledger@1d71ecc3cab2`
+- `timbers-claims-move-to-the-catalogued-kinds@97eec1b4b961`
 - `a-channel-move-is-signed-by-whoever-makes-it@b5fb78dd77cf`
 - `offering-is-never-trusting@21dac087abd3`
 - `only-the-gate-accepts-or-promotes@75f8b849953e`
@@ -67,7 +70,8 @@ version's revision by a promoter listed by a key is a build record; a
 workflow's is asked for its branch and revision as now. A member is no
 promoter, and one that signs a `ci` move is refused as now.
 
-The version's revision is landed before either is asked: `check::Gathered`
+Both ask it only of a check that reads the landing (decision 7). An apply's
+revision is landed before either is asked: `check::Gathered`
 reads it through `Landed::check`, which this change does not touch.
 
 ### 3. The refusal's words follow the promoters
@@ -111,7 +115,7 @@ file. Verdicts carry the result whole already.
 ### 6. A build record is held to the named result
 
 `Found` and `Judging` carry the landing's results, `None` where the check has
-no landing to read. In `unbuilt`, a provenance that counts by its maker is then
+no landing to read, and the landing's own where a layout read it. In `unbuilt`, a provenance that counts by its maker is then
 held to them:
 
 | the commit's results | the provenance | answer |
@@ -123,27 +127,68 @@ held to them:
 | some for its check | names one of them, carries it, and its file is one that the result pushed for the build | counts |
 | some for its check | anything else | refused, naming the check, the digests named and what the provenance names |
 | unknown | names a result | carries it, and the file is one of its files, or refused |
+| unknown | is by a key | refused, since the landing cannot be read (decision 7) |
 
 The test is one for every promoter, a workflow's build too, as the rule says.
 It adds nothing for a landing that names no result, which is each landing
 before sluice writes the trailer.
 
-### 7. A follower and a layout take the landing from the promoter's signature
+### 7. A key counts only where the check reads the landing
 
-Neither holds the publisher's branch. A workflow's certificate tells them the
-branch. A computer's key tells them by its signature over the move and over the
-provenance, which name the revision, and the policy trusts that key
-(`a-follower-counts-only-what-a-signature-or-an-anchored-head-proves`).
-timber's own `follow` signs no move to a revision that did not land.
+A workflow's certificate proves the branch of its run. A computer's key proves
+no branch, so its signature says nothing that a check can hold a landing to. A
+key's move and a key's provenance therefore count only where the check reads
+the landing of the version's revision from history that it holds:
+
+| the check | reads the landing from | a key's signature |
+|---|---|---|
+| an apply, `timber follow`, `timber verify`, `timber status` | the repository's own history | counts |
+| a layout of the version's own repository | the same history | counts |
+| a layout in another repository | nothing | refused |
+| a drive that follows another's channel | nothing | refused |
+
+The last two count a workflow's moves as they do now
+(`a-layout-counts-a-move-on-the-branch-its-sync-runs-for@e0e58a7fcc29`,
+`a-machine-that-the-policy-names-vouches-for-the-publishers-ledger@1d71ecc3cab2`).
+Each refusal names the signer and the branch, and says that the landing cannot
+be read there: `Why::LandingUnread` for a move, `Unbuilt::LandingUnread` for a
+provenance.
+
+`ran` is told what the check reads, `Reads::Landings` or
+`Reads::SignaturesAlone`, and `unbuilt` knows it by the landing's results,
+`None` where no landing was read. A follower's landed head comes from a policy
+record, which knows no results, so `check::head` asks nothing new of its
+callers.
+
+A layout does not know whether a version is of its own repository. It judges a
+`ci` promotion by the signatures first. Only where a key's signature stands in
+the way does it ask its landing seam for the revision that the promotion names,
+and judge again with what that landing names. So a layout of workflows' moves
+asks no landing, which can be a fetch for each version. A revision that its
+branch has not landed, as one of another repository, leaves the refusal, with
+the landing's words. A landing that cannot be read is unreadable, and no
+refusal.
 
 ### 8. Each provenance and each policy's move states its executor
 
 `timber-seams` gains `Executor { name: SignerId, confined: bool }`.
 `Promotion` and `Provenance` each gain `executor: Option<Executor>`, left out
-where none, and the notes' body gains the same member:
+where none. In timber's own body, the notes' too, it is the member `executor`:
 
 ```json
 "executor": { "name": "studio", "confined": false }
+```
+
+A provenance in SLSA's layout follows SLSA. Its page on build provenance,
+version 1.2, asks under Extension fields for names of the form
+`<vendor>_<fieldname>`, so there the same two members stand in
+`runDetails.builder`, which says who ran the build:
+
+```json
+"builder": {
+  "id": "https://timber.dev/publish/v1",
+  "timber_executor": { "name": "studio", "confined": false }
+}
 ```
 
 Written now, the member spares the sealed half a second form of both records.
