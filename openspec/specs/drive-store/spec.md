@@ -34,10 +34,10 @@ changes in timber's tree but by a move of the pin.
 
 ### Requirement: The store opens as the cloud speaks it
 
-timber SHALL open each store speaking each version of the pinned schema
-set, and keep no list of versions of its own, with the generated check,
-so a commit of an event of a version the set does not hold, or that
-fails its check, is refused whole on the host before the store takes it
+timber SHALL open each store speaking each event of the pinned schema
+set, and keep no list of events of its own, with the generated check, so
+a commit of an event that the set does not hold, or that fails its check,
+is refused whole on the host before the store takes it
 (`weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store`,
 `each-tool-offers-only-schema-versions-the-cloud-speaks`).
 
@@ -48,7 +48,7 @@ fails its check, is refused whole on the host before the store takes it
 
 #### Scenario: The spoken versions
 
-- **WHEN** the versions timber speaks are read beside the versions of the generated Rust
+- **WHEN** the events timber speaks are read beside the events of the generated Rust
 - **THEN** they are the same
 
 ### Requirement: A command's drive is the one it names, else local
@@ -739,3 +739,21 @@ SHALL write no event with such a property.
 
 - **WHEN** a `v1.Declared` event whose channel names a `policy` is written, and one is read
 - **THEN** the write is refused naming the property, and the read gives the event without it
+
+### Requirement: A place is the event's number once its object took it
+
+timber's store SHALL answer an envelope's place by the number of the event
+that holds it, only while nothing of the store waits for its object and
+the copy has caught up. Otherwise it SHALL answer the envelope as held
+with no place yet. A store with no backend SHALL answer the number at
+once.
+
+#### Scenario: A write not yet taken
+
+- **WHEN** a host records a promotion while its store's object cannot be reached, and its place is asked
+- **THEN** it is held with no place yet, and has a place once the object took it
+
+#### Scenario: A store with no backend
+
+- **WHEN** a promotion is recorded in the drive `local` as the store's third event, and its place is asked
+- **THEN** the place is number 3 of the store `timber` in the drive `local`

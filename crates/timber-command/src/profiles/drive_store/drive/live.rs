@@ -10,7 +10,11 @@
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it), and
 //! the store's sync (timbers-records-are-events-of-its-store-for-each-drive,
 //! the-ledger-is-a-signed-chain-held-behind-a-seam,
-//! timbers-drive-store-appends-a-promotion-in-one-commit-of-its-leader).
+//! timbers-drive-store-appends-a-promotion-in-one-commit-of-its-leader);
+//! and the store's tree, its size and root as weir reads them
+//! (a-capability-is-built-once-in-the-context-responsible-for-it,
+//! a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments,
+//! each-stores-log-is-proved-by-a-hash-tree).
 //!
 //! Each operation runs in the store's leader, whoever leads it: the
 //! serving process, or a command that opened the store alone. Its caller
@@ -41,11 +45,13 @@ use std::time::UNIX_EPOCH;
 use base64::Engine;
 use livestore_schema::EventInput;
 use serde_json::{Map, Value};
+use timber_seams::domain::{Root, Tree};
+use timber_seams::keys::Place;
 use timber_seams::{
     canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
     Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope,
     HeldReport, HeldReports, HeldSignedPolicies, InstallationAddress, InstallationName, NotesFrom,
-    PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
+    Placed, PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
     SignerId, Source, StoreSync, SyncFailure, Team, Version, Why,
 };
@@ -54,7 +60,7 @@ use weir_resident::store::{DriveId, OpenStore};
 use weir_words::Known;
 
 use super::events::{v1, v3, Event};
-use super::open::store_id;
+use super::open::{store_id, LOCAL, STORE};
 
 /// The folder of timber's state that holds when each store was last read
 /// from its source, beside weir's `stores/` and not in it.
@@ -152,6 +158,8 @@ impl Keeping {
 pub struct Reading {
     moment: PathBuf,
     alone: bool,
+    drive: String,
+    host: String,
 }
 
 impl Reading {
@@ -162,7 +170,16 @@ impl Reading {
         Reading {
             moment: state.join(READ).join(store_id(drive)),
             alone,
+            drive: drive.as_str().to_string(),
+            host: LOCAL.to_string(),
         }
+    }
+
+    /// The reading on the host whose id is `host`, as the `host.toml` that
+    /// names the drive gives it: a store no `host.toml` names is on the
+    /// host `local`.
+    pub fn on(self, host: String) -> Reading {
+        Reading { host, ..self }
     }
 
     /// The file the moment of the last read from the source is kept in.
@@ -847,6 +864,79 @@ impl<'a> LiveDriveStore<'a> {
         Ok(HeldSignedPolicies { signed, read })
     }
 
+    /// Where the store holds the envelope whose digest is `envelope`: the
+    /// number of the first event that holds it, whichever repository
+    /// recorded it, only while the store is read from its source; held with
+    /// no place yet otherwise, since an event that waits takes another
+    /// number where another host's reaches the object first; and absent
+    /// where no event holds it
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    pub fn place(&self, envelope: &Digest) -> SeamResult<Placed> {
+        let what = format!("the place of {envelope}");
+        // How the store is read comes first: a number read once the store
+        // is its source is the object's, and one read before may not be.
+        let settled = matches!(self.read(), Ok(Read::Source));
+        let mut first: Option<u64> = None;
+        for (table, column) in [
+            ("promotions", "digest"),
+            ("signed_policies", "digest"),
+            ("reports", "digest"),
+            ("publishes", "link_digest"),
+        ] {
+            let rows = self.rows(
+                &format!(
+                    "select seq from \"{table}\" where {column} = {} order by seq limit 1",
+                    literal(envelope.as_str())
+                ),
+                &what,
+            )?;
+            if let Some(row) = rows.first() {
+                let number = row
+                    .get("seq")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| self.unreadable(&what, "a row holds no event's number"))?;
+                first = Some(first.map_or(number, |held| held.min(number)));
+            }
+        }
+        let number = first.ok_or_else(|| {
+            SeamError::absent(&self.source(), format!("an event that holds {envelope}"))
+        })?;
+        let (store, drive) = (STORE.to_string(), self.reading.drive.clone());
+        Ok(if settled {
+            Placed::At(Place {
+                store,
+                drive,
+                host: self.reading.host.clone(),
+                number,
+            })
+        } else {
+            Placed::NoneYet { store, drive }
+        })
+    }
+
+    /// The store's tree: its size and its root as weir reads them over the
+    /// store's history, each event of a store kept on its host, and those
+    /// that its object took of a synced one, the root in base64 with its
+    /// padding; absent naming the store where its history holds no event.
+    pub fn tree(&self) -> SeamResult<Tree> {
+        let id = self.store.id();
+        let head = self.store.head().map_err(|error| {
+            self.unreadable(format!("the tree of the store {id}"), error.to_string())
+        })?;
+        if head.size == 0 {
+            return Err(SeamError::absent(
+                &self.source(),
+                format!("events of the store {id}"),
+            ));
+        }
+        Ok(Tree {
+            store: STORE.into(),
+            drive: self.reading.drive.clone(),
+            size: head.size,
+            root: Root::new(base64::engine::general_purpose::STANDARD.encode(head.root.0)),
+        })
+    }
+
     /// The store's sync, read with no call to a remote.
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
@@ -1243,6 +1333,9 @@ fn source_seam(seam: Seam) -> v3::SourceSeam {
         Seam::Projection => v3::SourceSeam::Projection,
         Seam::Target => v3::SourceSeam::Target,
         Seam::DriveStore => v3::SourceSeam::Ledger,
+        // The store's schema has no word for the trust domain's ledger, of
+        // which the host keeps the copy that refused.
+        Seam::Domain => v3::SourceSeam::Host,
         Seam::History => v3::SourceSeam::History,
         Seam::Host => v3::SourceSeam::Host,
     }
@@ -1448,6 +1541,154 @@ mod tests {
                 written[0]["digest"],
                 serde_json::json!(signed("a").envelope.digest())
             );
+        });
+    }
+
+    /// drive-store: A store with no backend. A promotion recorded in the
+    /// drive `local` as the store's third event is at number 3 of the store
+    /// `timber`, and an envelope the store holds nowhere is absent.
+    #[test]
+    fn a_store_with_no_backend_places_an_act_at_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            for made in [signed("a"), signed("b")] {
+                drive_store
+                    .record(&Record::SignedPolicy(made))
+                    .await
+                    .unwrap();
+            }
+            let beta = ChannelId::new(None, ChannelName::new("beta"));
+            let promotion = super::super::conformance::nth(&beta, 1);
+            let digest = drive_store.append(&beta, &promotion, None).await.unwrap();
+            assert_eq!(
+                drive_store.place(&digest),
+                Ok(Placed::At(Place {
+                    store: "timber".into(),
+                    drive: LOCAL.into(),
+                    host: LOCAL.into(),
+                    number: 3,
+                }))
+            );
+            match drive_store.place(&signed("c").envelope.digest()) {
+                Err(SeamError::Absent(absent)) => {
+                    assert_eq!(absent.source, drive_store.source());
+                }
+                other => panic!("an envelope held nowhere answered {other:?}"),
+            }
+        });
+    }
+
+    /// An envelope that two events hold, as where two repositories of the
+    /// drive record one, is placed at the first, whose head comes first.
+    #[test]
+    fn an_envelope_held_twice_is_placed_at_its_first_event() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let held = signed("a");
+            for name in ["App", "Site", "Docs"] {
+                let keeping = Keeping::new(&repository(name), &[]);
+                let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+                let made = if name == "App" {
+                    signed("b")
+                } else {
+                    held.clone()
+                };
+                drive_store
+                    .record(&Record::SignedPolicy(made))
+                    .await
+                    .unwrap();
+                if name == "App" {
+                    continue;
+                }
+                match drive_store.place(&held.envelope.digest()) {
+                    Ok(Placed::At(place)) => assert_eq!(place.number, 2, "from {name}"),
+                    other => panic!("{name} answered {other:?}"),
+                }
+            }
+        });
+    }
+
+    /// drive-store: A write not yet taken. A synced store whose object
+    /// cannot be reached holds the envelope with no place yet, and places
+    /// it once the object took it and the copy caught up.
+    #[test]
+    fn a_write_that_waits_has_no_place_until_its_object_took_it() {
+        use weir_resident::kit::cloud::TOKEN;
+        use weir_resident::kit::Cloud;
+        use weir_resident::tasks::Tasks;
+
+        const DRIVE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+        let state = tempfile::TempDir::new().unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let cloud = Cloud::serve().await;
+            cloud.refuse_upgrades_of(TOKEN, usize::MAX, 503);
+            let attached = cloud.attached(state.path(), "acct-1");
+            let mut attachment = weir_attach::read_attachment(&attached.host_toml)
+                .unwrap()
+                .expect("the host is attached");
+            attachment.drives.push(weir_attach::Drive {
+                id: DRIVE.into(),
+                name: None,
+                stores: vec![STORE.into()],
+            });
+            weir_attach::write_attachment(&attached.host_toml, &attachment).unwrap();
+            let drive = DriveId::new(DRIVE).unwrap();
+            let tasks = Tasks::new();
+            let store = open::open(
+                state.path(),
+                &drive,
+                Some(open::SyncBy::Host(attached)),
+                tasks.tracker(),
+                tasks.token().child_token(),
+            )
+            .await
+            .unwrap();
+            let reading = Reading::new(state.path(), &drive, false).on("hst-1".into());
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            let made = signed("a");
+            let digest = made.envelope.digest();
+            drive_store
+                .record(&Record::SignedPolicy(made))
+                .await
+                .unwrap();
+            let waits = Placed::NoneYet {
+                store: STORE.into(),
+                drive: DRIVE.into(),
+            };
+            assert_eq!(drive_store.place(&digest), Ok(waits.clone()));
+            assert_eq!(cloud.log(), []);
+
+            cloud.refuse_upgrades_of(TOKEN, 0, 503);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            let placed = loop {
+                let placed = drive_store.place(&digest).unwrap();
+                if placed != waits || std::time::Instant::now() > until {
+                    break placed;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            };
+            assert_eq!(cloud.log().len(), 1);
+            assert_eq!(
+                placed,
+                Placed::At(Place {
+                    store: STORE.into(),
+                    drive: DRIVE.into(),
+                    host: "hst-1".into(),
+                    number: 1,
+                })
+            );
+            store.shut().await.unwrap();
+            tasks.tracker().close();
         });
     }
 

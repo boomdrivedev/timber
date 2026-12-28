@@ -256,6 +256,7 @@ impl Host {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         };
         assert!(
             binding.seams.signers[0].reads(&listing),

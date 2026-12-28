@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use tempfile::TempDir;
+use timber_seams::domain::Ledger as _;
 use timber_seams::{ChannelId, ChannelName, SignedAs, SignerId};
 
 use super::*;
@@ -19,7 +20,6 @@ use crate::profiles::drive_store::drive::open;
 use crate::profiles::landing::checkout;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
-use crate::profiles::signer::passkey::Passkeys;
 use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
 /// A configuration directory and a home in a temporary directory, and
@@ -77,6 +77,24 @@ impl Host {
     /// no serving process.
     fn bind(&self, repository: &Path, command: For) -> SeamResult<Binding> {
         self.bind_under(repository, command, Some(self.data().as_os_str()))
+    }
+
+    /// [`Host::bind`] with timber's state folder at `state`.
+    fn bind_at(&self, repository: &Path, command: For, state: &Path) -> SeamResult<Binding> {
+        bind_in(
+            &self.file(),
+            Some(&self.home()),
+            Some(self.data().as_os_str()),
+            repository,
+            command,
+            &crate::profiles::drive_store::drive::open::local(),
+            &DriveStorePlace {
+                state: state.to_path_buf(),
+                accounts: None,
+                job: None,
+                start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
+            },
+        )
     }
 
     /// [`Host::bind`] with `xdg_data_home` in place of the host's data
@@ -229,6 +247,7 @@ fn the_modules_files_are_read_as_written() {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }]
     );
 
@@ -632,17 +651,75 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
     assert_eq!(files(&layout), before, "binding an apply wrote the layout");
 }
 
+// Requirement: The binding holds the host's trust domain's ledger
+
+/// The host's own ledger, where its binding looks for it.
+fn ledger_of(host: &Host) -> profiles::domain::LocalLedger {
+    profiles::domain::LocalLedger::under(Some(&host.data()), &host.state())
+}
+
+/// A binding for status, made in a state folder whose `ledger_local`
+/// another opening holds, is made at once: the binding's trust domain's
+/// ledger is opened at its first read, and status reads none
+/// (seam-contracts: The binding holds the host's trust domain's ledger).
+#[test]
+fn a_binding_for_status_opens_no_ledger_another_process_holds() {
+    weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+        let state = kit.state().to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let host = Host::new();
+            let (repo, _) = with_remotes(&host, &["origin"]);
+            let holder = profiles::domain::LocalLedger::under(Some(&host.data()), &state);
+            assert_eq!(holder.entries().unwrap(), [], "the holder opened no ledger");
+            let started = std::time::Instant::now();
+            let binding = host
+                .bind_at(&repo, For::Status, &state)
+                .unwrap_or_else(|not| panic!("status bound nothing: {not}"));
+            let took = started.elapsed();
+            assert!(
+                took < profiles::domain::WAIT / 10,
+                "the binding waited {took:?} for the held ledger_local"
+            );
+            drop(binding);
+            assert_eq!(holder.entries().unwrap(), [], "the held ledger was written");
+        })
+        .await
+        .expect("the test ran")
+    })
+}
+
+/// A binding for apply, made on a host that holds no `ledger_local`, makes
+/// none
+/// (seam-contracts: The binding holds the host's trust domain's ledger).
+#[test]
+fn a_binding_for_apply_makes_no_ledger_in_its_state_folder() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layouts").join("laptop");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let folder = ledger_of(&host).folder().unwrap();
+    assert!(
+        !folder.exists(),
+        "the host held a ledger before its binding"
+    );
+    let binding = bound(&host, &layout, true, For::Apply)
+        .unwrap_or_else(|not| panic!("apply bound nothing: {not}"));
+    drop(binding);
+    assert!(
+        !folder.exists(),
+        "binding an apply made {}",
+        folder.display()
+    );
+}
+
 /// Who signs: status, policy and prune name no signer whatever
 /// `[signing]` names, and bind every signer profile verify-only
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); a
-/// promote names none either, since a member signs a person's move on
-/// their own device
-/// (a-member-signs-with-a-short-lived-key-on-their-device); a publish, a
+/// promote names none either, since a person signs their move with their
+/// own key (a-person-signs-each-act-with-the-key-itself); a publish, a
 /// follow and an apply sign as the signer `[signing]` names, and each
 /// signer profile they bind but the first, the one they sign with, signs
 /// as no one (timber-signs-only-what-its-own-party-observed). Every
-/// command binds every signer profile, the passkey profile last and
-/// verify-only, so a member's signature is told on any host. The other
+/// command binds every signer profile. The other
 /// commands sign nothing, so what signer their binding names is no one's
 /// to rely on.
 #[test]
@@ -654,15 +731,7 @@ fn status_policy_prune_and_promote_name_no_signer_and_the_signing_commands_sign_
     for (name, command) in COMMANDS {
         let binding = bound(&host, &layout, true, command)
             .unwrap_or_else(|not| panic!("{name} bound nothing: {not}"));
-        let last = binding.seams.signers.last().expect("a signer is bound");
         assert_eq!(binding.seams.signers.len(), 4, "{name}");
-        match last.sign(&claim(), &SignerId::new("laptop")) {
-            Err(SeamError::Absent(a)) => {
-                assert_eq!(a.source, Passkeys::source(), "{name}");
-                assert!(a.what.contains("on their own device"), "{name}: {a:?}");
-            }
-            other => panic!("{name}'s last signer answered {other:?}"),
-        }
         let verify_only = match command {
             For::Status | For::Policy | For::Prune | For::Promote => {
                 assert_eq!(binding.signer, None, "{name}");
@@ -825,6 +894,7 @@ fn a_key_service_host_asking_status_binds_both_verify_only_reaching_no_service()
         checks: Vec::new(),
         root: None,
         installations: None,
+        machines: None,
     };
     let host_key =
         binding.seams.signers[0].verify(&envelope, std::slice::from_ref(&fleet), SignedAs::Claim);
@@ -899,6 +969,7 @@ fn a_signer_trusted_is_named_with_its_key_and_no_claim_of_its_own() {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     };
     assert_eq!(host.read().unwrap().trust, std::slice::from_ref(&gate));
     let binding = host.bind(host.dir.path(), For::Sync).unwrap();
@@ -1918,6 +1989,118 @@ fn each_wrong_bindings_file_answers_as_its_snapshot() {
     });
 }
 
+// Requirement: Every host binds the profile of a person's key for verify;
+// The binding holds the keys of the host's ledgers
+
+/// A person's listing under a root that pins a domain, and that domain.
+fn a_person() -> (NamedSigner, Digest) {
+    let domain = Digest::of(b"an account's first entry");
+    let person = NamedSigner {
+        id: SignerId::new("chuck"),
+        verified_by: format!("{}@acme", Digest::of(b"chuck's first key event")),
+        kinds: vec![timber_seams::ClaimKind::Promotion],
+        checks: Vec::new(),
+        root: Some(timber_seams::Root {
+            name: "acme".into(),
+            domain: domain.clone(),
+        }),
+        machines: None,
+        installations: None,
+    };
+    (person, domain)
+}
+
+/// What `binding`'s keys answer of a key of `domain`, unreadable: the
+/// words.
+fn unread_domain(binding: &Binding, domain: &Digest) -> String {
+    let key = timber_seams::domain::KeyLine::new("ssh-ed25519 AAAA");
+    match binding.seams.keys.holder(domain, &key) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source.seam, Seam::Domain);
+            assert!(u.what.contains(domain.as_str()), "{u:?}");
+            u.said.unwrap_or_default()
+        }
+        other => panic!("the keys answered {other:?}"),
+    }
+}
+
+#[test]
+fn every_command_binds_the_profile_of_a_persons_key_last_and_reads_nothing_for_it() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    own_public_half(&host);
+    let (person, _) = a_person();
+    // The first binding writes the host's file, as each after it does.
+    drop(bound(&host, &layout, true, For::Verify).unwrap());
+    let before = files(host.dir.path());
+    for (name, command) in COMMANDS {
+        let binding = bound(&host, &layout, true, command)
+            .unwrap_or_else(|not| panic!("{name} bound nothing: {not}"));
+        let reads: Vec<bool> = binding
+            .seams
+            .signers
+            .iter()
+            .map(|signer| signer.reads(&person))
+            .collect();
+        assert_eq!(reads, [false, false, false, true], "{name}");
+        match binding.seams.signers[3].sign(&claim(), &SignerId::new("laptop")) {
+            Err(SeamError::Absent(a)) => assert_eq!(a.source, PersonKey::source(), "{name}"),
+            other => panic!("{name}: a person's key signed: {other:?}"),
+        }
+    }
+    assert!(!host.state().exists(), "a binding made the state folder");
+    assert_eq!(files(host.dir.path()), before, "a binding wrote a file");
+}
+
+#[test]
+fn an_attached_hosts_apply_binding_opens_no_ledger_and_starts_no_process() {
+    let host = Host::new();
+    let (repo, layout) = a_layout_host(&host);
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    // A folder that no store opens, so a binding that read the host's own
+    // ledger would say so; and a start that panics, so one that asked for
+    // the serving process would too.
+    let ledger = ledger_of(&host).folder().unwrap();
+    fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+    fs::write(&ledger, "no store").unwrap();
+    let before = files(&host.data());
+    let binding = host
+        .bind_attached(&repo, For::Apply, &accounts(&host, true))
+        .unwrap_or_else(|not| panic!("apply bound nothing: {not}"));
+    assert_eq!(files(&host.data()), before, "the binding opened a store");
+    assert!(!host.state().exists(), "the binding made the state folder");
+    let key = timber_seams::domain::KeyLine::new("ssh-ed25519 AAAA");
+    match binding.seams.keys.holder(&a_person().1, &key) {
+        Err(SeamError::Unreadable(u)) => {
+            assert_eq!(u.source, profiles::domain::LocalLedger::source());
+        }
+        other => panic!("the first ask read no ledger: {other:?}"),
+    }
+}
+
+#[test]
+fn a_host_of_no_account_binds_the_keys_of_its_own_ledger_alone() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    let binding = host.bind(&repo, For::Status).unwrap();
+    let said = unread_domain(&binding, &a_person().1);
+    assert!(said.contains("no host.toml attaches the host"), "{said}");
+}
+
+#[test]
+fn a_ci_jobs_publish_binding_holds_no_accounts_ledger() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let binding = host
+        .bind_job(&repo, For::Publish, JobSync::answered(acme_shop(), &[]))
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    let ledger = ledger_of(&host).folder().unwrap();
+    assert!(!ledger.exists(), "the binding opened the host's ledger");
+    let said = unread_domain(&binding, &a_person().1);
+    assert!(said.contains("a CI job holds no copy"), "{said}");
+}
+
 // Requirement: Promote binds no signer to sign; A host signing as a
 // workflow identity trusts it only through `[trust]`
 
@@ -1963,8 +2146,8 @@ fn none_signs_as(binding: &Binding, identity: &str) -> Vec<String> {
 }
 
 /// Every signer profile, verify-only, as a binding that signs nothing
-/// orders them: the passkey profile last.
-const VERIFY_ONLY: [&str; 4] = ["host key", "KMS key", "workflow identity", "passkey"];
+/// orders them.
+const VERIFY_ONLY: [&str; 4] = ["host key", "KMS key", "workflow identity", "person's key"];
 
 #[test]
 fn a_ci_jobs_promote_binds_no_signer_to_sign_and_its_follow_signs_as_main() {
@@ -1979,13 +2162,16 @@ fn a_ci_jobs_promote_binds_no_signer_to_sign_and_its_follow_signs_as_main() {
     assert_eq!(follow.seams.signers.len(), 4);
 }
 
+/// A promote whose given host key's public half reads as no key still
+/// binds, signing no claim and binding no signer of its head, and makes
+/// no key; a publish's binding answers the public half unreadable.
 #[test]
-fn a_promote_with_no_file_reads_and_makes_no_host_key() {
+fn a_promote_with_no_file_and_an_unreadable_given_key_binds_and_makes_no_host_key() {
     let host = Host::new();
     let (repo, _) = committed(&host, None);
     profiles::store::layout::Layout::create(host.given_layout()).unwrap();
-    // A public half no read could parse, so a binding that read it would
-    // say so.
+    // A public half no read could parse, so a binding that relied on it
+    // would say so.
     let public = host
         .data()
         .join(format!("{}.pub", profiles::signer::HOST_KEY));
@@ -1996,6 +2182,10 @@ fn a_promote_with_no_file_reads_and_makes_no_host_key() {
         .unwrap_or_else(|not| panic!("promote bound nothing: {not}"));
     assert_eq!(promote.signer, None);
     assert_eq!(none_signs_as(&promote, "laptop"), VERIFY_ONLY);
+    assert!(
+        promote.seams.heads.signing().is_none(),
+        "a promote bound a head's signer by a key whose name reads as none"
+    );
     assert!(
         matches!(
             host.bind(&repo, For::Publish),
@@ -2027,6 +2217,7 @@ fn a_ci_jobs_sync_trusts_main_only_through_trust_and_asks_no_token() {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }]
     );
     let status = host.bind(host.dir.path(), For::Status).unwrap();
@@ -2558,13 +2749,14 @@ impl timber_seams::Signer for Silent {
 
 /// A host key's line and a key service's key are told as keys, by the
 /// profile whose form each is and by no other, in this crate's half and in
-/// timber-verify's; a workflow's identity and a member under a root are told
-/// as none, a member's listing of any form among them; and a profile that
+/// timber-verify's; a workflow's identity and a person under a root are told
+/// as none, a person's listing of any form among them; and a profile that
 /// does not say tells none (a-channels-policy-says-which-executors-it-trusts).
 #[test]
 fn each_profile_says_whether_a_listing_names_a_key() {
     use crate::profiles::signer::host_key::HostKey;
     use crate::profiles::signer::kms::Kms;
+    use crate::profiles::signer::person_key::PersonKey;
     use crate::profiles::signer::workflow::{Instance, Workflow};
     use timber_seams::Signer;
     use timber_verify::profiles::signer::{following, workflow::Root};
@@ -2575,6 +2767,7 @@ fn each_profile_says_whether_a_listing_names_a_key() {
         kinds: vec![],
         checks: vec![],
         root: None,
+        machines: None,
         installations: None,
     };
     let under_a_root = |verified_by: &str| NamedSigner {
@@ -2588,7 +2781,10 @@ fn each_profile_says_whether_a_listing_names_a_key() {
             listed("https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"),
             false,
         ),
-        (under_a_root("mbr_7Q2"), false),
+        (
+            under_a_root(&format!("{}@acme", Digest::of(b"a person's first key"))),
+            false,
+        ),
         (under_a_root(GATE_KEY), false),
         (under_a_root(ARN), false),
     ];
@@ -2596,7 +2792,9 @@ fn each_profile_says_whether_a_listing_names_a_key() {
         Box::new(HostKey::verifying()),
         Box::new(Kms::verifying()),
         Box::new(Workflow::verifying(Instance::public_good())),
-        Box::new(Passkeys),
+        Box::new(PersonKey::new(Box::new(timber_fakes::FakeKeys::new(
+            &timber_fakes::FakeDriveStore::new(),
+        )))),
     ];
     for signers in [bound, following(&Root::public_good(), 0)] {
         for (listing, key) in &forms {
@@ -2607,4 +2805,79 @@ fn each_profile_says_whether_a_listing_names_a_key() {
     for (listing, _) in &forms {
         assert!(!Silent.lists_a_key(listing), "{listing:?}");
     }
+}
+
+// Requirement: Promote binds the host's signer to sign its store's head
+// alone; Each command that writes the drive's store binds the host's
+// signer for its head
+
+/// A promote on a host with no bindings file binds every signer a claim
+/// is signed by verify-only, so it signs no claim, and its heads the given
+/// host key, whose note's key, asked where no key is, makes none
+/// (host-bindings: Promote binds the host's signer to sign its store's
+/// head alone; command-line: Promote is bound by the drive's store and
+/// signs nothing but its store's head).
+#[test]
+fn a_promote_with_no_file_signs_no_claim_and_its_heads_make_no_host_key() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    let promote = promote(&host, &repo);
+    assert_eq!(promote.signer, None, "promote bound a signer of claims");
+    let (identity, signer) = promote
+        .seams
+        .heads
+        .signing()
+        .expect("promote binds the host's signer for its head");
+    assert_eq!(none_signs_as(&promote, identity.as_str()), VERIFY_ONLY);
+    match signer.note_key(identity) {
+        Err(SeamError::Absent(a)) => assert!(a.what.contains(profiles::signer::HOST_KEY), "{a:?}"),
+        other => panic!("the given key's note key answered {other:?}"),
+    }
+    assert!(
+        !host.data().join("timber/host").exists(),
+        "a promote's head made the given host key"
+    );
+}
+
+/// A rebuild on a host with no bindings file signs its store's head by
+/// the given host key a publish made, as the identity its public half
+/// names, and binds no signer of claims (host-bindings: Each command that
+/// writes the drive's store binds the host's signer for its head).
+#[test]
+fn a_rebuild_with_no_file_signs_its_head_by_the_given_host_key() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    let publish = host
+        .bind(&repo, For::Publish)
+        .unwrap_or_else(|not| panic!("publish bound nothing: {not}"));
+    let laptop = publish
+        .signer
+        .clone()
+        .expect("publish signs as the given key");
+    publish.seams.signers[0].sign(&claim(), &laptop).unwrap();
+    let public = fs::read_to_string(
+        host.data()
+            .join(format!("{}.pub", profiles::signer::HOST_KEY)),
+    )
+    .unwrap();
+
+    let rebuild = host
+        .bind(&repo, For::Rebuild)
+        .unwrap_or_else(|not| panic!("rebuild bound nothing: {not}"));
+    let (identity, signer) = rebuild
+        .seams
+        .heads
+        .signing()
+        .expect("rebuild binds the host's signer for its head");
+    assert_eq!(identity, &laptop);
+    let key = signer.note_key(identity).unwrap();
+    let words: Vec<&str> = public.split_whitespace().take(2).collect();
+    assert_eq!(key.as_str(), words.join(" "));
+    let origin = "boomdrive.dev/timber/local/hst-21fe31dfa154a261626bf854046fd227";
+    let text = format!("{origin}\n1\nbQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=\n");
+    let note = signer.sign_note(identity, &text).unwrap();
+    let head = timber_verify::export::head_key(key.as_str()).unwrap();
+    let read = timber_verify::export::read_head(&note, origin, &[head]);
+    assert_eq!(read.signed, Ok(()), "{note}");
 }

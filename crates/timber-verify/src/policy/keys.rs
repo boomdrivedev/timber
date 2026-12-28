@@ -20,7 +20,8 @@ use std::fmt;
 use timber_seams::{ComponentName, Revision, UnknownKey};
 use toml::{Table, Value};
 
-use super::{table_name, TABLE_OF_BEFORE, TRUSTED_ROOT};
+use super::{table_name, DOMAIN, MACHINES, TABLE_OF_BEFORE, TRUSTED_ROOT};
+use crate::trust::KEY;
 
 /// The keys of one table: those that timber reads, in the order that an
 /// answer lists them; those that it reads only to refuse them in words of
@@ -101,19 +102,28 @@ const TOP: Keys = Keys {
 };
 
 /// The keys by which a signer's profile verifies it.
-const VERIFIERS: [&str; 4] = ["ssh", "workflow", "passkey", "kms"];
+const VERIFIERS: [&str; 6] = ["ssh", "workflow", "key", "machines", "kms", "passkey"];
 
-const SIGNER: Keys = Keys::of(&[
-    "ssh",
-    "workflow",
-    "passkey",
-    "kms",
-    "kinds",
-    "checks",
-    "installations",
-]);
+/// `passkey` listed a person before a policy pinned a trust domain, and its
+/// reader says how one is listed now
+/// (a-policy-pins-its-trust-domain-by-its-first-entry).
+const SIGNER: Keys = Keys {
+    read: &[
+        "ssh",
+        "workflow",
+        KEY,
+        MACHINES,
+        "kms",
+        "kinds",
+        "checks",
+        "installations",
+    ],
+    refused: &["passkey"],
+    not_yet: &[],
+    also: "",
+};
 
-const ROOT: Keys = Keys::of(&[TRUSTED_ROOT]);
+const ROOT: Keys = Keys::of(&[TRUSTED_ROOT, DOMAIN]);
 
 /// `[acceptance]` and `[layout]`.
 const AUDIENCE: Keys = Keys {

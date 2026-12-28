@@ -22,6 +22,6 @@ mod upstream;
 mod followed_channels;
 mod kms_signer;
 mod npm_projection;
-mod passkey_signer;
+mod person_key_signer;
 mod projections;
 mod workflow_signer;

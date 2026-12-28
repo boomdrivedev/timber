@@ -72,6 +72,7 @@ fn listing(id: &str, key: &PrivateKey, before: Option<&str>) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -84,6 +85,7 @@ fn listed_x(verified_by: &str) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -430,6 +432,7 @@ fn a_signer_verified_by_a_keys_name_is_passed_over_and_checked() {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     };
     let signers = [by_name.clone(), listing("host", &key, None)];
     assert_eq!(
@@ -502,6 +505,7 @@ fn a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer() {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             },
         ];
         match verifier().verify(&envelope, &signers, SignedAs::Claim) {

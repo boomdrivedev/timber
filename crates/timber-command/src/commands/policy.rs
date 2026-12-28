@@ -11,12 +11,16 @@
 //! require it says how long cache entries are kept from their push, and
 //! whether that is the givens' time or the file's, or the answer that
 //! was not one
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed), and
+//! beneath that each trust domain the policy pins, by the root that pins
+//! it, with each signer of every machine of it beneath, or that it pins
+//! none (a-policy-pins-its-trust-domain-by-its-first-entry,
+//! a-policy-signer-names-every-machine-of-its-domain-for-reports). A
 //! claim asked of built artifacts alone is shown so
 //! (a-versions-notes-are-rendered-by-the-version-rules-tool). Who signs
 //! a person's move of each channel is its counted approvers, and beneath
 //! the channels each change of them that waits is shown with who may sign
-//! it, the statement to sign in its JSON
+//! it, the statement and the bytes to sign in its JSON
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 //! It is bound as status is, to the landing, the policy and the drive store's
 //! signed policies, shown as last read where the drive store answers them so,
@@ -25,11 +29,14 @@
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
 //!
 //! `timber policy --signed <path>` records a member's signed policy: the
-//! file a Sigstore bundle holding it as a DSSE envelope, read as `timber
-//! promote --signed` reads a signed move, and handed to the core, which
-//! holds it through the drive store only where it would count; a file that is
-//! no such bundle is unreadable naming it, and the core is not asked
+//! file DSSE's JSON, read as `timber promote --signed` reads a signed move
+//! ([`signed_file`]), and handed to the core, which holds it through the
+//! drive store only where it would count; a file that is no such envelope is
+//! unreadable naming it, and the core is not asked
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! It says whether the signed policy counts for good or waits for its
+//! store's head, and exits 0 either way
+//! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 //! It reads the asker's time from the clock and hands it to the core.
 
 use std::io::{self, Write};
@@ -39,12 +46,11 @@ use clap::Args;
 use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
 use timber_core::{also, in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
-    AskedOf, Branch, ChannelId, DeclaredChannel, HeldChannel, Keeping, NamedSigner, Read, Required,
-    RequiredClaim, SeamError, SeamResult, UnknownKey,
+    AskedOf, Branch, ChannelId, DeclaredChannel, HeldChannel, Keeping, NamedSigner, PinnedDomain,
+    Read, Required, RequiredClaim, SeamError, SeamResult, UnknownKey,
 };
 
-use crate::commands::bundle::read_bundle;
-use crate::commands::now;
+use crate::commands::{now, signed_file};
 use crate::{render, Binding};
 
 #[derive(Debug, Args)]
@@ -52,8 +58,9 @@ pub struct PolicyArgs {
     /// The branch whose landed head holds the policy.
     #[arg(long, default_value = "main")]
     pub branch: String,
-    /// Record the policy a member signed: a Sigstore bundle holding the
-    /// signed policy `timber policy --json` answered as a DSSE envelope.
+    /// Record the policy a member signed: a DSSE envelope in JSON holding
+    /// the statement `timber policy --json` answered and the signature of
+    /// the member's key.
     #[arg(long)]
     pub signed: Option<PathBuf>,
     /// The drive whose store this command reads and records in; by
@@ -78,11 +85,15 @@ pub fn run(
 ) -> i32 {
     if let Some(path) = &args.signed {
         let drive = binding.as_ref().ok().map(|b| &b.drive);
-        let answer = read_bundle(path).and_then(|envelope| record(args, binding, at, envelope));
+        let answer =
+            signed_file::read(path).and_then(|envelope| record(args, binding, at, envelope));
+        let warnings = render::warnings_of(binding);
         let _ = if args.json {
-            render::json_in(out, &answer, drive)
+            render::json_warned(out, &answer, drive, &warnings)
         } else {
-            held_text(out, &answer).and_then(|()| render::drive_line(out, drive))
+            held_text(out, &answer)
+                .and_then(|()| render::warning_lines(out, &warnings))
+                .and_then(|()| render::drive_line(out, drive))
         };
         return render::exit(&answer);
     }
@@ -130,14 +141,15 @@ fn record(
 
 /// A signed policy recorded, as a person reads it: the revision and the
 /// policy's digest it is over, the member who signed it and each channel
-/// it counts for, then each key that a policy it rests on was read without;
-/// or its refusal, naming who may sign each change that waits.
+/// it counts for, how it stands beneath it, then each key that a policy it
+/// rests on was read without; or its refusal, naming who may sign each
+/// change that waits.
 fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
     match answer {
         Ok(held) => {
             writeln!(
                 out,
-                "the policy at {}, {}, signed by {}, held: it counts for {}",
+                "the policy at {}, {}, signed by {}, held: it counts for {}\n  {}",
                 held.revision,
                 held.policy,
                 held.signer,
@@ -145,7 +157,8 @@ fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
-                    .join(", ")
+                    .join(", "),
+                held.stands
             )?;
             render::left_out(out, "", &held.unknown_keys)
         }
@@ -173,6 +186,7 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     writeln!(out, "layout")?;
     required(out, &in_force.layout)?;
     cache(out, &in_force.cache)?;
+    domains(out, &in_force.domains, &in_force.layout)?;
     writeln!(out)?;
     writeln!(out, "channels")?;
     let channels = match &in_force.channels {
@@ -283,6 +297,47 @@ fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
         ),
         Err(not) => {
             writeln!(out, "cache entries")?;
+            render::not(out, "  ", not)
+        }
+    }
+}
+
+/// Each trust domain the policy pins, by the root that pins it, as
+/// `local pins sha256:9be0…`, and beneath it each signer of `layout`'s
+/// answer that names every machine of it, as `every machine of it reports
+/// through machines`, since the layout's text names its signers by their
+/// names alone; or that it pins none; or the answer that was not one
+/// (a-policy-pins-its-trust-domain-by-its-first-entry,
+/// a-policy-signer-names-every-machine-of-its-domain-for-reports).
+fn domains(
+    out: &mut dyn Write,
+    answer: &SeamResult<Vec<PinnedDomain>>,
+    layout: &SeamResult<Required>,
+) -> io::Result<()> {
+    let signers = match layout {
+        Ok(Required::Layout { signers, .. }) => signers.as_slice(),
+        _ => &[],
+    };
+    match answer {
+        Ok(pinned) if pinned.is_empty() => writeln!(out, "pins no trust domain"),
+        Ok(pinned) => {
+            writeln!(out, "trust domains")?;
+            for pin in pinned {
+                writeln!(out, "  {} pins {}", pin.root, pin.domain)?;
+                let every = signers.iter().filter(|signer| {
+                    signer
+                        .machines
+                        .as_ref()
+                        .is_some_and(|machines| machines.root == pin.root)
+                });
+                for signer in every {
+                    writeln!(out, "    every machine of it reports through {}", signer.id)?;
+                }
+            }
+            Ok(())
+        }
+        Err(not) => {
+            writeln!(out, "trust domains")?;
             render::not(out, "  ", not)
         }
     }
@@ -411,13 +466,24 @@ fn signers(signers: &[NamedSigner]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    use serde_json::{json, Value};
     use timber_core::ChannelsInForce;
-    use timber_seams::{Revision, Seam, Source};
+    use timber_seams::{Audience, ChannelId, ChannelName, Revision, Seam, Source};
+    use timber_verify::profiles::signer::host_key::pae;
 
     use super::*;
+    use crate::commands::command_line::{acme, alice_waits, signed_file, Host, ALICE, MEMBER};
 
     fn shown(cache: SeamResult<Keeping>) -> String {
-        shown_judged(cache, "4f2a9c1", vec![])
+        shown_with(cache, Ok(vec![]))
+    }
+
+    fn shown_with(cache: SeamResult<Keeping>, domains: SeamResult<Vec<PinnedDomain>>) -> String {
+        text_of(&in_force(cache, domains))
     }
 
     fn shown_judged(
@@ -434,28 +500,54 @@ mod tests {
         cache: SeamResult<Keeping>,
         acceptance_at: &str,
         claims: Vec<RequiredClaim>,
-        keys: Vec<UnknownKey>,
+        unknown_keys: Vec<UnknownKey>,
     ) -> String {
-        let in_force = InForce {
-            branch: Branch::new("main"),
-            revision: Revision::new("4f2a9c1"),
+        text_of(&InForce {
             acceptance_at: Revision::new(acceptance_at),
             acceptance: Ok(Required::Acceptance { claims }),
+            unknown_keys,
+            ..in_force(cache, Ok(vec![]))
+        })
+    }
+
+    /// The policy in force pinning `domains`, its layout carrying
+    /// `signers`.
+    fn laid_out(domains: Vec<PinnedDomain>, signers: Vec<NamedSigner>) -> InForce {
+        InForce {
+            layout: Ok(Required::Layout {
+                claims: vec![],
+                given: true,
+                signers,
+            }),
+            ..in_force(kept(), Ok(domains))
+        }
+    }
+
+    fn text_of(in_force: &InForce) -> String {
+        let mut out = Vec::new();
+        text(&mut out, in_force).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    fn in_force(cache: SeamResult<Keeping>, domains: SeamResult<Vec<PinnedDomain>>) -> InForce {
+        InForce {
+            branch: Branch::new("main"),
+            revision: Revision::new("4f2a9c1"),
+            acceptance_at: Revision::new("4f2a9c1"),
+            acceptance: Ok(Required::Acceptance { claims: vec![] }),
             layout: Err(SeamError::absent(
                 &Source::new(Seam::Policy, "policy file"),
                 "policy for layout in .config/timber.toml",
             )),
             cache,
+            domains,
             channels: Ok(ChannelsInForce {
                 in_force: vec![],
                 held: vec![],
             }),
             signed_policies: Ok(timber_seams::Read::Source),
-            unknown_keys: keys,
-        };
-        let mut out = Vec::new();
-        text(&mut out, &in_force).unwrap();
-        String::from_utf8(out).unwrap()
+            unknown_keys: vec![],
+        }
     }
 
     fn kept() -> SeamResult<Keeping> {
@@ -553,5 +645,368 @@ mod tests {
             unread.contains(&format!("cache entries\n{words}")),
             "{unread}"
         );
+    }
+
+    const LOCAL: &str = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee";
+
+    fn local() -> PinnedDomain {
+        PinnedDomain {
+            root: "local".into(),
+            domain: timber_seams::Digest::parse(LOCAL).unwrap(),
+        }
+    }
+
+    /// Beneath the keeping time, each root that pins a trust domain with
+    /// its digest, and the JSON's `domains` the core's answer value for
+    /// value (command-line: Policy shows the trust domains it pins).
+    #[test]
+    fn a_pinned_domain_is_shown_beneath_the_keeping_time() {
+        let shown = shown_with(kept(), Ok(vec![local()]));
+        let (_, below) = shown
+            .split_once("cache entries are kept 30 days from their push (given)\n")
+            .expect(&shown);
+        assert!(
+            below.starts_with(&format!("trust domains\n  local pins {LOCAL}\n")),
+            "{shown}"
+        );
+
+        let answer = in_force(kept(), Ok(vec![local()]));
+        let json = timber_core::answer_json(&Ok::<_, SeamError>(answer));
+        assert_eq!(
+            json["value"]["domains"],
+            serde_json::json!({ "answer": "ok", "value": [{ "root": "local", "domain": LOCAL }] }),
+            "{json}"
+        );
+    }
+
+    /// A policy that pins no trust domain says so, and its JSON's
+    /// `domains` is an empty list (command-line: Policy shows the trust
+    /// domains it pins).
+    #[test]
+    fn a_policy_that_pins_no_domain_says_so() {
+        let shown = shown_with(kept(), Ok(vec![]));
+        assert!(
+            shown.contains(
+                "cache entries are kept 30 days from their push (given)\npins no trust domain\n"
+            ),
+            "{shown}"
+        );
+        let json = timber_core::answer_json(&Ok::<_, SeamError>(in_force(kept(), Ok(vec![]))));
+        assert_eq!(
+            json["value"]["domains"],
+            serde_json::json!({ "answer": "ok", "value": [] }),
+            "{json}"
+        );
+
+        let not = SeamError::unreadable(
+            &Source::new(Seam::Policy, "policy file"),
+            ".config/timber.toml at 4f2a9c1",
+            Some("[roots.local] names both trusted_root and domain".into()),
+        );
+        let unread = shown_with(kept(), Err(not.clone()));
+        let mut words = Vec::new();
+        render::not(&mut words, "  ", &not).unwrap();
+        let words = String::from_utf8(words).unwrap();
+        assert!(
+            unread.contains(&format!("trust domains\n{words}")),
+            "{unread}"
+        );
+    }
+
+    /// The signer of every machine of the root `local`.
+    fn every_machine() -> NamedSigner {
+        NamedSigner {
+            id: timber_seams::SignerId::new("machines"),
+            verified_by: "local".into(),
+            kinds: vec![timber_seams::ClaimKind::Report],
+            checks: vec![],
+            root: None,
+            machines: Some(timber_seams::Machines {
+                root: "local".into(),
+                domain: timber_seams::Digest::parse(LOCAL).unwrap(),
+                machine: None,
+            }),
+            installations: None,
+        }
+    }
+
+    /// A host key's listing that may report.
+    fn deployer() -> NamedSigner {
+        NamedSigner {
+            id: timber_seams::SignerId::new("deployer"),
+            verified_by: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDep deployer@box".into(),
+            kinds: vec![timber_seams::ClaimKind::Report],
+            checks: vec![],
+            root: None,
+            machines: None,
+            installations: None,
+        }
+    }
+
+    /// Beneath the root `local`, every machine of its domain reporting
+    /// through `machines`, and the JSON's layout signer `machines` naming
+    /// the root and the digest, the core's answer value for value
+    /// (command-line: Policy shows each signer of every machine under its
+    /// root).
+    #[test]
+    fn policy_shows_every_machine_of_a_root_beneath_it() {
+        let home = PinnedDomain {
+            root: "home".into(),
+            domain: timber_seams::Digest::of(b"home's first entry"),
+        };
+        let answer = laid_out(
+            vec![home.clone(), local()],
+            vec![deployer(), every_machine()],
+        );
+        let shown = text_of(&answer);
+        assert!(
+            shown.contains(&format!(
+                "trust domains\n  home pins {}\n  local pins {LOCAL}\n    every machine of it reports through machines\n\n",
+                home.domain
+            )),
+            "{shown}"
+        );
+        let json = timber_core::answer_json(&Ok::<_, SeamError>(answer));
+        let signers = &json["value"]["layout"]["value"]["layout"]["signers"];
+        assert_eq!(
+            signers[1]["machines"],
+            serde_json::json!({ "root": "local", "domain": LOCAL }),
+            "{json}"
+        );
+        assert_eq!(signers[0].get("machines"), None, "{json}");
+    }
+
+    /// A root that no signer of every machine names shows nothing beneath
+    /// it, as before (command-line: Policy shows each signer of every
+    /// machine under its root).
+    #[test]
+    fn policy_shows_nothing_beneath_a_root_no_signer_of_every_machine_names() {
+        let shown = text_of(&laid_out(vec![local()], vec![deployer()]));
+        assert!(
+            shown.contains(&format!(
+                "trust domains\n  local pins {LOCAL}\n\nchannels\n"
+            )),
+            "{shown}"
+        );
+    }
+
+    // Requirement: Policy records a signed policy given as a DSSE envelope
+
+    /// The policy at `head`, whose signature is about `over`, signed by the key
+    /// of the person whose principal is `principal`, as the cloud's page writes
+    /// it; its path.
+    fn signed_policy(
+        host: &Host,
+        head: &Revision,
+        over: &timber_seams::SignedOver,
+        principal: &str,
+    ) -> PathBuf {
+        signed_file(host, &counted::statement(head, over).payload, principal)
+    }
+
+    /// `chuck`, `stable`'s counted approver, signed the policy at the head
+    /// adding `alice`: `timber policy --signed` prints the head's revision,
+    /// the policy's digest, `chuck` and `stable`, the drive store holds it, and
+    /// the exit is 0.
+    #[test]
+    fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
+        let host = Host::new();
+        let (head, over) = alice_waits(&host);
+        let path = signed_policy(&host, &head, &over, MEMBER);
+        let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 0, "{printed}");
+        for named in [
+            head.as_str(),
+            over.policy.as_str(),
+            "signed by chuck",
+            "it counts for stable",
+            "it counts for good, at the ledger's entry",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
+        let (code, printed) = host.run(&["policy"]);
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            !printed.contains("changes that wait"),
+            "a change still waits: {printed}"
+        );
+    }
+
+    /// `alice`, who is no counted approver, signed it: refused, exit 1,
+    /// naming her and, for `stable`, `chuck` as who may sign; nothing held.
+    #[test]
+    fn policy_signed_by_a_signer_who_is_no_counted_approver_exits_1_naming_who_may_sign() {
+        let host = Host::new();
+        let (head, over) = alice_waits(&host);
+        let member = timber_fakes::person(ALICE);
+        host.fakes
+            .member(&timber_seams::SignerId::new("alice"), &member, &acme());
+        let path = signed_policy(&host, &head, &over, ALICE);
+        let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 1, "{printed}");
+        assert!(
+            printed.contains("alice's signed policy counts for no channel"),
+            "{printed}"
+        );
+        assert!(
+            printed.contains("the change of stable waits for one of chuck to sign it"),
+            "{printed}"
+        );
+        assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
+    }
+
+    /// A file that is no DSSE envelope: exit 3 naming it with the parser's
+    /// words, and the core is not asked.
+    #[test]
+    fn policy_signed_given_a_file_that_is_no_envelope_exits_3_naming_it() {
+        let host = Host::new();
+        let path = host.root().join("notes.txt");
+        fs::write(&path, "a release's notes, and no envelope").unwrap();
+        let (drive_store, policy) = (
+            host.fakes.drive_store.calls().len(),
+            host.fakes.policy.calls().len(),
+        );
+        let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        assert_eq!(code, 3, "{printed}");
+        assert!(printed.contains("notes.txt"), "{printed}");
+        assert_eq!(
+            host.fakes.drive_store.calls().len(),
+            drive_store,
+            "the drive store was asked"
+        );
+        assert_eq!(
+            host.fakes.policy.calls().len(),
+            policy,
+            "the core was asked"
+        );
+    }
+
+    /// Each change that waits gives beside its statement the bytes a person's
+    /// key signs: DSSE's encoding of the statement, in base64.
+    #[test]
+    fn each_change_that_waits_gives_the_bytes_to_sign() {
+        let host = Host::new();
+        alice_waits(&host);
+        let (code, printed) = host.run(&["policy", "--json"]);
+        assert_eq!(code, 0, "{printed}");
+        let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+        let channels = &printed["value"]["channels"]["value"]["in_force"];
+        let waits = &channels[0]["counted"]["value"]["waits"];
+        let payload = waits["statement"]["payload"]
+            .as_str()
+            .expect("the statement");
+        assert_eq!(
+            STANDARD
+                .decode(waits["signs"].as_str().expect("the bytes"))
+                .unwrap(),
+            pae(timber_seams::IN_TOTO, payload.as_bytes())
+        );
+    }
+
+    /// A signed policy that no head holds is held, says it waits, and exits 0;
+    /// one whose key was revoked is refused naming the entry, and not held.
+    #[test]
+    fn a_signed_policy_says_that_it_waits_and_a_revoked_keys_is_refused() {
+        let host = Host::new();
+        let (head, over) = alice_waits(&host);
+        let path = signed_policy(&host, &head, &over, MEMBER);
+        let given = || host.run(&["policy", "--signed", path.to_str().unwrap()]);
+        let key = timber_fakes::person(MEMBER).key;
+        host.fakes.keys.revokes(&acme().domain, &key, 35);
+        let (code, printed) = given();
+        assert_eq!(code, 1, "{printed}");
+        assert!(printed.contains("entry 35"), "{printed}");
+        assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
+
+        let act = crate::commands::signed_file::read(&path).unwrap().digest();
+        host.fakes
+            .keys
+            .holds(&acme().domain, &timber_fakes::person(MEMBER), 12);
+        host.fakes
+            .keys
+            .stands(&act, timber_seams::keys::Standing::Waits);
+        let (code, printed) = given();
+        assert_eq!(code, 0, "{printed}");
+        assert!(
+            printed.contains("signed by chuck, held")
+                && printed.contains("it waits for a head of the store"),
+            "{printed}"
+        );
+    }
+
+    // Requirement: An answer names each key left out of the policy it read
+
+    /// `chuck` signed the policy that adds `alice`, and a later commit that
+    /// keeps `alice` is the head: the older policy signed, and its path as a bundle.
+    fn an_older_policy_signed(host: &Host) -> (Revision, PathBuf) {
+        let (older, over) = alice_waits(host);
+        fs::write(host.repo.join("site/index.html"), "<p>later</p>").unwrap();
+        let head = host.commit_all("chore: a later head");
+        host.fakes.landing.land(&Branch::new("main"), &head);
+        let stable = Audience::Channel(ChannelId::new(None, ChannelName::new("stable")));
+        let policy = &host.fakes.policy;
+        let kept = timber_seams::Policy::policy_for(policy, &older, &stable).unwrap();
+        policy.require_at(&head, stable, kept);
+        policy.signs_over(&head, over.clone());
+        let path = signed_policy(host, &older, &over, MEMBER);
+        (older, path)
+    }
+
+    /// The older policy signed holds `aprovers`: `timber policy --signed` holds
+    /// it, and names the key left out in its text and in its JSON.
+    #[test]
+    fn unknown_key_answer_of_a_signed_older_policy_names_the_key() {
+        let signed = |args: &[&str]| {
+            let host = Host::new();
+            let (older, path) = an_older_policy_signed(&host);
+            host.fakes.policy.unknown_at(
+                &older,
+                &[(Some("[channels.stable]"), "aprovers", Some("approvers"))],
+            );
+            let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
+            let (code, printed) = host.run(&args);
+            assert_eq!(code, 0, "{printed}");
+            assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
+            (older, printed)
+        };
+        let (older, text) = signed(&[]);
+        let line = format!(
+            "left out of the policy at {older}: [channels.stable] aprovers, which timber does not \
+             know (approvers is the closest)"
+        );
+        assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{text}");
+
+        let (older, json) = signed(&["--json"]);
+        let json: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            json["value"]["unknown_keys"],
+            json!([{
+                "revision": older,
+                "table": "[channels.stable]",
+                "key": "aprovers",
+                "instead": "approvers",
+            }]),
+            "{json}"
+        );
+    }
+
+    /// The older policy signed holds no such key: the answer has no field and
+    /// no line for one.
+    #[test]
+    fn unknown_key_answer_of_a_signed_older_policy_with_none_says_nothing() {
+        let signed = |args: &[&str]| {
+            let host = Host::new();
+            let (_, path) = an_older_policy_signed(&host);
+            let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
+            let (code, printed) = host.run(&args);
+            assert_eq!(code, 0, "{printed}");
+            printed
+        };
+        let text = signed(&[]);
+        assert!(!text.contains("left out"), "{text}");
+        let json: Value = serde_json::from_str(&signed(&["--json"])).unwrap();
+        assert!(json["value"]["policy"].is_string(), "{json}");
+        assert_eq!(json["value"].get("unknown_keys"), None, "{json}");
     }
 }

@@ -1150,6 +1150,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1632,6 +1633,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 

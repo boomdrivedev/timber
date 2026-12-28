@@ -194,7 +194,7 @@ The page `/overview/` SHALL hold what timber is and does: the one store's three 
 
 ### Requirement: The start page shows three routes, each one click away
 
-The start page SHALL show, in its section `routes`, three routes in this order, each with what it gives and its first step as a link, whatever the reader answers (`timber-devs-sign-up-helps-a-team-choose-one-of-three-routes`): `boomdrive`, with `Sign up for Boomdrive` to Boomdrive's sign-up; `timber-cloud`, with `Sign up for timber` to timber's sign-up and `Download timber`; `open-source`, with `Download timber` and `timber init`. The site SHALL name each address in one place of its source.
+The start page SHALL show, in its section `routes`, three routes in this order, each with what it gives and its first step as a link, whatever the reader answers (`timber-devs-sign-up-helps-a-team-choose-one-of-three-routes`): `boomdrive`, with `Sign up for Boomdrive` to Boomdrive's sign-up; `timber-cloud`, with `Sign up for timber` to timber's sign-up and `Download timber`; `open-source`, with `Download timber` and `timber init --key`. The site's source SHALL name each address once.
 
 #### Scenario: The built start page holds the three routes
 

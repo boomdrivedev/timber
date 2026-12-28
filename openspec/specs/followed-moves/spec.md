@@ -145,10 +145,10 @@ policy asks of it.
 - **WHEN** the policy requires a verdict of `cli:test`, and the version's claims given hold none
 - **THEN** the move is refused naming the artifact's digest and the verdict
 
-#### Scenario: A member's review
+#### Scenario: A person's review
 
-- **WHEN** the policy requires a review by `chuck`, a member under the root `acme`, and the version carries the review that `chuck` signed
-- **THEN** the review counts, told under the root file that the policy record names
+- **WHEN** the policy requires a review by `chuck`, a person under a root that pins a trust domain, and the version carries the review that `chuck` signed
+- **THEN** the move is refused wanting that review, since the records hold no ledger that tells whose key signed it (`who-signed-is-read-from-the-key`)
 
 #### Scenario: A computer that the policy record does not name
 

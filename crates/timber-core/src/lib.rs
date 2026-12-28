@@ -40,6 +40,9 @@
 //! | [`actions`](mod@actions) | the installations of a policy that a CI service runs, by component and then name, each with what runs it and the credentials its target names, parted into the keys its place holds and those that what runs it gives; no text of a workflow, which the service's profile writes; nothing written | the-core-names-no-outside-system, timber-gets-each-credential-through-secretspec, timber-keeps-no-credential |
 //! | [`place`](mod@place) | an installation's place: the name that joins its component's and its own, the address of its keys filled with it, and the refusal of two installations whose joined names are one | a-repository-names-once-where-its-deploys-keys-are, timbers-setup-makes-each-installations-github-environment | <!-- boom: allow environment -->
 //! | [`setup`](mod@setup) | what `timber init` sets up at the branch's landed head: where the keys are, and each installation with what runs its deploy, the address of its place, its keys and the credentials that are the job's own token, a target's failure its installation's own answer; nothing written | timbers-setup-makes-each-installations-github-environment, the-policy-is-read-from-a-landed-revision, every-surface-renders-the-one-cores-answer | <!-- boom: allow environment -->
+//! | [`machines`](mod@machines) | the listings of one machine's standing keys, read from the host's copy of the pinned trust domain's ledger, replayed from its first entry, in the place of a signer of every machine of that domain, for a count of a report of that machine's instance; none for a revoked key, a key whose entry counts for nothing, an owner's key or another machine's; unreadable naming the signer, the root and the domain where the host's copy cannot be read, holds no entry or is another domain's | a-policy-signer-names-every-machine-of-its-domain-for-reports, a-key-event-counts-only-with-its-domains-proof, only-an-owner-adds-or-revokes-a-machines-key, a-listed-signer-that-cannot-be-read-is-unreadable, who-signed-is-read-from-the-key |
+//! | [`domain`](mod@domain) | the host's local trust domain, read from its ledger's entries from the first, each counted only with the domain's proof, its digest the leaf of its first entry, and a signed entry held to the same rules before its append; and `timber init`, which makes the domain or answers it, every refusal before any key signs, each owner key asked to sign through weir-sign's signer, each signed entry checked and appended after the head it read | a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign, a-key-event-counts-only-with-its-domains-proof, a-trust-domain-keeps-two-keys-that-sign-as-an-owner, no-one-adds-a-key-for-another-person, each-principals-key-events-form-their-own-chain, a-policy-pins-its-trust-domain-by-its-first-entry |
+//! | [`heads`](mod@heads) | a store's head written into the host's trust domain's ledger after each write to timber's store for a drive: its tree's size and root, a C2SP checkpoint of its origin signed by the host's machine key, the host named by that key, appended after the head read and read again where the ledger moved; nothing where no domain is or the ledger holds the head, and a warning naming why where none is written | each-store-writes-its-signed-head-into-the-ledger, only-an-owner-adds-or-revokes-a-machines-key, a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen |
 //!
 //! Every read and the claim take a [`Landed`], which only the landing
 //! seam's yes makes, and answer a `SeamResult`: absent, refused and unreadable
@@ -73,10 +76,13 @@ pub mod check;
 pub mod copy;
 pub mod counted;
 pub mod declared;
+pub mod domain;
 pub mod follow;
+pub mod heads;
 pub mod history;
 pub mod in_force;
 pub mod issues;
+pub mod machines;
 pub mod notes;
 mod output_settings;
 pub mod place;
@@ -94,6 +100,7 @@ pub mod served;
 pub mod setup;
 pub mod shared;
 pub mod shown;
+pub mod standing;
 pub mod status;
 pub mod stored;
 mod telling;
@@ -128,6 +135,7 @@ pub use served::*;
 pub use setup::*;
 pub use shared::*;
 pub use shown::{ApplyShown, BuiltBy, ChangedLine, PolicyShown, RunsBefore};
+pub use standing::Stands;
 pub use status::*;
 pub use verify::*;
 pub use version::*;

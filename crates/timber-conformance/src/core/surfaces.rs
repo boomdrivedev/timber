@@ -96,6 +96,7 @@ fn named(id: &str, kind: ClaimKind, checks: &[&str]) -> NamedSigner {
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
+        machines: None,
     }
 }
 

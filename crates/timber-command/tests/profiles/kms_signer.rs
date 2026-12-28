@@ -139,8 +139,12 @@ impl SignerRig for StandInRig {
         timber_conformance::not_applicable(kms::OFFLINE)
     }
 
-    fn rotate(&self) {
-        timber_conformance::not_applicable(kms::NO_ROOT)
+    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
+        timber_conformance::not_applicable(kms::NO_DOMAIN)
+    }
+
+    fn revoke(&self) {
+        timber_conformance::not_applicable(kms::NO_DOMAIN)
     }
 }
 
@@ -161,7 +165,8 @@ fn the_kms_key_keeps_the_signers_contract() {
         not_applicable,
         [
             ("verified with no service reached", kms::OFFLINE),
-            ("a root that rotated", kms::NO_ROOT),
+            ("a domain the policy does not pin", kms::NO_DOMAIN),
+            ("a key revoked since it signed", kms::NO_DOMAIN),
         ],
         "{report}"
     );

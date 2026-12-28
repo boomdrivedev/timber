@@ -372,6 +372,7 @@ pub fn tell_run(
     envelope: &Envelope,
     kind: Option<ClaimKind>,
 ) -> SeamResult<(Told, Option<Made>)> {
+    let signers = &by_a_key(signers);
     let made = made_by(bound, signers, envelope, SignedAs::Claim)?;
     let claim = Claim::from_envelope(envelope);
     // What is signed names what it is about: where it hangs says nothing.
@@ -421,10 +422,12 @@ pub fn tell_run(
 }
 
 /// Unreadable, naming the first of `signers` whose listing none of `bound`
-/// reads (`a-listed-signer-that-cannot-be-read-is-unreadable`).
+/// reads (`a-listed-signer-that-cannot-be-read-is-unreadable`), but for a
+/// signer of every machine, which no profile reads ([`by_a_key`]).
 fn all_read(bound: &[Box<dyn Signer>], signers: &[NamedSigner]) -> SeamResult<()> {
     let Some(unread) = signers
         .iter()
+        .filter(|listing| !listing.names_every_machine())
         .find(|listing| !bound.iter().any(|s| s.reads(listing)))
     else {
         return Ok(());
@@ -439,6 +442,15 @@ fn all_read(bound: &[Box<dyn Signer>], signers: &[NamedSigner]) -> SeamResult<()
     ))
 }
 
+/// `signers` without those of every machine of a trust domain, which are set
+/// aside before any profile is asked: the count of a machine's report lists
+/// that machine's keys in their place
+/// (a-policy-signer-names-every-machine-of-its-domain-for-reports).
+fn by_a_key(signers: &[NamedSigner]) -> Vec<NamedSigner> {
+    let one = |listing: &&NamedSigner| !listing.names_every_machine();
+    signers.iter().filter(one).cloned().collect()
+}
+
 /// Which of `signers` made `envelope` as `signed_as`, asked of each of
 /// `bound` in turn, none where none did; unreadable where a listing is read
 /// by none of them, or where one that is asked cannot answer ([`tell`]).
@@ -448,6 +460,7 @@ fn made_by(
     envelope: &Envelope,
     signed_as: SignedAs,
 ) -> SeamResult<Option<Made>> {
+    let signers = &by_a_key(signers);
     all_read(bound, signers)?;
     for signer in bound {
         match signer.verify(envelope, signers, signed_as) {

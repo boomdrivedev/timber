@@ -152,14 +152,6 @@ sigstore-verify = { version = "0.18", default-features = false }
 # The tests' stand-in Sigstore instance writes its certificates, the
 # workflow identity signer's certificate authority's, in X.509's DER.
 x509-cert = "0.2"
-# The passkey signer (143): passkey-rs's types for a recorded assertion's
-# client data and authenticator data, and coset for the credential's COSE
-# key, at exact versions; the tests' stand-in member's device makes its
-# passkey in software with passkey-rs's authenticator.
-coset = "=0.4.2"
-passkey-types = "=0.6.1"
-passkey-authenticator = "=0.6.1"
-passkey-crypto = "=0.1.2"
 ssh-key = { version = "0.6", features = ["ed25519", "getrandom"] }
 # Names the known key that is closest to an unknown one in the policy file.
 strsim = "0.11"
@@ -220,6 +212,16 @@ weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e
 # the revision of weir's other crates, which sluice's crates name too, so a
 # build holds one copy, and it needs no runtime and no client.
 weir-cadence = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+# A person's act signed with the key itself, an `sshsig` in the caller's
+# namespace with the user-presence flag, through `ssh-keygen`, and its
+# check, at the revision of weir's other crates
+# (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+# The one reader of the host's copy of an account's ledger: its opening,
+# who holds a key, and how an act stands against its store's heads
+# (weir-reads-the-hosts-copy-of-the-ledger-for-every-tool), at the revision
+# of weir's other crates.
+weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
 # The halt that ends a store's ask of a sync token, which weir-resident
 # gives a tool's own source of tokens, at the revision of weir's other
 # crates (a-store-syncs-with-the-sync-its-tool-gives).
@@ -261,6 +263,7 @@ time = { version = "0.3", features = ["parsing"] }
 # (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
 livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
+livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
 livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
 # A workflow's file as YAML 1.2, where `on` is a word and not true, by which
 # `timber check` reads each workflow of a checkout, at the version sluice

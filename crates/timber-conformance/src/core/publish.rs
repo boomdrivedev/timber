@@ -483,6 +483,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }],
         asked_of: AskedOf::Every,
     }];
@@ -2022,6 +2023,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -2426,6 +2428,7 @@ fn two_sites(world: &FakeWorld, first: &str, second: &str) -> [Verdict; 2] {
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("site:make"), Check::new("server:make")],
         root: None,
+        machines: None,
         installations: None,
     }]);
     let server = world.verdict(

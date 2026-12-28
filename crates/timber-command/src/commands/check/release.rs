@@ -459,6 +459,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
@@ -694,9 +695,13 @@ mod tests {
         let member = NamedSigner {
             root: Some(Root {
                 name: "acme".into(),
-                bytes: vec![],
+                domain: timber_seams::Digest::of(b"the first entry"),
             }),
-            ..signer("chuck", "mbr_7Q2@acme", &[ClaimKind::Promotion])
+            ..signer(
+                "chuck",
+                &format!("{}@acme", timber_seams::Digest::of(b"chuck")),
+                &[ClaimKind::Promotion],
+            )
         };
         assert_eq!(judged(member), []);
     }

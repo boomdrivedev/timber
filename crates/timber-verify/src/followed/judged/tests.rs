@@ -163,25 +163,22 @@ fn is_review(envelope: &Envelope) -> bool {
     Claim::from_envelope(envelope).is_some_and(|claim| claim.kind == ClaimKind::Review)
 }
 
+/// The records hold no ledger to tell whose key signed a review, so the move
+/// wants the person's, whether the version carries it or not.
 #[test]
-fn a_members_review_counts_under_the_root_file_that_the_record_names() {
-    let mut review = None;
-    let followed = example("a-members-review", |records| {
-        review = records.claims.iter().find(|e| is_review(e)).cloned();
-        let policy = &records.policies[0];
-        let landing = timber_seams::PolicyLanding::of(&Claim::from_envelope(policy).unwrap());
-        assert_eq!(landing.unwrap().roots[0].name, "acme");
+fn a_persons_review_is_wanting_since_no_ledger_tells_whose_key_signed_it() {
+    let carried = example("a-members-review", |records| {
+        assert!(records.claims.iter().any(is_review));
     });
-    let met = followed.moves[0].answer.clone().unwrap().claims;
-    assert!(met.contains(&review.unwrap().digest()), "{met:?}");
-
     let without = example("a-members-review", |records| {
         records.claims.retain(|envelope| !is_review(envelope));
     });
-    assert!(matches!(
-        why(without.moves[0].answer.clone()),
-        Why::Wanting { kind: ClaimKind::Review, signers, .. } if signers == [SignerId::new("chuck")]
-    ));
+    for followed in [carried, without] {
+        assert!(matches!(
+            why(followed.moves[0].answer.clone()),
+            Why::Wanting { kind: ClaimKind::Review, signers, .. } if signers == [SignerId::new("chuck")]
+        ));
+    }
 }
 
 #[test]

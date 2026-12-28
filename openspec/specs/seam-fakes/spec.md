@@ -10,10 +10,11 @@ host.
 
 ### Requirement: One fake per seam
 
-There SHALL be exactly one fake for each of the eight seams, each
-implementing that seam's interface and no other (core.2), holding its
-state in memory, and needing nothing outside the process: no network,
-no file outside a test's own, no key and no tool.
+There SHALL be exactly one fake for each of the eight seams and for the
+trust domain's ledger, each implementing that seam's interface and no
+other (core.2), holding its state in memory, and needing nothing
+outside the process: no network, no file outside a test's own, no key
+and no tool.
 
 #### Scenario: The core bound to fakes alone
 
@@ -448,15 +449,15 @@ refused or unreadable while the other records are held.
 ### Requirement: The fake signer tells a scripted identity as a member
 
 The fake signer SHALL let a test script an identity as a member under a
-root, by its member id, and SHALL tell each signature that identity
-made as made by that member, and every other identity's with no member,
-so the core's checks of a person's move are played over the fakes
+root, by their principal's id and key, and SHALL tell each signature that
+identity made as made by that member, and every other identity's with no
+member, so the core's checks of a person's move are played over the fakes
 (`a-fake-is-proved-by-its-seams-suite-alone`).
 
 #### Scenario: A member scripted
 
-- **WHEN** a test scripts `chuck` as the member `mbr_7Q2` under `acme`, and the fake signer verifies an envelope `chuck` signed
-- **THEN** it names `chuck`, not expired, made by the member `mbr_7Q2`
+- **WHEN** a test scripts `chuck` as the principal `sha256:7c2f…` under `acme`, and the fake signer verifies an envelope `chuck` signed
+- **THEN** it names `chuck`, not expired, made by the member `sha256:7c2f…` with the key scripted
 
 #### Scenario: A key's identity
 
@@ -913,6 +914,102 @@ identity's signatures, and none otherwise.
 - **WHEN** a test scripts a listing for `studio`, and the listing is asked of an envelope by `studio` and of one by `box`
 - **THEN** the first answers that listing and the second none
 
+### Requirement: The fake ledger of a trust domain keeps its entries in memory
+
+The fake of the trust domain's ledger SHALL hold its entries in memory,
+answer them in order with their numbers and a leaf of its own form that
+is the same on every read and differs between entries, take an append
+only after its head, record every call, and answer unreadable carrying
+a test's scripted words.
+
+#### Scenario: Two entries appended
+
+- **WHEN** a test appends two entries to the fake ledger, each after the head it read, and reads the entries twice
+- **THEN** both reads answer entries 1 and 2 with the same two leaves, the leaves differ, and each call is recorded
+
+#### Scenario: The ledger made to fail
+
+- **WHEN** a test scripts the fake ledger's entries to answer unreadable
+- **THEN** entries answers unreadable carrying the scripted words, and the call is recorded
+
+### Requirement: The fake policy answers the domains a test sets
+
+The fake policy SHALL answer domains with the roots and digests that a
+test set for every revision or for one, and an empty list at a revision
+given none; the call SHALL be recorded and faultable as policy-for and
+channels are (`a-policy-pins-its-trust-domain-by-its-first-entry`).
+
+#### Scenario: A domain set for one revision
+
+- **WHEN** a test sets the domain `sha256:9be0…` under `local` at one revision, and the core asks domains at that revision and at another
+- **THEN** the first answer is `local` with `sha256:9be0…`, and the second an empty list, each call recorded
+
+### Requirement: The fakes make a security key in software
+
+The fakes SHALL make, from a seed, a key of each of the two security key
+types that signs a message in the namespace it is given as a security
+key signs, with or without the user-presence flag as a test chooses,
+and a key that gives no signature, each through weir-sign's signer of a
+person's act, reaching no device and no tool
+(`every-tool-takes-a-passkey-and-both-security-key-types`).
+
+#### Scenario: A key made present and one made absent
+
+- **WHEN** a test signs one message in `timber-key` with a software `sk-ssh-ed25519` key made present, and again with the same key made absent
+- **THEN** weir-sign's check takes the first signature and refuses the second for its user-presence flag
+
+#### Scenario: A key that gives no signature
+
+- **WHEN** a test asks the key made to give no signature to sign a message
+- **THEN** it answers a refusal carrying the test's words, and signs nothing
+
+### Requirement: The fake ledger takes an entry a test writes as held
+
+The fake of the trust domain's ledger SHALL take an entry that a test
+writes at the head with no check, as a host's copy holds an entry that
+a host pushed, so that the core's check of each entry's proof runs over
+it (`a-key-event-counts-only-with-its-domains-proof`).
+
+#### Scenario: An entry with no owner's signature
+
+- **WHEN** a test writes into the fake ledger an entry that registers a machine's key with no owner's signature
+- **THEN** entries answers it as held, and the core counts it for nothing
+
+### Requirement: The fake keys answer what a test sets
+
+The fake of the keys' seam SHALL answer, for each domain a test sets,
+each key's principal, registration and revocation, and each act's
+standing as the test scripts it by the act's envelope or its place. It
+SHALL answer an act it is told nothing of as counting for good where its
+key is held and not revoked. It SHALL record each call and let a test
+script each answer unreadable.
+
+#### Scenario: An act scripted to wait
+
+- **WHEN** a test scripts the act of `chuck`'s move to wait, and the core asks how it stands
+- **THEN** the fake answers waiting, and its calls name the domain, the key and the place
+
+#### Scenario: An act told nothing of
+
+- **WHEN** a test sets `chuck`'s key as held, and the core asks how an act of it stands
+- **THEN** the fake answers that it counts for good
+
+#### Scenario: A domain no test set
+
+- **WHEN** holder is asked in a domain that no test set
+- **THEN** the fake answers unreadable naming the domain
+
+### Requirement: The fake drive store places each envelope it holds
+
+The fake drive store SHALL give each event it holds its number, from 1 in
+the order recorded, and SHALL answer the place of an envelope by it. It
+SHALL let a test script an envelope as held with no place yet.
+
+#### Scenario: Two records placed
+
+- **WHEN** a test appends a promotion and then records a signed policy, and asks the place of each
+- **THEN** the numbers are 1 and 2
+
 ### Requirement: The fake signer lists a scripted identity by a key
 
 A test SHALL be able to script an identity of the fake signer as listed by a
@@ -940,3 +1037,37 @@ answer them for that revision, as last fetched too, and none for any other.
 
 - **WHEN** a test lands `7b0e3d9` on `main` naming a result of `site:release`, and landed is asked of it, from the source and then as last fetched
 - **THEN** both answers name that result
+
+### Requirement: The fake drive store answers its tree
+
+The fake drive store SHALL answer tree with a size that counts each
+event it holds, and a root that is a function of that size alone, and absent where it
+held none, so the core's write of a head runs over it.
+
+#### Scenario: Two writes
+
+- **WHEN** a test records a publish and a refusal in the fake drive store and asks its tree
+- **THEN** it answers the size 2, and asked again after a third write, the size 3 and another root
+
+### Requirement: The fake signer signs a note with a key made in software
+
+The fake signer SHALL answer note key and sign a note with an Ed25519
+key made in software that a test sets, so a signed note it answers
+verifies under that key's public half; where the test sets none, it
+SHALL refuse a note, naming the identity.
+
+#### Scenario: A note the fake signs
+
+- **WHEN** a test sets a software key on the fake signer and asks it to sign a checkpoint's text
+- **THEN** the signed note verifies under the key's public half, which note key answers
+
+### Requirement: The fake ledger of a trust domain holds a store's head
+
+The fake ledger of a trust domain SHALL hold a store's head appended
+after the head its caller read, as it holds a key event, and answer it
+among the entries in order.
+
+#### Scenario: A head after a key event
+
+- **WHEN** a test appends a machine's key event and then a store's head to the fake ledger
+- **THEN** entries answers both in order, the head with its checkpoint as appended
