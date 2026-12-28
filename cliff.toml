@@ -40,6 +40,13 @@ sort_commits = "oldest"
 commit_preprocessors = [{ pattern = '(?m)^Co-Authored-By:.*$', replace = "" }]
 # The HTML comments order the groups; the body strips them.
 commit_parsers = [
+  # Taken off again whole by 5d5a6e5632 before any release, so no notes name it.
+  { sha = "33607cf7adb59aed3fb22c3e37c886e7e9f8cee8", skip = true },
+  # An archive of one change, taken back out whole, twice; c63abf2587 archives it.
+  { sha = "48977fd17f9117531870f8e7282d82d0c1c1eaf0", skip = true },
+  { sha = "8b25e78fa0b24ff562605ea1c625ab34d8733f0f", skip = true },
+  { sha = "269b9ef6d146511129b39693e441f9fbddb4d785", skip = true },
+  { sha = "eeae2bd6a28347676a25aa4dd10dc2a372b0bf14", skip = true },
   { message = "^[a-z]+(\\(.+\\))?!:", group = "<!-- 0 -->Breaking changes" },
   { body = "BREAKING[ -]CHANGE", group = "<!-- 0 -->Breaking changes" },
   { message = "^feat", group = "<!-- 1 -->Features" },
