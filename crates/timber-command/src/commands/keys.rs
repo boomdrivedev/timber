@@ -27,14 +27,21 @@
 //!
 //! Each binds the store `ledger_local` of timber's data folder and
 //! weir-sign's `SshKeygen`, as `timber init` does, asks the core one
-//! question, and renders its answer; it reads no repository and takes no
-//! drive.
+//! question, and renders its answer; it takes no drive, and `add` and the
+//! listing read no repository. The policy says whom a channel trusts, and
+//! the ledger whether that key still stands, so a revocation, run in a
+//! repository, reads the policy at the head of its `main` and names each
+//! `[signers]` entry that still lists the key, by its `ssh` line or its KMS
+//! ARN; it changes no policy, and says that another repository whose policy
+//! lists the key needs the same change.
 //!
 //! ```console
 //! $ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key ~/.ssh/id_ed25519_sk
 //! registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 4
 //! $ timber keys revoke SHA256:Ef3… --key ~/.ssh/id_ecdsa_sk
 //! revoked ssh-ed25519 SHA256:Ef3… of machine delta sha256:5a1f… at entry 5
+//! the policy at main's head 9f3c… still lists the key: [signers.delta]. Take it off there, for each host that holds no copy of this ledger
+//! each other repository whose policy lists the key needs the same change
 //! $ timber keys
 //! domain local sha256:9be0c1…
 //! owner sha256:9be0c1…
@@ -52,20 +59,26 @@
 //! ```
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args, Subcommand};
+use serde::Serialize;
 use timber_core::domain::{
     add_machine_key, add_person_key, keys, revoke, Changed, Domain, HeldKey, KeyChange,
     KeyChangeKind, Kind, Listed, MachineKey, PrincipalKeys,
 };
+use timber_core::{answer_json, History};
 use timber_seams::domain::{KeyEvent, KeyLine, Ledger, Principal};
-use timber_seams::{utc, SeamError, SeamResult, Why};
+use timber_seams::{
+    utc, Branch, NamedSigner, Revision, SeamError, SeamResult, Signer as _, SignerId, Why,
+};
+use timber_verify::profiles::signer::host_key::HostKey;
 use weir_sign::{Key, Keys, SshKeygen};
 
 use crate::commands::init::domain::ROOT;
 use crate::commands::now;
 use crate::profiles::domain::LocalLedger;
+use crate::profiles::policy;
 use crate::profiles::signer::kms::{KeyArn, Kms};
 use crate::render;
 
@@ -128,18 +141,60 @@ pub struct RevokeArgs {
     pub key: PathBuf,
 }
 
+/// The signers of a policy that still list a key, by the revision that the
+/// policy was read at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StillListed {
+    pub revision: Revision,
+    pub signers: Vec<SignerId>,
+}
+
+/// Which signers of the repository's policy still list a key, none where the
+/// command runs in no repository that has a policy.
+pub type Lists<'a> = &'a dyn Fn(&HeldKey) -> Option<SeamResult<StillListed>>;
+
+/// The signers of the policy at the head of `main` of the repository at
+/// `at` that list `key`.
+fn still_listed(at: &Path, key: &HeldKey) -> Option<SeamResult<StillListed>> {
+    if !at.join(".git").exists() {
+        return None;
+    }
+    let read = || {
+        let revision = History::open(at)?.head(&Branch::new("main"))?;
+        let signers = policy::bind(at).signers(&revision)?;
+        let listing = signers.iter().filter(|signer| lists(signer, key));
+        Ok(StillListed {
+            signers: listing.map(|signer| signer.id.clone()).collect(),
+            revision,
+        })
+    };
+    match read() {
+        Err(SeamError::Absent(_)) => None,
+        read => Some(read),
+    }
+}
+
+/// Whether `signer` lists `key`: by its `ssh` line, or by the ARN of a key
+/// in KMS.
+fn lists(signer: &NamedSigner, key: &HeldKey) -> bool {
+    let of_line = HostKey::at(0).fingerprint_of(&signer.verified_by);
+    of_line.as_ref() == Some(&key.fingerprint) || key.kms.as_ref() == Some(&signer.verified_by)
+}
+
 /// The public half of a KMS key, as one OpenSSH line, read from KMS.
 pub type ReadKms<'a> = &'a dyn Fn(&KeyArn) -> SeamResult<String>;
 
 /// `timber keys` asked over the store `ledger_local` of timber's data
 /// folder, which this process's `XDG_DATA_HOME`, or `HOME`, places, each
 /// key signing through `ssh-keygen`, a KMS key read with the host's
-/// credentials.
-pub fn run(args: &KeysArgs, out: &mut dyn Write) -> i32 {
+/// credentials, and a revoked key looked for in the policy of the
+/// repository at `at`.
+pub fn run(args: &KeysArgs, at: &Path, out: &mut dyn Write) -> i32 {
     match LocalLedger::of_host() {
         Ok(ledger) => {
             let host = |arn: &KeyArn| Kms::verifying().public_key(arn);
-            answer(args, &ledger, &SshKeygen::default(), &host, out)
+            let lists = |key: &HeldKey| still_listed(at, key);
+            answer(args, &ledger, &SshKeygen::default(), &host, &lists, out)
         }
         Err(not) => match &args.change {
             None => {
@@ -149,7 +204,7 @@ pub fn run(args: &KeysArgs, out: &mut dyn Write) -> i32 {
             }
             Some(_) => {
                 let answer: SeamResult<Changed> = Err(not);
-                let _ = render_changed(args.json, &answer, out);
+                let _ = render_changed(args.json, &answer, None, out);
                 render::exit(&answer)
             }
         },
@@ -157,13 +212,15 @@ pub fn run(args: &KeysArgs, out: &mut dyn Write) -> i32 {
 }
 
 /// `timber keys` asked of the core over `ledger`, each key signing
-/// through `keys`, a KMS key's public half read by `kms`, its answer
-/// rendered to `out`; answers the exit code.
+/// through `keys`, a KMS key's public half read by `kms`, a revoked key
+/// looked for in the repository's policy by `lists`, its answer rendered to
+/// `out`; answers the exit code.
 pub fn answer(
     args: &KeysArgs,
     ledger: &dyn Ledger,
     keys_of: &dyn Keys,
     kms: ReadKms,
+    lists: Lists,
     out: &mut dyn Write,
 ) -> i32 {
     let at = utc(now());
@@ -198,7 +255,10 @@ pub fn answer(
             &at,
         ),
     };
-    let _ = render_changed(args.json, &changed, out);
+    let revokes = matches!(args.change, Some(KeysChange::Revoke(_)));
+    let listed = changed.as_ref().ok().filter(|_| revokes);
+    let listed = listed.map(|changed| lists(&changed.key));
+    let _ = render_changed(args.json, &changed, listed.as_ref(), out);
     render::exit(&changed)
 }
 
@@ -271,10 +331,64 @@ fn changed_text(out: &mut dyn Write, changed: &Changed) -> io::Result<()> {
     warning_text(out, changed.warning.as_deref())
 }
 
-fn render_changed(json: bool, answer: &SeamResult<Changed>, out: &mut dyn Write) -> io::Result<()> {
+/// What a revocation says of the policies that list the key: `listed`, the
+/// signers of the repository's own that still do, or why it could not be
+/// read, none where the command runs in no repository that has one; and that
+/// each other repository which lists it needs the same change.
+fn listed_words(listed: Option<&SeamResult<StillListed>>) -> Vec<String> {
+    let mut words = Vec::new();
+    match listed {
+        Some(Ok(listed)) if listed.signers.is_empty() => words.push(format!(
+            "no signer of the policy at main's head {} lists the key",
+            listed.revision
+        )),
+        Some(Ok(listed)) => {
+            let signers = listed.signers.iter().map(|id| format!("[signers.{id}]"));
+            words.push(format!(
+                "the policy at main's head {} still lists the key: {}. Take it off there, for \
+                 each host that holds no copy of this ledger",
+                listed.revision,
+                signers.collect::<Vec<_>>().join(", ")
+            ));
+        }
+        Some(Err(not)) => words.push(format!(
+            "whether this repository's policy still lists the key can't be read: {not}"
+        )),
+        None => {}
+    }
+    words.push(match listed {
+        Some(_) => "each other repository whose policy lists the key needs the same change".into(),
+        None => "each repository whose policy lists the key needs it taken off there".into(),
+    });
+    words
+}
+
+/// `answer`, and for a revocation, `listed` being given, what the policies
+/// say of the key ([`listed_words`]): the JSON document's members `policy`,
+/// the policy's own answer where it was read, and `warnings`.
+fn render_changed(
+    json: bool,
+    answer: &SeamResult<Changed>,
+    listed: Option<&Option<SeamResult<StillListed>>>,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    let words = listed.map(|listed| listed_words(listed.as_ref()));
     match (answer, json) {
-        (_, true) => render::json(out, answer),
-        (Ok(changed), false) => changed_text(out, changed),
+        (_, true) => {
+            let mut value = answer_json(answer);
+            if let Some(Some(listed)) = listed {
+                value["policy"] = answer_json(listed);
+            }
+            render::with_warnings(&mut value, &words.unwrap_or_default());
+            render::document(out, &value)
+        }
+        (Ok(changed), false) => {
+            changed_text(out, changed)?;
+            for line in words.unwrap_or_default() {
+                writeln!(out, "{line}")?;
+            }
+            Ok(())
+        }
         (Err(not), false) => render::not(out, "", not),
     }
 }
@@ -518,8 +632,21 @@ mod tests {
             panic!("{line:?} parsed as {:?}", cli.command);
         };
         let mut out = Vec::new();
-        let code = answer(args, ledger, keys, kms, &mut out);
+        let code = answer(args, ledger, keys, kms, &|_| None, &mut out);
         (code, String::from_utf8(out).unwrap())
+    }
+
+    /// `[signers.<id>]` that lists the key `verified_by` for promotions.
+    fn signer(id: &str, verified_by: &str) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: verified_by.into(),
+            kinds: vec![timber_seams::ClaimKind::Promotion],
+            checks: vec![],
+            root: None,
+            installations: None,
+            machines: None,
+        }
     }
 
     /// `key`'s line in a listing, as `timber keys` prints it.
@@ -874,8 +1001,8 @@ mod tests {
     /// checkpoint's `signed_root`, signed by `by`.
     fn store_head(root: [u8; 32], signed_root: [u8; 32], by: &SoftKey) -> KeyEvent {
         use base64::Engine as _;
-        let host = "hst-21fe31dfa154a261626bf854046fd227";
-        let origin = timber_core::domain::origin("timber", "local", host);
+        let host = timber_core::heads::host_id(&delta().line()).unwrap();
+        let origin = timber_core::domain::origin("timber", "local", &host);
         let text = timber_verify::export::checkpoint_text(
             &origin,
             3,
@@ -884,7 +1011,7 @@ mod tests {
         KeyEvent::Head(timber_seams::domain::StoreHead {
             store: "timber".into(),
             drive: "local".into(),
-            host: host.into(),
+            host,
             size: 3,
             root: timber_seams::domain::Root::new(
                 base64::engine::general_purpose::STANDARD.encode(root),
@@ -1556,6 +1683,86 @@ mod tests {
         );
     }
 
+    // Requirement: A revocation names each signer that still lists the key
+
+    /// A machine's SSH key and another's in KMS, each revoked in a
+    /// repository whose policy lists both: the signer of the revoked key is
+    /// named, the other is not, and each other repository is said to need
+    /// the same change.
+    #[test]
+    fn a_revocation_names_each_signer_of_the_policy_that_lists_the_key() {
+        let signers = [
+            signer("laptop", &format!("{} laptop", delta().line())),
+            signer("deploys", ARN),
+            signer(
+                "ci",
+                "https://github.com/acme/app/.github/workflows/timber.yml",
+            ),
+        ];
+        let listed = |key: &HeldKey| {
+            let listing = signers.iter().filter(|signer| lists(signer, key));
+            Some(Ok(StillListed {
+                revision: Revision::new("4f2a9c1"),
+                signers: listing.map(|signer| signer.id.clone()).collect(),
+            }))
+        };
+        let kms = timber_core::domain::fingerprint(&KeyLine::new(KMS_KEY));
+        for (key, named) in [(fingerprint(&delta()), "laptop"), (kms, "deploys")] {
+            let (ledger, _, _) = four_keys();
+            let line = ["timber", "keys", "revoke", &key, "--key", "owner", "--json"];
+            let cli = Cli::try_parse_from(line).unwrap();
+            let Command::Keys(args) = &cli.command else {
+                panic!("parsed as {:?}", cli.command)
+            };
+            let mut out = Vec::new();
+            let code = answer(args, &ledger, &soft_keys(), &no_kms, &listed, &mut out);
+            assert_eq!(code, 0);
+            let document: Value = serde_json::from_slice(&out).unwrap();
+            assert_eq!(
+                document["policy"]["value"],
+                serde_json::json!({ "revision": "4f2a9c1", "signers": [named] })
+            );
+            let words = document["warnings"].to_string();
+            assert!(words.contains(&format!("[signers.{named}]")), "{words}");
+            assert!(words.contains("each other repository"), "{words}");
+        }
+    }
+
+    /// The policy that a revocation reads is the one at the head of `main`,
+    /// and a folder that is no repository has none.
+    #[test]
+    fn a_revocation_reads_the_policy_at_the_head_of_main() {
+        let key = domain_of(&made_with(&[("delta", &delta())]))
+            .machine("delta")
+            .unwrap()
+            .keys[0]
+            .clone();
+        let dir = tempfile::TempDir::new().unwrap();
+        assert_eq!(still_listed(dir.path(), &key), None);
+        let git = |args: &[&str]| {
+            let ran = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{ran:?}");
+        };
+        git(&["init", "--initial-branch=main"]);
+        std::fs::create_dir(dir.path().join(".config")).unwrap();
+        let policy = dir.path().join(".config/timber.toml");
+        let laptop = format!(
+            "[signers.laptop]\nssh = \"{}\"\nkinds = [\"promotion\"]\n",
+            delta().line()
+        );
+        std::fs::write(&policy, laptop).unwrap();
+        git(&["add", ".config/timber.toml"]);
+        git(&["commit", "--no-gpg-sign", "-m", "feat: the laptop signs"]);
+        std::fs::write(&policy, "").unwrap();
+        let listed = still_listed(dir.path(), &key).unwrap().unwrap();
+        assert_eq!(listed.signers, [SignerId::new("laptop")]);
+    }
+
     // Requirement: No revocation is refused for the owner keys it leaves
 
     #[test]
@@ -1786,7 +1993,7 @@ mod tests {
                     unreachable!()
                 };
                 let mut out = Vec::new();
-                let code = answer(args, &ledger, &keys, &no_kms, &mut out);
+                let code = answer(args, &ledger, &keys, &no_kms, &|_| None, &mut out);
                 assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
             }
             drop(ledger);
