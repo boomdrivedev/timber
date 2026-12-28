@@ -465,7 +465,9 @@ with it, its public half and its fingerprint
 (`timbers-key-store-decides-which-key-signs`). It SHALL read the key's
 public half alone, and name a key only while it is a standing key of the
 ledger's owner. Where the file's public half is another key than the one
-that the person named, the answer SHALL be `unreadable`.
+that the person named, or the file that signs is not there, the answer
+SHALL be `unreadable`. timber SHALL look whether that file is there and
+never open it.
 
 #### Scenario: A security key and a plain one
 
@@ -481,6 +483,11 @@ that the person named, the answer SHALL be `unreadable`.
 
 - **WHEN** the file named for one of the owner's keys comes to hold the owner's other key, and a tool asks which key signs
 - **THEN** the answer is `unreadable`, says that the file now holds another key than the one named, and names `timber init --key`
+
+#### Scenario: A file that is gone
+
+- **WHEN** the key's public half is there and the file beside it that signs is not, and a tool asks which key signs
+- **THEN** the answer is `unreadable`, naming the file
 
 #### Scenario: A ledger with no key named
 

@@ -14,7 +14,8 @@
 //!
 //! timber gives the entries as the store's log holds them and judges none:
 //! the asking tool checks each through weir's reader, whose event each one
-//! is. Of the key it reads the public half alone, `<file>.pub`.
+//! is. Of the key it reads the public half alone, `<file>.pub`, and looks
+//! whether the file is there without opening it.
 //!
 //! ```console
 //! $ timber keys signing
@@ -113,16 +114,14 @@ pub fn signing_key(ledger: &LocalLedger) -> SeamResult<SigningKey> {
 
 /// `kept` as the key that signs for the owner of `domain`, read from its
 /// public half alone; unreadable where that is another key than the one that
-/// the person named.
+/// the person named, or where the file that signs is not there, which is
+/// looked at and never opened.
 fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
     let half = weir_sign::public_key_path(&kept.file);
-    let unreadable = |said: String| {
-        SeamError::unreadable(
-            &LocalLedger::source(),
-            format!("the public half {}", half.display()),
-            Some(said),
-        )
+    let not_read = |what: String, said: String| {
+        SeamError::unreadable(&LocalLedger::source(), what, Some(said))
     };
+    let unreadable = |said| not_read(format!("the public half {}", half.display()), said);
     let public =
         weir_sign::read_public_key(&half).map_err(|error| unreadable(error.to_string()))?;
     let touch = weir_sign::check_key_type(&public).map_err(|not| unreadable(not.to_string()))?;
@@ -142,6 +141,15 @@ fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
                 kept.file.display()
             ),
         ));
+    }
+    let no_file = match std::fs::metadata(&kept.file) {
+        Ok(found) if found.is_file() => None,
+        Ok(_) => Some("it is no file".to_string()),
+        Err(error) => Some(error.to_string()),
+    };
+    if let Some(said) = no_file {
+        let what = format!("the key's file {}", kept.file.display());
+        return Err(not_read(what, said));
     }
     Ok(SigningKey {
         name: kept.name,
@@ -243,6 +251,7 @@ fn signing_key_text(out: &mut dyn Write, key: &SigningKey) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
     use std::path::Path;
 
     use serde_json::json;
@@ -288,10 +297,14 @@ mod tests {
         }
     }
 
-    /// The file of `key` under `at`, of which the public half alone is
-    /// there: what reads the private one fails.
+    /// The file of `key` under `at`: its public half, and in place of the
+    /// private one a file that no one may open.
     fn file(at: &Path, name: &str, key: &SoftKey) -> PathBuf {
         let file = at.join(name);
+        if !file.exists() {
+            std::fs::write(&file, "").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
+        }
         std::fs::write(
             weir_sign::public_key_path(&file),
             format!("{} a comment\n", key.line()),
@@ -454,6 +467,35 @@ mod tests {
             }
             keep(&of, &named, None).unwrap();
             assert_eq!(signing_key(&of).unwrap().name, "one");
+        });
+    }
+
+    /// The public half stays, and the file that signs is gone, is a folder,
+    /// or is a link to a file that is gone.
+    #[test]
+    fn a_key_whose_file_is_not_there_is_unreadable_naming_the_file() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            of.append(None, &first(&plain(1))).unwrap();
+            let key = file(&at, "one", &plain(1));
+            keep(&of, &key, None).unwrap();
+            let unread = || match signing_key(&of) {
+                Err(SeamError::Unreadable(not)) => {
+                    assert!(not.what.contains("the key's file"), "{not:?}");
+                    assert!(not.what.ends_with("one"), "{not:?}");
+                }
+                other => panic!("no file answered {other:?}"),
+            };
+            let away = at.join("away");
+            std::fs::rename(&key, &away).unwrap();
+            unread();
+            std::fs::create_dir(&key).unwrap();
+            unread();
+            std::fs::remove_dir(&key).unwrap();
+            std::os::unix::fs::symlink(&away, &key).unwrap();
+            assert_eq!(signing_key(&of).unwrap().file, key);
+            std::fs::remove_file(&away).unwrap();
+            unread();
         });
     }
 

@@ -1715,6 +1715,7 @@ pub(super) mod tests {
         };
         ledger.append(None, &first).unwrap();
         let file = state.path().join("id_ed25519");
+        std::fs::write(&file, "no key, which timber never reads").unwrap();
         std::fs::write(weir_sign::public_key_path(&file), key.line().as_str()).unwrap();
         keep(&ledger, &file, None).unwrap();
         drop(ledger);

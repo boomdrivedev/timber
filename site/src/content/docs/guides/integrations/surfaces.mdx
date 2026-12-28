@@ -404,8 +404,10 @@ The key that signs:
 ```
 
 `file` is what `ssh-keygen -Y sign -f` takes, and `touch` says whether the
-key asks for one. timber reads the public half beside the file, and never
-the file.
+key asks for one. timber reads the public half beside the file. It looks
+whether the file is there, and never opens it, so it cannot say whether the
+two halves are of one key. After signing, check that the signature is by
+`key`.
 
 | `answer` | what it means | the command's exit |
 |---|---|---|
