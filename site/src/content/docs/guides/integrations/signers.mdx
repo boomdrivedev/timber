@@ -843,8 +843,8 @@ warning: one key signs as an owner; a lost key leaves no owner who can sign
 
 `timber keys add --me --ssh-key <file> --key <file>` registers the
 owner's next key, a security key or a plain SSH key, signed by a
-standing owner key and by the new key itself. Say whose key it is:
-`--me` for your own, `--machine <name>` for a machine's. With neither, or
+standing owner key and by the new key itself. Say which key it
+is: `--me` for your own, `--machine <name>` for a machine's. With neither, or
 with both, timber refuses and names both. A key the ledger has held,
 standing or revoked, is never registered again, and while two keys sign
 as an owner a third is refused. Each change is refused before any key

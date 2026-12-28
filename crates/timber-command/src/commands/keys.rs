@@ -23,7 +23,9 @@
 //! a-person-revokes-their-own-key-and-an-owner-revokes-any-members,
 //! a-person-signs-each-act-with-the-key-itself). An add that names neither
 //! `--me` nor `--machine`, or both, is refused naming both, so no key is
-//! taken as a person's unsaid. A machine's SSH key is
+//! taken as a person's unsaid. `--me` names no person: the ledger gives
+//! them from `--key`'s key (who-signed-is-read-from-the-key,
+//! a-local-trust-domain-holds-one-person-its-owner). A machine's SSH key is
 //! read from its public key file, and a KMS key's public half from KMS
 //! with the host's credentials, through the key service signer's client.
 //!
@@ -1865,10 +1867,11 @@ mod tests {
         }
     }
 
-    /// Whose key it is is asked for and never guessed (principal-keys:
-    /// timber keys add says whose key it registers).
+    /// Whether a key is the person's own or a machine's is asked for and
+    /// never guessed (principal-keys: timber keys add takes a person's own
+    /// key or a machine's, as its flag says).
     #[test]
-    fn keys_add_names_whose_key_it_is_or_is_refused_naming_both() {
+    fn keys_add_with_neither_me_nor_a_machine_or_with_both_is_refused_naming_both() {
         let key = ["--ssh-key", "a", "--key", "owner"];
         for whose in [vec![], vec!["--me", "--machine", "m"]] {
             let line = [vec!["timber", "keys", "add"], whose, key.to_vec()].concat();

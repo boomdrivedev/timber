@@ -135,13 +135,12 @@ as `timber init` refuses a third owner key.
 - **WHEN** two standing keys sign as the owner, and `timber keys add --me --ssh-key third --key owner` runs
 - **THEN** it exits 1 saying that two keys sign as an owner, no key is asked for a signature, and the ledger holds what it held
 
-### Requirement: timber keys add says whose key it registers
+### Requirement: timber keys add takes a person's own key or a machine's, as its flag says
 
 `timber keys add` SHALL take exactly one of `--me`, for the person's own
 key, and `--machine <name>`, for a machine's. With neither, or with
 both, it SHALL be refused before any key is read, naming both flags, and
 SHALL never take the key as a person's (`no-one-adds-a-key-for-another-person`).
-`--me` SHALL take the new key by `--ssh-key` alone.
 
 #### Scenario: Neither flag
 
@@ -152,6 +151,19 @@ SHALL never take the key as a person's (`no-one-adds-a-key-for-another-person`).
 
 - **WHEN** `timber keys add --me --machine delta --ssh-key delta.pub --key owner` runs
 - **THEN** it is refused naming `--me` and `--machine`, no key is asked for a signature, and the ledger holds what it held
+
+### Requirement: --me names no person
+
+`--me` SHALL take no value and name no person: the ledger gives the
+person from the standing key that `--key` names
+(`who-signed-is-read-from-the-key`), who is a local domain's one owner
+(`a-local-trust-domain-holds-one-person-its-owner`). `--me` SHALL take
+the new key by `--ssh-key` alone.
+
+#### Scenario: A key in a key service as a person's own
+
+- **WHEN** `timber keys add --me --kms <key ARN> --key owner` runs
+- **THEN** it is refused, no key is asked for a signature, and the ledger holds what it held
 
 ### Requirement: A key that stands for no person adds no person's key
 
