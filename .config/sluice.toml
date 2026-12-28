@@ -49,6 +49,7 @@ require = [
   # With each output's task back, a bolt's version carries the files a version
   # of main does.
   # "#check-fast",
+  # "#check-tools",
   # "cli:dist-x86_64-linux",
   # "cli:dist-aarch64-linux",
   # "cli:dist-aarch64-darwin",
@@ -73,6 +74,7 @@ trust = ["sessions", "forge"]
 require = [
   "#check-static",
   "#check-fast",
+  "#check-tools",
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
   "cli:dist-aarch64-darwin",

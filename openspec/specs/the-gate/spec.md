@@ -209,12 +209,12 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 - **WHEN** timber's build takes `option-ext` under MPL-2.0, and then a crate of another name under MPL-2.0
 - **THEN** `root:lint-cargo-deny` passes the first, and fails the second naming MPL-2.0
 
-### Requirement: Every gate requires the static layer, and main's the fast layer and the archives
+### Requirement: Every gate requires the static layer, and main's the fast layer, the tools layer and the archives
 
 timber's `.config/sluice.toml` SHALL require `#check-static` of `bolt/*`
-and of `main`, and of `main` alone `#check-fast` and each output's task: a
-bolt's slow tests run elsewhere, before it goes to main. No gate SHALL
-require `nix:build`, `#check-timber`, `#check-tools` or a live check's tag,
+and of `main`, and of `main` alone `#check-fast`, `#check-tools` and each
+output's task: a bolt's slow tests run elsewhere, before it goes to main.
+No gate SHALL require `nix:build`, `#check-timber` or a live check's tag,
 which are run by hand. The tasks tagged `check-static` SHALL be the format,
 lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
 (core.25).
@@ -222,7 +222,7 @@ lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `#check-tools`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else
 
 #### Scenario: The static checks
 
