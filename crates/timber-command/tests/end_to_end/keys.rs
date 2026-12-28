@@ -114,7 +114,8 @@ fn keys_add_of_a_key_of_another_type_exits_1_naming_its_type_before_any_key_sign
         &[
             "keys",
             "add",
-            "--security-key",
+            "--me",
+            "--ssh-key",
             other.to_str().unwrap(),
             "--key",
             key.to_str().unwrap(),

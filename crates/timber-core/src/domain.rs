@@ -1549,7 +1549,7 @@ pub fn owner_keys_warning(domain: &Domain) -> Option<String> {
 }
 
 /// The warning of `timber keys` while one key signs as an owner.
-pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second key: timber keys add --security-key <file> --key <file>";
+pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second key: timber keys add --me --ssh-key <file> --key <file>";
 
 /// The warning of `timber keys` while no key signs as an owner.
 pub const NO_OWNER_KEY: &str =
@@ -1691,7 +1691,7 @@ fn signed_and_appended(
     ledger.append(Some(&ask.head), &event)
 }
 
-/// `timber keys add --security-key <new> --key <by>` over the trust
+/// `timber keys add --me --ssh-key <new> --key <by>` over the trust
 /// domain's ledger `ledger`, each key asked through `keys`, at `at`: the
 /// person's next key, registered by an entry that `by`, a key
 /// that stands for the person, signs, and that `new` signs too
@@ -1715,9 +1715,9 @@ pub fn add_person_key(
             a_persons_key()
         )
     })?;
-    let new = signing(keys, "--security-key", new, &|found| {
+    let new = signing(keys, "--ssh-key", new, &|found| {
         format!(
-            "--security-key {} is a key of type {found}, and a person's key is {}",
+            "--ssh-key {} is a key of type {found}, and a person's key is {}",
             new.path.display(),
             a_persons_key()
         )

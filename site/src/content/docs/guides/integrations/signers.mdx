@@ -866,12 +866,14 @@ $ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
 touch your security key to revoke the key SHA256:Cd2…
 revoked sk-ecdsa-sha2-nistp256@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 5
 warning: one key signs as an owner; a lost key leaves no owner who can sign
-  add a second key: timber keys add --security-key <file> --key <file>
+  add a second key: timber keys add --me --ssh-key <file> --key <file>
 ```
 
-`timber keys add --security-key <file> --key <file>` registers the
+`timber keys add --me --ssh-key <file> --key <file>` registers the
 owner's next key, a security key or a plain SSH key, signed by a
-standing owner key and by the new key itself. A key the ledger has held,
+standing owner key and by the new key itself. Say which key it
+is: `--me` for your own, `--machine <name>` for a machine's. With neither, or
+with both, timber refuses and names both. A key the ledger has held,
 standing or revoked, is never registered again, and while two keys sign
 as an owner a third is refused. Each change is refused before any key
 signs where its rule does not hold, and is appended only after the head
