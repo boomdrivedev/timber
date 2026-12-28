@@ -30,8 +30,8 @@ use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Executor,
-    Moved, Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Unbuilt, UnknownKey, Version, Why, IN_TOTO,
+    Moved, Publish, Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, Unbuilt, UnknownKey, Version, Why, IN_TOTO,
 };
 use timber_verify::checking::Versions;
 
@@ -43,7 +43,7 @@ use crate::check::{self, promotion_of, Gathered, Lacks, Subject, WhyWanting};
 use crate::counted::{self, Counted, Waits};
 use crate::moves::{dropped, Counting, Moves};
 use crate::repair::brought;
-use crate::stored;
+use crate::stored::{self, Stored};
 use crate::After;
 use crate::{
     also, answer_json, chosen, declared, policy_at, recorded, Followed, History, Landed, Refusing,
@@ -1293,7 +1293,8 @@ pub(crate) fn kept(
 /// moved to the head's index in the store the head's record names, from
 /// the index the head moved from where that version's record names the
 /// same store, and from where that store names it otherwise, a race lost
-/// on it reported and repaired
+/// on it reported and repaired from the head read and checked anew, so a
+/// later move of the channel is never written over ([`brought`])
 /// (a-name-moves-only-from-the-digest-it-is-expected-at,
 /// a-store-profile-declares-whether-its-names-take-a-condition). A store
 /// that takes no write answers in its own words, naming it, and nothing is
@@ -1309,33 +1310,18 @@ pub fn mirror(
 ) -> SeamResult<Mirrored> {
     let channel = &listed.channel;
     let drive_store = seams.drive_store.as_ref();
-    let chain = held(drive_store, channel)?;
-    if let Some(envelope) = chain.last() {
-        let moves = Moves::of(seams, history, at_head, listed, required);
-        moves.told(envelope, &promotion_of(channel, envelope)?, None)?;
-    }
-    let records = stored::records(seams, &channel.component_name())?;
     let mut attached = Vec::new();
-    let mut head = None;
-    for envelope in chain {
-        let promotion = promotion_of(channel, &envelope)?;
-        let digest = envelope.digest();
-        let to = stored::of_index_among(seams, &records, &promotion.to.index)?;
-        let on = to.store().claims_of(&promotion.to.index)?;
-        if !on.iter().any(|e| e.digest() == digest) {
-            to.store().attach(&promotion.to.index, &envelope)?;
-            attached.push(digest);
-        }
-        head = Some(promotion);
-    }
-    let Some(head) = head else {
-        return Err(SeamError::absent(
-            &drive_store_source(),
-            format!("chain of {channel}"),
-        ));
+    let mut bring = |chain| {
+        let moves = Moves::of(seams, history, at_head, listed, required);
+        headed(seams, channel, &moves, chain, &mut attached)
     };
+    let Headed {
+        mut claim,
+        promotion: head,
+        records,
+        at,
+    } = bring(held(drive_store, channel)?)?;
     let name = channel_name(channel);
-    let at = stored::of_index_among(seams, &records, &head.to.index)?;
     let expected = match &head.from {
         None => None,
         Some(from) if stored::of_index_among(seams, &records, &from.index)?.name == at.name => {
@@ -1347,9 +1333,70 @@ pub fn mirror(
             Err(not) => return Err(not),
         },
     };
-    // The name moves to the head that was checked, and no head is read again.
-    let name = brought(at.store(), &name, head.to.index, expected.as_ref())?;
+    // The index that the chain's head is about now. A head recorded since the
+    // last read is checked, and its claim attached, before a name moves to it.
+    let mut newest = Some(head.to.index.clone());
+    let now = || {
+        let chain = held(drive_store, channel)?;
+        if chain.last().map(Envelope::digest).as_ref() != Some(&claim) {
+            let later = bring(chain)?;
+            newest = (later.at.name == at.name).then_some(later.promotion.to.index);
+            claim = later.claim;
+        }
+        Ok(newest.clone())
+    };
+    let name = brought(at.store(), &name, head.to.index, expected.as_ref(), now)?;
     Ok(Mirrored { attached, name })
+}
+
+/// A chain's head once it counts and the store holds each claim of its chain:
+/// its claim's digest, its promotion, the component's records, and the version
+/// that it is about in the store its record names.
+struct Headed<'a> {
+    claim: Digest,
+    promotion: Promotion,
+    records: Vec<Publish>,
+    at: Stored<'a>,
+}
+
+/// The head of `chain`, `channel`'s, checked by `moves` before anything is
+/// written, and each claim of the chain attached where it is not, its digest
+/// added to `attached`; absent for an empty chain.
+fn headed<'a>(
+    seams: &'a Seams,
+    channel: &ChannelId,
+    moves: &Moves,
+    chain: Vec<Envelope>,
+    attached: &mut Vec<Digest>,
+) -> SeamResult<Headed<'a>> {
+    let Some(last) = chain.last() else {
+        return Err(SeamError::absent(
+            &drive_store_source(),
+            format!("chain of {channel}"),
+        ));
+    };
+    let (claim, promotion) = (last.digest(), promotion_of(channel, last)?);
+    moves.told(last, &promotion, None)?;
+    let records = stored::records(seams, &channel.component_name())?;
+    for envelope in chain {
+        let index = promotion_of(channel, &envelope)?.to.index;
+        let digest = envelope.digest();
+        let to = stored::of_index_among(seams, &records, &index)?;
+        let on = to.store().claims_of(&index)?;
+        if !on.iter().any(|e| e.digest() == digest) {
+            to.store().attach(&index, &envelope)?;
+            if !attached.contains(&digest) {
+                attached.push(digest);
+            }
+        }
+    }
+    let at = stored::of_index_among(seams, &records, &promotion.to.index)?;
+    Ok(Headed {
+        claim,
+        promotion,
+        records,
+        at,
+    })
 }
 
 /// `channel` as its chain holds it, asked of the drive store alone: nothing

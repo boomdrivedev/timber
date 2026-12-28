@@ -213,6 +213,9 @@ fn store(out: &mut dyn Write, store: &SeamResult<Mirrored>) -> io::Result<()> {
     let name = match &mirrored.name {
         Followed::Moved { .. } => "the store followed".to_string(),
         Followed::There { .. } => "the store held it already".to_string(),
+        Followed::LostRace { found, to } if found.as_ref() == Some(to) => format!(
+            "this move lost the race for the channel's name: a later move had taken it to {to}, and the store was left there"
+        ),
         Followed::LostRace { found, .. } => format!(
             "the store followed, moving the channel's name back from {}, where another writer had moved it",
             found

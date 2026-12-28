@@ -17,8 +17,8 @@ use timber_core::{
 use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
     channel_name, Approvers, Audience, Chain, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Name, Promotion, Read,
-    SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    ComponentName, Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Promotion, Read,
+    SeamError, SeamResult, Seams, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::core::publish::{one, passing};
@@ -36,6 +36,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[109],
             run: a_race_lost_on_a_channels_name,
+        },
+        Scenario {
+            name: "two moves of one channel at once",
+            plays: None,
+            cites: &[109],
+            run: two_moves_of_one_channel_at_once,
         },
         Scenario {
             name: "S6 a version promoted to stable",
@@ -170,19 +176,10 @@ fn two_indexes(world: &FakeWorld) -> (Version, Digest, Digest) {
     (version, index, other)
 }
 
-fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
-    let (version, index, other) = two_indexes(world);
-    world.channel_policy(STABLE, false, None);
-    world.promote_fake_by_person(STABLE, version.as_str());
-
-    let name = Name::new(STABLE);
-    let store: &dyn Store = &world.fakes.store;
-    ok(store.name(&name, &other, None), "another writer's move");
-    let written = world.writes().len();
-    let appended = world.fakes.drive_store.calls().len();
-
-    let (seams, history) = (world.seams(), world.history());
-    let policy = seams.policy.as_ref();
+/// The store brought to `stable`'s chain through `seams`, as a move of it
+/// brings it.
+fn brought_to_stables_chain(world: &FakeWorld, seams: &Seams) -> Mirrored {
+    let (history, policy) = (world.history(), seams.policy.as_ref());
     let head = ok(history.head(&world.main), "main's head");
     let at_head = ok(
         Landed::check(seams.landing.as_ref(), &world.main, &head),
@@ -197,10 +194,74 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
         policy_at(policy, &at_head, &Audience::Channel(channel)),
         "stable's policy",
     );
-    let answer = ok(
-        mirror(&seams, &history, &at_head, &listed, &required),
+    ok(
+        mirror(seams, &history, &at_head, &listed, &required),
         "the move from the promotion chain",
-    );
+    )
+}
+
+/// `stable` moved to 0.1.0 and then to 0.2.0, the second recorded after the
+/// first mover read the chain: the name ends at the second's index, whether
+/// or not the second mover's name was in the store first, and the first mover
+/// is told of the race that it lost.
+fn two_moves_of_one_channel_at_once(world: &FakeWorld) {
+    for named_first in [true, false] {
+        let world = if named_first {
+            world
+        } else {
+            &FakeWorld::new()
+        };
+        let (_, second) = two_versions(world);
+        world.promote_fake_by_person(STABLE, "0.1.0");
+        world.promote_fake_by_person(STABLE, "0.2.0");
+        let name = channel_name(&stable());
+        let store: &dyn Store = &world.fakes.store;
+        if named_first {
+            ok(store.name(&name, &second, None), "the second mover's name");
+        }
+        let written = world.writes().len();
+        let mut seams = world.seams();
+        seams.drive_store = Box::new(Watching {
+            inner: world.fakes.drive_store.clone(),
+            store: world.fakes.store.clone(),
+            at: Rc::default(),
+            behind: Cell::new(true),
+        });
+        let answer = brought_to_stables_chain(world, &seams);
+        let expected = if named_first {
+            Followed::LostRace {
+                found: Some(second.clone()),
+                to: second.clone(),
+            }
+        } else {
+            Followed::Moved { to: second.clone() }
+        };
+        assert_eq!(answer.name, expected, "the first mover's answer");
+        assert_eq!(
+            ok(store.resolve(&name), "resolve"),
+            second,
+            "the first move's name stands over the second's"
+        );
+        let moves = world.writes().split_off(written);
+        let from_second = moves.iter().any(
+            |write| matches!(write, Write::Name { expected: Some(from), .. } if *from == second),
+        );
+        assert!(!from_second, "the second's name was moved away: {moves:?}");
+    }
+}
+
+fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
+    let (version, index, other) = two_indexes(world);
+    world.channel_policy(STABLE, false, None);
+    world.promote_fake_by_person(STABLE, version.as_str());
+
+    let name = channel_name(&stable());
+    let store: &dyn Store = &world.fakes.store;
+    ok(store.name(&name, &other, None), "another writer's move");
+    let written = world.writes().len();
+    let appended = world.fakes.drive_store.calls().len();
+
+    let answer = brought_to_stables_chain(world, &world.seams());
     assert_eq!(
         answer.name,
         Followed::LostRace {
@@ -324,11 +385,14 @@ fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
 }
 
 /// A drive store that records, when it is asked to append, how many writes the
-/// store had been asked by then, the world's own among them.
+/// store had been asked by then, the world's own among them; and, where it is
+/// `behind`, answers its first read of a chain without the last claim, as a
+/// read made just before that claim was appended.
 struct Watching {
     inner: FakeDriveStore,
     store: FakeStore,
     at: Rc<Cell<Option<usize>>>,
+    behind: Cell<bool>,
 }
 
 impl DriveStore for Watching {
@@ -352,7 +416,11 @@ impl DriveStore for Watching {
         self.inner.append(c, p, d)
     }
     fn chain(&self, c: &ChannelId) -> SeamResult<Chain> {
-        self.inner.chain(c)
+        let mut chain = self.inner.chain(c)?;
+        if self.behind.take() {
+            chain.claims.pop();
+        }
+        Ok(chain)
     }
     fn record(&self, r: &timber_seams::Record) -> SeamResult<()> {
         self.inner.record(r)
@@ -431,6 +499,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         inner: world.fakes.drive_store.clone(),
         store: world.fakes.store.clone(),
         at: at.clone(),
+        behind: Cell::new(false),
     });
     let answer = timber_core::record_signed(
         &seams,

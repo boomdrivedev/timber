@@ -27,8 +27,9 @@ pub enum Followed {
     /// already, and nothing was written.
     There { at: Digest },
     /// Another writer had moved the name to `found`, or away from every
-    /// digest; the name was moved once from there to `to`, the digest
-    /// the head promotion is about
+    /// digest. The name is at `to`, the digest that the head read after
+    /// the race is about: moved there from `found`, or left there where
+    /// `found` is `to`, the version of a later move of the channel
     /// (a-store-profile-declares-whether-its-names-take-a-condition).
     LostRace { found: Option<Digest>, to: Digest },
 }
@@ -76,32 +77,73 @@ pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<(E
 }
 
 /// `name`, the store name a channel takes, moved from `expected` to `to`,
-/// the index of a head that the caller read and checked: nothing of a chain
-/// is read here, and the core moves a channel's name through
-/// [`mirror`](crate::promotion::mirror), which checks the head first
-/// (each-apply-checks-the-whole-move-it-runs,
-/// a-store-profile-declares-whether-its-names-take-a-condition). A refusal
-/// naming `to` is the name already there; one naming any other is a lost
-/// race, answered with where the name was found after one move from there
-/// to `to`, whose own refusal is the answer. The caller's move is never
-/// retried.
+/// the index of a head that the caller read and checked. The core moves a
+/// channel's name through [`mirror`](crate::promotion::mirror), which checks
+/// the head first (each-apply-checks-the-whole-move-it-runs).
+///
+/// `head` reads and checks the chain's head anew, and answers the index it is
+/// about, `None` where another store holds that index. It is asked after each
+/// move of the name and after a lost race, so the name is left at the version
+/// of the newest head, and a later move that counts is never written over:
+///
+/// - A refusal naming `to` is the name already there.
+/// - One naming any other digest is a lost race, answered with where the name
+///   was found. The name is moved from there to the head read anew, or left
+///   where it is when it is at that head already. A second lost race is the
+///   answer, and nothing is retried.
+/// - A move made while a later one was recorded is followed by a move from
+///   `to` to the later one's index, since a store whose names take no
+///   condition can put the earlier name over the later one.
+///
+/// (a-name-moves-only-from-the-digest-it-is-expected-at,
+/// a-store-profile-declares-whether-its-names-take-a-condition)
 pub(crate) fn brought(
     store: &dyn Store,
     name: &Name,
     to: Digest,
     expected: Option<&Digest>,
+    mut head: impl FnMut() -> SeamResult<Option<Digest>>,
 ) -> SeamResult<Followed> {
-    let found = match store.name(name, &to, expected) {
-        Ok(()) => return Ok(Followed::Moved { to }),
-        Err(SeamError::Refused(r)) => match &r.why {
-            Why::NameAt { at: Some(at) } if *at == to => return Ok(Followed::There { at: to }),
-            Why::NameAt { at } => at.clone(),
-            _ => return Err(SeamError::Refused(r)),
-        },
-        Err(not) => return Err(not),
-    };
-    store.name(name, &to, found.as_ref())?;
-    Ok(Followed::LostRace { found, to })
+    let (mut to, mut expected) = (to, expected.cloned());
+    let mut lost: Option<Option<Digest>> = None;
+    loop {
+        match store.name(name, &to, expected.as_ref()) {
+            Ok(()) => match head()? {
+                Some(now) if now != to => expected = Some(std::mem::replace(&mut to, now)),
+                _ => {
+                    return Ok(match lost {
+                        None => Followed::Moved { to },
+                        Some(found) => Followed::LostRace { found, to },
+                    })
+                }
+            },
+            Err(SeamError::Refused(r)) => {
+                let Why::NameAt { at: found } = &r.why else {
+                    return Err(SeamError::Refused(r));
+                };
+                if found.as_ref() == Some(&to) {
+                    return Ok(match lost {
+                        None => Followed::There { at: to },
+                        Some(found) => Followed::LostRace { found, to },
+                    });
+                }
+                if lost.is_some() {
+                    return Err(SeamError::Refused(r));
+                }
+                let found = found.clone();
+                let Some(now) = head()? else {
+                    return Err(SeamError::Refused(r));
+                };
+                if found.as_ref() == Some(&now) {
+                    return Ok(Followed::LostRace { found, to: now });
+                }
+                to = now;
+                expected.clone_from(&found);
+                lost = Some(found);
+            }
+            Err(not) => return Err(not),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -209,7 +251,9 @@ mod tests {
         let store = FakeStore::new();
         store.name(&channel_name(), &head, None).unwrap();
         assert_eq!(
-            brought(&store, &channel_name(), head.clone(), Some(&before)),
+            brought(&store, &channel_name(), head.clone(), Some(&before), || {
+                panic!("the head was read again")
+            }),
             Ok(Followed::There { at: head.clone() })
         );
         assert_eq!(names(&store), 2, "more than the caller's move was asked");
@@ -286,7 +330,8 @@ mod tests {
             asked: Cell::new(0),
         };
         store.inner.name(&channel_name(), &other, None).unwrap();
-        match brought(&store, &channel_name(), head, Some(&before)) {
+        let still = || Ok(Some(head.clone()));
+        match brought(&store, &channel_name(), head.clone(), Some(&before), still) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::NameAt {
@@ -297,5 +342,56 @@ mod tests {
         }
         assert_eq!(store.asked.get(), 2, "a move was retried");
         assert_eq!(store.resolve(&channel_name()), Ok(again));
+    }
+
+    /// Two people move one channel, and the later move's name is in the
+    /// store first: the earlier mover leaves it there and says so.
+    #[test]
+    fn a_later_moves_name_is_left_where_it_is_and_the_race_reported() {
+        let (before, head, later) = digests();
+        let store = FakeStore::new();
+        store.name(&channel_name(), &later, None).unwrap();
+        let now = || Ok(Some(later.clone()));
+        assert_eq!(
+            brought(&store, &channel_name(), head, Some(&before), now),
+            Ok(Followed::LostRace {
+                found: Some(later.clone()),
+                to: later.clone()
+            })
+        );
+        assert_eq!(names(&store), 2, "the later move's name was written over");
+        assert_eq!(store.resolve(&channel_name()), Ok(later));
+    }
+
+    /// A move recorded while this one was made: the name goes on to it.
+    #[test]
+    fn a_move_recorded_while_the_name_moved_is_followed() {
+        let (before, head, later) = digests();
+        let store = FakeStore::new();
+        store.name(&channel_name(), &before, None).unwrap();
+        let now = || Ok(Some(later.clone()));
+        assert_eq!(
+            brought(&store, &channel_name(), head, Some(&before), now),
+            Ok(Followed::Moved { to: later.clone() })
+        );
+        assert_eq!(store.resolve(&channel_name()), Ok(later));
+    }
+
+    /// A lost race whose newest head is in another store writes nothing here.
+    #[test]
+    fn a_race_lost_to_a_head_in_another_store_is_the_stores_refusal() {
+        let (before, head, other) = digests();
+        let store = FakeStore::new();
+        store.name(&channel_name(), &other, None).unwrap();
+        match brought(&store, &channel_name(), head, Some(&before), || Ok(None)) {
+            Err(SeamError::Refused(r)) => assert_eq!(
+                r.why,
+                Why::NameAt {
+                    at: Some(other.clone())
+                }
+            ),
+            answer => panic!("answered {answer:?}"),
+        }
+        assert_eq!(store.resolve(&channel_name()), Ok(other));
     }
 }
