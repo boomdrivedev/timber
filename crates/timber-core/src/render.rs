@@ -28,9 +28,9 @@
 //! (a-claim-counts-only-through-a-signer-the-policy-names,
 //! a-channel-move-is-signed-by-whoever-makes-it). A promotion counts
 //! under any policy only as each apply counts its move, by the check's own
-//! tests: a `ci` move made in a run on the layout's governed branch, the
-//! branch its sync runs for, with the version's build record on that
-//! branch, and a `person` move signed by a member in no run
+//! tests: a `ci` move by a key that is listed, or by a workflow in a run on
+//! the layout's governed branch, the branch its sync runs for, with the
+//! version's build record, and a `person` move signed by a member in no run
 //! (a-given-layout-admits-what-a-counted-move-reached,
 //! offering-is-never-trusting). An acceptance a store
 //! still holds counts for nothing. Every version

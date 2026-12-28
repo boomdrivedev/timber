@@ -3,7 +3,7 @@
 //! binding, and answered for a member to sign; the move a member signed
 //! recorded as made, checked as every check checks it, held in the promotion chain
 //! before anything is written to the store; the policy's move, which
-//! main's CI job signs; the store rewritten from the promotion chain; and a channel
+//! one of the channel's promoters signs; the store rewritten from the promotion chain; and a channel
 //! read from its chain alone
 //! (a-yes-that-moves-a-channel-is-the-members-signed-ask, (a-claim-counts-only-through-a-signer-the-policy-names,
 //! offering-is-never-trusting,
@@ -405,7 +405,7 @@ fn asking(
 /// branch's landed head for its component, and its policy read there;
 /// the channel's chain read; and the move checked as every check checks
 /// it, as an apply does: its signature told through the channel's
-/// approvers, a member's made in no CI job's run ([`check::signed`],
+/// approvers, a member's made in no run ([`check::signed`],
 /// [`check::ran`]); the predecessor it names the chain's head, refused
 /// [`Why::NotHead`] naming the head and the move otherwise and never
 /// retried, the
@@ -649,7 +649,7 @@ pub(crate) enum Asking<'a> {
         to: &'a To,
         from: Option<&'a Version>,
     },
-    /// The policy's move, which main's CI job makes, `to` the version and
+    /// The policy's move, which a promoter makes, `to` the version and
     /// index a publish resolved or the installations' reports named, read
     /// with no name resolved; `signer`, the host's, one of the channel's
     /// promoters, recorded as who asked whatever approvers the channel
