@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use weir_schema::{check, Form, Outputs};
 
 /// The variable the shell names the pinned published set's folder in.
-pub const PUBLISHED: &str = "TIMBER_PUBLISHED_SCHEMAS";
+pub const PUBLISHED: &str = "TIMBER_LEDGER_SCHEMAS";
 
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

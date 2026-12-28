@@ -20,9 +20,10 @@ const LATER_AT: &str = "2026-12-13T09:01:00Z";
 /// The ARN of a machine's key in KMS, of the published form.
 const ARN: &str = "arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
 
-/// The owner's security key, made in software from `seed`.
+/// The owner's plain key, made in software from `seed`, of no seed that a
+/// machine's key is made from.
 fn owner(seed: u8) -> SoftKey {
-    SoftKey::new(SoftType::Ed25519Sk, seed)
+    SoftKey::new(SoftType::Plain, 100 + seed)
 }
 
 /// `key`'s signature over `message`, as a key event's.

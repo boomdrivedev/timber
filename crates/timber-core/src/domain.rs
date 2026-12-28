@@ -8,10 +8,13 @@
 //! [`read`] replays the ledger from its first entry, and counts an entry
 //! only where each signature that its rule asks verifies through
 //! weir-sign's check in the namespace [`NAMESPACE`], over the message
-//! rebuilt from the entry's own fields, with the user-presence flag, by a
-//! key that stands at its place, and where it names its principal's last
-//! key event and a head the ledger held
+//! rebuilt from the entry's own fields, by a key that stands at its place,
+//! a security key's with the user-presence flag, and where it names its
+//! principal's last key event and a head the ledger held. A person's key
+//! is a security key or a plain SSH key, `ssh-ed25519`, whose signature
+//! marks no touch, and each counts as its person's
 //! (a-key-event-counts-only-with-its-domains-proof,
+//! timbers-key-store-decides-which-key-signs,
 //! each-principals-key-events-form-their-own-chain,
 //! a-person-signs-each-act-with-the-key-itself,
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
@@ -21,9 +24,9 @@
 //! domain's first entry and registers the owner's second key, or answers
 //! the domain the host has.
 //!
-//! Each message is the one that the published stable schema's event of
-//! the ledger's version 2 describes, over the event's fields and the
-//! head read
+//! Each message is the one that the published schema's event describes,
+//! an owner's key's of the ledger's version 4 and a machine's of its
+//! version 2, over the event's fields and the head read
 //! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
 //! a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger),
 //! its lines each ending in a newline: the first
@@ -458,17 +461,22 @@ fn public_key(line: &KeyLine) -> Result<PublicKey, String> {
         .map_err(|error| format!("its key {} is not an OpenSSH public key: {error}", line))
 }
 
-/// That `signature` verifies over `message` by `key`, in [`NAMESPACE`],
-/// with the user-presence flag; or the check's words why not.
+/// That `signature` verifies over `message` by `key`, in [`NAMESPACE`], a
+/// security key's with the user-presence flag; or the check's words why
+/// not. A plain key's marks no touch, and counts as its holder's
+/// (timbers-key-store-decides-which-key-signs).
 fn verifies(key: &KeyLine, message: &[u8], signature: &Sshsig) -> Result<(), String> {
     let public = public_key(key)?;
-    match weir_sign::verify(NAMESPACE, &public, message, signature.as_str()) {
-        Ok(Touch::Yes) => Ok(()),
-        Ok(Touch::No) => Err(format!(
-            "its key {key} is a plain key, which signs with no touch"
-        )),
-        Err(refused) => Err(refused.to_string()),
-    }
+    weir_sign::verify(NAMESPACE, &public, message, signature.as_str())
+        .map(drop)
+        .map_err(|refused| refused.to_string())
+}
+
+/// What a person's key is, as a refusal of a key of another type names it:
+/// one of weir-sign's three types.
+fn a_persons_key() -> String {
+    let [ed25519, ecdsa, plain] = weir_sign::TYPES;
+    format!("a security key, {ed25519} or {ecdsa}, or a plain SSH key, {plain}")
 }
 
 /// The fingerprint of `key`, as a person reads a key's name.
@@ -1249,12 +1257,13 @@ fn not_held(domain: &Domain, key: &KeyLine) -> SeamResult<()> {
     )))
 }
 
-/// The entry that registers `key`, a security key, as the owner's next
-/// key, signed by `by`, a key that stands for the owner, and by `key`
-/// itself, at `at`; refused before any key signs where `by` stands for no
-/// person, `key` is no security key, the ledger holds or held `key`, or
-/// two keys sign as an owner already. A local domain holds one person, so
-/// the person whose key `by` stands for is the owner
+/// The entry that registers `key`, a security key or a plain SSH key, as
+/// the owner's next key, signed by `by`, a key that stands for the owner,
+/// and by `key` itself, at `at`; refused before any key signs where `by`
+/// stands for no person, `key` is of no type of a person's key, the ledger
+/// holds or held `key`, or two keys sign as an owner already. A local
+/// domain holds one person, so the person whose key `by` stands for is the
+/// owner
 /// (no-one-adds-a-key-for-another-person,
 /// a-local-trust-domain-holds-one-person-its-owner).
 pub fn ask_person_key(domain: &Domain, by: &KeyLine, key: &KeyLine, at: &str) -> SeamResult<Ask> {
@@ -1266,12 +1275,11 @@ pub fn ask_person_key(domain: &Domain, by: &KeyLine, key: &KeyLine, at: &str) ->
         )));
     }
     let found = key_type(key);
-    if !weir_sign::TYPES[..2].contains(&found) {
+    if !weir_sign::TYPES.contains(&found) {
         return Err(refused(format!(
-            "{} is a key of type {found}, and a person's key is a security key, {} or {}",
+            "{} is a key of type {found}, and a person's key is {}",
             fingerprint(key),
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            a_persons_key()
         )));
     }
     not_held(domain, key)?;
@@ -1482,7 +1490,7 @@ pub fn owner_keys_warning(domain: &Domain) -> Option<String> {
 }
 
 /// The warning of `timber keys` while one key signs as an owner.
-pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second security key: timber keys add --security-key <file> --key <file>";
+pub const ONE_KEY_SIGNS: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second key: timber keys add --security-key <file> --key <file>";
 
 /// The warning of `timber keys` while no key signs as an owner.
 pub const NO_OWNER_KEY: &str =
@@ -1602,7 +1610,7 @@ fn changed(ledger: &dyn Ledger, written: Option<Entry>, key: &KeyLine) -> SeamRe
 }
 
 /// `ask` signed by `by` and, for a person's key, by `new`, each told
-/// first what its touch signs, held to [`check`] against `domain`, and
+/// first what it signs, held to [`check`] against `domain`, and
 /// appended after the head it was asked at, so a ledger that moved
 /// meanwhile refuses it naming its head
 /// (each-principals-key-events-form-their-own-chain).
@@ -1610,8 +1618,8 @@ fn signed_and_appended(
     ledger: &dyn Ledger,
     domain: &Domain,
     ask: &Ask,
-    by: (&Named, &str),
-    new: Option<(&Named, &str)>,
+    by: (&Named, &Told),
+    new: Option<(&Named, &Told)>,
 ) -> SeamResult<Entry> {
     let signature = by.0.sign(by.1, &ask.message)?;
     let possession = match (new, &ask.possession) {
@@ -1626,12 +1634,12 @@ fn signed_and_appended(
 
 /// `timber keys add --security-key <new> --key <by>` over the trust
 /// domain's ledger `ledger`, each key asked through `keys`, at `at`: the
-/// person's next security key, registered by an entry that `by`, a key
+/// person's next key, registered by an entry that `by`, a key
 /// that stands for the person, signs, and that `new` signs too
 /// (no-one-adds-a-key-for-another-person,
 /// a-later-keys-entry-is-signed-by-a-standing-key-and-by-the-new-key).
-/// Every refusal of [`ask_person_key`], and a key of no security key's
-/// type, comes before any key signs; absent naming `timber init` on a
+/// Every refusal of [`ask_person_key`], and a key of no type of a
+/// person's key, comes before any key signs; absent naming `timber init` on a
 /// host with no domain.
 pub fn add_person_key(
     ledger: &dyn Ledger,
@@ -1643,18 +1651,16 @@ pub fn add_person_key(
     let domain = domain_held(ledger)?;
     let by = signing(keys, "--key", by, &|found| {
         format!(
-            "the key that signs, --key {}, is a key of type {found}, and stands for no person: a person signs with a security key, {} or {}",
+            "the key that signs, --key {}, is a key of type {found}, and stands for no person: a person's key is {}",
             by.path.display(),
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            a_persons_key()
         )
     })?;
     let new = signing(keys, "--security-key", new, &|found| {
         format!(
-            "--security-key {} is a key of type {found}, and a person's key is a security key, {} or {}",
+            "--security-key {} is a key of type {found}, and a person's key is {}",
             new.path.display(),
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            a_persons_key()
         )
     })?;
     let ask = ask_person_key(&domain, &by.line, &new.line, at)?;
@@ -1662,14 +1668,8 @@ pub fn add_person_key(
         ledger,
         &domain,
         &ask,
-        (
-            &by,
-            "touch your security key to register the owner's new security key\n",
-        ),
-        Some((
-            &new,
-            "touch your new security key to sign that the owner holds it\n",
-        )),
+        (&by, &Told::your("register the owner's new key")),
+        Some((&new, &Told::your_nth("new", "sign that the owner holds it"))),
     )?;
     changed(ledger, Some(entry), &new.line)
 }
@@ -1712,7 +1712,7 @@ pub fn add_machine_key(
         &ask,
         (
             &by,
-            &format!("touch your security key to register the machine {machine}'s key\n"),
+            &Told::your(format!("register the machine {machine}'s key")),
         ),
         None,
     )?;
@@ -1764,10 +1764,7 @@ pub fn revoke(
         ledger,
         &domain,
         &ask,
-        (
-            &by,
-            &format!("touch your security key to revoke the key {fingerprint}\n"),
-        ),
+        (&by, &Told::your(format!("revoke the key {fingerprint}"))),
         None,
     )?;
     changed(ledger, Some(entry), &key)
@@ -1800,18 +1797,57 @@ pub struct Initialized {
 /// The warning while fewer than two keys sign as an owner, in two lines:
 /// what it means, and the command that adds the second key
 /// (a-trust-domain-keeps-two-keys-that-sign-as-an-owner).
-pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second security key: timber init --second-key <file> --key <file>";
+pub const ONE_OWNER_KEY: &str = "one key signs as an owner; a lost key leaves no owner who can sign\nadd a second key: timber init --second-key <file> --key <file>";
 
 /// A refusal of `timber init` or of a change of a key, in `said`'s words.
 fn refused(said: impl Into<String>) -> SeamError {
     SeamError::refused(&source(), timber_seams::Why::Said, Some(said.into()))
 }
 
-/// A key named by its file, its signer and its public half's line.
+/// What a key is told before it signs: which of the person's keys it is,
+/// and what it signs.
+struct Told {
+    which: &'static str,
+    signs: String,
+}
+
+impl Told {
+    /// The person's key, which signs to `signs`.
+    fn your(signs: impl Into<String>) -> Told {
+        Told::your_nth("", signs)
+    }
+
+    /// The person's `which` key, such as their second, which signs to
+    /// `signs`.
+    fn your_nth(which: &'static str, signs: impl Into<String>) -> Told {
+        Told {
+            which,
+            signs: signs.into(),
+        }
+    }
+
+    /// The words the person reads: a security key's ask for its touch, and
+    /// a plain key's say that it signs with none
+    /// (timbers-key-store-decides-which-key-signs).
+    fn words(&self, touch: Touch) -> String {
+        let Told { which, signs } = self;
+        let gap = if which.is_empty() { "" } else { " " };
+        match touch {
+            Touch::Yes => format!("touch your {which}{gap}security key to {signs}\n"),
+            Touch::No => format!(
+                "your {which}{gap}key is asked to {signs}; this key signs with no touch: each act it signs says so\n"
+            ),
+        }
+    }
+}
+
+/// A key named by its file, its signer, its public half's line and whether
+/// it signs with a touch.
 struct Named<'k> {
     key: weir_sign::Key,
     signer: Box<dyn weir_sign::Signer + 'k>,
     line: KeyLine,
+    touch: Touch,
 }
 
 impl Named<'_> {
@@ -1821,8 +1857,8 @@ impl Named<'_> {
 
     /// The key's signature over `message`, told first what it signs; a
     /// refusal naming the key and the signer's words where it gives none.
-    fn sign(&self, tell: &str, message: &[u8]) -> SeamResult<Sshsig> {
-        self.signer.tell(tell);
+    fn sign(&self, told: &Told, message: &[u8]) -> SeamResult<Sshsig> {
+        self.signer.tell(&told.words(self.touch));
         self.signer
             .sign(NAMESPACE, message)
             .map(Sshsig::new)
@@ -1831,7 +1867,8 @@ impl Named<'_> {
 }
 
 /// The signer of `key`, named by `flag`, refused before any key signs
-/// where its public half cannot be read or is of no security key's type.
+/// where its public half cannot be read or is of no type of a person's
+/// key.
 fn named<'k>(
     keys: &'k dyn weir_sign::Keys,
     flag: &str,
@@ -1840,16 +1877,15 @@ fn named<'k>(
     let file = key.path.display().to_string();
     signing(keys, flag, key, &|found| {
         format!(
-            "{flag} {file} is a key of type {found}, and an owner's key is a security key, {} or {}",
-            weir_sign::TYPES[0],
-            weir_sign::TYPES[1]
+            "{flag} {file} is a key of type {found}, and an owner's key is {}",
+            a_persons_key()
         )
     })
 }
 
 /// The signer of `key`, named by `flag`, refused before any key signs
 /// where its public half cannot be read, and in the words `of_type` gives
-/// a key's type where it is of no security key's type.
+/// a key's type where it is of no type of a person's key.
 fn signing<'k>(
     keys: &'k dyn weir_sign::Keys,
     flag: &str,
@@ -1862,13 +1898,13 @@ fn signing<'k>(
         _ => refused(format!("{flag} {file}: {error}")),
     })?;
     let line = KeyLine::new(weir_sign::key_line(signer.public_key()));
-    if !weir_sign::TYPES[..2].contains(&key_type(&line)) {
-        return Err(refused(of_type(key_type(&line))));
-    }
+    let touch = weir_sign::check_key_type(signer.public_key())
+        .map_err(|_| refused(of_type(key_type(&line))))?;
     Ok(Named {
         key: key.clone(),
         signer,
         line,
+        touch,
     })
 }
 
@@ -1925,11 +1961,11 @@ fn register(
     let head = domain.head.clone();
     let previous = domain.last_key_event.clone();
     let signature = by.sign(
-        "touch your security key to register the owner's second key\n",
+        &Told::your("register the owner's second key"),
         &owner_registered(&domain.digest, &second.line, &previous, &head),
     )?;
     let possession = second.sign(
-        "touch your second security key to sign that the owner holds it\n",
+        &Told::your_nth("second", "sign that the owner holds it"),
         &holds(&domain.digest, &second.line),
     )?;
     let event = KeyEvent::Later {
@@ -1959,7 +1995,7 @@ fn register(
 ///
 /// It reads the domain first, and refuses every case that needs no
 /// signature before any key signs: no `--key` on a host with no domain; a
-/// key whose public half cannot be read or is of no security key's type;
+/// key whose public half cannot be read or is of no type of a person's key;
 /// the same key twice; a third owner key; a second key with no `--key`,
 /// or a `--key` that is no standing owner key. Only then it asks for the
 /// second key, where a `--key` could sign it, and then asks each key to
@@ -1992,7 +2028,7 @@ pub fn init(
         None => {
             let Some(owner) = &key else {
                 return Err(refused(
-                    "the host has no trust domain: name the owner's security key with --key <file>",
+                    "the host has no trust domain: name the owner's key with --key <file>",
                 ));
             };
             if let Some(second) = second.as_ref().filter(|second| same(&key, second)) {
@@ -2015,7 +2051,7 @@ pub fn init(
                 }
             }
             let signature = owner.sign(
-                "touch your security key to sign the domain's first entry\n",
+                &Told::your("sign the domain's first entry"),
                 &domain_made(&owner.line, &request.at),
             )?;
             let event = KeyEvent::First {

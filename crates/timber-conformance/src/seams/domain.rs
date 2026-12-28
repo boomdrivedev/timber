@@ -85,9 +85,10 @@ pub fn scenarios() -> Vec<Scenario<dyn DomainRig>> {
 /// The namespace the group's keys sign in.
 const NAMESPACE: &str = "timber-key";
 
-/// The key made in software from `seed`, of the first security key type.
+/// The plain key made in software from `seed`, whose signature marks no
+/// touch.
 fn key(seed: u8) -> SoftKey {
-    SoftKey::new(SoftType::Ed25519Sk, seed)
+    SoftKey::new(SoftType::Plain, seed)
 }
 
 /// `key`'s signature over `words`.

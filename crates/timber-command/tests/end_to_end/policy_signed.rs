@@ -78,7 +78,7 @@ fn an_owners_signed_policy_counts_on_the_host_until_its_key_is_revoked_before_an
     );
     let head = Revision::new(repo.commit("chore: alice signs for stable"));
     repo.git(&["push", "-q", "origin", MAIN]);
-    let machine = Machine::new(repo, scratch.path().join("a"), state, None, &chuck);
+    let machine = Machine::new(repo, scratch.path().join("a"), state, None);
     let change = format!("changes that wait at {head}");
 
     // The change adding alice waits, chuck its one counted approver.

@@ -21,9 +21,9 @@ fn host() -> SignerId {
     SignerId::new("host")
 }
 
-/// The owner's security key.
+/// The owner's plain key.
 fn owner() -> SoftKey {
-    SoftKey::new(SoftType::Ed25519Sk, 1)
+    SoftKey::new(SoftType::Plain, 1)
 }
 
 /// The machine `delta`'s plain key, the host's.

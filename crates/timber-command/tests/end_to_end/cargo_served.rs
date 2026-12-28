@@ -20,7 +20,7 @@
 //! under a `CARGO_HOME` and `HOME` of the test's own. Needs cargo, so it
 //! is in the tools layer.
 
-use crate::person::{Person, Signs};
+use crate::person::Person;
 use crate::scratch;
 
 use std::fs;
@@ -378,7 +378,6 @@ fn get(address: SocketAddr, path: &str) -> (u16, Vec<u8>) {
 struct Consumer {
     scratch: Scratch,
     cargo: PathBuf,
-    member: Signs,
 }
 
 impl Consumer {
@@ -416,12 +415,7 @@ impl Consumer {
             named,
         ]);
         let cargo = sealed_cargo(&scratch.path());
-        let member = person.signs_in();
-        Consumer {
-            scratch,
-            cargo,
-            member,
-        }
+        Consumer { scratch, cargo }
     }
 
     fn at(&self) -> &Path {
@@ -440,9 +434,7 @@ impl Consumer {
         let mut out = Vec::new();
         let code = run_on(
             &args,
-            &host
-                .bind_for(self.at(), For::Sync)
-                .map(|binding| self.member.over(binding)),
+            &host.bind_for(self.at(), For::Sync),
             self.at(),
             &mut out,
             &Ok(host.clone()),
@@ -546,7 +538,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
     let held = &packed[VERSIONS.iter().position(|v| *v == HELD).unwrap()];
 
     let address = free();
-    let (process, signs) = (host.clone(), person.signs_in());
+    let process = host.clone();
     thread::spawn(move || {
         let bound = process.clone();
         serve_with(
@@ -554,9 +546,7 @@ fn a_consumer_with_no_lockfile_builds_from_the_hosts_process_holding_the_newest_
             &process,
             Duration::from_secs(60),
             &Started::default(),
-            Arc::new(move |checkout: &Path, command| {
-                bound.bind_for(checkout, command).map(|b| signs.over(b))
-            }),
+            Arc::new(move |checkout: &Path, command| bound.bind_for(checkout, command)),
         )
     });
     find_or_start(address, || Ok(())).expect("the test's process answers");

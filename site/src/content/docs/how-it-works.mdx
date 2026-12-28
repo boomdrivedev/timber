@@ -373,8 +373,8 @@ A person's move of `stable` to a version `beta` has held is asked, then
 signed by the person, then recorded. `timber promote <version> --to
 stable` asks it: it checks the move but for its signature and answers
 the move for a person to sign, signing and appending nothing. The
-person signs it with their own key, a passkey or a security key, with a
-touch. `timber promote --signed <file>` records the envelope they
+person signs it with their own key, a passkey or a security key with a
+touch, or a plain SSH key with none. `timber promote --signed <file>` records the envelope they
 signed, as they made it. Each check asks the ledger of the trust domain
 the policy pins whose key made that signature, and counts it for a
 person the policy lets claim a promotion. The move counts for good once

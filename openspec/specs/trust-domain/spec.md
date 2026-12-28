@@ -1,25 +1,30 @@
 # trust-domain Specification
 
 ## Purpose
-`timber init --key` and the local trust domain it makes with no cloud: the
-domain's first entry, which holds the owner's security key, its digest,
-the owner's second key, the warning while one key signs as an owner,
-and the check of each entry's proof.
+`timber init --key` and the local trust domain it makes with no cloud:
+the domain's first entry, which holds the owner's key, a security key or
+a plain SSH key, its digest, the owner's second key, the warning while
+one key signs as an owner, and the check of each entry's proof.
 
 ## Requirements
 
 ### Requirement: timber init writes the domain's first entry
 
 On a host whose ledger holds no entry, `timber init` SHALL write the
-domain's first entry, which registers the owner's security key that
-`--key` names, signed by that key, and SHALL answer the domain's digest
-and exit 0
+domain's first entry, which registers the owner's key that `--key`
+names, a security key or a plain SSH key, signed by that key, and SHALL
+answer the domain's digest and exit 0
 (`a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign`).
 
 #### Scenario: A host with no domain
 
 - **WHEN** `timber init --key <file>` runs on a host whose ledger holds no entry, the file's public half an `sk-ssh-ed25519@openssh.com` key
 - **THEN** the ledger holds one entry, which registers that key for the owner and carries its signature, and the answer names the domain's digest and exits 0
+
+#### Scenario: An owner with a plain SSH key
+
+- **WHEN** `timber init --key <file>` runs on a host whose ledger holds no entry, the file's public half an `ssh-ed25519` key
+- **THEN** the ledger holds one entry, which registers that key for the owner and carries its signature, `timber keys` lists the key as the owner's, and an act that the key signs counts as the owner's
 
 ### Requirement: The domain's digest is the leaf of its first entry
 
@@ -68,24 +73,43 @@ On a host whose ledger holds no entry, `timber init --second-key` with no
 - **WHEN** `timber init --second-key <file>` runs with no `--key` on a host whose ledger holds no entry
 - **THEN** it is refused naming `--key`, exits 1, and the ledger holds no entry
 
-### Requirement: An owner's key is a security key
+### Requirement: An owner's key is a security key or a plain SSH key
 
-`timber init` SHALL refuse a key of `--key` or `--second-key` whose
-public half is not of the two security key types,
-`sk-ecdsa-sha2-nistp256@openssh.com` and `sk-ssh-ed25519@openssh.com`,
-naming the key and its type before any key is asked to sign, and SHALL
-exit 1 (`every-tool-takes-a-passkey-and-both-security-key-types`,
+`timber init` SHALL take as the key of `--key` or `--second-key` a
+security key, `sk-ecdsa-sha2-nistp256@openssh.com` or
+`sk-ssh-ed25519@openssh.com`, or a plain SSH key, `ssh-ed25519`. It
+SHALL refuse a key of any other type, naming the key and its type before
+any key is asked to sign, and SHALL exit 1
+(`timbers-key-store-decides-which-key-signs`,
+`every-tool-takes-a-passkey-and-both-security-key-types`,
 `a-person-signs-each-act-with-the-key-itself`).
 
-#### Scenario: A plain SSH key
+#### Scenario: A key of another type
 
-- **WHEN** `timber init --key <file>` runs on a host with no domain, the file's public half an `ssh-ed25519` key
-- **THEN** it is refused naming the file and `ssh-ed25519`, exits 1, no key is asked to sign, and the ledger holds no entry
+- **WHEN** `timber init --key <file>` runs on a host with no domain, the file's public half an `ecdsa-sha2-nistp256` key
+- **THEN** it is refused naming the file and `ecdsa-sha2-nistp256`, exits 1, no key is asked to sign, and the ledger holds no entry
 
 #### Scenario: A key file with no public half
 
 - **WHEN** `timber init --key <file>` runs and no `<file>.pub` is beside the file
 - **THEN** it is refused naming `<file>.pub`, exits 1, and the ledger holds no entry
+
+### Requirement: A key says what it signs, and whether with a touch
+
+Before a person's key signs an entry, timber SHALL say what the key
+signs on standard error: a security key asks for its touch, and a plain
+SSH key says that it signs with no touch and that each act it signs says
+so (`timbers-key-store-decides-which-key-signs`).
+
+#### Scenario: A plain key asked to sign
+
+- **WHEN** `timber init --key <file>` makes a domain, the file's public half an `ssh-ed25519` key
+- **THEN** it says that the key is asked to sign the domain's first entry and that it signs with no touch, and asks for no touch
+
+#### Scenario: A security key asked to sign
+
+- **WHEN** `timber init --key <file>` runs on a host with no domain, the file's public half an `sk-ssh-ed25519@openssh.com` key
+- **THEN** it asks for the key's touch to sign the domain's first entry
 
 ### Requirement: timber init registers the owner's second key
 
@@ -108,11 +132,12 @@ signs, and that the new key signs too, each in the namespace
 
 ### Requirement: timber init asks for the second key on a terminal
 
-Where `--key` names the owner's one standing key, or the key whose
-first entry the run writes, `--second-key` is not given and standard
-input is a terminal, `timber init` SHALL ask for the file of the
-owner's second security key, register the key that the answer names as
-`--second-key` would, and add none for an empty answer (`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
+Where `--key` names the owner's one standing key, or the key whose first
+entry the run writes, `--second-key` is not given and standard input is
+a terminal, `timber init` SHALL ask for the file of the owner's second
+key, register the key that the answer names as `--second-key` would, and
+add none for an empty answer
+(`a-trust-domain-keeps-two-keys-that-sign-as-an-owner`).
 
 #### Scenario: The ask answered
 
@@ -203,9 +228,9 @@ so a cut or moved ledger shows
 
 timber SHALL read the ledger from its first entry, and count an entry
 only where each signature that its rule asks verifies in `timber-key`,
-with the user-presence flag, over the message rebuilt from its own
-fields, by a key that stands at its place: the first entry's by its own
-key, the second key's by a standing owner key and by the new key
+over the message rebuilt from its own fields, by a key that stands at
+its place: the first entry's by its own key, the second key's by a
+standing owner key and by the new key
 (`a-key-event-counts-only-with-its-domains-proof`).
 
 #### Scenario: A second key with no signature of its own
@@ -218,9 +243,15 @@ key, the second key's by a standing owner key and by the new key
 - **WHEN** the ledger's store holds an entry whose signature verifies over its message in the namespace `boom`
 - **THEN** that entry counts for nothing
 
+### Requirement: A security key's entry counts only with its touch
+
+A signature by a security key SHALL count only where it carries the
+user-presence flag. A plain SSH key's carries none, and counts as its
+owner's (`timbers-key-store-decides-which-key-signs`).
+
 #### Scenario: A signature made with no one present
 
-- **WHEN** the ledger's store holds an entry whose signature carries no user-presence flag
+- **WHEN** the ledger's store holds an entry that a security key signed with no user-presence flag
 - **THEN** that entry counts for nothing
 
 ### Requirement: A first entry that does not count leaves the ledger unreadable

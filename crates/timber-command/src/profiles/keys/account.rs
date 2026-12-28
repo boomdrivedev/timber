@@ -391,7 +391,7 @@ mod tests {
                     revoked: Some(revoked),
                 })
             );
-            let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::EcdsaSk, 9);
+            let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 109);
             assert_eq!(read.holder(&stranger.line()), Ok(Holder::Never));
             let chucks = |place: Option<&Place>| read.standing(&member().line(), &id(1), place);
             let danas = |place: Option<&Place>| read.standing(&dana().line(), &id(2), place);
@@ -583,7 +583,7 @@ mod tests {
                 read.holder(&member().line()),
                 Ok(Holder::Held { registered: 1, .. })
             ));
-            let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::EcdsaSk, 9);
+            let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 109);
             for unsettled in [
                 unread(chucks(Some(&act(42)))),
                 unread(chucks(None)),
