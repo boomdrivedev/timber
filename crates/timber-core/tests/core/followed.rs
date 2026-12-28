@@ -445,23 +445,47 @@ impl Publisher {
     }
 }
 
-/// The move that fails as `fails`, refused by both gatherings with the
-/// same words, and the reason they give.
+/// The move that fails as `fails`, refused by both gatherings, and the
+/// reason they give ([`refused_by_both`]).
 fn both_refuse(fails: Fails) -> Why {
     refused_by_both(&Publisher::moved(fails), fails)
 }
 
-/// `publisher`'s move, refused by both gatherings with the same words, and
-/// the reason they give.
+/// The words that an apply alone adds where it refuses the policy's move for
+/// who signed it: the command that moves the channel anew is one of the
+/// publishing repository, which a follower does not hold
+/// (installation-apply: The refusal of a policy's move names how the channel
+/// is moved anew). None where another check fails.
+fn moved_anew(fails: Fails) -> Option<String> {
+    let command = match fails {
+        Fails::Signer | Fails::Run => "timber follow 0.2.0 --component lib",
+        Fails::Cause => "timber follow --component lib",
+        _ => return None,
+    };
+    Some(format!(
+        "`{command}`, run by another signer that the policy lists for promotions, moves beta to \
+         0.2.0 anew"
+    ))
+}
+
+/// `publisher`'s move, refused by both gatherings for the same reason and
+/// with the same words, but those that [`moved_anew`] gives the apply; and
+/// the reason.
 fn refused_by_both(publisher: &Publisher, fails: Fails) -> Why {
     let followed = publisher.followed();
     let (applied, asked) = publisher.applied();
-    assert_eq!(followed, applied, "{fails:?}");
     assert!(!asked, "{fails:?}: the target was asked");
-    match followed {
-        Err(timber_seams::SeamError::Refused(refused)) => refused.why,
-        other => panic!("{fails:?}: answered {other:?}, not refused"),
+    let Err(timber_seams::SeamError::Refused(followed)) = followed else {
+        panic!("{fails:?}: answered {followed:?}, not refused")
+    };
+    let mut expected = followed.clone();
+    if let Some(anew) = moved_anew(fails) {
+        assert_eq!(followed.said, None, "{fails:?}");
+        expected.said = Some(anew);
     }
+    let expected = Err(timber_seams::SeamError::Refused(expected));
+    assert_eq!(applied, expected, "{fails:?}");
+    followed.why
 }
 
 #[test]
