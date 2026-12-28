@@ -97,6 +97,24 @@ impl Answered {
         self.header("content-length")?.parse().ok()
     }
 
+    /// The largest part that the registry takes in one request of the upload
+    /// that it opened. None where it names none, and where what it names is
+    /// no count of bytes over 0, so it says of no file that it is too large.
+    pub(super) fn largest_part(&self) -> Option<u64> {
+        self.part("oci-chunk-max-length")
+    }
+
+    /// The least that each part but the last holds, read as
+    /// [`Answered::largest_part`] reads the largest.
+    pub(super) fn least_part(&self) -> Option<u64> {
+        self.part("oci-chunk-min-length")
+    }
+
+    fn part(&self, name: &str) -> Option<u64> {
+        let length = self.header(name)?.trim().parse().ok();
+        length.filter(|length| *length > 0)
+    }
+
     /// Whether the registry says that it lists the manifest put among its
     /// subject's referrers.
     pub(super) fn lists_subject(&self) -> bool {

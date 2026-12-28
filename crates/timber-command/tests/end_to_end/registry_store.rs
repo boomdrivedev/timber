@@ -6,7 +6,7 @@
 //! put over merged again until it lists the attestation, a version and a
 //! cache entry pushed by hand under each set of timber's names, a registry
 //! reached through a Docker credential helper, which no file is written
-//! with, and a blob over 64 MiB put in parts and read back whole. The
+//! with, and a blob over 64 MiB put in one request and read back whole. The
 //! profile's own cases, its
 //! repositories, tags, cache manifests, a race read back, a mount and a
 //! moved root, are its unit tests' over the stub registry. Needs the
@@ -152,12 +152,12 @@ fn the_reference_distribution_keeps_the_stores_contract() {
     group(Kind::Distribution);
 }
 
-/// On each registry, a blob of 64 MiB and one byte goes through its
-/// upload in two parts, each a `PATCH` the registry takes, and a closing
-/// `PUT`, and a read by its digest answers the same bytes
+/// On each registry, which names no largest part, a blob of 64 MiB and one
+/// byte goes through its upload in one `PUT`, and a read by its digest
+/// answers the same bytes
 /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
 #[test]
-fn a_file_over_64_mib_is_put_in_parts_to_each_registry() {
+fn a_file_over_64_mib_is_put_in_one_request_to_each_registry() {
     let blob: Vec<u8> = (0..64 * 1024 * 1024 + 1).map(|i| (i % 251) as u8).collect();
     let digest = Digest::of(&blob);
     for kind in [Kind::Zot, Kind::Distribution] {
@@ -178,12 +178,7 @@ fn a_file_over_64_mib_is_put_in_parts_to_each_registry() {
             .collect();
         assert_eq!(
             upload,
-            [
-                ("POST".to_string(), 202),
-                ("PATCH".to_string(), 202),
-                ("PATCH".to_string(), 202),
-                ("PUT".to_string(), 201),
-            ],
+            [("POST".to_string(), 202), ("PUT".to_string(), 201)],
             "{}",
             kind.name()
         );

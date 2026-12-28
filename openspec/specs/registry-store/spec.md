@@ -26,6 +26,68 @@ digest is not the one asked for SHALL be refused naming both (2).
 - **WHEN** the registry answers a blob read with bytes whose digest is not the digest asked for
 - **THEN** read is refused naming the digest asked for and the digest of the bytes answered
 
+### Requirement: A file goes in parts only where the registry names a part it exceeds
+
+The registry store SHALL send a blob in one request, whatever its size,
+unless the answer that opened its upload, a declined mount's among them,
+names an `OCI-Chunk-Max-Length` that the blob exceeds. It SHALL then send the
+blob by the protocol's chunked upload. A length that is no count of bytes
+over 0 SHALL be read as none named
+(`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
+
+#### Scenario: No largest part named
+
+- **WHEN** a blob of any size is put, and the registry opens the upload and names no `OCI-Chunk-Max-Length`, or one that the blob does not exceed
+- **THEN** the blob is sent in one request
+
+#### Scenario: A blob over the largest part
+
+- **WHEN** a blob of 10 bytes is put, and the registry opens the upload naming an `OCI-Chunk-Max-Length` of 4
+- **THEN** the store sends the ranges `0-3`, `4-7` and `8-9`, each to the address that the answer before it gave, and then a request with no bytes that names the digest of the 10
+
+#### Scenario: A mount declined
+
+- **WHEN** a registry declines the mount of a blob, and its answer names a largest part that the blob exceeds
+- **THEN** the blob's bytes are read from the repository it was mounted from and sent in parts through the upload that the answer opened
+
+#### Scenario: A length that cannot be read
+
+- **WHEN** the registry names an `OCI-Chunk-Max-Length` of `4 MiB`, or of `0`
+- **THEN** the blob is sent in one request
+
+### Requirement: A part is within the lengths that the registry names
+
+No part SHALL hold more than the `OCI-Chunk-Max-Length` named, nor more than
+64 MiB unless the `OCI-Chunk-Min-Length` named is more. Each part but the
+last SHALL hold at least that least length, where it is not over the largest
+(`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
+
+#### Scenario: A largest part over 64 MiB
+
+- **WHEN** a blob of 600 MiB is put, and the registry names a largest part of 500 MiB and a least of 5 MiB
+- **THEN** each part but the last holds 64 MiB
+
+#### Scenario: A least part over 64 MiB
+
+- **WHEN** a blob of 600 MiB is put, and the registry names a largest part of 500 MiB and a least of 100 MiB
+- **THEN** each part but the last holds 100 MiB
+
+### Requirement: A blob not taken whole is sent again from its first byte
+
+A part that is not taken SHALL end the put. The next put SHALL open an upload
+of its own and send the blob from its first byte, and SHALL go on with no
+upload that an earlier run left open.
+
+#### Scenario: A part that is not taken
+
+- **WHEN** the registry refuses the second part, or the connection is cut under it
+- **THEN** the put is refused in the registry's words, or unreadable naming the address, and nothing more is sent; the next put of the blob opens another upload and sends every part
+
+#### Scenario: A release that an earlier timber began
+
+- **WHEN** an earlier timber left some of a release's blobs held and an upload open, and the release is put again
+- **THEN** each blob held is held already, and each other one is sent through an upload of its own
+
 ### Requirement: An artifact is a manifest in the layout's own bytes
 
 put-artifact SHALL put an artifact as an OCI image manifest and an index
@@ -902,30 +964,6 @@ or, where the registry declines the mount, uploaded (3, 8, C.1).
 - **WHEN** a store bound for `acme/app` puts `left-pad` 1.3.0's bytes and artifact, attaches a fetch claim to the artifact, and makes `upstream/npm/left-pad@1.3.0` at it
 - **THEN** `<root>/upstream/npm/left-pad` holds the tag `1.3.0` at the artifact, its config and layer blobs and the fetch claim, and a store bound for `acme/site` resolves the name and reads each from there
 
-### Requirement: A blob over 64 MiB is sent in parts
-
-put-bytes SHALL send a blob of more than 64 MiB by the protocol's
-chunked upload: after the upload is opened, a `PATCH` of each part of
-64 MiB or less in order, each to the location the registry answered
-last and naming its byte range, then a `PUT` of that location naming the
-digest with no body. A blob of 64 MiB or less SHALL go in one `PUT`, as
-before (`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
-
-#### Scenario: One byte over
-
-- **WHEN** a blob of 64 MiB and one byte is put to a registry that holds no blob of its digest
-- **THEN** the store sends a `PATCH` of the first 64 MiB, naming the range `0-67108863`, a `PATCH` of the last byte to the location the first answered, naming `67108864-67108864`, and a `PUT` of the second's location naming the digest with an empty body
-
-#### Scenario: Exactly 64 MiB
-
-- **WHEN** a blob of exactly 64 MiB is put
-- **THEN** the store sends it in one `PUT` naming its digest, and sends no `PATCH`
-
-#### Scenario: A mount declined for a large blob
-
-- **WHEN** a registry declines the mount of a blob of 100 MiB and answers an upload's location
-- **THEN** the blob's bytes are read from the repository it was mounted from and sent in two parts through that upload
-
 ### Requirement: A part the registry refuses ends the upload
 
 put-bytes SHALL answer a part's `PATCH` that the registry does not take:
@@ -937,19 +975,19 @@ part is never sent again.
 
 #### Scenario: A part refused
 
-- **WHEN** the registry answers the first part of a 100 MiB blob with 416
+- **WHEN** the registry answers the first part of a blob with 416
 - **THEN** put-bytes is refused carrying the registry's words, and no second part and no `PUT` is sent
 
-### Requirement: Parts pass against real registries
+### Requirement: A file over 64 MiB passes against real registries
 
-A blob of 64 MiB and one byte SHALL be put in parts and read back whole,
-its digest checked, against zot and against the reference distribution
-in the tools layer, run by hand.
+A blob of 64 MiB and one byte SHALL be put in one request to a registry that
+names no largest part, and read back whole, its digest checked, against zot
+and against the reference distribution in the tools layer, run by hand.
 
 #### Scenario: zot and the reference distribution
 
 - **WHEN** the tools layer puts a blob of 64 MiB and one byte to a zot and to a reference distribution, each started for the test
-- **THEN** each answers the blob's digest, and a read answers the same bytes
+- **THEN** each is sent the blob in one `PUT` and answers the blob's digest, and a read answers the same bytes
 
 ### Requirement: A job signs in to the hosted registry with its identity token
 

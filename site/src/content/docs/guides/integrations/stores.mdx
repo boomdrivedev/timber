@@ -188,12 +188,15 @@ names, reached when the registry asks for one and kept nowhere (64). A
 read asks the registry's token service for the scope its challenge
 names, a delete for pulling and deleting in its repository, and any
 other write for pulling and pushing its repository, whatever the
-challenge names. A file over 64 MiB goes to every registry in parts of
-64 MiB or less, each part a request of its own through the upload,
-naming its byte range, and a last request naming the file's digest; a
-file of 64 MiB or less goes in one request. Bytes a registry answers held and will not serve, as
+challenge names. Bytes a registry answers held and will not serve, as
 GitHub's registry does in a package that holds no manifest yet, are
-unreadable in the registry's words, never absent (59).
+unreadable in the registry's words, never absent (59). A file goes to
+the registry in one request, whatever its size. Where the registry names
+a largest part as it opens the upload, in `OCI-Chunk-Max-Length`, a
+larger file goes in parts that it takes, each a request of its own that
+names its byte range, and a last request names the file's digest. The
+cloud's own registry names one. A registry with a limit that it
+doesn't name refuses a larger file.
 
 zot and the reference distribution are proven in the gate, each started
 for the test. ECR needs a person's live AWS session, which the gate does
