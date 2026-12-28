@@ -264,9 +264,9 @@ with no `credentials`, SHALL read as made
 Where a roster gives an installation a machine, a report of it SHALL
 count through a signer of every machine only where the key that signed
 it stands for that machine in the host's copy of the pinned domain's
-ledger. A key revoked, held by an entry that counts for nothing, or held
-for an owner or another machine SHALL count it for nothing, and the
-report stays attached
+ledger. A key revoked, or held for an owner or another machine, SHALL
+count it for nothing, and the report stays attached. A ledger with a key
+entry that fails a check SHALL answer the count unreadable
 (`a-policy-signer-names-every-machine-of-its-domain-for-reports`).
 
 #### Scenario: The machine's own key
@@ -284,10 +284,10 @@ report stays attached
 - **WHEN** a roster gives `mac-1` the machine `mac-1`, `mac-1`'s key signs a report of `mac-1`, and an owner's entry then revokes that key
 - **THEN** that report counts for nothing, and it stays attached
 
-#### Scenario: A key whose entry counts for nothing
+#### Scenario: A key whose entry fails a check
 
 - **WHEN** a roster gives `mac-1` the machine `mac-1`, and the entry that registers `mac-1`'s key carries no owner's signature that verifies, and that key signs a report of `mac-1`
-- **THEN** that report counts for nothing
+- **THEN** the count is unreadable, naming the entry
 
 #### Scenario: An owner's key
 

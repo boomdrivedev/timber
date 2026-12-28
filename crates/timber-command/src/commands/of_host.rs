@@ -12,8 +12,10 @@
 //! not be read is `unreadable`, and never `absent`
 //! (absent-refused-and-unreadable-are-three-answers).
 //!
-//! timber gives the entries as the store's log holds them and judges none:
-//! the asking tool checks each through weir's reader, whose event each one
+//! timber gives the entries as the store's log holds them, and gives none
+//! where a key entry fails a check, as weir's reader refuses such a ledger;
+//! a store's head that is not proved is given with the rest. The asking tool
+//! still checks each entry itself through weir's reader, whose event each one
 //! is. Of the key it reads the public half alone, `<file>.pub`, and looks
 //! whether the file is there without opening it.
 //!
@@ -23,7 +25,7 @@
 //!   /home/owner/.ssh/id_ed25519_sk
 //!   sk-ssh-ed25519@openssh.com  SHA256:Ab1…
 //! $ timber ledger entries
-//! ledger_local holds 2 entries, which timber did not check here
+//! ledger_local holds 2 entries
 //! entry 1  v4.LocalDomainMade  2026-12-13T09:00:00Z  sha256:9be0c1…
 //! entry 2  v4.LocalOwnerKeyRegistered  2026-12-13T09:01:00Z  sha256:77ab…
 //! ```
@@ -87,11 +89,13 @@ fn unplaced<T>(answer: SeamResult<T>) -> SeamResult<T> {
     })
 }
 
-/// Every entry of `ledger` from the first, whole and unchecked; absent where
+/// Every entry of `ledger` from the first, whole and as written; absent where
 /// the host has no ledger, which this does not make, and unreadable where the
-/// ledger's folder is there with no entry.
+/// ledger's folder is there with no entry, or where a key entry fails a check,
+/// naming it.
 pub fn entries(ledger: &LocalLedger) -> SeamResult<Entries> {
     let entries = unplaced(ledger.events_once())?.ok_or_else(no_ledger)?;
+    read(&LocalLedger::entries_of(&entries)?)?;
     Ok(Entries {
         store: STORE_ID,
         entries,
@@ -216,11 +220,7 @@ fn entries_text(out: &mut dyn Write, held: &Entries) -> io::Result<()> {
         1 => "1 entry".to_string(),
         n => format!("{n} entries"),
     };
-    writeln!(
-        out,
-        "{} holds {count}, which timber did not check here",
-        held.store
-    )?;
+    writeln!(out, "{} holds {count}", held.store)?;
     for event in &held.entries {
         let at = event.args.get("at").and_then(Value::as_str).unwrap_or("-");
         writeln!(
@@ -255,11 +255,12 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::Path;
 
+    use base64::Engine as _;
     use serde_json::json;
     use timber_core::domain::{ask_person_key, ask_revoke, domain_made, Revocation, NAMESPACE};
     use timber_fakes::{SoftKey, SoftType};
-    use timber_seams::domain::{KeyEvent, Ledger as _, Sshsig};
-    use timber_verify::export::{chain_of, Document};
+    use timber_seams::domain::{KeyEvent, Ledger as _, Root, Sshsig, StoreHead};
+    use timber_verify::export::{chain_of, checkpoint_text, Document, TreeHash};
 
     use super::*;
     use crate::profiles::domain::signing::keep;
@@ -299,6 +300,24 @@ mod tests {
         }
     }
 
+    /// A head of a store at `size`, signed by a key that is no machine's of
+    /// the domain.
+    fn store_head(size: u64) -> KeyEvent {
+        let host = timber_core::heads::host_id(&plain(9).line()).unwrap();
+        let origin = timber_core::domain::origin("timber", "local", &host);
+        let root = TreeHash([3; 32]);
+        let text = checkpoint_text(&origin, size, root);
+        KeyEvent::Head(StoreHead {
+            store: "timber".into(),
+            drive: "local".into(),
+            host,
+            size,
+            root: Root::new(base64::engine::general_purpose::STANDARD.encode(root.0)),
+            checkpoint: plain(9).sign_note(&text).unwrap(),
+            at: AT.into(),
+        })
+    }
+
     /// The file of `key` under `at`: its public half, and in place of the
     /// private one a file that no one may open.
     fn file(at: &Path, name: &str, key: &SoftKey) -> PathBuf {
@@ -324,17 +343,17 @@ mod tests {
 
     // Requirement: timber gives every entry of the host's own ledger, whole
 
-    /// More entries than LiveStore reads at once by itself, the first a
-    /// security key's whose signature marks no touch: each is given as
-    /// written, in order, its leaf the store's own.
+    /// More entries than LiveStore reads at once by itself, each but the
+    /// first a head that no machine's key signed: each is given as written,
+    /// in order, its leaf the store's own.
     #[test]
-    fn every_entry_is_given_whole_from_the_first_and_none_is_judged() {
+    fn every_entry_is_given_whole_from_the_first_with_each_head_not_proved() {
         in_kit(|at| {
-            let made = SoftKey::new(SoftType::Ed25519Sk, 1);
+            let made = plain(1);
             let of = ledger(&at);
             let mut head = of.append(None, &first(&made)).unwrap().head();
-            for _ in 1..120 {
-                head = of.append(Some(&head), &first(&plain(2))).unwrap().head();
+            for size in 1..120 {
+                head = of.append(Some(&head), &store_head(size)).unwrap().head();
             }
             drop(of);
             let held = ledger(&at).entries().unwrap();
@@ -350,6 +369,35 @@ mod tests {
             assert_eq!(one.name, "v4.LocalDomainMade");
             assert_eq!(one.args["key"], made.line().as_str());
             assert_eq!(one.args["at"], AT);
+        });
+    }
+
+    /// The owner's second key, signed by a key that is not the owner's: both
+    /// questions are refused whole, naming the entry, why and a backup.
+    #[test]
+    fn a_ledger_with_a_key_entry_that_fails_a_check_is_given_to_no_tool() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            let one = of.append(None, &first(&plain(1))).unwrap();
+            keep(&of, &file(&at, "one", &plain(1)), None).unwrap();
+            let domain = read(&of.entries().unwrap()).unwrap().unwrap();
+            let ask = ask_person_key(&domain, &plain(1).line(), &plain(2).line(), AT).unwrap();
+            let event = ask.signed(
+                signed(&plain(3), &ask.message),
+                Some(signed(&plain(2), ask.possession.as_ref().unwrap())),
+            );
+            of.append(Some(&one.head()), &event).unwrap();
+            for about in [AboutHost::Ledger, AboutHost::SigningKey] {
+                let answer = answered(Ok(about), &of);
+                assert_eq!(answer["answer"], "unreadable", "{answer}");
+                let words = answer.to_string();
+                assert!(words.contains("entry 2"), "{words}");
+                assert!(words.contains("by no standing owner key"), "{words}");
+                assert!(
+                    words.contains("a backup of timber's data folder"),
+                    "{words}"
+                );
+            }
         });
     }
 
@@ -373,9 +421,9 @@ mod tests {
         in_kit(move |at| {
             let of = ledger(&at);
             let one = of.append(None, &first(&plain(1))).unwrap();
-            let two = of.append(Some(&one.head()), &first(&plain(2))).unwrap();
+            let two = of.append(Some(&one.head()), &store_head(1)).unwrap();
             let before = entries(&of).unwrap();
-            of.append(Some(&two.head()), &first(&plain(3))).unwrap();
+            of.append(Some(&two.head()), &store_head(2)).unwrap();
             let after = entries(&of).unwrap();
             assert_eq!(leaf(&before.entries[0]), one.leaf.to_string());
             assert_eq!(leaf(&after.entries[0]), one.leaf.to_string());
@@ -393,7 +441,7 @@ mod tests {
             let head = of.append(None, &first(&plain(1))).unwrap().head();
             let line = || document(&entries(&of)).to_string();
             let one = line();
-            of.append(Some(&head), &first(&plain(2))).unwrap();
+            of.append(Some(&head), &store_head(1)).unwrap();
             let two = line();
             assert!(two.len() > one.len());
             assert!(!two.contains('\n'), "{two}");
@@ -638,7 +686,7 @@ mod tests {
             assert_eq!(
                 String::from_utf8(text).unwrap(),
                 format!(
-                    "ledger_local holds 1 entry, which timber did not check here\n\
+                    "ledger_local holds 1 entry\n\
                      entry 1  v4.LocalDomainMade  {AT}  {}\n",
                     one.leaf
                 )

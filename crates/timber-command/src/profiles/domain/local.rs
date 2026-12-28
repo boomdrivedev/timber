@@ -311,9 +311,8 @@ impl LocalLedger {
     }
 
     /// Every event of the store's log from the first, whole, as weir's tree
-    /// reads an event and as the store holds it, none of them checked: the
-    /// tool that asks for them checks each. The store is let go again where
-    /// no operation held it before. Unreadable where the log's events and
+    /// reads an event and as the store holds it, no signature of them checked
+    /// here. The store is let go again where no operation held it before. Unreadable where the log's events and
     /// the store's head differ, so a part is never given as the whole, and
     /// where the store holds no event. None where the host has no such store,
     /// which it does not make.
@@ -382,14 +381,45 @@ impl LocalLedger {
         for row in rows {
             let (number, name, args, leaf) =
                 row_of(&row).map_err(|said| Self::unreadable(what, said))?;
-            let domain = entries.first().map_or(&leaf, |first| &first.leaf).clone();
-            let event = map::key_event(&name, &args, &domain)
-                .map_err(|said| Self::unreadable(what, format!("entry {number}: {said}")))?;
-            entries.push(Entry {
-                number,
+            entries.push(Self::entry(&entries, number, &name, &args, leaf)?);
+        }
+        Ok(entries)
+    }
+
+    /// The entry `number` after the entries `before`, its event mapped;
+    /// unreadable, as an entry that fails a check, where it reads as none.
+    fn entry(
+        before: &[Entry],
+        number: u64,
+        name: &str,
+        args: &Value,
+        leaf: Digest,
+    ) -> SeamResult<Entry> {
+        let domain = before.first().map_or(&leaf, |first| &first.leaf);
+        let event = map::key_event(name, args, domain)
+            .map_err(|said| timber_core::domain::unreadable_at(number, &said))?;
+        Ok(Entry {
+            number,
+            leaf,
+            event,
+        })
+    }
+
+    /// `events`, the store's log from the first, as [`Ledger::entries`]
+    /// answers them.
+    pub fn entries_of(events: &[export::Event]) -> SeamResult<Vec<Entry>> {
+        let mut entries: Vec<Entry> = Vec::with_capacity(events.len());
+        for event in events {
+            let leaf = Digest::parse(&open::leaf(event)).map_err(|bad| {
+                timber_core::domain::unreadable_at(event.number, &format!("its leaf: {bad}"))
+            })?;
+            entries.push(Self::entry(
+                &entries,
+                event.number,
+                &event.name,
+                &event.args,
                 leaf,
-                event,
-            });
+            )?);
         }
         Ok(entries)
     }

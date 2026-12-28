@@ -468,8 +468,7 @@ fn principal_line(principal: &PrincipalKeys) -> String {
 
 /// The domain as a person reads it: its digest, each principal, the owner
 /// first, with every key it holds or held, each change of a key beneath
-/// it, its entry's number padded to the width of the ledger's head's, and
-/// each entry that counts for nothing with why.
+/// it, its entry's number padded to the width of the ledger's head's.
 pub(crate) fn domain_text(out: &mut dyn Write, domain: &Domain) -> io::Result<()> {
     writeln!(out, "domain {ROOT} {}", domain.digest)?;
     let width = domain.head.number.to_string().len();
@@ -481,13 +480,6 @@ pub(crate) fn domain_text(out: &mut dyn Write, domain: &Domain) -> io::Result<()
                 writeln!(out, "{}", change_line(change, width))?;
             }
         }
-    }
-    for uncounted in &domain.uncounted {
-        writeln!(
-            out,
-            "entry {} counts for nothing: {}",
-            uncounted.entry, uncounted.why
-        )?;
     }
     Ok(())
 }
@@ -1081,13 +1073,12 @@ mod tests {
             "{printed}"
         );
         assert_eq!(domain["principals"], before["principals"]);
-        assert_eq!(domain["uncounted"], serde_json::json!([]));
         assert_eq!(domain.get("heads"), None, "{printed}");
         assert_eq!(domain.get("uncounted_heads"), None, "{printed}");
     }
 
     #[test]
-    fn an_entry_that_counts_for_nothing_is_listed_with_why() {
+    fn a_key_entry_that_fails_a_check_refuses_the_listing_naming_it() {
         let ledger = made();
         let ask = ask_machine_key(
             &domain_of(&ledger),
@@ -1099,29 +1090,16 @@ mod tests {
         )
         .unwrap();
         held(&ledger, &ask, &delta(), None);
-        let (code, printed) = ran(&ledger, false);
-        assert_eq!(code, 0, "{printed}");
-        assert!(
-            printed
-                .contains("entry 2 counts for nothing: its signature is by no standing owner key"),
-            "{printed}"
-        );
-        assert!(!printed.contains("machine delta"), "{printed}");
-        assert!(!printed.contains("  entry 2  "), "{printed}");
-        let (code, printed) = ran(&ledger, true);
-        assert_eq!(code, 0, "{printed}");
-        let document: Value = serde_json::from_str(&printed).unwrap();
-        let domain = &document["value"]["domain"];
-        assert_eq!(domain["uncounted"][0]["entry"], 2);
-        let at_two = domain["principals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|principal| principal["keys"].as_array().unwrap())
-            .flat_map(|key| key["changes"].as_array().unwrap())
-            .filter(|change| change["entry"] == 2)
-            .count();
-        assert_eq!(at_two, 0, "{printed}");
+        for json in [false, true] {
+            let (code, printed) = ran(&ledger, json);
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            for words in [
+                "entry 2: its signature is by no standing owner key",
+                "a backup of timber's data folder brings the ledger back",
+            ] {
+                assert!(printed.contains(words), "{printed}");
+            }
+        }
     }
 
     // Requirement: timber keys answers every key as JSON on request
@@ -1162,7 +1140,6 @@ mod tests {
             principals[1]["keys"][0]["changes"],
             serde_json::json!([change_json("registered", 2, AT_2, &owner())])
         );
-        assert_eq!(value["domain"]["uncounted"], serde_json::json!([]));
         assert_eq!(value["warning"], ONE_KEY_SIGNS);
     }
 
@@ -1300,7 +1277,6 @@ mod tests {
             ]
         );
         let domain = domain_of(&ledger);
-        assert_eq!(domain.uncounted, []);
         let owner_keys: Vec<_> = domain.principals[0]
             .keys
             .iter()
@@ -1492,7 +1468,6 @@ mod tests {
         let delta = domain.machine("delta").unwrap();
         assert_eq!(delta.id, two.leaf, "delta's id moved");
         assert_eq!(delta.keys.len(), 2);
-        assert_eq!(domain.uncounted, []);
     }
 
     // Requirement: An owner adds a machine's key in a cloud key service
@@ -1701,7 +1676,6 @@ mod tests {
         );
         assert_eq!(code, 0, "{printed}");
         let domain = domain_of(&ledger);
-        assert_eq!(domain.uncounted, []);
         assert_eq!(domain.principals[0].keys[1].revoked, Some(4));
         assert_eq!(domain.machine("delta").unwrap().keys[0].revoked, Some(5));
         let (_, listing) = ran(&ledger, false);
@@ -1865,7 +1839,7 @@ mod tests {
     // its person present
 
     #[test]
-    fn a_signature_with_no_one_present_is_refused_and_one_in_boom_counts_for_nothing() {
+    fn a_signature_with_no_one_present_is_refused_and_one_in_boom_refuses_the_ledger() {
         let ledger = made();
         let (before, keys) = (ledger.held(), soft_keys());
         let untouched = SoftKey::new(SoftType::EcdsaSk, 4);
@@ -1897,8 +1871,8 @@ mod tests {
             Some(signed(&spare(), ask.possession.as_ref().unwrap())),
         ));
         let (code, listing) = ran(&ledger, false);
-        assert_eq!(code, 0, "{listing}");
-        assert!(listing.contains("entry 2 counts for nothing"), "{listing}");
+        assert_eq!(code, render::UNREADABLE, "{listing}");
+        assert!(listing.contains("entry 2: "), "{listing}");
         assert!(listing.contains("namespace boom"), "{listing}");
     }
 

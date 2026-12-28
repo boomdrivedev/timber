@@ -846,7 +846,10 @@ entry writes and the fingerprint of the standing key that signed it,
 which you find under its principal in the same listing: the first
 entry's own key for the domain's first entry, and a standing owner key
 for every later change. timber reads the ledger again from its first
-entry each time, and lists an entry that counts for nothing with why.
+entry each time. Where a key entry fails a check, such as one signed by a
+key that may not sign it, timber refuses the whole ledger and names the
+entry and why, for `timber keys`, for a change of a key and for a tool
+that asks. A backup of timber's data folder brings the ledger back.
 
 A machine signs with a key no person touches: an `ssh-ed25519` key, or
 a P-256 key in AWS KMS, whose public half timber reads with the host's
@@ -990,11 +993,11 @@ trust domains
 A report counts through the signer only by a key that stands in the
 host's copy of the domain's ledger for the one machine that the roster
 gives the installation, and only for that installation. A report signed
-by another machine's key, an owner's key, a key whose entry counts for
-nothing, or a key that an owner has revoked counts for nothing, and it
-stays attached. A machine's key in KMS is told by the public half the
+by another machine's key, an owner's key, or a key that an owner has
+revoked counts for nothing, and it stays attached. A machine's key in KMS is told by the public half the
 ledger holds, so no key service is reached. A host whose copy of the
-ledger holds no entry, or is of another domain, answers such a count
+ledger holds no entry, holds a key entry that fails a check, or is of
+another domain, answers such a count
 unreadable, naming the signer, the root and the domain.
 
 No target of timber answers a roster yet, so no installation is any

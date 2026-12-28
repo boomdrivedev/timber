@@ -384,8 +384,9 @@ added, and none is taken away. The ledger:
 ```
 
 The entries are whole, from the first, as the ledger's log holds them.
-timber judges none of them in this answer: an entry that counts for
-nothing is among them. The leaf of an entry covers all six fields.
+Where a key entry fails a check, the answer is `unreadable` and names the
+entry, and timber gives none of them. A store's head that is not proved is
+among them. Still check each entry yourself. The leaf of an entry covers all six fields.
 
 Keep the first entry's digest, which is its leaf, and the size and root you
 last took, and refuse a ledger that does not go on from them: one with
@@ -426,7 +427,7 @@ two halves are of one key. After signing, check that the signature is by
 |---|---|---|
 | `ok` | the value is there | 0 |
 | `absent` | this computer has no ledger, or no key that signs; the words name `timber init --key <file>` | 4 |
-| `unreadable` | timber could not read it, or the ledger's folder is there and holds no entry, so there may be one, or one was lost; ask again, and show the person the words | 3 |
+| `unreadable` | timber could not read it, a key entry of the ledger fails a check, or the ledger's folder is there and holds no entry, so there may be one, or one was lost; ask again, and show the person the words | 3 |
 
 ## The herdr pane
 

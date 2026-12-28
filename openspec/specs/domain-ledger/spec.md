@@ -236,7 +236,8 @@ append SHALL make the store.
 
 timber SHALL give a tool on the same computer that asks every entry of
 `ledger_local` from the first, as the store's log holds it: its number,
-parent, name, fields, client and session. timber SHALL judge none of them
+parent, name, fields, client and session. Where a key entry fails a
+check, the answer SHALL be `unreadable`, naming the entry, and give none
 (`a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself`).
 
 #### Scenario: A line for each entry
@@ -249,10 +250,15 @@ parent, name, fields, client and session. timber SHALL judge none of them
 - **WHEN** a ledger's first entry holds a security key, or a plain one, and a tool asks for its entries
 - **THEN** it reads every entry from number 1 in order, and the leaf that it computes from each is the store's own
 
-#### Scenario: An entry that counts for nothing
+#### Scenario: A key entry that fails a check
 
-- **WHEN** the ledger holds an entry whose signature marks no touch where its key asks for one, and a tool asks for the entries
-- **THEN** the entry is given as written, with no word on whether it counts
+- **WHEN** entry 2 registers a key that no standing owner key signed for, and a tool asks for the entries
+- **THEN** the answer is `unreadable`, naming entry 2, why, and that a backup of timber's data folder brings the ledger back
+
+#### Scenario: A head that is not proved
+
+- **WHEN** entry 2 is a store's head that no machine's standing key signed, and a tool asks for the entries
+- **THEN** entry 2 is given as written with the rest
 
 ### Requirement: A part of the ledger is never given as the whole
 

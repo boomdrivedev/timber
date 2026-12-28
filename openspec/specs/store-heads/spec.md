@@ -124,14 +124,20 @@ public half, the form in which the cloud names a host by its key.
 
 ### Requirement: A host with no trust domain writes no head
 
-Where the host holds no trust domain, its ledger holding no first entry
-that counts, timber SHALL write no head, warn of none and make no
-store `ledger_local`.
+Where the host holds no trust domain, its ledger holding no entry,
+timber SHALL write no head, warn of none and make no store
+`ledger_local`. Where a key entry of its ledger fails a check, timber
+SHALL write no head and warn, naming the entry.
 
 #### Scenario: A host where timber init never ran
 
 - **WHEN** a host whose data folder holds no `ledger/host/` publishes a version
 - **THEN** the publish answers as it would with no warning, and no `ledger/host/` is made
+
+#### Scenario: A ledger with a key entry that fails a check
+
+- **WHEN** entry 2 of the host's ledger fails a check, and the host publishes a version
+- **THEN** the publish answers as it would, with a warning that names entry 2, and the ledger holds what it held
 
 ### Requirement: A host that attached writes no head into its ledger
 

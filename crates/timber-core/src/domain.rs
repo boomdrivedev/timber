@@ -18,8 +18,12 @@
 //! each-principals-key-events-form-their-own-chain,
 //! a-person-signs-each-act-with-the-key-itself,
 //! weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
-//! A first entry that counts for nothing leaves no domain, so the ledger
-//! reads as unreadable. [`check`] holds a signed entry to the same rules
+//! A key entry that fails a check, or an event that no owner's signature
+//! proves, leaves the state of the keys unknown, so the whole ledger is
+//! unreadable, naming that entry, as weir's reader refuses it
+//! (weir-gives-nothing-from-a-ledger-copy-whose-events-do-not-fold). A
+//! store's head that is not proved counts for nothing and refuses nothing.
+//! [`check`] holds a signed entry to the same rules
 //! before an append, and [`init`] answers `timber init`: it makes the
 //! domain's first entry and registers the owner's second key, or answers
 //! the domain the host has.
@@ -203,7 +207,7 @@ pub struct OwnerKey {
     pub entry: u64,
 }
 
-/// An entry that counts for nothing, by its number, and why.
+/// A store's head that counts for nothing, by its entry's number, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Uncounted {
     pub entry: u64,
@@ -342,9 +346,9 @@ impl CountedHead {
 
 /// The domain as its ledger's entries give it: its digest, the owner's
 /// id, each standing owner key with its entry, the owner's last key
-/// event, the ledger's head, each key entry that counts for nothing with
-/// why, and each principal with every key it holds or held, the owner
-/// first and each machine after it in the order of its first key event
+/// event, the ledger's head, and each principal with every key it holds or
+/// held, the owner first and each machine after it in the order of its
+/// first key event
 /// (timber-manages-every-key-of-every-principal,
 /// every-member-sees-every-public-key-and-each-change); and apart from
 /// them, each store and drive's newest counted head, in the order of its
@@ -358,7 +362,6 @@ pub struct Domain {
     pub keys: Vec<OwnerKey>,
     pub last_key_event: Digest,
     pub head: Head,
-    pub uncounted: Vec<Uncounted>,
     pub principals: Vec<PrincipalKeys>,
     #[serde(skip)]
     pub heads: Vec<CountedHead>,
@@ -578,7 +581,7 @@ pub fn kms_arn(arn: &str) -> bool {
     KMS_ARN.is_match(arn)
 }
 
-/// Why the first entry, `event`, counts for nothing, where it does not:
+/// Why the first entry, `event`, fails its check, where it does not count:
 /// it is no domain's first entry, or its signature is not its own key's
 /// over its own fields.
 fn first_counts(event: &KeyEvent) -> Result<(), String> {
@@ -811,13 +814,12 @@ fn owner_signs(domain: &Domain, by: &Digest) -> Result<(), String> {
 
 /// What `event` changes in `domain`, where it counts, with the
 /// fingerprint of the standing owner key whose signature counted; the
-/// words why it counts for nothing otherwise. Each rule of the event's
+/// words why it fails a check otherwise. Each rule of the event's
 /// kind is held first, then each signature it asks:
 ///
 /// - the owner's later key names the owner and the owner's last key
-///   event, a head `head_held` takes, a key no principal holds or held,
-///   while fewer than two keys sign as an owner; signed by a standing
-///   owner key and by the new key;
+///   event, a head `head_held` takes, a key no principal holds or held;
+///   signed by a standing owner key and by the new key;
 /// - the owner's key revoked names the owner and the owner's last key
 ///   event, a head `head_held` takes, and a standing owner key; signed by
 ///   a standing owner key, the revoked key among them;
@@ -850,9 +852,6 @@ fn counts(
             owners_next(domain, principal, previous)?;
             head_read(head, head_held)?;
             never_held(domain, key)?;
-            if domain.keys.len() >= OWNER_KEYS {
-                return Err(format!("{OWNER_KEYS} keys sign as an owner already"));
-            }
             let signer = by_an_owner(
                 domain,
                 &owner_registered(digest, key, previous, head),
@@ -1024,11 +1023,11 @@ fn counts(
             Err("it is a first entry, and the domain has its first already".into())
         }
         KeyEvent::Head(head) => Err(format!(
-            "it is the head of {}_{}, which the core counts for nothing",
+            "it is the head of {}_{}, and no key event",
             head.store, head.drive
         )),
         KeyEvent::Unmapped { name } => Err(format!(
-            "it is the event {name}, which the core counts for nothing"
+            "it is the event {name}, which no signature of the domain's owner proves"
         )),
     }
 }
@@ -1131,22 +1130,33 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change, signed_by: String) 
     }
 }
 
+/// The event of a store's hourly head, which a cloud writes.
+const HOURLY_HEAD: &str = "v1.HourlyHeadWritten";
+
+/// The whole ledger unreadable for its entry `number`, which fails a check
+/// for `why`.
+pub fn unreadable_at(number: u64, why: &str) -> SeamError {
+    SeamError::unreadable(
+        &source(),
+        format!("the trust domain's ledger, for its entry {number}"),
+        Some(format!(
+            "entry {number}: {why}; a backup of timber's data folder brings the ledger back"
+        )),
+    )
+}
+
 /// The domain the ledger's `entries`, in order from the first, give; none
-/// where they are none. An entry counts only with the domain's proof, and
-/// one that does not is named among the domain's uncounted with why. A
-/// first entry that counts for nothing answers unreadable naming entry 1
-/// and why, since no domain stands without it.
+/// where they are none. An entry counts only with the domain's proof. The
+/// first key entry that fails a check, and the first event that no owner's
+/// signature proves, answers unreadable for the whole ledger, naming the
+/// entry, why, and what brings the ledger back: a revocation passed over
+/// would leave a key that signs. A store's head that is not proved is named
+/// among the uncounted heads, and refuses nothing.
 pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
     let Some(first) = entries.first() else {
         return Ok(None);
     };
-    first_counts(&first.event).map_err(|why| {
-        SeamError::unreadable(
-            &source(),
-            format!("entry {} of the trust domain's ledger", first.number),
-            Some(why),
-        )
-    })?;
+    first_counts(&first.event).map_err(|why| unreadable_at(first.number, &why))?;
     let key = first
         .event
         .key()
@@ -1162,7 +1172,6 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
         }],
         last_key_event: first.leaf.clone(),
         head: first.head(),
-        uncounted: Vec::new(),
         principals: vec![PrincipalKeys {
             kind: Kind::Owner,
             name: None,
@@ -1186,19 +1195,23 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
             domain.head = entry.head();
             continue;
         }
+        if matches!(&entry.event, KeyEvent::Unmapped { name } if name == HOURLY_HEAD) {
+            domain.uncounted_heads.push(Uncounted {
+                entry: entry.number,
+                why: "it is an hourly head, which a cloud writes and no machine's key signs".into(),
+            });
+            domain.head = entry.head();
+            continue;
+        }
         let earlier = &entries[..at];
         let head_held = |head: &Head| {
             earlier
                 .iter()
                 .any(|e| e.number == head.number && e.leaf == head.leaf)
         };
-        match counts(&domain, &entry.event, &head_held) {
-            Ok((change, signed_by)) => apply(&mut domain, entry, change, signed_by),
-            Err(why) => domain.uncounted.push(Uncounted {
-                entry: entry.number,
-                why,
-            }),
-        }
+        let (change, signed_by) = counts(&domain, &entry.event, &head_held)
+            .map_err(|why| unreadable_at(entry.number, &why))?;
+        apply(&mut domain, entry, change, signed_by);
         domain.head = entry.head();
     }
     Ok(Some(domain))
@@ -1206,12 +1219,18 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
 
 /// Holds `event`, signed and about to be appended after the head that
 /// `domain` was read at, or as the first entry where `domain` is none, to
-/// [`read`]'s rules; the words why it would count for nothing. A later
-/// key event's head must be the head the domain was read at.
+/// [`read`]'s rules; the words why it fails them. A later key event's head
+/// must be the head the domain was read at, and the owner's later key is
+/// refused while two keys sign as an owner, which [`read`] does not ask.
 pub fn check(domain: Option<&Domain>, event: &KeyEvent) -> Result<(), String> {
     match domain {
         None => first_counts(event),
-        Some(domain) => counts(domain, event, &|head| *head == domain.head).map(|_| ()),
+        Some(domain) => {
+            if matches!(event, KeyEvent::Later { .. }) && domain.keys.len() >= OWNER_KEYS {
+                return Err(format!("{OWNER_KEYS} keys sign as an owner already"));
+            }
+            counts(domain, event, &|head| *head == domain.head).map(|_| ())
+        }
     }
 }
 
@@ -1557,8 +1576,8 @@ pub const NO_OWNER_KEY: &str =
     "no key signs as an owner; no owner can sign a change of the domain's keys";
 
 /// What `timber keys` answers: the domain as its ledger gives it, every
-/// key of every principal and each entry that counts for nothing, and
-/// the warning while fewer than two standing keys sign as an owner.
+/// key of every principal, and the warning while fewer than two standing
+/// keys sign as an owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Listed {
     pub domain: Domain,
@@ -1687,8 +1706,11 @@ fn signed_and_appended(
         _ => None,
     };
     let event = ask.signed(signature, possession);
-    check(Some(domain), &event)
-        .map_err(|why| refused(format!("the entry would count for nothing: {why}")))?;
+    check(Some(domain), &event).map_err(|why| {
+        refused(format!(
+            "the entry would leave the ledger unreadable: {why}"
+        ))
+    })?;
     ledger.append(Some(&ask.head), &event)
 }
 
@@ -2039,7 +2061,7 @@ fn register(
     };
     check(Some(domain), &event).map_err(|why| {
         refused(format!(
-            "the second key's entry would count for nothing: {why}"
+            "the second key's entry would leave the ledger unreadable: {why}"
         ))
     })?;
     ledger.append(Some(&head), &event)
@@ -2120,7 +2142,9 @@ pub fn init(
                 at: request.at.clone(),
             };
             check(None, &event).map_err(|why| {
-                refused(format!("the first entry would count for nothing: {why}"))
+                refused(format!(
+                    "the first entry would leave the ledger unreadable: {why}"
+                ))
             })?;
             let first = ledger.append(None, &event)?;
             let mut written = vec![first];

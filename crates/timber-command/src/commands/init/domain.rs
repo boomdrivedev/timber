@@ -171,8 +171,7 @@ fn exit(answer: &SeamResult<Initialized>) -> i32 {
 }
 
 /// The answer as a person reads it: the domain's digest, the owner's id
-/// and each standing owner key, each entry that counts for nothing, the
-/// table that pins the domain, the refusal that ended the run, and the
+/// and each standing owner key, the table that pins the domain, the refusal that ended the run, and the
 /// warning while one key signs as an owner.
 fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
     let domain = &initialized.domain;
@@ -181,13 +180,6 @@ fn text(out: &mut dyn Write, initialized: &Initialized) -> io::Result<()> {
     for key in &domain.keys {
         let kind = key.key.as_str().split(' ').next().unwrap_or_default();
         writeln!(out, "  {kind}  {}  entry {}", key.fingerprint, key.entry)?;
-    }
-    for uncounted in &domain.uncounted {
-        writeln!(
-            out,
-            "entry {} counts for nothing: {}",
-            uncounted.entry, uncounted.why
-        )?;
     }
     writeln!(out, "pin it in .config/timber.toml:")?;
     writeln!(out, "  [roots.{ROOT}]")?;
@@ -462,7 +454,6 @@ mod tests {
             .map(|e| e["number"].as_u64().unwrap())
             .collect();
         assert_eq!(written, [1, 2]);
-        assert_eq!(value["domain"]["uncounted"], serde_json::json!([]));
         assert_eq!(value["warning"], Value::Null);
     }
 

@@ -46,7 +46,8 @@ pub enum LedgerWhat {
     /// newest head, and each head that counts for nothing with why.
     Stores(StoresArgs),
     /// Every entry of the ledger from the first, whole and as written, for a
-    /// tool that checks each one itself. timber checks none of them here.
+    /// tool that checks each one itself. timber gives none where a key entry
+    /// fails a check.
     Entries(EntriesArgs),
 }
 

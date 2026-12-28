@@ -236,12 +236,12 @@ standing owner key and by the new key
 #### Scenario: A second key with no signature of its own
 
 - **WHEN** the ledger's store holds an entry that registers a key for the owner, signed by the owner's standing key and with no valid signature by the new key
-- **THEN** that entry counts for nothing, and `timber init` answers one owner key and warns
+- **THEN** `timber init` answers unreadable naming that entry, and exits 3
 
 #### Scenario: A signature in another namespace
 
 - **WHEN** the ledger's store holds an entry whose signature verifies over its message in the namespace `boom`
-- **THEN** that entry counts for nothing
+- **THEN** the ledger is unreadable naming that entry
 
 ### Requirement: A security key's entry counts only with its touch
 
@@ -252,11 +252,11 @@ owner's (`timbers-key-store-decides-which-key-signs`).
 #### Scenario: A signature made with no one present
 
 - **WHEN** the ledger's store holds an entry that a security key signed with no user-presence flag
-- **THEN** that entry counts for nothing
+- **THEN** the ledger is unreadable naming that entry
 
 ### Requirement: A first entry that does not count leaves the ledger unreadable
 
-Where the ledger's first entry counts for nothing, `timber init` SHALL
+Where the ledger's first entry fails a check, `timber init` SHALL
 answer unreadable, naming the first entry and why it does not count,
 write nothing and exit 3, since no domain stands without it.
 
@@ -270,13 +270,12 @@ write nothing and exit 3, since no domain stands without it.
 `timber init --json` SHALL print one JSON document naming the domain's
 digest, the owner's id, each standing owner key with its line in
 OpenSSH's form, its fingerprint and the number of its entry, each entry
-the run wrote, each entry that counts for nothing with why, and whether
-it warns.
+the run wrote, and whether it warns.
 
 #### Scenario: The document of a new domain
 
 - **WHEN** `timber init --key <a> --second-key <b> --json` makes a domain
-- **THEN** the document names the digest, the owner's id, the two keys with their OpenSSH lines, fingerprints and entries 1 and 2, entries 1 and 2 as written by the run, no entry that counts for nothing, and no warning
+- **THEN** the document names the digest, the owner's id, the two keys with their OpenSSH lines, fingerprints and entries 1 and 2, entries 1 and 2 as written by the run, and no warning
 
 ### Requirement: The ledger holds no secret
 

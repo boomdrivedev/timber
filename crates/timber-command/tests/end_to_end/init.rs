@@ -199,7 +199,6 @@ fn init_with_two_plain_keys_makes_a_domain_whose_owner_holds_both() {
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     let listed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let domain = &listed["value"]["domain"];
-    assert_eq!(domain["uncounted"], serde_json::json!([]), "{listed}");
     let owner = &domain["principals"][0];
     assert_eq!(owner["kind"], "owner", "{listed}");
     let registered: Vec<_> = owner["keys"]
