@@ -13,7 +13,6 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
-use timber_core::{follow, Followed};
 use timber_fakes::FakeDriveStore;
 use timber_seams::{
     cache_name, upstream_name, Artifact, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim,
@@ -725,18 +724,24 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain(rig: &dyn S
         &[None, Some(&left), Some(&head), Some(&stale)],
     );
 
-    let followed = ok(
-        follow(store, &drive_store, &channel, &name, Some(&head)),
-        "the repair from the promotion chain",
-    );
-    let to = match &followed {
-        Followed::Moved { to } | Followed::LostRace { to, .. } => to,
-        Followed::There { at } => at,
-    };
-    assert_eq!(
-        to, &head,
-        "the repair answered {followed:?}, not the digest the chain's head is about"
-    );
+    let chain = ok(drive_store.chain(&channel), "the promotion chain").claims;
+    let to = chain.last().and_then(Claim::from_envelope);
+    let to = to.expect("the chain's head is a claim").subject;
+    assert_eq!(to, head, "the chain's head is about another digest");
+    // One move from where the name is expected and, where the store tells
+    // another place, one from there.
+    match store.name(&name, &to, Some(&head)) {
+        Ok(()) => {}
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::NameAt { at } if at.as_ref() == Some(&to) => {}
+            Why::NameAt { at } => ok(
+                store.name(&name, &to, at.as_ref()),
+                "the repair from the promotion chain",
+            ),
+            why => panic!("the repair from the promotion chain was refused {why:?}"),
+        },
+        answer => panic!("the repair from the promotion chain answered {answer:?}"),
+    }
     assert_eq!(
         ok(
             settled(

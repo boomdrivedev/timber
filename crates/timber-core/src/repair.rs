@@ -1,10 +1,10 @@
-//! A channel's name moved in the store to the version the chain's head
-//! promotion is about, and a race lost on the name reported and repaired
+//! A channel's name moved in the store to the version that the chain's
+//! checked head is about, and a race lost on the name reported and repaired
 //! from the drive store, never retried blind
 //! (a-store-profile-declares-whether-its-names-take-a-condition,
-//! a-name-moves-only-from-the-digest-it-is-expected-at). The chain is
-//! read through the drive store and nothing is written to it, and a
-//! chain the drive store answered as last read moves no name
+//! a-name-moves-only-from-the-digest-it-is-expected-at). A chain is
+//! read through the drive store and nothing is written to it, and one
+//! that the drive store answered as last read is no source of a head
 //! (every-act-resolves-a-name-to-a-digest-first); the store name a
 //! channel takes is the caller's.
 
@@ -31,18 +31,6 @@ pub enum Followed {
     /// the head promotion is about
     /// (a-store-profile-declares-whether-its-names-take-a-condition).
     LostRace { found: Option<Digest>, to: Digest },
-}
-
-/// The digest the head of `channel`'s chain is a promotion about:
-/// absent for an empty chain and refused naming a fork, as the drive store
-/// answers them
-/// (a-promotion-is-appended-only-after-its-predecessor-is-the-head);
-/// unreadable naming the head when it holds no promotion claim of
-/// timber's form, and unreadable naming the chain, with the drive store's
-/// words, when the drive store answered it as last read, whose head may be
-/// behind the one held.
-fn head(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamResult<Digest> {
-    Ok(head_of(channel, &from_source(drive_store, channel)?)?.1)
 }
 
 /// The claims of `channel`'s chain as the drive store's source holds them;
@@ -87,26 +75,16 @@ pub(crate) fn head_of(channel: &ChannelId, claims: &[Envelope]) -> SeamResult<(E
     }
 }
 
-/// `name`, the store name `channel` takes, moved from `expected` to the
-/// digest the head of the channel's chain is about
-/// (a-store-profile-declares-whether-its-names-take-a-condition). A
-/// refusal naming that digest is the name already there; one naming any
-/// other is a lost race, answered with where the name was found after
-/// one move from there to the head's digest, whose own refusal is the
-/// answer. The caller's move is never retried, and nothing is written to
-/// the drive store.
-pub fn follow(
-    store: &dyn Store,
-    drive_store: &dyn DriveStore,
-    channel: &ChannelId,
-    name: &Name,
-    expected: Option<&Digest>,
-) -> SeamResult<Followed> {
-    brought(store, name, head(drive_store, channel)?, expected)
-}
-
-/// `name` moved from `expected` to `to`, the index of a head that the caller
-/// read, as [`follow`] moves it.
+/// `name`, the store name a channel takes, moved from `expected` to `to`,
+/// the index of a head that the caller read and checked: nothing of a chain
+/// is read here, and the core moves a channel's name through
+/// [`mirror`](crate::promotion::mirror), which checks the head first
+/// (each-apply-checks-the-whole-move-it-runs,
+/// a-store-profile-declares-whether-its-names-take-a-condition). A refusal
+/// naming `to` is the name already there; one naming any other is a lost
+/// race, answered with where the name was found after one move from there
+/// to `to`, whose own refusal is the answer. The caller's move is never
+/// retried.
 pub(crate) fn brought(
     store: &dyn Store,
     name: &Name,
@@ -200,32 +178,22 @@ mod tests {
     #[test]
     fn a_head_that_is_no_promotion_is_unreadable_naming_it() {
         let (_, head, _) = digests();
-        let (store, drive_store) = (FakeStore::new(), FakeDriveStore::new());
         let acceptance = signed(&head, ClaimKind::Acceptance);
-        drive_store.append(&stable(), &acceptance, None).unwrap();
-        match follow(&store, &drive_store, &stable(), &channel_name(), None) {
+        match head_of(&stable(), std::slice::from_ref(&acceptance)) {
             Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains(acceptance.digest().as_str()), "{u:?}")
             }
             other => panic!("answered {other:?}"),
         }
-        assert_eq!(names(&store), 0);
     }
 
     #[test]
-    fn a_chain_read_as_last_read_is_unreadable_with_the_drive_stores_words_and_the_store_asked_nothing(
-    ) {
+    fn a_chain_read_as_last_read_is_unreadable_with_the_drive_stores_words() {
         let (before, head, _) = digests();
-        let (store, drive_store) = (FakeStore::new(), drive_store(&before, &head));
+        let drive_store = drive_store(&before, &head);
         drive_store.chain(&stable()).unwrap();
         drive_store.unreachable("ref unreadable");
-        match follow(
-            &store,
-            &drive_store,
-            &stable(),
-            &channel_name(),
-            Some(&before),
-        ) {
+        match from_source(&drive_store, &stable()) {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source.seam, Seam::DriveStore);
                 assert_eq!(u.what, "the chain of stable");
@@ -233,22 +201,15 @@ mod tests {
             }
             other => panic!("a chain read as last read answered {other:?}"),
         }
-        assert_eq!(store.calls().len(), 0, "the store was asked something");
     }
 
     #[test]
     fn a_name_already_at_the_heads_digest_is_answered_there() {
         let (before, head, _) = digests();
-        let (store, drive_store) = (FakeStore::new(), drive_store(&before, &head));
+        let store = FakeStore::new();
         store.name(&channel_name(), &head, None).unwrap();
         assert_eq!(
-            follow(
-                &store,
-                &drive_store,
-                &stable(),
-                &channel_name(),
-                Some(&before)
-            ),
+            brought(&store, &channel_name(), head.clone(), Some(&before)),
             Ok(Followed::There { at: head.clone() })
         );
         assert_eq!(names(&store), 2, "more than the caller's move was asked");
@@ -325,14 +286,7 @@ mod tests {
             asked: Cell::new(0),
         };
         store.inner.name(&channel_name(), &other, None).unwrap();
-        let drive_store = drive_store(&before, &head);
-        match follow(
-            &store,
-            &drive_store,
-            &stable(),
-            &channel_name(),
-            Some(&before),
-        ) {
+        match brought(&store, &channel_name(), head, Some(&before)) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
                 Why::NameAt {

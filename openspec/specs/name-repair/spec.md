@@ -10,7 +10,7 @@ from the ledger, never retried blind (109, 101, 106).
 ### Requirement: A channel's name follows the chain's head
 
 Moving a channel's name SHALL read the channel's chain through the
-drive store and move the name to the digest its head promotion claim
+drive store, check its head, and move the name to the digest that head
 is about, from the digest the caller expects it at (39, 109). An empty
 chain SHALL be absent and a forked one refused naming the fork, and
 the name SHALL not move (105, 121).

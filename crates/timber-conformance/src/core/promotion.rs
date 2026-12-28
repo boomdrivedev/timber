@@ -9,14 +9,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::json;
+use timber_core::landed::listed;
 use timber_core::{
-    channel, follow, Channel, Followed, Mirrored, PromoteAsk, Promoted, Published, To,
+    channel, mirror, policy_at, Channel, Followed, Landed, Mirrored, PromoteAsk, Promoted,
+    Published, To,
 };
 use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, Fault, StoreOp, Times};
 use timber_seams::{
-    channel_name, Approvers, Chain, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
-    Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Name, Promotion, Read, SeamError,
-    SeamResult, Signature, Signer, SignerId, Store, Version, Why, IN_TOTO,
+    channel_name, Approvers, Audience, Chain, ChannelId, ChannelName, Claim, ClaimKind,
+    ComponentName, Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Name, Promotion, Read,
+    SeamError, SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::core::publish::{one, passing};
@@ -148,10 +150,10 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
 
 /// The head published in the world, its index; and an index of another
 /// version, put beside it.
-fn two_indexes(world: &FakeWorld) -> (Digest, Digest) {
+fn two_indexes(world: &FakeWorld) -> (Version, Digest, Digest) {
     passing(world, &world.head);
     let published = ok(one(world.publish(&world.ask(&world.head))), "the publish");
-    let Published::Version { index, .. } = published else {
+    let Published::Version { version, index, .. } = published else {
         panic!("the head was not published: {published:?}")
     };
     let other = IndexMeta::new(
@@ -165,24 +167,13 @@ fn two_indexes(world: &FakeWorld) -> (Digest, Digest) {
         "the other index's put",
     )
     .digest;
-    (index, other)
+    (version, index, other)
 }
 
 fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
-    let (index, other) = two_indexes(world);
-    let channel = stable();
-    let promotion = Claim {
-        subject: index.clone(),
-        kind: ClaimKind::Promotion,
-        revision: world.head.clone(),
-        build: None,
-        body: json!({ "channel": STABLE }),
-    };
-    let promotion = ok(world.fakes.signer.sign(&promotion, &world.host), "a sign");
-    ok(
-        world.fakes.drive_store.append(&channel, &promotion, None),
-        "the promotion's append",
-    );
+    let (version, index, other) = two_indexes(world);
+    world.channel_policy(STABLE, false, None);
+    world.promote_fake_by_person(STABLE, version.as_str());
 
     let name = Name::new(STABLE);
     let store: &dyn Store = &world.fakes.store;
@@ -190,12 +181,28 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
     let written = world.writes().len();
     let appended = world.fakes.drive_store.calls().len();
 
+    let (seams, history) = (world.seams(), world.history());
+    let policy = seams.policy.as_ref();
+    let head = ok(history.head(&world.main), "main's head");
+    let at_head = ok(
+        Landed::check(seams.landing.as_ref(), &world.main, &head),
+        "main's landed head",
+    );
+    let channel = stable();
+    let listed = ok(
+        listed(policy, &at_head, &channel.name, &channel.component_name()),
+        "stable as the policy lists it",
+    );
+    let required = ok(
+        policy_at(policy, &at_head, &Audience::Channel(channel)),
+        "stable's policy",
+    );
     let answer = ok(
-        follow(store, &world.fakes.drive_store, &channel, &name, None),
+        mirror(&seams, &history, &at_head, &listed, &required),
         "the move from the promotion chain",
     );
     assert_eq!(
-        answer,
+        answer.name,
         Followed::LostRace {
             found: Some(other.clone()),
             to: index.clone()
@@ -207,7 +214,8 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
         index,
         "the name is not where the chain's head says"
     );
-    let moves: Vec<Write> = world.writes().split_off(written);
+    let mut moves: Vec<Write> = world.writes().split_off(written);
+    moves.retain(|write| matches!(write, Write::Name { .. }));
     assert_eq!(
         moves,
         [
@@ -224,10 +232,11 @@ fn a_race_lost_on_a_channels_name(world: &FakeWorld) {
         ],
         "the store was not asked the caller's move and one repair"
     );
-    assert_eq!(
-        world.fakes.drive_store.calls().len() - appended,
-        1,
-        "the drive store was asked more than its chain"
+    assert!(
+        !world.fakes.drive_store.calls()[appended..]
+            .iter()
+            .any(|call| call.op == DriveStoreOp::Append),
+        "the repair appended to the drive store"
     );
 }
 
