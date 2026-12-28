@@ -199,7 +199,7 @@ impl Copy {
         Ok(Read {
             id: id.to_string(),
             origins: self.words.head().clone(),
-            clouds: clouds.clone().ok_or_else(|| unread.unwrap_or_default()),
+            clouds: clouds.ok_or_else(|| unread.unwrap_or_default()),
             host: match self.store.backend() {
                 Backend::Cloud { host, .. } => Some(host.clone()),
                 Backend::Given { .. } | Backend::None => None,
