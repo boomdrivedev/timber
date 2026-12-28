@@ -173,10 +173,8 @@ that only an `ssh-ed25519` host key signs a store's head.
 The core SHALL count a head entry only where its checkpoint is a signed
 note of its store's origin whose size and root are the entry's, signed
 by a key standing for a machine at the entry's place; any other head
-SHALL count for nothing, with why. This is the rule of a host's own ledger,
-which timber reads itself. The heads of an account's ledger are the ones that
-weir's reader gives, and there each is held to the store's own tree alone
-(`act-standing`).
+SHALL count for nothing, with why. This is the rule of a host's own ledger;
+an account's ledger has its own signers of a head (`account-ledger-copy`).
 
 #### Scenario: A checkpoint of another root
 
@@ -187,6 +185,19 @@ weir's reader gives, and there each is held to the store's own tree alone
 
 - **WHEN** the ledger holds a head signed by a machine key that an earlier entry revoked
 - **THEN** the head counts for nothing, naming the revocation's entry
+
+### Requirement: A head that was not checked holds nothing
+
+Whoever reads a store's head checks its signature. timber SHALL check each
+head of a ledger, a computer's own or an account's, before the head holds any
+act, and a head that was not checked SHALL hold nothing. A ledger that holds
+a head says who wrote it, and proves nothing of its signature
+(`each-store-writes-its-signed-head-into-the-ledger`).
+
+#### Scenario: A head whose signature does not verify
+
+- **WHEN** a ledger holds a head over `chuck`'s move whose checkpoint verifies by no key that signs that store's heads
+- **THEN** the head holds nothing, and the move waits for one that does
 
 ### Requirement: Only a head that counts holds an act
 

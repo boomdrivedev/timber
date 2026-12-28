@@ -8,6 +8,7 @@ use timber_core::domain::{ask_person_key, ask_revoke, read, Ask, Domain, Revocat
 use timber_fakes::SoftKey;
 use timber_seams::domain::{Ledger, Sshsig};
 use timber_seams::keys::PrincipalKind;
+use weir_resident::kit::cloud::HOST;
 
 use super::stand_in::{act, dana, member, owner, owners_second, Host, Log, ACCOUNT, CHUCK, DANA};
 use super::*;
@@ -127,6 +128,7 @@ fn over_an_accounts_copy() -> HostRig {
     let mut log = Log::new();
     let first = log.first_key(CHUCK, &member());
     let second = log.first_key(DANA, &dana());
+    log.host_key(HOST);
     let head = log.head(5);
     let revocation = log.revoke(DANA, &dana(), &dana());
     host.attach(ACCOUNT, &[], &log);

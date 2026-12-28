@@ -886,7 +886,9 @@ events in the store's log and the root of its tree, in a checkpoint
 signed as a C2SP note under `boomdrive.dev/timber/<drive>`, or
 `boomdrive.dev/timber/local/<host>` for the drive `local`. The ledger
 then orders every act against every key event, and each head fixes the
-store's order up to it. A head holds an act only while its root is the
+store's order up to it. timber checks the signature of each head that it
+reads, in a computer's own ledger and in an account's alike: a head that
+was not checked holds nothing. A head holds an act only while its root is the
 root of the store's own tree at that size: a head of a store that was
 deleted since holds nothing, and the next write writes a new one. A write
 that holds nothing new writes no head, so no hour passes in which the

@@ -615,6 +615,37 @@ pub fn origin(store: &str, drive: &str, host: &str) -> String {
 /// The drive every host has, whose store never syncs.
 pub const LOCAL: &str = "local";
 
+/// That `checkpoint` is a note of `origin` at `size` with `root`, whoever
+/// signed it; or the words why it is none, of another store, or of another
+/// size or root.
+pub fn states(checkpoint: &str, origin: &str, size: u64, root: &Root) -> Result<(), String> {
+    let read = read_head(checkpoint, origin, &[]);
+    let (Some(of_size), Some(of_root)) = (read.size, read.root) else {
+        return Err(format!(
+            "its checkpoint is no signed note of {origin}: {}",
+            read.signed.err().unwrap_or_default()
+        ));
+    };
+    let named = checkpoint.lines().next().unwrap_or_default();
+    if named != origin {
+        return Err(format!(
+            "its checkpoint's origin is {named}, and its store's is {origin}"
+        ));
+    }
+    if of_size != size {
+        return Err(format!(
+            "its checkpoint's size is {of_size}, and the entry's is {size}"
+        ));
+    }
+    let of_root = STANDARD.encode(of_root.0);
+    if of_root != root.as_str() {
+        return Err(format!(
+            "its checkpoint's root is {of_root}, and the entry's is {root}"
+        ));
+    }
+    Ok(())
+}
+
 /// The machine of `domain` whose standing `ssh-ed25519` key signed
 /// `head`'s checkpoint as a signed note of its store's origin, its size
 /// and root the entry's, and whose host's id is the one the head names;
@@ -625,32 +656,7 @@ pub const LOCAL: &str = "local";
 /// host's than it names, or one no machine's standing key signed.
 fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
     let origin = origin(&head.store, &head.drive, &head.host);
-    let read = read_head(&head.checkpoint, &origin, &[]);
-    let (Some(size), Some(root)) = (read.size, read.root) else {
-        return Err(format!(
-            "its checkpoint is no signed note of {origin}: {}",
-            read.signed.err().unwrap_or_default()
-        ));
-    };
-    let named = head.checkpoint.lines().next().unwrap_or_default();
-    if named != origin {
-        return Err(format!(
-            "its checkpoint's origin is {named}, and its store's is {origin}"
-        ));
-    }
-    if size != head.size {
-        return Err(format!(
-            "its checkpoint's size is {size}, and the entry's is {}",
-            head.size
-        ));
-    }
-    let root = STANDARD.encode(root.0);
-    if root != head.root.as_str() {
-        return Err(format!(
-            "its checkpoint's root is {root}, and the entry's is {}",
-            head.root
-        ));
-    }
+    states(&head.checkpoint, &origin, head.size, &head.root)?;
     let signed_by = |held: &HeldKey| {
         head_key(held.key.as_str())
             .is_ok_and(|key| read_head(&head.checkpoint, &origin, &[key]).signed.is_ok())

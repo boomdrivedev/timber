@@ -564,7 +564,7 @@ impl Leading {
         let value = match &asked.keys {
             AskKeys::Unheld { .. } => unreachable!("answered above"),
             AskKeys::Holder { key, .. } => serde_json::to_value(read.holder(key)?),
-            AskKeys::Heads { place, .. } => serde_json::to_value(read.heads(place)),
+            AskKeys::Heads { place, .. } => serde_json::to_value(read.heads(place)?),
             AskKeys::Standing {
                 key,
                 principal,
