@@ -1,0 +1,4 @@
+# A tell with a key and no program.
+[adapters.tracker.tells.deployment]
+credentials = "value"
+credential = "TRACKER_TOKEN"

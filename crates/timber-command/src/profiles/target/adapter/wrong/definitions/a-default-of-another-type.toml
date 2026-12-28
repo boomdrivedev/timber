@@ -1,0 +1,5 @@
+# A boolean setting whose default is a word.
+apply = [["flyctl", "deploy"]]
+
+[settings]
+draft = { type = "boolean", default = "no" }

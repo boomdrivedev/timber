@@ -36,6 +36,13 @@ names `timber push --left` there instead. A check job on a runner that
 keeps nothing runs `timber push --left` too, before the landing is
 decided, and pushes what its own run left.
 
+`timber push <folder>`, with an absolute path, pushes the files that a
+run of the merge queue hands over. The queue names each file by its task
+hash, and timber writes each one under that hash and the digest of its
+bytes. The command exits 0 only once the store gives every file back. A
+publish or a sync of a run that pushed its files this way takes only the
+bytes whose digest the run's signed pass names.
+
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it
 renders the entry of each task the landing passed into the checkout it
@@ -77,7 +84,7 @@ The store is one registry with namespaces drawn along trust and retention,
 the direction being five: the cache, which any edge machine writes and
 which expires early; quarantine, where a push lands and from which nothing
 promotes itself; the artifacts, verified and immutable, which no edge
-machine writes; the releases, the channel ledger; and config, the policies
+machine writes; the releases, the promotion chains; and config, the policies
 and installation definitions packaged from git. A machine an agent runs on
 writes only to the cache and to quarantine. A poisoned upload sits in
 quarantine and goes nowhere.
@@ -108,7 +115,87 @@ beside the version. A publish moves no channel and tells nothing to move
 one. `timber verify` reads a version's
 attestations back and says which signer the policy names made each one,
 and counts none that another signer made, for anyone who wants to read
-the evidence.
+the evidence. It reads `[acceptance]` at the revision whose gate judged the
+version's merge and a channel's claims at the merged head, and counts a
+claim that a move already counted by the signer as that move's revision
+lists it.
+
+### What caused a version
+
+Two repositories can use each other. A new version of one starts an
+update of the other, that update makes a version too, and the first
+could then take that one, without end. So each version's index names what
+caused it, and a program that moves pins can see whether a version
+brings anything new to its repository.
+
+A cause is a version that brought something new, such as a fix. Its path
+is the list of components it came through, the one that made it first.
+Each component stands in a path by its mark, 32 random digits that
+`timber publish` makes at the component's first version and keeps in the
+shared git history. A mark says neither a component's name nor its
+repository's.
+
+Say that `shop` and `theme` use each other:
+
+| version | what is new in it | its causes, each with its path |
+|---|---|---|
+| `shop` 1.4.0 | a fix | `shop` 1.4.0: shop |
+| `theme` 2.1.0 | it takes `shop` 1.4.0 | `shop` 1.4.0: shop, theme |
+| `theme` 2.1.1 | a fix of its own | `theme` 2.1.1: theme |
+
+The one cause of `theme` 2.1.0 came through `shop` already, so `shop`
+has nothing to take there. `theme` 2.1.1 brings a fix that never went
+through `shop`, so `shop` takes that one.
+
+timber reads the commits since the component's last version to tell which
+of the two a version is. One that only takes other versions carries
+their causes on, with its own mark added to each path. One with any
+other change to its files is a cause itself. A merge that adds nothing
+of its own counts as no change. Where timber cannot be sure, as when
+the registry of a version taken does not answer, the new version counts
+as new to every repository that uses it, and the publish says so and
+why.
+
+A program that moves a pin says so in its commit, with two trailers in
+the message's last paragraph:
+
+```text
+Timber-Takes: registry.example.com/acme acme/shop shop:shop-v1.4.0 sha256:… after 1.3.0
+Timber-Tree: 9c1f…
+```
+
+`Timber-Takes` stands once for each version taken. It gives the registry
+and root, the repository, the version's name in the store, the digest of
+its index, and the version the pin was at before. `Timber-Tree` is the
+id of the git tree that the program made: write the files, run `git
+write-tree`, and commit that tree. A commit that someone adds a file to
+has another tree, so timber counts the addition as a change of the
+repository's own. A pin moved with no trailers counts as such a change
+too.
+
+A private repository's mark never stands in a public repository's
+version. To tell which a repository is, `timber publish` asks its
+remote for its refs over the web, with no credential, as anyone could. A
+change that came through a private repository keeps the rest of its
+path, and one that began there counts as the public version's own.
+
+### A version that breaks something
+
+While a project is below 1.0, its version number cannot tell you that an
+update breaks something. Say that `lib` is at 0.3.1. A new flag makes it
+0.4.0, and so does the removal of an old one, though only the second can
+break a program that uses `lib`.
+
+timber knows which it was, because it reads the commits to choose the
+number. So each version's index says yes or no: whether one of the
+version's commits is marked as a breaking change, by a `!` as in
+`feat!: drop the old flag`, or by a `BREAKING CHANGE:` line at the end of
+its message. A program that moves pins can read the word and hold such a
+version back for a person, as it would a new major version.
+
+The word is only as good as the commits. A break that no commit names is
+not found, and that version says no. A version published before indexes
+said this says nothing, and timber never takes that for a no.
 
 ### Verifying a drive's export
 
@@ -181,8 +268,9 @@ and 4 where the folder is absent or holds no document.
 The same check is built as a WebAssembly module, the flake's package
 `timber-verify-wasm`, which a page loads to check each link of a history
 as it opens. It is the one source that `verify` runs, so no copy of the
-check can drift from it. The module exports one function,
-`verify(export, trust, at)`, which takes three texts: the export, as a
+check can drift from it. The module exports two functions, `verify` and
+[`moves`](#checking-the-moves-of-a-channel-you-follow).
+`verify(export, trust, at)` takes three texts: the export, as a
 JSON object of each document's file name and its text; the trusted
 root, as its file holds it; and the moment of the check, in RFC 3339. It
 answers the JSON that `timber verify --export --json` prints for the
@@ -201,6 +289,69 @@ const answer = JSON.parse(verify(
 ));
 ```
 
+### Checking the moves of a channel you follow
+
+The module's `moves(records, sigstore, at)` checks one channel of another
+publisher's from its signed records alone, with no checkout, cloud or
+registry of the publisher's. A move counts there only where the
+publisher's own check would count it, since both run one judgment.
+
+`records` is a JSON object. Its first four fields are your own, and so are
+`sigstore`, the text of the Sigstore trusted root that you trust, empty
+for Sigstore's public-good instance, and `at`, the moment of the check in
+RFC 3339. Take them from your own settings, never from whoever gave you
+the records, since the records count only against them:
+
+- `repository`, the publisher's repository, `<owner>/<repo>`;
+- `branch`, its governed branch;
+- `component`, left out where the publisher's policy declares only one;
+- `channel`, the channel you follow.
+
+The other fields may come from anyone:
+
+- `moves`, the moves of the channel and of each channel it is bound to;
+- `policies`, the records of the policy's landings;
+- `files`, the policy file and each root file that the newest record
+  names, by digest;
+- `indexes`, each version's index, by digest;
+- `claims`, the claims of the versions.
+
+Each envelope is its canonical JSON in base64, as an export writes one,
+and each file and index is its bytes in base64.
+
+The check takes the policy from the newest policy record. Each record
+must be signed by the repository's own `timber.yml` in a run on the
+branch, and the records must form one chain without a gap. It orders the
+moves by the predecessor that each one names, and judges each. It answers
+JSON in the form of timber's other answers: the policy record it judged
+under, by its digest and its revision, the policy file's digest, and each
+move with its version, its index, and the claims that met the policy or
+the reason it is refused. A record of the policy that is withheld leaves
+no trace, so hold the record named against the last one you were given.
+
+Two things are refused for want of a head of the publisher's store and
+ledger that a machine named by its policy signed: a person's move, and a
+move that rests on a soak. Whose approval counts, and whether an apply
+failed since, rest on records that no signature shows to be all there. A
+claim that only a key service could tell is unreadable, since the check
+calls no service.
+
+```js
+import { initSync, moves } from "./timber_verify.js";
+initSync({ module: bytes });
+const answer = JSON.parse(moves(
+  JSON.stringify({
+    ...recordsGiven,
+    repository: "acme/shop",
+    branch: "main",
+    component: "shop",
+    channel: "stable",
+  }),
+  "",
+  "2026-12-10T14:00:00Z",
+));
+```
+
 ## Channels moved only by proof
 
 A channel such as `beta` or `stable` is a mutable pointer, a name in the
@@ -209,25 +360,36 @@ line written, and where the repository declares components a channel
 is its component and its name, `channel/lib/stable` in the store and a
 chain of its own in timber's store for the drive, so two components'
 channels never share a chain (125). A landing
-on `main` makes a version, and main's CI job, as a step of its own after
-its publish, runs `timber follow <version>`, the policy's move: it moves
-`beta` to the version once the version carries every claim each version
-requires and every claim `beta` requires, signed by main's workflow,
-which the channel's policy names among its promoters by its workflow
-identity. The policy's move counts only where main's workflow signed it
-in a run on the governed branch, and built each artifact of the version
-there, at the version's revision: a key's move, or a version built on a
-laptop or another branch, moves no channel.
+on `main` makes a version, and a host that signs as one of `beta`'s
+promoters, as a step of its own after a publish, runs `timber follow
+<version>`, the policy's move: it moves `beta` to the version once the
+version carries every claim each version requires and every claim `beta`
+requires. The policy names the promoters that it trusts, a computer of your
+own by its key or a workflow by its identity, and judges them alike. The
+policy's move counts only where one of them signed it, and one of them built
+each artifact of the version, whose revision landed on the governed branch;
+a workflow's signature must be made in a run on that branch.
 A person's move of `stable` to a version `beta` has held is asked, then
 signed by the person, then recorded. `timber promote <version> --to
 stable` asks it: it checks the move but for its signature and answers
-the move for a member to sign, signing and appending nothing. A member
-of your account signs it with their passkey on their own device, a
-short-lived key certified to their member id. `timber promote --signed
-<bundle>` records the Sigstore bundle they signed, as they made it.
-Each apply verifies that signature under the trusted root the policy
-names for the member, one of the channel's approvers, and reaches no
-service to do so. No host key, no key service and no CI job stands for
+the move for a person to sign, signing and appending nothing. The
+person signs it with their own key, a passkey or a security key, with a
+touch. `timber promote --signed <file>` records the envelope they
+signed, as they made it. Each check asks the ledger of the trust domain
+the policy pins whose key made that signature, and counts it for a
+person the policy lets claim a promotion. The move counts for good once
+a signed head of the store that holds it is in that ledger before any
+revocation of the key; until then it is recorded and waits, the
+channel's name stays where it was, and no apply runs it. A channel's `approvers` names teams of the
+account, each `@<name>`, never a person; timber reads no team's members,
+so a channel that names teams counts no person's signature, and a
+person's move of it is refused naming its teams. Who signs is counted:
+the repository's first policy that lists a person counts as it lands,
+and a later commit that changes who signs a person's move of a channel
+counts only once a person the counted policy already lists signs the
+change, so a commit alone never widens who signs a person's move. Until then
+each check names the change that waits. Every other part of the policy
+counts as it lands. No host key, no key service and no CI job stands for
 the person, and nothing countersigns the move. No gate accepts anything: each check of a move
 works out from the version's claims whether it carries what the policy
 requires, and every apply checks the move again, its signer for its
@@ -235,17 +397,17 @@ kind, the run it was made in, where it moves from, for a bound channel
 that the channel it is bound to held the version, for the policy's move
 the version's build record, and the claims its version carries. Each
 move is told so before it is appended: `timber follow` verifies its own
-signed move, and `timber promote --signed` the member's move it is
+signed move, and `timber promote --signed` the person's move it is
 given, as an apply would, and a move no apply would count is refused,
 with nothing appended. Every promotion is
 a signed record that names the
 one before it: the version and its digest, the channel, who moved it and
 the kind of move, the policy's with its cause or a person's, when, and
-the policy evidence. The chain
-is the ledger, ordered and tamper-evident, held as events of timber's
+the policy evidence. The promotion chain
+is ordered and tamper-evident, held as events of timber's
 store for the drive, made with weir as every tool's store is, and the
-same records sit in the registry beside the versions they moved; the ledger holds a move before
-the store does, and the store is rewritten from the ledger. The ledger
+same records sit in the registry beside the versions they moved; the promotion chain holds a move before
+the store does, and the store is rewritten from it. The promotion chain
 is the audit trail. `--from <version>` names where the asker expects the
 channel, and a channel that has moved since is refused naming where it
 is. A wrong move is undone by `timber promote --back --to stable`,
@@ -297,11 +459,11 @@ deploy's cause.
 soon as its channel's head moves. One that waits follows a channel of
 its own, bound to the one it waits on: `prod` follows `prod`, which
 takes versions only from `stable`, and a person's yes is the promotion
-of `prod`. Every approval is a promotion, so the ledger says who let
+of `prod`. Every approval is a promotion, so the promotion chain says who let
 production move and when.
 
 **Push or pull.** Whether an installation is pushed to or pulls is the
-target's own, and the ledger, the channel and the policy are the same
+target's own, and the promotion chain, the channel and the policy are the same
 either way. Where no good pull tool stands, timber brings a reconciler:
 a package registry such as CodeArtifact or npmjs is pushed the version's
 projection; a static site is synced by digest; a CloudFormation stack
@@ -339,7 +501,7 @@ same convergence in reverse.
 |---|---|---|
 | a cache hit | someone built this | any machine an agent runs on |
 | an artifact | the merge queue built and signed it | sluice, then timber |
-| a release | a move reached it, signed by whoever made it, checked at every apply | main's CI job, or a person, under the policy |
+| a release | a move reached it, signed by whoever made it, checked at every apply | a promoter that the policy trusts, or a person, under the policy |
 
 The bytes each move was checked against are the bytes that run. Trust is
 centralized only as a thin layer: identity, policy and the signed ledger.
@@ -348,7 +510,7 @@ Execution stays on the machines the agents run on.
 ## What timber keeps
 
 The family's tools keep their state in git, and timber's small things
-go there: manifests, signatures, attestations and the ledger. Large blobs
+go there: manifests, signatures, attestations and the promotion chains. Large blobs
 do not: the direction is a file-based OCI layout on disk, synced to object
 storage, that git only points at by digest. Policies and installation
 definitions are edited in git and, on landing, packaged as a signed

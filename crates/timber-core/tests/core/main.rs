@@ -3,27 +3,40 @@
 //! to with git (rule logic-is-tested-as-units-and-few-tests-run-the-binary).
 
 mod common;
+mod computer;
 mod world;
 
+mod actions;
 mod after;
 mod apply;
 mod cache;
 mod carry;
+mod causes;
 mod check;
+mod checks;
 mod claim;
+mod counted;
+mod declared;
 mod domain;
 mod follow;
+mod followed;
 mod heads;
 mod history;
 mod in_force;
-mod ledger;
 mod machines;
 mod notes;
+mod promotion;
 mod prune;
 mod publish;
 mod push;
+mod qualify;
+mod reading;
 mod record;
 mod render;
+mod setup;
+mod soak;
+mod standing;
 mod status;
+mod stored;
 mod verify;
 mod version;

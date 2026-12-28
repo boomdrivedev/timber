@@ -13,7 +13,7 @@ revision and the same inputs give the same build identity on every host
 
 ## The contract
 
-The seam is three operations (74, 75, 139). **ensure** takes a revision
+The seam is four operations (74, 75, 139). **ensure** takes a revision
 and the outputs the authors declare and leaves those outputs present for
 that revision, or says the build could not make them, naming which.
 **report** takes a revision and an output and answers the build identity
@@ -22,16 +22,25 @@ are. **left** takes a checkout and answers the build identities whose
 outputs that checkout's own build state holds, each with its tasks, its
 outcome and where its files are, read from the build's own records and
 nothing of timber's; a checkout that ran nothing answers an empty
-list. A
-publish reads every declared output's outcome before any artifact is
+list. **restore** takes an output and a build identity whose cache
+entry was rendered on the host, and answers where the output's files
+are, read from that entry; it runs no build tool.
+
+A publish reads every declared output's outcome before any artifact is
 offered, and offers an output only when its build identity is one the
-landing's verdicts name.
+landing's verdicts name. Where the landing carries no verdicts, it asks
+ensure of every output and report of each. Where the landing carries
+verdicts, it asks no ensure: it takes each output's task from the
+policy file's `[build.outputs]` table, takes the build identity of that
+task's passing verdict, renders that cache entry from the store, and
+restores the output from it, so it runs on a host with no build tool.
+A component that declares no outputs asks the build nothing.
 
 ## Members
 
 | member | profile | how | status |
 |---|---|---|---|
-| moon | C.3 | the repository names, in its policy file at the revision, the moon task that makes each output, `[build.outputs.<name>] task`, which the policy file profile reads with the rest of the repository's declarations, and the core hands moon each output with its task, so moon reads no policy file; an output is that task's declared outputs; the build identity is moon's task hash, which sluice's verdict also carries; ensure is one run of the named tasks in a checkout of exactly the revision, replaying what is cached, and that checkout shares the outputs directory of the checkout timber runs in, as every checkout on a host shares it, so the cache entries a publish renders from the store are what moon replays; report reads moon's own record of the run; a task's output archive is a cache entry under its task hash: `timber push`, run after the landing in the checkout that ran the landing's checks, writes as cache entries the archives of each task that both the landing's passing verdicts and that checkout's own run name, and answers every other absent, naming the checkout; on a sluice host that checkout is the candidate's place, where the branch's `[tests] release` command runs the push once sluice has landed, and a branch with a hold names `timber push --left` there instead; and `timber sync` renders the entries into a checkout; left reads a checkout's own run report and the archives its outputs directory holds, naming each task hash archived there with its tasks and their declared files, and runs no task, so `timber push --left`, run in a check job's checkout before the landing, writes what that job's run made | built |
+| moon | C.3 | the repository names, in its policy file at the revision, the moon task that makes each output, `[build.outputs.<name>] task`, which the policy file profile reads with the rest of the repository's declarations, and the core hands moon each output with its task, so moon reads no policy file; an output is that task's declared outputs; the build identity is moon's task hash, which sluice's verdict also carries; moon runs in ensure alone: ensure is one run of the named tasks in a checkout of exactly the revision, replaying what is cached, and that checkout shares the outputs directory of the checkout timber runs in, as every checkout on a host shares it; report, left and restore run no moon, and read a task's files from moon's archive of its hash in the checkout, the archive's files outside `.moon/`; report reads moon's own record of the run; restore writes the files of the archive a publish rendered from the store into the revision's checkout; a task's output archive is a cache entry under its task hash: `timber push`, run after the landing in the checkout that ran the landing's checks, writes as cache entries the archives of each task that both the landing's passing verdicts and that checkout's own run name, and answers every other absent, naming the checkout; on a sluice host that checkout is the candidate's place, where the branch's `[tests] release` command runs the push once sluice has landed, and a branch with a hold names `timber push --left` there instead; and `timber sync` renders the entries into a checkout, for moon to replay; left reads a checkout's own run report and the archives its outputs directory holds, naming each task hash archived there with its tasks and the files its archive holds, so `timber push --left`, run in a check job's checkout before the landing, writes what that job's run made | built |
 | a declared command | C.4 | where no task runner declares outputs, the repository declares, per output, the command, its inputs and the shell to run it through; the build identity is the git tree hash of the declared inputs at the revision | designed |
 
 ## Adding one

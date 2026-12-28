@@ -1,14 +1,12 @@
-# The Rust that rustup runs anywhere in this tree: the version .prototools
-# pins, with the tools the gate runs. Without it a tool the pinned
-# toolchain lacks is found further along PATH, in rustup's default
-# toolchain, at whatever version that host has
-# (tools-at-their-pinned-versions). check-toolchain.sh holds the channel
-# to .prototools. 1.99.1 is the least release that builds LiveStore's Rust
-# client, which timber's store for each drive takes. The target
-# wasm32-unknown-unknown builds timber-verify as the WebAssembly module
-# that the page runs (the-page-checks-each-link-of-a-history-as-it-opens).
+# The channel is .prototools' rust. proto's Rust plugin adds no target, so
+# rustup adds each one listed here at the first cargo in the tree. wasm32 is
+# timber-verify's module, and the musl ones the static Linux archives.
 [toolchain]
 channel = "1.99.1"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-unknown-unknown"]
+targets = [
+  "wasm32-unknown-unknown",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
 profile = "minimal"

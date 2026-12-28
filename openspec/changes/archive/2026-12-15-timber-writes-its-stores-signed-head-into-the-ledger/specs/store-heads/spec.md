@@ -21,7 +21,7 @@ ledger did not take it
 
 #### Scenario: A publish
 
-- **WHEN** a host whose signer is a standing key of the machine `deneb` publishes `0.2.0` of `lib` in the drive `local`
+- **WHEN** a host whose signer is a standing key of the machine `delta` publishes `0.2.0` of `lib` in the drive `local`
 - **THEN** the ledger's last entry is the head of `timber_local` at the size of its log after the publish
 
 #### Scenario: A member's signed move
@@ -94,7 +94,7 @@ fingerprint and `timber keys add --machine`
 
 #### Scenario: A host whose key is a machine's
 
-- **WHEN** the host's signer's public half is the standing key of the machine `deneb`, and a publish is recorded
+- **WHEN** the host's signer's public half is the standing key of the machine `delta`, and a publish is recorded
 - **THEN** the head's checkpoint verifies under that key
 
 #### Scenario: A host whose key no machine holds
@@ -104,7 +104,7 @@ fingerprint and `timber keys add --machine`
 
 #### Scenario: A revoked machine key
 
-- **WHEN** the machine `deneb`'s key was revoked, and the host signing with it records a publish
+- **WHEN** the machine `delta`'s key was revoked, and the host signing with it records a publish
 - **THEN** the ledger takes no entry, and the answer warns naming the key
 
 ### Requirement: A head names its host by its signing key
@@ -191,8 +191,8 @@ nothing and write nothing.
 
 #### Scenario: Two drives
 
-- **WHEN** the ledger holds two heads of `timber_local` and one of `timber_d1`, each signed by `deneb`, and `timber ledger stores` runs
-- **THEN** it prints the domain's digest, then one line for `timber` in `local` at the newer head's size, root, entry and time, signed by `deneb`, and one for `timber` in `d1`, and exits 0
+- **WHEN** the ledger holds two heads of `timber_local` and one of `timber_d1`, each signed by `delta`, and `timber ledger stores` runs
+- **THEN** it prints the domain's digest, then one line for `timber` in `local` at the newer head's size, root, entry and time, signed by `delta`, and one for `timber` in `d1`, and exits 0
 
 #### Scenario: A head that counts for nothing
 

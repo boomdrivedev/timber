@@ -28,15 +28,19 @@ nothing, and writes nothing (60).
 `timber status` answers in any checkout of a repository, on any
 machine, one that never published included: a fresh clone on a host
 with no bindings file is bound to the branch, or sluice where the
-repository is set up for it, timber's store for the drive as its keeper
-and the given layout as its store, opened and never made, and nothing is
+repository is set up for it, timber's store for the drive as its
+drive store and the given layout as its store, opened and never made, and nothing is
 written to bind it (118). It names the drive it read, the drive's
 store, and the store's sync: no backend, or whether it is connected,
 how many events wait to go, and the cloud's refusal of a push or of the
 token, in the cloud's words. It names the branch and the landed revision
 its policy was read at, and then, for each channel the policy declares
-(131), its component, the channel it is bound to where it is one, and
-the version it is at or that it is empty (31). Below each version is
+(131), its component, the channel it is bound to where it is one, the
+installations its followers see where its policy names any, as
+`followers see production and staging` at the end of its line, and the
+version it is at or that it is empty (31). Status is the publisher's own
+read, so it shows every installation, whichever a channel's followers
+see. Below each version is
 the chain of promotions that put it there, newest first: the version it
 moved from, who signed the move and its kind, the policy's or a
 person's, when, and the claim (33). Beneath each promotion
@@ -64,12 +68,17 @@ and since when, what it should run, and what its channel moves on. The
 line ends with what runs its apply, `applied by` then `ci`, `kind` or
 `schedule` and the name, where the installation's `runs` names one, and
 with nothing of it where it names none (see
-[what runs an installation's apply](/guides/integrations/targets/#what-runs-an-installations-apply)):
+[what runs an installation's apply](/guides/integrations/targets/#what-runs-an-installations-apply)).
+It then names the installation's setup, `setup` then its names in the
+order of their install, where it names one, and nothing of it where it
+names none. `--json` carries the setup as the installation's `setup`, a
+list of its names, the list timber's action reads to install each before
+the apply:
 
 ```text
 installations
   0 running what they should, 1 behind, 0 waiting, 0 unreadable
-  srv  behind on repository/stable: runs 0.2.0 (sha256:…) since 2026-11-05T09:00:00Z; should run 0.4.0 (sha256:…); applied by ci github-actions
+  srv  behind on repository/stable: runs 0.2.0 (sha256:…) since 2026-11-05T09:00:00Z; should run 0.4.0 (sha256:…); applied by ci github-actions; setup proto
        ahead, the versions between:
          0.3.0 at 4f2c…
            ## [0.3.0] - 2026-11-04
@@ -85,8 +94,10 @@ beside the version's index, naming when the target converged (43, 91).
 It is read from the store and never asked of the target (60, 98). The
 state is one of four: running what it should; behind, where its newest
 report names another index than its channel's head; waiting, where it
-waits on an approver and the channel its own is bound to is somewhere
-else, naming the approvers and that channel's head (41, 97); or
+waits on a person's move and the channel its own is bound to is
+somewhere else, naming the teams it names as its approvers, or any
+person who may claim a promotion where it names none, and that
+channel's head (41, 97); or
 unreadable, with the reason. An installation no counted report names,
 one whose channel was never promoted among them, is unreadable saying
 so, never shown as converged (98). One that comes after others names
@@ -124,15 +135,39 @@ carries the key's public half (C.7).
 
 The second part is what was published, from the publishes timber's
 store for the drive holds, absent on a drive no publish recorded in
-(61). A chain that cannot be read, a fork the keeper refuses and a
+(61). Beneath each version's line, above its notes, is each installation
+that runs it, and since when:
+
+```text
+published from this host
+  repository 0.4.0 (v0.4.0) from 9a1e… on main: index sha256:… in …
+    runs on production since 2026-12-05T14:02:11Z
+    runs on staging since 2026-12-04T09:00:00Z
+    ## [0.4.0] - 2026-12-04
+    …
+```
+
+A version names each installation of its component whose newest counted
+report names the version's index, the report the installation's own
+line reads, so the two never disagree; since when is the time its
+target says it converged (43, 91, 98). An installation whose reports
+are absent or cannot be read runs no version here, and shows its own
+answer among the installations. Where the installations cannot be read,
+nothing prints beneath a version, since the installations part says why
+once. A chain that cannot be read, a fork the drive store refuses and a
 channel never promoted are three answers, each carrying the store's own
 words, and one channel's or one
 installation's answer leaves every other shown (58, 59).
 `timber status --json` prints the same answer as one document, each
 installation carrying what runs its apply as `applied_by`, one key, `ci`,
 `kind` or `schedule`, whose value is the name, as the policy file writes
-`runs`, and no `applied_by` where it names none; and asking reaches no
-signer and no target and writes nothing but the host's copies (60).
+`runs`, and no `applied_by` where it names none. Each channel carries
+`followers_see`, the installations its followers see, and none where it
+names none. Each version published carries `runs` in the one answer
+form: a list of `installation`, `converged_at` and `at`, the moment of
+the apply that reported it, or the installations part's answer where it
+is not answered. Asking reaches no signer and no target and writes
+nothing but the host's copies (60).
 
 ## The pages
 
@@ -163,6 +198,148 @@ and prints the repository's own page's address; the root is one link
 away. A repository no checkout on the host has named answers absent,
 saying so.
 
+## For another tool on the host
+
+A tool that moves a pin wants to know what a drive's channels hold the
+moment one of them moves. It asks the host's one serving process, on the
+Unix socket `drive-store.sock` in timber's state folder,
+`$XDG_STATE_HOME/timber` or `~/.local/state/timber`. The process speaks
+one JSON object on each line. Its first line, before anything is asked,
+names the protocol:
+
+```json
+{"hello":"timber","protocol":10,"version":"0.51.0","managed":false}
+```
+
+`version` is the timber that runs, empty where its installer named none,
+and `managed` says whether a service manager started it. The question is
+answered from protocol 8 on, so a tool asks it where `protocol` is 8 or
+later. It names a drive:
+
+```json
+{"question":"versions","drive":"d1"}
+```
+
+It can also name one repository of the drive, and the number of an event
+of the drive's timber store that the tool heard of:
+
+```json
+{"question":"versions","drive":"d1","repository":{"owner":"acme","name":"app"},"event":42}
+```
+
+With `event`, timber answers once this computer's copy of the store holds
+that event, so the answer has the move that the event tells of. It waits
+for the event for a while, and then says that this computer does not hold
+it yet. A connection stays open for the next question, and each question
+is answered with one line, in the order asked. The whole answer, on more
+than one line here:
+
+```json
+{
+  "answer": "ok",
+  "value": {
+    "drive": "d1",
+    "repositories": [
+      {
+        "repository": { "owner": "acme", "name": "app" },
+        "read": "source",
+        "channels": [
+          {
+            "component": "lib",
+            "channel": "next",
+            "head": {
+              "answer": "ok",
+              "value": {
+                "version": "0.2.0",
+                "index": "sha256:7c1e…",
+                "moved_at": 1767225602
+              }
+            }
+          }
+        ],
+        "versions": [
+          {
+            "component": "lib",
+            "version": "0.2.0",
+            "index": "sha256:7c1e…",
+            "tag": "lib-v0.2.0",
+            "moves": [{ "channel": "next", "moved_at": 1767225602 }],
+            "notes": { "answer": "ok", "value": "## [0.2.0] - 2026-01-01\n…" },
+            "breaking": { "answer": "ok", "value": true },
+            "runs": {
+              "answer": "ok",
+              "value": [
+                {
+                  "installation": "site",
+                  "converged_at": "2026-01-01T00:01:40Z",
+                  "at": 1767225700
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+| field | what it says |
+|---|---|
+| `repositories` | each repository that the drive's store records a publish or a move of, by name, or the one that the question names |
+| `read` | how the store was read: `"source"`, or `{"kept":{"at":…,"said":"…"}}` where the store is cut off from the cloud, with the moment it was last read from there and why |
+| `channels` | each channel that has moved, with its component; one that nothing has moved yet is not in the list |
+| `head` | the version the channel is at, its index, and `moved_at`, when it moved there |
+| `versions` | each version, by component and then in version order |
+| `tag` | the version's tag, left out where the store holds no publish of the version |
+| `moves` | each move that brought a channel to the version, oldest first, so a version that a channel has left still says that the channel held it |
+| `notes` | the version's notes, as `timber status` gives them; `absent` where the version has none, and `unreadable` with the reason where they cannot be had |
+| `breaking` | whether the version breaks something, as its index says: `true` or `false`, `absent` where the index says nothing, and `unreadable` with the reason where the index could not be read |
+| `runs` | each installation that runs the version, when it converged, and when that was reported |
+
+The heads come from the store alone. The notes and `runs` also need a
+checkout of the repository on this computer, which `timber status --page`,
+run in the checkout, names to the serving process. Without one, each of
+them is `unreadable` and says so. `breaking` needs that checkout too, and
+the store that the version was published to, since the word is in the
+version's index there.
+
+What a tool does with `breaking`:
+
+| answer | what it means | what the tool does |
+|---|---|---|
+| `ok` with `true` | a commit of the version holds a breaking change | treats the version as it treats a new major version |
+| `ok` with `false` | no commit of the version holds one | goes by the version's number |
+| `absent` | the index was published before indexes said this | goes by the version's number, and knows that nobody said no |
+| `unreadable` | the store did not answer, or there is no checkout here, or the time ran out | takes the version as not read, and asks again later |
+
+timber reads each version's index once and keeps it while the serving
+process runs. In one answer it starts reads for up to 20 seconds, the
+newest version of each component first. A version it did not come to is
+`unreadable` and says to ask again, and the next question goes on from
+there.
+
+An answer can gain a field with no change of `protocol`, so a tool passes
+over a field that it does not know. An answer with no `breaking` comes from
+an older timber, and says nothing of a break.
+
+Each moment is in seconds since the Unix epoch, but `converged_at`, which
+is the time as the installation's target says it.
+
+The answer, and each `head`, `notes`, `breaking` and `runs` in it, is in
+the one answer form: `ok` with its `value`, or `absent`, `refused` or
+`unreadable`, each with the source's words under its own name. One inside
+that is not `ok` leaves the rest of the answer as it is. Where the whole
+answer is not `ok`, take the drive, or the repository, as not read, and
+ask again later: an event that this computer does not hold yet is
+answered so, naming the event, the store and the last event that it
+holds.
+
+An answer holds the repositories of the drive that the question names and
+nothing of another drive, also where one repository is in both. Asking
+records nothing and starts nothing: where nothing answers on the socket,
+no serving process runs, and the tool tries again later.
+
 ## The herdr pane
 
 The herdr plugin, `plugins/herdr`, opens a pane as a split beside the
@@ -179,7 +356,7 @@ process at its one address; where nothing answers there, the pane starts `timber
 process's lock keeps the host to one (114, 132). The pane asks again
 every few seconds while it is open, keeps absent, refused and unreadable
 apart wherever one stands, each with the source's own words, and works
-out nothing of its own: it counts nothing and reads no store, keeper,
+out nothing of its own: it counts nothing and reads no store, drive store,
 policy or git (56, 58, 59). It never names a repository; a timber
 command run in a checkout of it does.
 

@@ -1,316 +1,430 @@
 #!/bin/sh
-# shellcheck disable=SC2016 # the workflow's lines, read as written.
-# A release's tag names the release commit release-commit.sh makes, and a
-# build of it takes timber's version from its tree alone
-# (timbers-own-github-release-tags-a-release-commit). release-commit.sh,
-# run in scratch repositories, makes one commit wherever it runs: two
-# clones of one commit, one of them under a host's settings that would
-# sign, hook and name another author, make one id, the bot's, dated at its
-# parent's commit time, changing exactly the files set-version.sh lists.
-# It refuses a tree that differs from its commit and a version that is not
-# major.minor.patch, moving nothing. The flake versions its package by
-# Cargo.toml's [workspace.package] alone. And CI's workflow releases from
-# the release commit: its runs of pushes go one at a time in one group,
-# queued and never cancelled for a later push's, and no job names a group
-# of its own, which would wait on its own run; the version job reckons
-# with next-version.sh, which root:next-version tests, makes the commit,
-# holds the flake's package to the release's version on it and hands on
-# its id; the binaries job, as sluice's binaries job, installs no Nix,
-# makes the commit again, holds it to that id and builds it with cargo,
-# given nothing, for x86_64 and arm64 Linux, static against musl, and
-# arm64 macOS, and on Linux fails where the binary asks for a program
-# interpreter, so each Linux binary runs on a runner with no Nix
-# (a-timber-release-runs-on-a-runner-with-no-nix); the release job makes
-# the commit again too, tags it, pushes the tag alone and publishes each
-# binary's timber-<system>.tar.gz on it once every binary is built; the
-# build job holds main's package to 0.0.0 and its binary to the commit
-# built; neither job's binary names a version
-# (timbers-binary-names-its-revision-and-its-build); and the conventional
-# job starts at the newest tag by version. It needs git and jq, the
-# shell's, and no credential (tools-at-their-pinned-versions,
-# no-gate-check-needs-a-persons-sign-in).
+# shellcheck disable=SC2016 # jq's and the workflows' own $ names, read as text.
+# How a landing of main becomes a release of timber, held to the
+# requirements of the `releases` spec: boomdrivedev/sluice's
+# check-release.sh at 1c30b4b7f, for timber's files. It reads
+# .config/timber.toml, .config/sluice.toml and .github/workflows/ in the
+# tree at <root>, the repository by default, and the projects' tasks as
+# `moon query tasks` gives them in this repository, and fails one line
+# `release: <what>` per finding:
+#
+# - .github/workflows/ holds sluice.yml, sluice-pr.yml and timber.yml, the
+#   pool's workflows and timber's one, and no other file
+#   (`sluice-runs-in-a-workflow-by-its-own-action@e0bc9dd12448`,
+#   `every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`);
+# - the components `timber`, prefix `v`, and `site`, prefix `site-v`:
+#   each archive an output packed as `file`, made by its task, and each
+#   input of that task among its component's paths; and [version] keeps
+#   the major version, `breaking_always_bump_major = false`;
+# - main's gate and each bolt's run #check-static on macos-arm64, trust
+#   forge, and run each output's task on its own system, the two
+#   Linux ones, the pool's Mac, pool-macos-arm64, for the macOS archive
+#   and linux-x64 for the site's, which only the pool has a runner for and
+#   deneb's signer does not claim. main's gate alone requires those tasks:
+#   a merge into a bolt waits for no archive, which departs from
+#   `a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`
+#   (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
+# - the pool's checks job pushes each build's cache entry as the
+#   repository's own step, by `boomdrivedev/timber-action/push` at any
+#   ref, whose input `checkout` is the output `checkout` of the job's step
+#   of `boomdrivedev/sluice-action`, so it runs `timber push --left` in
+#   the checkout the checks ran in
+#   (`timbers-action-pushes-a-checks-jobs-cache-entries@d03bba119e99`); a
+#   step that runs timber by hand is no such push
+#   (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`),
+#   and which timber the push runs is the action's, which the check reads
+#   nothing of;
+# - timber's acceptance requires the verdict of each archive's task by
+#   `forge`, the workflow identity sluice's [signers.forge] names, and
+#   main's provenance of every artifact, which tells each archive's
+#   output, so each is asked its own task's verdict alone
+#   (`the-policy-names-the-artifacts-each-claim-is-asked-of`), and `main`
+#   is timber.yml's on main, claiming provenance and promotion alone;
+# - timber.yml runs on a push of main, and its one job, `timber`, runs one
+#   at a time with none cancelled, builds and tests nothing, and is
+#   granted the workflow's identity. Its one step is
+#   `boomdrivedev/timber-action` with the inputs `registry` and `drive`,
+#   which publishes and then follows a push and applies a dispatch, at a
+#   released tag or at a commit by its full hash, the form a stuck
+#   release's fix build takes
+#   (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`).
+#   No step runs curl, sha256sum or tar, or installs Nix
+#   (`nix-is-installed-on-a-github-hosted-runner-only-to-build-nix-packages@0d6f717edaec`),
+#   and each other step is refused by its name; which timber the action
+#   runs, and how, the check reads nothing of;
+# - the installation `github` of timber is applied by GitHub Actions, to
+#   a GitHub release with the credential `TIMBER_RELEASES` whose assets
+#   are the archives, and follows beta, the channel the releases spec
+#   names (openspec/changes/timbers-github-release-follows-beta,
+#   design.md, decision 1, which departs from
+#   `timbers-own-github-release-follows-its-stable@839a27c286cc`), and
+#   `live` of site deploys with the credential `CLOUDFLARE_SITES`.
+#
+# The TOML files are read by the nix devenv.nix pins, TIMBER_FLAKE_NIX,
+# offline and read-only against a dummy store, as nix/check.sh reads the
+# flake; the workflows by their text, job by job; actionlint,
+# root:lint-actionlint, reads their keys and shell. jq is devenv's.
+#
+# Usage: check-release.sh [<root>]
 set -u
-root=$(cd "$(dirname "$0")" && pwd)
-cd "$root" || exit 1
-
+here=$(cd "$(dirname "$0")" && pwd)
+root=${1:-$here}
 status=0
+
 fail() {
   echo "release: $*" >&2
   status=1
 }
 
-scratch=$(mktemp -d "${SLUICE_TMP:-${TMPDIR:-/tmp}}/timber-release.XXXXXX")
+if [ -z "${TIMBER_FLAKE_NIX:-}" ]; then
+  echo "release: TIMBER_FLAKE_NIX is not set: the devenv shell sets it" >&2
+  exit 1
+fi
+
+scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/conf"
+unset NIX_CONFIG NIX_PATH
+NIX_CONF_DIR="$scratch/conf"
+NIX_USER_CONF_FILES="$scratch/conf/nix.conf"
+XDG_CACHE_HOME="$scratch/cache"
+XDG_CONFIG_HOME="$scratch/config"
+XDG_DATA_HOME="$scratch/data"
+XDG_STATE_HOME="$scratch/state"
+export NIX_CONF_DIR NIX_USER_CONF_FILES XDG_CACHE_HOME XDG_CONFIG_HOME \
+  XDG_DATA_HOME XDG_STATE_HOME
 
-# git as a scratch repository's, under no host's settings but the ones a
-# case gives.
-GIT_CONFIG_GLOBAL=$scratch/empty.gitconfig
-GIT_CONFIG_NOSYSTEM=1
-export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
-: >"$GIT_CONFIG_GLOBAL"
+# The TOML file $1 of the tree as JSON.
+toml() {
+  "$TIMBER_FLAKE_NIX" eval --raw --offline --read-only --impure \
+    --store 'dummy://?store=/timber-check/store' \
+    --extra-experimental-features nix-command \
+    --expr "builtins.toJSON (builtins.fromTOML (builtins.readFile \"$root/$1\"))"
+}
 
-files=$(sh set-version.sh --files) || {
-  echo "release: set-version.sh --files failed" >&2
+timber=$(toml .config/timber.toml) || {
+  fail ".config/timber.toml could not be read"
   exit 1
 }
+sluice=$(toml .config/sluice.toml) || {
+  fail ".config/sluice.toml could not be read"
+  exit 1
+}
+tasks=$(cd "$here" && moon query tasks) || {
+  fail "moon query tasks failed"
+  exit 1
+}
+workflows=$root/.github/workflows
+pool=$workflows/sluice.yml
+workflow=$workflows/timber.yml
 
-# The scratch commit: the writer, the release's script and the files that
-# carry timber's version, committed with a fixed identity and date.
-origin=$scratch/origin
-git init -q -b main "$origin"
-for file in set-version.sh release-commit.sh $files; do
-  mkdir -p "$origin/$(dirname "$file")"
-  cp "$file" "$origin/$file"
-done
-git -C "$origin" add -A
-GIT_AUTHOR_NAME=scratch GIT_AUTHOR_EMAIL=scratch@example.invalid \
-  GIT_AUTHOR_DATE='@1700000000 +0000' \
-  GIT_COMMITTER_NAME=scratch GIT_COMMITTER_EMAIL=scratch@example.invalid \
-  GIT_COMMITTER_DATE='@1712345678 +0000' \
-  git -C "$origin" commit -q -m 'chore: the scratch commit'
-base=$(git -C "$origin" rev-parse HEAD)
-when=$(git -C "$origin" log -1 --format=%ct HEAD)
-
-clone() {
-  git clone -q "$origin" "$scratch/$1"
+# jq's answer of the JSON $1 to the filter $2, with `$v` the text $3.
+of() {
+  printf '%s' "$1" | jq -r --arg v "${3:-}" "$2"
 }
 
-# A host's settings that would sign the commit, run its hooks and name
-# another author; release-commit.sh takes none of them.
-mkdir -p "$scratch/hooks"
-for hook in pre-commit prepare-commit-msg commit-msg; do
-  cat >"$scratch/hooks/$hook" <<'EOF'
-#!/bin/sh
-[ -z "${1:-}" ] || echo "a hook wrote this" >>"$1"
-EOF
-  chmod +x "$scratch/hooks/$hook"
-done
-cat >"$scratch/host.gitconfig" <<EOF
-[user]
-  name = a host
-  email = host@example.invalid
-[commit]
-  gpgsign = true
-[gpg]
-  program = false
-[core]
-  hooksPath = $scratch/hooks
-EOF
-
-bot='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
-release=98.76.54
-clone a
-clone b
-if ! sh "$scratch/a/release-commit.sh" "$release" >/dev/null 2>"$scratch/said"; then
-  fail "release-commit.sh $release failed in a clone:"
-  cat "$scratch/said" >&2
-fi
-if ! GIT_CONFIG_GLOBAL=$scratch/host.gitconfig \
-  sh "$scratch/b/release-commit.sh" "$release" >/dev/null 2>"$scratch/said"; then
-  fail "release-commit.sh $release failed in a clone under a host's settings:"
-  cat "$scratch/said" >&2
-fi
-a=$(git -C "$scratch/a" rev-parse HEAD)
-b=$(git -C "$scratch/b" rev-parse HEAD)
-[ "$a" = "$b" ] || fail "release-commit.sh $release made $a in one clone and $b in another"
-[ "$a" != "$base" ] || fail "release-commit.sh $release made no commit"
-
-# The commit: its subject, its one parent, the bot and its parent's time.
-subject=$(git -C "$scratch/a" log -1 --format=%B HEAD)
-[ "$subject" = "chore(release): v$release" ] ||
-  fail "the release commit says '$subject', not 'chore(release): v$release'"
-parents=$(git -C "$scratch/a" log -1 --format=%P HEAD)
-[ "$parents" = "$base" ] ||
-  fail "the release commit's parents are '$parents', not the scratch commit $base"
-for who in a c; do
-  name=$(git -C "$scratch/a" log -1 --format="%${who}n <%${who}e>" HEAD)
-  [ "$name" = "$bot" ] || fail "the release commit's %${who}n is $name, not $bot"
-  at=$(git -C "$scratch/a" log -1 --format="%${who}t" HEAD)
-  [ "$at" = "$when" ] || fail "the release commit's %${who}t is $at, not its parent's commit time $when"
-done
-signed=$(git -C "$scratch/b" cat-file commit HEAD | grep -c '^gpgsig') || :
-[ "$signed" = 0 ] || fail "the release commit under a host's settings is signed"
-
-# It changes exactly the files set-version.sh lists, each to the version.
-changed=$(git -C "$scratch/a" diff --name-only HEAD^ HEAD | sort)
-[ "$changed" = "$(printf '%s\n' "$files" | sort)" ] || {
-  fail "the release commit changes"
-  printf '%s\n' "$changed" | sed 's/^/  /' >&2
-  echo "and set-version.sh lists" >&2
-  printf '%s\n' "$files" | sed 's/^/  /' >&2
-}
-git -C "$scratch/a" show HEAD:Cargo.toml | grep -qx "version = \"$release\"" ||
-  fail "the release commit's Cargo.toml gives no version $release"
-
-# A tree that differs from its commit is refused, and HEAD stays.
-clone c
-echo '# changed' >>"$scratch/c/Cargo.toml"
-if sh "$scratch/c/release-commit.sh" "$release" >/dev/null 2>"$scratch/said"; then
-  fail "release-commit.sh $release did not refuse a tree that differs from its commit"
-elif ! grep -Fq "release-commit: the tree differs from its commit $(git -C "$scratch/c" rev-parse --short HEAD)" "$scratch/said"; then
-  fail "release-commit.sh $release refused a changed tree without saying it differs from its commit:"
-  cat "$scratch/said" >&2
-fi
-[ "$(git -C "$scratch/c" rev-parse HEAD)" = "$base" ] ||
-  fail "release-commit.sh $release moved HEAD in a tree that differs from its commit"
-
-# A version that is not major.minor.patch is refused, and nothing moves.
-clone d
-if sh "$scratch/d/release-commit.sh" 0.56 >/dev/null 2>"$scratch/said"; then
-  fail "release-commit.sh 0.56 did not refuse the version"
-fi
-[ "$(git -C "$scratch/d" rev-parse HEAD)" = "$base" ] ||
-  fail "release-commit.sh 0.56 moved HEAD"
-[ -z "$(git -C "$scratch/d" status --porcelain)" ] ||
-  fail "release-commit.sh 0.56 left the tree changed: $(git -C "$scratch/d" status --porcelain)"
-
-# The flake versions its package by Cargo.toml's [workspace.package] alone:
-# no variable, no impure read.
-if grep -n 'TIMBER_VERSION\|getEnv' flake.nix >"$scratch/said"; then
-  fail "flake.nix reads a version from outside the tree:"
-  cat "$scratch/said" >&2
-fi
-grep -q 'workspace = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package;' flake.nix ||
-  fail "flake.nix reads no workspace from Cargo.toml's [workspace.package]"
-grep -q '^ *inherit (workspace) version;$' flake.nix ||
-  fail "flake.nix versions its package by something other than the workspace's version"
-
-# CI releases from the release commit. Each job of the workflow is read as
-# its lines from `  <job>:` to the next job's, its comments left out.
-ci=.github/workflows/ci.yml
-job() {
-  awk -v job="  $1:" '
-    $0 == job { inside = 1; next }
-    inside && /^  [A-Za-z0-9_-]+:$/ { exit }
-    inside && !/^ *#/ { print }
-  ' "$ci"
-}
-# Whether the job $1 has a line holding the text $2; fails saying $3.
-names() {
-  job "$1" | grep -Fq -- "$2" || fail "$ci's $1 job $3: no line holds $2"
-}
-# Whether the job $1 has no line holding the text $2; fails saying $3.
-lacks() {
-  if job "$1" | grep -Fn -- "$2" >"$scratch/said"; then
-    fail "$ci's $1 job $3:"
-    cat "$scratch/said" >&2
+# Each finding a loop wrote to the file $1, said, failing the check.
+said() {
+  if [ -s "$1" ]; then
+    cat "$1" >&2
+    status=1
   fi
 }
-for each in build conventional version binaries release; do
-  [ -n "$(job "$each")" ] || fail "$ci has no $each job"
-done
 
-# Nothing hands a build a version.
-if grep -n 'TIMBER_VERSION' "$ci" >"$scratch/said"; then
-  fail "$ci names TIMBER_VERSION:"
-  cat "$scratch/said" >&2
+# The workflows: the pool's two and timber's one, and no other file.
+kept='sluice.yml sluice-pr.yml timber.yml'
+for name in $kept; do
+  [ -f "$workflows/$name" ] ||
+    fail ".github/workflows/$name: is missing, and the repository keeps sluice.yml, sluice-pr.yml and timber.yml"
+done
+if [ -d "$workflows" ]; then
+  for file in "$workflows"/* "$workflows"/.[!.]*; do
+    [ -e "$file" ] || continue
+    name=${file##*/}
+    case " $kept " in
+    *" $name "*) ;;
+    *) fail ".github/workflows/$name: is no workflow of the pool's or timber's, and the repository keeps sluice.yml, sluice-pr.yml and timber.yml alone" ;;
+    esac
+  done
 fi
-if grep -n 'nix build' "$ci" | grep -F -- '--impure' >"$scratch/said"; then
-  fail "$ci builds with --impure:"
-  cat "$scratch/said" >&2
-fi
 
-# build: main's package says 0.0.0, and the binary its commit and no
-# version.
-names build 'version="$(nix eval --raw .#default.version)"' "reads no package version"
-names build '[ "$version" = 0.0.0 ]' "holds the package to no 0.0.0"
-names build 'nix build .#default' "builds no package"
-names build '"timber revision $(git rev-parse HEAD), built by "*)' \
-  "matches timber --version to no revision at the commit built"
-lacks build 'timber 0.0.0, revision' "matches timber --version to a version"
+# The outputs: each `<component> <output> <task> <system>`.
+outputs='timber timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
+timber timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64
+timber timber-aarch64-darwin.tar.gz cli:dist-aarch64-darwin pool-macos-arm64
+site timber-site.tar.gz site:release linux-x64'
 
-# conventional: from the newest tag by version.
-names conventional "git tag --list 'v*' --sort=-v:refname" "starts at no newest tag by version"
-lacks conventional 'git describe' "starts at git describe's tag, on main's history"
-
-# version: reckons with next-version.sh, makes the release commit and
-# hands on its id.
-names version 'sh next-version.sh' "reckons the version otherwise than by next-version.sh"
-names version 'sh release-commit.sh "${tag#v}"' "makes no release commit"
-names version 'tag: ${{ steps.next.outputs.tag }}' "hands on no tag"
-names version 'commit: ${{ steps.next.outputs.commit }}' "hands on no commit"
-names version 'echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"' "hands on no release commit's id"
-# The flake's package names the release's version on the release commit:
-# the version job has Nix, and the binaries job none.
-names version 'version="$(nix eval --raw .#default.version)"' "reads no package version on the release commit"
-names version '[ "$version" = "${tag#v}" ]' "holds the package to no release's version"
-
-# binaries and release: the release commit made again, held to the
-# version job's.
-for each in binaries release; do
-  names "$each" 'COMMIT: ${{ needs.version.outputs.commit }}' "is given no version job's commit"
-  names "$each" 'sh release-commit.sh "${TAG#v}"' "makes no release commit"
-  names "$each" 'made="$(git rev-parse HEAD)"' "reads no commit it made"
-  names "$each" '[ "$made" = "$COMMIT" ]' "holds its commit to no version job's"
+# The components: timber, prefix v, and its site, prefix site-v
+# (a-site-is-a-component-that-timber-publishes-and-applies).
+declared=$(of "$timber" '[.component[]?.name] | sort | join(" ")')
+[ "$declared" = "site timber" ] ||
+  fail "component: .config/timber.toml declares ${declared:-no component}, where it declares timber and site"
+for pair in timber:v site:site-v; do
+  name=${pair%%:*}
+  want=${pair#*:}
+  prefix=$(of "$timber" '[.component[]? | select(.name == $v)][0].prefix // ""' "$name")
+  [ -z "$(of "$timber" '[.component[]? | select(.name == $v)][0].name // ""' "$name")" ] ||
+    [ "$prefix" = "$want" ] ||
+    fail "component $name: its prefix is ${prefix:-none}, where it is $want"
 done
+# The family's bump, which each component's policy names: a breaking
+# change never makes timber 1.0.0 of itself
+# (`a-breaking-change-bumps-the-minor-version-while-the-major-is-0`).
+bump=$(of "$timber" 'if .version.breaking_always_bump_major == null then "unnamed" else (.version.breaking_always_bump_major | tostring) end')
+[ "$bump" = false ] ||
+  fail "[version]: breaking_always_bump_major is $bump, where it is false"
+printf '%s\n' "$outputs" | while read -r component output task system; do
+  paths=$(of "$timber" '[.component[]? | select(.name == $v)][0].paths[]?' "$component")
+  [ "$(of "$timber" "[.component[]? | select(.name == \"$component\")][0].outputs // [] | index(\$v) != null" "$output")" = true ] ||
+    echo "release: component $component: names no output $output"
+  [ "$(of "$timber" "[.component[]? | select(.name == \"$component\")][0].projections[\$v] // \"\"" "$output")" = file ] ||
+    echo "release: component $component: packs $output as no file"
+  named=$(of "$timber" '.build.outputs[$v].task // ""' "$output")
+  [ "$named" = "$task" ] ||
+    echo "release: [build.outputs.\"$output\"] names ${named:-no task}, where $task makes it"
+  project=${named%%:*}
+  id=${named#*:}
+  if [ "$id" = "$named" ] || [ "$(of "$tasks" '.tasks[$v] != null' "$project")" != true ] ||
+    [ "$(of "$tasks" ".tasks[\"$project\"][\$v] != null" "$id")" != true ]; then
+    echo "release: [build.outputs.\"$output\"] names ${named:-no task}, which is no task of ${task%%:*}"
+    continue
+  fi
+  # Each input the task reads, as a component's path: moon's own
+  # configuration and what the task leaves out aside.
+  of "$tasks" ".tasks[\"$project\"][\$v].inputs[] | (.file // .glob)" "$id" | while read -r input; do
+    case $input in
+    '!'* | /.moon/*) continue ;;
+    esac
+    path=${input#/}
+    path=${path%/\*}
+    printf '%s\n' "$paths" | grep -Fqx -- "$path" ||
+      echo "release: $named reads $path, which is not among the component's paths"
+  done
+done >"$scratch/component"
+said "$scratch/component"
 
-# binaries: sluice's binaries job. cargo builds the release commit with
-# nothing given, by rust-toolchain.toml's Rust, for each target: Linux's
-# static against musl, macOS's with the system's libraries. The job
-# installs no Nix, so its run of each binary is where no Nix is; a Linux
-# binary that asks for a program interpreter fails it; and the binary
-# names the commit and no version. Each is packed as
-# timber-<system>.tar.gz, holding timber.
-for line in 'target: x86_64-unknown-linux-musl' 'target: aarch64-unknown-linux-musl' \
-  'target: aarch64-apple-darwin' 'os: ubuntu-24.04-arm' \
-  'system: x86_64-linux' 'system: aarch64-linux' 'system: aarch64-darwin'; do
-  names binaries "$line" "builds no target of sluice's binaries job's"
+# The gates and the pool: main's and each bolt's, of which main's alone
+# requires the archives.
+for branch in main 'bolt/*'; do
+  [ "$(of "$sluice" '.branches[$v].require // [] | index("#check-static") != null' "$branch")" = true ] ||
+    fail "$branch: requires no #check-static"
+  [ "$(of "$sluice" '.branches[$v].systems // [] | join(" ")' "$branch")" = macos-arm64 ] ||
+    fail "$branch: runs #check-static on $(of "$sluice" '.branches[$v].systems // [] | join(", ")' "$branch"), where it runs on macos-arm64"
+  [ "$(of "$sluice" '.branches[$v].trust // [] | index("forge") != null' "$branch")" = true ] ||
+    fail "$branch: trusts no forge, which alone signs the archives' verdicts"
 done
-names binaries 'musl-tools' "installs no musl-tools for Linux's static binary"
-names binaries 'rustup toolchain install' "installs no rust-toolchain.toml's Rust"
-names binaries 'rustup target add "$TARGET"' "adds no target"
-# The package is $package: check-targets.sh reads a line of a script a
-# task runs that holds cargo's build of timber as that build, and this
-# one runs no cargo (a-timber-release-runs-on-a-runner-with-no-nix).
-package=timber
-names binaries "cargo build --release --locked -p $package"' --target "$TARGET"' "builds no binary with cargo"
-names binaries 'readelf -lW' "reads no Linux binary's program headers"
-names binaries 'program interpreter' "fails on no Linux binary that asks for a program interpreter"
-names binaries '"timber revision $COMMIT, built by "*)' \
-  "matches timber --version to no revision at the release commit"
-names binaries '-C "target/$TARGET/release" timber' "packs no binary cargo built"
-names binaries 'timber-${{ matrix.system }}.tar.gz' "packs no timber-<system>.tar.gz"
-lacks binaries 'timber ${TAG#v}, revision' "matches timber --version to a version"
-for line in install-nix-action 'nix build' 'nix eval' 'nix shell' result/bin; do
-  lacks binaries "$line" "needs Nix, so runs no binary where no Nix is"
-done
-lacks binaries TIMBER_REVISION "gives the build a revision"
+sessions=$(of "$sluice" 'if .signers.sessions.systems == null then "every" else (.signers.sessions.systems | join(" ")) end')
+printf '%s\n' "$outputs" | while read -r component output task system; do
+  [ "$(of "$sluice" '.branches.main.require // [] | index($v) != null' "$task")" = true ] ||
+    echo "release: main: requires no $task, so a merge into it builds no $output"
+  for branch in main 'bolt/*'; do
+    on=$(of "$sluice" ".branches[\"$branch\"].systems_for[\$v] // [] | join(\" \")" "$task")
+    [ "$on" = "$system" ] ||
+      echo "release: $branch: runs $task on ${on:-no system of its own}, where it runs on $system"
+  done
+  [ -n "$(of "$sluice" '.pools.forge.runners[$v] // ""' "$system")" ] ||
+    echo "release: pools.forge: has no runner for $system, which $task runs on"
+  case " $sessions " in
+  *" every "* | *" $system "*)
+    echo "release: sessions claims $system, so deneb could build $task: its signer claims macos-arm64 alone"
+    ;;
+  esac
+done >"$scratch/gates"
+said "$scratch/gates"
 
-# release: it waits on every binary and publishes each one's asset.
-names release 'needs: [version, binaries]' "waits on no binaries job"
-names release 'timber-*.tar.gz' "publishes no binary's timber-<system>.tar.gz"
+# The signers and the acceptance.
+forge_workflow=$(of "$sluice" '.signers.forge.github.workflow // ""')
+forge_ref=$(of "$sluice" '.signers.forge.github.ref // ""')
+identity="$forge_workflow@$forge_ref"
+[ "$identity" = .github/workflows/sluice.yml@refs/heads/main ] ||
+  fail "signers.forge: .config/sluice.toml names $identity, where the pool signs as .github/workflows/sluice.yml@refs/heads/main"
+verdicts=$(of "$timber" '.signers.forge.workflow // ""')
+case $verdicts in
+https://github.com/*/*/"$identity") ;;
+*) fail "forge: timber's verdicts' signer is ${verdicts:-no workflow}, and timber's pool signs as $identity" ;;
+esac
+[ "$(of "$timber" '.signers.forge.kinds // [] | join(" ")')" = verdict ] ||
+  fail "forge: claims $(of "$timber" '.signers.forge.kinds // [] | join(", ")'), where it claims verdicts alone"
+main=$(of "$timber" '.signers.main.workflow // ""')
+case $main in
+https://github.com/*/*/.github/workflows/timber.yml@refs/heads/main) ;;
+*) fail "main: timber's signer main is ${main:-no workflow}, where it is .github/workflows/timber.yml@refs/heads/main" ;;
+esac
+[ "$(of "$timber" '.signers.main.kinds // [] | sort | join(" ")')" = "promotion provenance" ] ||
+  fail "main: claims $(of "$timber" '.signers.main.kinds // [] | join(", ")'), where it claims provenance and promotion alone"
+[ "$(of "$timber" '[.acceptance.require[]? | select(.kind == "provenance" and .signers == ["main"])] | length')" = 1 ] ||
+  fail "acceptance: requires no provenance by main, which tells each archive's output"
+printf '%s\n' "$outputs" | while read -r component output task system; do
+  [ "$(of "$timber" '.signers.forge.checks // [] | index($v) != null' "$task")" = true ] ||
+    echo "release: forge: claims no verdict of $task"
+  [ "$(of "$timber" '[.acceptance.require[]? | select(.kind == "verdict" and .check == $v and .signers == ["forge"])] | length' "$task")" = 1 ] ||
+    echo "release: acceptance: requires no verdict of $task by forge"
+done >"$scratch/signers"
+said "$scratch/signers"
 
-# release: the notes, from main's range, then the commit, the tag, the tag
-# pushed alone and the release on it.
-names release 'git-cliff --unreleased' "writes no notes from the newest tag"
-notes=$(job release | grep -nF 'git-cliff --unreleased' | head -n 1 | cut -d : -f 1)
-made=$(job release | grep -nF 'sh release-commit.sh' | head -n 1 | cut -d : -f 1)
-[ -z "$notes" ] || [ -z "$made" ] || [ "$notes" -lt "$made" ] ||
-  fail "$ci's release job writes its notes after the release commit, whose range is not main's"
-names release 'git tag "$TAG"' "tags nothing"
-pushes=$(job release | grep -F 'git push' | sed 's/^ *//')
-[ "$pushes" = 'git push origin "refs/tags/$TAG"' ] || {
-  fail "$ci's release job pushes otherwise than the tag alone, once, with no + and no --force:"
-  printf '%s\n' "$pushes" >&2
+# The installation.
+github='.installations.timber.github'
+[ "$(of "$timber" "$github.channel // \"\"")" = beta ] ||
+  fail "installations.timber.github: follows $(of "$timber" "$github.channel // \"no channel\""), where it follows beta"
+[ "$(of "$timber" "$github.runs.ci // \"\"")" = github-actions ] ||
+  fail "installations.timber.github: is applied by $(of "$timber" "$github.runs.ci // \"nothing\""), where GitHub Actions applies it"
+[ "$(of "$timber" "$github.target.github_release.credential // \"\"")" = TIMBER_RELEASES ] ||
+  fail "installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
+printf '%s\n' "$outputs" | while read -r component output task system; do
+  [ "$component" = timber ] || continue
+  [ "$(of "$timber" "$github.target.github_release.assets // [] | index(\$v) != null" "$output")" = true ] ||
+    echo "release: installations.timber.github: its GitHub release holds no $output"
+done >"$scratch/installation"
+said "$scratch/installation"
+[ "$(of "$timber" '.installations.site.live.target.cloudflare_workers.credentials.CLOUDFLARE_API_TOKEN // ""')" = CLOUDFLARE_SITES ] ||
+  fail "installations.site.live: its deploy names no credential CLOUDFLARE_SITES"
+
+# The lines of the job $2 of the workflow $1, from `  <job>:` to the next
+# job.
+job() {
+  awk -v job="  $2:" '
+    $0 == job { on = 1; next }
+    on && /^  [a-z][a-z0-9_-]*:$/ { exit }
+    on { print }
+  ' "$1"
 }
-lacks release '--force' "forces a push"
-names release 'gh release create "$TAG" --verify-tag' "publishes on no tag it verifies"
-lacks release '--target' "publishes at a target, not the tag"
+# The jobs of the workflow $1.
+jobs() {
+  awk '
+    /^jobs:$/ { on = 1; next }
+    on && /^  [a-z][a-z0-9_-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }
+  ' "$1"
+}
+# The steps of the job lines $1, one line each, tab-separated: 1 where
+# the step is among the repository's own steps, between sluice's
+# `# sluice:` lines, else 0; then its uses, its id, its inputs checkout,
+# registry and drive, its name, and the first line of its run, each
+# empty where the step names none. Comments and quotes aside.
+steps() {
+  printf '%s\n' "$1" | awk '
+    function value(line) {
+      sub(/^ *[a-z_-]+: */, "", line)
+      sub(/ +#.*$/, "", line)
+      gsub(/^["'\'']|["'\'']$/, "", line)
+      return line
+    }
+    function out() {
+      if (open) printf "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", mine, uses, id, checkout, registry, drive, name, run
+    }
+    /# sluice: your own steps/ { own = 1 }
+    /# sluice: end of your own steps/ { own = 0 }
+    /^ *#/ { next }
+    /^      - / {
+      out()
+      open = 1; mine = own; uses = ""; id = ""; checkout = ""; registry = ""
+      drive = ""; name = ""; run = ""; with = 0; script = 0
+      sub(/^      - /, "        ")
+    }
+    !open { next }
+    script && /^          / && run == "" { run = $0; sub(/^ +/, "", run) }
+    /^        [a-z_-]+:/ { with = ($0 ~ /^        with:/); script = 0 }
+    /^        uses:/ { uses = value($0) }
+    /^        id:/ { id = value($0) }
+    /^        name:/ { name = value($0) }
+    /^        run:/ {
+      run = value($0)
+      if (run ~ /^[|>][+-]?$/) { run = ""; script = 1 }
+    }
+    with && /^          checkout:/ { checkout = value($0) }
+    with && /^          registry:/ { registry = value($0) }
+    with && /^          drive:/ { drive = value($0) }
+    END { out() }
+  '
+}
 
-# The whole workflow: a push's run waits for the one before it, in one
-# group, so its version job reckons from the tags the release before it
-# pushed; a pull request's run waits for none. A job's group of its own
-# would wait on its own run.
-group="group: \${{ github.event_name == 'push' && 'release' || format('pull-request-{0}', github.run_id) }}"
-concurrency=$(awk '/^concurrency:$/ { on = 1; next } on && /^[^ ]/ { exit } on { sub(/^ +/, ""); print }' "$ci")
-printf '%s\n' "$concurrency" | grep -qxF -- "$group" ||
-  fail "$ci puts the runs of pushes in no one group: no concurrency's $group"
-printf '%s\n' "$concurrency" | grep -qxF -- 'cancel-in-progress: false' ||
-  fail "$ci cancels a push's run for a later push's: no concurrency's cancel-in-progress: false"
-if grep -nE '^    concurrency:' "$ci" >"$scratch/said"; then
-  fail "$ci has a job that names a group of its own, which waits on its own run:"
-  cat "$scratch/said" >&2
+# The pool's checks job: after sluice's action, the repository's own step
+# pushes each build's cache entry by timber's action, from the checkout
+# sluice's action names, the one the checks ran in.
+checks=$(steps "$(job "$pool" checks)")
+sluice_step=$(printf '%s\n' "$checks" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
+sluice_id=$(printf '%s\n' "$sluice_step" | awk -F '\t' '{ print $3 }')
+push=$(printf '%s\n' "$checks" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
+checkout=$(printf '%s\n' "$push" | awk -F '\t' '{ print $4 }')
+if [ -z "$sluice_step" ]; then
+  fail "sluice.yml: the checks job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
+elif [ -z "$sluice_id" ]; then
+  fail "sluice.yml: the checks job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
+fi
+want="\${{ steps.${sluice_id:-<the sluice step>}.outputs.checkout }}"
+if [ -z "$push" ]; then
+  fail "sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
+elif [ -z "$checkout" ]; then
+  fail "sluice.yml: the checks job's push names no checkout, where it takes the sluice step's $want"
+elif [ -n "$sluice_id" ] &&
+  [ "$(printf '%s' "$checkout" | tr -d ' ')" != "$(printf '%s' "$want" | tr -d ' ')" ]; then
+  fail "sluice.yml: the checks job's push takes the checkout $checkout, where it takes the sluice step's $want"
 fi
 
-[ "$status" -ne 0 ] || echo "release: release-commit.sh makes one release commit wherever it runs, a build takes timber's version from its tree alone, and CI releases from the release commit, one push at a time, with Linux binaries cargo built static and with no Nix"
+# timber.yml: its one job, timber, on a push of main and the cloud's
+# dispatch.
+if [ -f "$workflow" ]; then
+  grep -Eq "^    branches: \[main(,|\])" "$workflow" ||
+    fail "timber.yml: runs on no push of main, whose landings it publishes"
+  for name in $(jobs "$workflow"); do
+    [ "$name" = timber ] && continue
+    fail "timber.yml: holds the job $name beside timber, where timber is its one job"
+  done
+  job=$(job "$workflow" timber)
+  if [ -z "$job" ]; then
+    fail "timber.yml: has no job timber"
+  else
+    # Its one step: timber's action, at a released tag or a full commit
+    # hash, given the registry and the drive. Each other step is named
+    # by its uses, else its name, else its run's first line.
+    listed=$(steps "$job")
+    action=$(printf '%s\n' "$listed" | awk -F '\t' '$2 ~ /^boomdrivedev\/timber-action@/ { print; exit }')
+    printf '%s\n' "$listed" | awk -F '\t' '
+      $0 == "" { next }
+      $2 ~ /^boomdrivedev\/timber-action@/ && !action { action = 1; next }
+      {
+        if ($2 != "") step = "uses: " $2
+        else if ($7 != "") step = "\"" $7 "\""
+        else step = "run: " $8
+        print "release: timber.yml: runs the step " step ", where timber'\''s action is its one step"
+      }
+    ' >"$scratch/steps"
+    said "$scratch/steps"
+    if [ -z "$action" ]; then
+      fail "timber.yml: runs no step of boomdrivedev/timber-action, which publishes the landing and follows each version"
+    else
+      ref=$(printf '%s\n' "$action" | awk -F '\t' '{ sub(/^[^@]*@/, "", $2); print $2 }')
+      printf '%s\n' "$ref" | grep -Eqx 'v[0-9]+(\.[0-9]+\.[0-9]+)?|[0-9a-f]{40}' ||
+        fail "timber.yml: names boomdrivedev/timber-action at $ref, which is neither a released tag nor a full commit hash"
+      [ -n "$(printf '%s\n' "$action" | awk -F '\t' '{ print $5 }')" ] ||
+        fail "timber.yml: gives boomdrivedev/timber-action no registry"
+      [ -n "$(printf '%s\n' "$action" | awk -F '\t' '{ print $6 }')" ] ||
+        fail "timber.yml: gives boomdrivedev/timber-action no drive"
+    fi
+    # No line, comments aside, installs by hand: timber's action installs
+    # timber and checks its digest, and the job installs no Nix.
+    bare=$(printf '%s\n' "$job" | sed -e '/^ *#/d' -e 's/ #.*$//')
+    for tool in curl sha256sum tar; do
+      if printf '%s\n' "$bare" | grep -Eq "(^|[^A-Za-z0-9_.-])$tool([^A-Za-z0-9_.-]|\$)"; then
+        fail "timber.yml: runs $tool, where timber's action installs timber and checks its digest"
+      fi
+    done
+    printf '%s\n' "$bare" |
+      grep -Eo 'install-nix-action|nix-installer|nix-quick-install|nixos\.org/nix/install|install\.determinate\.systems' |
+      sort -u | while read -r nix; do
+      echo "release: timber.yml: installs Nix by $nix, where the job installs no Nix"
+    done >"$scratch/nix"
+    said "$scratch/nix"
+    printf '%s\n' "$job" | grep -q '^      id-token: write$' ||
+      fail "timber.yml: is granted no id-token: write, the workflow identity it signs with"
+    printf '%s\n' "$job" | grep -q '^      group: ' ||
+      fail "timber.yml: runs in no concurrency group"
+    printf '%s\n' "$job" | grep -q '^      cancel-in-progress: false$' ||
+      fail "timber.yml: cancels a run in progress"
+    if printf '%s\n' "$bare" | grep -Eq 'moon run|cargo |nix build|devenv shell'; then
+      fail "timber.yml: runs a step of the build or of its tests"
+    fi
+  fi
+fi
+
+[ "$status" -ne 0 ] || echo "release: the workflows, timber and its site, their archives, the gates, the signers, timber.yml and the GitHub release are wired as the releases spec has them"
 exit $status

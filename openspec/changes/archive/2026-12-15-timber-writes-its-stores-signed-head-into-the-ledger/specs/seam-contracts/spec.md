@@ -29,7 +29,7 @@ key, and absent naming the identity where no such key is at hand.
 
 #### Scenario: A host key's note key
 
-- **WHEN** the host key bound as `deneb` is asked its note key as `deneb`
+- **WHEN** the host key bound as `delta` is asked its note key as `delta`
 - **THEN** it answers the `ssh-ed25519` public half of its key file, and signs nothing
 
 ### Requirement: The signer signs a note
@@ -41,7 +41,7 @@ no Ed25519 key SHALL refuse, naming the key's kind, and sign nothing.
 
 #### Scenario: A note signed
 
-- **WHEN** the host key bound as `deneb` signs the text of a checkpoint whose origin is `boomdrive.dev/timber/d1`
+- **WHEN** the host key bound as `delta` signs the text of a checkpoint whose origin is `boomdrive.dev/timber/d1`
 - **THEN** the answer is that text and one signature line under `boomdrive.dev/timber/d1` that verifies under the key's public half
 
 #### Scenario: A key service's key

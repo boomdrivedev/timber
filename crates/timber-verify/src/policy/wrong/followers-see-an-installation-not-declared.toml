@@ -1,0 +1,6 @@
+# A channel whose followers see an installation the file does not declare.
+[installations.production]
+channel = "stable"
+
+[channels.stable]
+followers_see = ["demo"]

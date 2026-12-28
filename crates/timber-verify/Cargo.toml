@@ -1,9 +1,8 @@
 [package]
 name = "timber-verify"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "timber's check of a drive's export, the reading of its trusted root and the verify half of each signer it gives, for the binary and, as WebAssembly, for the page."
+description = "timber's check of a drive's export and of a channel's moves, the reading of the policy file and of the trusted root, and the verify half of each signer, for the binary and, as WebAssembly, for the page."
 
 # An rlib for timber-core and the binary, and a cdylib for wasm-bindgen to
 # make the WebAssembly module of.
@@ -20,14 +19,19 @@ ed25519-dalek.workspace = true
 p256.workspace = true
 # Verifies an ECDSA P-384 signature for sigstore-rust in the module.
 p384.workspace = true
-# Reads the moment of a check that the module is given.
-jiff.workspace = true
+# Reads each of a component's `paths` in the policy file.
+glob.workspace = true
+# Reads the moment of a check that the module is given, and holds the time
+# zone names that the policy file's `timezone` is judged by: a copy built in,
+# so every machine and the page answer one file alike.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
+# The derive of timber's store's events, which the store writes and the
+# check reads each event by (each-stores-events-have-one-schema-and-one-generator).
+livestore-schema.workspace = true
 serde.workspace = true
 # An object's members in the order they are written, as the binary's build
 # takes them, so the module's answer is the binary's byte for byte.
 serde_json = { workspace = true, features = ["preserve_order"] }
-serde_json_canonicalizer.workspace = true
-signed_note.workspace = true
 # SHA-256, SHA-384 and SHA-512 for sigstore-rust in the module.
 sha2.workspace = true
 # The provider interface the module gives sigstore-rust RustCrypto's
@@ -38,12 +42,26 @@ sigstore-crypto.workspace = true
 sigstore-trust-root.workspace = true
 sigstore-types.workspace = true
 sigstore-verify.workspace = true
+# Reads the policy file's `[version] initial`.
+semver.workspace = true
+# Names the known key that is closest to an unknown one in the policy file.
+strsim.workspace = true
 # Reads a host key's listing and verifies its SSH signature.
 ssh-key.workspace = true
-tlog_tiles.workspace = true
+# Reads the policy file's `check_schedule`, five-field cron.
+weir-cadence.workspace = true
+# weir's one check of an event against the file of its version, which
+# timber's store's generated events call.
+weir-instance.workspace = true
+# The tree of a store's log: each event's leaf, the chain, each signed
+# head's reading and the consistency and inclusion proofs.
+weir-tree.workspace = true
 # Reads the trusted root, and the tables of it that the policy file and the
 # bindings file share.
 toml.workspace = true
+# Reads an installation's address in the policy file, one https URL with a
+# host.
+url.workspace = true
 
 # aws-lc's backend for sigstore-rust on the machine, as the binary takes
 # it; it builds for no WebAssembly target.
@@ -56,7 +74,7 @@ sigstore-crypto = { workspace = true, features = ["aws-lc-rs"] }
 # never draws on but which build for wasm32-unknown-unknown only with a
 # backend; and jiff's reading of the host's clock, which sigstore-rust's
 # own checks of the present read. The wasm-bindgen CLI that devenv.nix
-# pins is this release, Boom's judge's, which root:toolchain holds it to.
+# pins is this release, Boom's judge's: it reads no other release's module.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.127"
 js-sys = "0.3.104"
@@ -70,6 +88,14 @@ jiff = { workspace = true, features = ["js"] }
 timber-fakes = { path = "../timber-fakes" }
 insta.workspace = true
 proptest.workspace = true
+# Writes the RFC 8785 JSON that a test holds a leaf of weir's crate to.
+serde_json_canonicalizer.workspace = true
+# Signs each head of the tests' stores, and verifies one under a head key's
+# verifier key.
+signed_note.workspace = true
+# The tree that a test holds weir's roots to, and the proofs that the tests'
+# stores carry.
+tlog_tiles.workspace = true
 
 [lints]
 workspace = true

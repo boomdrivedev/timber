@@ -4,25 +4,31 @@
 
 use timber_conformance::core::{
     after, apply, cache, check, copy, follow, layouts, naming, promotion, publish, record, status,
-    verify, version,
+    verify, version, version_stores,
 };
 use timber_conformance::fakes::{
-    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDomainRig, FakeLandingRig,
-    FakeLedgerRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig,
-    WORDS,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDomainRig, FakeDriveStoreRig,
+    FakeKeysRig, FakeLandingRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig,
+    FakeTargetRig, WORDS,
 };
-use timber_conformance::seams::ledger::LedgerRig;
+use timber_conformance::seams::drive_store::DriveStoreRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    adapters, binding, build, domain, landing, ledger, policy, projection, signer, target,
+    adapters, binding, build, domain, drive_store, keys, landing, policy, projection, signer,
+    target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
-use timber_seams::{ChannelId, Digest, Envelope, Ledger, SeamError};
+use timber_seams::{ChannelId, Digest, DriveStore, Envelope, SeamError, SignedAs};
 
 #[test]
 fn the_fake_shared_history_answers_as_the_git_command() {
     timber_conformance::shared::answers_as_git(&timber_fakes::FakeSharedHistory);
+}
+
+#[test]
+fn the_fake_merges_as_the_git_command() {
+    timber_conformance::merge::merges_as_git(&timber_fakes::FakeTreeMerge::default());
 }
 
 #[test]
@@ -72,6 +78,16 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
                 "two signers, each by its own name",
                 [104].as_slice(),
                 "the landing records no verdicts"
+            ),
+            (
+                "results recorded at a revision",
+                [78, 104].as_slice(),
+                "the landing records no verdicts"
+            ),
+            (
+                "the judging revision as the landing named it",
+                [77].as_slice(),
+                "the landing names no judging revision"
             )
         ],
         "{report}"
@@ -101,7 +117,7 @@ fn the_fake_signer_keeps_the_signers_contract_as_a_scripted_member() {
 fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
     use timber_conformance::fakes::{member, root};
     use timber_fakes::FakeSigner;
-    use timber_seams::{Claim, ClaimKind, MemberId, Revision, Signer, SignerId};
+    use timber_seams::{Claim, ClaimKind, Revision, Signer, SignerId};
 
     let fake = FakeSigner::new();
     let promotion = Claim {
@@ -112,31 +128,43 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
         body: serde_json::json!({}),
     };
     let (chuck, desk) = (SignerId::new("chuck"), SignerId::new("desk"));
-    let (mbr, acme) = (MemberId::new("mbr_7Q2"), root("acme"));
+    let (mbr, acme) = (
+        timber_fakes::person(
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+        ),
+        root("acme"),
+    );
 
     fake.member(&chuck, &mbr, &acme);
     fake.hold(&chuck);
     let by_chuck = fake.sign(&promotion, &chuck).unwrap();
     let made = fake
-        .verify(&by_chuck, &[member(&chuck, &mbr, &acme)])
+        .verify(&by_chuck, &[member(&chuck, &mbr, &acme)], SignedAs::Claim)
         .unwrap();
     assert_eq!(
         (made.signer, made.expired, made.ran, made.member),
         (chuck.clone(), false, None, Some(mbr.clone()))
     );
     assert!(
-        fake.verify(&by_chuck, &[member(&chuck, &mbr, &root("globex"))])
-            .is_err(),
+        fake.verify(
+            &by_chuck,
+            &[member(&chuck, &mbr, &root("globex"))],
+            SignedAs::Claim
+        )
+        .is_err(),
         "a member's signature verified through a listing under another root"
     );
     assert!(
-        fake.verify(&by_chuck, &[named(&chuck)]).is_err(),
+        fake.verify(&by_chuck, &[named(&chuck)], SignedAs::Claim)
+            .is_err(),
         "a member's signature verified through a listing that carries no root"
     );
 
     fake.hold(&desk);
     let by_desk = fake.sign(&promotion, &desk).unwrap();
-    let made = fake.verify(&by_desk, &[named(&desk)]).unwrap();
+    let made = fake
+        .verify(&by_desk, &[named(&desk)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.member), (desk, None));
 }
 
@@ -233,45 +261,56 @@ fn a_fake_target_holding_no_marker_keeps_a_targets_contract() {
     );
 }
 
-/// A fake target told to read the foreign key as well breaks the group's
-/// "a table with a key the target does not read"
+/// A fake target told to read the foreign key beside its own breaks each
+/// scenario of the group that holds a target to refuse it, "a table with a
+/// key the target does not read" and "the settings that name outputs", each
+/// for a reason that names the key
 /// (timber-keeps-no-credential,
 /// every-profile-passes-the-one-conformance-suite).
 #[test]
 fn a_target_that_reads_a_key_not_its_own_fails_the_target_group() {
     let report = run(target::GROUP, &target::scenarios(), &|| {
         let rig = FakeTargetRig::new();
-        rig.target
-            .reads([FakeTargetRig::READS, FakeTargetRig::FOREIGN]);
+        rig.target.reads(
+            FakeTargetRig::READS
+                .into_iter()
+                .chain([FakeTargetRig::FOREIGN]),
+        );
         Box::new(rig)
     });
     let failed: Vec<&str> = report.failures.iter().map(|f| f.scenario).collect();
     assert_eq!(
         failed,
-        ["a table with a key the target does not read"],
+        [
+            "a table with a key the target does not read",
+            "the settings that name outputs"
+        ],
         "{report}"
     );
-    assert!(
-        report.failures[0].why.contains("token"),
-        "{}",
-        report.failures[0].why
-    );
+    for failure in &report.failures {
+        assert!(
+            failure.why.contains(FakeTargetRig::FOREIGN),
+            "{}: {}",
+            failure.scenario,
+            failure.why
+        );
+    }
 }
 
-/// The fake ledger, made unreachable as one whose source is gone
+/// The fake drive store, made unreachable as one whose source is gone
 /// is: a chain it answered before answered as last read, and every other
 /// operation unreadable with the words.
-struct KeptLedgerRig(FakeLedgerRig);
+struct KeptDriveStoreRig(FakeDriveStoreRig);
 
-impl Rig for KeptLedgerRig {
+impl Rig for KeptDriveStoreRig {
     fn profile(&self) -> String {
         self.0.profile()
     }
 }
 
-impl LedgerRig for KeptLedgerRig {
-    fn ledger(&self) -> &dyn Ledger {
-        self.0.ledger()
+impl DriveStoreRig for KeptDriveStoreRig {
+    fn drive_store(&self) -> &dyn DriveStore {
+        self.0.drive_store()
     }
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
@@ -283,7 +322,7 @@ impl LedgerRig for KeptLedgerRig {
     }
 
     fn unreachable(&self) -> String {
-        self.0.ledger.unreachable(WORDS);
+        self.0.drive_store.unreachable(WORDS);
         WORDS.into()
     }
 
@@ -293,9 +332,9 @@ impl LedgerRig for KeptLedgerRig {
 }
 
 #[test]
-fn the_fake_ledger_keeps_the_ledgers_contract() {
-    let report = run(ledger::GROUP, &ledger::scenarios(), &|| {
-        Box::new(KeptLedgerRig(FakeLedgerRig::new()))
+fn the_fake_drive_store_keeps_the_drive_stores_contract() {
+    let report = run(drive_store::GROUP, &drive_store::scenarios(), &|| {
+        Box::new(KeptDriveStoreRig(FakeDriveStoreRig::new()))
     });
     assert!(report.not_applicable.is_empty(), "{report:?}");
     report.assert();
@@ -312,6 +351,14 @@ fn the_fakes_bound_keep_the_bindings_contract() {
 #[test]
 fn the_core_publishes_over_the_fakes() {
     run(publish::GROUP, &publish::scenarios(), &|| {
+        Box::new(FakeWorld::new())
+    })
+    .assert();
+}
+
+#[test]
+fn the_core_reads_each_version_where_its_record_names_over_the_fakes() {
+    run(version_stores::GROUP, &version_stores::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
     .assert();
@@ -358,7 +405,7 @@ fn the_core_checks_each_move_over_the_fakes() {
 }
 
 #[test]
-fn the_core_follows_the_ledger_over_the_fakes() {
+fn the_core_promotes_over_the_fakes() {
     run(promotion::GROUP, &promotion::scenarios(), &|| {
         Box::new(FakeWorld::new())
     })
@@ -475,22 +522,30 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_run() {
     fake.in_run(&main, Some(&Branch::new("main")));
     fake.hold(&main);
     let by_main = fake.sign(&provenance, &main).unwrap();
-    let made = fake.verify(&by_main, &[named(&main)]).unwrap();
+    let made = fake
+        .verify(&by_main, &[named(&main)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.ran), (main.clone(), Some(on("main"))));
 
     fake.hold(&desk);
     let by_desk = fake.sign(&provenance, &desk).unwrap();
-    let made = fake.verify(&by_desk, &[named(&desk)]).unwrap();
+    let made = fake
+        .verify(&by_desk, &[named(&desk)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.ran), (desk, None));
 
     let forged = FakeSigner::forge_run(&by_main, Some(&on("dev")));
-    let made = fake.verify(&forged, &[named(&main)]).unwrap();
+    let made = fake
+        .verify(&forged, &[named(&main)], SignedAs::Claim)
+        .unwrap();
     assert_eq!((made.signer, made.ran), (main.clone(), Some(on("dev"))));
 
     fake.in_run(&main, None);
     fake.hold(&main);
     let on_no_branch = fake.sign(&provenance, &main).unwrap();
-    let made = fake.verify(&on_no_branch, &[named(&main)]).unwrap();
+    let made = fake
+        .verify(&on_no_branch, &[named(&main)], SignedAs::Claim)
+        .unwrap();
     assert_eq!(
         made.ran,
         Some(Ran {
@@ -500,7 +555,12 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_run() {
     );
     fake.in_no_run(&main);
     let in_no_run = fake.sign(&provenance, &main).unwrap();
-    assert_eq!(fake.verify(&in_no_run, &[named(&main)]).unwrap().ran, None);
+    assert_eq!(
+        fake.verify(&in_no_run, &[named(&main)], SignedAs::Claim)
+            .unwrap()
+            .ran,
+        None
+    );
 }
 
 #[test]
@@ -515,6 +575,16 @@ fn the_fake_maker_keeps_the_adapters_contract() {
 fn the_fake_trust_domain_ledger_keeps_the_ledgers_contract() {
     let report = run(domain::GROUP, &domain::scenarios(), &|| {
         Box::new(FakeDomainRig::new())
+    });
+    assert_eq!(report.profile, "fake");
+    assert_eq!(report.not_applicable, [], "{report}");
+    report.assert();
+}
+
+#[test]
+fn the_keys_group_passes_over_the_fake() {
+    let report = run(keys::GROUP, &keys::scenarios(), &|| {
+        Box::new(FakeKeysRig::new())
     });
     assert_eq!(report.profile, "fake");
     assert_eq!(report.not_applicable, [], "{report}");
@@ -605,7 +675,7 @@ mod software_keys {
     use std::path::Path;
 
     use timber_fakes::{SoftKey, SoftKeys, SoftType};
-    use weir_sign::{verify, Key, Keys, Refusal, SignError, TYPES};
+    use weir_sign::{verify, Key, Keys, Refusal, SignError, Touch, TYPES};
 
     const NAMESPACE: &str = "timber-key";
     const ACT: &[u8] = b"timber-key/1\ndomain-made\n";
@@ -627,7 +697,7 @@ mod software_keys {
             let signature = signer.sign(NAMESPACE, ACT).unwrap();
             assert_eq!(
                 verify(NAMESPACE, &present.public_key(), ACT, &signature),
-                Ok(()),
+                Ok(Touch::Yes),
                 "{kind}"
             );
             assert!(
@@ -669,14 +739,15 @@ mod software_keys {
     }
 
     #[test]
-    fn a_plain_key_and_a_key_with_no_public_half_are_refused_as_ssh_keygen_refuses_them() {
+    fn a_plain_key_signs_with_no_touch_and_a_key_with_no_public_half_is_refused() {
         let keys = SoftKeys::new();
         keys.add("plain", SoftKey::new(SoftType::Plain, 3));
-        match keys.signer(&Key::at("plain")) {
-            Err(SignError::KeyType { found }) => assert_eq!(found, "ssh-ed25519"),
-            Err(other) => panic!("the plain key was refused as {other:?}"),
-            Ok(_) => panic!("the plain key was given a signer"),
-        }
+        let signer = keys.signer(&Key::at("plain")).unwrap();
+        assert_eq!(
+            weir_sign::check_key_type(signer.public_key()),
+            Ok(Touch::No)
+        );
+        drop(signer);
         match keys.signer(&Key::at("nowhere")) {
             Err(SignError::PublicKey { path, .. }) => assert_eq!(path, Path::new("nowhere.pub")),
             Err(other) => panic!("a key with no public half was refused as {other:?}"),
@@ -684,4 +755,87 @@ mod software_keys {
         }
         assert!(keys.asked().is_empty(), "a refused key was asked to sign");
     }
+}
+
+/// An identity scripted as listed by a key is told as one, and what it signs
+/// as made by it in no run.
+#[test]
+fn a_scripted_key_is_told_as_one() {
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Branch, Claim, ClaimKind, Revision, Signer, SignerId};
+
+    let (fake, studio) = (FakeSigner::new(), SignerId::new("studio"));
+    fake.in_run(&studio, Some(&Branch::new("main")));
+    fake.by_key(&studio);
+    fake.hold(&studio);
+    assert!(fake.lists_a_key(&named(&studio)));
+    let promotion = Claim {
+        subject: Digest::of(b"an index"),
+        kind: ClaimKind::Promotion,
+        revision: Revision::new("4f2a9c1"),
+        build: None,
+        body: serde_json::json!({}),
+    };
+    let signed = fake.sign(&promotion, &studio).unwrap();
+    let made = fake
+        .verify(&signed, &[named(&studio)], SignedAs::Claim)
+        .unwrap();
+    assert_eq!((made.signer, made.ran), (studio, None));
+}
+
+/// The listing of an identity that no test scripted names no key, whether or
+/// not it signs in a run.
+#[test]
+fn an_identity_not_scripted_is_no_key() {
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Branch, Signer, SignerId};
+
+    let (fake, desk, main) = (
+        FakeSigner::new(),
+        SignerId::new("desk"),
+        SignerId::new("main"),
+    );
+    fake.by_key(&SignerId::new("studio"));
+    fake.in_run(&main, Some(&Branch::new("main")));
+    fake.in_no_run(&desk);
+    for id in [desk, main] {
+        assert!(!fake.lists_a_key(&named(&id)), "{id}");
+    }
+}
+
+/// A landing scripted with a signed result names it for the revision it is
+/// of, from the source and as last fetched, and for no other.
+#[test]
+fn a_landing_scripted_with_a_result_names_it() {
+    use timber_fakes::FakeLanding;
+    use timber_seams::{Branch, Check, Landing, NamedResult, Read, Revision};
+
+    let landing = FakeLanding::new();
+    let (main, first, second) = (
+        Branch::new("main"),
+        Revision::new("4f2a9c1"),
+        Revision::new("7b0e3d9"),
+    );
+    let result = NamedResult {
+        check: Check::new("site:release"),
+        system: "darwin-arm64".into(),
+        digest: Digest::of(b"a signed result"),
+    };
+    landing.land(&main, &first);
+    landing.land(&main, &second);
+    landing.names_result(&main, &second, result.clone());
+    let answer = |revision: &Revision| landing.landed(&main, revision).unwrap();
+    assert_eq!(answer(&second).results, std::slice::from_ref(&result));
+    assert_eq!(answer(&first).results, []);
+
+    landing.unreachable("connection refused");
+    let kept = answer(&second);
+    assert!(matches!(kept.read, Read::Kept { .. }), "{kept:?}");
+    assert_eq!(kept.results, std::slice::from_ref(&result));
+
+    // A revision that the branch has not landed names none.
+    let unlanded = FakeLanding::new();
+    unlanded.names_result(&main, &second, result);
+    let no = unlanded.landed(&main, &second).unwrap();
+    assert_eq!((no.landed, no.results), (false, vec![]));
 }

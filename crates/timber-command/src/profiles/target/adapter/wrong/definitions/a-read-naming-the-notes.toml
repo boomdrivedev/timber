@@ -1,0 +1,7 @@
+# A read naming the version's notes, which it never knows.
+apply = [["tool", "deploy"]]
+
+[read]
+run = [["tool", "status", "--notes-file", "{{notes}}"]]
+index = "/index"
+at = "/at"

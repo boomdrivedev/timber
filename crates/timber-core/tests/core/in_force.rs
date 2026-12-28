@@ -4,13 +4,15 @@
 //! each part and each channel its own answer.
 
 use crate::world::World;
-use timber_core::{answer_json, in_force, ChannelInForce, ChannelsInForce, InForce, InForceAsk};
+use timber_core::{
+    answer_json, in_force, ChannelInForce, ChannelsInForce, Counted, InForce, InForceAsk,
+};
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
-    Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, Keeping, PinnedDomain, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Seams, Source, Why,
+    ActionCommit, Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
+    DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, InstallationName, Keeping,
+    NamedSigner, PinnedDomain, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -25,6 +27,8 @@ fn acceptance() -> Required {
             kind: ClaimKind::Provenance,
             check: None,
             installation: None,
+            suite: None,
+            soak_time: None,
             signers: vec![],
             asked_of: AskedOf::Every,
         }],
@@ -77,12 +81,31 @@ fn gate(
         policy,
         bound_to: bound_to.map(ChannelName::new),
         after: vec![],
+        soak_time: None,
         prereleases,
+        followers_see: vec![],
     }
 }
 
-fn listed(channel: DeclaredChannel, required: SeamResult<Required>) -> ChannelInForce {
-    ChannelInForce { channel, required }
+/// `channel` listed under `required`, its counted approvers the head's,
+/// with nothing waiting, where no first policy is set.
+fn listed(
+    head: &Revision,
+    channel: DeclaredChannel,
+    required: SeamResult<Required>,
+) -> ChannelInForce {
+    let head = head.clone();
+    ChannelInForce {
+        channel,
+        counted: required.clone().map(|required| Counted {
+            revision: head,
+            approvers: required.approvers().cloned().unwrap(),
+            waits: None,
+            unknown_keys: vec![],
+            rests_on: vec![],
+        }),
+        required,
+    }
 }
 
 // Requirement: Policy shows the policy in force
@@ -146,14 +169,17 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
         Ok(ChannelsInForce {
             in_force: vec![
                 listed(
+                    &world.head,
                     gate(of("lib", "beta"), PromotionPolicy::Auto, None, false),
                     Ok(channel_policy(None))
                 ),
                 listed(
+                    &world.head,
                     gate(of("lib", "edge"), PromotionPolicy::Manual, None, false),
                     Ok(channel_policy(None))
                 ),
                 listed(
+                    &world.head,
                     gate(
                         of("lib", "stable"),
                         PromotionPolicy::Manual,
@@ -196,13 +222,13 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
 
 /// The fake policy, answering the policy for `channel` unreadable with
 /// `said`, as a profile whose one table cannot be read would.
-struct OneUnreadable {
-    inner: FakePolicy,
+struct OneUnreadable<'a> {
+    inner: Box<dyn Policy + 'a>,
     channel: ChannelId,
     said: &'static str,
 }
 
-impl Policy for OneUnreadable {
+impl Policy for OneUnreadable<'_> {
     fn policy_for(&self, revision: &Revision, audience: &Audience) -> SeamResult<Required> {
         if *audience == Audience::Channel(self.channel.clone()) {
             return Err(SeamError::unreadable(
@@ -230,6 +256,59 @@ impl Policy for OneUnreadable {
         self.inner.declarations(revision)
     }
 
+    fn signers(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::NamedSigner>> {
+        self.inner.signers(revision)
+    }
+
+    fn signed_over(&self, revision: &Revision) -> SeamResult<timber_seams::SignedOver> {
+        self.inner.signed_over(revision)
+    }
+
+    fn first_counted(&self, revision: &Revision) -> SeamResult<Option<Revision>> {
+        self.inner.first_counted(revision)
+    }
+
+    fn workflow_action(&self, revision: &Revision) -> SeamResult<Option<ActionCommit>> {
+        self.inner.workflow_action(revision)
+    }
+
+    fn secrets(&self, revision: &Revision) -> SeamResult<Option<timber_seams::Secrets>> {
+        self.inner.secrets(revision)
+    }
+
+    fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::ToolTold>> {
+        self.inner.tools_told(revision)
+    }
+
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        self.inner.written(revision)
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.inner.written_for(revision, channel, installation)
+    }
+
+    fn older(&self) -> Box<dyn Policy + '_> {
+        Box::new(OneUnreadable {
+            inner: self.inner.older(),
+            channel: self.channel.clone(),
+            said: self.said,
+        })
+    }
+
+    fn unknown_keys(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::UnknownKey>> {
+        self.inner.unknown_keys(revision)
+    }
+
+    fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
+        self.inner.workflow()
+    }
+
     fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
         self.inner.domains(revision)
     }
@@ -254,7 +333,7 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
     declare(&world.fakes.policy);
     let mut seams = world.fakes.seams();
     seams.policy = Box::new(OneUnreadable {
-        inner: world.fakes.policy.clone(),
+        inner: Box::new(world.fakes.policy.clone()),
         channel: of("lib", "edge"),
         said: "edge's table cannot be read",
     });
@@ -384,4 +463,253 @@ fn pinned_domains_that_cannot_be_read_leave_the_rest_standing() {
         answer.cache.is_ok() && answer.channels.is_ok(),
         "{answer:?}"
     );
+}
+
+// Requirement: Policy shows the counted approvers and each change that waits
+
+/// `stable`, whose counted approver is `chuck`, at a head that adds
+/// `alice` with no signed policy over it.
+fn stable_waits(world: &World) {
+    declare(&world.fakes.policy);
+    let first = crate::world::naming(&channel_policy(Some("beta")), vec![crate::world::chuck()]);
+    world
+        .fakes
+        .policy
+        .require(Audience::Channel(of("lib", "stable")), first.clone());
+    world.approvers_change(&of("lib", "stable"), &first);
+}
+
+/// The policy in force names each channel's counted approvers, and for
+/// `stable` the change that waits: the head, `alice` added, `chuck` as who
+/// may sign it, and the statement to sign; every other channel has the
+/// head's approvers and nothing waiting.
+#[test]
+fn each_channel_shows_its_counted_approvers_and_the_change_that_waits() {
+    let world = World::new();
+    stable_waits(&world);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(answer.signed_policies, Ok(timber_seams::Read::Source));
+    let channels = answer.channels.clone().unwrap().in_force;
+    let stable = channels
+        .iter()
+        .find(|c| c.channel.channel == of("lib", "stable"))
+        .unwrap();
+    let counted = stable.counted.clone().unwrap();
+    assert_eq!(counted.revision, world.start);
+    assert_eq!(
+        counted
+            .approvers
+            .signers()
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        [crate::world::CHUCK]
+    );
+    let waits = counted.waits.expect("stable's change waits");
+    assert_eq!(waits.revision, world.head);
+    assert_eq!(waits.adds, [crate::world::ALICE]);
+    assert_eq!(
+        waits.may_sign,
+        [timber_seams::SignerId::new(crate::world::CHUCK)]
+    );
+    for other in channels
+        .iter()
+        .filter(|c| c.channel.channel != of("lib", "stable"))
+    {
+        let counted = other.counted.clone().unwrap();
+        assert_eq!(counted.waits, None, "{other:?}");
+    }
+
+    let json = answer_json(&Ok::<_, SeamError>(answer));
+    let stable = json["value"]["channels"]["value"]["in_force"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["channel"]["name"] == "stable")
+        .unwrap()
+        .clone();
+    let statement = &stable["counted"]["value"]["waits"]["statement"];
+    assert_eq!(statement["payload_type"], timber_seams::IN_TOTO, "{json}");
+    assert!(
+        statement["payload"]
+            .as_str()
+            .is_some_and(|p| p.contains("policy_change")),
+        "{json}"
+    );
+    assert_eq!(json["value"]["signed_policies"]["answer"], "ok", "{json}");
+}
+
+/// The drive store answers its signed policies as last read: the policy in
+/// force says so, with when and the drive store's words, and still answers each
+/// channel's counted approvers.
+#[test]
+fn signed_policies_read_as_last_read_are_shown_so() {
+    let world = World::new();
+    stable_waits(&world);
+    timber_seams::DriveStore::read(&world.fakes.drive_store).unwrap();
+    world
+        .fakes
+        .drive_store
+        .unreachable("the sync is not connected");
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(
+        answer.signed_policies,
+        Ok(timber_seams::Read::Kept {
+            at: timber_fakes::NOW,
+            said: "the sync is not connected".into(),
+        })
+    );
+    let stable = answer
+        .channels
+        .unwrap()
+        .in_force
+        .into_iter()
+        .find(|c| c.channel.channel == of("lib", "stable"))
+        .unwrap();
+    assert!(stable.counted.unwrap().waits.is_some());
+}
+
+// Requirement: Policy shows the acceptance that judges the landed head's
+// version
+
+fn signer(id: &str) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(id),
+        verified_by: format!("{id}'s key"),
+        kinds: vec![ClaimKind::Provenance, ClaimKind::Review],
+        checks: vec![],
+        root: None,
+        installations: None,
+        machines: None,
+    }
+}
+
+fn claim(kind: ClaimKind, signers: &[&str]) -> RequiredClaim {
+    RequiredClaim {
+        kind,
+        check: None,
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: signers.iter().map(|id| signer(id)).collect(),
+        asked_of: AskedOf::Every,
+    }
+}
+
+/// The start requires `claims` of each version and judged the head, which
+/// requires a review by `main` besides and lists `listed` alone.
+fn judged_at_the_start(claims: Vec<RequiredClaim>, listed: &[&str]) -> World {
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    let mut at_head = claims.clone();
+    at_head.push(claim(ClaimKind::Review, &["main"]));
+    for (at, claims) in [(&world.start, claims), (&world.head, at_head)] {
+        world
+            .fakes
+            .policy
+            .require_at(at, Audience::Acceptance, Required::Acceptance { claims });
+    }
+    let listed: Vec<NamedSigner> = listed.iter().map(|id| signer(id)).collect();
+    world.fakes.policy.signers_at(&world.head, &listed);
+    world
+}
+
+#[test]
+fn a_landing_that_adds_a_claim_shows_the_acceptance_that_judged_it() {
+    let provenance = claim(ClaimKind::Provenance, &["main"]);
+    let world = judged_at_the_start(vec![provenance.clone()], &["main"]);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(
+        (&answer.revision, &answer.acceptance_at),
+        (&world.head, &world.start)
+    );
+    let claims = vec![provenance];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+}
+
+#[test]
+fn a_head_that_names_no_judging_revision_shows_its_own_acceptance() {
+    let world = World::new();
+    declare(&world.fakes.policy);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(answer.acceptance_at, world.head);
+    assert_eq!(answer.acceptance, Ok(acceptance()));
+}
+
+#[test]
+fn a_signer_the_head_no_longer_lists_is_left_out() {
+    let provenance = claim(ClaimKind::Provenance, &["laptop", "main"]);
+    let world = judged_at_the_start(vec![provenance], &["main"]);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let claims = vec![claim(ClaimKind::Provenance, &["main"])];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+}
+
+#[test]
+fn a_claim_whose_every_signer_the_head_dropped_is_shown_with_none() {
+    let provenance = claim(ClaimKind::Provenance, &["laptop"]);
+    let world = judged_at_the_start(vec![provenance], &["main"]);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let claims = vec![claim(ClaimKind::Provenance, &[])];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+}
+
+#[test]
+fn a_judging_revision_with_no_acceptance_is_absent_naming_it() {
+    let world = World::new();
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    let own = acceptance();
+    let policy = &world.fakes.policy;
+    policy.require_at(&world.head, Audience::Acceptance, own);
+    policy.require(Audience::Layout, layout());
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let Err(SeamError::Absent(a)) = &answer.acceptance else {
+        panic!("acceptance answered {:?}", answer.acceptance)
+    };
+    assert!(a.what.contains(world.start.as_str()), "{}", a.what);
+    assert_eq!(answer.layout, Ok(layout()));
+    assert!(answer.channels.is_ok());
+}
+
+/// The judging revision's policy holds a key that timber does not know:
+/// acceptance is read without it, and the answer names it.
+#[test]
+fn unknown_key_at_the_judging_revision_is_named_beside_acceptance() {
+    let provenance = claim(ClaimKind::Provenance, &["main"]);
+    let world = judged_at_the_start(vec![provenance.clone()], &["main"]);
+    let clean = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(clean.unknown_keys, []);
+    let keys = crate::world::misspelled(&world.fakes.policy, &world.start);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let claims = vec![provenance];
+    assert_eq!(answer.acceptance, Ok(Required::Acceptance { claims }));
+    assert_eq!(answer.unknown_keys, keys);
+}
+
+/// The head's signers cannot be read: acceptance alone is unreadable.
+#[test]
+fn signers_that_cannot_be_read_leave_the_other_parts_standing() {
+    let provenance = claim(ClaimKind::Provenance, &["main"]);
+    let world = judged_at_the_start(vec![provenance], &["main"]);
+    world.fakes.policy.require(Audience::Layout, layout());
+    let words = "[signers] cannot be read";
+    world.fakes.policy.fault(
+        PolicyOp::Signers,
+        Fault::Unreadable(words.into()),
+        Times::UntilHealed,
+    );
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    let Err(SeamError::Unreadable(u)) = &answer.acceptance else {
+        panic!("acceptance answered {:?}", answer.acceptance)
+    };
+    assert_eq!(u.said.as_deref(), Some(words));
+    assert_eq!(answer.layout, Ok(layout()));
+    assert!(answer.cache.is_ok() && answer.channels.is_ok());
 }

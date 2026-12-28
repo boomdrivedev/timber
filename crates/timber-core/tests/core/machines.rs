@@ -112,6 +112,7 @@ fn every_machine_of(domain: &Digest) -> NamedSigner {
             domain: domain.clone(),
             machine: None,
         }),
+        installations: None,
     }
 }
 
@@ -436,6 +437,8 @@ mod other_checks {
             kind: ClaimKind::Report,
             check: None,
             installation: Some(InstallationName::new("us")),
+            suite: None,
+            soak_time: None,
             signers: vec![every_machine()],
             asked_of: AskedOf::Every,
         };
@@ -457,11 +460,12 @@ mod count {
     use ssh_key::private::Ed25519Keypair;
     use ssh_key::public::{EcdsaPublicKey, KeyData};
     use ssh_key::{HashAlg, LineEnding, PrivateKey};
-    use timber_core::{kept_reports, newest, Counted, CountedMachine, Reported};
+    use timber_core::after::Counted;
+    use timber_core::{kept_reports, newest, CountedMachine, Reported};
     use timber_fakes::Fakes;
     use timber_seams::{
-        ChannelName, ComponentName, Envelope, InstallationName, InstallationReport, Ledger, Record,
-        Revision, SeamError, SeamResult, Signature, Version, IN_TOTO,
+        ChannelName, ComponentName, DriveStore, Envelope, InstallationName, InstallationReport,
+        Record, Revision, SeamError, SeamResult, Signature, Version, IN_TOTO,
     };
     use timber_verify::profiles::signer::host_key::{pae, HostKey, NAMESPACE as CLAIMS};
     use timber_verify::profiles::signer::kms::Kms;
@@ -512,6 +516,7 @@ mod count {
             runs: index,
             converged_at: "2026-12-13T10:00:00Z".into(),
             at: 1_799_000_000,
+            credentials: Default::default(),
         }
     }
 
@@ -549,11 +554,11 @@ mod count {
         })
     }
 
-    /// `envelope`, holding `report`, recorded through the keeper as an
+    /// `envelope`, holding `report`, recorded in the drive store as an
     /// apply records it.
     fn kept(fakes: &Fakes, report: &Reported, envelope: &Envelope) {
         fakes
-            .ledger
+            .drive_store
             .record(&Record::Report(InstallationReport {
                 installation: report.installation.clone(),
                 component: report.component.clone(),
@@ -612,13 +617,17 @@ mod count {
         )
     }
 
-    /// The reports of `installation` the keeper holds, counted or not.
+    /// The reports of `installation` the drive store holds, counted or not.
     fn attached(fakes: &Fakes, installation: &str) -> usize {
-        kept_reports(&fakes.ledger, &InstallationName::new(installation), &lib())
-            .unwrap()
-            .0
-            .attached
-            .len()
+        kept_reports(
+            &timber_core::check::Chained(&fakes.drive_store),
+            &InstallationName::new(installation),
+            &lib(),
+        )
+        .unwrap()
+        .0
+        .attached
+        .len()
     }
 
     /// What a count answers absent: what it names.
@@ -775,7 +784,7 @@ mod count {
         let one = fakes.domain.holds(first(&owner(1)));
         fakes.domain.holds(registered(
             &one,
-            "deneb",
+            "delta",
             &line_of(&ssh_key(5)),
             None,
             None,
@@ -809,6 +818,7 @@ mod count {
             checks: vec![],
             root: None,
             machines: None,
+            installations: None,
         };
         let report = report_of("srv");
         let envelope = ssh_signed(&report, &deployer);

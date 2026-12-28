@@ -33,6 +33,30 @@ operation that finds it missing.
 - **WHEN** a layout is opened whose `index.json` holds entries of media types the store does not write, and blobs no entry names
 - **THEN** every operation answers as it would without them, and none of them is changed or removed
 
+### Requirement: A layout is made whole or not at all
+
+A layout SHALL be read as one only once its `oci-layout` is there, which
+is written last, and each file of it SHALL appear whole and only where
+there is none. A process that makes a layout which another is making, or
+left half made, SHALL finish it, and one that finds it made SHALL open it,
+so no name of either is lost. A directory that holds anything else and no
+`oci-layout` SHALL be refused, naming what it holds, and left as it is.
+
+#### Scenario: Two first publishes make one layout at once
+
+- **WHEN** a process has begun a layout and, before any one of its writes, another makes the same layout whole and names a version in it, and the first then goes on and names a version of its own
+- **THEN** the layout holds both names
+
+#### Scenario: A layout left half made
+
+- **WHEN** a process ended before it wrote a layout's `oci-layout`, and a publish asks that layout
+- **THEN** a read of it before the publish is unreadable, and the publish finishes it and writes to it
+
+#### Scenario: A directory of another hand
+
+- **WHEN** a layout is asked for in a directory that holds an `index.json` or blobs that timber did not make, and no `oci-layout`
+- **THEN** it is refused naming them, and they are unchanged
+
 ### Requirement: Bytes are written under their own digest, once
 
 put-bytes SHALL write bytes only to the path their own digest names
@@ -268,3 +292,64 @@ the digest given, leaving the bytes on disk (145, 54, 100).
 
 - **WHEN** a layout holds a `cache/` entry with no moment
 - **THEN** the listing answers it with none
+
+### Requirement: An index holds whether its version breaks something in its bytes
+
+put-artifact SHALL write whether an index's version breaks something as
+the annotation `io.github.agentplot.timber.breaking` of the OCI image
+index, `true` or `false`, only where the index metadata says it, and read
+SHALL answer it. An index that says nothing of it SHALL be written in the
+same bytes as before the annotation existed
+(`a-version-that-timber-calls-breaking-is-offered-as-a-major-one`).
+
+#### Scenario: Yes and no read back
+
+- **WHEN** an index that says yes and one that says no are put, and each is read by its digest
+- **THEN** each read answers what was put, and the two digests differ
+
+#### Scenario: An index that says nothing keeps its digest
+
+- **WHEN** an index that says nothing of a breaking change is read, and put again
+- **THEN** it has no such annotation, its read answers that it says nothing, and its digest is the one it had
+
+### Requirement: An annotation that timber does not know refuses no index
+
+read SHALL answer an index that carries an annotation it does not know as
+it answers that index without it. A value of
+`io.github.agentplot.timber.breaking`, or of `dev.timber.breaking` in an
+index of that set of names, that is neither `true` nor `false` SHALL read
+as saying nothing, and SHALL leave the index readable.
+
+#### Scenario: A published timber reads the new word
+
+- **WHEN** the reader of the newest timber published before this change reads an index that says yes, and the same index with no word
+- **THEN** both reads answer the same component, version, artifacts, revision and repository
+
+#### Scenario: A value of a later timber
+
+- **WHEN** an index of either set of names whose annotation for a breaking change is `perhaps` is read
+- **THEN** the index is answered, and it says nothing of a breaking change
+
+### Requirement: A manifest reads by the set of names of its own type
+
+read, claims-of and a name's resolve SHALL answer a manifest, an index and
+an attestation under the names `application/vnd.timber.…` and
+`dev.timber.…` as they do under `application/vnd.agentplot.timber.…` and
+`io.github.agentplot.timber.…`. One manifest SHALL be read by one set of
+names, the set of its own type
+(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
+
+#### Scenario: A layout in each set of names
+
+- **WHEN** a version of two artifacts, with an attestation on each, is held in one layout under the names of before and in another under the names that stay, and each is opened and read
+- **THEN** each answers its index, both artifacts and each attestation as put, and no file of either layout changes
+
+#### Scenario: One index, both sets of names
+
+- **WHEN** an index of the type `application/vnd.timber.index.v1` names its component only as `io.github.agentplot.timber.component`
+- **THEN** it is unreadable, naming the annotation `dev.timber.component` that it lacks
+
+#### Scenario: An attestation attached again
+
+- **WHEN** an attestation that a layout holds under either set of names is attached again to its digest
+- **THEN** it is answered held already, `index.json` does not change, and claims-of answers it once

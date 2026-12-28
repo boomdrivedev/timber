@@ -1,0 +1,8 @@
+# A feature bumping a 0.x component's patch version.
+outputs = ["site"]
+
+[projections]
+site = "file"
+
+[version]
+features_always_bump_minor = false

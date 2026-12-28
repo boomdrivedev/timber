@@ -8,8 +8,10 @@
 use std::fs;
 
 use crate::common::{landed, Fixture, Repo, CLIFF_TOML};
-use timber_core::{derive, noted_of, notes, Derived, Versioned};
-use timber_seams::{Component, ComponentName, Revision, SeamError};
+use crate::world::{self, World};
+use timber_core::{derive, noted_of, notes, rebuild, Derived, RebuildAsk, Versioned};
+use timber_fakes::PolicyOp;
+use timber_seams::{Component, ComponentName, DriveStore as _, Revision, SeamError};
 
 fn lib() -> Component {
     Component {
@@ -208,4 +210,50 @@ fn two_clones_at_different_paths_render_the_same_bytes_dated_by_their_history_al
     let there = notes_of(&second, &versioned(&second));
     assert_eq!(here.as_bytes(), there.as_bytes());
     assert!(here.contains(&first.day(&rev)), "{here}");
+}
+
+// Requirement: A publish's declarations are read at the judging revision
+
+/// A version whose landing also moved its component's paths, rebuilt: its
+/// commits are derived again under the declarations its publish read, those
+/// at the judging revision, and are the ones it was published with
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn notes_derived_again_read_the_declarations_at_the_judging_revision() {
+    let world = World::new();
+    let mut moved = world::two_components();
+    moved.components[0].paths = vec!["elsewhere/**".into()];
+    world.fakes.policy.declares_at_revision(&world.head, moved);
+    world
+        .fakes
+        .landing
+        .land_judged(&world.main, &world.head, &world.start);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let published = world.fakes.drive_store.published(None).unwrap();
+    assert!(published[0].notes.is_some(), "{published:?}");
+
+    world.fakes.drive_store.deleted();
+    let before = world.fakes.policy.calls().len();
+    let rebuilt = rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &RebuildAsk {
+            branch: world.main.clone(),
+            revision: world.head.clone(),
+            store: world::store(),
+        },
+    )
+    .unwrap();
+    let entries: Vec<_> = rebuilt
+        .entries
+        .into_iter()
+        .map(|(entry, _)| entry)
+        .collect();
+    assert_eq!(entries, published);
+    let asked: Vec<_> = world.fakes.policy.calls()[before..]
+        .iter()
+        .filter(|c| c.op == PolicyOp::Declarations)
+        .map(|c| c.given["revision"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(asked, [world.head.as_str(), world.start.as_str()]);
 }

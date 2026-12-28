@@ -1,0 +1,3 @@
+site = "http://acme.atlassian.net"
+project = "SHOP"
+credential = "JIRA_VERSIONS"

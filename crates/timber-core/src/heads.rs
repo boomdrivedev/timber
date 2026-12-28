@@ -26,7 +26,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use timber_seams::domain::{head_of, Entry, KeyEvent, KeyLine, StoreHead, Tree};
 use timber_seams::{utc, Digest, SeamError, Seams, Signer, SignerId, Why};
-use timber_verify::export::{checkpoint_text, HeadKey, TreeHash};
+use timber_verify::export::{checkpoint_text, note_key, TreeHash};
 
 use crate::domain::{self, Domain};
 
@@ -76,8 +76,8 @@ impl Wrote {
 /// `hst-` and the first 32 lowercase hexadecimal digits of the SHA-256 of
 /// its 32 bytes; the words why where it is no such key.
 pub fn host_id(key: &KeyLine) -> Result<String, String> {
-    let key = HeadKey::from_openssh(key.as_str())?;
-    Ok(format!("hst-{}", &Digest::of(&key.bytes()).hex()[..32]))
+    let key = note_key(key.as_str())?;
+    Ok(format!("hst-{}", &Digest::of(&key).hex()[..32]))
 }
 
 /// The store's id the warnings name: `timber_<drive>`.
@@ -159,7 +159,7 @@ fn read(seams: &Seams) -> Result<Option<(Vec<Entry>, Domain)>, HeadWarning> {
     let entries = match seams.domain.entries() {
         Ok(entries) => entries,
         Err(not) => {
-            let store = match seams.ledger.tree() {
+            let store = match seams.drive_store.tree() {
                 Ok(tree) => store_id(&tree),
                 Err(SeamError::Absent(_)) => return Ok(None),
                 Err(_) => "timber's store".to_string(),
@@ -188,7 +188,7 @@ fn once(
     entries: &[Entry],
     domain: &Domain,
 ) -> Result<Written, HeadWarning> {
-    let tree = match seams.ledger.tree() {
+    let tree = match seams.drive_store.tree() {
         Ok(tree) => tree,
         Err(SeamError::Absent(_)) => return Ok(Written::Nothing),
         Err(not) => {

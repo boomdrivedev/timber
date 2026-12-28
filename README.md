@@ -3,7 +3,7 @@
 **Phase 1 is built: v0.6.0 holds its six bolts.** It publishes a
 landing as a signed version in a store you own, replays what the
 landing's checks built from the same store, moves each channel by a
-move whoever makes it signs, held in a signed ledger, serves npm and
+move whoever makes it signs, held in the channel's promotion chain, serves npm and
 Cargo from it under a policy, and pushes a version to a Nix fleet. The design is settled in
 [boomdrivedev/blueprints](https://github.com/boomdrivedev/blueprints); the
 [roadmap](https://timber.dev/roadmap/) says what each
@@ -50,21 +50,23 @@ your account.
 - **serve.** The host's one serving process, at one fixed address: npm
   and Cargo read the checkout's layouts from it, and every repository
   the host knows is a page with its JSON beside it.
-- **follow.** The policy's move, which main's CI job runs as a step of
-  its own after its publish: each auto channel, such as `beta`, moved to
+- **follow.** The policy's move, which a host that signs as one of the
+  channel's promoters, a computer or a workflow, runs as a step of
+  its own after a publish: each auto channel, such as `beta`, moved to
   the version, one bound to another after it and only where it held the
   version, or, with no version, each channel an `after` makes moved to
-  what its installations last reported, each signed by a key the
-  channel's policy names among its promoters.
+  what its installations last reported, each signed by a
+  promoter that the channel's policy names.
 - **promote.** A person's move: a channel such as `stable` moved to a
   version by a claim the person's key signs, one the channel's
   approvers name, appended to its chain in timber's store for the
   drive; a rollback is a promotion back.
 - **apply.** Converges one installation on its channel's head, checking
-  the move first, its signer, the run it was made in, where it moves
+  the move first, its signer, where it moves
   from and the claims the version carries: a policy's move counts only
-  where main's workflow signed it in a run on the governed branch and
-  built each artifact of the version there, a person's move never comes
+  where one of the channel's promoters signed it, a workflow in a run on
+  the governed branch, and one of them built each artifact of the landed
+  version, a person's move never comes
   from a CI job, and each move was told so before it was appended. It
   converges a Nix binary cache through attic, or one machine of a clan
   fleet, whose report is a claim beside the version. It moves no
@@ -125,14 +127,12 @@ neither of them knows timber exists.
 
 | path | what |
 |---|---|
-| `crates/` | timber's six crates: the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
+| `crates/` | timber's seven crates: the program, the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
 | `plugins/` | the Claude Code plugin and the herdr pane |
 | `nix/` | the flake's `services.timber` modules for nix-darwin and NixOS, and their checks, evaluated against no store |
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
 | `site/` | the site, Astro with Starlight (`site/README.md`) |
 | `devenv.nix` | the shell: moon through proto, bun, and Playwright with its Chromium |
-| `set-version.sh` | writes a release's version into every file that carries timber's |
-| `release-commit.sh` | makes a release's commit, one id wherever it runs |
 | `LICENSE-MIT`, `LICENSE-APACHE` | timber's two licenses, of which each user takes one |
 | `deny.toml` | the licenses that a crate of timber's build may carry, which `root:lint-cargo-deny` reads each crate's license against with cargo-deny |
 | `CONTRIBUTING.md` | how a contribution comes in: its license and its sign-off |
@@ -142,12 +142,22 @@ devenv shell -- moon run site:build   # the site, with every internal link check
 devenv shell -- site-dev              # http://localhost:4321/
 ```
 
-CI releases each push to main that git-cliff finds a new version in.
-main's tree names `0.0.0`. A release's tag names a release commit, cut
-from the pushed commit, that writes the version into every file that
-carries timber's (`release-commit.sh`, `set-version.sh`), so a build of
-the tag says that version with nothing given (record 0031).
-`devenv shell -- release-preview` shows the next release.
+timber's publish names each version of timber from the Conventional
+Commits that main landed, under `cliff.toml`, and tags the commit main
+landed. timber's tree names no version, and its binary names the
+files it was built from, by git's id of their tree, and no commit, so two
+commits of the same files give the same binary. Main's gate builds the three archives, the
+Linux ones `timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`
+and the macOS one `timber-aarch64-darwin.tar.gz`, each on its own system
+on timber's pool of GitHub runners, and the site's archive. The one job of `.github/workflows/timber.yml` publishes each
+landing of `main` from those builds and follows the version, which moves
+`beta`, and deploys the site to its Worker. timber's GitHub release
+follows `beta`, so each beta version has its GitHub release, with the three
+archives as its assets (`.config/timber.toml`). An archive
+holds no version, so an install from a release writes the tag's version
+to `timber.version` beside `timber`, as the flake's `withVersion
+"<version>"` does beside the package's binary.
+`devenv shell -- release-preview` shows the notes since the newest tag.
 
 ## License
 

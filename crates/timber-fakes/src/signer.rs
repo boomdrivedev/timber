@@ -1,9 +1,10 @@
 //! The fake signer: the identity at hand, the identities that have
 //! expired, the listings it does not read, the identities a test
-//! scripts as a CI job's, signing in a run, and those it scripts as a
-//! member under a root. A signature is the digest of
+//! scripts as a CI job's, signing in a run, those it scripts as listed by
+//! a key, those it scripts as a member under a root, and the listing it scripts for an identity. A signature is the digest of
 //! the signer's id, the payload's type and the payload, so a changed
-//! claim fails verify and no key is used; the run a signature was made in
+//! claim fails verify and no key is used. It signs a claim in the form that
+//! timber signs in, or in the other within [`form::signed_in`]. The run a signature was made in
 //! is carried in its material, which the signature does not cover, so a
 //! test can forge it. A note is signed by a plain key made in software
 //! that a test sets, as a C2SP signed note that verifies under the key's
@@ -14,12 +15,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, Branch, Claim, Digest, Envelope, Made, MemberId, NamedSigner, Ran, Root, Seam,
-    SeamError, SeamResult, Signature, Signer, SignerId, Why, IN_TOTO,
+    canonical, Branch, Claim, Digest, Envelope, Made, Member, NamedSigner, Ran, Root, Seam,
+    SeamError, SeamResult, Signature, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
-use crate::{Fake, SoftKey};
 use timber_seams::domain::KeyLine;
+
+use crate::form;
+use crate::{Fake, SoftKey, SoftType};
 
 /// The fake signer's operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +30,7 @@ pub enum SignerOp {
     Sign,
     Verify,
     Reads,
+    ListingOf,
     NoteKey,
     SignNote,
 }
@@ -34,17 +38,33 @@ pub enum SignerOp {
 /// The identity at hand, the identities that have expired, the
 /// verifiers of the listings it does not read, the identities that sign
 /// in a CI job's run, by the branch it runs on, none for a run on no
-/// branch, and the identities that are members, by their member id and
-/// the root they are certified under.
+/// branch, the identities that a key lists, and the identities that are
+/// members, by their principal and key and the root they are listed under.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignerState {
     identity: Option<SignerId>,
     expired: BTreeSet<SignerId>,
     unread: BTreeSet<String>,
     runs: BTreeMap<SignerId, Option<Branch>>,
+    keys: BTreeSet<SignerId>,
     stray: BTreeSet<SignerId>,
-    members: BTreeMap<SignerId, (MemberId, Root)>,
+    members: BTreeMap<SignerId, (Member, Root)>,
+    /// The listing that `listing_of` answers of each identity's signatures.
+    listings: BTreeMap<SignerId, String>,
     note: Option<SoftKey>,
+}
+
+/// The member whose principal's id is `principal`, `sha256:` and 64
+/// hexadecimal digits, holding one plain key made in software from the id's
+/// first byte: a key in software marks no touch, since no person made one.
+pub fn person(principal: &str) -> Member {
+    let principal = Digest::parse(principal).expect("a principal's id is a digest");
+    let seed = u8::from_str_radix(&principal.hex()[..2], 16).expect("a digest is hexadecimal");
+    Member {
+        key: SoftKey::new(SoftType::Plain, seed.clamp(1, 254)).line(),
+        touch: false,
+        principal,
+    }
 }
 
 /// A signer in memory, with no cryptography.
@@ -56,7 +76,7 @@ impl Default for FakeSigner {
     }
 }
 
-fn signature(signer: &SignerId, payload_type: &str, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn signature(signer: &SignerId, payload_type: &str, payload: &[u8]) -> Vec<u8> {
     Digest::of(&canonical(&(signer, payload_type, payload)))
         .as_str()
         .as_bytes()
@@ -94,13 +114,13 @@ impl FakeSigner {
         self.state().runs.insert(identity.clone(), branch.cloned());
     }
 
-    /// `identity` is `member` from now, certified under `root`: verify
+    /// `identity` is `member` from now, listed under `root`: verify
     /// tells each signature it made, through a listing that carries
     /// `root` as the policy holds it, as made by `member`, and through a
     /// listing that carries no root or another as no listing's
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask). Every other
     /// identity's signature is told with no member.
-    pub fn member(&self, identity: &SignerId, member: &MemberId, root: &Root) {
+    pub fn member(&self, identity: &SignerId, member: &Member, root: &Root) {
         self.state()
             .members
             .insert(identity.clone(), (member.clone(), root.clone()));
@@ -112,9 +132,29 @@ impl FakeSigner {
         self.state().note = Some(key);
     }
 
-    /// `identity` signs in no run from now, as a key does.
+    /// `listing` would list `identity` from now: `listing_of` answers it of
+    /// an envelope that `identity` signed, and none of any other's.
+    pub fn lists(&self, identity: &SignerId, listing: &str) {
+        self.state()
+            .listings
+            .insert(identity.clone(), listing.to_string());
+    }
+
+    /// `identity` signs in no run from now. Its listing names no key, so a
+    /// policy's move that it signs is one made in no run; [`FakeSigner::by_key`]
+    /// scripts a key's.
     pub fn in_no_run(&self, identity: &SignerId) {
         self.state().runs.remove(identity);
+    }
+
+    /// `identity` is listed by a key from now, as a computer's is: it signs
+    /// in no run, and `lists_a_key` says yes of its listing. An identity not
+    /// so scripted is told as none
+    /// (`a-channels-policy-says-which-executors-it-trusts`).
+    pub fn by_key(&self, identity: &SignerId) {
+        let mut state = self.state();
+        state.runs.remove(identity);
+        state.keys.insert(identity.clone());
     }
 
     /// `identity` signs from now with a key that no listing of it names,
@@ -165,7 +205,8 @@ impl Signer for FakeSigner {
                 if s.identity.as_ref() != Some(identity) {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
-                let payload = claim.payload();
+                claim.signable(source)?;
+                let payload = form::payload(claim, form::in_force());
                 let key = if s.stray.contains(identity) {
                     SignerId::new(format!("{identity}'s stray key"))
                 } else {
@@ -190,8 +231,17 @@ impl Signer for FakeSigner {
         )
     }
 
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        let given = json!({ "attestation": attestation, "signers": signers });
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        let given = json!({
+            "attestation": attestation,
+            "signers": signers,
+            "signed_as": signed_as,
+        });
         let what = format!("the signature of {}", attestation.digest());
         self.ask(SignerOp::Verify, given, what, |s, source| {
             let made = signers.iter().find_map(|named| {
@@ -230,6 +280,29 @@ impl Signer for FakeSigner {
         })
     }
 
+    /// The listing scripted for the maker of the first of the envelope's
+    /// signatures that is good and has one, recorded, whatever it is told
+    /// as; a fault set on it answers none.
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        let given = json!({ "attestation": attestation, "signed_as": signed_as });
+        let what = format!("the listing of {}", attestation.digest());
+        self.ask(SignerOp::ListingOf, given, what, |s, _| {
+            Ok(attestation
+                .signatures
+                .iter()
+                .filter(|held| {
+                    held.sig
+                        == signature(
+                            &held.signer,
+                            &attestation.payload_type,
+                            &attestation.payload,
+                        )
+                })
+                .find_map(|held| s.listings.get(&held.signer).cloned()))
+        })
+        .unwrap_or(None)
+    }
+
     /// Every listing but those a test named with [`FakeSigner::not_read`],
     /// recorded; a fault set on it answers not read.
     fn reads(&self, listing: &NamedSigner) -> bool {
@@ -239,6 +312,13 @@ impl Signer for FakeSigner {
             Ok(!s.unread.contains(&listing.verified_by))
         })
         .unwrap_or(false)
+    }
+
+    /// The listing of an identity scripted with [`FakeSigner::by_key`], and
+    /// never one under a root. It is no operation of its own, so no call is
+    /// recorded.
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        listing.root.is_none() && self.state().keys.contains(&listing.id)
     }
 
     /// The fake signs a note with a plain Ed25519 key, as a host key does.
@@ -297,4 +377,148 @@ fn note_signer(
             )),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use timber_seams::{ClaimKind, Revision};
+
+    use super::*;
+
+    fn named(id: &str) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![],
+            root: None,
+            installations: None,
+            machines: None,
+        }
+    }
+
+    /// A verdict that `id` signed on `signer`.
+    fn signed(signer: &FakeSigner, id: &str) -> Envelope {
+        let id = SignerId::new(id);
+        signer.hold(&id);
+        let claim = Claim {
+            subject: Digest::of(b"an index"),
+            kind: ClaimKind::Verdict,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: json!({}),
+        };
+        signer.sign(&claim, &id).unwrap()
+    }
+
+    #[test]
+    fn signed_as_is_recorded_and_changes_no_answer() {
+        let signer = FakeSigner::new();
+        let envelope = signed(&signer, "studio");
+        let signers = [named("studio")];
+        let as_claim = signer.verify(&envelope, &signers, SignedAs::Claim);
+        let as_result = signer.verify(&envelope, &signers, SignedAs::Result);
+        assert_eq!(as_claim.as_ref().unwrap().signer, SignerId::new("studio"));
+        assert_eq!(as_claim, as_result);
+        let told: Vec<_> = signer
+            .calls()
+            .into_iter()
+            .filter(|call| call.op == SignerOp::Verify)
+            .map(|call| call.given["signed_as"].clone())
+            .collect();
+        assert_eq!(told, [json!("claim"), json!("result")]);
+    }
+
+    #[test]
+    fn signed_as_a_result_or_a_claim_the_listing_is_the_one_scripted() {
+        let signer = FakeSigner::new();
+        signer.lists(&SignerId::new("studio"), "studio's own key");
+        let (by_studio, by_box) = (signed(&signer, "studio"), signed(&signer, "box"));
+        for signed_as in [SignedAs::Claim, SignedAs::Result] {
+            assert_eq!(
+                signer.listing_of(&by_studio, signed_as).as_deref(),
+                Some("studio's own key")
+            );
+            assert_eq!(signer.listing_of(&by_box, signed_as), None);
+        }
+        let changed = Envelope {
+            payload: b"changed".to_vec(),
+            ..by_studio
+        };
+        assert_eq!(signer.listing_of(&changed, SignedAs::Result), None);
+    }
+
+    const CHUCK: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
+
+    /// The root `acme`, pinning a domain.
+    fn acme() -> Root {
+        Root {
+            name: "acme".into(),
+            domain: Digest::of(b"acme's first entry"),
+        }
+    }
+
+    /// `id` listed for promotions, under `root` where one is given.
+    fn listed(id: &str, root: Option<Root>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root,
+            installations: None,
+            machines: None,
+        }
+    }
+
+    /// A promotion that `id` signed through `signer`.
+    fn promoted(signer: &FakeSigner, id: &str) -> Envelope {
+        let id = SignerId::new(id);
+        signer.hold(&id);
+        let claim = Claim {
+            subject: Digest::of(b"0.2.0's index"),
+            kind: ClaimKind::Promotion,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: serde_json::Map::new().into(),
+        };
+        signer.sign(&claim, &id).unwrap()
+    }
+
+    /// seam-fakes: A member scripted.
+    #[test]
+    fn a_scripted_member_is_told_by_their_principal_and_their_key() {
+        let (signer, chuck) = (FakeSigner::new(), person(CHUCK));
+        signer.member(&SignerId::new("chuck"), &chuck, &acme());
+        let envelope = promoted(&signer, "chuck");
+        assert_eq!(
+            signer.verify(&envelope, &[listed("chuck", Some(acme()))], SignedAs::Claim),
+            Ok(Made {
+                signer: SignerId::new("chuck"),
+                expired: false,
+                ran: None,
+                member: Some(chuck.clone()),
+            })
+        );
+        assert_eq!(chuck.principal.as_str(), CHUCK);
+        assert!(
+            signer
+                .verify(&envelope, &[listed("chuck", None)], SignedAs::Claim)
+                .is_err(),
+            "a listing under no root told a member's signature"
+        );
+    }
+
+    /// seam-fakes: A key's identity.
+    #[test]
+    fn a_keys_identity_is_told_with_no_member() {
+        let signer = FakeSigner::new();
+        let envelope = promoted(&signer, "desk");
+        let made = signer
+            .verify(&envelope, &[listed("desk", None)], SignedAs::Claim)
+            .unwrap();
+        assert_eq!(made.signer, SignerId::new("desk"));
+        assert_eq!(made.member, None);
+    }
 }

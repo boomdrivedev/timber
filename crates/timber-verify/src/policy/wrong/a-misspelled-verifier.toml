@@ -1,0 +1,4 @@
+# A signer whose verifier is misspelled.
+[signers.main]
+wrokflow = "https://github.com/acme/web/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["promotion"]

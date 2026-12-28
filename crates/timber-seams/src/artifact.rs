@@ -8,7 +8,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Digest;
+use crate::cause::{Cause, Mark};
+use crate::{Digest, FILE};
 
 text! {
     /// One commit of a repository, by its git id.
@@ -123,13 +124,46 @@ pub fn artifact_name(ecosystem: &Ecosystem, name: &EcosystemName, version: &Vers
     Name::new(format!("{ARTIFACT}{ecosystem}/{name}@{version}"))
 }
 
+/// What every name of a kept public package by ecosystem, name and
+/// version begins with: a space of its own, apart from the owner's
+/// [`ARTIFACT`] names
+/// (timber-reads-public-packages-through-a-pull-through-cache).
+pub const UPSTREAM: &str = "upstream/";
+
+/// The store's name for the kept public package `version` of `name` in
+/// `ecosystem`, which the pull-through cache fetched from an upstream:
+/// it points at the package's one artifact, never at an index, and is
+/// spelled from the three alone, so it names no host, no upstream and no
+/// repository
+/// (an-address-a-client-records-names-no-host-and-no-owner,
+/// timber-reads-public-packages-through-a-pull-through-cache).
+pub fn upstream_name(ecosystem: &Ecosystem, name: &EcosystemName, version: &Version) -> Name {
+    Name::new(format!("{UPSTREAM}{ecosystem}/{name}@{version}"))
+}
+
 impl Name {
     /// [`artifact_name`] read back: after [`ARTIFACT`], the ecosystem up
     /// to the first `/`, the version after the last `@` and the name
     /// between; none for a name outside the space or with a part empty
     /// (an-artifacts-name-points-at-its-versions-index).
     pub fn as_artifact(&self) -> Option<(Ecosystem, EcosystemName, Version)> {
-        let rest = self.as_str().strip_prefix(ARTIFACT)?;
+        self.parts_after(ARTIFACT)
+    }
+
+    /// [`upstream_name`] read back as [`Name::as_artifact`] reads an
+    /// artifact's name: after [`UPSTREAM`], the ecosystem up to the first
+    /// `/`, the version after the last `@` and the name between; none for
+    /// a name outside the space or with a part empty. The name points at
+    /// a kept public package's artifact, never at an index
+    /// (timber-reads-public-packages-through-a-pull-through-cache).
+    pub fn as_upstream(&self) -> Option<(Ecosystem, EcosystemName, Version)> {
+        self.parts_after(UPSTREAM)
+    }
+
+    /// The ecosystem, name and version of a name of the space `space`
+    /// begins.
+    fn parts_after(&self, space: &str) -> Option<(Ecosystem, EcosystemName, Version)> {
+        let rest = self.as_str().strip_prefix(space)?;
         let (ecosystem, rest) = rest.split_once('/')?;
         let (name, version) = rest.rsplit_once('@')?;
         if ecosystem.is_empty() || name.is_empty() || version.is_empty() {
@@ -143,13 +177,13 @@ impl Name {
     }
 
     /// [`version_name`] read back for a declared component: for a name
-    /// outside the artifact, cache and channel spaces holding a `:`, the
-    /// component before the first `:` and the tag after it; none for any
-    /// other name, the undeclared component's bare tag among them, and
-    /// none where either part is empty.
+    /// outside the artifact, upstream, cache and channel spaces holding a
+    /// `:`, the component before the first `:` and the tag after it; none
+    /// for any other name, the undeclared component's bare tag among them,
+    /// and none where either part is empty.
     pub fn as_version(&self) -> Option<(ComponentName, String)> {
         let text = self.as_str();
-        if [ARTIFACT, "cache/", "channel/"]
+        if [ARTIFACT, UPSTREAM, "cache/", "channel/"]
             .iter()
             .any(|space| text.starts_with(space))
         {
@@ -367,9 +401,14 @@ impl fmt::Display for RepositoryName {
 /// carrying the index's version; and, where it has them, the revision
 /// it was published from and the publishing repository
 /// (every-claim-names-its-revision-and-its-build,
-/// an-artifacts-name-points-at-its-versions-index). An index put before
-/// it named either still reads, naming neither, and is written in the
-/// same form.
+/// an-artifacts-name-points-at-its-versions-index); its component's
+/// mark, the index of the component's version before it, its causes, and
+/// which marks in their paths are a private repository's
+/// (each-version-carries-the-path-of-what-caused-it); and whether one of
+/// the version's commits holds a breaking change
+/// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+/// An index put before it named any of these still reads, naming none,
+/// and is written in the same form.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawIndexMeta")]
 pub struct IndexMeta {
@@ -380,6 +419,16 @@ pub struct IndexMeta {
     revision: Option<Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repository: Option<RepositoryName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mark: Option<Mark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous: Option<Digest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    causes: Vec<Cause>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    private: Vec<Mark>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    breaking: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -391,6 +440,26 @@ struct RawIndexMeta {
     revision: Option<Revision>,
     #[serde(default)]
     repository: Option<RepositoryName>,
+    #[serde(flatten)]
+    caused: Caused,
+    #[serde(default)]
+    breaking: Option<bool>,
+}
+
+/// What an index says of its causes, each part empty where it says none
+/// (each-version-carries-the-path-of-what-caused-it).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Caused {
+    /// The component's mark.
+    pub mark: Option<Mark>,
+    /// The index of the component's version before this one.
+    pub previous: Option<Digest>,
+    /// What brought something new, each with the way it came.
+    pub causes: Vec<Cause>,
+    /// Each mark in the causes' paths, the component's own among them,
+    /// that is a private repository's.
+    pub private: Vec<Mark>,
 }
 
 impl TryFrom<RawIndexMeta> for IndexMeta {
@@ -398,7 +467,9 @@ impl TryFrom<RawIndexMeta> for IndexMeta {
 
     fn try_from(raw: RawIndexMeta) -> Result<Self, BadMeta> {
         Ok(IndexMeta::new(raw.component, raw.version, raw.artifacts)?
-            .with(raw.revision, raw.repository))
+            .with(raw.revision, raw.repository)
+            .caused(raw.caused)
+            .says_breaking(raw.breaking))
     }
 }
 
@@ -429,6 +500,11 @@ impl IndexMeta {
             artifacts,
             revision: None,
             repository: None,
+            mark: None,
+            previous: None,
+            causes: Vec::new(),
+            private: Vec::new(),
+            breaking: None,
         })
     }
 
@@ -450,6 +526,35 @@ impl IndexMeta {
         }
     }
 
+    /// The index saying `caused` of its causes, sorted by their maker's
+    /// mark and then their version, and its private marks sorted, so one
+    /// set of them is written as one digest
+    /// (each-version-carries-the-path-of-what-caused-it).
+    pub fn caused(self, caused: Caused) -> Self {
+        let Caused {
+            mark,
+            previous,
+            mut causes,
+            mut private,
+        } = caused;
+        causes.sort_by(|a, b| a.key().cmp(&b.key()));
+        private.sort();
+        IndexMeta {
+            mark,
+            previous,
+            causes,
+            private,
+            ..self
+        }
+    }
+
+    /// The index saying whether one of its version's commits holds a
+    /// breaking change, or nothing of it: as derived, or as read
+    /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+    pub fn says_breaking(self, breaking: Option<bool>) -> Self {
+        IndexMeta { breaking, ..self }
+    }
+
     pub fn component(&self) -> &ComponentName {
         &self.component
     }
@@ -460,6 +565,15 @@ impl IndexMeta {
 
     pub fn artifacts(&self) -> &[Artifact] {
         &self.artifacts
+    }
+
+    /// The artifact the index names for `output` in the ecosystem
+    /// [`FILE`], the file the version holds of it; none where it names
+    /// none.
+    pub fn file_of(&self, output: &OutputName) -> Option<&Artifact> {
+        self.artifacts
+            .iter()
+            .find(|a| a.meta.ecosystem.as_str() == FILE && a.meta.name.as_str() == output.as_str())
     }
 
     /// The revision the index was published from, none for an index put
@@ -473,6 +587,38 @@ impl IndexMeta {
     /// named it.
     pub fn repository(&self) -> Option<&RepositoryName> {
         self.repository.as_ref()
+    }
+
+    /// The component's mark, none for an index put before components had
+    /// one.
+    pub fn mark(&self) -> Option<&Mark> {
+        self.mark.as_ref()
+    }
+
+    /// The index of the component's version before this one, none for its
+    /// first and for an index put before indexes named it.
+    pub fn previous(&self) -> Option<&Digest> {
+        self.previous.as_ref()
+    }
+
+    /// What brought something new in the version; empty where the index
+    /// says none, so a reader counts the version itself as new.
+    pub fn causes(&self) -> &[Cause] {
+        &self.causes
+    }
+
+    /// The marks in the causes' paths that are a private repository's,
+    /// the component's own among them.
+    pub fn private(&self) -> &[Mark] {
+        &self.private
+    }
+
+    /// Whether one of the version's commits holds a breaking change; none
+    /// where the index says nothing of it, as one put before indexes said
+    /// it does, which is never a no
+    /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+    pub fn breaking(&self) -> Option<bool> {
+        self.breaking
     }
 }
 
@@ -560,6 +706,34 @@ mod tests {
     /// A part of metadata as given: empty, or a name.
     fn part() -> impl Strategy<Value = String> {
         prop_oneof![1 => Just(String::new()), 3 => arbitrary::word()]
+    }
+
+    #[test]
+    fn an_index_answers_the_file_of_an_output_and_none_it_lacks() {
+        let artifact = |ecosystem: &str, name: &str| Artifact {
+            digest: Digest::of(format!("{ecosystem}/{name}").as_bytes()),
+            meta: ArtifactMeta::new(
+                Ecosystem::new(ecosystem),
+                EcosystemName::new(name),
+                Version::new("1.2.0"),
+            )
+            .unwrap(),
+        };
+        let index = IndexMeta::new(
+            ComponentName::new("site"),
+            Version::new("1.2.0"),
+            vec![
+                artifact("npm", "site.tar.gz"),
+                artifact(FILE, "site.tar.gz"),
+                artifact(crate::NOTES, "docs.tar.gz"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            index.file_of(&OutputName::new("site.tar.gz")),
+            Some(&artifact(FILE, "site.tar.gz"))
+        );
+        assert_eq!(index.file_of(&OutputName::new("docs.tar.gz")), None);
     }
 
     proptest! {
@@ -750,6 +924,103 @@ mod tests {
             prop_assert_eq!(&named, &Some(RepositoryName { owner: owner.clone(), name: name.clone() }), "{}", url);
             prop_assert_eq!(named.unwrap().path(), format!("/{owner}/{name}"));
         }
+    }
+
+    proptest! {
+        /// An index's causes and private marks, given in any order, are
+        /// written in one order and read back in it, and its own mark and
+        /// previous index as given
+        /// (each-version-carries-the-path-of-what-caused-it).
+        #[test]
+        fn an_indexs_causes_read_back_sorted(caused in arbitrary::caused()) {
+            let index = |caused: Caused| {
+                IndexMeta::new(ComponentName::new("lib"), Version::new("0.2.0"), vec![])
+                    .unwrap()
+                    .caused(caused)
+            };
+            let made = index(caused.clone());
+            let reversed = index(Caused {
+                causes: caused.causes.iter().rev().cloned().collect(),
+                private: caused.private.iter().rev().cloned().collect(),
+                ..caused.clone()
+            });
+            prop_assert_eq!(&made, &reversed);
+            prop_assert!(made.causes().is_sorted_by_key(|c| c.key()));
+            prop_assert!(made.private().is_sorted());
+            prop_assert_eq!(made.causes().len(), caused.causes.len());
+            prop_assert_eq!(made.mark(), caused.mark.as_ref());
+            prop_assert_eq!(made.previous(), caused.previous.as_ref());
+            crate::round_trip(made);
+        }
+
+        /// An index says yes, no or nothing of a breaking change, beside
+        /// whatever it says of its causes, and reads back saying it
+        /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
+        #[test]
+        fn breaking_reads_back_as_yes_no_or_nothing(
+            caused in arbitrary::caused(),
+            breaking in arbitrary::breaking(),
+        ) {
+            let made = IndexMeta::new(ComponentName::new("lib"), Version::new("0.2.0"), vec![])
+                .unwrap()
+                .caused(caused)
+                .says_breaking(breaking);
+            prop_assert_eq!(made.breaking(), breaking);
+            let json = serde_json::to_value(&made).unwrap();
+            prop_assert_eq!(json.get("breaking").cloned(), breaking.map(serde_json::Value::Bool));
+            let back: IndexMeta = serde_json::from_value(json).unwrap();
+            prop_assert_eq!(back.breaking(), breaking);
+            crate::round_trip(made);
+        }
+    }
+
+    #[test]
+    fn breaking_left_unsaid_writes_as_before() {
+        let before = serde_json::json!({
+            "component": "lib",
+            "version": "0.2.0",
+            "artifacts": [],
+        });
+        let read: IndexMeta = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(read.breaking(), None);
+        assert_eq!(serde_json::to_value(read).unwrap(), before);
+    }
+
+    #[test]
+    fn an_index_with_no_causes_writes_as_before() {
+        let before = serde_json::json!({
+            "component": "lib",
+            "version": "0.2.0",
+            "artifacts": [],
+            "revision": "4f2a9c1",
+            "repository": {"owner": "acme", "name": "tools"},
+        });
+        let read: IndexMeta = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(read.mark(), None);
+        assert_eq!(read.previous(), None);
+        assert!(read.causes().is_empty() && read.private().is_empty());
+        assert_eq!(serde_json::to_value(read).unwrap(), before);
+    }
+
+    #[test]
+    fn an_upstream_name_reads_back() {
+        let parts = (
+            Ecosystem::new("npm"),
+            EcosystemName::new("@types/node"),
+            Version::new("20.1.0"),
+        );
+        let name = upstream_name(&parts.0, &parts.1, &parts.2);
+        assert_eq!(name.as_str(), "upstream/npm/@types/node@20.1.0");
+        assert_eq!(name.as_upstream(), Some(parts));
+    }
+
+    #[test]
+    fn an_upstream_name_is_no_artifacts_and_no_versions() {
+        assert_eq!(Name::new("artifact/npm/left-pad@1.3.0").as_upstream(), None);
+        let upstream = Name::new("upstream/npm/left-pad@1.3.0");
+        assert_eq!(upstream.as_artifact(), None);
+        assert_eq!(upstream.as_version(), None);
+        assert_eq!(Name::new("upstream/npm/left-pad@1:2").as_version(), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! The drive's record rebuilt into the keeper from the store and git, over
+//! The drive's record rebuilt into the drive store from the store and git, over
 //! the fakes and a real history: one property over every record the
-//! keeper can hold of what was published, and the rebuild's refusals
+//! drive store can hold of what was published, and the rebuild's refusals
 //! (every-record-is-readable-with-no-timber-process-running,
 //! timbers-records-are-events-of-its-store-for-each-drive). Everything
 //! kept deleted and rebuilt, a claimed version with no index, a rebuild
@@ -13,16 +13,16 @@ use proptest::test_runner::Config;
 
 use crate::world::{self, build_of, output, store, World, HOST};
 use timber_core::{publish, rebuild, Ask, Published, RebuildAsk, RecordedAs, Reported, BOUND};
-use timber_fakes::{FakeSigner, LedgerOp};
+use timber_fakes::{DriveStoreOp, FakeSigner};
 use timber_seams::{
-    Branch, ChannelId, ChannelName, ComponentName, DeclaredInstallation, Digest, Envelope,
-    InstallationName, InstallationReport, Ledger, Name, Outcome, Publish, Record, Report, Revision,
-    SeamError, Signer, SignerId, Store, Version, Why,
+    AgentRules, Branch, ChannelId, ChannelName, ComponentName, DeclaredInstallation, Digest,
+    DriveStore, Envelope, InstallationName, InstallationReport, Name, Outcome, Publish, Record,
+    Report, Revision, SeamError, Signer, SignerId, Store, Version, Why,
 };
 
-/// Every publish the keeper holds, none where it holds none.
+/// Every publish the drive store holds, none where it holds none.
 fn held(world: &World) -> Vec<Publish> {
-    world.fakes.ledger.published(None).unwrap_or_default()
+    world.fakes.drive_store.published(None).unwrap_or_default()
 }
 
 fn ask(world: &World, revision: &Revision) -> RebuildAsk {
@@ -60,7 +60,7 @@ fn published(world: &World) {
     assert!(matches!(lib, Ok(Published::Version { .. })), "{lib:?}");
 }
 
-/// What the keeper holds of one publish or report when a rebuild starts.
+/// What the drive store holds of one publish or report when a rebuild starts.
 #[derive(Clone, Copy, Debug)]
 enum Holds {
     Nothing,
@@ -147,7 +147,9 @@ fn kept() -> Kept {
             approvers: vec![],
             target: None,
             applied_by: None,
+            setup: vec![],
             address: None,
+            agents: AgentRules::default(),
         },
     );
     let index = publishes[1].index.clone();
@@ -160,6 +162,7 @@ fn kept() -> Kept {
         runs: index.clone(),
         converged_at: "2026-10-31T09:00:00Z".into(),
         at: 1_767_225_600,
+        credentials: Default::default(),
     };
     let deployer = FakeSigner::new();
     let id = SignerId::new("deployer");
@@ -188,7 +191,7 @@ fn sorted(mut publishes: Vec<Publish>) -> Vec<Publish> {
     publishes
 }
 
-/// Whatever the keeper holds of what was published, a rebuild for a
+/// Whatever the drive store holds of what was published, a rebuild for a
 /// branch records each publish of that branch the store and git give
 /// that it lacks, exactly as its publisher recorded it, its link the
 /// first beside its index and none where the index carries none; it
@@ -196,7 +199,7 @@ fn sorted(mut publishes: Vec<Publish>) -> Vec<Publish> {
 /// holds naming another index, left as it is; it records nothing of
 /// another branch, nor a version whose revision that branch did not land;
 /// it records the report beside a version it rebuilds as signed, once;
-/// and it appends nothing to the ledger
+/// and it appends nothing to the drive store
 /// (every-record-is-readable-with-no-timber-process-running,
 /// timbers-records-are-events-of-its-store-for-each-drive,
 /// every-publish-signs-a-link-to-its-landing,
@@ -211,13 +214,13 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
         publishes,
         report,
     } = kept();
-    let ledger = &world.fakes.ledger;
+    let drive_store = &world.fakes.drive_store;
     proptest!(Config::with_cases(32), |(
         on_main in any::<bool>(),
         kept in prop::array::uniform3(holds()),
         report_kept in any::<bool>(),
     )| {
-        ledger.deleted();
+        drive_store.deleted();
         let mut expected = Vec::new();
         let (branch, revision) = if on_main {
             (&world.main, &next)
@@ -232,16 +235,16 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
                 Holds::Other => Some(Publish { index: Digest::of(b"another index"), ..publish.clone() }),
             };
             if let Some(holding) = &holding {
-                ledger.record(&Record::Publish(holding.clone())).unwrap();
+                drive_store.record(&Record::Publish(holding.clone())).unwrap();
             }
             if holding.is_some() || publish.branch == *branch {
                 expected.push(holding.unwrap_or_else(|| publish.clone()));
             }
         }
         if report_kept {
-            ledger.record(&Record::Report(report.clone())).unwrap();
+            drive_store.record(&Record::Report(report.clone())).unwrap();
         }
-        let appended = ledger.calls().iter().filter(|c| c.op == LedgerOp::Append).count();
+        let appended = drive_store.calls().iter().filter(|c| c.op == DriveStoreOp::Append).count();
 
         let answer = rebuild(
             &world.fakes.seams(),
@@ -275,14 +278,14 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
         } else {
             prop_assert!(answer.reports.is_empty(), "{:?}", answer.reports);
         }
-        let reports = ledger.reports_recorded();
+        let reports = drive_store.reports_recorded();
         if on_main || report_kept {
             prop_assert_eq!(reports, vec![report.clone()]);
         } else {
             prop_assert!(reports.is_empty(), "{:?}", reports);
         }
         prop_assert_eq!(
-            ledger.calls().iter().filter(|c| c.op == LedgerOp::Append).count(),
+            drive_store.calls().iter().filter(|c| c.op == DriveStoreOp::Append).count(),
             appended,
             "the rebuild appended a promotion"
         );
@@ -290,9 +293,9 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
 }
 
 #[test]
-fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_and_keeper_asked_nothing() {
+fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_and_drive_store_asked_nothing() {
     let world = World::new();
-    let keeper = world.fakes.ledger.calls().len();
+    let drive_store = world.fakes.drive_store.calls().len();
     let answer = rebuild(
         &world.fakes.seams(),
         &world.history(),
@@ -313,9 +316,9 @@ fn a_rebuild_of_a_revision_not_landed_is_refused_and_the_store_and_keeper_asked_
     }
     assert_eq!(world.fakes.store.calls(), [], "the store was asked");
     assert_eq!(
-        world.fakes.ledger.calls().len(),
-        keeper,
-        "the keeper was asked"
+        world.fakes.drive_store.calls().len(),
+        drive_store,
+        "the drive store was asked"
     );
 }
 
@@ -327,7 +330,7 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_records_nothi
         .into_iter()
         .find(|p| p.component.as_str() == "web")
         .expect("web's publish");
-    world.fakes.ledger.deleted();
+    world.fakes.drive_store.deleted();
     let store_handle = &world.fakes.store;
     let bytes = store_handle.put_bytes(b"not an index").unwrap().digest;
     let name = Name::new("web:web-v0.1.0");
@@ -353,12 +356,12 @@ fn a_name_at_bytes_is_unreadable_naming_the_tag_and_the_digest_and_records_nothi
 }
 
 #[test]
-fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothing() {
+fn a_drive_store_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothing() {
     let world = World::new();
     published(&world);
-    world.fakes.ledger.deleted();
-    world.fakes.ledger.read().unwrap();
-    world.fakes.ledger.unreachable("connection refused");
+    world.fakes.drive_store.deleted();
+    world.fakes.drive_store.read().unwrap();
+    world.fakes.drive_store.unreachable("connection refused");
 
     match rebuild(
         &world.fakes.seams(),
@@ -371,6 +374,44 @@ fn a_keeper_answered_as_last_read_makes_the_rebuild_unreadable_and_records_nothi
         }
         other => panic!("answered {other:?}"),
     }
-    assert_eq!(world.fakes.ledger.publishes_recorded(), []);
-    assert!(world.fakes.ledger.refusals_recorded().is_empty());
+    assert_eq!(world.fakes.drive_store.publishes_recorded(), []);
+    assert!(world.fakes.drive_store.refusals_recorded().is_empty());
+}
+
+// Requirement: An older policy is read without the keys that timber does
+// not know
+
+/// The head's policy with a key that timber does not know makes a rebuild
+/// unreadable, and nothing is recorded; once a later revision mends it, the
+/// rebuild of the older one records every publish and names the key once,
+/// though a version published there reads the same policy for its notes.
+#[test]
+fn unknown_key_asked_of_a_rebuild_is_refused_at_the_head_and_named_below_it() {
+    let world = World::new();
+    published(&world);
+    let kept = sorted(held(&world));
+    world.fakes.drive_store.deleted();
+    let keys = world::misspelled(&world.fakes.policy, &world.head);
+    let answer = rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(&world, &world.head),
+    );
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(held(&world), []);
+
+    world.next("fix: the key");
+    let rebuilt = rebuild(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(&world, &world.head),
+    )
+    .unwrap();
+    assert_eq!(rebuilt.unknown_keys, keys);
+    assert_eq!(sorted(held(&world)), kept);
+    let json = serde_json::to_value(&rebuilt).unwrap();
+    assert_eq!(json["unknown_keys"][0]["key"], "aprovers", "{json}");
 }

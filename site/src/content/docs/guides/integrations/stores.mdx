@@ -61,6 +61,12 @@ remote's address is written, in the annotations
 no such remote names none, and one put before indexes named them keeps
 its bytes and its digest (13).
 
+The index also says whether its version breaks something, in the
+annotation `io.github.agentplot.timber.breaking`. `true` means that one
+of the version's commits holds a breaking change, and `false` that none
+does. An index put before indexes said this has no such annotation. It
+says nothing, which is not a no, and it keeps its bytes and its digest.
+
 ## Members
 
 | member | profile | how | status |
@@ -153,7 +159,10 @@ layer the envelope, the statement's predicate type in its
 `in-toto.io/predicate-type` annotation. claims-of lists the subject's
 referrers of that type by the referrers API, or, where a registry has
 none, by the referrers tag the distribution specification defines in its
-place. A name is a tag, escaped into one where it holds a character a
+place. The referrers tag is a list that each writer adds to, so attach
+lists a referrer by a merge that keeps every entry it reads; where
+another writer's put drops the entry before the read back, attach reads
+the tag again and merges again, for up to 30 seconds. A name is a tag, escaped into one where it holds a character a
 tag cannot, `1.0.0+build.1` written `1.0.0_2bbuild.1` and read back as
 written. No registry refuses a
 tag put by the digest it is expected to be at, so name reads the tag
@@ -162,7 +171,7 @@ and reads it back after the put, again while the registry still answers
 the former place, for up to 30 seconds: a tag found at another digest is
 a lost race, refused naming that digest and never retried (70, 109). A
 read can lag a put, as ECR's do, so nothing rests on the check: a
-channel's name found elsewhere is repaired from the ledger (109). A tag names only a manifest, so a
+channel's name found elsewhere is repaired from the promotion chain (109). A tag names only a manifest, so a
 cache entry's bytes are named through a cache manifest whose one layer
 is the bytes, held in the cache repository, and resolve answers the
 bytes' digest (100); the manifest is annotated with the name it was made
@@ -205,7 +214,9 @@ runs.
 
 The layout is bound for a host by its bindings file, `[store] layout =
 "<path>"`, and a registry by `[store] registry = "<host>/<root>"`
-(see [self-hosting](/guides/self-hosting/)). A host with no
+(see [self-hosting](/guides/self-hosting/)), for a drive of no account:
+the drive `local`, and, outside a GitHub Actions job, a drive that no
+account's `host.toml` names. A host with no
 file, or a file with no `[store]`, binds the layout at
 `~/.local/share/timber/layout`, under `$XDG_DATA_HOME` where it is
 set, and names it in its record by that path in full (118, C.2). A
@@ -217,6 +228,65 @@ verify and status never make or write one, and answer a layout that is
 not there unreadable naming its path; nothing makes a registry's
 repository.
 
+## Which store a drive binds
+
+An account names one registry for all its drives, and each drive
+publishes under its own path in it. In a GitHub Actions job, every
+drive but `local` is an account's: publish, rebuild, push,
+`push --left` and prune reach the drive's store before anything else,
+trading the job's identity for the drive's sync token, and bind the
+registry the cloud's answer to that trade names. The answer names the
+account's registry, `name`, such as `ghcr.io/acme-inc`, the drive's
+`path` in it, such as `shop`, and whether the registry is the cloud's
+own, `hosted`. Each command binds `<name>/<path>`, such as
+`ghcr.io/acme-inc/shop`, whatever `hosted` says, as `[store] registry`
+binds a registry, for the checkout's repository, and never reads the
+file's `[store]`. Where the account names no registry, each of them is
+refused naming the drive and the account's setting, a refused publish
+recorded, and nothing is built or written. Where the cloud's answer
+names none, or names a registry in another form, each is unreadable
+naming the cloud, and the value where it named one. An attached host's
+sign-in names no registry yet, so outside a job these commands are
+unreadable for an account's drive, naming it and the host's sign-in,
+and nothing is opened.
+
+timber reads no registry variable: no setting of the process names a
+store, `TIMBER_REGISTRY` among them. A job's registry is its trade's
+answer alone. sync and the serving process read names other
+repositories' versions carry, which no record of the drive names, so
+they bind the file's `[store]`, or the given layout, whatever the
+drive.
+
+## Where a version is read
+
+A version stays where it was published. Its publish record, a
+`Published` event of timber's store for the drive, names the store it
+went to, as its binding names it, `registry <host>/<root>` or
+`layout <path>`, beside its index's digest. An owner may name another
+registry at any time, so one drive's versions can sit in two
+registries, and the record is the one place that names each version's.
+
+Every reader of a version reads it in the store its record names,
+opened for the checkout's repository as `[store]` binds that store, and
+never made: a channel's move, asked, signed or made by the policy, an
+apply, the target an apply hands the version to, and verify. A record
+naming a store of neither form is unreadable naming it, and no other
+store is asked. For an account's drive, promote, follow, apply, verify
+and status bind no store of their own, an empty one that takes no
+write. Where timber's store for the drive holds no record of a version,
+as for one published before that store, a drive of no account reads the
+version in the store it binds, as before; an account's drive answers it
+absent, naming the version, and `timber rebuild` records what its
+registry holds.
+
+A move, and an apply, whose version's recorded store no longer serves
+its index is refused naming that store and the index, and the refusal
+is recorded. Each later claim is written only beside the digest it is
+about, in that version's store: a promotion's claim and an
+installation's report, and the channel's name, moved in the store of the
+version it moves to. Where that store takes no write, its refusal,
+naming it, is the answer, and nothing is written to another.
+
 ## Keeping cache entries
 
 A repository's cache entries are kept for as long as its policy says,
@@ -226,7 +296,7 @@ revision; `timber policy` shows the time in force (145). `timber prune`
 lists the store's cache entries and removes each one pushed longer ago,
 at the digest it was listed at, and keeps every other; it removes
 nothing but cache entries, and no version a move reached (54), the
-record of claimed versions (22) or the ledger (34). timber never starts
+record of claimed versions (22) or the promotion chains (34). timber never starts
 it: a scheduled workflow of the repository's own runs it (see
 [self-hosting](/guides/self-hosting/)). A build whose entry is
 gone builds again (54).

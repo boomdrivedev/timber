@@ -1,5 +1,5 @@
 ---
-// timber with no cloud: what it does on one machine after timber init, and
+// timber with no cloud: what it does on one machine after timber init --key, and
 // what the team gets in the cloud, named by its host from src/app.ts, with
 // no plan, tier, price or limit (nothing-commercial,
 // each-products-site-holds-no-price-and-the-cloud-serves-its-pricing).
@@ -16,14 +16,14 @@ const cloud = new URL(signUp).host;
         <span>Start on one machine.</span> <span>Add the team when you're ready.</span>
       </h2>
       <p class="say">
-        timber needs no account and no service of ours. <code>timber init</code> makes a local root
+        timber needs no account and no service of ours. <code>timber init --key</code> makes a local root
         of trust and registers your two security keys, each with a touch. You pin the root in your
         repository, so your git remote witnesses it.
       </p>
       <div class="modes">
         <div class="mode">
           <h3>On one machine</h3>
-          <span class="where">timber init</span>
+          <span class="where">timber init --key</span>
           <ul>
             <li>Signed releases and approvals</li>
             <li>A gate for each repository</li>

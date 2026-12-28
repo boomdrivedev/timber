@@ -1,6 +1,6 @@
 ---
 title: Targets
-description: The target seam, adapters defined in TOML, an Alchemy program's stage, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards and a GitHub release built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
+description: The target seam, adapters defined in TOML, an Alchemy program's stage, the Nix binary cache, a clan fleet's push, a Dash0 dataset's dashboards, a GitHub release and a Jira project's versions built to fill it, and the registries, sites, stacks, functions, clusters and pulling fleets designed to be converged.
 sidebar:
   order: 7
 ---
@@ -23,10 +23,25 @@ naming an adapter no one defines is answered absent, naming it. See
 ```toml
 [installations.example-srv.cache]
 channel = "beta"
-target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }
+target.nix_cache = { attic = "fleet:example", build = "packages", list = "example-srv" }
 ```
 
 ## What runs an installation's apply
+
+At a terminal, `timber apply` shows what it changes and asks before it puts
+the version live:
+
+```text
+web.live   v0.4.0 -> v0.5.0
+built by   studio, not sealed, 27 December 10:41 PM
+timber.toml, 2 lines changed since v0.4.0
+  + [signers.studio]
+  - policy = "manual"
+Put v0.5.0 live? [y/N]
+```
+
+Every check runs before the question. `--yes` prints the same lines and
+doesn't ask. With `--json`, in a job or with no terminal, it applies at once.
 
 An installation converges when something runs `timber apply` for it. Its
 table names what that is with `runs`, a table of exactly one key, `ci`,
@@ -51,11 +66,36 @@ kind's name and a scheduler's are carried as written: flume reads a
 kind's name when the cloud offers its launch, and a scheduler's name is
 for a person to read.
 
+An installation whose `runs` names `ci` names the setup of its job with
+`setup`: one name, or a list of names in the order of their install,
+each named once. `setup = []` names none, as a `setup` left out does.
+The job runs on a GitHub-hosted runner, which has none of the
+repository's tools, so an apply that needs, say, the `bun` that
+`.prototools` pins names `proto`:
+
+```toml
+[installations.control-plane.staging]
+channel = "beta"
+runs = { ci = "github-actions" }
+setup = "proto"
+```
+
+timber's action installs each setup from its own pinned release, checked
+by its digest, before the apply, and refuses a name that it does not
+know, naming the setups that it knows. Only a `ci` binding takes a
+setup: a kind's host and a scheduler's machine keep their own tools.
+timber carries the names as written and judges only their form, and
+`timber apply` reads nothing of them.
+
 A binding names no workflow, token or host: there is no key to write one
 under. A `runs` that is no table, that names no key or two, that names a
 key but `ci`, `kind` and `schedule`, or whose value is no name or is
 empty, makes the policy unreadable, naming the installation's table and
-the key; so does a `ci` that names another service. An installation that
+the key; so does a `ci` that names another service. A `setup` that is no
+name and no list, an empty name, a list holding anything but names or
+naming one setup twice, and a `setup` beside a binding that is no `ci`
+or beside no `runs` make it unreadable too, naming the installation's
+table and `setup`. An installation that
 writes no `runs` names nothing that runs its apply, and converges when
 someone runs `timber apply`.
 
@@ -100,6 +140,67 @@ never that something answers there, and no apply reads it. A deploy
 program that sets its own domain, such as an Alchemy stage's, still
 names it in its own files: the address says it a second time, here.
 
+## An installation's rules for agents' acts
+
+An operation agent acts in a vendor through one of the drive's
+connections, and each sign-in of a connection names the installation it
+belongs to, such as a vendor's production account naming
+`control-plane.production`. The agent's act passes that installation's
+rules for agents' acts, which its table holds as `agents`, beside its
+promotion's words and in the same gate's words:
+
+```toml
+[installations.control-plane.staging]
+channel = "beta"
+
+[installations.control-plane.staging.agents]
+policy = "auto"
+
+[installations.control-plane.production]
+channel   = "stable"
+policy    = "manual"
+approvers = ["@release"]
+
+[installations.control-plane.production.agents]
+policy    = "manual"
+approvers = ["@ops"]
+access    = "1h"
+```
+
+| key | what it says |
+|---|---|
+| `policy` | `auto`, an act that goes at once, or `manual`, an act that waits for an approver's yes; `manual` where it is unwritten |
+| `approvers` | the teams whose members may say yes, each `@<name>`, as every gate names its approvers; the installation's own `approvers` where it is unwritten |
+| `access` | the longest temporary access that a yes may grant: a whole number from 1 and `m` or `h`, such as `"30m"` or `"1h"`, at most one hour; one hour where it is unwritten |
+
+`approvers` and `access` belong to a manual rule alone, since no one
+says yes to an act that goes at once. An inline table,
+`agents = { policy = "auto" }`, reads the same as a table of its own.
+
+An installation that writes no `agents` waits as `manual` does, on its
+own approvers: `production` above, without its `agents` table, would
+wait on `@release` for its agents' acts too, so one set of approvers
+serves an installation's promotions and its agents' acts unless the
+file names another. An act that no rule lets through waits for a
+person, whatever the installation's own `policy`.
+
+`agents` takes no `require`. A gate's `require` lists the claims that an
+artifact must carry, and an agent's act carries no artifact, so no claim
+could pass it. An `agents` that is no table, a `policy` but `auto` or
+`manual`, `approvers` or `access` under `auto`, an approver that is no
+team or an empty list of them, an `access` outside its form or past one
+hour, and any other key, `require` among them, make the policy
+unreadable, naming the installation's `agents` table and the key. timber
+carries an `access` as written, so `"60m"` stays `"60m"`.
+
+The rules decide only whether an act goes at once or waits. Whether an
+agent may act at all is the drive's: what each phase of a run gets, and
+the most that a connection gives any phase. The drive's gateway reads
+the rules from timber's store once its record of a policy holds them,
+and until then treats every act as waiting for a yes. timber carries the
+rules with each installation and acts on none of them: no apply, publish
+or move reads them.
+
 ## The contract
 
 The seam is four operations (88 to 91). **desired** takes an installation
@@ -118,6 +219,34 @@ with the reason, never a guess (119). A target reads no setting but its
 own: a key of its table it does not read is unreadable naming it, so a
 credential has nowhere in the repository's file to sit (45).
 
+### The revision each setting is read at
+
+A version carries the outputs that the policy named when its landing was
+judged, so an apply reads each setting that names an output, such as a
+GitHub release's `files` or Dash0's `dashboards`, at the revision whose
+gate judged that landing. It reads every other setting, a credential's
+name or an address among them, at the governed branch's landed head.
+
+The settings that name outputs are read at the head too where the judging
+revision does not declare the installation, or declares it with another
+target, and so is one that the target requires and that revision's table
+does not give. So an installation added after a version was published can
+be applied to it, and a changed list of outputs holds from the next
+landing's version on, not at the next apply. Where the judging revision's
+policy cannot be read, or names outputs in a form the target cannot read,
+the apply stops, naming that revision, and the head is not read in its
+place.
+
+An apply that would hand the target a version lacking an output so named
+applies nothing and answers absent, naming the output, the setting and
+the revision it was read at:
+
+```text
+the store (registry registry.example.com/acme) holds no output docs.tar.gz in version 1.2.0 of site, which the installation docs names in archive at 7b0e3d9
+```
+
+An installation that runs the version already is left as it is.
+
 ## Members
 
 | target | reconciler | status |
@@ -129,30 +258,58 @@ credential has nowhere in the repository's file to sit (45).
 | Kubernetes, via Flux or Argo | pull: the channel's tag, its move's signer checked by Flux or Argo against the policy; current reported by a watcher | designed |
 | a Nix fleet, via Clan, pushed | push: one machine switched with `clan machines update` to the one root its version's closure names, checked against the revision's flake and realised from substituters alone, from the host that holds the machine's key; a marker on the machine, and a report claim beside the version; see below | built, `clan` |
 | a Nix fleet, via Clan, pulled | pull: each machine verifies and applies the release assigned to it, realising store paths from the cache | designed |
-| a Nix binary cache, through Attic or Cachix | push: the version's closures pushed to the cache with `attic push` or `cachix push`, from the host that built them, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
+| a Nix binary cache, through Attic or Cachix | push: the version's list of store paths made with one `nix build` of the flake at the version's revision, checked against the list, and pushed to the cache with `attic push` or `cachix push`, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
-| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, from the host that holds a token that may write its releases; current is the release GitHub marks latest; see below | built, `github_release` |
+| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, each with its checksum file `<file>.sha256`, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
+| a Jira project's versions | push: a released version named as the version's tag, among the fix versions of the version's issues, and each newer one of the installation's marked unreleased, through Jira Cloud's own interface; current is a property of the project; see [below](#jira) | built, `jira_version` |
 
-A target's credential is the installation's, reached at the moment of
-use; timber keeps none. Where a target's own tool reads its credential
-from a file, the host's bindings file names that file's path in
-`[credentials]`, by the name the installation's table gives it, and
-timber hands the path to the tool, which alone reads it (118; see
-[the host's bindings](/guides/self-hosting/#the-hosts-bindings)).
-Where the tool takes a credential only in a variable, as `gh` and
-`cachix` do, the target reads the file when it runs and hands the credential to that
-operation's runs of the tool alone, writing it nowhere (64).
+A target's credential is the installation's own, and timber keeps none.
+The installation's table names it by a SecretSpec name, letters, digits
+and underscores beginning with no digit, such as `CLOUDFLARE_SITES`.
+Before current, apply and report, `timber apply` reads each one through
+[SecretSpec](https://secretspec.dev)'s library from the place of that
+installation alone, a vault of 1Password's or any other that SecretSpec
+reads: on a host and in a CI job alike, the one that the policy's
+`[secrets]` gives, opened by the sign-in that `timber init` put where the
+apply runs (see
+[each installation's credentials](/guides/self-hosting/#each-installations-credentials)).
+A GitHub release's credential in a job is the job's own token, and in no
+place. A repository declares no list of them and needs no `secretspec.toml`.
+
+Where the target's own tool reads its credential from a file, timber
+hands it the path of a file in memory, on no disk, made as the operation
+begins and gone when it ends. Where the tool takes a credential in a
+variable, as `gh` and `cachix` do, timber hands the text, its trailing
+whitespace trimmed, to that operation's runs of the tool alone. No run
+sees the place's sign-in, nor a credential under its SecretSpec name.
+
+A credential the place does not hold, one of whitespace alone, or a
+place that cannot be read is unreadable, naming the credential, the
+installation and the place SecretSpec read, with SecretSpec's own words,
+and nothing is applied. A credential's value is in no answer.
+
+The report claim of an apply names each key it used beside a
+fingerprint, `hmac-sha256:` and 64 hexadecimal digits, keyed by
+`TIMBER_FINGERPRINT_KEY`, a secret of the same place. The job's own token
+has none, since GitHub makes it anew for each run. So two reports of
+one installation tell whether a credential changed between them, and
+neither tells what it is, nor that two installations share one.
+`timber init` makes the key in the place; where it is missing, SecretSpec
+makes it at the first use of a place that takes a write.
 
 ## Adapters
 
-timber meets each system through an adapter. The four built above,
-`clan`, `nix_cache`, `dash0` and `github_release`, are adapters of
-timber's own held in code by those names, since each reads more than one
-run of a tool says. Every other system is an adapter written as a
-definition: a table of TOML naming the programs an apply runs, the
-settings an installation gives them, how the installation's credentials
-reach them, and how to read what runs. An installation names an adapter
+timber meets each system through an adapter. Two built above, `clan`
+and `dash0`, are adapters of timber's own held in code by those names,
+since each reads more than one run of a tool says. `github_release` is
+a definition timber ships that names timber's code for its reads, and
+every run of `gh` by its role (see [timber's code](#timbers-code)), and
+`alchemy` and `nix_cache` are definitions timber ships with no code.
+Every other system is an adapter written as a definition: a table of
+TOML naming the programs an apply runs, the settings an installation
+gives them, how the installation's credentials reach them, and how to
+read what runs. An installation names an adapter
 and its settings, never a command line.
 
 ### A definition
@@ -175,23 +332,60 @@ at = "/timber/at"
 
 | key | what |
 |---|---|
-| `apply` | required: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
-| `settings` | each setting an installation gives, `{}` where it is required, `{ default = "…" }` where it may be left out; a default may name `{{component}}` and `{{installation}}` |
-| `credentials` | `path`, each credential handed as its file's path, or `value`, as its file's text |
+| `apply` | required where it names no `code`: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
+| `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where timber runs in a terminal, and `job`, where it runs with none, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
+| `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
+| `credentials` | `path`, each credential handed as the path of a file in memory that holds it, or `value`, as its text |
+| `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
+| `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
 | `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
+| `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
+| `runs` | beside `code`, each run the code asks for, by its role |
+
+A setting's `type` is `string`, where it is not written, `boolean`,
+`output` or `outputs`. An `output` is the name of one of the component's
+outputs, of letters, digits, `.`, `-` and `_`, neither beginning nor
+ending with `.`, a name every system keeps as it is given; `outputs` is a
+list of such names, possibly empty, each named once. A default is of its
+setting's type, and the default of a string or an output may name
+`{{component}}` and `{{installation}}`. A placeholder names a string
+setting or an output setting alone; a boolean or a list of outputs goes
+into no argument, and is read by timber's code.
+
+A list may bear the name of a placeholder that timber gives, as
+`github_release`'s `files` does, since it fills none; a string or an output
+may not.
+
+Give a setting that names one output the type `output`:
+
+```toml
+[adapters.static_site.settings]
+archive = { type = "output", default = "{{component}}.tar.gz" }
+```
+
+timber then finds the output's file in the version before anything runs,
+and reads the setting at [the revision that judged the
+version](#the-revision-each-setting-is-read-at). An output's name in a
+setting of the type `string` is a word like any other to timber, and is
+read at the landed head.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
-what timber gives every run, `{{component}}`, `{{installation}}` and
-`{{scratch}}`; an apply's runs and `env` also name the version,
-`{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}` and `{{at}}`. Each
-placeholder is filled inside one argument, and no run passes through a
-shell, so a setting holding a space is one argument. Any other key, or a
-placeholder that names nothing, makes the definition unreadable, naming
-its table, where it is written and the key (45).
+what timber gives every run: `{{component}}`, `{{installation}}`,
+`{{scratch}}`, and the checkout's repository as timber reads it from its
+remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
+and `{{repository_name}}`. An apply's runs and `env` also name the
+version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
+and `{{at}}`, and an apply's run names `{{asking}}` as a whole argument.
+Each placeholder is filled inside one argument, and no run passes
+through a shell, so a setting holding a space is one argument.
+Any other key, or a placeholder that names nothing, makes the definition
+unreadable, naming its table, where it is written and the key (45).
+Where the checkout's repository is unread, an operation of a definition
+that names it is unread with the reason, and nothing runs.
 
 ### Timber's own, the host's and the repository's
 
@@ -207,7 +401,7 @@ by one of them, taken whole and never merged:
 So a host can define an adapter for a system timber does not know, or
 stand its own over one of timber's, and a repository can stand its own
 over both. A definition the host's file cannot read makes every command
-it binds unreadable, as a broken `[credentials]` does; one the
+it binds unreadable, as a broken `[store]` does; one the
 repository's file cannot read stops that installation's apply before any
 program runs.
 
@@ -219,22 +413,49 @@ channel = "stable"
 
 [installations.web.production.target.fly]
 app = "acme-web"
-credentials = { FLY_API_TOKEN = "fly-production" }
+credentials = { FLY_API_TOKEN = "FLY_PRODUCTION" }
 ```
 
 The table under `target.<adapter>` holds the definition's settings, each
-a string, and, where the definition takes credentials, `credentials`:
-each variable a run reads a credential in, mapped to the name the host's
-`[credentials]` gives that credential's file. A key the definition does
-not name, a setting that is no string, or a required setting left out
-answers desired, current and apply unreadable, naming the installation
-and the key, and nothing runs. No credential may sit in `PATH`, `HOME`,
-`TMPDIR`, a variable the definition's `env` sets, or one beginning
-`TIMBER_`. A credential by `value` is read from its file at the moment of
-the operation, its trailing whitespace trimmed, and handed to that
-operation's runs alone; one the host's file does not name, a file that
-cannot be read, or a file of whitespace alone stops the operation before
-any program runs (118).
+of its type, and, where the definition takes credentials, `credentials`:
+each variable a run reads a credential in, mapped to the credential's
+SecretSpec name in the installation's store. A boolean is `true` or
+`false`, an `output` setting one output's name, and an `outputs` setting
+a list of them. A key the definition does not name, a setting
+of another type, or a required setting left out answers desired, current
+and apply unreadable, naming the installation and the key, and nothing
+runs; a value that may be a credential is in no answer's words. No
+credential may sit in `PATH`, `HOME`, `TMPDIR`, a variable the
+definition's `env` sets, or one beginning `TIMBER_`.
+
+Where the definition names `credential`, the variable of its one
+credential, the installation names that credential by `credential`, its
+SecretSpec name, and no `credentials`:
+
+```toml
+[adapters.fly]
+credentials = "value"
+credential = "FLY_API_TOKEN"
+apply = [["flyctl", "deploy", "--app", "{{app}}"]]
+
+[adapters.fly.settings]
+app = {}
+
+[installations.web.production.target.fly]
+app = "acme-web"
+credential = "FLY_PRODUCTION"
+```
+
+An output that an `output` or an `outputs` setting names, and of which
+the version holds no file, stops the apply before any run, naming the
+output and the version.
+Each credential is read from the installation's store before current,
+apply and report, and handed to that operation's runs alone: by `value`,
+its trailing whitespace trimmed, or by `path`, byte for byte in a file
+in memory that is gone when the operation ends. A name that is no
+SecretSpec name, or timber's own `TIMBER_FINGERPRINT_KEY`, is unreadable
+naming the installation and the key, never the name's text, since it may
+be the credential.
 
 ### Where a run runs
 
@@ -248,10 +469,29 @@ changed, naming both revisions or the checkout. The apply's runs then
 read the repository's own files at the version's revision, as a program
 such as an Alchemy stack's must.
 
+### A program's packages
+
+Where a definition names `packages = "bun"`, as `alchemy` and
+`cloudflare_workers` do, timber installs the program's packages before
+the read and before the apply, so a fresh checkout needs nothing
+prepared by hand. It runs `bun install --frozen-lockfile
+--ignore-scripts` where the program's lockfile is: in the folder the runs
+run in, or in the nearest folder above it in the checkout whose
+`bun.lock` holds that folder as a workspace. Each package is as it is
+locked, and no install script of any package runs.
+
+With no `bun.lock`, or with one that does not fit `package.json`, the
+apply is refused: run `bun install` in the folder that the answer names,
+commit the lockfile, and publish a version of that commit. An install
+that fails applies nothing, and the answer is bun's own last lines, with
+each secret that timber knows of hidden. The installer sees none of the
+installation's credentials.
+
 ### What a run sees
 
-Each run sees the host's variables less those `drop` names, and less
-every `TIMBER_*` of the host's; then `env`; then the credentials; then,
+Each run sees the host's variables less those `drop` names, less every
+`TIMBER_*` of the host's, and less each variable named as one of the
+installation's credentials; then `env`; then the credentials; then,
 for an apply, the verified version:
 
 | variable | what |
@@ -264,10 +504,37 @@ for an apply, the verified version:
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
-read; it and the version's files are removed once the operation ends,
-whatever it answers. The runs of an apply run in order, and the first
+read. Where a definition names `{{notes}}`, the apply writes the
+version's notes, read by digest, to `notes.md` in a folder of its own,
+and refuses, before any run, a version whose index names no notes or
+whose notes are not UTF-8. The scratch folder, the version's files and
+its notes are removed once the operation ends, whatever it answers. The runs of an apply run in order, and the first
 that exits other than zero stops it, its standard error the answer
 (59, 90).
+
+### In a terminal and in a job
+
+Where `timber apply` runs in a terminal, its standard input one, each run
+of the apply has that terminal: the run's standard input and output are
+the person's, so it shows its plan and asks, and their answer decides,
+and its standard error is shown there as timber keeps it. Where timber
+runs with no terminal, as in a job, each run's standard input is
+`/dev/null` and its output is kept. The read's runs never have the
+terminal, since timber reads what they print.
+
+A run of the apply names `{{asking}}` as a whole argument for what it
+is given in each case: one argument for each item of `asking.terminal`
+in a terminal, and of `asking.job` with none. So one apply runs the same
+runs in both places, and only the asking differs:
+
+```toml
+[adapters.pulumi]
+apply = [["pulumi", "up", "--stack", "{{stack}}", "{{asking}}"]]
+asking = { job = ["--yes"] }
+
+[adapters.pulumi.settings]
+stack = {}
+```
 
 ### The read
 
@@ -286,6 +553,186 @@ A definition with no `read` holds no marker: current and report answer
 unread, saying the adapter reads nothing of what runs, and every apply
 runs its runs again (119).
 
+### An integration's definition
+
+A definition with `release` or `tells` is an integration's adapter, and no
+target's. timber gives two, `github` and `jira`:
+
+```toml
+[adapters.github]
+release = "github_release"
+runs = { ci = "github-actions" }
+
+[adapters.github.tells.deployment]
+code = "github_deployment"
+
+[adapters.jira]
+release = "jira_version"
+
+[adapters.jira.tells.deployment]
+code = "jira_deployment"
+settings = ["site"]
+```
+
+`release` is the adapter that each release of an integration installs, and
+`runs` is what runs a release where neither its table nor its integration
+says. `tells.deployment` is how the tool is told of a deploy, and only
+timber's own names a code there, with the `settings` that the code takes from
+the integration's table. The definition holds no other key. A
+repository that writes a tool's own definition can so turn that tool on by
+name:
+
+```toml
+[adapters.tracker]                 # the integration's adapter
+release = "tracker_version"
+
+[adapters.tracker_version]         # the target that each release installs
+credentials = "value"
+apply = [["tracker", "add-version", "{{component}}", "{{version}}"]]
+
+[integrations.tracker.releases.cli]
+channel = "stable"
+runs = { ci = "github-actions" }
+credentials = { TRACKER_TOKEN = "TRACKER" }
+```
+
+#### A program that tells a tool of a deploy
+
+A definition's `tells.deployment` names the program that timber runs to tell
+the tool that a deploy started, and how it ended:
+
+```toml
+[adapters.tracker.tells.deployment]
+program = ["tracker", "deploys", "add"]
+credentials = "value"
+credential = "TRACKER_TOKEN"
+
+[integrations.tracker]
+deployments = { only = ["site/production"] }
+credential = "TRACKER"             # the key's name in the installation's place
+```
+
+| key | what |
+|---|---|
+| `program` | the program, found on `PATH`, and its arguments, each given as written: `{{` is no placeholder there |
+| `credentials` | where the program takes a key: `value`, the key's text in a variable, or `path`, the path of a file in memory that holds it |
+| `credential` | where the program takes a key: the variable that the key is handed in |
+
+A deploy of `site/production` runs `tracker deploys add` as it starts, and
+once it succeeded or failed. Where it succeeded and replaced another version,
+the program runs once more, for the version before. Each run is in the checkout, with no shell
+and no terminal, whether a job, a host or a person makes the deploy. It sees
+[what an apply's run sees](#what-a-run-sees), with these beside
+`TIMBER_VERSION` and the others there:
+
+| variable | what |
+|---|---|
+| `TIMBER_STATE` | `started`, `succeeded`, `failed` or `inactive` |
+| `TIMBER_INSTALLATION` | `<component>/<installation>`, with the component `repository` where none is declared |
+| `TIMBER_CHANNEL` | the channel that the installation follows |
+| `TIMBER_DRIVE` | the drive that the deploy is recorded in |
+| `TIMBER_ADDRESS` | the installation's `address` |
+| `TIMBER_RUN` | the address of the run, in GitHub Actions |
+| `TIMBER_WHY` | the step that failed and how it ended, in a line of timber's own |
+| `TIMBER_ISSUES` | the keys of the [version's issues](#a-versions-issues), such as `SHOP-9 SHOP-142`, with a space between |
+
+A variable that has no value is not set. `TIMBER_ISSUES` is not set where the
+commits name no issue, nor where they cannot be read, which the run says.
+`TIMBER_WHY` reads as
+`the target's apply ended with exit code 3 (site/production)`, and GitHub
+shows the same line. It holds no word of the target's program, which may say
+a key: those words are in the output of the run, where `TIMBER_RUN` leads.
+
+Once `1.2.0` succeeded on `site/production`, the program is told `inactive`
+for the version that ran there before from the same channel, such as `1.1.0`.
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_INDEX` and `TIMBER_ISSUES` are then
+those of `1.1.0`, `TIMBER_FILES` is not set, and nothing names `1.2.0`. The
+version before is the one that the installation's newest report names, so a
+version whose deploy failed is none. A first deploy tells no `inactive`, nor
+does the same version applied again. A tool that has no such state can exit
+zero for it.
+
+timber tries for a minute to tell a tool of one state. A program that exits
+other than zero is run again, after 1, 2, 4, 8 and 16 seconds, and one that
+still runs when the minute is over is ended, with each process it started.
+So a program must stand being run twice with the same variables: a try that
+failed may have reached the tool.
+
+The version's files, in `TIMBER_FILES`, are read before the program first
+runs, in a minute of their own. Where they are not read in it, the program is
+not run for that state, the run says so, and the next state reads them again.
+Tools are told one after another, so each can hold a deploy for two minutes at
+most for one state.
+
+No tool changes a deploy. Where a tool took nothing, the version is deployed,
+the report is signed, and the answer and the exit are as they would be. The
+run names what was not told on its standard error, with the tool's last
+words, and no later run tells it:
+
+```console
+timber apply: tracker was not told that the deploy of 1.2.0 to site/production started: 503
+```
+
+For `inactive` the line names the version before:
+`tracker was not told that 1.1.0 is inactive on site/production: 503`.
+
+Where a tool took `started` and not how the deploy ended, the line adds that
+it still shows the deploy as started. timber takes the tool's key out of those
+words, the whole of it and each of its longer lines, but not another form of
+it, such as base64, so a program must not print its key.
+
+The key is read from the installation's place, apart from the keys of the
+deploy: no report names it, and the target is not handed it. Where it is
+missing, the deploy goes on, and the run says once what is missing.
+
+The repository's `[adapters.<name>]` stands over timber's own whole. A
+host's file defines none, since every reader of the policy reads what an
+integration declares, and none has that file: `release` and `tells` there are refused.
+
+### Timber's code
+
+timber holds code for an adapter only where one run does not say
+enough: where what runs is read across several answers, or where an
+apply must decide its next run from what it read. Such a definition
+names `code`, a code of timber's own, and, under `runs`, each run that
+code asks for by its role, and no `apply` or `read`. The code picks which
+run runs, fills the placeholders only a read can answer, and reads each
+run's answer; it holds no program, argument, variable or credential, so
+a host or a repository changes any run by its own definition, as it
+would an `apply`.
+
+```toml
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+
+[adapters.github_release.runs]
+latest = ["gh", "api", "--hostname", "github.com", "repos/{{repository}}/releases/latest"]
+upload = ["gh", "release", "upload", "{{tag}}", "--repo", "github.com/{{repository}}", "--clobber", "{{lacking}}"]
+# … and each other role the code asks for
+```
+
+Each code declares its roles, the placeholders it fills in each, and
+the settings it reads with their types. A role run outside an apply
+names nothing of the version. A placeholder the code fills with a list,
+such as `{{lacking}}`, stands as a whole argument and fills one argument
+for each item, none for an empty list. A `code` timber holds none of, a
+role left out or one the code does not ask for, a setting the code reads
+left out or of another type, a role run outside an apply that names the
+version, or a list inside a longer argument makes the definition
+unreadable, naming it. So a host's or a repository's own copy of such a
+definition names every role its timber's code asks for: a timber that
+adds a role refuses the copy, naming the role, until the copy names it
+too.
+
+Every run of a role is run as every run of a definition is, in the
+checkout or `folder`, through `drop`, `env` and the credentials. current,
+report and apply are the code's, once the table, the checkout's
+repository and the credentials are read, and, for an apply, the
+version's index, files and notes; desired answers the head the core
+hands it, and runs nothing (88, 89, 91).
+
 ## An Alchemy program's stage
 
 `alchemy` is an adapter timber ships, a definition read and bound as any
@@ -301,7 +748,7 @@ policy = "manual"
 [installations.control-plane.production.target.alchemy]
 stage = "production"
 folder = "workers/control-plane"
-credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = "cf-account" }
+credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION", CLOUDFLARE_ACCOUNT_ID = "CF_ACCOUNT" }
 ```
 
 | key | what |
@@ -310,7 +757,7 @@ credentials = { CLOUDFLARE_API_TOKEN = "cf-production", CLOUDFLARE_ACCOUNT_ID = 
 | `stack` | the stack's name, as the program gives it to `Alchemy.Stack`; the installation's component by default |
 | `folder` | the program's folder in the checkout; the checkout's root, `.`, by default |
 | `program` | the program's file in `folder`; `alchemy.run.ts` by default |
-| `credentials` | each variable the program reads a credential in, such as `CLOUDFLARE_API_TOKEN`, mapped to the name the host's `[credentials]` gives the credential's file |
+| `credentials` | each variable the program reads a credential in, such as `CLOUDFLARE_API_TOKEN`, mapped to the credential's SecretSpec name in the installation's store |
 
 So an installation of the component `control-plane` that names `stage`
 alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
@@ -318,20 +765,25 @@ alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
 
 ### Apply
 
-The apply runs `alchemy deploy <program> --stage <stage> --yes`, once, in
-the program's folder. The signed move is the yes: each apply checks the
-move and the claims the channel requires before it runs anything (42).
+The apply runs `alchemy deploy <program> --stage <stage>`, once, in the
+program's folder. In a terminal, Alchemy shows its plan and asks the
+person there, and their answer decides. With no terminal, as in a job,
+the signed move is the yes, and the deploy is given `--yes`. Either way,
+each apply checks the move and the claims the channel requires before it
+runs anything (42).
 The program is the repository's own source, so the definition names
 `at_revision = true`: the apply runs only in a checkout at the revision
 the version's index names, with no change to a tracked file, and is
 refused otherwise, naming both revisions or the checkout. What runs the
 apply checks the version's revision out first.
 
-`alchemy` is found on `PATH`, as `gh` and `clan` are: `timber apply`
+The program's own packages are installed from its `bun.lock` first; see
+[a program's packages](#a-programs-packages). `alchemy` is found on
+`PATH`, as `gh` and `clan` are: `timber apply`
 runs in the repository's shell, which pins the Alchemy the program is
-tested with. Each credential is read from its file at the moment of the
-operation and handed by value, in the variable the installation names, to
-that operation's runs alone.
+tested with. Each credential is read from the installation's store and
+handed by value, in the variable the installation names, to that
+operation's runs alone.
 
 ### What the program sees
 
@@ -365,18 +817,21 @@ returns no `timber` holds no marker: current is unread naming
 
 ## The Nix binary cache
 
-The Nix cache target, `nix_cache`, pushes a version's closures to a Nix
-binary cache, the fleet's own with
+`nix_cache` is an adapter timber ships, a definition read and bound as
+any other: it makes a version's list of store paths at the version's
+revision and pushes them to a Nix binary cache, the fleet's own with
 [attic](https://github.com/zhaofengli/attic) or one on
-[Cachix](https://www.cachix.org) with `cachix`, so a closure built on one
-host is realised on another from the cache alone (C.12).
+[Cachix](https://www.cachix.org) with `cachix`, so a closure made on one
+machine is realised on another from the cache alone (C.12). A host's or
+a repository's `[adapters.nix_cache]` stands over it.
 
-A closure is one artifact naming its roots. A machine's build task
-leaves one file naming its closure's root store paths, one absolute
-store path per line, as `nix build --print-out-paths` prints them, and
-declares that file as the task's output. The component declares it as an
-output packed by the file projection, as any file is, so its digest, its
-provenance and the landing's verdicts name it as they name any output:
+A version's list is one artifact naming the roots of a closure. A
+machine's build task leaves one file naming the store paths of every
+package the flake gives for its system, one absolute store path per
+line, as `nix build --print-out-paths` prints them, and declares that
+file as the task's output. The component declares it as an output packed
+by the file projection, as any file is, so its digest, its provenance
+and the landing's verdicts name it as they name any output:
 
 ```toml
 [[component]]
@@ -392,33 +847,124 @@ and the references among them, are the cache's, kept and collected by
 the cache; a machine that misses a path the cache has collected builds
 it again (54).
 
-The installation's `nix_cache` table names one cache, by `attic`, or by
-`cachix` with `credential`, and `closures`, and no other key:
+### An installation's table
+
+The installation's `nix_cache` table names one cache, by `attic` or by
+`cachix`, then `build` and `list`, and, with `cachix` alone,
+`credentials`. It names no other key:
 
 | key | what |
 |---|---|
 | `attic` | an attic cache, as attic's own command names it, `<server>:<cache>` |
 | `cachix` | a cache on Cachix, by its name, as `cachix push` takes it: one or more lowercase letters, digits and `-`, beginning with no `-`, and never its address |
-| `credential` | with `cachix` alone: the name of the host's credential, which its bindings file's `[credentials]` gives the path of, a file holding a token that may push to that cache |
-| `closures` | one or more of the component's outputs whose artifacts name closures |
+| `build` | required: the one attribute of the flake whose packages, keyed by system, the apply makes, such as `packages`; never a system, which is the applying machine's own |
+| `list` | required, of the type `output`: the component's output whose file is the version's list for the applying machine's system |
+| `credentials` | with `cachix` alone: `{ CACHIX_AUTH_TOKEN = "<name>" }`, the SecretSpec name, in the installation's store, of a token that may push to that cache |
 
-Boomdrive's cache on Cachix, for one system:
+Boomdrive's cache on Cachix, for `aarch64-darwin`:
 
 ```toml
-[installations.boomdrive.cachix-x86_64-linux]
+[installations.flake.cache-aarch64-darwin-beta]
 channel = "beta"
-target.nix_cache = { cachix = "boomdrive", credential = "cachix-boomdrive", closures = ["boomdrive-x86_64-linux"] }
+target.nix_cache = { cachix = "boomdrive", build = "packages", list = "set-aarch64-darwin", credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" } }
 ```
 
-Any other key, both caches or neither, a `credential` beside `attic`, a
-`cachix` with no `credential`, an empty `closures`, an `attic` that is
-not `<server>:<cache>`, or a `cachix` or `credential` of another form is
-unreadable naming the installation and the key, or the table where it
-names no cache, and nothing is pushed. There is no key for a token.
+The reader refuses another key, such as `token`, `closures` or
+`credential`, a setting that is no string, and a `list` that is no
+output's name, naming the installation and the key, before any program
+runs. There is no key for a token. The
+script refuses the rest before Nix runs, in one line of its own,
+`nix_cache: <words>`: both caches or neither, an `attic` that is not
+`<server>:<cache>`, a credential beside `attic`, a `cachix` of another
+form or with no `CACHIX_AUTH_TOKEN`, and a `build` holding a `.` or that
+is no name. Nothing is pushed.
+
+A machine makes the packages of its own system, so a repository
+releasing for several systems declares one cache installation for each
+system, each naming that system's list, and applies each on a machine of
+that system.
+
+### Apply
+
+`timber apply <installation>` converges the installation on its channel's
+head, with `--component <name>` where the repository declares
+components, `--branch` for a governed branch other than `main`, and
+`--json` for the answer as one document. It reads the policy at the
+branch's landed head and the channel's head from its chain, and checks
+the head's move before the target is asked anything: its signer is one
+the channel's policy names for its kind of move, the promoters for the
+policy's move and the counted approvers for a person's, which counts for good; a workflow's
+move was made in a run on the governed branch, a key's asks no run, and a
+person's was made in no run; it moves from where the move before it left the
+channel; for the policy's move, one of the promoters built each artifact
+of its version at the version's revision, which landed on that branch; and its version
+carries every claim each version requires and every claim the channel
+requires (42). The
+first check that fails refuses the apply naming why, recorded as a
+refusal of the apply, and the target is asked nothing. A claim a move
+counted keeps counting though its signer has since expired. It moves no
+name and no channel.
+
+`list` is read at [the revision that judged the
+version](#the-revision-each-setting-is-read-at), and each other setting
+at the landed head.
+
+The flake is the repository's own source, so the definition names
+`at_revision = true`: the apply runs in the checkout at the revision the
+version's index names, with no change to a tracked file, and makes no
+worktree of its own. It is refused otherwise, naming both revisions, the
+checkout, or the index that names no revision, and nothing runs. What
+runs the apply checks the version's revision out first; in CI, timber's
+action does.
+
+The apply writes each file of the version into a folder of its own, then
+runs `sh` once:
+
+```sh
+sh -c <script> nix_cache <component> <installation> <attic> <cachix> <build> <list> <files> <scratch>
+```
+
+The script is the definition's own text. Each setting is one argument,
+never part of the script's text, so a setting's words are never run.
+In order, the script:
+
+1. takes the Cachix token and unsets `CACHIX_AUTH_TOKEN`;
+2. checks each setting, as above;
+3. reads the version's list, the file `list` names in the folder of
+   files, and refuses one that names no path, an empty line, a line that is no absolute path, and a line
+   named twice, naming the output and the version;
+4. reads the machine's system, `nix eval --raw --impure --expr
+   builtins.currentSystem`;
+5. lists the packages of `<build>.<system>` in the checkout's flake,
+   `.`, and refuses an attribute with no package, naming it;
+6. makes them all with one `nix build --no-link --print-out-paths
+   --accept-flake-config --no-update-lock-file
+   .#<build>.<system>."<name>"…`, with the flake's own `nixConfig`, so a
+   path the cache holds is fetched and not built, and the revision's
+   lock file as it is;
+7. compares the paths made with the list, as sets, and refuses the first
+   path that differs, a path the list names that Nix did not make before
+   a path made that the list does not name, naming the list, the version
+   and `<build>.<system>`, so nothing is pushed;
+8. pushes the list's paths, in its order: `attic push <server>:<cache>
+   <path>…`, or `cachix push` as below. Each pushes each path with its
+   closure and skips what the cache holds already.
+
+Each run of `nix` enables `nix-command` and `flakes`. Nix's, attic's or
+cachix's words on a failure are the answer, unread, as the program wrote
+them. A run that fails is answered naming its command whole, the
+script's text among it, and its words end with the script's own line.
+`sh`, `nix`, `attic` and `cachix` are found on `PATH`: run `timber apply`
+in the repository's own shell, so the `attic` and `cachix` it runs are
+the ones the repository pins.
+
+```sh
+timber apply cache --component example-srv
+```
 
 ### Attic
 
-An attic cache's token is not the host's credential. attic's own
+An attic cache's token is no credential of the installation's. attic's own
 configuration holds it, on the host that pushes,
 `$XDG_CONFIG_HOME/attic/config.toml`, with the server's address and a
 token that may push and pull on the cache:
@@ -430,118 +976,69 @@ token = "…"
 ```
 
 timber passes attic no token, sets none of its variables and reads
-nothing of its configuration: attic reads it at the push (45).
+nothing of its configuration: attic reads it at the push (45). A
+`credentials` beside `attic` is refused.
 
 ### Cachix
 
-A Cachix cache's token is the host's. The host's bindings file names
-the path of a file holding only it, under the name the table's
-`credential` gives, a token that may push to that cache alone:
+A Cachix cache's token is the installation's: a token that may push to
+that cache alone, kept in the installation's store under the name the
+table's `credentials` maps `CACHIX_AUTH_TOKEN` to, `CACHIX_BOOMDRIVE`
+above.
 
-```toml
-[credentials]
-cachix-boomdrive = "~/.local/share/secrets/cachix-boomdrive"
-```
+`cachix` reads no token file, so the token is handed by value, as an
+adapter hands any credential: its trailing whitespace trimmed, and set
+in `CACHIX_AUTH_TOKEN` for the apply's run (64). Where the store cannot
+give it, the apply is unreadable naming the credential and the store,
+and nothing runs.
 
-`cachix` reads no token file, so apply looks the credential up once the
-table is read, before the store is asked anything, reads the file when
-it pushes, once every root is held, trims its trailing whitespace, and
-hands the token to that one run of `cachix` alone, in
-`CACHIX_AUTH_TOKEN`: in no argument, no answer and no file (64). A
-credential the host's file does not name is unreadable, naming it and
-the bindings file; a file that cannot be read is unreadable, naming the
-credential and the path in the operating system's words; a file of
-whitespace alone is unreadable, naming the credential. cachix runs in
-none of them. current, report and desired read no credential.
-
-The run takes nothing of the host's own `cachix`: every `CACHIX_*`
-variable of the host's is removed from its environment, its signing key
-among them, and it runs
+The run takes nothing of the host's own `cachix`: the definition drops
+every `CACHIX_*` variable of the host's, its signing key among them,
+before it sets the token. The script takes the token into a variable of
+its own and unsets `CACHIX_AUTH_TOKEN` before any run of Nix, so no run
+of `nix` sees it, and hands it back to `cachix`'s one command alone, in
+no argument and no answer:
 
 ```sh
-cachix --config <run>/cachix.dhall push boomdrive <root> <root>…
+CACHIX_AUTH_TOKEN=$token cachix --config <scratch>/cachix.dhall push boomdrive <path> <path>…
 ```
 
-with `--config` naming a file never made, in an empty folder of the
-run's own under the system's temporary directory, removed when apply
-answers. So the host's `~/.config/cachix/cachix.dhall`, which
-`cachix authtoken` writes and which holds a token for every cache its
-owner holds, is never read. `cachix push` pushes each root with its
-closure, at `cachix.org`, with Cachix's own defaults, and skips what the
-cache holds already.
-
-The `cachix` run is the one on `PATH`. Run `timber apply` in the
-repository's own shell, so the `cachix` it runs is the one the
-repository pins.
+`--config` names a file absent from the operation's own folder, which
+the apply makes empty and removes when it answers. So the host's
+`~/.config/cachix/cachix.dhall`, which `cachix authtoken` writes and
+which holds a token for every cache its owner holds, is never read.
+`cachix push` pushes at `cachix.org`, with Cachix's own defaults.
 
 A cache whose owner holds its signing key, rather than Cachix, also
 wants that key, which the table has no key for: such a cache is not
 pushed to, and cachix refuses the push in its own words.
 
-A host pushes only the closures it holds, so a repository releasing for
-several systems declares a cache installation per system, each naming
-that system's closure output, and applies each from a host of that
-system.
+### What the cache runs
 
-### Apply
-
-`timber apply <installation>` converges the installation on its channel's
-head, with `--component <name>` where the repository declares
-components, `--branch` for a governed branch other than `main`, and
-`--json` for the answer as one document. It reads the policy at the
-branch's landed head and the channel's head from its chain, and checks
-the head's move before the target is asked anything: its signer is one
-the channel's policy names for its kind of move, the promoters for the
-policy's move and the approvers for a person's; the policy's move was
-made by main's workflow in a run on the governed branch, and a person's
-in no CI job's run; it moves from where the move before it left the
-channel; for the policy's move, main's workflow built each artifact of
-its version on that branch at the version's revision; and its version
-carries every claim each version requires and every claim the channel
-requires (42). The
-first check that fails refuses the apply naming why, recorded as a
-refusal of the apply, and the target is asked nothing. A claim a move
-counted keeps counting though its signer has since expired. It moves no
-name and no channel.
-
-Run it from the host that built the closure. The target reads the
-version's index and each closure's file through the store by digest,
-checks every root valid in this host's Nix store with `nix-store
---check-validity`, and only then runs `attic push <server>:<cache>
-<roots…>`, or `cachix push` as above, which pushes each root with its
-closure and skips what the cache holds already. A root this host's store
-does not hold refuses the apply, naming the root and the host, and
-nothing is pushed: the target builds nothing, substitutes nothing and
-fetches nothing (15). attic's or cachix's words on a failure are the
-answer, unread, as the tool wrote them.
-
-```sh
-timber apply cache --component example-srv
-```
+The definition names no read. A Nix binary cache holds store paths by
+their hash and keeps no name a marker could be held under, so current
+and report are always unread, in the adapter's words, never the digest
+last pushed and never converged (119, 89):
 
 ```text
 cache of example-srv follows beta: 0.4.0 (sha256:…) applied
   before:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
   runs:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
   report:
     the target (nix_cache) could not read what installation cache of example-srv runs
-the Nix binary cache fleet:example holds store paths by their hash and keeps no marker of what was pushed to it
+the nix_cache adapter reads nothing of what runs, so it holds no marker of what it applied
 ```
 
-A Nix binary cache holds store paths by their hash and keeps no name a
-marker could be held under, so current and report are always unread,
-saying so and naming the cache, `fleet:example` or `boomdrive on
-Cachix`, never the digest last pushed and never converged (119, 89).
 Apply therefore runs whenever it is asked, and an apply of a version
-already pushed uploads nothing. With no report, no report claim is
-signed, and the apply exits as unreadable, 3, after
-every push it makes: apply's exit is the worst of its parts, and the
-report is one. Nothing in timber runs it when the channel moves: the
-host names what does (C.16).
+already pushed fetches what the cache holds and uploads nothing. With
+no report, no report claim is signed, and the apply exits as
+unreadable, 3, after every push it makes: apply's exit is the worst of
+its parts, and the report is one. Nothing in timber runs it when the
+channel moves: the host names what does (C.16).
 
 ## The clan push profile
 
@@ -691,7 +1188,6 @@ projections = { box-1 = "file", box-2 = "file" }
 [installations.boxes.first]
 channel = "stable"
 policy = "manual"
-approvers = ["deployer"]
 target.clan = { machine = "box-1", closure = "box-1" }
 
 # second comes after first: its own channel, second, bound to first,
@@ -706,17 +1202,55 @@ The policy for `second` requires, after the claims each version
 requires and any claim its line adds, a report of `first` by every
 signer that may claim one, and by no signer where none may, so `second` never moves on a
 report nobody may make. A `require` entry of kind `report` is unreadable
-naming its table, since an entry has no key to name the installation a
-report is of.
+naming its table, the report and `soak_time` unless it names a soak
+time, since an installation's report is required as a soak, or by the
+channel an `after` makes.
+
+An installation that makes a channel, manual or naming `after`, may
+name `require`, entries in a channel's form, which its channel requires
+before any line under it. One naming `after` may also name
+`soak_time`, and its channel then requires, in place of each report, a
+soak of each installation it comes after: that installation has run the
+version, or a later one, for the soak time, with no failed apply and no
+move back. A canary is one installation that takes each version first,
+and the rest after it, once its smoke check passes and, where a soak
+time is set, once its soak holds:
+
+```toml
+[installations.us]
+channel = "stable"
+
+# eu takes a version once us has passed its smoke check on it and has
+# run it, or a later one, for an hour.
+[installations.eu]
+channel = "stable"
+after = ["us"]
+soak_time = "1h"
+require = [{ kind = "test", suite = "smoke", installation = "us", signers = ["deployer"] }]
+```
+
+The policy for `eu` requires the smoke check passed on `us` by
+`deployer`, then a soak of `us` for `1h` by every signer that may claim
+a report. With a soak time, `eu`'s channel moves on its requirements
+and not on its installations' reports alone: `timber follow` moves it to
+the newest version its bound channel held whose soak holds on every
+installation it comes after and whose other requirements hold, and it
+waits, naming the soak and the time it ran, until one does. It still
+follows its installations back at once: where every installation it
+comes after last reported one version older than the one it is at, it
+moves back to it on their reports, with no soak, since a soak gates only
+a move forward. `require` on an installation that makes no channel is
+unreadable naming its table and `require`, since the channel it follows
+names what a move into it requires; `soak_time` on one naming no
+`after` is unreadable naming its table and `soak_time`.
 
 A yes moves `first`'s channel, and `second`'s stays where it is. Then
 `timber apply first --component boxes` switches `box-1` and signs its
 report, and moves no channel. `second`'s channel moves at the policy's
-move: main's CI job runs `timber follow --component boxes`, which moves
+move: a host that signs as one of its promoters runs `timber follow
+--component boxes`, which moves
 every channel an `after` makes to the version its installations last
-reported, signed by main's workflow in a run on the governed branch, one
-the channel's policy names among its promoters, for a version main's
-workflow built there:
+reported, for a version that one of the promoters built:
 
 ```text
 the reports:
@@ -741,7 +1275,7 @@ claims. No person moves such a channel: `timber promote 0.2.0 --to
 second` is refused naming `second` and `first`, whoever signs, with
 nothing signed or appended. An unread report signs nothing. The exit of
 an apply is the worst of its answer and the report's; `timber follow`
-exits 0 where every channel moved, was there or was held.
+exits 0 where every channel moved, was there, was held or waits.
 
 ## Dash0's dashboards
 
@@ -761,13 +1295,13 @@ others:
 |---|---|
 | `api` | the address of Dash0's API, `https://` and a host, since the token is sent there |
 | `dataset` | the dataset's identifier: no whitespace, no `/`, not beginning `-` |
-| `credential` | the name of the host's credential, which its bindings file's `[credentials]` gives the path of |
+| `credential` | the SecretSpec name, in the installation's store, of a token that may write the dataset |
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
 
 ```toml
 [installations.dashboards.production]
 channel = "stable"
-target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "dash0-dashboards", dashboards = ["dashboards"] }
+target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }
 ```
 
 Any other key, a key missing, or one of another form is unreadable at
@@ -777,19 +1311,14 @@ token, a path or a profile (45).
 
 ### The credential
 
-The token is the host's. The host's bindings file names the path of a
-file holding only it, under the name the table's `credential` gives:
-
-```toml
-[credentials]
-dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"
-```
-
-An installation whose credential the host's file does not name is
-unreadable, naming the credential and the bindings file, and nothing
-runs. timber never opens, copies or passes the file's contents: it
-hands the path to Dash0's CLI as `--auth-token-file`, which alone reads
-it, when a run reaches Dash0's API (64).
+The token is the installation's, kept in its store under the name the
+table's `credential` gives, `DASH0_DASHBOARDS` above. timber hands
+Dash0's CLI the path of a file in memory that holds it, as
+`--auth-token-file`, for the one operation, and the file is gone when
+the operation ends (64). Where the store cannot give the token, or the
+host cannot hold the file in memory, the operation is unreadable naming
+the credential, no file is written to disk in its place, and nothing
+runs.
 
 Every run of the CLI takes each setting as a flag and nothing of the
 host's own `dash0`: it runs in a folder of its own under the system's
@@ -816,8 +1345,8 @@ steps, and stops at the first that fails, answering it:
 1. It reads the version's index by digest, refused where it names
    another publishing repository than the checkout's, or none, and the
    file of each output `dashboards` names, by digest. An output the
-   index names no file of is refused, naming the output and the
-   version (42).
+   index names no file of stops the apply [before this
+   step](#the-revision-each-setting-is-read-at) (42).
 2. It writes the files into its own folder and reads every document's
    kind and identifier from one dry run of the CLI, `dash0 apply -f
    <folder> --dry-run`, which takes no token, address or dataset and
@@ -891,90 +1420,284 @@ remove there.
 
 ## A GitHub release
 
+A repository turns GitHub's releases on in `.config/timber.toml`, by the
+name `github`, with one table for each component that has releases:
+
+```toml
+[integrations.github.releases.cli]
+channel = "stable"
+files = ["cli-x86_64-linux.tar.gz", "cli-aarch64-darwin.tar.gz"]
+```
+
+Each version that `stable` of `cli` takes then has a GitHub release, made
+in GitHub Actions with the job's own token, that carries those files. After
+you add the table, run `timber init actions --force`, and land the workflow
+in the same change.
+
+Each file has its checksum file beside it, `<file>.sha256`, with no setting.
+The release above holds `cli-x86_64-linux.tar.gz.sha256` and
+`cli-aarch64-darwin.tar.gz.sha256` too. A checksum file holds one line, as
+`shasum -a 256 <file>` prints it: the SHA-256 of the file's bytes, two spaces
+and the file's name. For a file `list.txt` it is:
+
+```text
+5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  list.txt
+```
+
+proto and mise check the archive by it as they install a tool from the
+release.
+
+A table whose `files` names both `<file>` and `<file>.sha256` is refused,
+since the release would hold two assets of one name. Take the second out of
+`files`: timber makes it.
+
+A release that an earlier timber made has no checksum files. `timber apply`
+of its installation adds them, and uploads no file that the release holds
+already.
+
+### The integration's tables
+
+A table `[integrations.<name>.releases.<component>]` is the installation
+`<name>` of `<component>`, here `cli/github`, as though `[installations]`
+declared it: `timber status` lists it, and `timber apply github --component
+cli` applies it again. In a repository that declares no component,
+`<component>` is `repository`.
+
+The table holds:
+
+- each key of an installation but `target`: `channel`, `policy`,
+  `approvers`, `after`, `require`, `runs` and the others, with the meaning
+  that they have under `[installations]`;
+- each setting of the adapter that makes the release: for GitHub,
+  `files`, `draft` and `credential`, [below](#the-release-and-its-settings).
+
+The integration's own table, `[integrations.<name>]`, is optional. It holds:
+
+| key | what |
+|---|---|
+| `on` | optional, `true` where it is not written; `false` turns the integration off and keeps its tables |
+| `adapter` | optional, `<name>` where it is not written: the adapter that defines the tool, so one tool can be turned on twice under two names |
+| `runs` | optional: what runs each of its releases that names no `runs`; for `github`, `{ ci = "github-actions" }` where neither names one |
+| `deployments` | optional: which deploys the tool is told of, `true` for each installation of the file that is no release, or `{ only = ["<component>/<installation>", …] }` for those alone |
+| `credential` | beside `deployments`: the name of the key that tells the tool, which each such installation's place holds; for `github` in GitHub Actions, the job's own token is taken in its place |
+| any setting of a release | taken by each of its releases that does not name that setting |
+
+So a second table of one tool, whose release a host makes with a token of
+its own, is:
+
+```toml
+[integrations.mirror]
+adapter = "github"
+runs = { kind = "timber/apply" }
+
+[integrations.mirror.releases.cli]
+channel = "beta"
+credential = "MIRROR_RELEASES"
+```
+
+A release that `github-actions` runs needs no `credential`: it takes the
+job's own token, as `TIMBER_GITHUB_TOKEN`. A release that a host runs names
+its `credential`, a key that the installation's place holds, since no job
+gives it a token.
+
+To turn an integration off, write `on = false`. It then declares no
+installation. A signer's `installations`, a channel's `followers_see`, an
+`after` or a `require` that still names one of its releases is refused, and
+the words say that the integration is off.
+
+timber refuses these, naming the table and the key:
+
+- a key of an installation, such as `channel`, in `[integrations.<name>]`,
+  since a release's table holds it;
+- `credentials` in `[integrations.<name>]`, and `credential` where the tool
+  is told of no deploy or takes no key, since a release's table names its
+  own;
+- `deployments` where the integration's adapter has no `tells`, and an
+  installation in `only` that the file does not declare or that is a release;
+- a setting in `[integrations.<name>]` that has no release to take it;
+- `target` in a release's table, since the integration's adapter gives it;
+- a component that the file does not declare, and an adapter that neither
+  timber nor the repository defines;
+- a release whose name an `[installations]` table of the same component has.
+
+### From the table under `[installations]`
+
+A GitHub release was an installation with a target of its own before, and
+that table still reads:
+
+```toml
+[installations.cli.github]
+channel = "stable"
+runs = { ci = "github-actions" }
+target.github_release = { credential = "CLI_RELEASES", assets = ["cli-x86_64-linux.tar.gz"] }
+```
+
+To move a repository from it:
+
+1. Name the table `[integrations.github.releases.cli]`. Its installation
+   keeps its name, so its reports go on.
+2. Write `files` for `assets`, in the table itself and not under `target`.
+3. Remove `runs` and `credential`, where `github-actions` runs it.
+4. Run `timber init actions --force`, and land both files in one change.
+
+The setting `files` was named `assets`. Under `[installations]`, `assets`
+reads as `files`, unless the repository defines `github_release` itself, and
+a table that names both is refused. A release's table takes `files` alone. A
+definition of a host's or a repository's that names
+`code = "github_release"` names the setting `files`.
+
+### Deployments on GitHub
+
+GitHub shows each deploy of the repository's installations once the policy
+turns that on:
+
+```toml
+[integrations.github]
+deployments = true                 # or { only = ["site/production"] }
+credential = "GITHUB_DEPLOYS"      # only where a host or a person deploys
+```
+
+Each deploy is one deployment of the version's tag, under the name
+`<component>-<installation>`, such as `site-production`. It is in progress
+once the deploy started; then it is a success, with a link to the
+installation's `address`, or a failure, with the step that failed and how it
+ended.
+In GitHub Actions each links to the run. Once a deploy succeeded, the earlier
+ones of the same installation and channel are inactive. timber leaves each
+deployment that another tool made.
+
+GitHub shows only an installation that anyone can open: one whose
+[`address`](#an-installations-address) has a public host. One with no
+address is left out, and so is one whose host is a single label, a private
+IP address, or a name that ends in `localhost`, `local`, `internal`, `test` or
+`home.arpa`. The run says which it left out and why. timber cannot see that an
+address is behind a sign-in, so leave such an installation out yourself: name
+the others in `only`.
+
+In a GitHub Actions job, timber uses the job's own token, whatever
+`credential` says. Run `timber init actions --force`, and land the workflow in
+the same change: it adds the line that hands the token over. Without that
+line the deploy goes on, and the run says that GitHub was not told.
+
+On any other machine the token is the key that `credential` names, in the
+installation's place. It needs GitHub's **Deployments** permission, read and
+write, on this repository. A token without it changes no deploy: the run
+prints GitHub's own words.
+
+A run that is killed leaves its deployment in progress, until the next deploy
+of that installation and channel succeeds.
+
+### The release and its settings
+
 The GitHub release target, `github_release`, makes or updates the
 GitHub release of a version's tag in the checkout's repository on
 github.com, with [`gh`](https://cli.github.com), GitHub's own CLI. The
 release's text is the version's notes, and its assets are the outputs
-the installation's table names (C.12, 134). A repository whose releases
+the release's table names (C.12, 134). A repository whose releases
 carry its binaries declares each binary as an output, packed by the
-file projection as any file is, and an installation that follows the
+file projection as any file is, and a release that follows the
 channel the authors promote releases to.
 
-The installation's `github_release` table names two keys, both required,
-and no others:
+`github_release` is a definition timber ships, read and bound as any
+other, that names timber's code for its reads (see
+[timber's code](#timbers-code)). The code reads the tag, the release and
+`v<major>` on GitHub, and picks each run of `gh` by its role; the
+definition names every run, its arguments, its variables and the
+credential. A host's or a repository's `[adapters.github_release]`
+stands over it whole, so a host can run another `gh`, or change a run's
+arguments, with no release of timber. Its settings and its credential:
+
+```toml
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+drop = ["GH_*", "GITHUB_*"]
+env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
+
+[adapters.github_release.settings]
+files = { type = "outputs", default = [] }
+draft = { type = "boolean", default = false }
+
+# … and under [adapters.github_release.runs], each run of gh by its role
+```
+
+The target reads three settings, and no others:
 
 | key | what |
 |---|---|
-| `credential` | the name of the host's credential, which its bindings file's `[credentials]` gives the path of: a token that may write the repository's releases |
-| `assets` | the component's outputs the release carries, each once, `[]` for a release of notes alone |
+| `credential` | optional where `github-actions` runs the release, the job's own token by the name `TIMBER_GITHUB_TOKEN` where it is not written; required elsewhere: the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
+| `files` | optional, `[]` where it is not written, for a release of notes alone; the component's outputs the release carries, each once, and each with its checksum file `<file>.sha256`, which `files` does not name |
+| `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
 
 ```toml
-[installations.flume.github]
+[integrations.github.releases.flume]
 channel = "stable"
-target.github_release = { credential = "flume-releases", assets = ["flume-aarch64-darwin.tar.gz", "flume-aarch64-linux.tar.gz", "flume-x86_64-linux.tar.gz"] }
+files = ["flume-aarch64-darwin.tar.gz", "flume-aarch64-linux.tar.gz", "flume-x86_64-linux.tar.gz"]
 ```
 
 Each asset is the output's file, uploaded under the output's name, so a
 release that carries `flume-x86_64-linux.tar.gz` names its output so.
 An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
-finds each asset by the name it asked for. Any other key, a key
+finds each asset by the name it asked for. Any other key, a required key
 missing, or one of another form is unreadable at every operation,
-naming the installation, the key and the two the table reads, and
+naming the installation, the key and the three the table reads, and
 nothing runs. There is no key for a token, a path, a host or a
 repository (45).
 
 ### The credential
 
-The token is the host's. The host's bindings file names the path of a
-file holding only it, under the name the table's `credential` gives:
+In a GitHub Actions job the token is the job's own. The workflow
+`timber init actions` writes sets it in the variable the table's
+`credential` names, or in `TIMBER_GITHUB_TOKEN` where it names none. The apply reads it there and
+not through SecretSpec, so it needs no `[secrets]`, and no report names a
+fingerprint of it. Where a kind runs the installation, its place holds a
+token under that name. An installation run by `ci = "github-actions"` is
+applied in a job alone: by hand, the apply is unreadable, since GitHub
+gives that token to a job.
 
-```toml
-[credentials]
-flume-releases = "~/.local/share/secrets/flume-releases"
-```
+`gh` reads no token file, so the definition hands the credential by
+value in `GH_TOKEN`: its trailing whitespace trimmed, to the runs of
+`gh` of current, apply and report alone, in no argument, no answer and
+no file (64). `gh` never sees the variable `TIMBER_GITHUB_TOKEN`. Where the
+place or the job cannot give the token, the apply is unreadable naming the
+credential and where it was looked for, and nothing runs. desired reads no credential.
 
-`gh` reads no token file, so the target reads the file when current,
-apply or report runs, trims its trailing whitespace, and hands the
-token to that operation's runs of `gh` in `GH_TOKEN` alone: in no
-argument, no answer and no file (64). A credential the host's file does
-not name is unreadable, naming it and the bindings file; a file that
-cannot be read is unreadable, naming the credential and the path in the
-operating system's words; a file of whitespace alone is unreadable,
-naming the credential. Nothing runs in any of them, and desired reads
-no credential.
-
-Every run of `gh` takes nothing of the host's own `gh`: it runs in a
-folder of its own under the system's temporary directory, removed when
-its operation ends, with every `GH_*` and `GITHUB_*` variable removed
-from its environment, and is given
+Every run of `gh` takes nothing of the host's own `gh`: it runs in the
+checkout, with every `GH_*` and `GITHUB_*` variable of the host's
+dropped, and is given
 
 ```text
-GH_CONFIG_DIR=<run>/config GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
+GH_CONFIG_DIR=<the operation's empty folder> GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
 ```
 
-so no sign-in, host or repository of the host's own `gh` is read. Each
-run names the host: `--repo github.com/<owner>/<name>` for `gh release`,
-and `--hostname github.com` for `gh api`.
+so no sign-in, host or repository of the host's own `gh` is read; the
+operation's folder is removed when it ends. Each run names the host and
+the repository, `--repo github.com/<owner>/<name>` for `gh release` and
+`--hostname github.com` for `gh api`, so `gh` reads nothing of the
+checkout's remote.
 
-The `gh` run is the one on `PATH`. Run `timber apply` in the
-repository's own shell, so the `gh` it runs is the one the repository
-pins.
+The `gh` run is the one on `PATH`, or the program a host's definition
+names. Run `timber apply` in the repository's own shell, so the `gh` it
+runs is the one the repository pins.
 
 ### What apply checks and runs
 
 Apply judges the channel's head as for any target, then runs these
 steps, and stops at the first that fails, answering it:
 
-1. It reads the version's index by digest, refused where it names
-   another publishing repository than the checkout's, or none, or no
-   revision (42).
-2. It reads the version's notes, the artifact its index names in the
-   ecosystem `notes`, and the file of each output `assets` names, each
-   by digest. An index naming no notes, notes that are not UTF-8, and an
-   output the index names no file of are each refused, naming the
-   version and what it lacks.
-3. It reads the token. Nothing has reached GitHub yet.
+1. It reads the token, as the definition hands it.
+2. It reads the version's index by digest, and writes the version's
+   files and its notes, the artifact its index names in the ecosystem
+   `notes`, each by digest into a folder of the apply's own. An index
+   naming no notes, and notes that are not UTF-8, are each refused,
+   naming the version and what it lacks. An output `files` names of
+   which the index names no file stops the apply [before these
+   steps](#the-revision-each-setting-is-read-at).
+3. The code refuses an index that names another publishing repository
+   than the checkout's, or none, or no revision (42). Nothing has
+   reached GitHub yet.
 4. It reads the version's tag on GitHub, `gh api
    repos/<owner>/<name>/git/ref/tags/<tag>`, peeled through a tag
    object to its commit. The version is refused where GitHub holds no
@@ -985,15 +1708,18 @@ steps, and stops at the first that fails, answering it:
 6. Where there is none, it makes one as a draft, titled by the tag, the
    notes its text: `gh release create <tag> --verify-tag --draft`.
 7. It uploads, in one `gh release upload <tag> --clobber`, each named
-   asset the release holds no uploaded asset of with the digest of the
-   output's bytes, replacing one of that name; none where every one is
-   held.
+   asset, and each one's checksum file `<file>.sha256`, that the release
+   holds no uploaded asset of with the digest of its bytes, replacing one
+   of that name; none where every one is held.
 8. It publishes the release last, the notes its text and the tag its
    title, not a prerelease, and marked latest: `gh release edit <tag>
    --verify-tag --draft=false --prerelease=false --latest`.
 
-No step makes, moves or deletes a tag: step 4 refuses before any write,
-and `--verify-tag` stops `gh` making one. The release stays a draft
+No step makes, moves or deletes a version's tag: step 4 refuses before
+any write, and `--verify-tag` stops `gh` making one. The one tag an
+apply makes or moves is `v<major>`, and only a table that sets
+`draft = true` does that, in place of step 8's publish (see
+[An Action's release](#an-actions-release)). The release stays a draft
 until its assets are attached, so a reader of the repository's latest
 release never sees one without them, and an apply that stops after
 making the draft leaves it for the next apply to find by its tag and
@@ -1009,7 +1735,8 @@ latest, which is how a move back converges (34).
 
 ### The release marked latest
 
-current and report read the release GitHub marks latest, `gh api
+For a table without `draft`, current and report read the release GitHub
+marks latest, `gh api
 repos/<owner>/<name>/releases/latest`, and answer the index the store
 names the component's version of its tag at; report answers when GitHub
 says that release was last updated too. They answer unread, never a
@@ -1025,10 +1752,227 @@ release installation would read the first's release as current.
 
 ### Nothing is removed
 
-An apply removes no asset, no release and no tag. A release is one
-version's, so an asset the version does not name was put there by hand
-or by an apply under an earlier `assets`, and it stays. A release's
-text or title edited by hand is written back by the next apply.
+An apply removes no asset, no release and no tag, and moves no
+version's tag; a table that sets `draft = true` moves `v<major>` alone,
+and deletes it never. A release is one version's, so an asset the
+version does not name was put there by hand or by an apply under an
+earlier `files`, and it stays. A release's text or title edited by
+hand is written back by the next apply.
+
+### An Action's release
+
+A GitHub Action's release is listed in the GitHub Marketplace only when
+a person publishes it from the release's page, and the Action's callers
+name it by its major version tag, as `uses: <owner>/<action>@v1`. A
+table that sets `draft = true` holds such a release:
+
+```toml
+[integrations.github.releases.timber-action]
+channel = "stable"
+draft = true
+```
+
+Its apply runs steps 1 to 7 as for any table, then two steps of its own
+in place of the publish, and stops at the first that fails:
+
+8. It writes the release's title as the tag and its text as the notes,
+   and nothing more: `gh release edit <tag> --verify-tag --title <tag>
+   --notes-file <notes>`, naming no `--draft`, `--prerelease` or
+   `--latest`. A draft stays a draft for a maintainer to publish, and a
+   release a maintainer published stays published, marked latest or not
+   as they left it. The apply never publishes the release, never marks
+   it latest or a prerelease, and never makes a published release a
+   draft again.
+9. It sets `v<major>`, `v` and the version's major number whatever the
+   component's prefix, to the version's commit. It reads the tag on
+   GitHub, and where the tag names another object, or GitHub holds
+   none, sets it in one GraphQL `updateRefs` call that names the object
+   it read, or none, as the tag's value before. GitHub refuses the call
+   where the tag moved after the read; that refusal is the answer, in
+   GitHub's words, and no second move runs. Where the tag names the
+   version's commit already, nothing runs.
+
+`v<major>` is set last, so an apply that stops at an earlier step
+leaves it where it was, and a caller of `@v<major>` never takes a
+version whose release lacks its assets. A move of the channel back
+within a major moves `v<major>` back; a version of another major sets
+its own major's tag and leaves every other where it is. The version's
+own tag is never made, moved or deleted. A version that is no semantic
+version has no major number, so its apply is refused before anything
+reaches GitHub.
+
+A draft table's current is the version that `v<major>` names, read from
+what GitHub holds, with no marker of timber's own. current lists the
+repository's tags in one paginated GraphQL query, and takes the highest
+major version tag, `v0` or `v` and a number with no leading zero, by its
+number. It answers the index of the component's version whose tag
+GitHub holds at that tag's commit, where the store names that index at
+the version and the index names that commit and that major. It answers
+unread, never a digest, where GitHub holds no major version tag, naming
+the repository; where no version of that major is tagged at its commit,
+a tag made by hand or another component's, naming the tag and the
+commit; and where several are, naming each (89, 119).
+
+report answers the same index, and when GitHub says that version's
+release was last updated, a draft or published, read from the list of
+the repository's releases, `gh api repos/<owner>/<name>/releases`, since
+GitHub finds no draft by its tag. It answers unread where the version's
+tag has no release, naming the tag, or GitHub answers no time, and with
+current's reason where current is unread (91, 119).
+
+A move of the channel back across majors does not converge. Say
+`stable` moves from 2.0.0 back to 1.9.0: the apply sets `v1` and leaves
+`v2` where it is, so current still answers 2.0.0, what callers of `@v2`
+run, and each later apply runs again. A person settles it by moving the
+channel forward again, or by deleting `v2` by hand.
+
+## Jira
+
+A repository turns Jira on by the name `jira`. Jira then shows two things,
+and either stands without the other:
+
+- each version that a component's channel takes, as a released version of a
+  Jira project, among the fix versions of the version's issues;
+- each deploy, on those same issues.
+
+```toml
+[integrations.jira]
+site        = "https://acme.atlassian.net"
+runs        = { ci = "github-actions" }   # what makes its releases
+deployments = true                        # tell Jira of each deploy
+credential  = "JIRA_DEPLOYS"              # <client id>:<client secret>
+
+[integrations.jira.releases.cli]
+channel    = "stable"
+project    = "SHOP"
+credential = "JIRA_VERSIONS"              # <email>:<API token>
+```
+
+For versions alone, leave out `deployments` and the `credential` beside it.
+For deploys alone, leave out the release tables and `runs`.
+
+| key | where | what |
+|---|---|---|
+| `site` | `[integrations.jira]` | the Jira site: `https://` and a host alone, with no port and no path |
+| `runs` | `[integrations.jira]` or a release's table | what makes a release; required in one of them, since timber gives `jira` none |
+| `deployments` | `[integrations.jira]` | which deploys Jira is told of: `true`, or `{ only = ["site/production"] }` |
+| `credential` | `[integrations.jira]` | the name of the key that tells Jira of deploys |
+| `project` | a release's table | the key of the Jira project, such as `SHOP` |
+| `credential` | a release's table | the name of the key that writes the project's versions |
+
+After you add the tables, run `timber init`, which asks for the two keys. Where
+a job runs an apply, run `timber init actions --force` too, and land the
+workflow in the same change.
+
+timber serves Jira Cloud alone. Jira Data Center and Jira Server take no
+deploys of this form.
+
+### A version's issues
+
+A version's issues are the keys, such as `SHOP-142`, in the messages of the
+commits that its notes were made from. A key is capital letters, digits and `_`, a `-` and a number, and stands
+alone: `CVE-2025-1234` names none. Write it anywhere in the message:
+
+```text
+feat: pay by card (SHOP-142)
+```
+
+A checkout that lacks one of those commits, such as a shallow clone, cannot
+say which issues the version has. The run names the commit.
+
+### The two credentials
+
+Jira takes a different credential for each half, and neither serves the other.
+Each is one entry of the installation's place, both its parts with a `:`
+between them
+([where each is kept](/guides/self-hosting/#each-installations-credentials)).
+
+| | the release's `credential` | the integration's `credential` |
+|---|---|---|
+| holds | `<email>:<API token>` | `<client id>:<client secret>` |
+| who makes it | the account that timber writes as, in its Atlassian account's settings, under **Security**, **API tokens** | an administrator of the site, in Jira's **Settings**, **Marketplace apps**, **OAuth credentials**, **Create credentials** |
+| may do at least | browse the project, administer it and edit its issues; where the token has scopes, `read:jira-work`, `write:jira-work` and `manage:jira-project` | **Deployments**, and neither builds nor development information |
+| expires | on the day that its maker sets, a year ahead at most | Atlassian's documentation names no day |
+
+Jira lets only an administrator of a project make its versions, so use an
+account of its own that administers that project and no other. Once its token
+expired, each apply of the release fails, names the credential and says that
+an API token expires. Make a new token, and put it in the place under the same
+name.
+
+An OAuth credential that you make for a service account or in Atlassian's
+developer console is another kind, and Jira refuses it for deploys. In a job
+too, both keys come from the installation's place: the job's own token serves
+neither.
+
+timber sends the first to `site`, and to `api.atlassian.com` where the site
+does not take it, as it does not take a token with scopes. It sends the second
+to `api.atlassian.com` alone.
+
+### Versions in Jira
+
+`cli/jira` is an installation, as
+[each integration's release](#the-integrations-tables) is, and its target is
+`jira_version`. Each apply of it leaves the project with one version, named as
+the version's tag, such as `cli-v1.2.0`:
+
+- it is released, with the day of its release;
+- it is among the fix versions of each of the version's issues in the project,
+  beside those that are there already;
+- its description ends with a line of timber's, which names the repository, the
+  installation, the version and its index.
+
+A version that you made ahead by hand under that name is taken over, and its
+description stays above the line. Leave the line in place: it is how timber
+knows its own versions. An apply is refused, with nothing changed, where the
+version of that name is archived, or its line names another repository or
+installation.
+
+What the installation runs is kept in a property of the Jira project. An apply
+reads it, and what Jira holds, before it writes, and an apply of what Jira holds already writes nothing.
+
+The run says what was not sent, under `runs:` and as `note` in `--json`:
+
+| what | what Jira gets |
+|---|---|
+| no commit names an issue of the project, or Jira holds none of them there | no version; the installation still reports the version as applied |
+| Jira holds some of the issues, and not others | the version, on those that it holds; the run names the others |
+| a commit is not in the checkout | nothing, and the apply fails |
+
+**A move back.** When the channel moves back to an older version, the newer
+versions that this installation made are marked unreleased. They stay among the
+fix versions of their issues. Archived versions and those that a person or
+another installation made stay as they are. A version that the channel takes
+again is released again, with that day.
+
+**Two repositories in one project.** Each needs tags of its own. Where both
+make a `v1.2.0`, the second apply is refused and names the repository that has
+it. A `prefix` in each component's table, such as `shop-v`, keeps them apart.
+
+### Deploys in Jira
+
+Each deploy is one deployment on each of the version's issues. It is in
+progress once the deploy started. Then it is successful, or it is failed, with
+the step that failed and how it ended. It links to the run in GitHub Actions,
+and to the installation's `address` elsewhere. A move back is a deployment of
+its own.
+
+An installation named `development`, `testing`, `staging` or `production` is
+shown as one of that kind. Jira shows any other by its name, such as
+`site/eu-west`, and as of no kind.
+
+The deploy goes on whatever Jira answers. The run names on standard error what
+Jira was not told:
+
+- an installation with no [`address`](#an-installations-address), which Jira
+  needs for each deployment. An address inside a network will do;
+- a version whose commits name no issue, or cannot be read;
+- a version of whose issues Jira knows none;
+- the issues after the first 500, the most that Jira takes for one deploy;
+- a deploy that failed before it started, such as one whose key is missing;
+- a state that Jira did not take in a minute, with the status that it answered.
+
+To turn Jira off, write `on = false`. What Jira holds stays.
 
 ## Adding one
 

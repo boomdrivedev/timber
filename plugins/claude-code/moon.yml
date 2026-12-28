@@ -1,17 +1,20 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# The Claude Code plugin: its manifest, and its hook in shell.
 language: 'bash'
 layer: 'application'
 
 tasks:
-  # The guard on scratch repositories.
   hooks:
     command: 'bash tests/hooks.sh'
     inputs: ['scripts/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
-  # The manifest and its hooks, by the pinned Claude Code.
+  # Each skill is at its path. No skill is read.
+  skills:
+    command: 'bash tests/skills.sh'
+    inputs: ['skills/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+  # Claude Code validates the plugin's whole folder, so all of it is input.
   validate:
-    command: '../claude.sh plugin validate --strict .'
-    inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'scripts/**/*', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
+    command: '../validate.sh .'
+    inputs: ['**/*', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]

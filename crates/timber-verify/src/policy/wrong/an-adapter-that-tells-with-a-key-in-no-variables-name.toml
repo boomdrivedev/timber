@@ -1,0 +1,5 @@
+# A key in what names no variable.
+[adapters.tracker.tells.deployment]
+program = ["tracker"]
+credentials = "value"
+credential = "TRACKER=TOKEN"

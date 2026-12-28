@@ -1,0 +1,3 @@
+# Branches under beta, a channel and no pattern.
+[channels.beta]
+branches = "bolt/*"

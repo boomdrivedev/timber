@@ -10,12 +10,17 @@
 //! | the policy | [`Policy`] | a-version-belongs-to-a-declared-component, a-channel-is-its-component-and-its-name |
 //! | a projection | [`Projection`] | sync-renders-each-ecosystems-own-layout-under-the-policy, the-core-closes-a-layout-through-the-projection-and-the-store |
 //! | a target | [`Target`] | |
-//! | the ledger | [`Ledger`] | |
+//! | the drive store | [`DriveStore`] | |
 //!
 //! Beside them, the trust domain's ledger is one interface of its own,
 //! [`domain::Ledger`], holding `entries` and `append`, declared as the
 //! module [`domain`] and not re-exported here
 //! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
+//!
+//! The keys of the ledgers that the host holds, its own and its copy of
+//! each account's, are another, [`keys::LedgerKeys`], holding `holder` and
+//! `standing`, declared as the module [`keys`]
+//! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
 //!
 //! The core is handed them as one [`Seams`]
 //! (the-host-binds-its-seams-in-one-file). A profile implements one of
@@ -62,37 +67,60 @@ macro_rules! text {
 pub mod artifact;
 pub mod bind;
 pub mod build;
+pub mod catalogue;
+pub mod cause;
 pub mod claim;
+pub mod credential;
 pub mod declarations;
 pub mod digest;
 pub mod domain;
+pub mod drive_store;
 pub mod error;
+pub mod executor;
+pub mod issue;
+pub mod kept;
+pub mod keys;
 pub mod landing;
-pub mod ledger;
+pub mod merge;
+pub mod moment;
 pub mod policy;
+pub mod printed;
 pub mod projection;
 pub mod root;
+pub mod secrets;
 pub mod shared;
 pub mod signer;
+pub mod standing;
 pub mod store;
 pub mod target;
+pub mod tool;
 
 pub use artifact::*;
 pub use bind::*;
 pub use build::*;
+pub use cause::{Bump, Mark, Takes};
 pub use claim::*;
+pub use credential::*;
 pub use declarations::*;
 pub use digest::*;
+pub use drive_store::*;
 pub use error::*;
+pub use executor::*;
+pub use issue::*;
+pub use kept::*;
 pub use landing::*;
-pub use ledger::*;
+pub use merge::*;
 pub use policy::*;
+pub use printed::printable;
 pub use projection::*;
 pub use root::*;
+pub use secrets::*;
 pub use shared::*;
 pub use signer::*;
+pub use standing::*;
 pub use store::*;
 pub use target::*;
+pub use tool::*;
 
 /// A value written in its machine-readable form and read back is the same
 /// value.

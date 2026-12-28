@@ -51,7 +51,7 @@ pub const PENDING: &[Pending] = &[
     Pending { clause: 26, unit: NO_GATE, why: "No acceptance claim is attached to an index, so no scenario holds what an acceptance changes; a move attaches its own promotion alone." },
     Pending { clause: 27, unit: NO_GATE, why: "No gate offers or accepts: a host's key counts for a move only through the list its kind names, which the check group and S9 play." },
     Pending { clause: 94, unit: NO_GATE, why: "Nothing is accepted, so nothing accepted is un-accepted: each move is checked again under the policy at the landed head." },
-    Pending { clause: 95, unit: NO_GATE, why: "No gate is told of a publish: a publish moves nothing, and main's CI job runs `timber follow` as a step of its own." },
+    Pending { clause: 95, unit: NO_GATE, why: "No gate is told of a publish: a publish moves nothing, and one of a channel's promoters runs `timber follow` as a step of its own." },
     Pending { clause: 96, unit: NO_GATE, why: "No host holds a gate's key: the policy's move is signed by one of the channel's promoters, and a person's by an approver." },
     Pending { clause: 108, unit: NO_GATE, why: "No host offers and accepts, since nothing accepts; one host's key that offers and moves counts through the lists the policy names." },
     Pending { clause: 130, unit: NO_GATE, why: "No index is told to a gate, so none is judged as told: the policy's move resolves the version's name itself." },

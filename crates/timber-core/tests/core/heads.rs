@@ -9,10 +9,10 @@ use timber_core::heads::{self, host_id, Wrote};
 use timber_fakes::{DomainOp, Fakes, Fault, SoftKey, SoftType, Times, NOW};
 use timber_seams::domain::{Entry, KeyEvent, KeyLine, Sshsig};
 use timber_seams::{
-    Act, ActRefused, Branch, ComponentName, Digest, Envelope, Ledger as _, Made, NamedSigner,
-    Record, Revision, Seam, SeamResult, Signer, SignerId, Source, Version,
+    Act, ActRefused, Branch, ComponentName, Digest, DriveStore as _, Envelope, Made, NamedSigner,
+    Record, Revision, Seam, SeamResult, SignedAs, Signer, SignerId, Source, Version,
 };
-use timber_verify::export::{read_head, HeadKey};
+use timber_verify::export::{head_key, note_key, read_head};
 
 const AT: &str = "2026-12-13T09:00:00Z";
 
@@ -26,8 +26,8 @@ fn owner() -> SoftKey {
     SoftKey::new(SoftType::Ed25519Sk, 1)
 }
 
-/// The machine `deneb`'s plain key, the host's.
-fn deneb() -> SoftKey {
+/// The machine `delta`'s plain key, the host's.
+fn delta() -> SoftKey {
     SoftKey::new(SoftType::Plain, 5)
 }
 
@@ -36,8 +36,8 @@ fn signed(key: &SoftKey, message: &[u8]) -> Sshsig {
 }
 
 /// Fakes whose ledger holds the owner's first entry and the machine
-/// `deneb`'s key, whose signer signs notes with deneb's key as `host`,
-/// and whose drive store is of `drive`; and deneb's key event.
+/// `delta`'s key, whose signer signs notes with delta's key as `host`,
+/// and whose drive store is of `drive`; and delta's key event.
 fn domain_of(drive: &str) -> (Fakes, Entry, Entry) {
     let fakes = Fakes::new();
     let key = owner();
@@ -46,19 +46,19 @@ fn domain_of(drive: &str) -> (Fakes, Entry, Entry) {
         signature: signed(&key, &domain_made(&key.line(), AT)),
         at: AT.into(),
     });
-    let two = fakes.domain.holds(registered(&one, &deneb().line(), &one));
+    let two = fakes.domain.holds(registered(&one, &delta().line(), &one));
     fakes.signer.hold(&host());
-    fakes.signer.note_with(deneb());
-    fakes.ledger.set_drive(drive);
+    fakes.signer.note_with(delta());
+    fakes.drive_store.set_drive(drive);
     (fakes, one, two)
 }
 
-/// The machine `deneb`'s key `key`, its first, after `after`.
+/// The machine `delta`'s key `key`, its first, after `after`.
 fn registered(first: &Entry, key: &KeyLine, after: &Entry) -> KeyEvent {
     let domain = &first.leaf;
     let head = after.head();
     KeyEvent::MachineRegistered {
-        machine: "deneb".into(),
+        machine: "delta".into(),
         key: key.clone(),
         kms: None,
         previous: None,
@@ -66,7 +66,7 @@ fn registered(first: &Entry, key: &KeyLine, after: &Entry) -> KeyEvent {
         by: domain.clone(),
         signature: signed(
             &owner(),
-            &machine_registered(domain, "deneb", key, None, None, &head, domain),
+            &machine_registered(domain, "delta", key, None, None, &head, domain),
         ),
         at: AT.into(),
     }
@@ -129,10 +129,10 @@ fn warned(wrote: &Wrote) -> String {
 fn a_head_names_the_store_timber_its_drive_size_root_and_moment() {
     let (fakes, _, two) = domain_of("local");
     for _ in 0..3 {
-        fakes.ledger.record(&refusal()).unwrap();
+        fakes.drive_store.record(&refusal()).unwrap();
     }
     let seams = fakes.seams();
-    let tree = fakes.ledger.tree().unwrap();
+    let tree = fakes.drive_store.tree().unwrap();
     let (entry, head) = written(&heads::write(&seams, &fakes.signer, &host(), NOW));
     assert_eq!(entry.number, two.number + 1);
     assert_eq!(
@@ -149,7 +149,7 @@ fn a_head_names_the_store_timber_its_drive_size_root_and_moment() {
         "the head the core wrote counts for nothing"
     );
     assert_eq!(counted.heads.len(), 1);
-    assert_eq!(counted.heads[0].machine, "deneb");
+    assert_eq!(counted.heads[0].machine, "delta");
 }
 
 // Requirement: A head's checkpoint is a signed note of its store's origin
@@ -157,9 +157,9 @@ fn a_head_names_the_store_timber_its_drive_size_root_and_moment() {
 #[test]
 fn the_checkpoint_of_a_drive_of_the_host_is_of_its_origin() {
     let (fakes, _, _) = domain_of("d1");
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
-    fakes.ledger.record(&refusal()).unwrap();
-    fakes.ledger.record(&refusal()).unwrap();
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&refusal()).unwrap();
+    fakes.drive_store.record(&refusal()).unwrap();
     let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let lines: Vec<&str> = head.checkpoint.lines().collect();
     assert_eq!(
@@ -178,7 +178,7 @@ fn the_checkpoint_of_a_drive_of_the_host_is_of_its_origin() {
 #[test]
 fn the_checkpoint_of_the_drive_local_names_the_host_in_its_origin() {
     let (fakes, _, _) = domain_of("local");
-    fakes.ledger.record(&refusal()).unwrap();
+    fakes.drive_store.record(&refusal()).unwrap();
     let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let origin = format!("boomdrive.dev/timber/local/{}", head.host);
     assert_eq!(head.checkpoint.lines().next(), Some(origin.as_str()));
@@ -189,14 +189,12 @@ fn the_checkpoint_of_the_drive_local_names_the_host_in_its_origin() {
 #[test]
 fn a_heads_host_is_hst_and_the_sha256_of_its_signing_keys_32_bytes() {
     let (fakes, _, _) = domain_of("local");
-    fakes.ledger.record(&refusal()).unwrap();
+    fakes.drive_store.record(&refusal()).unwrap();
     let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
-    let bytes = HeadKey::from_openssh(deneb().line().as_str())
-        .unwrap()
-        .bytes();
+    let bytes = note_key(delta().line().as_str()).unwrap();
     let hex = Digest::of(&bytes).hex().to_string();
     assert_eq!(head.host, format!("hst-{}", &hex[..32]));
-    assert_eq!(host_id(&deneb().line()), Ok(head.host.clone()));
+    assert_eq!(host_id(&delta().line()), Ok(head.host.clone()));
     assert!(
         head.host.len() == 36 && head.host[4..].chars().all(|c| c.is_ascii_hexdigit()),
         "{}",
@@ -209,10 +207,10 @@ fn a_heads_host_is_hst_and_the_sha256_of_its_signing_keys_32_bytes() {
 #[test]
 fn a_head_signed_by_a_machines_key_verifies_under_it() {
     let (fakes, _, _) = domain_of("local");
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
     let (_, head) = written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let origin = domain::origin("timber", "local", &head.host);
-    let key = HeadKey::from_openssh(deneb().line().as_str()).unwrap();
+    let key = head_key(delta().line().as_str()).unwrap();
     let read = read_head(&head.checkpoint, &origin, &[key]);
     assert_eq!(read.signed, Ok(()));
     assert_eq!(read.size, Some(1));
@@ -225,7 +223,7 @@ fn a_host_whose_key_no_machine_holds_writes_none_and_warns_naming_it() {
     let (fakes, _, _) = domain_of("local");
     let stranger = SoftKey::new(SoftType::Plain, 7);
     fakes.signer.note_with(stranger.clone());
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
     let before = fakes.domain.held();
     let warning = warned(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     assert_eq!(fakes.domain.held(), before, "the ledger took an entry");
@@ -246,23 +244,23 @@ fn a_host_whose_machine_key_was_revoked_writes_none_and_warns_naming_the_key() {
     let head = two.head();
     let domain = &one.leaf;
     fakes.domain.holds(KeyEvent::MachineRevoked {
-        machine: "deneb".into(),
-        key: deneb().line(),
+        machine: "delta".into(),
+        key: delta().line(),
         previous: two.leaf.clone(),
         head: head.clone(),
         by: domain.clone(),
         signature: signed(
             &owner(),
-            &machine_revoked(domain, "deneb", &deneb().line(), &two.leaf, &head, domain),
+            &machine_revoked(domain, "delta", &delta().line(), &two.leaf, &head, domain),
         ),
         at: AT.into(),
     });
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
     let before = fakes.domain.held();
     let warning = warned(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     assert_eq!(fakes.domain.held(), before, "the ledger took an entry");
     assert!(
-        warning.contains(&domain::fingerprint(&deneb().line())),
+        warning.contains(&domain::fingerprint(&delta().line())),
         "{warning}"
     );
 }
@@ -273,8 +271,8 @@ fn a_host_whose_machine_key_was_revoked_writes_none_and_warns_naming_the_key() {
 fn a_host_with_no_trust_domain_writes_nothing_and_warns_of_none() {
     let fakes = Fakes::new();
     fakes.signer.hold(&host());
-    fakes.signer.note_with(deneb());
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
+    fakes.signer.note_with(delta());
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
     assert_eq!(
         heads::write(&fakes.seams(), &fakes.signer, &host(), NOW),
         Wrote::Nothing
@@ -295,8 +293,8 @@ fn a_host_with_no_trust_domain_writes_nothing_and_warns_of_none() {
 #[test]
 fn a_host_that_attached_writes_no_head_and_warns_naming_its_attach() {
     let (fakes, _, _) = domain_of("local");
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
-    let words = "/home/deneb/.config/flume/accounts/acc-a/host.toml is on this host: the host's ledger takes no entry after its attach, and a store's head waits for the account's ledger";
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
+    let words = "/home/delta/.config/flume/accounts/acc-a/host.toml is on this host: the host's ledger takes no entry after its attach, and a store's head waits for the account's ledger";
     fakes.domain.fault(
         DomainOp::Append,
         Fault::Refused(words.into()),
@@ -321,8 +319,13 @@ impl Signer for KeyService {
     fn sign(&self, claim: &timber_seams::Claim, identity: &SignerId) -> SeamResult<Envelope> {
         self.0.sign(claim, identity)
     }
-    fn verify(&self, attestation: &Envelope, signers: &[NamedSigner]) -> SeamResult<Made> {
-        self.0.verify(attestation, signers)
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        self.0.verify(attestation, signers, signed_as)
     }
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.0.reads(listing)
@@ -335,7 +338,7 @@ impl Signer for KeyService {
 #[test]
 fn a_key_services_signer_writes_no_head_and_warns_that_only_a_host_key_signs_one() {
     let (fakes, _, _) = domain_of("local");
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
     let seams = fakes.seams();
     let before = fakes.domain.held();
     let service = KeyService(fakes.signer.clone());
@@ -353,10 +356,10 @@ fn a_key_services_signer_writes_no_head_and_warns_that_only_a_host_key_signs_one
 #[test]
 fn a_ledger_moved_before_the_append_is_read_again_and_written_once_more() {
     let (fakes, one, two) = domain_of("local");
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
     let other = SoftKey::new(SoftType::Plain, 8);
     fakes.domain.cut_in(KeyEvent::MachineRegistered {
-        machine: "rigel".into(),
+        machine: "deploy".into(),
         key: other.line(),
         kms: None,
         previous: None,
@@ -366,7 +369,7 @@ fn a_ledger_moved_before_the_append_is_read_again_and_written_once_more() {
             &owner(),
             &machine_registered(
                 &one.leaf,
-                "rigel",
+                "deploy",
                 &other.line(),
                 None,
                 None,
@@ -390,7 +393,7 @@ fn a_ledger_moved_before_the_append_is_read_again_and_written_once_more() {
 #[test]
 fn a_head_the_ledger_holds_at_that_size_is_not_written_again() {
     let (fakes, _, _) = domain_of("local");
-    fakes.ledger.record(&publish("0.2.0")).unwrap();
+    fakes.drive_store.record(&publish("0.2.0")).unwrap();
     written(&heads::write(&fakes.seams(), &fakes.signer, &host(), NOW));
     let held = fakes.domain.held();
     assert_eq!(
@@ -423,13 +426,15 @@ mod after_each_write {
     };
     use timber_fakes::{DomainOp, Fakes, Fault, Times, NOW};
     use timber_seams::domain::{Entry, Heads, KeyEvent, StoreHead};
-    use timber_seams::{Branch, ComponentName, Ledger as _, SeamError, Seams, SignerId, Version};
+    use timber_seams::{
+        Branch, ComponentName, DriveStore as _, SeamError, Seams, SignerId, Version,
+    };
 
-    use super::{deneb, owner, registered, signed, AT};
+    use super::{delta, owner, registered, signed, AT};
     use crate::world::{self, World, HOST};
 
     /// `fakes`' ledger made to hold the owner's first entry and the
-    /// machine `deneb`'s key, the signer signing notes with deneb's key.
+    /// machine `delta`'s key, the signer signing notes with delta's key.
     fn with_domain(fakes: &Fakes) {
         let key = owner();
         let one = fakes.domain.holds(KeyEvent::First {
@@ -437,8 +442,8 @@ mod after_each_write {
             signature: signed(&key, &domain::domain_made(&key.line(), AT)),
             at: AT.into(),
         });
-        fakes.domain.holds(registered(&one, &deneb().line(), &one));
-        fakes.signer.note_with(deneb());
+        fakes.domain.holds(registered(&one, &delta().line(), &one));
+        fakes.signer.note_with(delta());
     }
 
     /// `fakes`' seams, each write's head signed as `signer` at the fakes'
@@ -466,7 +471,7 @@ mod after_each_write {
         let held = fakes.domain.held();
         let last = held.last().expect("the ledger holds an entry");
         let head = head_of(last).unwrap_or_else(|| panic!("the last entry is {last:?}"));
-        let tree = fakes.ledger.tree().unwrap();
+        let tree = fakes.drive_store.tree().unwrap();
         assert_eq!(
             (head.store.as_str(), head.drive.as_str(), head.size),
             ("timber", drive, tree.size)
@@ -505,7 +510,7 @@ mod after_each_write {
         );
         assert_eq!(seams.heads.warnings(), Vec::<String>::new());
         last_is_the_head_now(&world.fakes, "local");
-        let size = world.fakes.ledger.tree().unwrap().size;
+        let size = world.fakes.drive_store.tree().unwrap().size;
         assert_eq!(
             heads_held(&world.fakes) as u64,
             size,
@@ -515,14 +520,14 @@ mod after_each_write {
 
     #[test]
     fn a_members_signed_move_leaves_the_head_of_its_drives_store_last() {
-        let crate::ledger::Two { world, .. } = crate::ledger::two();
-        world.fakes.ledger.set_drive("d1");
+        let crate::promotion::Two { world, .. } = crate::promotion::two();
+        world.fakes.drive_store.set_drive("d1");
         with_domain(&world.fakes);
         let seams = seams(&world.fakes, "gate");
         let moved = world::person_moves(
             &seams,
             &world.history(),
-            &crate::ledger::ask(crate::ledger::to("0.2.0")),
+            &crate::promotion::ask(crate::promotion::to("0.2.0")),
             world::CHUCK,
         );
         assert!(moved.is_ok(), "{moved:?}");
@@ -575,9 +580,9 @@ mod after_each_write {
             },
         );
         assert!(matches!(answer, Err(SeamError::Refused(_))), "{answer:?}");
-        assert_eq!(world.fakes.ledger.refusals_recorded().len(), 1);
+        assert_eq!(world.fakes.drive_store.refusals_recorded().len(), 1);
         last_is_the_head_now(&world.fakes, "local");
-        assert_eq!(world.fakes.ledger.tree().unwrap().size, 1);
+        assert_eq!(world.fakes.drive_store.tree().unwrap().size, 1);
     }
 
     #[test]

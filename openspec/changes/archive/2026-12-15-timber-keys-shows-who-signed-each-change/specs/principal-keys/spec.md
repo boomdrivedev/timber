@@ -10,8 +10,8 @@ key that signed it, so a member reads who signed each change and when
 
 #### Scenario: A key registered and revoked
 
-- **WHEN** the machine `deneb`'s key was registered at entry 3, written at `2026-12-13T10:30:00Z` and signed by the owner's key `owner`, and revoked at entry 5, written at `2026-12-13T11:00:00Z` and signed by the owner's key `spare`, and `timber keys` runs
-- **THEN** beneath `deneb`'s key one line names `registered`, entry 3, `2026-12-13T10:30:00Z` and `owner`'s fingerprint, and the next names `revoked`, entry 5, `2026-12-13T11:00:00Z` and `spare`'s fingerprint, and it exits 0
+- **WHEN** the machine `delta`'s key was registered at entry 3, written at `2026-12-13T10:30:00Z` and signed by the owner's key `owner`, and revoked at entry 5, written at `2026-12-13T11:00:00Z` and signed by the owner's key `spare`, and `timber keys` runs
+- **THEN** beneath `delta`'s key one line names `registered`, entry 3, `2026-12-13T10:30:00Z` and `owner`'s fingerprint, and the next names `revoked`, entry 5, `2026-12-13T11:00:00Z` and `spare`'s fingerprint, and it exits 0
 
 #### Scenario: A standing key
 
@@ -28,8 +28,8 @@ the key that signed it.
 
 #### Scenario: The changes of a revoked key
 
-- **WHEN** `timber keys --json` runs over a ledger whose entry 3 registered the machine `deneb`'s key, signed by `owner`, and whose entry 5 revoked it, signed by `spare`
-- **THEN** `deneb`'s key names `registered` 3 and `revoked` 5, and two `changes`: `registered` at entry 3 with its entry's `at` and `owner`'s fingerprint, then `revoked` at entry 5 with its entry's `at` and `spare`'s fingerprint
+- **WHEN** `timber keys --json` runs over a ledger whose entry 3 registered the machine `delta`'s key, signed by `owner`, and whose entry 5 revoked it, signed by `spare`
+- **THEN** `delta`'s key names `registered` 3 and `revoked` 5, and two `changes`: `registered` at entry 3 with its entry's `at` and `owner`'s fingerprint, then `revoked` at entry 5 with its entry's `at` and `spare`'s fingerprint
 
 #### Scenario: The changes of a standing key
 
@@ -62,8 +62,8 @@ key among them, and never a person's new key's own signature
 
 #### Scenario: A machine's key registered by the owner's second key
 
-- **WHEN** `timber keys add --machine deneb --ssh-key deneb.pub --key spare` registered `deneb`'s key at entry 3, with `spare` a standing owner key, and `timber keys` runs
-- **THEN** the registration of `deneb`'s key names `spare`'s fingerprint as its signer
+- **WHEN** `timber keys add --machine delta --ssh-key delta.pub --key spare` registered `delta`'s key at entry 3, with `spare` a standing owner key, and `timber keys` runs
+- **THEN** the registration of `delta`'s key names `spare`'s fingerprint as its signer
 
 #### Scenario: An entry that counts for nothing
 

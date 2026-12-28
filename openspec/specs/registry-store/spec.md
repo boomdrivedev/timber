@@ -77,9 +77,11 @@ finds in no repository it asks, and attach SHALL write nothing then.
 
 Where a registry answers no referrers API, attach SHALL record the
 referrer in the referrers tag the OCI distribution specification
-defines for the subject, adding it once and keeping every entry already
-there, and claims-of SHALL read that tag (C.1). A referrers tag that
-lost the entry to another writer SHALL be reported, never retried.
+defines for the subject, by a merge that keeps every entry the read
+found and adds the referrer once, and claims-of SHALL read that tag
+(C.1). The tag is a list, not a name: a read back that lacks the entry
+SHALL be merged again from a fresh read, for up to the profile's bound,
+and reported once the bound has passed.
 
 #### Scenario: Attestations on a registry with no referrers API
 
@@ -88,8 +90,13 @@ lost the entry to another writer SHALL be reported, never retried.
 
 #### Scenario: An entry another writer removed
 
-- **WHEN** the referrers tag read back after an attach no longer lists the attestation just pushed
-- **THEN** attach is answered unreadable naming the referrers tag and the attestation, and nothing is pushed again
+- **WHEN** another writer, which read the referrers tag before attach put it, puts the tag with its own entry added between attach's put and its read back, so the tag no longer lists the attestation just pushed
+- **THEN** attach reads the tag again, keeps the other writer's entry, adds the attestation and puts the tag once more, and the tag lists both entries
+
+#### Scenario: An entry put over until the bound passes
+
+- **WHEN** every read back of the referrers tag after attach's put lacks the attestation just pushed, until the profile's bound of 30 seconds has passed
+- **THEN** attach is answered unreadable naming the referrers tag and the attestation, and puts no merge once the bound has passed
 
 ### Requirement: A name is a tag moved from where it is expected and read back
 
@@ -204,6 +211,77 @@ name none in the bindings file (64, core.21).
 
 - **WHEN** the registry answers that a credential is required and the host has none for it
 - **THEN** the operation is refused carrying the registry's words, and names the registry
+
+### Requirement: A login goes to the registry's own host alone
+
+The registry store SHALL send the registry's login to the registry's own
+scheme, host and port alone, and over `https`. An address at another host
+that the registry names, as an upload's, SHALL be asked with no login. One
+that is not `https`, or is this computer's own, SHALL be refused, naming the
+registry, the address with no query, and what to do. A registry on this
+computer's loopback address MAY be reached, and MAY name an address there,
+over `http` (`timber-keeps-no-credential`).
+
+#### Scenario: An upload at another host
+
+- **WHEN** the registry opens an upload at an `https` address of another host
+- **THEN** that host is sent the bytes and no login, and is sent none where it answers 401
+
+#### Scenario: An upload over http
+
+- **WHEN** a registry on another computer opens an upload at an `http` address, its own host's among them, or at `https://127.0.0.1`
+- **THEN** nothing is sent there, and the upload is refused naming the registry and the address, and saying to name its public `https` address
+
+#### Scenario: A registry on the loopback address
+
+- **WHEN** the registry `127.0.0.1:5000` opens an upload at its own `http` address, and then one at an `http` address of another computer
+- **THEN** the first is sent the bytes and the login, and the second is refused
+
+### Requirement: A realm is one that the registry's own host names
+
+The registry store SHALL ask a token only of a realm that the registry's own
+host names, at any host, and that is an address which the registry may name.
+A realm named by an answer that came from or through another host, after a
+redirect, SHALL be refused, naming the registry, that host's address, the
+realm, and what to do (`timber-keeps-no-credential`).
+
+#### Scenario: A realm at another host
+
+- **WHEN** the registry's own host answers 401 naming a realm at an `https` address of another host, as Docker's registry and GitLab's do
+- **THEN** the realm is asked for the token with the login
+
+#### Scenario: A realm over http
+
+- **WHEN** a registry on another computer names a realm at an `http` address, or at this computer's loopback address
+- **THEN** the realm is asked nothing, and the operation is refused naming the registry and the realm
+
+#### Scenario: A realm named after a redirect
+
+- **WHEN** the registry redirects a read to another host, which answers 401 naming an `https` realm
+- **THEN** the realm is asked nothing, and the read is refused naming the registry, the other host's address and the realm
+
+### Requirement: The next address is one that the registry's own host names
+
+The registry store SHALL take the address of an upload, of a declined mount
+and of a listing's next page only from an answer of the registry's own host.
+One that is named by an answer that came from or through another host SHALL be
+refused, a path among them, naming the registry, that host's address, and
+what to do (`timber-keeps-no-credential`).
+
+#### Scenario: An upload opened after a redirect
+
+- **WHEN** the registry redirects the start of an upload to another host, whose answer gives a `Location` at a third host, or a path
+- **THEN** that address is asked nothing, and the upload is refused naming the registry and the other host's address
+
+#### Scenario: A next page named after a redirect
+
+- **WHEN** the registry redirects a listing to another host, whose answer gives a `Link` at a third host, or a path
+- **THEN** that address is asked nothing, and the listing is refused naming the registry and the other host's address
+
+#### Scenario: A next page at another host
+
+- **WHEN** the registry's own host answers a page whose `Link` is an `https` address of another host
+- **THEN** that page is read with no login, and is refused where it names a further page
 
 ### Requirement: The store's conformance scenarios pass against real registries
 
@@ -371,8 +449,8 @@ and the tag (138, C.1, core.19).
 
 ### Requirement: A cache entry is a tag of its build profile's cache repository
 
-The registry SHALL hold the name `cache/<build identity>` as the tag of
-the build identity in the repository `cache/<build>` under the
+The registry SHALL hold the name `cache/<build identity>`, or
+`cache/<build identity>-<digest>`, as the tag of what follows `cache/` in the repository `cache/<build>` under the
 repository's own, `<build>` the bound build profile's name, with its
 cache manifest and the bytes it names held there, mounted from the
 repository the store found them in or uploaded under their own digest
@@ -511,8 +589,9 @@ A store bound for a repository SHALL hold that repository's components
 and cache entries under `<root>/<owner>/<name>`, the repository's own,
 the owner and name its landing's remote gives, each lowercased and
 escaped into one path component (114, 138, C.1). An owner written
-`artifact` SHALL be refused naming it and the artifact space,
-`<root>/artifact/`, which it would share, and nothing written.
+`artifact` or `upstream` SHALL be refused naming it and the space,
+`<root>/artifact/` or `<root>/upstream/`, which it would share, and
+nothing written.
 
 #### Scenario: An owner and a name lowercased
 
@@ -524,15 +603,20 @@ escaped into one path component (114, 138, C.1). An owner written
 - **WHEN** a store bound for the repository `artifact/npm` puts bytes, or makes a version's name
 - **THEN** each is refused naming the owner `artifact` and the artifact space, and nothing is written
 
-### Requirement: A store bound for no repository reads the artifact space alone
+#### Scenario: An owner named upstream
+
+- **WHEN** a store bound for the repository `upstream/npm` puts bytes, or makes a version's name
+- **THEN** each is refused naming the owner `upstream` and the upstream space, and nothing is written
+
+### Requirement: A store bound for no repository reads the artifact and upstream spaces alone
 
 Where the binding gives the store no repository, as where the landing
 names no remote or its address ends in no owner and name, every write,
 and every name of the repository's own spaces, SHALL answer as the
 binding answered the repository, absent or unreadable naming the
-remote, and write nothing; an artifact's name, a name's versions and
-the digests they reach SHALL be read as for a repository (49, 58,
-138).
+remote, and write nothing; an artifact's name, a public package's
+upstream name, a name's versions and the digests they reach SHALL be
+read as for a repository (49, 58, 138).
 
 #### Scenario: A consumer with no remote
 
@@ -543,6 +627,11 @@ the digests they reach SHALL be read as for a repository (49, 58,
 
 - **WHEN** the same store puts bytes, or makes the name `v1.2.0`
 - **THEN** each is answered absent naming the landing's remote, and nothing is written
+
+#### Scenario: A kept package read with no remote
+
+- **WHEN** a store bound for no repository resolves `upstream/npm/left-pad@1.3.0`, reads the artifact and its bytes, and asks the claims on the artifact
+- **THEN** each is answered from `<root>/upstream/npm/left-pad`, and a make of an upstream name is answered absent naming the landing's remote
 
 ### Requirement: A digest is read where its name was resolved
 
@@ -593,14 +682,15 @@ answer held already only where each held it (8, C.1, core.27).
 - **WHEN** a manifest the repository's own holds has a referrer of another artifact type beside timber's attestation, and an artifact's name comes to hold it
 - **THEN** the name's repository holds timber's attestation and not the other referrer
 
-### Requirement: Three spaces under the root
+### Requirement: Four spaces under the root
 
-Three spaces SHALL be held under the root: a declared component's
+Four spaces SHALL be held under the root: a declared component's
 versions and channels, tags of its own repository under the
 repository's own; each cache entry, a tag of its build profile's cache
-repository under the repository's own; and each artifact's name, a tag
-of a repository of its own under the root and no repository's own (C.1;
-record 0040).
+repository under the repository's own; each artifact's name, a tag of a
+repository of its own under the root and no repository's own; and each
+public package's upstream name, a tag of a repository of its own under
+the root and no repository's own (C.1; record 0040).
 
 #### Scenario: A component's version, an artifact's name and a cache entry
 
@@ -611,6 +701,11 @@ record 0040).
 
 - **WHEN** `acme/site` and `acme/app`, each declaring the component `lib`, each make `lib:lib-v1.0.0` at an index of its own in one store
 - **THEN** `<root>/acme/site/lib` and `<root>/acme/app/lib` each hold the tag at its own index, and a store bound for either resolves its own
+
+#### Scenario: A public package beside an artifact of one name
+
+- **WHEN** a store makes `artifact/npm/left-pad@1.3.0` at an index and `upstream/npm/left-pad@1.3.0` at an artifact
+- **THEN** the first is held in `<root>/artifact/npm/left-pad` and the second in `<root>/upstream/npm/left-pad`, and each resolves to its own
 
 ### Requirement: A root left answers where it went
 
@@ -774,3 +869,192 @@ change lands (145, rule core.38).
 
 - **WHEN** an entry past its time, an entry within it and a promoted version are held on zot or the reference distribution, and prune runs
 - **THEN** the first entry is gone, the second resolves, and the version, its claims and the channel's name read as before
+
+### Requirement: A public package's upstream name is a tag of a repository of its own
+
+The registry SHALL hold the name `upstream/<ecosystem>/<name>@<version>`
+as the tag `<version>` of the repository
+`<root>/upstream/<ecosystem>/<name>`, under no repository's own, escaped
+as an artifact's name is; and before the tag is put, the artifact it
+names, its blobs and each attestation on it SHALL be held there, mounted
+or, where the registry declines the mount, uploaded (3, 8, C.1).
+
+#### Scenario: A kept package named
+
+- **WHEN** a store bound for `acme/app` puts `left-pad` 1.3.0's bytes and artifact, attaches a fetch claim to the artifact, and makes `upstream/npm/left-pad@1.3.0` at it
+- **THEN** `<root>/upstream/npm/left-pad` holds the tag `1.3.0` at the artifact, its config and layer blobs and the fetch claim, and a store bound for `acme/site` resolves the name and reads each from there
+
+### Requirement: An attestation is found under either name
+
+claims-of SHALL answer each envelope of timber's on a digest once, whether
+its referrer has the type `application/vnd.timber.envelope.v1+json` or
+`application/vnd.agentplot.timber.envelope.v1+json`, from the referrers API
+and from the referrers tag alike. A copy of a name into another repository
+SHALL carry both.
+
+#### Scenario: A subject with both
+
+- **WHEN** a digest has one attestation pushed under each name, on a registry with a referrers API and on one with none
+- **THEN** claims-of answers both, byte for byte, on each
+
+#### Scenario: A registry that filters by the type asked
+
+- **WHEN** a registry answers a referrers request that names an artifact type with that type's referrers alone
+- **THEN** claims-of still answers the attestations of both types
+
+#### Scenario: One envelope pushed under both names
+
+- **WHEN** one envelope is held as two referrers of a digest, one under each name
+- **THEN** claims-of answers it once
+
+### Requirement: An attestation held under either name is not pushed again
+
+attach SHALL answer held already where the subject has the envelope as a
+referrer under either name, and SHALL push no second referrer for it.
+
+#### Scenario: Attached again by another timber
+
+- **WHEN** an attestation pushed under one name is attached again to its digest, for each of the two names
+- **THEN** the answer is held already, no manifest is put, and the registry lists one referrer
+
+### Requirement: A cache entry is read under either type
+
+resolve, the listing of cache entries and the removal of one SHALL read a
+cache manifest of the type `application/vnd.timber.cache.v1` as one of
+`application/vnd.agentplot.timber.cache.v1`.
+
+#### Scenario: Entries of both types
+
+- **WHEN** a cache repository holds one entry of each type, each with the moment it was put
+- **THEN** resolve answers each entry's bytes' digest, and the listing answers both with their moments
+
+#### Scenario: An entry removed
+
+- **WHEN** the cache entry of either type is removed at the digest its name is at
+- **THEN** its cache manifest is deleted, and the other entry still resolves
+
+### Requirement: A version is listed and read under either set of names
+
+The listing of a name's versions SHALL answer each version whatever names
+its index carries, and a read by digest SHALL answer an index and an
+artifact of either set of names.
+
+#### Scenario: One name, a version of each
+
+- **WHEN** an artifact's name has the version 1.0.0 pushed under the names of before and 1.1.0 pushed under the names that stay
+- **THEN** the listing answers both, and a read of each version's index by its digest answers its component, version and artifacts
+
+#### Scenario: A claim on a version of each
+
+- **WHEN** a claim is attached to the index of each of the two versions
+- **THEN** it is held in the component's repository and in each artifact name's repository, for both
+
+### Requirement: No answer repeats a registry's credential
+
+No answer of the registry store SHALL repeat what a credential helper printed
+or a credential that the host's Docker configuration holds, whether or not the
+read has an end. A helper that failed SHALL be named with how it ended alone,
+and an answer that repeats the credential SHALL be told by its status alone.
+An unknown media type from a `Content-Type` that holds it SHALL be told as not
+shown (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`,
+`timber-keeps-no-credential`).
+
+#### Scenario: A helper that prints a secret and fails
+
+- **WHEN** the host's Docker configuration names a helper that prints a secret on its standard output and its standard error and exits 1
+- **THEN** the answer is unreadable, names the registry and the helper, and holds the secret nowhere
+
+#### Scenario: A helper with no credential
+
+- **WHEN** the helper exits 1 and prints `credentials not found in native keychain`
+- **THEN** the registry is asked with no credential
+
+#### Scenario: A registry that repeats the credential
+
+- **WHEN** the registry, or the realm of its token, refuses a request in words that hold the credential it was sent
+- **THEN** the answer gives the status, says that the credential is repeated, and holds none of the registry's text
+
+#### Scenario: A registry that repeats the credential in JSON's escapes
+
+- **WHEN** the password is `p<q-secret`, and the registry refuses a request with `denied for p\u003cq-secret` in its JSON
+- **THEN** the answer gives the status, says that the credential is repeated, and holds none of the registry's text
+
+#### Scenario: A 200 that cannot be read and repeats the credential
+
+- **WHEN** the registry or GitHub's API answers a read with 200 and a body of another form that holds the credential
+- **THEN** the answer is told as a refusal that repeats it is
+
+### Requirement: A realm with no usable token is told in one way
+
+A realm that answers 200 with no token that timber can use SHALL be told by
+its status and that the answer holds no token, whatever its body is
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: A realm that answers no token
+
+- **WHEN** the realm answers 200 with a bare text, a number under `token`, a list, a body cut short, an empty body, or neither `token` nor `access_token`
+- **THEN** the answer gives the status, says that the answer holds no token, and gives no value of the body and no word of its parser
+
+### Requirement: An address is named by its scheme, host, port and path
+
+The registry store SHALL name each address in an answer, its own or one that a
+header gave, by its scheme, host, port and path, and by no path where that
+holds the credential that was sent
+(`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`).
+
+#### Scenario: An address with a query
+
+- **WHEN** a page's `Link`, the `Location` of an upload or of a declined mount, or a realm gives an address whose query holds the password, or a key of a signed address, and the address cannot be read
+- **THEN** the address is asked as it was given, and the answer names it with no query
+
+#### Scenario: An address whose path holds the credential
+
+- **WHEN** the path of such an address holds the password, as it is or percent-encoded
+- **THEN** the answer names its scheme, host and port alone
+
+#### Scenario: An address with a user
+
+- **WHEN** such an address gives a user and a password before its host
+- **THEN** the answer names neither
+
+### Requirement: A listing that was read is never refused for what it holds
+
+The registry store SHALL answer a listing that it read, whatever its page
+holds of the registry's credential
+(`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: A page of cache entries that holds the password by chance
+
+- **WHEN** the password is `site`, and the page of tags of the cache of `acme/site` lists an entry, a tag that the store could not have written, and a tag whose manifest is gone
+- **THEN** the listing is read, and each of the three is answered as it is for a password that the page does not hold
+
+#### Scenario: A cache entry whose tag holds the credential
+
+- **WHEN** a page of tags lists a tag that holds the credential, and the tag's manifest is gone or is no cache manifest
+- **THEN** the listing is read, the entry is absent or unreadable as for any other tag, and its words name no tag and say that the credential is repeated
+
+### Requirement: A read with an end reads the Docker configuration as any other
+
+The registry store SHALL find the same credential in the host's Docker
+configuration whether or not the read has an end. A configuration of a wrong
+form SHALL be unreadable in both, with no helper run.
+
+#### Scenario: Helpers of a wrong form
+
+- **WHEN** the configuration names `credsStore` as `5`, or a helper that is no text in `credHelpers`, and a read has an end
+- **THEN** the answer is unreadable, and the registry is not asked with no credential
+
+#### Scenario: Entries of a wrong form beside a helper
+
+- **WHEN** the configuration names the registry's own helper, and its `auths` is no table
+- **THEN** the answer is unreadable, and the helper is not run
+
+#### Scenario: A member given twice
+
+- **WHEN** the registry's entry in `auths` gives `auth` twice, or `auths` gives the registry twice and one of the two is of a wrong form
+- **THEN** the answer is unreadable, whether or not the read has an end
+
+#### Scenario: An empty DOCKER_CONFIG
+
+- **WHEN** `DOCKER_CONFIG` is set and empty
+- **THEN** the credential is that of `.docker/config.json` under `HOME`, whether or not the read has an end

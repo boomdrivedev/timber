@@ -104,12 +104,43 @@ no ID token, and SHALL reach nothing (79).
 Where the job's token endpoint, the certificate authority or the log
 cannot be reached, or answers with a failure of its own, sign SHALL
 answer unreadable naming which and carrying its words, never absent and
-never refused, within seconds, and nothing SHALL be signed (58, 59).
+never refused, once its last try ends, and nothing SHALL be signed (58,
+59).
 
 #### Scenario: No log at its address
 
 - **WHEN** the bound instance's log is a loopback port nothing listens on, and the profile signs a claim
-- **THEN** the answer is unreadable within ten seconds, naming the log and carrying the client's words for the failed connection
+- **THEN** the answer is unreadable once its last try ends, naming the log and carrying the client's words for the failed connection, and each try asked a certificate of its own with the one ID token
+
+### Requirement: A signature whose service is unreached or busy is made again
+
+Where the certificate authority, the log or the timestamp authority
+cannot be reached within five seconds, does not answer within thirty, or
+answers 429, 502, 503 or 504, sign SHALL make the whole signature again,
+a key, a certificate and an entry of its own, with the one ID token, on
+the family's backoff: five tries at most, the waits from one second,
+twice as long after each, thirty seconds in all. Any other answer of a
+service SHALL NOT be tried again.
+
+#### Scenario: A log slow to answer
+
+- **WHEN** the bound instance's log takes six seconds to answer the upload, and the profile signs a claim
+- **THEN** the claim is signed in one try, and the log was asked once
+
+#### Scenario: A busy log
+
+- **WHEN** the bound instance's log answers 503 to the first upload and 504 to the second, and takes the third, and the profile signs a claim
+- **THEN** the claim is signed with the third try's certificate and the log's one entry, and the job's ID token was asked once
+
+#### Scenario: A log busy at every try
+
+- **WHEN** the bound instance's log answers 503 to every upload, and the profile signs a claim
+- **THEN** the answer is unreadable naming the log and carrying its 503, once the last try ends
+
+#### Scenario: A log that refuses the entry
+
+- **WHEN** the bound instance's log answers 409 to the upload, and the profile signs a claim
+- **THEN** the answer is unreadable naming the log and carrying its 409, and the log was asked once
 
 ### Requirement: verify reaches no service
 
@@ -263,5 +294,25 @@ hand in a GitHub Actions job against Sigstore's public-good instance
 
 #### Scenario: The signer group in a job
 
-- **WHEN** `moon run cli:keyless` runs in a GitHub Actions job with the `id-token: write` permission
+- **WHEN** `moon run command:keyless` runs in a GitHub Actions job with the `id-token: write` permission
 - **THEN** the signer group passes against Sigstore's public-good instance, signing as the job's own workflow identity
+
+### Requirement: verify tells a bundle a signature carries whole
+
+Where a signature's material carries a Sigstore bundle under `bundle`,
+as a pool's verdict carries the record sluice wrote, verify SHALL tell
+that bundle, every byte of it, under the bound root and by the listing,
+as it tells a bundle it rebuilds (142,
+`a-carried-act-counts-only-by-its-makers-own-signature`). It SHALL
+refuse the signature, saying so, where the bundle's envelope holds
+another payload, payload type or signature than the envelope it signs.
+
+#### Scenario: A pool's record carried whole
+
+- **WHEN** sluice 0.135.0's pool record of `cli:dist-x86_64-linux`, read by the sluice landing, is verified against `forge` listed by `https://github.com/boomdrivedev/sluice/.github/workflows/sluice.yml@refs/heads/main` under the public-good root
+- **THEN** verify names `forge` and the run on `main` at `c158d1305a6a15e24221dcad57532bcf96f30869`, and nothing is reached
+
+#### Scenario: A bundle beside another payload
+
+- **WHEN** the same record's bundle is carried beside the payload of the `cli:dist-aarch64-linux` record
+- **THEN** verify is refused, saying that the bundle holds another envelope than the one it signs

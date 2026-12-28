@@ -1,0 +1,5 @@
+# A setup list naming one setup twice.
+[installations.site]
+channel = "stable"
+runs = { ci = "github-actions" }
+setup = ["proto", "proto"]

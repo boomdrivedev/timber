@@ -1,0 +1,3 @@
+# The name of timber's own secret, the key of each fingerprint.
+stage = "production"
+credential = "TIMBER_FINGERPRINT_KEY"

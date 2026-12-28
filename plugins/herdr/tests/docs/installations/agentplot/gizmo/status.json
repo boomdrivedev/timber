@@ -254,7 +254,7 @@
             "channel": "desk",
             "waits": true,
             "approvers": [
-              "ops"
+              "@ops"
             ],
             "moves_on": {
               "by": "asking",
@@ -347,7 +347,7 @@
       "answer": "absent",
       "absent": {
         "source": {
-          "seam": "ledger",
+          "seam": "drive_store",
           "profile": "drive, timber_local"
         },
         "what": "publishes of any component"

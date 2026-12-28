@@ -8,9 +8,9 @@ orders every act against every key event and anchors every store
 (`each-store-writes-its-signed-head-into-the-ledger@60e1bff1b9eb`,
 `each-account-has-one-ledger-of-its-keys-and-its-stores-heads@89231d1144ef`).
 The bolt's two units before this one made the host's local trust domain,
-its ledger `ledger_local` and each machine's keys. timber writes no head
-yet, so an agent that rewrites timber's store on the host leaves no
-trace, and no act of timber can be ordered against a revocation.
+its ledger `ledger_local` and each machine's keys. The head of timber's
+own store goes into that ledger too, so each act of timber is ordered
+against each registration and revocation of a key.
 
 ## What Changes
 

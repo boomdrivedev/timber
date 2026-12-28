@@ -250,6 +250,26 @@ its event.
 - **WHEN** a `v1.Reported` event holds the envelope of a promotion, under that envelope's digest
 - **THEN** the step fails, naming the claim's kind and its event's
 
+### Requirement: Each event of timber's store is read by the name the store writes it under
+
+`verify` SHALL read each event of timber's store, of its run and held
+alone, by the name that the store's own definition gives it, the one
+the store writes it under. An event whose name is none of the store's
+events that `verify` reads SHALL fail as a step, naming its event and
+its name, and SHALL never be passed over. An event of the store that
+carries no claim, a policy declared, an act refused or an apply's
+start, SHALL be no step.
+
+#### Scenario: A signed policy under a name the store writes none under
+
+- **WHEN** timber's store holds an event `v1.PolicySigned`, which no version of the store's schema holds
+- **THEN** the step fails, naming its event and its name, and the store does not hold
+
+#### Scenario: An event that carries no claim
+
+- **WHEN** timber's store holds a `v2.ApplyStarted` event
+- **THEN** it is no step, and the store holds where every other check holds
+
 ### Requirement: A promotion's predecessor is held before it
 
 Where a `v1.Promoted` event names a predecessor, `verify` SHALL hold the
@@ -364,3 +384,64 @@ and no head is unproved.
 
 - **WHEN** one head of one store fails and every other check holds
 - **THEN** the export does not hold, and the answer names that store and that head
+
+### Requirement: A signed policy's step holds the digests it names
+
+For each `v3.PolicySigned` event of timber's store, `verify` SHALL check
+that the digest the event names is its envelope's digest. It SHALL check
+that the envelope holds a claim of timber's form of the kind
+`policy_change`, and that the claim's subject is the policy digest the
+event names. A step where any of these differs SHALL fail, naming its
+event. Its signature SHALL be told as each step's is.
+
+#### Scenario: A signed policy as signed
+
+- **WHEN** a `v3.PolicySigned` event holds an envelope, its digest, and the policy digest that its claim is about
+- **THEN** the step's digests hold, and its signature is told by the signers that the trusted root gives
+
+#### Scenario: A signed policy over another policy
+
+- **WHEN** a `v3.PolicySigned` event names a policy digest that is not its claim's subject
+- **THEN** the step fails, naming its event and both digests
+
+#### Scenario: A move held as a signed policy
+
+- **WHEN** a `v3.PolicySigned` event holds the envelope of a promotion, under that envelope's digest
+- **THEN** the step fails, naming the claim's kind and its event's
+
+### Requirement: A trusted root's signer may name installations
+
+A `[signers.<id>]` table of an export's trusted root MAY name
+`installations`, read as the policy file's is and never as the signer's
+verifier. It SHALL narrow no step of the export, and a list that is empty,
+that is on a signer that may not report, or that names any installation
+SHALL be read, since a trusted root declares none. An `installations` that
+is no list of text SHALL be unreadable naming the table and the key.
+
+#### Scenario: A signers table copied from the policy
+
+- **WHEN** the trusted root gives a signer with `kinds = ["report"]` and `installations = ["control-plane.staging"]`, and the export holds a report of `production` which that signer made
+- **THEN** the trusted root is read, and the report's step is judged as with no list
+
+#### Scenario: A list of another form
+
+- **WHEN** the trusted root gives a signer with `installations = "staging"`
+- **THEN** `verify` answers unreadable, naming the file, the signer's table and `installations`, and checks nothing
+
+### Requirement: A store's tree and heads are checked by weir's one crate
+
+`verify` SHALL take each event's leaf, the tree's root at each size, each
+store's chain, the reading of each signed head and each consistency and
+inclusion proof from weir's crate of a store's tree, at the revision that
+timber's workspace names. timber SHALL hold no copy of them, and SHALL
+give the crate the domain of each head's origin, `boomdrive.dev`.
+
+#### Scenario: The crate's own dependencies
+
+- **WHEN** the dependency check of the crate `timber-verify` reads the crates that it takes itself, for the machine and for `wasm32-unknown-unknown`
+- **THEN** it finds `weir-tree` among them, and none of `tlog_tiles`, `signed_note` and `serde_json_canonicalizer`, and it fails, naming the crate, where either differs
+
+#### Scenario: The example exports
+
+- **WHEN** the native build and the WebAssembly module replay each example export
+- **THEN** each answer is the example's text, which was written before timber took weir's crate

@@ -2,13 +2,19 @@
 //! checkout's run left, as a test scripts it; an output it was not told
 //! of is unmade, and a checkout it was not told of ran nothing. It
 //! records each output with the build task it was handed, and runs none
-//! (`the-policy-seam-answers-the-repositorys-declarations`).
+//! (`the-policy-seam-answers-the-repositorys-declarations`). Restore
+//! answers the build identity it is given, a pass and the files the test
+//! scripted the output as leaving at the revision, absent where it
+//! scripted none, and records the revision, the output with its task and
+//! the build identity
+//! (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::{
-    Build, Left, OutputName, OutputTask, Report, Revision, Seam, SeamError, SeamResult, Why,
+    Build, BuildId, Left, Outcome, OutputName, OutputTask, Report, Revision, Seam, SeamError,
+    SeamResult, Why,
 };
 
 use crate::Fake;
@@ -19,6 +25,7 @@ pub enum BuildOp {
     Ensure,
     Report,
     Left,
+    Restore,
 }
 
 /// What each revision left of each output, and what each checkout's run
@@ -105,5 +112,95 @@ impl Build for FakeBuild {
         self.ask(BuildOp::Left, given, format!("what {at} left"), |s, _| {
             Ok(s.left.get(at).cloned().unwrap_or_default())
         })
+    }
+
+    fn restore(
+        &self,
+        revision: &Revision,
+        output: &OutputTask,
+        build: &BuildId,
+    ) -> SeamResult<Report> {
+        let given = json!({ "revision": revision, "output": output, "build": build });
+        let what = format!("output {} at {revision}", output.output);
+        self.ask(BuildOp::Restore, given, what.clone(), |s, source| {
+            s.made
+                .get(&(revision.clone(), output.output.clone()))
+                .map(|made| Report {
+                    build: build.clone(),
+                    outcome: Outcome::Pass,
+                    files: made.files.clone(),
+                })
+                .ok_or_else(|| SeamError::absent(source, what))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::BuildTask;
+
+    use super::*;
+
+    fn site() -> OutputTask {
+        OutputTask {
+            output: OutputName::new("site"),
+            task: Some(BuildTask::new("site:make")),
+        }
+    }
+
+    /// An output a test scripted at a revision is restored with the build
+    /// identity given, a pass and its files, and the asking is kept.
+    #[test]
+    fn restore_answers_what_a_test_scripted() {
+        let build = FakeBuild::new();
+        let landed = Revision::new("a1");
+        build.made(
+            &landed,
+            &OutputName::new("site"),
+            Report {
+                build: BuildId::new("c3d4"),
+                outcome: Outcome::Fail,
+                files: vec!["dist/site".into()],
+            },
+        );
+        assert_eq!(
+            build.restore(&landed, &site(), &BuildId::new("b7e1")),
+            Ok(Report {
+                build: BuildId::new("b7e1"),
+                outcome: Outcome::Pass,
+                files: vec!["dist/site".into()],
+            })
+        );
+        let calls = build.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].op, BuildOp::Restore);
+        assert_eq!(
+            calls[0].given,
+            json!({
+                "revision": "a1",
+                "output": { "output": "site", "task": "site:make" },
+                "build": "b7e1",
+            })
+        );
+    }
+
+    /// An output no test scripted at the revision is absent, naming it.
+    #[test]
+    fn restore_of_an_output_not_scripted_is_absent() {
+        let build = FakeBuild::new();
+        let landed = Revision::new("a1");
+        build.made(
+            &Revision::new("b2"),
+            &OutputName::new("site"),
+            Report {
+                build: BuildId::new("b7e1"),
+                outcome: Outcome::Pass,
+                files: vec!["dist/site".into()],
+            },
+        );
+        match build.restore(&landed, &site(), &BuildId::new("b7e1")) {
+            Err(SeamError::Absent(a)) => assert_eq!(a.what, "output site at a1"),
+            other => panic!("answered {other:?}"),
+        }
     }
 }

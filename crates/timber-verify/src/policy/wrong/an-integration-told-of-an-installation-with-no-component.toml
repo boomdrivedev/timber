@@ -1,0 +1,6 @@
+# A name with no component before it.
+[installations.live]
+channel = "stable"
+
+[integrations.github]
+deployments = { only = ["live"] }

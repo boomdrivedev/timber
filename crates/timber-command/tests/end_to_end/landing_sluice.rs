@@ -1,0 +1,816 @@
+//! The landing seam bound to sluice's landings, each test on a scratch
+//! repository of its own: the suite's landing group over landing commits
+//! as sluice writes them and run records signed as its signers sign; which
+//! commits of a branch are landings, the revision whose gate judged each,
+//! and that no record sluice keeps of the branch is read, which only
+//! git's history proves; and a real landing by sluice itself. How the
+//! profile reads a record, a replay and a commit's trailers is its unit
+//! tests', and the host's copy of the remote, which it shares with the branch landing,
+//! is `landing_branch.rs`'s. Needs ssh-keygen, moon and sluice, so it is
+//! in the tools layer.
+
+use crate::scratch;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+
+use scratch::gate::{Gate, SIGNER};
+use scratch::recorder::{remote_file, Ran, Recorder};
+use scratch::{git_fails, moon_hash, moon_workspace, Scratch, Task, MAIN};
+use timber_command::profiles::landing::sluice::{as_written, Sluice};
+use timber_conformance::seams::landing::{self, LandingRig, Recorded};
+use timber_conformance::{run, Rig};
+use timber_seams::{
+    AskedCheck, Branch, Check, Digest, IsLanded, Landing, NamedResult, Outcome, Read, Revision,
+    SeamError, Verdict,
+};
+
+const SYSTEM: &str = "linux-x64";
+
+/// The stand-in for `sluice` that the rig's landing asks for checks, since
+/// the machine's own may be older than `sluice check` and would run them.
+const ASKED: &str = "sluice-asked";
+
+/// A scratch repository whose `main` sluice lands on the remote, the
+/// recorder of its landings, and the sluice landing over it.
+struct SluiceRig {
+    scratch: Scratch,
+    recorder: Recorder,
+    landing: Sluice,
+}
+
+impl SluiceRig {
+    fn new() -> SluiceRig {
+        let scratch = Scratch::new();
+        let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
+        let landing = Sluice::new(&scratch.repo.path, Some("origin".into()))
+            .sluice_program(scratch.path().join(ASKED));
+        SluiceRig {
+            scratch,
+            recorder,
+            landing,
+        }
+    }
+
+    /// Each signer's `results` recorded in one run record of `combination`.
+    fn record(&self, combination: &str, results: &[Recorded]) {
+        let mut signers: Vec<&str> = results.iter().map(|v| v.signer.as_str()).collect();
+        signers.sort_unstable();
+        signers.dedup();
+        for signer in signers {
+            let ran: Vec<Ran> = results
+                .iter()
+                .filter(|v| v.signer.as_str() == signer)
+                .map(|v| Ran::new(v.check.as_str(), v.build.as_str(), outcome(v.outcome)))
+                .collect();
+            self.recorder.record(signer, combination, SYSTEM, &ran);
+        }
+    }
+}
+
+fn outcome(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::Pass => "pass",
+        Outcome::Fail => "fail",
+    }
+}
+
+impl Rig for SluiceRig {
+    fn profile(&self) -> String {
+        "sluice".into()
+    }
+}
+
+impl LandingRig for SluiceRig {
+    fn landing(&self) -> &dyn Landing {
+        &self.landing
+    }
+
+    fn branch(&self) -> Branch {
+        Branch::new(MAIN)
+    }
+
+    fn records_verdicts(&self) -> bool {
+        true
+    }
+
+    /// `main` and sluice's run records are on the remote.
+    fn reads_a_remote(&self) -> bool {
+        true
+    }
+
+    /// One submission landed, and each signer's results recorded in one
+    /// run record of the combination that landed it.
+    fn landed(&self, verdicts: &[Recorded]) -> Revision {
+        let landed = self.recorder.land(1, true);
+        self.record(&landed.combination, verdicts);
+        Revision::new(&landed.commits[0])
+    }
+
+    /// One submission landed, its commit naming the revision before it.
+    fn judged(&self) -> Result<(Revision, Revision), &'static str> {
+        let judging = self.scratch.repo.head();
+        let landed = self.recorder.land(1, true);
+        Ok((Revision::new(&landed.commits[0]), Revision::new(judging)))
+    }
+
+    /// Each signer's results in one run record of the revision itself.
+    fn checked(&self, revision: &Revision, results: &[Recorded]) {
+        self.record(revision.as_str(), results);
+    }
+
+    fn runs_checks(&self) -> bool {
+        true
+    }
+
+    /// The stand-in written to print sluice's document of `answer`.
+    fn answers(&self, revision: &Revision, answer: &[AskedCheck]) {
+        let document = serde_json::json!({
+            "branch": MAIN,
+            "revision": revision,
+            "checks": answer,
+        });
+        let program = self.scratch.path().join(ASKED);
+        fs::write(
+            &program,
+            format!("#!/bin/sh\ncat <<'END'\n{document}\nEND\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The stand-in removed, and the operating system's words for a program
+    /// that is not there.
+    fn cannot_be_asked(&self) -> String {
+        fs::remove_file(self.scratch.path().join(ASKED)).unwrap();
+        std::io::Error::from_raw_os_error(2).to_string()
+    }
+
+    /// A commit no landing made.
+    fn not_landed(&self) -> Revision {
+        Revision::new(self.scratch.repo.git(&[
+            "commit-tree",
+            "HEAD^{tree}",
+            "-p",
+            "HEAD",
+            "-m",
+            "never landed",
+        ]))
+    }
+
+    /// The remote removed, and git's words for listing it.
+    fn unreachable(&self) -> String {
+        fs::remove_dir_all(&self.scratch.remote).unwrap();
+        git_fails(
+            &self.scratch.repo.path,
+            &["ls-remote", "origin", "refs/sluice/runs/*"],
+        )
+    }
+}
+
+fn main_branch() -> Branch {
+    Branch::new(MAIN)
+}
+
+/// Where a verdict was found: its path in the signer's ref.
+fn path_of(verdict: &Verdict) -> &str {
+    verdict.found.split_once(':').unwrap().1
+}
+
+#[test]
+fn the_landing_group_over_sluice() {
+    let report = run(landing::GROUP, &landing::scenarios(), &|| {
+        Box::new(SluiceRig::new())
+    });
+    assert_eq!(report.profile, "sluice");
+    assert!(report.not_applicable.is_empty(), "{report:?}");
+    report.assert();
+}
+
+/// sluice itself lands a submission whose gate requires one moon task,
+/// signing as `box`; the landing reads it.
+#[test]
+fn a_real_landing() {
+    let scratch = Scratch::new();
+    moon_workspace(
+        &scratch.repo,
+        &[Task::new("app", "test", "app.txt", true, 0)],
+    );
+    scratch.repo.commit("feat: the app and its test");
+    scratch.repo.push();
+    let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
+    let gate = Gate::new(&scratch, &recorder, &["app:test"]);
+    let landed = Revision::new(gate.land("x", &[("app/x.txt", "x")]));
+
+    let landing = Sluice::new(&scratch.repo.path, Some("origin".into()));
+    assert_eq!(
+        landing.landed(&main_branch(), &landed).map(|l| l.landed),
+        Ok(true)
+    );
+    let [verdict] =
+        <[Verdict; 1]>::try_from(landing.verdicts_of(&landed).unwrap().verdicts).unwrap();
+    assert_eq!(verdict.check.as_str(), "app:test");
+    assert_eq!(verdict.signer.as_str(), SIGNER);
+    assert_eq!(verdict.outcome, Outcome::Pass);
+    let at = scratch.clone_as("at-the-landing");
+    at.git(&["checkout", "-q", "--detach", landed.as_str()]);
+    assert_eq!(verdict.build.as_str(), moon_hash(&at.path, "app:test"));
+    assert!(verdict.found.starts_with("origin refs/sluice/runs/box:"));
+    let held = remote_file(&scratch.remote, "refs/sluice/runs/box", path_of(&verdict));
+    assert_eq!(as_written(&verdict.envelope), held);
+    assert_eq!(verdict.envelope.signatures[0].keyid, recorder.key(SIGNER).1);
+}
+
+impl SluiceRig {
+    /// Whether `branch` landed `revision`, and the judging revision its
+    /// landing names, as the remote says.
+    fn read(&self, branch: &str, revision: &str) -> (bool, Option<String>) {
+        read(&self.landing, branch, revision)
+    }
+
+    /// The parts `landed` is unreadable with, of `revision` on `main`, each
+    /// of `says` among them.
+    fn unreadable(&self, revision: &str, says: &[&str]) {
+        self.unreadable_in("Sluice-Judged-At", revision, says);
+    }
+
+    /// The same, where the trailer that cannot be read is `trailer`.
+    fn unreadable_in(&self, trailer: &str, revision: &str, says: &[&str]) {
+        match self
+            .landing
+            .landed(&main_branch(), &Revision::new(revision))
+        {
+            Err(SeamError::Unreadable(u)) => {
+                let words = format!("{} {}", u.what, u.said.unwrap_or_default());
+                for part in [revision, trailer].iter().chain(says) {
+                    assert!(words.contains(part), "{words:?} does not say {part:?}");
+                }
+            }
+            other => panic!("{revision} was answered {other:?}"),
+        }
+    }
+}
+
+/// Whether `branch` landed `revision`, and the judging revision its
+/// landing names, as `landing` reads it from the source.
+fn read(landing: &Sluice, branch: &str, revision: &str) -> (bool, Option<String>) {
+    let IsLanded {
+        landed,
+        judging,
+        read,
+        ..
+    } = landing
+        .landed(&Branch::new(branch), &Revision::new(revision))
+        .unwrap();
+    assert_eq!(read, Read::Source);
+    (landed, judging.map(|j| j.to_string()))
+}
+
+const NOT_LANDED: (bool, Option<String>) = (false, None);
+
+/// Landed, `judging` named as the revision whose gate judged it.
+fn judged_at(judging: &str) -> (bool, Option<String>) {
+    (true, Some(judging.into()))
+}
+
+#[test]
+fn each_commit_of_a_landing_of_two_entries_is_landed() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(2, true);
+    assert_eq!(landed.commits.len(), 2);
+    for commit in &landed.commits {
+        assert!(rig.read(MAIN, commit).0, "{commit} is not landed");
+    }
+}
+
+#[test]
+fn a_commit_sluice_did_not_land_is_not_landed() {
+    let rig = SluiceRig::new();
+    let before = rig.scratch.repo.head();
+    rig.recorder.land(1, true);
+    assert_eq!(rig.read(MAIN, &before), NOT_LANDED);
+}
+
+#[test]
+fn a_landing_begun_and_not_finished_is_not_landed() {
+    let rig = SluiceRig::new();
+    let begun = rig.recorder.land(1, false);
+    assert_eq!(rig.read(MAIN, &begun.commits[0]), NOT_LANDED);
+}
+
+#[test]
+fn a_push_outside_sluice_is_not_landed() {
+    let rig = SluiceRig::new();
+    let pushed = rig.recorder.owners_push();
+    assert_eq!(rig.read(MAIN, &pushed), NOT_LANDED);
+}
+
+#[test]
+fn an_entrys_own_commit_is_not_landed() {
+    let rig = SluiceRig::new();
+    let base = rig.scratch.repo.head();
+    let entry = rig.recorder.entry("feat: an entry\n\nSluice-Submission: 7");
+    let landed = rig.recorder.land_entries(&[&entry], true, &[&base]);
+    assert_eq!(rig.read(MAIN, &landed.commits[0]), judged_at(&base));
+    assert_eq!(rig.read(MAIN, &entry), NOT_LANDED);
+
+    // A merge that names a submission, and that main holds only through a
+    // landing's second parent, is no landing of main's.
+    let from = rig.scratch.repo.head();
+    let inner = rig.recorder.land(1, false).commits.remove(0);
+    let outer = rig.recorder.land_entries(&[&inner], true, &[&from]);
+    assert_eq!(rig.read(MAIN, &outer.commits[0]), judged_at(&from));
+    assert_eq!(rig.read(MAIN, &inner), NOT_LANDED);
+}
+
+#[test]
+fn a_landing_of_the_base_is_landed_on_a_bolt() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true).commits.remove(0);
+    rig.recorder.bolt("bolt/x", &landed);
+    assert!(rig.read("bolt/x", &landed).0);
+}
+
+#[test]
+fn two_entries_of_one_push_name_the_pushs_base() {
+    let rig = SluiceRig::new();
+    let base = rig.scratch.repo.head();
+    let landed = rig.recorder.land(2, true).commits;
+    assert_eq!(
+        rig.scratch
+            .repo
+            .git(&["rev-parse", &format!("{}^1", landed[1])]),
+        landed[0]
+    );
+    for commit in &landed {
+        assert_eq!(rig.read(MAIN, commit), judged_at(&base));
+    }
+}
+
+#[test]
+fn a_bolts_opening_landing_names_the_revision_of_main_it_was_cut_from() {
+    let rig = SluiceRig::new();
+    let main = rig.scratch.repo.head();
+    rig.recorder.bolt("bolt/x", &main);
+    let opening = rig.recorder.land(1, true).commits.remove(0);
+    assert_eq!(rig.read("bolt/x", &opening), judged_at(&main));
+    assert_eq!(rig.read("bolt/x", &main), NOT_LANDED);
+    assert_eq!(rig.read(MAIN, &opening), NOT_LANDED);
+}
+
+#[test]
+fn the_landing_after_a_push_outside_sluice_names_the_pushed_revision() {
+    let rig = SluiceRig::new();
+    rig.recorder.land(1, true);
+    let pushed = rig.recorder.owners_push();
+    let next = rig.recorder.land(1, true).commits.remove(0);
+    assert_eq!(rig.read(MAIN, &pushed), NOT_LANDED);
+    assert_eq!(rig.read(MAIN, &next), judged_at(&pushed));
+}
+
+#[test]
+fn a_repositorys_opening_landing_names_the_revision_before_it() {
+    let rig = SluiceRig::new();
+    let before = rig.scratch.repo.head();
+    let opening = rig.recorder.land(1, true).commits.remove(0);
+    assert_eq!(rig.read(MAIN, &before), NOT_LANDED);
+    assert_eq!(rig.read(MAIN, &opening), judged_at(&before));
+}
+
+#[test]
+fn a_landing_commit_that_names_none_is_landed_with_none() {
+    let rig = SluiceRig::new();
+    let entry = rig.recorder.entry("feat: an entry");
+    let landed = rig.recorder.land_entries(&[&entry], true, &[]);
+    assert_eq!(rig.read(MAIN, &landed.commits[0]), (true, None));
+}
+
+/// The signed results that a landing commit names are read from its
+/// trailers, none where it says that it names none, and a commit that is no
+/// landing of the branch names none
+/// (timber-reads-each-landing-from-its-landing-commit-alone).
+#[test]
+fn a_landing_commit_names_its_signed_results() {
+    let rig = SluiceRig::new();
+    let (site, cli) = (Digest::of(b"one result"), Digest::of(b"another"));
+    let landed = rig.recorder.land_naming(&[
+        &format!("site:release@darwin-arm64 {site}"),
+        &format!("cli:dist@linux-x64 {cli}"),
+    ]);
+    let results = |revision: &str| {
+        rig.landing
+            .landed(&main_branch(), &Revision::new(revision))
+            .unwrap()
+            .results
+    };
+    let named = |check: &str, system: &str, digest: Digest| NamedResult {
+        check: Check::new(check),
+        system: system.into(),
+        digest,
+    };
+    assert_eq!(
+        results(&landed),
+        [
+            named("site:release", "darwin-arm64", site),
+            named("cli:dist", "linux-x64", cli),
+        ]
+    );
+    let pushed = rig.recorder.owners_push();
+    assert_eq!(results(&pushed), []);
+
+    let none = rig.recorder.land_naming(&["none"]);
+    assert_eq!(results(&none), []);
+}
+
+/// A landing whose trailer cannot be read is never answered as one that
+/// names no result.
+#[test]
+fn a_landing_whose_signed_result_cannot_be_read_is_unreadable() {
+    let rig = SluiceRig::new();
+    let short = "site:release@darwin-arm64 sha256:4be1";
+    let landed = rig.recorder.land_naming(&[short]);
+    rig.unreadable_in("Sluice-Signed-Result", &landed, &[short]);
+}
+
+#[test]
+fn a_judging_revision_off_the_line_is_unreadable() {
+    let rig = SluiceRig::new();
+    let entry = rig.recorder.entry("feat: an entry");
+    let landed = rig.recorder.land_entries(&[&entry], true, &[&entry]);
+    rig.unreadable(
+        &landed.commits[0],
+        &[&entry, "off the commit's first-parent line"],
+    );
+}
+
+#[test]
+fn a_judging_revision_the_repository_does_not_hold_is_unreadable() {
+    let rig = SluiceRig::new();
+    // A ref's name is no commit's id, though git resolves it.
+    for named in ["4f2a9c14f2a9c14f2a9c14f2a9c14f2a9c14f2a9", MAIN] {
+        let entry = rig.recorder.entry("feat: an entry");
+        let landed = rig.recorder.land_entries(&[&entry], true, &[named]);
+        rig.unreadable(
+            &landed.commits[0],
+            &[named, "no commit the repository holds"],
+        );
+    }
+}
+
+#[test]
+fn two_judging_revisions_are_unreadable() {
+    let rig = SluiceRig::new();
+    let first = rig.scratch.repo.head();
+    let second = rig.recorder.land(1, true).commits.remove(0);
+    let entry = rig.recorder.entry("feat: an entry");
+    let landed = rig
+        .recorder
+        .land_entries(&[&entry], true, &[&first, &second]);
+    rig.unreadable(&landed.commits[0], &[&first, &second]);
+}
+
+#[test]
+fn a_landing_commit_no_log_names_is_landed() {
+    let rig = SluiceRig::new();
+    let base = rig.scratch.repo.head();
+    let landed = rig.recorder.land(1, true).commits.remove(0);
+    rig.recorder.push_log("");
+    assert_eq!(rig.read(MAIN, &landed), judged_at(&base));
+}
+
+#[test]
+fn a_log_naming_a_landing_the_branch_does_not_hold_lands_nothing() {
+    let rig = SluiceRig::new();
+    let from = rig.scratch.repo.head();
+    let begun = rig.recorder.land(1, false).commits.remove(0);
+    rig.recorder.push_log(&format!(
+        "{{\"schema\":\"sluice/log@1\",\"event\":\"landing\",\"ids\":[1],\"from\":\"{from}\",\"to\":\"{begun}\"}}\n\
+         {{\"schema\":\"sluice/log@1\",\"event\":\"landed\",\"ids\":[1],\"to\":\"{begun}\"}}\n"
+    ));
+    assert_eq!(rig.read(MAIN, &begun), NOT_LANDED);
+}
+
+#[test]
+fn a_copy_of_the_state_is_deleted_by_the_next_read() {
+    const STATE: &str = "refs/timber/landing/sluice/state/";
+    let rig = SluiceRig::new();
+    let landed = rig.landed(&[]);
+    rig.recorder.push_log("");
+    let left_by_an_earlier_timber = || {
+        rig.scratch
+            .repo
+            .git(&["update-ref", &format!("{STATE}{MAIN}"), "HEAD"])
+    };
+    let held = || rig.scratch.repo.git(&["for-each-ref", STATE]);
+
+    left_by_an_earlier_timber();
+    assert_ne!(held(), "");
+    rig.landing.landed(&main_branch(), &landed).unwrap();
+    assert_eq!(held(), "", "landed left a copy of the state");
+
+    left_by_an_earlier_timber();
+    rig.landing.verdicts_of(&landed).unwrap();
+    assert_eq!(held(), "", "verdicts-of left a copy of the state");
+}
+
+/// With no remote bound the branch is the repository's own, and sluice's
+/// files on the host are never opened: they hold no line of sluice's here.
+#[test]
+fn a_branch_on_one_host_is_read_from_its_own_branch() {
+    let scratch = Scratch::new();
+    let recorder = Recorder::new(&scratch.repo, false, &scratch.path().join("keys"));
+    let base = scratch.repo.head();
+    let landed = recorder.land(1, true).commits.remove(0);
+    let records = scratch.repo.path.join(".git/sluice").join(MAIN);
+    fs::create_dir_all(&records).unwrap();
+    fs::write(records.join("log.jsonl"), "not a line of sluice's\n").unwrap();
+    let landing = Sluice::new(&scratch.repo.path, None);
+    assert_eq!(read(&landing, MAIN, &landed), judged_at(&base));
+    assert_eq!(read(&landing, MAIN, &base), NOT_LANDED);
+}
+
+/// A bolt's branch that is deleted once timber listed it, as a bolt's is
+/// when it merges, is read as it was listed.
+#[test]
+fn a_branch_deleted_while_timber_reads_is_read_as_listed() {
+    let rig = SluiceRig::new();
+    let base = rig.scratch.repo.head();
+    rig.recorder.bolt("bolt/ends", &base);
+    let landed = rig.recorder.land(1, true).commits.remove(0);
+    let host = rig.scratch.checkout_of_main("host");
+    git_fails(&host.path, &["cat-file", "-e", &landed]);
+    let landing = Sluice::new(&host.path, Some("origin".into())).git_program(
+        rig.scratch
+            .git_before_a_fetch("git update-ref -d refs/heads/bolt/ends"),
+    );
+    assert_eq!(read(&landing, "bolt/ends", &landed), judged_at(&base));
+    assert_eq!(
+        host.git(&["rev-parse", "refs/timber/landing/heads/bolt/ends"]),
+        landed
+    );
+    assert_eq!(rig.scratch.looks(), 1);
+
+    // The next read is of the remote as it is by then.
+    assert_eq!(read(&landing, "bolt/ends", &landed), NOT_LANDED);
+    assert_eq!(host.git(&["for-each-ref", "refs/timber/landing/"]), "");
+}
+
+/// What verdicts-of answers a host that holds no record, where the shell
+/// that `moves` makes runs in the remote between timber's listing and its
+/// fetch: the one verdict of the record listed.
+fn verdicts_as_listed(moves: impl Fn(&SluiceRig) -> String) {
+    const RECORDS: &str = "refs/sluice/runs/box";
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true);
+    let results = [Ran::new("app:test", &"a".repeat(64), "pass")];
+    let (path, _) = rig
+        .recorder
+        .record("box", &landed.combination, SYSTEM, &results);
+    let remote = |args: &[&str]| scratch::git(&rig.scratch.remote, args);
+    let listed = remote(&["rev-parse", RECORDS]);
+    let before = moves(&rig);
+    remote(&["update-ref", RECORDS, &listed]);
+    let host = rig.scratch.checkout_of_main("host");
+    git_fails(&host.path, &["cat-file", "-e", &listed]);
+    let landing = Sluice::new(&host.path, Some("origin".into()))
+        .git_program(rig.scratch.git_before_a_fetch(&before));
+    let answer = landing
+        .verdicts_of(&Revision::new(&landed.commits[0]))
+        .unwrap();
+    assert_eq!(answer.read, Read::Source);
+    let [verdict] = <[Verdict; 1]>::try_from(answer.verdicts).unwrap();
+    assert_eq!(path_of(&verdict), path);
+    assert_eq!(
+        host.git(&["rev-parse", "refs/timber/landing/sluice/runs/box"]),
+        listed
+    );
+    assert_eq!(rig.scratch.looks(), 1);
+}
+
+#[test]
+fn a_record_added_while_timber_reads_leaves_the_records_as_listed() {
+    verdicts_as_listed(|rig| {
+        let results = [Ran::new("app:lint", &"b".repeat(64), "pass")];
+        rig.recorder
+            .record("box", &"c".repeat(40), SYSTEM, &results);
+        let added = scratch::git(&rig.scratch.remote, &["rev-parse", "refs/sluice/runs/box"]);
+        format!("git update-ref refs/sluice/runs/box {added}")
+    });
+}
+
+#[test]
+fn records_replaced_while_timber_reads_are_read_as_listed() {
+    verdicts_as_listed(|_| format!("git update-ref refs/sluice/runs/box {MAIN}"));
+}
+
+#[test]
+fn records_deleted_while_timber_reads_are_read_as_listed() {
+    verdicts_as_listed(|_| "git update-ref -d refs/sluice/runs/box".into());
+}
+
+/// A file under a signer's ref that is no record sluice writes is none of the
+/// verdicts: one under the tested commit is answered beside them with its
+/// signer, and one under another, where a replay has every record read, is
+/// passed over. The landing names each once.
+#[test]
+fn a_record_that_cannot_be_read_is_passed_over_and_named() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true);
+    let (key, replayed) = ("a".repeat(64), "b".repeat(64));
+    let other = "0123456789".repeat(4);
+    let earlier = [Ran::new("app:lint", &replayed, "pass")];
+    rig.recorder.record("box", &other, SYSTEM, &earlier);
+    let results = [
+        Ran::new("app:test", &key, "pass"),
+        Ran::replayed("app:lint", &replayed),
+    ];
+    rig.recorder
+        .record("box", &landed.combination, SYSTEM, &results);
+    let revision = Revision::new(&landed.commits[0]);
+    let read = rig.landing.verdicts_of(&revision).unwrap();
+    assert_eq!(read.verdicts.len(), 2);
+    assert_eq!(rig.landing.passed_over(), []);
+
+    let broken: Vec<String> = [&landed.combination, &other]
+        .iter()
+        .map(|at| format!("{at}/{SYSTEM}/ffffffffffffffff.json"))
+        .collect();
+    for path in &broken {
+        rig.recorder.add("forge", path, b"no record");
+    }
+    let landing = Sluice::new(&rig.scratch.repo.path, Some("origin".into()));
+    for _ in 0..2 {
+        let answered = landing.verdicts_of(&revision).unwrap();
+        assert_eq!(answered.verdicts, read.verdicts);
+        let [unread] = answered.unread.as_slice() else {
+            panic!("not the tested commit's alone: {:?}", answered.unread)
+        };
+        assert_eq!(unread.signer.as_str(), "forge");
+        assert!(unread.of_revision, "{unread:?}");
+        assert!(unread.why.to_string().contains(&broken[0]), "{unread:?}");
+        let named = landing.passed_over();
+        assert_eq!(named.len(), 2, "{named:?}");
+        for path in &broken {
+            let says = |not: &SeamError| not.to_string().contains(path.as_str());
+            assert!(named.iter().any(says), "{path}: {named:?}");
+        }
+    }
+}
+
+/// A signer's ref that names a file, a tag of one or a folder holds no commit
+/// of records: it is answered as that signer's record that cannot be read, and
+/// every other signer's records are read. One that names a tag of a commit
+/// holds that commit's.
+#[test]
+fn a_ref_that_points_at_no_commit_is_passed_over_and_named() {
+    let rig = SluiceRig::new();
+    let landed = rig.recorder.land(1, true);
+    let results = [Ran::new("app:test", &"a".repeat(64), "pass")];
+    rig.recorder
+        .record("box", &landed.combination, SYSTEM, &results);
+    let remote = |args: &[&str]| scratch::git(&rig.scratch.remote, args);
+    let commit = remote(&["rev-parse", "refs/sluice/runs/box"]);
+    let tree = remote(&["rev-parse", &format!("{commit}^{{tree}}")]);
+    let listed = remote(&["ls-tree", "-r", &commit]);
+    let file = listed.split_whitespace().nth(2).unwrap().to_string();
+    for (name, object) in [("of-a-file", &file), ("of-a-commit", &commit)] {
+        remote(&["tag", "-a", "-m", "a tag", name, object]);
+    }
+    for (signer, object) in [
+        ("file", file.as_str()),
+        ("folder", tree.as_str()),
+        ("tag", "refs/tags/of-a-file"),
+        ("whole", "refs/tags/of-a-commit"),
+    ] {
+        let object = remote(&["rev-parse", object]);
+        remote(&["update-ref", &format!("refs/sluice/runs/{signer}"), &object]);
+    }
+    let answered = rig
+        .landing
+        .verdicts_of(&Revision::new(&landed.commits[0]))
+        .unwrap();
+    assert_eq!(answered.read, Read::Source);
+    let by: Vec<&str> = answered
+        .verdicts
+        .iter()
+        .map(|v| v.signer.as_str())
+        .collect();
+    assert_eq!(by, ["box", "whole"]);
+    let under_none = answered.unread.iter().all(|r| !r.of_revision);
+    assert!(under_none, "{:?}", answered.unread);
+    let unread: Vec<&str> = answered.unread.iter().map(|r| r.signer.as_str()).collect();
+    assert_eq!(unread, ["file", "folder", "tag"]);
+    let named = rig.landing.passed_over();
+    assert_eq!(named.len(), 3, "{named:?}");
+    for (not, signer) in named.iter().zip(unread) {
+        let said = not.to_string();
+        let whose = format!("could not read origin refs/sluice/runs/{signer}; ");
+        assert!(said.contains(&whose), "{said}");
+        assert!(said.ends_with("points at no commit"), "{said}");
+    }
+}
+
+/// The results at a landed revision are those of the signed records under
+/// it: a check recorded after the landing and no verdict of the merge; no
+/// record there whose statement names another combination; those of a
+/// combination that landed as the revision itself; a replay as the pass
+/// that ran; as last fetched once the remote is gone; and none where no
+/// remote is bound (58, 59, 78).
+#[test]
+fn the_results_at_a_landed_revision() {
+    let scratch = Scratch::new();
+    let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
+    let (built, tools, e2e) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
+    let named = |verdicts: &[Verdict]| -> Vec<(String, String, Outcome)> {
+        verdicts
+            .iter()
+            .map(|v| (v.check.to_string(), v.signer.to_string(), v.outcome))
+            .collect()
+    };
+    let passed = |check: &str, signer: &str| (check.to_string(), signer.to_string(), Outcome::Pass);
+    let landing = Sluice::new(&scratch.repo.path, Some("origin".into()));
+
+    let landed = recorder.land(1, true);
+    let revision = Revision::new(&landed.commits[0]);
+    let merge = [Ran::new("cli:test", &built, "pass")];
+    recorder.record("box", &landed.combination, SYSTEM, &merge);
+    assert_eq!(landing.checks_at(&revision).unwrap().verdicts, []);
+
+    // A check that ran once the revision had landed.
+    let ran = [Ran::new("cli:test-tools", &tools, "pass")];
+    let (path, bytes) = recorder.record("forge", revision.as_str(), SYSTEM, &ran);
+    let results = landing.checks_at(&revision).unwrap();
+    assert_eq!(results.read, Read::Source);
+    assert_eq!(
+        named(&results.verdicts),
+        [passed("cli:test-tools", "forge")],
+        "the merge's verdict is none of them"
+    );
+    assert_eq!(as_written(&results.verdicts[0].envelope), bytes);
+    assert_eq!(path_of(&results.verdicts[0]), path);
+    assert_eq!(
+        named(&landing.verdicts_of(&revision).unwrap().verdicts),
+        [passed("cli:test", "box")]
+    );
+
+    // A record at the revision's path whose statement names another.
+    let other = "0123456789".repeat(4);
+    let (_, bytes) = recorder.record("forge", &other, SYSTEM, &merge);
+    let moved = format!("{revision}/{SYSTEM}/0123456789abcdef.json");
+    recorder.add("forge", &moved, &bytes);
+    assert_eq!(landing.checks_at(&revision).unwrap(), results);
+
+    // A replay is the pass that ran, of another combination, with its own
+    // signer's envelope; one with no such pass answers nothing.
+    let first = [Ran::new("cli:test-e2e", &e2e, "pass")];
+    let (_, by_box) = recorder.record("box", &other, SYSTEM, &first);
+    let replays = [
+        Ran::replayed("cli:test-e2e", &e2e),
+        Ran::replayed("cli:test-perf", &"d".repeat(64)),
+    ];
+    recorder.record("forge", revision.as_str(), SYSTEM, &replays);
+    let replayed = landing.checks_at(&revision).unwrap().verdicts;
+    assert_eq!(
+        named(&replayed),
+        [
+            passed("cli:test-tools", "forge"),
+            passed("cli:test-e2e", "box")
+        ]
+    );
+    assert_eq!(as_written(&replayed[1].envelope), by_box);
+
+    // A combination that landed as the revision itself.
+    scratch.repo.write("itself.txt", "itself");
+    scratch.repo.commit("feat: tested and landed as itself");
+    scratch.repo.push();
+    let itself = Revision::new(scratch.repo.head());
+    recorder.record("box", itself.as_str(), SYSTEM, &merge);
+    assert_eq!(
+        named(&landing.checks_at(&itself).unwrap().verdicts),
+        [passed("cli:test", "box")]
+    );
+
+    let unbound = Sluice::new(&scratch.repo.path, None);
+    assert_eq!(unbound.checks_at(&revision).unwrap().verdicts, []);
+
+    // The remote gone: the copy as last fetched, with git's words; and
+    // unreadable with them where there is no copy.
+    fs::remove_dir_all(&scratch.remote).unwrap();
+    let words = git_fails(
+        &scratch.repo.path,
+        &["ls-remote", "origin", "refs/sluice/*"],
+    );
+    let kept = landing.checks_at(&revision).unwrap();
+    assert_eq!(kept.verdicts, replayed);
+    assert!(
+        matches!(&kept.read, Read::Kept { said, .. } if *said == words),
+        "{:?}",
+        kept.read
+    );
+    let never = Scratch::new();
+    let landed = Recorder::new(&never.repo, true, &never.path().join("keys")).land(1, true);
+    fs::remove_dir_all(&never.remote).unwrap();
+    let landing = Sluice::new(&never.repo.path, Some("origin".into()));
+    let not = landing.checks_at(&Revision::new(&landed.commits[0]));
+    assert!(matches!(not, Err(SeamError::Unreadable(_))), "{not:?}");
+}

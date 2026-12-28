@@ -1,6 +1,5 @@
 [package]
 name = "timber-core"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "What timber does with its seams: Part A of the statement, naming no tool (rule core.1)."
@@ -8,12 +7,12 @@ description = "What timber does with its seams: Part A of the statement, naming 
 [dependencies]
 timber-seams = { path = "../timber-seams" }
 timber-verify = { path = "../timber-verify" }
-# A store's head's root, written in base64 as its checkpoint writes it.
-base64.workspace = true
 anyhow.workspace = true
+base64.workspace = true
 git-cliff-core.workspace = true
 git2.workspace = true
 glob.workspace = true
+jiff.workspace = true
 regex.workspace = true
 semver.workspace = true
 serde.workspace = true
@@ -28,6 +27,7 @@ weir-sign.workspace = true
 timber-fakes = { path = "../timber-fakes" }
 tempfile.workspace = true
 proptest.workspace = true
+insta.workspace = true
 # Keys made in the tests of a machine's report: an ssh-ed25519 key and a
 # P-256 key, as a machine's SSH key and its key in KMS sign.
 ssh-key.workspace = true

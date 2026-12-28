@@ -1,0 +1,3 @@
+# A setting for releases, and no release.
+[integrations.github]
+draft = true

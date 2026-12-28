@@ -1,7 +1,8 @@
-//! The WebAssembly module's one function as plain Rust, so the crate's
-//! native tests run it: an export's documents, the trusted root and the
+//! The WebAssembly module's two functions as plain Rust, so the crate's
+//! native tests run them. [`moves`] checks one channel's moves from their
+//! signed records. [`verify`] checks a drive's export: its documents, the trusted root and the
 //! moment of the check, each as text, checked by the one check of an
-//! export, and the answer as the text that `timber verify --export
+//! export, with the answer as the text that `timber verify --export
 //! --json` prints for the same three
 //! (the-page-checks-each-link-of-a-history-as-it-opens,
 //! booms-webassembly-judge-speaks-json-text-to-a-javascript-host). It
@@ -12,9 +13,12 @@
 
 use std::collections::BTreeMap;
 
+use serde::Serialize;
 use timber_seams::{answer_json, SeamError, SeamResult, Source};
 
 use crate::export::{verify_export, ExportDocument, ExportVerified};
+use crate::followed::{self, Followed, Records};
+use crate::policy::trusted;
 use crate::profiles::signer::{unreaching, workflow::Root};
 use crate::trust::{self, unreadable};
 
@@ -29,16 +33,81 @@ const EXPORT: &str = "export";
 /// The name an answer gives the moment of the check.
 const AT: &str = "at";
 
+/// The name an answer gives the records of a channel's moves, which the
+/// module is given as JSON text.
+const RECORDS: &str = "records";
+
+/// The name an answer gives Sigstore's trusted root, which the module is
+/// given as text.
+const SIGSTORE: &str = "sigstore";
+
+/// `answer` as the module gives each: the pretty JSON of its one form and
+/// a newline, as the binary prints it.
+fn text_of<T: Serialize>(answer: &SeamResult<T>) -> String {
+    let mut text = serde_json::to_string_pretty(&answer_json(answer))
+        .expect("an answer's JSON value writes as text");
+    text.push('\n');
+    text
+}
+
+/// `at` as the moment of the check; unreadable naming it where it is none.
+fn moment_of(at: &str) -> SeamResult<jiff::Timestamp> {
+    at.parse().map_err(|e| {
+        SeamError::unreadable(
+            &Source::host(AT),
+            AT,
+            Some(format!("{at:?} is no RFC 3339 moment: {e}")),
+        )
+    })
+}
+
+/// The moves of one channel, checked from signed records alone
+/// ([`followed::moves`]): `records`, the JSON text of [`Records`], under
+/// `sigstore`, the text of Sigstore's trusted root, empty for the
+/// public-good instance, at the moment `at`, in RFC 3339; the answer as
+/// [`verify`] gives its own.
+///
+/// The anchors are the caller's own: the repository, its branch, the
+/// component and the channel in `records`, and `sigstore` and `at` beside
+/// them. A caller takes them from its own follow, never from whoever gave
+/// it the records, since a record counts only against them.
+pub fn moves(records: &str, sigstore: &str, at: &str) -> String {
+    text_of(&check_moves(records, sigstore, at))
+}
+
+/// The answer [`moves`] writes: unreadable naming `at`, `sigstore` or
+/// `records`, in that order, where one does not read, and otherwise the
+/// check of the moves.
+fn check_moves(records: &str, sigstore: &str, at: &str) -> SeamResult<Followed> {
+    let moment = moment_of(at)?;
+    let root = if sigstore.is_empty() {
+        Root::public_good()
+    } else {
+        let trusted = trusted(sigstore.as_bytes()).map_err(|said| {
+            let said = format!("it is no trusted root of Sigstore's form: {said}");
+            SeamError::unreadable(&Source::host(SIGSTORE), SIGSTORE, Some(said))
+        })?;
+        Root::new(trusted, "the Sigstore instance of the trusted root given")
+    };
+    let records: Records = serde_json::from_str(records).map_err(|e| {
+        SeamError::unreadable(
+            &Source::host(RECORDS),
+            RECORDS,
+            Some(format!(
+                "the records are the JSON text of an object of a channel's anchors and its \
+                 signed records: {e}"
+            )),
+        )
+    })?;
+    followed::moves(&records, &root, moment.as_second())
+}
+
 /// `export`, the JSON text of an object that maps each document's file
 /// name to its text, checked under the trusted root whose text is `trust`
 /// at the moment `at`, in RFC 3339; the answer as the pretty JSON of its
 /// one form and a newline, as the binary prints it.
 pub fn verify(export: &str, trust: &str, at: &str) -> String {
-    let answer = check(export, trust, at);
-    let mut text = serde_json::to_string_pretty(&answer_json(&answer))
-        .expect("an answer's JSON value writes as text");
-    text.push('\n');
-    text
+    text_of(&check(export, trust, at))
 }
 
 /// The answer [`verify`] writes: unreadable naming `at` where it is no
@@ -49,13 +118,7 @@ pub fn verify(export: &str, trust: &str, at: &str) -> String {
 /// binary answers a folder with none; and otherwise the check of its
 /// documents, in the order of their file names.
 fn check(export: &str, trust: &str, at: &str) -> SeamResult<ExportVerified> {
-    let moment: jiff::Timestamp = at.parse().map_err(|e| {
-        SeamError::unreadable(
-            &Source::host(AT),
-            AT,
-            Some(format!("{at:?} is no RFC 3339 moment: {e}")),
-        )
-    })?;
+    let moment = moment_of(at)?;
     if toml::from_str::<toml::Table>(trust).is_ok_and(|table| table.contains_key("sigstore")) {
         return Err(unreadable(
             TRUST,
@@ -100,7 +163,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::export::{chain_of, Document, Event};
+    use crate::events::{self as store, v1, v2};
+    use crate::export::{chain_of, Document, Event, HEADS_DOMAIN};
     use crate::profiles::signer::host_key::{pae, NAMESPACE};
 
     /// The moment of the check: 2026-12-03T12:34:56Z.
@@ -177,19 +241,48 @@ mod tests {
                 material: None,
             },
         );
+        as_written(
+            number,
+            v1::Promoted {
+                channel: v1::Channel("stable".into()),
+                component: v1::Component("lib".into()),
+                digest: v1::Digest(envelope.digest().to_string()),
+                envelope: v1::Envelope(STANDARD.encode(canonical(&envelope))),
+                index: v1::Digest(index.to_string()),
+                predecessor: None,
+                repository: v1::Repository("acme/app".into()),
+            },
+        )
+    }
+
+    /// `written`, an event of timber's store, as event `number` of an
+    /// export: its name and its arguments as the store writes them.
+    fn as_written(number: u64, written: impl Into<store::Event>) -> Event {
+        let written: store::Event = written.into();
         Event {
-            name: "v1.Promoted".into(),
-            args: json!({
-                "repository": "acme/app",
-                "component": "lib",
-                "channel": "stable",
-                "index": index,
-                "digest": envelope.digest(),
-                "predecessor": null,
-                "envelope": STANDARD.encode(canonical(&envelope)),
-            }),
+            name: written.name().into(),
+            args: written.args(),
             ..event(number)
         }
+    }
+
+    /// Event `number` of timber's store that carries no claim, as the store
+    /// writes it: the start of an apply of `production`.
+    fn no_step(number: u64) -> Event {
+        as_written(
+            number,
+            v2::ApplyStarted {
+                at: "2026-12-07T09:25:07Z".into(),
+                by: v2::ApplyStartedBy::Cloud,
+                channel: v2::Channel("stable".into()),
+                component: v2::Component("lib".into()),
+                index: v2::Digest(Digest::of(b"an index").to_string()),
+                installation: v2::Installation("production".into()),
+                repository: v2::Repository("acme/app".into()),
+                try_: 1,
+                wait_until: "2026-12-07T09:30:07Z".into(),
+            },
+        )
     }
 
     /// The document of `store`, of `class`, with `events`, and a head at
@@ -205,7 +298,7 @@ mod tests {
             included: Vec::new(),
         };
         let roots = chain_of(&document).roots;
-        let origin = document.origin();
+        let origin = document.origin(HEADS_DOMAIN);
         document.heads = heads
             .iter()
             .map(|(size, seed)| {
@@ -219,7 +312,11 @@ mod tests {
     /// timber's store: a promotion signed by ops at event 2, of 3, its
     /// heads at 2 and 3 signed by `seed` for the second.
     fn timber(second: [u8; 32]) -> String {
-        let events = vec![event(1), promoted(2, &Digest::of(b"an index")), event(3)];
+        let events = vec![
+            no_step(1),
+            promoted(2, &Digest::of(b"an index")),
+            no_step(3),
+        ];
         document(
             "timber_d1",
             "TimberStore",
@@ -447,6 +544,86 @@ mod tests {
                 "{sigstore}"
             );
             assert!(text.contains("the module reads no file"), "{text}");
+        }
+    }
+
+    /// Records of no moves and no policy record.
+    const NO_RECORDS: &str = r#"{"repository": "acme/shop", "branch": "main",
+        "channel": "beta", "moves": [], "policies": [], "files": {},
+        "indexes": {}, "claims": []}"#;
+
+    /// A trusted root of Sigstore's form: the public-good instance's.
+    const TRUSTED: &str = sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT;
+
+    #[test]
+    fn records_that_do_not_read_are_unreadable() {
+        let with = |from: &str, to: &str| {
+            assert!(NO_RECORDS.contains(from), "{from}");
+            NO_RECORDS.replace(from, to)
+        };
+        for records in [
+            "[]".into(),
+            "no JSON".into(),
+            String::new(),
+            "{}".into(),
+            with("\"moves\": []", "\"moves\": [\"no envelope\"]"),
+            with("\"moves\": []", "\"moves\": [\"e30=\"]"),
+            with("\"files\": {}", "\"files\": {\"no digest\": \"\"}"),
+            with("\"claims\": []", "\"claims\": [], \"another\": 1"),
+        ] {
+            assert_eq!(
+                unread(&moves(&records, "", AT_MOMENT)),
+                ("records".into(), "records".into()),
+                "{records}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sigstore_root_of_no_form_is_unreadable() {
+        for sigstore in ["{", "{}", "[]", "no JSON"] {
+            assert_eq!(
+                unread(&moves(NO_RECORDS, sigstore, AT_MOMENT)),
+                ("sigstore".into(), "sigstore".into()),
+                "{sigstore}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_moves_moment_that_is_none_is_unreadable() {
+        assert_eq!(
+            unread(&moves(NO_RECORDS, "", "yesterday")),
+            ("at".into(), "at".into())
+        );
+    }
+
+    /// Records that read are checked, under the public-good instance where
+    /// `sigstore` is empty and under the root given otherwise.
+    #[test]
+    fn records_that_read_are_checked() {
+        for sigstore in ["", TRUSTED] {
+            let json = answer(&moves(NO_RECORDS, sigstore, AT_MOMENT));
+            assert_eq!(json["answer"], "absent", "{json}");
+            assert_eq!(
+                json["absent"]["what"], "the policy records of acme/shop on main",
+                "{json}"
+            );
+        }
+    }
+
+    /// Text put in an anchor is an answer, never a throw.
+    #[test]
+    fn anchors_of_no_form_are_answers() {
+        for (from, to) in [
+            ("acme/shop", ""),
+            ("acme/shop", "a/b/c"),
+            ("acme/shop", "a b/@"),
+            ("\"main\"", "\"\""),
+            ("beta", ""),
+        ] {
+            let json = answer(&moves(&NO_RECORDS.replace(from, to), "", AT_MOMENT));
+            assert_ne!(json["answer"], "ok", "{json}");
         }
     }
 }

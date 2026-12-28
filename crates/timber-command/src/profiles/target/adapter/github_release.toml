@@ -1,0 +1,160 @@
+# timber's own github_release adapter: the GitHub release of a version's
+# tag in the checkout's repository on github.com, made and read through
+# gh by timber's github_release code, which picks each run by its role
+# and reads its answer (timber-meets-each-system-through-an-adapter).
+# Every run names its host and its repository, sees none of the host's
+# own gh settings or GitHub tokens, and is handed the token in GH_TOKEN
+# alone (timber-keeps-no-credential).
+
+[adapters.github_release]
+code = "github_release"
+credentials = "value"
+credential = "GH_TOKEN"
+drop = ["GH_*", "GITHUB_*"]
+env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
+
+[adapters.github_release.settings]
+files = { type = "outputs", default = [] }
+draft = { type = "boolean", default = false }
+
+[adapters.github_release.runs]
+tag = [
+  "gh",
+  "api",
+  "--hostname",
+  "github.com",
+  "repos/{{repository}}/git/ref/tags/{{ref}}",
+]
+tag_object = [
+  "gh",
+  "api",
+  "--hostname",
+  "github.com",
+  "repos/{{repository}}/git/tags/{{object}}",
+]
+latest = [
+  "gh",
+  "api",
+  "--hostname",
+  "github.com",
+  "repos/{{repository}}/releases/latest",
+]
+releases = [
+  "gh",
+  "api",
+  "--hostname",
+  "github.com",
+  "--paginate",
+  "--slurp",
+  "repos/{{repository}}/releases",
+]
+tags = [
+  "gh",
+  "api",
+  "graphql",
+  "--hostname",
+  "github.com",
+  "--paginate",
+  "--slurp",
+  "-f",
+  'query=query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) { refs(refPrefix: "refs/tags/", first: 100, after: $endCursor) { nodes { name target { __typename oid ... on Tag { target { __typename oid } } } } pageInfo { hasNextPage endCursor } } } }',
+  "-f",
+  "owner={{repository_owner}}",
+  "-f",
+  "name={{repository_name}}",
+]
+release = [
+  "gh",
+  "release",
+  "view",
+  "{{tag}}",
+  "--repo",
+  "github.com/{{repository}}",
+  "--json",
+  "tagName,isDraft,isPrerelease,assets",
+]
+create = [
+  "gh",
+  "release",
+  "create",
+  "{{tag}}",
+  "--repo",
+  "github.com/{{repository}}",
+  "--verify-tag",
+  "--draft",
+  "--title",
+  "{{tag}}",
+  "--notes-file",
+  "{{notes}}",
+]
+upload = [
+  "gh",
+  "release",
+  "upload",
+  "{{tag}}",
+  "--repo",
+  "github.com/{{repository}}",
+  "--clobber",
+  "{{lacking}}",
+]
+publish = [
+  "gh",
+  "release",
+  "edit",
+  "{{tag}}",
+  "--repo",
+  "github.com/{{repository}}",
+  "--verify-tag",
+  "--draft=false",
+  "--prerelease=false",
+  "--latest",
+  "--title",
+  "{{tag}}",
+  "--notes-file",
+  "{{notes}}",
+]
+write = [
+  "gh",
+  "release",
+  "edit",
+  "{{tag}}",
+  "--repo",
+  "github.com/{{repository}}",
+  "--verify-tag",
+  "--title",
+  "{{tag}}",
+  "--notes-file",
+  "{{notes}}",
+]
+reference = [
+  "gh",
+  "api",
+  "graphql",
+  "--hostname",
+  "github.com",
+  "-f",
+  'query=query($owner: String!, $name: String!, $ref: String!) { repository(owner: $owner, name: $name) { id ref(qualifiedName: $ref) { target { oid } } } }',
+  "-f",
+  "owner={{repository_owner}}",
+  "-f",
+  "name={{repository_name}}",
+  "-f",
+  "ref=refs/tags/{{major}}",
+]
+set = [
+  "gh",
+  "api",
+  "graphql",
+  "--hostname",
+  "github.com",
+  "-f",
+  'query=mutation($repository: ID!, $name: GitRefname!, $before: GitObjectID!, $after: GitObjectID!) { updateRefs(input: { repositoryId: $repository, refUpdates: [{ name: $name, beforeOid: $before, afterOid: $after, force: true }] }) { clientMutationId } }',
+  "-f",
+  "repository={{repository_id}}",
+  "-f",
+  "name=refs/tags/{{major}}",
+  "-f",
+  "before={{before}}",
+  "-f",
+  "after={{after}}",
+]

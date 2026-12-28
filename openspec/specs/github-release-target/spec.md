@@ -9,67 +9,43 @@ GitHub marks latest.
 
 ## Requirements
 
-### Requirement: The table names the credential and the assets
+### Requirement: The table names the credential and the files
 
-The profile's table SHALL hold two required keys (C.10, C.12):
-`credential`, a non-empty name with no whitespace; and `assets`, a list
-of the component's output names, each once, possibly empty. Each name
+The profile's table SHALL hold `credential`, a SecretSpec name, and MAY
+hold `files`, a list of the component's output names, each once, empty
+where the table names none (C.10, C.12). Each name
 SHALL be letters, digits, `.`, `-` and `_`, neither beginning nor ending
-with `.`, since GitHub renames any other. A missing key or one of
+with `.`, since GitHub renames any other. A missing `credential` or a key of
 another form SHALL make every operation unreadable naming the
 installation and the key, with nothing run.
 
 #### Scenario: An asset GitHub would rename
 
-- **WHEN** the table names `assets = ["flume linux"]`
-- **THEN** apply is unreadable naming `assets` and `flume linux`, and `gh` is not run
+- **WHEN** the table names `files = ["flume linux"]`
+- **THEN** apply is unreadable naming `files` and `flume linux`, and `gh` is not run
 
 #### Scenario: An asset named twice
 
-- **WHEN** the table names `assets = ["flume.tar.gz", "flume.tar.gz"]`
-- **THEN** apply is unreadable naming `assets`, and `gh` is not run
+- **WHEN** the table names `files = ["flume.tar.gz", "flume.tar.gz"]`
+- **THEN** apply is unreadable naming `files`, and `gh` is not run
 
 #### Scenario: A release of notes alone
 
-- **WHEN** the table names `assets = []`
+- **WHEN** the table names `files = []`, or no `files`
 - **THEN** the table reads, and apply attaches no asset
 
 ### Requirement: The table reads no other key
 
-Any key of the table but the two SHALL make desired, current, apply and
-report unreadable, naming the key and the two the table reads, with
-nothing run and the key's value in no words. No token, path, host or
-repository SHALL be read from the table (45, rule core.21).
+Any key of the table but the three SHALL make desired, current, apply
+and report unreadable, naming the key and the three the table reads,
+`credential`, `files` and `draft`, with nothing run and the key's value
+in no words. No token, path, host or repository SHALL be read from the
+table (45, rule core.21).
 
 #### Scenario: A token in the table
 
-- **WHEN** the table names its two keys and `token = "ghp_abc"`
-- **THEN** apply is unreadable naming `token` and the two keys, its words hold no `ghp_abc`, and `gh` is not run
-
-### Requirement: The credential is the host's, read at the moment of use
-
-The table's `credential` SHALL name a credential of the host's
-`[credentials]` (118). current, apply and report SHALL read the file it
-names when they run, and SHALL hold the token for that operation alone,
-written nowhere and in no answer's words (64, rule core.21). A
-credential the host's file does not name, a file that cannot be read, or
-one holding nothing SHALL make them unreadable naming the credential,
-with nothing run. desired SHALL read no credential.
-
-#### Scenario: A credential the host does not name
-
-- **WHEN** the table names `credential = "flume-releases"` and the bindings file's `[credentials]` names no `flume-releases`
-- **THEN** apply is unreadable naming `flume-releases` and the bindings file's path, and `gh` is not run
-
-#### Scenario: A file that cannot be read
-
-- **WHEN** `[credentials]` maps `flume-releases` to a path that holds no file
-- **THEN** apply is unreadable naming `flume-releases` and the path, with the operating system's words, and `gh` is not run
-
-#### Scenario: An empty file
-
-- **WHEN** the file `flume-releases` names holds only a newline
-- **THEN** apply is unreadable naming `flume-releases`, and `gh` is not run
+- **WHEN** the table names `credential`, `files` and `token = "ghp_abc"`
+- **THEN** apply is unreadable naming `token`, `credential`, `files` and `draft`, its words hold no `ghp_abc`, and `gh` is not run
 
 ### Requirement: The token reaches each run of `gh` alone
 
@@ -80,7 +56,7 @@ program (record 0033, rule core.21).
 
 #### Scenario: The token goes in the run's variable
 
-- **WHEN** `[credentials]` maps `flume-releases` to a file holding `ghp_abc`, and apply runs against a stand-in `gh`
+- **WHEN** the installation's store holds `ghp_abc` for `FLUME_RELEASES`, and apply runs against a stand-in `gh`
 - **THEN** every run sees `GH_TOKEN` set to `ghp_abc`, and no argument of any run holds `ghp_abc`
 
 ### Requirement: No run of `gh` reads the host's own settings
@@ -122,8 +98,9 @@ its table reads, and absent where the core's head is absent (31, 88).
 ### Requirement: Apply reads the notes and the assets by digest
 
 apply SHALL read the version's index, its notes and each named output's
-file artifact through its store binding by digest, checking each against
-its digest, before `gh` runs (42, 134, rules core.4, core.5). An index
+file artifact by digest in the store that the version's record names,
+which the core hands it with the version (`version-stores`), checking
+each against its digest, before `gh` runs (42, 134, rules core.4, core.5). An index
 naming no notes, notes that are not UTF-8, and a named output with no
 file artifact SHALL each be refused naming the version and what it
 lacks.
@@ -135,8 +112,13 @@ lacks.
 
 #### Scenario: An asset the version does not carry
 
-- **WHEN** the table names `assets = ["flume-x86_64-linux.tar.gz"]` and the index names no `file` artifact of that output
+- **WHEN** the table names `files = ["flume-x86_64-linux.tar.gz"]` and the index names no `file` artifact of that output
 - **THEN** apply is refused naming the output and the version, and `gh` is not run
+
+#### Scenario: A version in the store its record names
+
+- **WHEN** the core hands apply `0.31.0` at index `A` with the store `first`, and the target was bound beside the store `second`
+- **THEN** the index, the notes and each asset are read in `first`, and `second` is asked nothing
 
 ### Requirement: Apply releases only the tag GitHub holds at the version's revision
 
@@ -144,7 +126,9 @@ apply SHALL read the version's tag in the repository on GitHub, peeled
 to its commit, and SHALL refuse the version, running nothing more, where
 GitHub holds no such tag or holds it at another revision than the
 index's, naming the tag and each revision (22, rules core.6, core.79).
-No run SHALL make, move or delete a tag.
+No run SHALL make, move or delete a version's tag. The one tag that a
+run makes or moves is `v<major>`, and only an apply of a table that sets
+`draft = true` does that.
 
 #### Scenario: A tag GitHub does not hold
 
@@ -154,12 +138,12 @@ No run SHALL make, move or delete a tag.
 #### Scenario: A tag at another revision
 
 - **WHEN** GitHub holds `v0.31.0` at a revision other than the one the index names
-- **THEN** apply is refused naming `v0.31.0` and both revisions, and no release is read or made
+- **THEN** apply is refused naming `v0.31.0` and both revisions, no release is read or made, and no tag is made or moved
 
 #### Scenario: A release made only on a tag held
 
-- **WHEN** apply makes or publishes a release against a stand-in `gh`
-- **THEN** each run that makes or publishes it is given `--verify-tag`
+- **WHEN** apply makes, writes or publishes a release against a stand-in `gh`, for a table that sets `draft = true` or does not
+- **THEN** each run that makes, writes or publishes it is given `--verify-tag`
 
 ### Requirement: Apply makes a release the tag lacks as a draft
 
@@ -171,25 +155,25 @@ finish, and none SHALL make a second release of one tag.
 
 #### Scenario: A first apply
 
-- **WHEN** GitHub holds the tag `v0.31.0` and no release of it, and apply runs
+- **WHEN** the table does not set `draft = true`, GitHub holds the tag `v0.31.0` and no release of it, and apply runs
 - **THEN** a draft release of `v0.31.0` is made with the version's notes, then its assets are uploaded, then it is published
 
 #### Scenario: A draft an earlier apply left
 
-- **WHEN** GitHub holds a draft release of `v0.31.0`, and apply runs
+- **WHEN** the table does not set `draft = true`, GitHub holds a draft release of `v0.31.0`, and apply runs
 - **THEN** no release is made, and that draft is given its assets and published
 
 ### Requirement: Apply attaches each asset the release does not hold
 
-apply SHALL upload each named output's bytes under the output's name
-where the release holds no uploaded asset of that name with the bytes'
-digest, replacing one of that name, and SHALL upload none it holds so
-(C.12). No asset SHALL be removed, so one the version does not name
-stays as it is.
+apply SHALL upload each named output's bytes under the output's name,
+and its checksum file, where the release holds no uploaded asset of that
+name with the bytes' digest, replacing one of that name, and SHALL
+upload none it holds so (C.12). No asset SHALL be removed, so one the
+version does not name stays as it is.
 
 #### Scenario: Assets held already
 
-- **WHEN** the release of `v0.31.0` holds every named asset with its bytes' digest
+- **WHEN** the release of `v0.31.0` holds every named asset and each one's checksum file with its bytes' digest
 - **THEN** apply uploads nothing
 
 #### Scenario: An asset of other bytes
@@ -197,56 +181,77 @@ stays as it is.
 - **WHEN** the release holds `flume-x86_64-linux.tar.gz` with another digest than the version's bytes
 - **THEN** apply uploads the version's bytes under that name in its place, and removes no other asset
 
+#### Scenario: A checksum file of other bytes
+
+- **WHEN** the release holds `flume-x86_64-linux.tar.gz` with its bytes' digest, and `flume-x86_64-linux.tar.gz.sha256` with another digest than its line's
+- **THEN** apply uploads `flume-x86_64-linux.tar.gz.sha256` alone
+
+#### Scenario: A release made before checksum files
+
+- **WHEN** the release of `v0.31.0` holds every named asset with its bytes' digest and no checksum file, and apply of `v0.31.0` runs
+- **THEN** apply uploads each checksum file and no other asset
+
+#### Scenario: A second apply
+
+- **WHEN** apply of `v0.31.0` converges, and apply of `v0.31.0` runs again
+- **THEN** the second apply uploads nothing, and the release's assets, text, title and mark are as the first left them
+
 ### Requirement: Apply publishes the release last, marked latest
 
-apply SHALL last write the release's text as the version's notes and its
-title as the tag, and SHALL publish it, not a prerelease, marked the
-release GitHub calls latest, so current reads it (C.12, 134). A release
-published already SHALL be written so again.
+Where the table does not set `draft = true`, apply SHALL last write the
+release's text as the version's notes and its title as the tag, and
+SHALL publish it, not a prerelease, marked the release GitHub calls
+latest, so current reads it (C.12, 134). A release published already
+SHALL be written so again.
 
 #### Scenario: A move back
 
-- **WHEN** apply of `v0.30.0` runs while `v0.31.0`'s release is marked latest
-- **THEN** `v0.30.0`'s release is published marked latest, and its text is `v0.30.0`'s notes
+- **WHEN** the table does not set `draft = true`, and apply of `v0.30.0` runs while `v0.31.0`'s release is marked latest
+- **THEN** `v0.30.0`'s release is published marked latest, its text is `v0.30.0`'s notes, and no tag is made or moved
 
 ### Requirement: current is the version of the release GitHub marks latest
 
-current SHALL read the release GitHub marks latest in the repository and
-SHALL answer the digest the store resolves the installation's component's
-version name of its tag to (89, rule core.4).
+Where the table does not set `draft = true`, current SHALL read the
+release GitHub marks latest in the repository and SHALL answer the
+index that the record of the installation's component's version of its
+tag names, read in the store that the record names (`version-stores`)
+(89, rule core.4).
 
 #### Scenario: After a converged apply
 
-- **WHEN** GitHub marks `v0.31.0`'s release latest and the store resolves the component's version `v0.31.0` to the index `A`
+- **WHEN** the table does not set `draft = true`, GitHub marks `v0.31.0`'s release latest, and the drive store records the component's version `v0.31.0` at the index `A`
 - **THEN** current answers `A`
 
 ### Requirement: current is unread where no release names a version
 
-current SHALL answer unread with the reason, never a digest, where
-GitHub marks no release latest, naming the repository, and where the
-latest release's tag names no version of the component the store holds,
-naming the tag (119).
+Where the table does not set `draft = true`, current SHALL answer unread
+with the reason, never a digest, where GitHub marks no release latest,
+naming the repository, and where the latest release's tag names no
+version of the component that the drive store records or, where
+`version-stores` reads it there, the bound store holds, naming the tag
+(119).
 
 #### Scenario: A repository with no release
 
-- **WHEN** GitHub answers `gh: Not Found (HTTP 404)` for the latest release
+- **WHEN** the table does not set `draft = true`, and GitHub answers `gh: Not Found (HTTP 404)` for the latest release
 - **THEN** current is unread naming the repository, and is no digest
 
 #### Scenario: A release made by hand
 
-- **WHEN** the latest release's tag is `nightly`, which names no version of the component in the store
+- **WHEN** the table does not set `draft = true`, and the latest release's tag is `nightly`, which names no version of the component that the drive store records or the store holds
 - **THEN** current is unread naming `nightly`, and is no digest
 
 ### Requirement: report is the latest release's version and when GitHub updated it
 
-report SHALL answer the digest current answers, with `converged_at` the
-latest release's `updated_at` as GitHub answers it (91). A release with
-no `updated_at` SHALL be unread. Where current is unread, report SHALL be
-unread with the same reason (119).
+Where the table does not set `draft = true`, report SHALL answer the
+digest current answers, with `converged_at` the latest release's
+`updated_at` as GitHub answers it (91). A release with no `updated_at`
+SHALL be unread. Where current is unread, report SHALL be unread with
+the same reason (119).
 
 #### Scenario: Reported after a converged apply
 
-- **WHEN** apply converges and GitHub answers the latest release with `updated_at` `2026-11-18T20:22:59Z`
+- **WHEN** the table does not set `draft = true`, apply converges, and GitHub answers the latest release with `updated_at` `2026-11-18T20:22:59Z`
 - **THEN** report answers the applied index and `2026-11-18T20:22:59Z`
 
 ### Requirement: GitHub's words are the answer
@@ -266,37 +271,346 @@ rule core.19).
 The GitHub release target SHALL pass the conformance suite's target
 group, declaring that it holds a marker, in its own tests against a
 scripted GitHub that answers each operation of the profile as `gh`
-would, in `check-fast` (93, rule core.33).
+would, in `check-fast` (93, rule core.33). It SHALL pass it once over a
+table that does not set `draft`, whose marker is the latest release,
+and once over a table that sets `draft = true`, whose marker is
+`v<major>`.
 
 #### Scenario: The target group over a scripted GitHub
 
 - **WHEN** the GitHub release target's tests run the target group over the scripted GitHub
 - **THEN** every scenario of the group that applies to a target holding a marker passes
 
+#### Scenario: The target group over a draft table
+
+- **WHEN** the GitHub release target's tests run the target group over the scripted GitHub, each installation's table setting `draft = true`
+- **THEN** every scenario of the group that applies to a target holding a marker passes, and the scripted GitHub holds no published release
+
 ### Requirement: Against GitHub, by hand
 
-A test under its own tag, `check-github-release`, SHALL run the target
-group and applies of three versions against a repository the operator
-names in `TIMBER_TOOLS_GITHUB_RELEASE`, with the `gh` the tree pins,
-checking each release's text, assets and mark. It SHALL refuse to run
-without the setting, naming it, and no gate task SHALL run it, since its
-token is a file a person makes (rule core.38).
+A test tagged `check-github-release` SHALL run the target group and
+apply versions to a repository the operator names in
+`TIMBER_TOOLS_GITHUB_RELEASE`, with the `gh` the tree pins. It SHALL
+check each release's text, assets and mark, and, for a table that sets
+`draft = true`, that each release stays a draft or published as it was,
+and where `v<major>` is. It SHALL refuse to run without the setting,
+naming it. No gate task SHALL run it, since its token is a file a
+person makes (rule core.38).
 
 #### Scenario: Run without the setting
 
-- **WHEN** `moon run cli:github-release` runs with `TIMBER_TOOLS_GITHUB_RELEASE` unset
+- **WHEN** `moon run command:github-release` runs with `TIMBER_TOOLS_GITHUB_RELEASE` unset
 - **THEN** it fails naming `TIMBER_TOOLS_GITHUB_RELEASE`, and nothing reaches GitHub
 
-### Requirement: The GitHub release target is a target profile an installation names by `github_release`
+#### Scenario: A draft table against GitHub
 
-The GitHub release target SHALL implement the target seam for the
-releases of one repository on GitHub, pushed to from the host that holds
-its credential (B.7, C.12). It SHALL be bound under the profile name
-`github_release`, among every target profile the binding holds, reached
-through the target seam alone, and SHALL name GitHub and `gh` only under
+- **WHEN** the run applies two versions, and a version a person published, through a table that sets `draft = true`
+- **THEN** each draft stays a draft, the published release stays published, `v<major>` names each applied version's commit after its apply, and the run removes the `v<major>` tag that it set
+
+### Requirement: The GitHub release target is timber's own definition an installation names by `github_release`
+
+The GitHub release target SHALL be a definition timber ships, named
+`github_release`, read by the one reader of definitions and bound on
+every host under that name, for the releases of one repository on
+GitHub, pushed to with the installation's credential (B.7, C.12).
+A host's or a repository's `[adapters.github_release]` SHALL stand over
+it whole. timber SHALL name GitHub and `gh` only under
 `profiles/target/` (rules core.1, core.2).
 
 #### Scenario: An installation names the GitHub release target
 
-- **WHEN** the installation `github` writes `target.github_release = { credential = "flume-releases", assets = ["flume-x86_64-linux.tar.gz"] }`
-- **THEN** apply reaches the GitHub release target with `github`'s settings
+- **WHEN** the installation `github` writes `target.github_release = { credential = "FLUME_RELEASES", files = ["flume-x86_64-linux.tar.gz"] }`, and neither the host nor the repository defines `github_release`
+- **THEN** apply runs timber's own `github_release` definition with `github`'s settings
+
+#### Scenario: The shipped definition reads
+
+- **WHEN** timber's own `github_release` definition is read
+- **THEN** it reads with no refusal, naming the code `github_release`, the settings `files` and `draft`, and its credential handed by value
+
+### Requirement: The table's draft holds an Action's release
+
+The table SHALL read a third key, `draft`, which is optional too. It SHALL
+be a boolean, and a table that does not write it SHALL read as `draft =
+false`. A `draft` of another form SHALL make every operation unreadable
+naming the installation and `draft`, with nothing run. A table that
+sets `draft = true` holds a GitHub Action's release
+(`a-github-release-target-runs-gh-with-a-token-read-at-use`).
+
+#### Scenario: A draft that is no boolean
+
+- **WHEN** the table names `credential`, `files` and `draft = "yes"`
+- **THEN** apply is unreadable naming `draft`, and `gh` is not run
+
+#### Scenario: A table that does not write draft
+
+- **WHEN** the table names `credential = "FLUME_RELEASES"` and `files = []` alone, and apply runs
+- **THEN** the table reads as `draft = false`, and the release is published and marked latest
+
+### Requirement: A draft table's apply leaves the release as a person left it
+
+Where the table sets `draft = true`, apply SHALL find or make the tag's
+release, as a draft, and upload its assets as for any table. It SHALL
+then write the release's title as the tag and its text as the notes. It
+SHALL NOT publish the release, mark it latest, mark it a prerelease, or
+make a published release a draft again
+(`a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft`).
+
+#### Scenario: A first apply of a draft table
+
+- **WHEN** the table sets `draft = true`, GitHub holds the tag `v1.4.0` and no release of it, and apply runs
+- **THEN** a draft release of `v1.4.0` is made with the version's notes, its assets are uploaded, and the release is still a draft, marked neither latest nor a prerelease
+
+#### Scenario: A release a person published
+
+- **WHEN** the table sets `draft = true`, and a person has published the release of `v1.4.0`, and apply runs
+- **THEN** the release stays published, its mark as latest is as the person left it, and its title and text are written again
+
+### Requirement: A draft table's apply sets v<major> to the version's commit
+
+Where the table sets `draft = true`, apply SHALL then read `v<major>`,
+`v` and the version's semantic major number, on GitHub. Where the tag
+names another object, or none, apply SHALL set it to the index's
+revision in one call naming the object read, or none, so GitHub refuses
+it where the tag moved. The refusal SHALL be the answer, with no second
+try. No other major's tag SHALL move
+(`a-name-moves-only-from-the-digest-it-is-expected-at`).
+
+#### Scenario: No major version tag yet
+
+- **WHEN** the table sets `draft = true`, GitHub holds no tag `v1`, and apply of `v1.4.0` runs
+- **THEN** `v1` is made at the revision that `v1.4.0`'s index names
+
+#### Scenario: A move back within a major
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.5.0`'s commit, and apply of `v1.4.0` runs
+- **THEN** `v1` is moved to `v1.4.0`'s commit, and the tags `v1.4.0` and `v1.5.0` stay where they were
+
+#### Scenario: A version of another major
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.5.0`'s commit, and apply of `v2.0.0` runs
+- **THEN** `v2` is made at `v2.0.0`'s commit, and `v1` stays at `v1.5.0`'s commit
+
+#### Scenario: A major version tag at the commit already
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.4.0`'s commit, and apply of `v1.4.0` runs
+- **THEN** no run sets `v1`
+
+#### Scenario: A major version tag moved after it was read
+
+- **WHEN** the table sets `draft = true`, apply reads `v1` at one commit, and GitHub refuses the move because `v1` is no longer there
+- **THEN** apply is unreadable carrying GitHub's words, and no second move of `v1` is run
+
+#### Scenario: A version that is no semantic version
+
+- **WHEN** the table sets `draft = true`, and apply of the version `nightly` runs
+- **THEN** apply is refused naming `nightly`, and `gh` is not run
+
+### Requirement: A draft table's current is the version that its highest major version tag names
+
+Where the table sets `draft = true`, current SHALL read the
+repository's major version tags, `v0` or `v` and a number with no
+leading zero, and SHALL take the one with the highest number, peeled to
+its commit. It
+SHALL answer the index of the component's version whose tag GitHub holds
+at that commit, where the store names that index at the version and the
+index names that revision and that major (89, rule core.4).
+
+#### Scenario: After a converged apply of a draft table
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` and `v1.4.0` at one commit, and the store resolves the component's version `v1.4.0` to the index `A`, whose revision is that commit
+- **THEN** current answers `A`
+
+#### Scenario: Two majors
+
+- **WHEN** the table sets `draft = true`, GitHub holds `v1` at `v1.5.0`'s commit and `v2` at `v2.0.0`'s commit, and the store holds both versions
+- **THEN** current answers the index of `v2.0.0`
+
+### Requirement: A draft table's current is unread where no major version tag names a version
+
+Where the table sets `draft = true`, current SHALL answer unread with
+the reason, never a digest, in three cases: GitHub holds no major
+version tag, which names the repository; no version of that major is
+tagged at the highest tag's commit, which names the tag and the commit;
+and several versions are tagged there, which names each tag (119).
+
+#### Scenario: No major version tag
+
+- **WHEN** the table sets `draft = true`, and GitHub holds the tag `v1.4.0` and no major version tag
+- **THEN** current is unread naming the repository, and is no digest
+
+#### Scenario: A major version tag made by hand
+
+- **WHEN** the table sets `draft = true`, and GitHub holds `v1` at a commit at which no version of the component is tagged
+- **THEN** current is unread naming `v1` and the commit, and is no digest
+
+### Requirement: A draft table's report is the version that v<major> names and when its release was updated
+
+Where the table sets `draft = true`, report SHALL answer the digest
+that current answers. Its `converged_at` SHALL be the `updated_at` that
+GitHub answers for the release of that version's tag, a draft or
+published. report SHALL be unread where the tag has no release, or the
+release has no `updated_at`. Where current is unread, report SHALL be
+unread with the same reason (91, 119).
+
+#### Scenario: Reported after a converged apply of a draft table
+
+- **WHEN** the table sets `draft = true`, apply of `v1.4.0` converges, and GitHub answers the draft of `v1.4.0` with `updated_at` `2026-12-17T10:00:00Z`
+- **THEN** report answers the applied index and `2026-12-17T10:00:00Z`
+
+#### Scenario: A version with no release
+
+- **WHEN** the table sets `draft = true`, and `v1` names `v1.4.0`'s commit, and GitHub holds no release of `v1.4.0`
+- **THEN** report is unread naming `v1.4.0`
+
+### Requirement: The definition holds the credential, the settings and the variables of every run
+
+timber's own `github_release` SHALL hand its credential by value in
+`GH_TOKEN`, named by the installation's `credential`; read `files`, of
+type `outputs` and empty where it is not written, and `draft`, a boolean false where it is
+not written; drop the host's `GH_*` and `GITHUB_*`; and set
+`GH_CONFIG_DIR` to the operation's own empty folder,
+`GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER`
+(`a-github-release-target-runs-gh-with-a-token-read-at-use`).
+
+#### Scenario: A table written before
+
+- **WHEN** an installation names `target.github_release = { credential = "TIMBER_RELEASES", files = ["timber-x86_64-linux.tar.gz", "timber-aarch64-linux.tar.gz"] }`
+- **THEN** the table reads, its `draft` false, and each run is given `GH_TOKEN` set to the installation's credential `TIMBER_RELEASES`
+
+#### Scenario: A draft table written before
+
+- **WHEN** an installation names `target.github_release = { credential = "TIMBER_ACTION_RELEASES", files = [], draft = true }`
+- **THEN** the table reads, its `draft` true, naming no asset
+
+### Requirement: Every run of `gh` is one of the definition's runs
+
+Every run that reaches GitHub SHALL be the run the definition names for
+its role, filled and run as every run of a definition is. timber's code
+for `github_release` SHALL name no program, argument, variable or
+credential. It SHALL pick each run and read its answer where one run
+does not say enough: a tag peeled to its commit, a release's assets
+held, `v<major>` read before it moves, and a tag's version in the store
+(`timber-meets-each-system-through-an-adapter`, point 4).
+
+#### Scenario: The draft made by the definition's run
+
+- **WHEN** apply makes a draft of `v0.31.0` in `boomdrivedev/flume` against a stand-in `gh`
+- **THEN** the run is `gh release create v0.31.0 --repo github.com/boomdrivedev/flume --verify-tag --draft --title v0.31.0 --notes-file <file>`, the file holding the version's notes
+
+#### Scenario: A host's own run of a read
+
+- **WHEN** the host's `[adapters.github_release]` is timber's own definition with the program of its role `latest` replaced by `/opt/gh/bin/gh`, and current is asked of a table that does not set `draft = true`
+- **THEN** `/opt/gh/bin/gh` is run with `api`, `--hostname`, `github.com` and `repos/<owner>/<name>/releases/latest`, and current answers as it answers over `gh`
+
+### Requirement: The credential is the installation's, handed by value
+
+The table's `credential` SHALL name the job's own token where
+`github-actions` runs the installation, and elsewhere a key of the
+installation's place (`installation-credentials`). current, apply and
+report SHALL be handed the token, SHALL hold it for that operation alone,
+and SHALL write it nowhere and put it in no answer's words (64, rule
+core.21). desired SHALL be handed none.
+
+#### Scenario: The store lacks the token
+
+- **WHEN** the table names `credential = "FLUME_RELEASES"`, a kind runs the installation, and its place holds no `FLUME_RELEASES`
+- **THEN** apply is unreadable naming `FLUME_RELEASES` and the place, and `gh` is not run
+
+#### Scenario: The job's own token
+
+- **WHEN** `github-actions` runs the installation, and the job sets `FLUME_RELEASES` to its own token
+- **THEN** each run of `gh` has that token in `GH_TOKEN`, and no `FLUME_RELEASES`
+
+### Requirement: Each named file has its checksum file beside it
+
+For each output that `files` names, apply SHALL attach to the release a
+second asset, named for the output with `.sha256` after it, for a table
+that sets `draft = true` too. It SHALL do so with no setting, and attach
+no checksum file of any other asset
+(`a-github-release-target-runs-gh-with-a-token-read-at-use`).
+
+#### Scenario: A checksum file for each file
+
+- **WHEN** the table names `files = ["cli-x86_64-linux.tar.gz", "cli-aarch64-darwin.tar.gz"]`, GitHub holds the version's tag and no release of it, and apply runs
+- **THEN** the release holds those two assets, `cli-x86_64-linux.tar.gz.sha256` and `cli-aarch64-darwin.tar.gz.sha256`, and no other
+
+#### Scenario: A draft release's checksum files
+
+- **WHEN** the table sets `draft = true` and names `files = ["cli-x86_64-linux.tar.gz"]`, and apply runs
+- **THEN** the draft holds `cli-x86_64-linux.tar.gz` and `cli-x86_64-linux.tar.gz.sha256`
+
+#### Scenario: A release of notes alone has no checksum file
+
+- **WHEN** the table names no `files`, and apply runs
+- **THEN** the release holds no asset
+
+### Requirement: A checksum file holds what shasum prints
+
+A checksum file SHALL hold one line, as `shasum -a 256 <file>` prints it:
+the SHA-256 of the bytes that apply uploads under the output's name, in 64
+lowercase hexadecimal digits, two spaces, the output's name with no
+folder, and a newline.
+
+#### Scenario: The line of a file
+
+- **WHEN** the version's bytes of the output `list.txt` are `hello` and a newline, and apply attaches them
+- **THEN** `list.txt.sha256` holds `5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03`, two spaces, `list.txt` and a newline, and nothing more
+
+### Requirement: No two assets of a release have one name
+
+A table whose `files` names both an output and that output's name with
+`.sha256` after it SHALL make current, apply and report unreadable,
+naming the installation, `files` and both names, with no `gh` run. An
+output of the version whose name ends so and which `files` does not name
+SHALL change nothing.
+
+#### Scenario: A file named as another's checksum file
+
+- **WHEN** the table names `files = ["cli.tar.gz", "cli.tar.gz.sha256"]`, and the version's index names a file of each
+- **THEN** apply is unreadable naming `files`, `cli.tar.gz` and `cli.tar.gz.sha256`, and `gh` is not run
+
+#### Scenario: An output that the table does not name
+
+- **WHEN** the version's index names the outputs `cli.tar.gz` and `cli.tar.gz.sha256`, and the table names `files = ["cli.tar.gz"]`
+- **THEN** the asset `cli.tar.gz.sha256` holds the line of `cli.tar.gz`'s bytes, and not the output's bytes
+
+### Requirement: The target says that a GitHub job gives its token
+
+The target bound or defined under the name `github_release` SHALL answer that
+what runs an installation gives its credentials where that is the CI service
+`github-actions`, and for nothing else that runs one. Each other target of
+timber's SHALL answer no
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+
+#### Scenario: A job and a host
+
+- **WHEN** timber's `github_release` target is asked of the CI service `github-actions`, and then of the kind `timber/apply`
+- **THEN** it answers yes, and then no
+
+#### Scenario: A repository's own definition of the name
+
+- **WHEN** a repository's file defines an adapter named `github_release`, and its target is asked of the CI service `github-actions`
+- **THEN** it answers yes
+
+#### Scenario: Another adapter in a job
+
+- **WHEN** timber's `cloudflare_workers` target is asked of the CI service `github-actions`
+- **THEN** it answers no
+
+### Requirement: The target fills in the job's token for a table with none
+
+The target bound under the name `github_release`, timber's own or a host's,
+SHALL be handed `TIMBER_GITHUB_TOKEN` for the `credential` of a table that
+names none, where `github-actions` runs the installation. A definition of
+the repository's own SHALL be handed its table as written
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+
+#### Scenario: Timber's own in a job
+
+- **WHEN** `github-actions` runs an installation whose `github_release` table names no `credential`
+- **THEN** timber's target is handed the table with `credential = "TIMBER_GITHUB_TOKEN"`
+
+#### Scenario: The repository's own in a job
+
+- **WHEN** the repository defines `github_release` itself, and the same installation names it
+- **THEN** its target is handed the table as written, and no credential is read
