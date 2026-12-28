@@ -1677,7 +1677,7 @@ pub(super) mod tests {
     /// the ledger let go again; before, with no ledger, absent.
     #[test]
     fn a_question_of_the_host_is_answered_as_its_command_answers_it() {
-        use crate::profiles::domain::signing::keep;
+        use crate::profiles::domain::signing::{keep, Said};
         use crate::profiles::drive_store::drive::protocol::AboutHost;
         use timber_fakes::{SoftKey, SoftType};
         use timber_seams::domain::{KeyEvent, Ledger as _, Sshsig};
@@ -1717,7 +1717,7 @@ pub(super) mod tests {
         let file = state.path().join("id_ed25519");
         std::fs::write(&file, "no key, which timber never reads").unwrap();
         std::fs::write(weir_sign::public_key_path(&file), key.line().as_str()).unwrap();
-        keep(&ledger, &file, None).unwrap();
+        keep(&ledger, &file, Said::default()).unwrap();
         drop(ledger);
         for (line, about) in questions {
             let answer = put(&mut connection, line);

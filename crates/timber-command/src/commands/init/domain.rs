@@ -13,7 +13,8 @@
 //! prints the `[roots]` table that pins the domain, which the person lands
 //! through the merge gate
 //! (a-policy-pins-its-trust-domain-by-its-first-entry). Beside the ledger it
-//! keeps the file and the name of `--key`'s key, which signs for the person
+//! keeps the file and the name of `--key`'s key, and the program that gives its
+//! passphrase where `--askpass` names one, which signs for the person
 //! on this computer from then on, for each tool that asks timber
 //! (a-person-names-their-key-once-and-timber-asks-for-it).
 //!
@@ -33,6 +34,7 @@
 //! your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so
 //! ```
 
+use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
 
@@ -43,7 +45,8 @@ use timber_seams::{utc, SeamError, SeamResult};
 use weir_sign::{Key, Keys, SshKeygen};
 
 use crate::commands::now;
-use crate::profiles::domain::{signing, LocalLedger};
+use crate::profiles::domain::signing::{self, Said};
+use crate::profiles::domain::LocalLedger;
 use crate::render;
 
 /// The root a local domain is pinned under in the policy file.
@@ -65,6 +68,12 @@ pub struct DomainArgs {
     /// name of its file where you give none.
     #[arg(long, requires = "key", conflicts_with_all = ["branch", "drive"])]
     pub name: Option<String>,
+    /// The program that gives the passphrase of the key of --key on its
+    /// standard output, which `ssh-keygen` runs as `SSH_ASKPASS`; '' for
+    /// none. Each tool that asks timber which key signs is told of it. A run
+    /// that names none leaves it as it was. timber never runs it.
+    #[arg(long, value_name = "PROGRAM", requires = "key", conflicts_with_all = ["branch", "drive"])]
+    pub askpass: Option<OsString>,
     /// Whether the answer is printed as one JSON document: `timber init`'s
     /// own `--json`, which the setup takes too.
     #[arg(skip)]
@@ -98,7 +107,7 @@ pub fn run(args: &DomainArgs, json: bool, out: &mut dyn Write) -> i32 {
     };
     let keys = SshKeygen::default();
     let mut ask = || on_terminal(home.as_deref());
-    let keep = |file: &Path, name: Option<&str>| signing::keep(&ledger, file, name);
+    let keep = |file: &Path, said: Said| signing::keep(&ledger, file, said);
     answer(args, &ledger, &keys, &mut ask, &keep, out)
 }
 
@@ -126,8 +135,12 @@ pub fn answer(
         Some(Err(not)) => Err(not),
         _ => init(ledger, keys, ask, &request),
     };
+    let said = Said {
+        name: args.name.as_deref(),
+        askpass: args.askpass.as_deref().map(Path::new),
+    };
     let not_kept = match (&answer, &args.key) {
-        (Ok(_), Some(file)) => keep(file, args.name.as_deref()).err(),
+        (Ok(_), Some(file)) => keep(file, said).err(),
         _ => None,
     };
     let _ = render_answer(args, &answer, not_kept.as_ref(), out);
@@ -137,9 +150,9 @@ pub fn answer(
     }
 }
 
-/// What keeps the file and the given name of the key that signs on this
-/// computer.
-pub type Keep<'a> = &'a dyn Fn(&Path, Option<&str>) -> SeamResult<()>;
+/// What keeps the file of the key that signs on this computer, with what the
+/// person said of it.
+pub type Keep<'a> = &'a dyn Fn(&Path, Said) -> SeamResult<()>;
 
 fn render_answer(
     args: &DomainArgs,
@@ -267,6 +280,7 @@ mod tests {
             key: key.map(PathBuf::from),
             second_key: second.map(PathBuf::from),
             name: None,
+            askpass: None,
             json,
         }
     }
@@ -318,8 +332,8 @@ mod tests {
     fn init_keeps_the_key_it_took_and_no_other() {
         let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
         let kept = std::cell::RefCell::new(Vec::new());
-        let keep = |file: &Path, name: Option<&str>| {
-            let name = name.map(str::to_string);
+        let keep = |file: &Path, said: Said| {
+            let name = said.name.map(str::to_string);
             kept.borrow_mut().push((file.to_path_buf(), name));
             Ok(())
         };
@@ -341,7 +355,7 @@ mod tests {
             *kept.borrow(),
             [(PathBuf::from("a"), Some("the blue key".to_string()))]
         );
-        let full = |_: &Path, _: Option<&str>| {
+        let full = |_: &Path, _: Said| {
             Err(SeamError::unreadable(
                 &LocalLedger::source(),
                 "the file",
@@ -352,6 +366,32 @@ mod tests {
         assert_eq!(code, render::UNREADABLE, "{printed}");
         assert!(printed.contains("domain local "), "{printed}");
         assert!(printed.contains("the disk is full"), "{printed}");
+    }
+
+    /// The program that gives the passphrase is said beside the key, and an
+    /// empty one parses, which ends the one that was kept.
+    #[test]
+    fn init_hands_on_the_program_that_gives_the_passphrase() {
+        for (program, handed) in [("/bin/gives", "/bin/gives"), ("", "")] {
+            let words = ["timber", "init", "--key", "a", "--askpass", program];
+            let Command::Init(parsed) = Cli::try_parse_from(words).unwrap().command else {
+                panic!("timber init parsed as another command");
+            };
+            let asked = DomainArgs {
+                askpass: parsed.domain.askpass,
+                ..args(Some("a"), None, false)
+            };
+            let kept = std::cell::RefCell::new(None);
+            let keep = |_: &Path, said: Said| {
+                *kept.borrow_mut() = said.askpass.map(Path::to_path_buf);
+                Ok(())
+            };
+            let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+            let mut out = Vec::new();
+            let code = answer(&asked, &ledger, &keys, &mut || None, &keep, &mut out);
+            assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
+            assert_eq!(*kept.borrow(), Some(PathBuf::from(handed)));
+        }
     }
 
     // Requirement: timber init warns while one key signs as an owner

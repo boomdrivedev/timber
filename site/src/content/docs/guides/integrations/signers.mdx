@@ -832,6 +832,11 @@ the blue key signs for you on this computer, and asks for a touch
   sk-ssh-ed25519@openssh.com  SHA256:Ab1…
 ```
 
+If your key has a passphrase and a program of yours gives it, name the
+program with `--askpass <program>`: every tool that signs with your key
+runs `ssh-keygen` with it as `SSH_ASKPASS`. timber keeps the program's
+path beside the key's and never runs it. `--askpass ''` ends it.
+
 [Surfaces](/guides/integrations/surfaces/#this-computers-ledger-and-the-key-that-signs-here)
 says how a tool asks for the key and for the ledger's entries.
 

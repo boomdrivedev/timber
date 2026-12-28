@@ -295,7 +295,9 @@ A run of `timber init --key <file>` that ends with the host's domain
 SHALL keep the file's absolute path, the key's name and its fingerprint
 in `ledger/host/signing-key.json`, as the key that signs on this computer
 (`a-person-names-their-key-once-and-timber-asks-for-it`). `--name` SHALL
-give the name. No entry of the ledger SHALL hold the path or the name.
+give the name, and `--askpass` the program that gives the key's
+passphrase, whose absolute path is kept with the key. No entry of the
+ledger SHALL hold the paths or the name.
 
 #### Scenario: No name given
 
@@ -311,6 +313,11 @@ give the name. No entry of the ledger SHALL hold the path or the name.
 
 - **WHEN** `timber init --key <a> --name "the blue key"` makes a domain
 - **THEN** `a`'s absolute path is kept with the name `the blue key`, and no entry of the ledger holds either
+
+#### Scenario: A program for the passphrase
+
+- **WHEN** `timber init --key <a> --askpass <program>` runs, then `timber init --key <a>`, then `timber init --key <a> --askpass ''`
+- **THEN** the program is kept with `a` after the first run and after the second, and none is kept after the third
 
 #### Scenario: A key that is no standing owner key
 

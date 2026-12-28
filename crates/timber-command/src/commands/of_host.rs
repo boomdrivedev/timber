@@ -31,7 +31,7 @@
 //! ```
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -61,8 +61,10 @@ pub struct Entries {
 }
 
 /// The key that signs for the person on this computer: its name, the file
-/// that `ssh-keygen -Y sign -f` takes, whether a touch signs with it, and its
-/// public half with its fingerprint.
+/// that `ssh-keygen -Y sign -f` takes, whether a touch signs with it, its
+/// public half with its fingerprint, and the program that `ssh-keygen` runs as
+/// `SSH_ASKPASS` for its passphrase, left out where the person set none
+/// (rollway-signs-with-the-key-that-timber-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SigningKey {
     pub name: String,
@@ -70,6 +72,8 @@ pub struct SigningKey {
     pub touch: bool,
     pub key: KeyLine,
     pub fingerprint: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub askpass: Option<PathBuf>,
 }
 
 fn no_ledger() -> SeamError {
@@ -119,8 +123,8 @@ pub fn signing_key(ledger: &LocalLedger) -> SeamResult<SigningKey> {
 
 /// `kept` as the key that signs for the owner of `domain`, read from its
 /// public half alone; unreadable where that is another key than the one that
-/// the person named, or where the file that signs is not there, which is
-/// looked at and never opened.
+/// the person named, or where the file that signs, or the program that gives
+/// its passphrase, is not there, which is looked at and never opened or run.
 fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
     let half = weir_sign::public_key_path(&kept.file);
     let not_read = |what: String, said: String| {
@@ -147,14 +151,17 @@ fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
             ),
         ));
     }
-    let no_file = match std::fs::metadata(&kept.file) {
-        Ok(found) if found.is_file() => None,
-        Ok(_) => Some("it is no file".to_string()),
-        Err(error) => Some(error.to_string()),
+    let there = |what: &str, file: &Path| {
+        let said = match std::fs::metadata(file) {
+            Ok(found) if found.is_file() => return Ok(()),
+            Ok(_) => "it is no file".to_string(),
+            Err(error) => error.to_string(),
+        };
+        Err(not_read(format!("{what} {}", file.display()), said))
     };
-    if let Some(said) = no_file {
-        let what = format!("the key's file {}", kept.file.display());
-        return Err(not_read(what, said));
+    there("the key's file", &kept.file)?;
+    if let Some(program) = &kept.askpass {
+        there("the program that gives the key's passphrase,", program)?;
     }
     Ok(SigningKey {
         name: kept.name,
@@ -162,6 +169,7 @@ fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
         touch: touch == Touch::Yes,
         key,
         fingerprint,
+        askpass: kept.askpass,
     })
 }
 
@@ -247,23 +255,27 @@ fn signing_key_text(out: &mut dyn Write, key: &SigningKey) -> io::Result<()> {
         printable(&key.name)
     )?;
     writeln!(out, "  {}", printable(&key.file.display().to_string()))?;
-    writeln!(out, "  {}  {}", key_type(&key.key), key.fingerprint)
+    writeln!(out, "  {}  {}", key_type(&key.key), key.fingerprint)?;
+    if let Some(program) = &key.askpass {
+        let program = printable(&program.display().to_string());
+        writeln!(out, "  its passphrase comes from {program}")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt as _;
-    use std::path::Path;
-
     use base64::Engine as _;
     use serde_json::json;
+    use std::os::unix::fs::PermissionsExt as _;
+
     use timber_core::domain::{ask_person_key, ask_revoke, domain_made, Revocation, NAMESPACE};
     use timber_fakes::{SoftKey, SoftType};
     use timber_seams::domain::{KeyEvent, Ledger as _, Root, Sshsig, StoreHead};
     use timber_verify::export::{chain_of, checkpoint_text, Document, TreeHash};
 
     use super::*;
-    use crate::profiles::domain::signing::keep;
+    use crate::profiles::domain::signing::{keep, Said};
     use crate::profiles::drive_store::drive::open::folders;
 
     const AT: &str = "2026-12-13T09:00:00Z";
@@ -334,6 +346,14 @@ mod tests {
         file
     }
 
+    /// The person's word that the key is called `name`.
+    fn called(name: &str) -> Said<'_> {
+        Said {
+            name: Some(name),
+            ..Said::default()
+        }
+    }
+
     fn absent<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
         match answer {
             Err(SeamError::Absent(absent)) => absent.what,
@@ -379,7 +399,7 @@ mod tests {
         in_kit(|at| {
             let of = ledger(&at);
             let one = of.append(None, &first(&plain(1))).unwrap();
-            keep(&of, &file(&at, "one", &plain(1)), None).unwrap();
+            keep(&of, &file(&at, "one", &plain(1)), Said::default()).unwrap();
             let domain = read(&of.entries().unwrap()).unwrap().unwrap();
             let ask = ask_person_key(&domain, &plain(1).line(), &plain(2).line(), AT).unwrap();
             let event = ask.signed(
@@ -458,7 +478,7 @@ mod tests {
             let file = file(&at, "id_ed25519", &plain(1));
             let of = ledger(&at);
             of.append(None, &first(&plain(1))).unwrap();
-            keep(&of, &file, Some("the desk's key")).unwrap();
+            keep(&of, &file, called("the desk's key")).unwrap();
             let answer = document(&signing_key(&of));
             assert_eq!(
                 answer,
@@ -474,6 +494,41 @@ mod tests {
                     },
                 })
             );
+        });
+    }
+
+    /// The program that gives the passphrase is named beside the key, and one
+    /// that is not there leaves no key that signs.
+    #[test]
+    fn a_key_is_named_with_the_program_that_gives_its_passphrase() {
+        in_kit(|at| {
+            let key = file(&at, "id_ed25519", &plain(1));
+            let of = ledger(&at);
+            of.append(None, &first(&plain(1))).unwrap();
+            let program = at.join("gives");
+            let said = Said {
+                askpass: Some(&program),
+                ..Said::default()
+            };
+            keep(&of, &key, said).unwrap();
+            match signing_key(&of) {
+                Err(SeamError::Unreadable(not)) => {
+                    assert!(not.what.contains("passphrase"), "{not:?}");
+                    assert!(not.what.ends_with("gives"), "{not:?}");
+                }
+                other => panic!("no program answered {other:?}"),
+            }
+            // No one may read or run it: timber does neither.
+            std::fs::write(&program, "").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let named = signing_key(&of).unwrap();
+            let answer = document(&Ok(&named));
+            assert_eq!(answer["value"]["askpass"], json!(program), "{answer}");
+            let mut text = Vec::new();
+            signing_key_text(&mut text, &named).unwrap();
+            let text = String::from_utf8(text).unwrap();
+            let line = format!("  its passphrase comes from {}\n", program.display());
+            assert!(text.ends_with(&line), "{text}");
         });
     }
 
@@ -522,7 +577,7 @@ mod tests {
                 Some(signed(&plain(2), ask.possession.as_ref().unwrap())),
             );
             let two = of.append(Some(&one.head()), &event).unwrap();
-            keep(&of, &file(&at, "one", &plain(1)), None).unwrap();
+            keep(&of, &file(&at, "one", &plain(1)), Said::default()).unwrap();
             assert_eq!(signing_key(&of).unwrap().name, "one");
             let domain = read(&of.entries().unwrap()).unwrap().unwrap();
             let gone = weir_sign::fingerprint(&plain(1).public_key());
@@ -553,7 +608,7 @@ mod tests {
             );
             of.append(Some(&one.head()), &event).unwrap();
             let named = file(&at, "one", &plain(1));
-            keep(&of, &named, Some("the desk's key")).unwrap();
+            keep(&of, &named, called("the desk's key")).unwrap();
             assert_eq!(signing_key(&of).unwrap().name, "the desk's key");
             file(&at, "one", &plain(2));
             match signing_key(&of) {
@@ -564,7 +619,7 @@ mod tests {
                 }
                 other => panic!("another key answered {other:?}"),
             }
-            keep(&of, &named, None).unwrap();
+            keep(&of, &named, Said::default()).unwrap();
             assert_eq!(signing_key(&of).unwrap().name, "one");
         });
     }
@@ -577,7 +632,7 @@ mod tests {
             let of = ledger(&at);
             of.append(None, &first(&plain(1))).unwrap();
             let key = file(&at, "one", &plain(1));
-            keep(&of, &key, None).unwrap();
+            keep(&of, &key, Said::default()).unwrap();
             let unread = || match signing_key(&of) {
                 Err(SeamError::Unreadable(not)) => {
                     assert!(not.what.contains("the key's file"), "{not:?}");
@@ -608,7 +663,7 @@ mod tests {
             let what = absent(signing_key(&of));
             assert!(what.contains("timber init --key"), "{what}");
             let gone = file(&at, "gone", &plain(1));
-            keep(&of, &gone, None).unwrap();
+            keep(&of, &gone, Said::default()).unwrap();
             std::fs::remove_file(weir_sign::public_key_path(&gone)).unwrap();
             match signing_key(&of) {
                 Err(SeamError::Unreadable(not)) => {

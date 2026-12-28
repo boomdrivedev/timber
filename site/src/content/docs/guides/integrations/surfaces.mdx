@@ -418,7 +418,12 @@ The key that signs:
 ```
 
 `file` is what `ssh-keygen -Y sign -f` takes, and `touch` says whether the
-key asks for one. timber reads the public half beside the file. It looks
+key asks for one. Where the person set a program that gives the key's
+passphrase, with `timber init --key <file> --askpass <program>`, the value
+has `askpass` too, the program's path. Run `ssh-keygen` with it as
+`SSH_ASKPASS` and with `SSH_ASKPASS_REQUIRE=force`, and never read the
+passphrase yourself. With no `askpass`, let `ssh-keygen` ask at the
+terminal. timber reads the public half beside the file. It looks
 whether the file is there, and never opens it, so it cannot say whether the
 two halves are of one key. After signing, check that the signature is by
 `key`.
