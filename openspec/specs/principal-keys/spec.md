@@ -464,7 +464,8 @@ name, the file that `ssh-keygen -Y sign -f` takes, whether a touch signs
 with it, its public half and its fingerprint
 (`timbers-key-store-decides-which-key-signs`). It SHALL read the key's
 public half alone, and name a key only while it is a standing key of the
-ledger's owner.
+ledger's owner. Where the file's public half is another key than the one
+that the person named, the answer SHALL be `unreadable`.
 
 #### Scenario: A security key and a plain one
 
@@ -475,6 +476,11 @@ ledger's owner.
 
 - **WHEN** the key kept for this computer was revoked, and a tool asks which key signs
 - **THEN** the answer is `absent`, with the key's fingerprint and `timber init --key`
+
+#### Scenario: Another key in the file
+
+- **WHEN** the file named for one of the owner's keys comes to hold the owner's other key, and a tool asks which key signs
+- **THEN** the answer is `unreadable`, says that the file now holds another key than the one named, and names `timber init --key`
 
 #### Scenario: A ledger with no key named
 

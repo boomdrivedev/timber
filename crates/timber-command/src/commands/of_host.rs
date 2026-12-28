@@ -112,7 +112,8 @@ pub fn signing_key(ledger: &LocalLedger) -> SeamResult<SigningKey> {
 }
 
 /// `kept` as the key that signs for the owner of `domain`, read from its
-/// public half alone.
+/// public half alone; unreadable where that is another key than the one that
+/// the person named.
 fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
     let half = weir_sign::public_key_path(&kept.file);
     let unreadable = |said: String| {
@@ -127,6 +128,12 @@ fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
     let touch = weir_sign::check_key_type(&public).map_err(|not| unreadable(not.to_string()))?;
     let key = KeyLine::new(weir_sign::key_line(&public));
     let fingerprint = weir_sign::fingerprint(&public);
+    if fingerprint != kept.fingerprint {
+        return Err(unreadable(
+            "the file now holds another key than the one you named; run timber init --key again"
+                .to_string(),
+        ));
+    }
     if domain.owner_key(&key).is_none() {
         return Err(SeamError::absent(
             &LocalLedger::source(),
@@ -372,7 +379,9 @@ mod tests {
             let mut domain = domain.clone();
             domain.keys[0].key = key.line();
             let file = file(at.path(), "id_sk", &key);
-            let named = signs(Kept::new("the blue key", &file), &domain).unwrap();
+            let fingerprint = weir_sign::fingerprint(&key.public_key());
+            let kept = Kept::new("the blue key", &file, &fingerprint);
+            let named = signs(kept, &domain).unwrap();
             assert!(named.touch);
             assert_eq!(named.file, file);
             assert_eq!(named.key, key.line());
@@ -417,6 +426,37 @@ mod tests {
         });
     }
 
+    /// The owner's two keys both stand, and the file named for the one comes
+    /// to hold the other: the first one's name is not given for it.
+    #[test]
+    fn a_file_that_holds_another_key_than_the_named_one_is_unreadable() {
+        in_kit(|at| {
+            let of = ledger(&at);
+            let one = of.append(None, &first(&plain(1))).unwrap();
+            let domain = read(&of.entries().unwrap()).unwrap().unwrap();
+            let ask = ask_person_key(&domain, &plain(1).line(), &plain(2).line(), AT).unwrap();
+            let event = ask.signed(
+                signed(&plain(1), &ask.message),
+                Some(signed(&plain(2), ask.possession.as_ref().unwrap())),
+            );
+            of.append(Some(&one.head()), &event).unwrap();
+            let named = file(&at, "one", &plain(1));
+            keep(&of, &named, Some("the desk's key")).unwrap();
+            assert_eq!(signing_key(&of).unwrap().name, "the desk's key");
+            file(&at, "one", &plain(2));
+            match signing_key(&of) {
+                Err(SeamError::Unreadable(not)) => {
+                    let said = not.said.unwrap_or_default();
+                    assert!(said.contains("another key"), "{said}");
+                    assert!(said.contains("timber init --key"), "{said}");
+                }
+                other => panic!("another key answered {other:?}"),
+            }
+            keep(&of, &named, None).unwrap();
+            assert_eq!(signing_key(&of).unwrap().name, "one");
+        });
+    }
+
     /// A ledger made before timber kept the key's file names how to say it,
     /// and a public half that is gone is no absence.
     #[test]
@@ -426,7 +466,9 @@ mod tests {
             of.append(None, &first(&plain(1))).unwrap();
             let what = absent(signing_key(&of));
             assert!(what.contains("timber init --key"), "{what}");
-            keep(&of, &at.join("gone"), None).unwrap();
+            let gone = file(&at, "gone", &plain(1));
+            keep(&of, &gone, None).unwrap();
+            std::fs::remove_file(weir_sign::public_key_path(&gone)).unwrap();
             match signing_key(&of) {
                 Err(SeamError::Unreadable(not)) => {
                     assert!(not.what.contains("gone.pub"), "{not:?}");

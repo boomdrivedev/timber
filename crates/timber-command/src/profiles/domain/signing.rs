@@ -1,10 +1,12 @@
-//! Which key signs for the person on this computer: the path of its file and
-//! the name that they gave it, kept beside the host's own ledger, in
+//! Which key signs for the person on this computer: the path of its file, the
+//! name that they gave it and its public half's fingerprint, by which another
+//! key found in the file later is told, kept beside the host's own ledger, in
 //! `ledger/host/signing-key.json` of timber's data folder
 //! (a-person-names-their-key-once-and-timber-asks-for-it). `timber init
 //! --key` writes it, and each run that names another standing key writes it
-//! again. No entry of the ledger and no file of a repository holds either.
-//! It holds no key, and nothing here opens the file that it names.
+//! again. No entry of the ledger and no file of a repository holds the path or
+//! the name. It holds no key, and nothing here opens the file that it names,
+//! only the public half beside it.
 
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -21,23 +23,26 @@ const VERSION: u32 = 1;
 /// The longest name of a key, in characters.
 const LONGEST: usize = 64;
 
-/// The key that signs on this computer: its name and its file, absolute, as
-/// `ssh-keygen -Y sign -f` takes it.
+/// The key that signs on this computer: its name, its file, absolute, as
+/// `ssh-keygen -Y sign -f` takes it, and the fingerprint of the key that the
+/// file held when the person named it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Kept {
     version: u32,
     pub name: String,
     pub file: PathBuf,
+    pub fingerprint: String,
 }
 
 impl Kept {
-    /// The key in `file` named `name`.
-    pub fn new(name: &str, file: &Path) -> Kept {
+    /// The key of `fingerprint` in `file`, named `name`.
+    pub fn new(name: &str, file: &Path, fingerprint: &str) -> Kept {
         Kept {
             version: VERSION,
             name: name.to_string(),
             file: file.to_path_buf(),
+            fingerprint: fingerprint.to_string(),
         }
     }
 }
@@ -88,23 +93,29 @@ pub fn kept(ledger: &LocalLedger) -> SeamResult<Option<Kept>> {
     Ok(Some(kept))
 }
 
-/// `file` kept beside `ledger` as the key that signs on this computer, named
-/// `name`; with none, by the name it was kept by, or else by its file's.
+/// The key in `file`, by its public half, kept beside `ledger` as the one that
+/// signs on this computer, named `name`; with none, by the name that this key
+/// was kept by in this file, or else by its file's.
 pub fn keep(ledger: &LocalLedger, file: &Path, name: Option<&str>) -> SeamResult<()> {
     let path = ledger.signing_key()?;
     let file = std::path::absolute(file).map_err(|error| unreadable(&path, error))?;
+    let public = weir_sign::read_public_key(&weir_sign::public_key_path(&file))
+        .map_err(|error| unreadable(&path, error))?;
+    let fingerprint = weir_sign::fingerprint(&public);
     let name = match name {
         Some(name) => name.to_string(),
         // One that does not read is written over: the person names the key now.
         None => match kept(ledger) {
-            Ok(Some(before)) if before.file == file => before.name,
+            Ok(Some(before)) if before.file == file && before.fingerprint == fingerprint => {
+                before.name
+            }
             _ => file.file_name().map_or_else(
                 || file.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             ),
         },
     };
-    let text = serde_json::to_vec_pretty(&Kept::new(&name, &file))
+    let text = serde_json::to_vec_pretty(&Kept::new(&name, &file, &fingerprint))
         .map_err(|error| unreadable(&path, error))?;
     written(&path, &text).map_err(|error| unreadable(&path, error))
 }
@@ -122,8 +133,18 @@ fn written(path: &Path, text: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use timber_fakes::{SoftKey, SoftType};
+
     use super::*;
     use crate::profiles::drive_store::drive::open::folders;
+
+    /// The public half of the plain key made from `seed` written beside
+    /// `file`; the key's fingerprint.
+    fn holds(file: &Path, seed: u8) -> String {
+        let key = SoftKey::new(SoftType::Plain, seed);
+        fs::write(weir_sign::public_key_path(file), key.line().as_str()).unwrap();
+        weir_sign::fingerprint(&key.public_key())
+    }
 
     fn ledger(at: &Path) -> LocalLedger {
         LocalLedger::at(&folders(at))
@@ -139,20 +160,37 @@ mod tests {
         let at = tempfile::TempDir::new().unwrap();
         let ledger = ledger(at.path());
         assert_eq!(kept(&ledger), Ok(None));
-        let blue = Path::new("/keys/id_ed25519_sk");
+        let blue = &at.path().join("id_ed25519_sk");
+        let fingerprint = holds(blue, 1);
         keep(&ledger, blue, None).unwrap();
+        assert_eq!(kept(&ledger).unwrap().unwrap().fingerprint, fingerprint);
         assert_eq!(named(&ledger), ("id_ed25519_sk".into(), blue.into()));
         keep(&ledger, blue, Some("the blue key")).unwrap();
         // Named again with no name, it keeps the one that it has.
         keep(&ledger, blue, None).unwrap();
         assert_eq!(named(&ledger), ("the blue key".into(), blue.into()));
-        keep(&ledger, Path::new("other"), None).unwrap();
-        let (name, file) = named(&ledger);
-        assert_eq!(name, "other");
-        assert!(file.is_absolute(), "{}", file.display());
+        // Another key in the same file takes none of the first one's name.
+        let other = holds(blue, 2);
+        keep(&ledger, blue, None).unwrap();
+        assert_eq!(named(&ledger), ("id_ed25519_sk".into(), blue.into()));
+        assert_eq!(kept(&ledger).unwrap().unwrap().fingerprint, other);
         let beside = at.path().join("ledger/host/signing-key.json");
         assert_eq!(ledger.signing_key(), Ok(beside));
         assert!(!at.path().join("ledger/host/stores").exists());
+    }
+
+    /// A key whose public half cannot be read is not kept, and the one kept
+    /// before stays.
+    #[test]
+    fn a_key_with_no_public_half_is_not_kept() {
+        let at = tempfile::TempDir::new().unwrap();
+        let ledger = ledger(at.path());
+        let one = at.path().join("one");
+        holds(&one, 1);
+        keep(&ledger, &one, None).unwrap();
+        let gone = keep(&ledger, &at.path().join("gone"), None);
+        assert!(matches!(gone, Err(SeamError::Unreadable(_))), "{gone:?}");
+        assert_eq!(named(&ledger), ("one".into(), one));
     }
 
     #[test]
@@ -161,7 +199,11 @@ mod tests {
         let ledger = ledger(at.path());
         let path = ledger.signing_key().unwrap();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        for text in ["{", r#"{"version":2,"name":"a","file":"/a"}"#] {
+        for text in [
+            "{",
+            r#"{"version":1,"name":"a","file":"/a"}"#,
+            r#"{"version":2,"name":"a","file":"/a","fingerprint":"SHA256:a"}"#,
+        ] {
             fs::write(&path, text).unwrap();
             match kept(&ledger) {
                 Err(SeamError::Unreadable(not)) => {

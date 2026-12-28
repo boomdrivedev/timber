@@ -293,16 +293,16 @@ signer that `ssh-keygen` is reads it
 ### Requirement: timber init keeps which key signs on this computer
 
 A run of `timber init --key <file>` that ends with the host's domain
-SHALL keep the file's absolute path and the key's name in
-`ledger/host/signing-key.json`, as the key that signs on this computer
+SHALL keep the file's absolute path, the key's name and its fingerprint
+in `ledger/host/signing-key.json`, as the key that signs on this computer
 (`a-person-names-their-key-once-and-timber-asks-for-it`). `--name` SHALL
 give the name, one line of up to 64 characters. No entry of the ledger
-SHALL hold either.
+SHALL hold the path or the name.
 
 #### Scenario: No name given
 
 - **WHEN** `timber init --key <a>` runs with no `--name`
-- **THEN** the key keeps the name it was kept by for that file, or else takes the file's own name
+- **THEN** the key keeps the name it was kept by for that file, or else takes the file's own name, and another key in that file takes the file's own name too
 
 #### Scenario: A domain that the host has already
 
