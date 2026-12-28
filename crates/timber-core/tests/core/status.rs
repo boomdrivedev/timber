@@ -277,6 +277,7 @@ fn sealed_to(
         asked_by: Some(SignerId::new("gate")),
         asker: None,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
             claims: vec![Digest::of(b"acceptance")],

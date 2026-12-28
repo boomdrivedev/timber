@@ -385,6 +385,11 @@ Each rule of a release that the check refuses, with its claim
 - A workflow signer of provenance or promotions is `timber.yml`, one of
   verdicts is the workflow that a pool signs as, and a ref is
   `refs/heads/main` (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
+- A computer that builds, or that moves an auto channel, is a signer by its
+  `ssh` key, with `provenance` or `promotion` in its `kinds`, and counts as a
+  workflow does. `promotion` there lets whatever runs as that computer's user
+  move each auto channel, so ask the person before you write it
+  (`a-channels-policy-says-which-executors-it-trusts`).
 
 The check does not hold three rules yet. A pass says nothing of them, so
 say so when asked, and look at each by hand:

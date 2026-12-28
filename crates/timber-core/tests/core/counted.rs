@@ -216,6 +216,7 @@ impl Line {
             asked_by: None,
             asker: Some(Asker::Person),
             cause: None,
+            executor: None,
             policy: Satisfied {
                 revision: head.clone(),
                 claims: vec![],
@@ -1012,6 +1013,7 @@ fn a_signed_move_given_as_a_signed_policy_is_refused_naming_its_kind() {
         asked_by: None,
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: head.clone(),
             claims: vec![],

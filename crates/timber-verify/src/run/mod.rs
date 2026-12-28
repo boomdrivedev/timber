@@ -17,6 +17,9 @@ use timber_seams::{BuildId, Check, Envelope, Outcome, IN_TOTO};
 use self::files::{Files, Pushed};
 
 pub mod files;
+mod written;
+
+pub use self::written::{digest, written, Dsse, DsseSignature};
 
 /// The type every in-toto statement names itself by.
 const STATEMENT: &str = "https://in-toto.io/Statement/v1";

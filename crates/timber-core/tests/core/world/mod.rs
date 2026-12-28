@@ -338,6 +338,10 @@ impl Signer for Keyed {
         self.inner.reads(listing)
     }
 
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        self.inner.lists_a_key(listing)
+    }
+
     /// The key that `under` gives the envelope, for a result alone.
     fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
         let key = self.under.get(&attestation.digest()).cloned();

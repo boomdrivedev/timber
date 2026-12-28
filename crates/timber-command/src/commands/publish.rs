@@ -11,8 +11,8 @@
 //! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
 //! A publish offers and does nothing more: it moves no channel and tells
-//! nothing to move one. Main's CI job runs `timber follow` as a step of
-//! its own after it (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+//! nothing to move one. A host that signs as one of a channel's promoters
+//! runs `timber follow` as a step of its own after it (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
 //! the-core-starts-nothing-after-an-offer-or-a-landing,
 //! a-channel-move-is-signed-by-whoever-makes-it).
 //!

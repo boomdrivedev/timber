@@ -135,6 +135,12 @@ impl Signer for Kms {
     fn reads(&self, listing: &NamedSigner) -> bool {
         means_kms(&listing.verified_by)
     }
+
+    /// Each listing of this form names a key, but one under a root, which
+    /// is a member's (`a-channels-policy-says-which-executors-it-trusts`).
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        listing.root.is_none() && self.reads(listing)
+    }
 }
 
 /// One of an envelope's signatures, read as a DER-encoded ECDSA P-256

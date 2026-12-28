@@ -12,10 +12,10 @@ use std::time::SystemTime;
 
 use serde_json::{json, Value};
 use timber_core::{
-    artifact_name, cache_name, publish, sync_checkout, verify, Ask, CheckoutAsk, CheckoutSynced,
-    History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
+    artifact_name, cache_name, cache_name_at, publish, run, sync_checkout, verify, Ask,
+    CheckoutAsk, CheckoutSynced, History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
-use timber_fakes::form::{ran, signed_by};
+use timber_fakes::form::{made_file, ran, signed_by};
 use timber_fakes::{
     BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
     FakeStore, FakeTreeMerge, Fakes, StoreOp, TargetOp,
@@ -24,9 +24,10 @@ use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
     ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest,
     Ecosystem, EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName,
-    Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response, Revision, Seam,
-    SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
+    Layout, Manifest, Miss, Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt,
+    Packed, Pin, Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response,
+    Revision, Seam, SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream,
+    Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -221,6 +222,9 @@ pub struct FakeWorld {
     /// The identities main's CI job signs as, each signing in a run on
     /// `main` in every signer the world binds.
     in_runs: RefCell<Vec<SignerId>>,
+    /// The identities that a policy lists by a key, as a computer's is,
+    /// each so in every signer the world binds.
+    by_keys: RefCell<Vec<SignerId>>,
 }
 
 /// A move of the world's repository: the root it left, bound with the
@@ -389,6 +393,7 @@ impl FakeWorld {
             moved: RefCell::new(None),
             signing: RefCell::new(Vec::new()),
             in_runs: RefCell::new(vec![SignerId::new(HOST)]),
+            by_keys: RefCell::new(Vec::new()),
         }
     }
 
@@ -405,14 +410,35 @@ impl FakeWorld {
         self.in_runs.borrow_mut().push(id);
     }
 
+    /// `id` is listed by a key from now, as a computer's is, and signs in no
+    /// run, in the host's signer and in every signer a move is bound to
+    /// after (a-channels-policy-says-which-executors-it-trusts).
+    pub fn by_key(&self, id: &str) {
+        let id = SignerId::new(id);
+        self.fakes.signer.by_key(&id);
+        for signer in self.signing.borrow().iter() {
+            signer.by_key(&id);
+        }
+        self.by_keys.borrow_mut().push(id);
+    }
+
+    /// Whether `id` is listed by a key ([`FakeWorld::by_key`]).
+    pub fn is_by_key(&self, id: &str) -> bool {
+        self.by_keys.borrow().iter().any(|key| key.as_str() == id)
+    }
+
     /// A signer holding `id`, signing in a run on `main` where `id` is one
-    /// main's CI job signs as ([`FakeWorld::in_run`]), and kept, so
+    /// main's CI job signs as ([`FakeWorld::in_run`]) and by a key where it
+    /// is one listed so ([`FakeWorld::by_key`]), and kept, so
     /// [`FakeWorld::signs`] counts what it is asked.
     fn signer_holding(&self, id: &str) -> FakeSigner {
         let signer = FakeSigner::new();
         signer.hold(&SignerId::new(id));
         for ci in self.in_runs.borrow().iter() {
             signer.in_run(ci, Some(&self.main));
+        }
+        for key in self.by_keys.borrow().iter() {
+            signer.by_key(key);
         }
         self.signing.borrow_mut().push(signer.clone());
         signer
@@ -513,6 +539,52 @@ impl FakeWorld {
                 self.seeded.borrow_mut().extend(from..store.calls().len());
             }
         }
+    }
+
+    /// A pass of the task `check` on `build` at `revision` that names the one
+    /// file its run pushed, signed by `signer` and recorded, with that file,
+    /// of the bytes `file`, held in the store as the build's entry at its
+    /// digest. The build is a key as sluice names a file by.
+    pub fn made_file(
+        &self,
+        revision: &Revision,
+        check: &str,
+        build: &str,
+        file: &str,
+        signer: &str,
+    ) -> Verdict {
+        let store = &self.fakes.store;
+        let from = store.calls().len();
+        let digest = store
+            .put_bytes(file.as_bytes())
+            .expect("the fake store holds bytes")
+            .digest;
+        let build = BuildId::new(build);
+        store
+            .name(&cache_name_at(&build, &digest), &digest, None)
+            .expect("the entry's name is made from nothing");
+        self.seeded.borrow_mut().extend(from..store.calls().len());
+        let run = made_file(revision.as_str(), build.as_str(), check, &digest);
+        let verdict = Verdict {
+            envelope: signed_by(signer, run),
+            files: vec![digest],
+            ..self.verdict(revision, check, &build, Outcome::Pass, signer)
+        };
+        self.fakes.landing.verdict(revision, verdict.clone());
+        verdict
+    }
+
+    /// `revision`'s landing commit names the signed result that `verdict` was
+    /// read from, for its check.
+    pub fn names_result(&self, revision: &Revision, verdict: &Verdict) {
+        let result = NamedResult {
+            check: verdict.check.clone(),
+            system: "x86_64-linux".into(),
+            digest: run::digest(&verdict.envelope),
+        };
+        self.fakes
+            .landing
+            .names_result(&self.main, revision, result);
     }
 
     /// How many of the store's calls the world asked itself to hold what
@@ -1053,6 +1125,7 @@ impl FakeWorld {
                 revision: self.start.clone(),
                 index: index.clone(),
             }),
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: self.start.clone(),
                 claims: vec![],
@@ -1546,6 +1619,7 @@ impl FakeWorld {
             asked_by: (!person).then(|| SignerId::new(GATE)),
             asker,
             cause: None,
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: revision.clone(),
                 claims: vec![],

@@ -492,6 +492,7 @@ mod tests {
                 asked_by: None,
                 asker: Some(timber_seams::Asker::Person),
                 cause: None,
+                executor: None,
                 policy: Satisfied {
                     revision: self.head.clone(),
                     claims: vec![],
@@ -672,6 +673,82 @@ mod tests {
                 TargetOp::Report
             ]
         );
+    }
+
+    /// The move that a computer's key signed is the policy's, told by the
+    /// name that the policy lists the key under and by no member
+    /// (a-channel-move-is-signed-by-whoever-makes-it).
+    #[test]
+    fn a_computers_move_is_told_as_the_policys_by_its_signer() {
+        let s = Scratch::new();
+        let studio = SignerId::new("studio");
+        s.fakes.signer.by_key(&studio);
+        let edge = of("edge");
+        let mut required = requiring(&[(ClaimKind::Provenance, "studio")]);
+        if let Required::Channel { promoted_by, .. } = &mut required {
+            let kinds = [ClaimKind::Provenance, ClaimKind::Promotion];
+            *promoted_by = vec![named("studio", &kinds)];
+        }
+        s.fakes
+            .policy
+            .require(Audience::Channel(edge.clone()), required);
+        s.fakes.policy.auto(&edge, false);
+        s.declares("cache", "edge", "fake", json!({}));
+
+        let key = FakeSigner::new();
+        key.hold(&studio);
+        let Ok(timber_seams::Held::Manifest(Manifest::Index(index))) =
+            s.fakes.store.read(&s.second)
+        else {
+            panic!("0.4.0's index is not held")
+        };
+        for artifact in index.artifacts() {
+            let claim = Claim {
+                subject: artifact.digest.clone(),
+                kind: ClaimKind::Provenance,
+                revision: s.head.clone(),
+                build: None,
+                body: json!(null),
+            };
+            let envelope = key.sign(&claim, &studio).unwrap();
+            s.fakes.store.attach(&artifact.digest, &envelope).unwrap();
+        }
+        let promotion = Promotion {
+            channel: edge.name.clone(),
+            component: ComponentName::new(COMPONENT),
+            to: Moved {
+                version: Version::new("0.4.0"),
+                index: s.second.clone(),
+            },
+            from: None,
+            predecessor: None,
+            asked_by: Some(studio.clone()),
+            asker: Some(Asker::Ci),
+            cause: Some(timber_seams::Cause::Publish {
+                revision: s.head.clone(),
+                index: s.second.clone(),
+            }),
+            executor: Some(timber_seams::Executor::open(&studio)),
+            policy: Satisfied {
+                revision: s.head.clone(),
+                claims: vec![],
+            },
+            at: 1_793_000_000,
+        };
+        let envelope = key.sign(&promotion.claim(s.head.clone()), &studio).unwrap();
+        s.fakes.drive_store.append(&edge, &envelope, None).unwrap();
+
+        let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
+        assert_eq!(code, render::OK, "{printed}");
+        assert!(
+            printed
+                .lines()
+                .any(|l| l == "  the policy's move by studio"),
+            "{printed}"
+        );
+        for word in ["person", "member"] {
+            assert!(!printed.contains(word), "{printed}");
+        }
     }
 
     #[test]

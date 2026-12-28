@@ -3,7 +3,7 @@
 //! binding, and answered for a member to sign; the move a member signed
 //! recorded as made, checked as every check checks it, held in the promotion chain
 //! before anything is written to the store; the policy's move, which
-//! main's CI job signs; the store rewritten from the promotion chain; and a channel
+//! one of the channel's promoters signs; the store rewritten from the promotion chain; and a channel
 //! read from its chain alone
 //! (a-yes-that-moves-a-channel-is-the-members-signed-ask, (a-claim-counts-only-through-a-signer-the-policy-names,
 //! offering-is-never-trusting,
@@ -29,9 +29,9 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{
     channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
-    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Moved,
-    Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId, Source,
-    UnknownKey, Version, Why, IN_TOTO,
+    ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Executor,
+    Moved, Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams, SignerId,
+    Source, UnknownKey, Version, Why, IN_TOTO,
 };
 
 pub use timber_seams::Promotion;
@@ -371,6 +371,7 @@ fn asking(
         asked_by: None,
         asker: Some(Asker::Person),
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: m.at_head.revision().clone(),
             claims: prepared.claims,
@@ -404,7 +405,7 @@ fn asking(
 /// branch's landed head for its component, and its policy read there;
 /// the channel's chain read; and the move checked as every check checks
 /// it, as an apply does: its signature told through the channel's
-/// approvers, a member's made in no CI job's run ([`check::signed`],
+/// approvers, a member's made in no run ([`check::signed`],
 /// [`check::ran`]); the predecessor it names the chain's head, refused
 /// [`Why::NotHead`] naming the head and the move otherwise and never
 /// retried, the
@@ -517,7 +518,9 @@ fn recording(
         &promotion,
         None,
     )?;
-    check::ran(&ask.branch, asker, &made)?;
+    let promoters = found.required.promoted_by();
+    let governed = (&ask.branch, check::Reads::Landings);
+    check::ran(&seams.signers, promoters, governed, asker, &made)?;
 
     // The predecessor it names the chain's head, and the move from where
     // the head moved the channel.
@@ -647,7 +650,7 @@ pub(crate) enum Asking<'a> {
         to: &'a To,
         from: Option<&'a Version>,
     },
-    /// The policy's move, which main's CI job makes, `to` the version and
+    /// The policy's move, which a promoter makes, `to` the version and
     /// index a publish resolved or the installations' reports named, read
     /// with no name resolved; `signer`, the host's, one of the channel's
     /// promoters, recorded as who asked whatever approvers the channel
@@ -889,9 +892,9 @@ fn prepare(
     check::held_by(&Chained(seams.drive_store.as_ref()), m.listed, &to.index)?;
 
     // For the policy's move, and a person's of a channel bound to no
-    // other, the version's build record: each artifact built by one of the
-    // channel's promoters in a run on the governed branch at the version's
-    // revision ([`Judging::built_for`])
+    // other, the version's build record: each artifact built from the
+    // version's revision by one of the channel's promoters
+    // ([`Judging::built_for`])
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // offering-is-never-trusting).
     let kind = match &m.asked {
@@ -934,8 +937,8 @@ fn prepare(
     }))
 }
 
-/// The policy's move of a channel, which main's CI job makes: its signer
-/// one of the channel's promoters, its cause fitting how the channel
+/// The policy's move of a channel, which an executor that the policy trusts
+/// makes: its signer one of the channel's promoters, its cause fitting how the channel
 /// moves, checked before the chain is read ([`check::may_sign`]); then the
 /// move checked ([`prepare`]), the claim naming `ci` and its cause,
 /// signed by the host's signer, told as every check tells it, and
@@ -1014,6 +1017,9 @@ pub(crate) fn moved(
         asked_by: Some((*asked_by).clone()),
         asker: Some(Asker::Ci),
         cause: Some((*cause).clone()),
+        // Stated, and read by no check: the signature says who made it
+        // (a-channels-policy-says-which-executors-it-trusts).
+        executor: Some(Executor::open(asked_by)),
         policy: Satisfied {
             revision: head.clone(),
             claims: prepared.claims,
@@ -1028,7 +1034,7 @@ pub(crate) fn moved(
 
     // The move told as every check of it tells it, before the drive store is
     // asked to append it: its signature by one the list its kind names
-    // ([`check::signed`]), made in the run its kind asks
+    // ([`check::signed`]), made as its kind is
     // ([`check::ran`]), so no move is appended that no apply would count.
     // A host can name in `[signing]` a signer whose listing its key or
     // identity does not match, and a move's run is known only once it is
@@ -1041,7 +1047,9 @@ pub(crate) fn moved(
         &promotion,
         None,
     )?;
-    check::ran(m.branch, asker, &made)?;
+    let promoters = m.required.promoted_by();
+    let governed = (m.branch, check::Reads::Landings);
+    check::ran(&seams.signers, promoters, governed, asker, &made)?;
 
     // Held by the drive store before the store is written, after the chain
     // the store's claims project where the drive store held none of it, never
@@ -1118,7 +1126,7 @@ impl Kept {
 /// the channel's policy, `required`, names for the kind of move it names
 /// ([`check::signed`]), a person's through the channel's counted
 /// approvers, `counted` where given and worked out where not
-/// ([`counted::signed`]), made in the run its kind asks on the branch of
+/// ([`counted::signed`]), made as its kind is on the branch of
 /// `at_head` ([`check::ran`]): a claim that names no asker's kind or does not count
 /// refuses the move naming it and its signer, and a fork among them naming
 /// both; nothing is appended either way, and the walk is appended only
@@ -1190,7 +1198,9 @@ pub(crate) fn kept(
                 said,
             )?
         };
-        check::ran(branch, asker, &made)?;
+        let promoters = required.promoted_by();
+        let governed = (branch, check::Reads::Landings);
+        check::ran(&seams.signers, promoters, governed, asker, &made)?;
     }
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),
