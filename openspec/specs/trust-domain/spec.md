@@ -296,7 +296,8 @@ A run of `timber init --key <file>` that ends with the host's domain
 SHALL keep the file's absolute path, the key's name and its fingerprint
 in `ledger/host/signing-key.json`, as the key that signs on this computer
 (`a-person-names-their-key-once-and-timber-asks-for-it`). `--name` SHALL
-give the name, one line of up to 64 characters. A name that is none,
+give the name, one line of up to 64 characters with no mark that sets the
+text's direction. A name that is none,
 given, taken from the file or read back, SHALL be neither kept nor
 answered. No entry of the ledger SHALL hold the path or the name.
 

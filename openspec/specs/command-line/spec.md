@@ -49,7 +49,8 @@ words verbatim beside timber's (58, 59, core.19).
 
 A command SHALL print each name that it reads from a ref, a tag or a record,
 such as a record's path, a check or a build, with each control character
-escaped, a line's end among them, with no `##`, and with no `::` at its
+escaped, a line's end among them, with each of the twelve marks that set a
+text's direction, U+2028 and U+2029 escaped, with no `##`, and with no `::` at its
 beginning, so no part of a name begins a line or is a command of a CI job. So
 SHALL each line that names a record that could not be read be printed, the
 parser's words among it. A document that `--json` prints SHALL hold each name
@@ -59,6 +60,11 @@ as JSON writes it.
 
 - **WHEN** a file that is no record is at a path that holds a line's end and then `::warning::`
 - **THEN** the command names it on one line, with the line's end as `\n`, and no line that it prints begins with `::`
+
+#### Scenario: A name that holds a direction mark
+
+- **WHEN** a name that holds U+202E is printed on a line of an answer
+- **THEN** the line holds `\u{202e}` in its place, and the rest of the name as it is
 
 #### Scenario: A name that begins as a command
 

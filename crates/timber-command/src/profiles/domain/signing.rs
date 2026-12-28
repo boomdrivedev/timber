@@ -13,7 +13,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use timber_seams::{SeamError, SeamResult, Why};
+use timber_seams::{moves_text, SeamError, SeamResult, Why};
 
 use super::LocalLedger;
 
@@ -52,9 +52,9 @@ impl Kept {
 fn no_name(name: &str) -> Option<String> {
     if name.trim().is_empty() {
         Some("a key's name is what you read it by, and this one is empty".into())
-    } else if name.chars().any(char::is_control) || name.chars().count() > LONGEST {
+    } else if name.chars().any(moves_text) || name.chars().count() > LONGEST {
         Some(format!(
-            "a key's name is one line of up to {LONGEST} characters"
+            "a key's name is one line of up to {LONGEST} characters, none of them a mark that turns the text's direction"
         ))
     } else {
         None
@@ -241,6 +241,7 @@ mod tests {
             r#"{"version":2,"name":"a","file":"/a","fingerprint":"SHA256:a"}"#,
             r#"{"version":1,"name":"","file":"/a","fingerprint":"SHA256:a"}"#,
             r#"{"version":1,"name":"a\nb","file":"/a","fingerprint":"SHA256:a"}"#,
+            r#"{"version":1,"name":"a\u202eb","file":"/a","fingerprint":"SHA256:a"}"#,
         ] {
             fs::write(&path, text).unwrap();
             match kept(&ledger) {
@@ -255,7 +256,14 @@ mod tests {
     #[test]
     fn a_name_is_one_line_that_a_person_can_read() {
         assert_eq!(check_name("the blue key"), Ok(()));
-        for name in ["", "  ", "two\nlines", &"x".repeat(65)] {
+        for name in [
+            "",
+            "  ",
+            "two\nlines",
+            "two\u{2028}lines",
+            "the \u{202e}blue key",
+            &"x".repeat(65),
+        ] {
             assert!(
                 matches!(check_name(name), Err(SeamError::Refused(_))),
                 "{name:?}"
