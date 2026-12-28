@@ -87,14 +87,11 @@ or, on macOS, links no library outside `/usr/lib` and `/System`.
 ### Requirement: Main's gate requires the archives, built on the pool
 
 `main` and `bolt/*` SHALL each require `#check-static` on `macos-arm64`.
-`main` SHALL require each `cli:dist-<system>` on its own system,
-`linux-x64`, `linux-arm64` or the pool's Mac `pool-macos-arm64`, and
-`site:release` on `linux-x64`, which only the pool `forge` has runners
-for. `bolt/*` SHALL name the same system for each, and need require none
-of them, so a merge into a bolt waits for no archive, which departs from
+`main` alone SHALL require each `cli:dist-<system>` and `site:release`,
+each on a system that only the pool `forge` has runners for, and `bolt/*`
+SHALL name the same systems. deneb's signer SHALL claim `macos-arm64`
+alone, so no archive is built on deneb. A bolt's gate departs from
 `a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`.
-deneb's signer SHALL claim `macos-arm64` alone, so no archive is built on
-deneb.
 
 #### Scenario: The policy
 
