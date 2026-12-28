@@ -5231,6 +5231,15 @@ fn a_head_whose_approver_was_taken_off_before_the_yes_is_refused() {
 #[test]
 fn a_head_whose_key_was_revoked_before_the_yes_is_refused() {
     let (it, held) = moved_by_a_computers_key(PrincipalKind::Machine);
+    // What runs is another version than the head's, or nothing is asked.
+    it.target.runs(
+        &cache(),
+        Running {
+            digest: it.second.clone(),
+            converged_at: "2026-01-01T00:00:00Z".into(),
+            note: None,
+        },
+    );
     let keys = &it.world.fakes.keys;
     let domain = acme().domain;
     keys.holds_heads(&domain, vec![]);
