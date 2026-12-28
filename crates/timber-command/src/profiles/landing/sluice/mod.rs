@@ -152,7 +152,7 @@ fn source() -> Source {
 /// in DSSE's own form and a pool's Sigstore bundle as its signature
 /// carries it (timber-signs-only-what-its-own-party-observed).
 pub fn as_written(envelope: &Envelope) -> Vec<u8> {
-    dsse::write(envelope)
+    timber_verify::run::written(envelope)
 }
 
 impl Sluice {
