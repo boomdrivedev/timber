@@ -31,6 +31,8 @@ See proposal.md for why. What shapes the approach:
 - Either signing form can carry the names, so this change and the signing
   form can land in either order.
 - No new event and no new version of the store's schema.
+- The same commits apply on a timber with the account's ledger and on one
+  without it, and build on both.
 
 **Non-Goals:**
 
@@ -40,25 +42,43 @@ See proposal.md for why. What shapes the approach:
 
 ## Decisions
 
-### The names of timber's own kinds are in the predicate, under `/v2`
+### The names of timber's own kinds are in the body, under `/v2`
 
-The predicate of a kind of timber's own becomes
-`{repository, revision, build, body}`. `repository` is the address, or null
-for none. The component stays where a body has it, in a move and a report,
-and the layout policy's body gains `component`. So each fact has one place.
+A claim of timber's own kind keeps its predicate, `{revision, build, body}`,
+and its body gains `repository`: the address, or null for none. The component
+stays where a body has it, in a move and a report, and the layout policy's
+body gains `component`. A move's statement reads, in part:
+
+```json
+{
+  "predicateType": "https://timber.dev/claim/promotion/v2",
+  "predicate": {
+    "revision": "4e1f0a2c9d8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f",
+    "body": {
+      "repository": "https://github.com/acme/shop",
+      "component": "web",
+      "channel": "beta"
+    }
+  }
+}
+```
 
 `a-reader-of-a-signed-claim-passes-over-a-member-it-does-not-know@a6f95c918d8f`
-asks for a new version of the type, since the names change what counts. The
-type is `https://timber.dev/claim/<kind>/v2`. Both `/v1` types stay readable
-as types without the names. timber signs its own kinds under `/v2` from this
-change on, whichever form the catalogued kinds are signed in.
+asks for a new version of the type, since the names change what counts. Both
+`/v1` types stay readable as types without the names. timber signs its own
+kinds under `/v2` from this change on, whichever form the catalogued kinds
+are signed in.
 
-`Claim` gains `repository`, of three values: not said, none, or an address.
-A `/v2` statement whose member is missing reads as no claim, so "not said"
-can only come from a type without the names.
+`Claim` keeps its fields. `Claim::naming(names, component)` puts the names
+where the kind has them, and the type follows from the body: `/v2` where it
+has the member `repository`. `Claim::names()` reads them back, as not said,
+none, or an address. timber's core signs through one function, which names
+the claim first, so no signing in it can leave the names out.
 
 Alternative: the member added under `/v1`. An older timber would pass over
-it and count a move that a newer one refuses.
+it and count a move that a newer one refuses. Alternative: a field of
+`Claim`. More than a hundred places write one out, and those of a timber with
+the ledger are not those of one without it, so no one commit fits both.
 
 ### A catalogued kind takes the catalogue's places, and its presence tells
 
@@ -86,23 +106,28 @@ exactly what it counts today, and no claim counts because of the member.
 Alternative: a type of timber's own for a build record with names. It breaks
 `timber-signs-under-the-public-catalogue-of-claim-kinds@5acc700ad2ba`.
 
-### The address is a value of the binding
+### The binding's roots answer the address
 
 `timber_seams::Address` holds the normal form that the spec gives, with one
 parser from a git remote. The parser is `visibility.rs`'s `web`, moved to
 the seams, with the end `.git` dropped. `visibility` then calls it and keeps
 its own question.
 
-`Seams` gains the address, read once from the landing's remote, as
-`repository_named` reads the drive store's repository. The branch's own
-remote, which the index's `repository` is read from, is not used: a job's
-checkout is often detached and has none, and its versions would then have no
-address and move no channel.
+`Roots`, which answers the repository that the binding's store is bound for,
+gains `address()`. The host's answers it from the landing's remote, as
+`repository_named` reads the drive store's repository. A binding that gives
+no answer of its own is unreadable, and never one with no address. The
+branch's own remote, which the index's `repository` is read from, is not
+used: a job's checkout is often detached and has none, and its versions would
+then have no address and move no channel.
 
 A remote at a local path gives no address. The drive store already answers
 nothing for one, so no channel of such a repository moves today, and its path
 would put a person's folder names into a signed public record. A helper's
 remote, `ext::…`, gives none either.
+
+Alternative: a field of `Seams`. Each test that writes a binding out would
+change, and those differ between the two bases.
 
 ### One question to the store: what it took before the names
 
@@ -116,7 +141,9 @@ remote, `ext::…`, gives none either.
 
 One pure function in `timber-seams` makes it from the records in their
 order, and the drive's profile and the fake both call it. It needs no new
-column: the store holds each envelope whole. The read is asked only when a
+column: the store holds each envelope whole. The trait's own answer, for a
+store that gives none, is unreadable, so a store that is not taught it
+refuses to count and never counts wrongly. The read is asked only when a
 claim names no repository or another address than the present one, and once
 for a command.
 
@@ -128,9 +155,9 @@ first append (`timbers-gate-brings-a-channels-attached-chain-before-its-first-ap
 Its moves without the names are brought only while the store holds no move
 that has them, so they are taken before the first.
 
-Alternative: `DriveStore::place` for each envelope. It gives no number while
-an event waits for its sync, and costs one call for each claim. Alternative:
-a new event for each address. It needs a schema version for a fact that the
+Alternative: the place that the ledger's rules ask of an envelope. It exists
+only with the ledger, gives no number while an event waits for its sync, and
+costs one call for each claim. Alternative: a new event for each address. It needs a schema version for a fact that the
 held claims already state.
 
 ### An earlier address is one that the store's own claims name
@@ -142,9 +169,9 @@ first gives the host, which a root lacks. A move is read beside the links, so
 a repository that moved a channel under this timber, and was renamed before
 its next publish, keeps that move.
 
-### The one place that tells a claim holds it to its names
+### One function tells a claim for what it is read for
 
-`tell_run` takes one more argument, what the claims are read for:
+`timber_verify::names` holds the rule, with what a check reads for:
 
 ```rust
 pub struct ReadFor<'a> {
@@ -154,23 +181,32 @@ pub struct ReadFor<'a> {
 }
 ```
 
-It answers `Told { counts: false, misnamed: Some(..) }` for a claim of
-timber's that is for something else. `Misnamed` has four values: another
-repository, another component, no address, and not named. `Why` gains one
-variant that carries it with the claim's digest and kind, and `WhyWanting`
-and `Unbuilt` carry the same value, so each refusal uses one set of words. As
-the argument is not optional, a new caller can't forget it. A merge queue's
-result is told by `result_by`, which takes no such argument. A build record
-of another builder's, one of a build type that is not timber's, is held to
-no name.
+`tell_for` tells a claim as `tell_run` does, by its signer, and then holds it
+to that value. It answers it as not counted, with a `Misnamed` of four
+values: another repository, another component, no address, and not named.
+`Why` gains one variant that carries it with the claim's digest and kind, and
+`WhyWanting` and `Unbuilt` carry the same value, so each refusal uses one set
+of words.
+
+`Checking`, which each check of a move and the follower hand to the one
+judgment, gains the repository read for, so the judgment in `check.rs` calls
+`tell_for` alone. `timber-core`'s own readers, reports, layouts, `verify` and
+who built a version, call it too. A signed policy is held in `is_over`, and a
+move read back from a chain where `Moves` tells it. A merge queue's result is
+told by `result_by`, which asks no name, and a build record of another
+builder's, one of a build type that is not timber's, is held to none.
+
+`tell_run` keeps its form, for the ledger's own callers and for `tell_for`.
+So a later reader could call it and miss the names. The conformance suite
+gives each reader a claim of another project, and a new reader joins it.
 
 The check that no channel takes a version with no address is in
 `check::head`, where an artifact's build records are told already. It runs
 for a person's move too, whether or not the policy requires a build record.
 
-Alternative: a filter in each caller. There are more than a dozen, and a follower must
-judge as the publisher does
-(`a-follower-counts-a-followed-move-only-where-the-publishers-check-would@5d82a9cac562`).
+Alternative: one more argument of `tell_run`. No caller could forget it, but
+the callers and the lines around them differ with and without the ledger, so
+the same commits would not apply on both.
 
 ### Each reader's own value of what it reads for
 
@@ -205,6 +241,22 @@ hosts be brought up one by one. It would also leave a time in which nothing
 is named, and the brief asks for both. An older timber fails closed on a
 `/v2` move: it finds no move of the digest, and says that the chain can't be
 read. The migration plan orders the hosts instead.
+
+### The commits stand on both bases
+
+No commit touches a file that only a timber with the ledger has, or calls a
+function that only it has: `standing.rs`, `heads.rs`, `domain.rs`, `keys.rs`,
+`machines.rs`, `DriveStore::place`, `tree` and `roots`, and `Seams`' `domain`,
+`keys` and `heads`. What the change adds is in new files where it can be:
+`timber-seams/src/address.rs` and `taken.rs`, `timber-verify/src/names.rs`,
+and test files of their own. An edit of a shared file stands in lines that
+both have. Traits gain methods with an answer of their own, and no struct
+that tests write out gains a field but `Checking`, which each base writes in
+the same two places.
+
+The fakes' signer names a claim that a test leaves unnamed, with the fakes'
+address and a component that the test can set, so the tests of either base
+that say nothing of names keep their meaning.
 
 ## Risks / Trade-offs
 

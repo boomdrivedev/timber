@@ -110,7 +110,7 @@ folder of a host.
 
 A repository whose landing has no remote, or has one that gives no address,
 SHALL have none, and each claim SHALL say so by the member `repository` as
-null: in the predicate of a kind of timber's own, and among the annotations
+null: in the body of a kind of timber's own, and among the annotations
 of `source` in a build record and a link. A claim that has neither an
 address nor that member SHALL be read as naming nothing, never as saying
 that there is none.
@@ -159,7 +159,7 @@ counted policy, a layout and `timber verify`.
 
 #### Scenario: One key, two projects
 
-- **WHEN** the key `studio`, which the policies of `acme/shop` and `acme/site` both list, signs a move of `web`'s `beta` for `acme/shop`, and that move is given to `acme/site`'s chain
+- **WHEN** the key `builder`, which the policies of `acme/shop` and `acme/site` both list, signs a move of `web`'s `beta` for `acme/shop`, and that move is given to `acme/site`'s chain
 - **THEN** an apply in `acme/site` refuses it, naming both repositories
 
 #### Scenario: A report of another project

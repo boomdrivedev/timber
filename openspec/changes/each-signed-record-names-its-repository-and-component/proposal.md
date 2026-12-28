@@ -41,8 +41,7 @@ Out of scope:
 
 - Signing the catalogued kinds in SLSA's and in-toto's own layouts, and each
   time as text. It waits on the change
-  `timber-signs-each-claim-under-a-type-that-stays`, which is built on the
-  bolt `what-timber-writes-and-signs-has-its-lasting-form`. This change puts
+  `timber-signs-each-claim-under-a-type-that-stays`. This change puts
   the names at the same places in either layout, so either can land first.
 - Boomdrive Cloud's reader of moves, reports and signed policies, which must
   read `/v2` before a timber that signs it is released. That is a change of
@@ -89,4 +88,7 @@ Out of scope:
   `timber-fakes`, `timber-conformance`, and `site`.
 - Every host of a drive, and the action's commit that a workflow pins, take
   the release that holds this change before a channel moves under it.
-- The events of timber's store keep their schema.
+- The events of timber's store keep their schema, no store gains a field, and
+  a person writes no new name in a file.
+- The change needs nothing of the account's ledger. Its commits are to apply
+  on a timber with that ledger and on one without it.
