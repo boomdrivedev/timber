@@ -70,7 +70,7 @@ use timber_seams::{
     DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, Link, Manifest,
     Mark, Name, Outcome, Output, OutputName, OutputTask, PackAt, Policy, Projection, Record,
     Report, RepositoryName, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, Takes, UnknownKey, Verdict, Verdicts, Version, Why,
+    Source, Takes, UnknownKey, UnreadRecord, Verdict, Verdicts, Version, Why,
 };
 
 use crate::cache::{fill, find, two_tasks, Listed};
@@ -624,10 +624,11 @@ struct PackedArtifact {
 }
 
 impl<'a> Run<'a> {
-    /// The landing's verdicts for the revision. A record of its own that could
-    /// not be read is none of them and stops nothing where a pass counts: the
-    /// landing says that its gate passed, and timber does not judge the gate a
-    /// second time.
+    /// The landing's verdicts for the revision. A record that could not be read
+    /// is none of them. It stops nothing where a pass counts: the landing says
+    /// that its gate passed, and timber does not judge the gate a second time.
+    /// Where there is no verdict, only one found under the revision stops the
+    /// build ([`Run::may_hold_a_verdict`]).
     fn verdicts(&mut self) -> SeamResult<Vec<Verdict>> {
         let (seams, revision) = (self.seams, self.landed.revision());
         self.recorded
@@ -637,14 +638,30 @@ impl<'a> Run<'a> {
             .map_err(SeamError::clone)
     }
 
-    /// Each record of the landing's own that could not be read, as a refusal
-    /// where no pass counts names it; none where each was read.
-    fn unread(&self) -> Option<String> {
-        let unread = match &self.recorded {
-            Some(Ok(recorded)) => recorded.unread.as_slice(),
+    /// Each record that the landing answered it could not read, once it was
+    /// asked for its verdicts.
+    fn unread_records(&self) -> &[UnreadRecord] {
+        match &self.recorded {
+            Some(Ok(recorded)) => &recorded.unread,
             _ => &[],
-        };
-        let words: Vec<String> = unread
+        }
+    }
+
+    /// Whether a record that could not be read was found under the revision,
+    /// so that it could be a verdict of it. One found under no revision says
+    /// nothing of this one.
+    fn may_hold_a_verdict(&self) -> bool {
+        self.unread_records()
+            .iter()
+            .any(|record| record.of_revision)
+    }
+
+    /// Each record that the landing could not read, one found under no revision
+    /// among them, as a refusal where no pass counts names it; none where each
+    /// was read.
+    fn unread(&self) -> Option<String> {
+        let words: Vec<String> = self
+            .unread_records()
             .iter()
             .map(|record| printable(&record.why.to_string()))
             .collect();
@@ -797,7 +814,7 @@ impl<'a> Run<'a> {
     /// refused saying why where no pass of its task counts, since a result that
     /// does not count chooses no build
     /// (a-claim-counts-only-through-a-signer-the-policy-names). Each refusal
-    /// names the records of the landing's own that could not be read.
+    /// names each record that the landing could not read.
     fn by_task(&self, output: &OutputTask, verdicts: &[Verdict]) -> SeamResult<Built> {
         let of_task: Vec<&Verdict> = match &output.task {
             Some(task) => verdicts
@@ -1067,10 +1084,11 @@ impl<'a> Run<'a> {
             Vec::new()
         } else {
             let verdicts = self.verdicts()?;
-            // A landing whose records could not be read is none that recorded
-            // nothing, where the policy counts results.
-            let recorded_none =
-                verdicts.is_empty() && (self.unread().is_none() || !self.listed.asks_results()?);
+            // A landing with a record of the revision that could not be read is
+            // none that recorded nothing, where the policy counts results. One
+            // found under no revision is no record of this landing's.
+            let recorded_none = verdicts.is_empty()
+                && (!self.may_hold_a_verdict() || !self.listed.asks_results()?);
             if recorded_none {
                 self.ensured(handed)?
             } else {

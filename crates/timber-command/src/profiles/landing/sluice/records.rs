@@ -55,7 +55,7 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 
 /// The answer over `signer`'s ref on `remote`, which points at no commit and so
 /// holds no record that can be read.
-fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
+pub(super) fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
     SeamError::unreadable(
         source,
         format!("{remote} {}", printable(&format!("{RUNS}{signer}"))),
