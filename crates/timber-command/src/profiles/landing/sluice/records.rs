@@ -55,7 +55,7 @@ pub(super) fn found(remote: &str, signer: &str, path: &str) -> String {
 
 /// The answer over `signer`'s ref on `remote`, which points at no commit and so
 /// holds no record that can be read.
-fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
+pub(super) fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamError {
     SeamError::unreadable(
         source,
         format!("{remote} {}", printable(&format!("{RUNS}{signer}"))),
@@ -185,7 +185,8 @@ impl Sluice {
     /// Every record in the tree of each signer's ref `runs` names, by the
     /// commit the remote's listing gave it, under `prefix` where one is
     /// given: each read once, by its blob, for the life of the handle. A
-    /// record that cannot be read, and a ref that points at no commit, is
+    /// record that cannot be read, found under the revision asked for, and a
+    /// ref that points at no commit, which holds nothing under any, is
     /// answered beside them as the signer's, stops no other record, and is kept to be
     /// named ([`Landing::passed_over`](timber_seams::Landing::passed_over)).
     pub(super) fn held(
@@ -202,6 +203,7 @@ impl Sluice {
                 self.pass_over((signer, ""), &not);
                 unread.push(UnreadRecord {
                     signer: SignerId::new(signer.clone()),
+                    of_revision: false,
                     why: not,
                 });
                 continue;
@@ -248,6 +250,7 @@ impl Sluice {
                             self.pass_over((&signer, &path), &not);
                             unread.push(UnreadRecord {
                                 signer: SignerId::new(signer),
+                                of_revision: true,
                                 why: not,
                             });
                             continue;
@@ -707,8 +710,8 @@ pub(super) mod tests {
         assert_eq!(
             not.to_string(),
             "the landing (sluice) could not read origin refs/sluice/runs/box:c0ffee/x\\n\
-             :\\u{3a}warning:\\u{3a}y\\u{1b}[2J.json; it said: the envelope holds a\\n\
-             :\\u{3a}error:\\u{3a}b, not an in-toto statement"
+             ::warning::y\\u{1b}[2J.json; it said: the envelope holds a\\n\
+             ::error::b, not an in-toto statement"
         );
     }
 

@@ -646,6 +646,7 @@ fn a_record_that_cannot_be_read_is_passed_over_and_named() {
             panic!("not the tested commit's alone: {:?}", answered.unread)
         };
         assert_eq!(unread.signer.as_str(), "forge");
+        assert!(unread.of_revision, "{unread:?}");
         assert!(unread.why.to_string().contains(&broken[0]), "{unread:?}");
         let named = landing.passed_over();
         assert_eq!(named.len(), 2, "{named:?}");
@@ -695,6 +696,8 @@ fn a_ref_that_points_at_no_commit_is_passed_over_and_named() {
         .map(|v| v.signer.as_str())
         .collect();
     assert_eq!(by, ["box", "whole"]);
+    let under_none = answered.unread.iter().all(|r| !r.of_revision);
+    assert!(under_none, "{:?}", answered.unread);
     let unread: Vec<&str> = answered.unread.iter().map(|r| r.signer.as_str()).collect();
     assert_eq!(unread, ["file", "folder", "tag"]);
     let named = rig.landing.passed_over();
