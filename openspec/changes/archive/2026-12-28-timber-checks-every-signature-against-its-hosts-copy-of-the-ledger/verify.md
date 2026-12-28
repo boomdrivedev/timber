@@ -54,7 +54,8 @@ specs and their tests' names, not line by line.
 The scenario of `move-checks` "A move back to what a dropped person moved"
 has a test of the line that the refusal gives,
 `a_signer_to_list_again_is_written_in_the_form_the_policy_reads`, and none
-that plays a dropped person's move through the core. It is the bolt's
-scenario and no requirement of this change. The path to that line is the one
+that plays a dropped person's move through the core. This
+branch's fix of that line (task 6.9) wrote the scenario into the spec, and no
+delta of the change holds it. The path to that line is the one
 that `a_move_back_to_what_a_dropped_promoter_moved_is_refused_naming_it_and_its_line`
 plays for a computer.
