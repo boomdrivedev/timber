@@ -174,6 +174,12 @@ impl Signer for HostKey {
     fn reads(&self, listing: &NamedSigner) -> bool {
         listed::of_form(listing)
     }
+
+    /// Each listing of this form names a key, but one under a root, which
+    /// is a member's (`a-channels-policy-says-which-executors-it-trusts`).
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        listing.root.is_none() && self.reads(listing)
+    }
 }
 
 /// One of an envelope's signatures, read as an SSH signature in

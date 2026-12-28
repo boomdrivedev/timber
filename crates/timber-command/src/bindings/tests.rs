@@ -2526,3 +2526,78 @@ fn a_host_with_no_host_toml_binds_its_files_layout_for_a_publish_of_d1() {
         Source::new(Seam::Store, format!("layout {}", layout.display()))
     );
 }
+
+/// A signer profile that says nothing of a key.
+struct Silent;
+
+impl timber_seams::Signer for Silent {
+    fn sign(&self, _: &timber_seams::Claim, _: &SignerId) -> SeamResult<timber_seams::Envelope> {
+        Err(SeamError::absent(&Source::new(Seam::Signer, "silent"), "a key"))
+    }
+
+    fn verify(
+        &self,
+        _: &timber_seams::Envelope,
+        _: &[NamedSigner],
+        _: SignedAs,
+    ) -> SeamResult<timber_seams::Made> {
+        Err(SeamError::absent(&Source::new(Seam::Signer, "silent"), "a key"))
+    }
+
+    fn reads(&self, _: &NamedSigner) -> bool {
+        true
+    }
+}
+
+/// A host key's line and a key service's key are told as keys, by the
+/// profile whose form each is and by no other, in this crate's half and in
+/// timber-verify's; a workflow's identity and a member under a root are told
+/// as none, a member's listing of any form among them; and a profile that
+/// does not say tells none (a-channels-policy-says-which-executors-it-trusts).
+#[test]
+fn each_profile_says_whether_a_listing_names_a_key() {
+    use crate::profiles::signer::host_key::HostKey;
+    use crate::profiles::signer::kms::Kms;
+    use crate::profiles::signer::workflow::{Instance, Workflow};
+    use timber_seams::Signer;
+    use timber_verify::profiles::signer::{following, workflow::Root};
+
+    let listed = |verified_by: &str| NamedSigner {
+        id: SignerId::new("studio"),
+        verified_by: verified_by.into(),
+        kinds: vec![],
+        checks: vec![],
+        root: None,
+        installations: None,
+    };
+    let under_a_root = |verified_by: &str| NamedSigner {
+        root: Some(timber_conformance::fakes::root("acme")),
+        ..listed(verified_by)
+    };
+    let forms = [
+        (listed(GATE_KEY), true),
+        (listed(ARN), true),
+        (
+            listed("https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"),
+            false,
+        ),
+        (under_a_root("mbr_7Q2"), false),
+        (under_a_root(GATE_KEY), false),
+        (under_a_root(ARN), false),
+    ];
+    let bound: Vec<Box<dyn Signer>> = vec![
+        Box::new(HostKey::verifying()),
+        Box::new(Kms::verifying()),
+        Box::new(Workflow::verifying(Instance::public_good())),
+        Box::new(Passkeys),
+    ];
+    for signers in [bound, following(&Root::public_good(), 0)] {
+        for (listing, key) in &forms {
+            let saying = signers.iter().filter(|s| s.lists_a_key(listing)).count();
+            assert_eq!(saying, usize::from(*key), "{listing:?}");
+        }
+    }
+    for (listing, _) in &forms {
+        assert!(!Silent.lists_a_key(listing), "{listing:?}");
+    }
+}
