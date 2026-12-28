@@ -1,81 +1,87 @@
 # Verify: timber-checks-every-signature-against-its-hosts-copy-of-the-ledger
 
-The work on `change/timber-checks-every-signature-against-its-hosts-copy-of-the-ledger`
-at `48ad8192` holds the change: the checks pass, OpenSpec reads every
-task done and the change valid, and each requirement of its eighteen
-delta specs is met by the code, as read here against the code and its
-tests.
+At `021675135` the work holds the change, as read in the code, the tests
+and the specs. The change is not archived: `openspec archive` refuses its
+delta specs. The runs of the checks are owed.
 
 ## The checks
 
-`sluice exec bolt/timber-keeps-each-accounts-ledger-of-keys`, run once on
-the branch as it stood, exited 0: `passed: 22 tasks`, recorded under
-their keys for `48ad819`. It ran the checks that the branch's own changes
-since `db13ffb` affect.
+No check ran to an end. `sluice exec bolt/timber-keeps-each-accounts-ledger-of-keys`
+was started once and ended while it still waited for room on the host, on
+the word that tests of a bolt run on the Mac Studio. It gave no verdict.
 
-| project | tasks |
-|---|---|
-| `root` | `commits`, `format`, `lint-actionlint`, `lint-biome`, `lint-cargo-deny`, `lint-shellcheck` |
-| `nix` | `lint`, `typecheck` |
-| `seams`, `fakes`, `verify`, `core`, `conformance` | `lint`, `typecheck` each |
-| `cli` | `lint`, `typecheck`, `schema-generated`, `ledger-generated` |
-
-None of these tasks runs a test. This stage ran no test, no
-`conformance:coverage` and no build of the site: the tests named below
-were read here, and their runs are the apply stage's, one for each task.
-
-## For the landing: the branch conflicts with the bolt
-
-The same run says that the branch would conflict with the bolt at
-`ae1cd92`, which took #77
-(`timber-writes-its-stores-signed-head-into-the-ledger`) and #81
-(`timber-keys-shows-who-signed-each-change`) after this branch was cut.
-It names 36 files, `timber-core`'s `domain.rs`, `promotion.rs` and
-`apply.rs`, the seams' `domain.rs`, `drive_store.rs` and `signer.rs`, and
-the specs `command-line` and `host-bindings` among them. The checks above
-are of the branch alone, not of the two together.
+Owed there, on the bolt's newest head: lint and type check of what the
+branch changes, and the whole tests, `timber-core`'s among them for the
+one change of code here, `crates/timber-core/src/moves.rs`.
 
 ## OpenSpec
 
-- `openspec instructions apply --change timber-checks-every-signature-against-its-hosts-copy-of-the-ledger --json`:
-  state `all_done`, 46 of 46 tasks complete, none remaining.
-- `openspec validate timber-checks-every-signature-against-its-hosts-copy-of-the-ledger --strict`:
-  `Change 'timber-checks-every-signature-against-its-hosts-copy-of-the-ledger' is valid`.
+- `openspec instructions apply --change … --json`: state `all_done`, 46 of
+  46 tasks complete, none remaining.
+- `openspec validate … --strict`: the change is valid. It adds that the
+  archive would refuse seven of the deltas.
+- `openspec archive … --yes`: exit 1, no file changed:
+
+  > account-ledger-copy ADDED failed for header "### Requirement: The
+  > serving process keeps a copy of each attached account's ledger" -
+  > already exists
+  >
+  > Aborted. No files were changed.
+
+## What stops the archive
+
+The specs under `openspec/specs/` hold this change already, some of it in
+a later form. A comparison of each delta requirement with its spec gives
+65 the same word for word, 15 removed and gone, 11 that differ and none
+missing.
+
+Of the 11, nine are `ADDED` under a header that the spec holds with other
+words, and the archive refuses them:
+
+| spec | requirement |
+|---|---|
+| account-ledger-copy | The serving process keeps a copy of each attached account's ledger |
+| act-standing | An act counts for good once its head is in the ledger before a revocation |
+| domain-ledger | The local ledger's heads of a store are read |
+| move-checks | A gate counts a person's move only once it counts for good |
+| passkey-signer | The signer group passes over software keys |
+| seam-contracts | The keys of the host's ledgers are a seam of their own |
+| seam-contracts | holder answers who holds a key |
+| seam-contracts | standing answers how an act stands |
+| seam-fakes | The fake keys answer what a test sets |
+
+Two are `MODIFIED`, and an archive would write their older words over the
+spec's: `clause-coverage`, "Clause 143 is cited by the member's
+scenarios", and `conformance-suite`, "The register after the workflow
+identity". Each spec says "the coverage check runs" where the delta names
+a command.
+
+The archive passes, and changes no spec, once each of the 11 delta
+requirements has the text that its spec holds today.
 
 ## Requirements and scenarios
 
-| spec | met by | tests |
-|---|---|---|
-| `account-ledger-copy` | `profiles/keys/account.rs`: weir's opening, its take of a head within 10 seconds, its one reader; `profiles/keys/mod.rs`: the domain found, the serving process started, a CI job unreadable; `commands/serve/drive_store.rs`: a copy for each account and one read for each connection, protocol 8 | `profiles::keys::account::`, `profiles::keys::tests::` and `commands::serve::drive_store::`, a test for each scenario; that a CI signature asks no ledger in `check::a_ci_signature_under_a_policy_that_lists_a_person_asks_no_ledger` |
-| `act-standing` | `timber_core::standing`, the one rule for a move and a signed policy; `Domain::standing` for `ledger_local`, weir's `counts` for an account | `standing::`, `domain::an_act_*` and the property that an act for good stays so under a longer ledger; the first of two events in `live::an_envelope_held_twice_is_placed_at_its_first_event` |
-| `promotion` | `promotion::recording`, `prepare` with `head_counts`, `mirror` | `promotion::a_move_that_waits_is_recorded_and_the_store_follows_it_once_for_good`, `a_move_of_a_revoked_key_or_one_never_held_appends_nothing`, `a_signed_move_given_again_is_answered_and_one_further_back_is_refused`, `a_head_that_counts_for_nothing_is_signed_again_to_its_own_version`, `a_move_that_waits_below_a_later_head_is_attached_only_once_for_good` |
-| `counted-policy` | `counted::counts`, `Counted::settled`, `Counted::for_good`, `counted::recording`; approvers compared by principal, root and domain | `counted::a_signed_policy_whose_key_was_revoked_*`, `an_approver_is_settled_once_the_policy_that_brought_them_counts_for_good`, `a_signed_policy_by_a_revoked_key_is_refused_and_nothing_is_held`, `an_approver_listed_by_another_principal_or_under_another_root_waits` |
-| `move-checks` | `check::signed`, which answers how a person's move stands and asks no ledger for the policy's | `check::a_members_move_*`, `a_persons_move_a_host_key_signed_*`; `apply::a_head_whose_key_was_revoked_first_*`, `the_policys_head_is_applied_where_no_ledger_can_be_read` |
-| `installation-apply` | `apply::applying`, the gate before the target is asked | `apply::a_head_that_waits_is_refused_and_applied_once_it_counts_for_good`, `a_person_head_whose_members_root_pins_another_domain_is_refused`; `commands::apply::` for its text and JSON |
-| `consumer-layouts` | `render::judge` | `render::a_persons_promotion_of_a_key_revoked_since_*`, `a_layout_that_needs_a_ledger_the_host_lacks_is_unreadable` |
-| `channel-status` | the fingerprint of the key that the signature carries | `status::a_persons_move_is_shown_by_the_key_its_signature_carries_and_no_ledger_is_reached` |
-| `passkey-signer` | `profiles/signer/person_key`, verify-only | `profiles::signer::person_key::`, a test for each scenario; the signer group over four kinds of software key in `tests/profiles/person_key_signer.rs` |
-| `policy-file` | `timber_verify::trust` and `profiles/policy/file` | `trust::a_person_is_listed_*`, `a_passkey_is_refused_*`, `a_key_of_another_form_*`; `profiles::policy::file::` with the files of `wrong/` |
-| `command-line` | `commands/signed_file.rs`, `promote.rs`, `policy.rs`, `apply.rs`; `Statement::signs` | `commands::signed_file::` with the page's committed vector; `commands::promote::`, `policy::`, `apply::`; end to end `promote::` and `policy_signed::`, which sign the bytes that the ask gives |
-| `host-bindings` | `bindings/mod.rs`, the profile bound last and `Seams.keys` | `bindings::every_command_binds_the_profile_of_a_persons_key_last_and_reads_nothing_for_it`, `an_attached_hosts_apply_binding_opens_no_ledger_and_starts_no_process`, `a_ci_jobs_publish_binding_holds_no_accounts_ledger` |
-| `seam-contracts` | `timber_seams::keys`, `DriveStore::place`, `Member`, `Root` and the three refusals | the property tests of `keys::`, `error::`, `signer::` and `claim::` |
-| `seam-fakes` | `timber_fakes::keys`, `drive_store`, `signer` | a test for each scenario in each module |
-| `drive-store` | `live::place`, a number given only while the store is read from its source; the generated `NAMES` spoken | `live::a_store_with_no_backend_places_an_act_at_once`, `a_write_that_waits_has_no_place_until_its_object_took_it`; `open::the_events_spoken_are_the_generated_ones_*` |
-| `domain-ledger` | `v1.HeadWritten` mapped in `profiles/domain/map.rs`, kept in the core's fold apart from the keys | `profiles::domain::a_stores_head_reads_back_*`; `domain::a_stores_head_between_two_key_events_changes_no_key` |
-| `conformance-suite`, `clause-coverage` | the keys' group over the fake, `ledger_local` and an account's copy; the signer group's two scenarios of a pinned domain; the core group's three of a person's move | `the_keys_group_*`; the host key's rig reports both signer scenarios not applicable; 143 is cited by `a domain the policy does not pin` and is in no register entry, nor is 142 |
+`held-by-the-bolt.md` lists each requirement with a test that holds it.
+Read against the tree:
 
-Two scenarios have no test of their own and hold by construction. In
-`act-standing`, "A claim that names an earlier time": no code of the rule
-reads a time. In `command-line`, "Signed at the machine" with
-`ssh-keygen` itself: the end to end tests sign the same bytes with a
-security key in software, and task 8.1 ran the guide's commands once by
-hand.
+- Its counts are right: 65, 11 and 15.
+- Each test that it names as standing is in `crates/`. The six names not
+  found there are the six that it lists as not standing.
+- The 11 differ as it says. The rule of the code is the specs' later one:
+  a head holds an act only where it is of the store's own tree
+  (`timber_seams::keys::first_own`, `Domain::standing`,
+  `profiles/keys/account.rs`), the seam holds `unheld`, `holder` and
+  `standing`, and `holder` tells the principal's kind.
+- The part that it says the bolt lacked is mended: where a move back stops
+  since the landed head dropped a person, the refusal lists them by
+  `key = "<principal id>@<root>"`, the form that `timber_verify::trust`
+  reads.
 
 ## Noted
 
-`head_counts` and `mirror` tell a head through the approvers counted now.
-So a person's move that counted for good, whose signer has since left the
-channel's approvers, is asked to be signed again, and an apply of it is
-refused. The spec's words cover a move that counts for nothing by the
-ledger and do not name this case; both answers agree with each other, and
-no scenario says otherwise.
+The scenario of `move-checks` "A move back to what a dropped person moved"
+has a test of the line that the refusal gives,
+`a_signer_to_list_again_is_written_in_the_form_the_policy_reads`, and none
+that plays a dropped person's move through the core. The path to that line
+is the one that `a_move_back_to_what_a_dropped_promoter_moved_is_refused_naming_it_and_its_line`
+plays for a computer.
