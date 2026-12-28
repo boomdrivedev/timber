@@ -2577,6 +2577,95 @@ enum Next {
     Gone(u8),
 }
 
+/// A ledger of [`person`]'s 1 and its host's key, with `nexts` after them,
+/// each of the machine `delta`'s keys signed for by the owner, whether or not
+/// the ledger takes it.
+fn ledger_of(nexts: &[Next], takes: impl Fn(&Domain, Next) -> bool) -> FakeDomainLedger {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&person(1)));
+    host_in(&ledger, &one, &one.head());
+    for next in nexts {
+        let held = domain_of(&ledger);
+        if !takes(&held, *next) {
+            continue;
+        }
+        let previous = held.machine("delta").map(|m| m.last_key_event.clone());
+        let by = person(1);
+        ledger.holds(match *next {
+            Next::Head(size) => store_head(size),
+            Next::Machine(seed) => {
+                let key = plain(seed).line();
+                machine_by(
+                    &one,
+                    "delta",
+                    &key,
+                    None,
+                    previous.as_ref(),
+                    &held.head,
+                    &by,
+                )
+            }
+            Next::Gone(seed) => {
+                let previous = previous.expect("the machine has a key event");
+                machine_gone(
+                    &one,
+                    "delta",
+                    &plain(seed).line(),
+                    &previous,
+                    &held.head,
+                    &by,
+                )
+            }
+        });
+    }
+    ledger
+}
+
+/// Whether a ledger whose domain is `held` takes `next`: a key that it never
+/// held registered, and a standing key of the machine revoked. A ledger that
+/// holds another is unreadable whole, and no act counts by it.
+fn is_taken(held: &Domain, next: Next) -> bool {
+    match next {
+        Next::Head(_) => true,
+        Next::Machine(seed) => held.holder(&plain(seed).line()) == Holder::Never,
+        Next::Gone(seed) => held
+            .machine("delta")
+            .and_then(|machine| machine.key(&plain(seed).line()))
+            .is_some_and(|key| key.stands()),
+    }
+}
+
+/// Each act of a key of `delta` that counts for good under a ledger of
+/// `nexts` counts for good, at the same entry, under each longer one.
+/// Answers how many did.
+fn stays_for_good(nexts: &[Next]) -> usize {
+    let entries = ledger_of(nexts, is_taken).held();
+    let domains: Vec<Domain> = (1..=entries.len())
+        .map(|n| read(&entries[..n]).unwrap().unwrap())
+        .collect();
+    let Some(machine) = domains.last().unwrap().machine("delta") else {
+        return 0;
+    };
+    let mut for_good = 0;
+    for held in &machine.keys {
+        for number in 1..8 {
+            let mut settled = None;
+            for domain in &domains {
+                let stands = domain
+                    .standing(&held.key, &machine.id, Some(&act(number)), &all_own)
+                    .unwrap();
+                if let Some(before) = settled {
+                    assert_eq!(stands, before, "event {number} after {nexts:?}");
+                } else if matches!(stands, Standing::ForGood { .. }) {
+                    settled = Some(stands);
+                    for_good += 1;
+                }
+            }
+        }
+    }
+    for_good
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
 
@@ -2594,54 +2683,34 @@ proptest::proptest! {
             1..12,
         ),
     ) {
-        let ledger = FakeDomainLedger::new();
-        let one = ledger.holds(first(&person(1)));
-        host_in(&ledger, &one, &one.head());
-        for next in nexts {
-            let held = domain_of(&ledger);
-            let machine = held.machine("delta").map(|m| m.last_key_event.clone());
-            match (next, &machine) {
-                (Next::Head(size), _) => {
-                    ledger.holds(store_head(size));
-                }
-                (Next::Machine(seed), previous) => {
-                    ledger.holds(machine_by(
-                        &one, "delta", &plain(seed).line(), None, previous.as_ref(), &held.head,
-                        &person(1),
-                    ));
-                }
-                (Next::Gone(seed), Some(previous)) => {
-                    ledger.holds(machine_gone(
-                        &one, "delta", &plain(seed).line(), previous, &held.head, &person(1),
-                    ));
-                }
-                (Next::Gone(_), None) => {}
-            }
-        }
-        let entries = ledger.held();
-        let domains: Vec<Domain> = (1..=entries.len())
-            .map(|n| read(&entries[..n]).unwrap().unwrap())
-            .collect();
-        let last = domains.last().unwrap();
-        let Some(machine) = last.machine("delta") else {
-            return Ok(());
-        };
-        for held in &machine.keys {
-            for number in 1..8 {
-                let mut settled = None;
-                for domain in &domains {
-                    let stands = domain
-                        .standing(&held.key, &machine.id, Some(&act(number)), &all_own)
-                        .unwrap();
-                    if let Some(before) = settled {
-                        proptest::prop_assert_eq!(stands, before);
-                    } else if matches!(stands, Standing::ForGood { .. }) {
-                        settled = Some(stands);
-                    }
-                }
-            }
-        }
+        stays_for_good(&nexts);
     }
+}
+
+/// A machine's key registered, and then another key, which the machine never
+/// held, revoked for it: the owner's signature makes that no entry, and the
+/// ledger that holds it is unreadable, naming it.
+#[test]
+fn a_revocation_of_a_key_that_the_machine_never_held_leaves_the_ledger_unreadable() {
+    let nexts = [Next::Machine(10), Next::Gone(11)];
+    let ledger = ledger_of(&nexts, |_, _| true);
+    unreadable_at(&ledger, 4, "is no key of the machine delta");
+    assert_eq!(ledger_of(&nexts, is_taken).held().len(), 3);
+}
+
+/// An act that a head holds before its key's revocation counts for good
+/// after it, and one that only a later head holds never does.
+#[test]
+fn an_act_held_before_its_keys_revocation_counts_for_good_after_it() {
+    let nexts = [
+        Next::Machine(10),
+        Next::Head(2),
+        Next::Gone(10),
+        Next::Machine(11),
+        Next::Head(5),
+    ];
+    // Events 1 and 2 of the first key, and 3 to 5 of the second.
+    assert_eq!(stays_for_good(&nexts), 5);
 }
 
 // Each store's head in the ledger, counted only by its checkpoint and its
