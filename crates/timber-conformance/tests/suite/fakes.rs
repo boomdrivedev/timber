@@ -563,3 +563,49 @@ fn the_fake_maker_keeps_the_adapters_contract() {
     })
     .assert();
 }
+
+/// An identity scripted as listed by a key is told as one, and what it signs
+/// as made by it in no run.
+#[test]
+fn a_scripted_key_is_told_as_one() {
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Branch, Claim, ClaimKind, Revision, Signer, SignerId};
+
+    let (fake, studio) = (FakeSigner::new(), SignerId::new("studio"));
+    fake.in_run(&studio, Some(&Branch::new("main")));
+    fake.by_key(&studio);
+    fake.hold(&studio);
+    assert!(fake.lists_a_key(&named(&studio)));
+    let promotion = Claim {
+        subject: Digest::of(b"an index"),
+        kind: ClaimKind::Promotion,
+        revision: Revision::new("4f2a9c1"),
+        build: None,
+        body: serde_json::json!({}),
+    };
+    let signed = fake.sign(&promotion, &studio).unwrap();
+    let made = fake
+        .verify(&signed, &[named(&studio)], SignedAs::Claim)
+        .unwrap();
+    assert_eq!((made.signer, made.ran), (studio, None));
+}
+
+/// The listing of an identity that no test scripted names no key, whether or
+/// not it signs in a run.
+#[test]
+fn an_identity_not_scripted_is_no_key() {
+    use timber_fakes::FakeSigner;
+    use timber_seams::{Branch, Signer, SignerId};
+
+    let (fake, desk, main) = (
+        FakeSigner::new(),
+        SignerId::new("desk"),
+        SignerId::new("main"),
+    );
+    fake.by_key(&SignerId::new("studio"));
+    fake.in_run(&main, Some(&Branch::new("main")));
+    fake.in_no_run(&desk);
+    for id in [desk, main] {
+        assert!(!fake.lists_a_key(&named(&id)), "{id}");
+    }
+}
