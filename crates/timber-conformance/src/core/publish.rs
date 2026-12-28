@@ -69,7 +69,8 @@ use timber_seams::{
     Contents, Digest, Ecosystem, EcosystemName, Envelope, Fetched, Held, Layout, Manifest, Miss,
     Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned,
     Projection, Put, Range, Rendered, Request, Required, RequiredClaim, Requirement, Response,
-    Revision, Seam, SeamError, SeamResult, Source, Store, Upstream, Verdict, Version, Why,
+    Revision, Seam, SeamError, SeamResult, Source, Store, UnreadRecord, Upstream, Verdict, Version,
+    Why,
 };
 
 use crate::fixture::{DATE, POLICY_FILE};
@@ -268,6 +269,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: NAMED_CITES,
             run: a_named_result_not_recorded_refuses_the_version,
+        },
+        Scenario {
+            name: "a named result beside a stray ref refuses the version",
+            plays: None,
+            cites: NAMED_CITES,
+            run: a_named_result_beside_a_stray_ref_refuses_the_version,
         },
         Scenario {
             name: "a named result that does not count refuses the version",
@@ -2511,6 +2518,34 @@ fn a_named_result_not_recorded_refuses_the_version(world: &FakeWorld) {
     world.outputs(&next, &[("site", Outcome::Pass), ("server", Outcome::Pass)]);
     landing.names_result(&world.main, &next, never.clone());
     site_refused(world, &next, &never.digest, &[&why]);
+}
+
+/// A landing with no verdict that names a result refuses the version beside a
+/// record found under no revision too, naming both: such a record stops no
+/// build, but no build of the host's stands for a result named.
+fn a_named_result_beside_a_stray_ref_refuses_the_version(world: &FakeWorld) {
+    two_sites(world, MAKER, MAKER);
+    let next = world.grow();
+    world.land(&next, &[]);
+    world.outputs(&next, &[("site", Outcome::Pass), ("server", Outcome::Pass)]);
+    let never = NamedResult {
+        check: Check::new("site:make"),
+        system: "x86_64-linux".into(),
+        digest: Digest::of(b"a result never recorded"),
+    };
+    let landing = &world.fakes.landing;
+    landing.names_result(&world.main, &next, never.clone());
+    let stray = "the ref of forge points at no commit";
+    landing.unread(
+        &next,
+        UnreadRecord {
+            signer: SignerId::new("forge"),
+            why: SeamError::unreadable(&Source::new(Seam::Landing, LANDING), stray, None),
+            of_revision: false,
+        },
+    );
+    let why = format!("no result at {} is recorded", never.digest);
+    site_refused(world, &next, &never.digest, &[&why, stray]);
 }
 
 /// A result named whose signer the policy does not list for the check refuses

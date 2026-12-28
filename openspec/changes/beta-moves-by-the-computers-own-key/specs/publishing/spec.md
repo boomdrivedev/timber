@@ -21,6 +21,11 @@ commit that names none for the check leaves the choice as it was.
 - **WHEN** the landing commit names a digest for `site:release` that no recorded pass has
 - **THEN** the publish is refused naming the output, `site:release` and that digest, and nothing is offered
 
+#### Scenario: The named result is not recorded, beside a stray ref
+
+- **WHEN** the landing has no verdict, its commit names a digest for `site:release`, and a signer's ref points at no commit
+- **THEN** the publish is refused naming the output, `site:release`, that digest and the ref, and the build is asked for nothing
+
 #### Scenario: The named result does not count
 
 - **WHEN** the named pass was signed by a key that the judging revision's policy does not list for `site:release`
