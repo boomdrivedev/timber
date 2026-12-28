@@ -7,7 +7,7 @@ use std::io::Write as _;
 use std::os::unix::net::UnixListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use timber_fakes::{SoftKey, SoftType};
+use timber_fakes::{all_own, none_own, SoftKey, SoftType};
 use timber_seams::domain::Ledger as _;
 use timber_seams::keys::PrincipalKind;
 use timber_seams::{ClaimKind, NamedSigner, SignedAs, Signer as _, SignerId, IN_TOTO};
@@ -100,9 +100,17 @@ fn the_hosts_own_domain_is_read_from_ledger_local_and_let_go() {
         host: "local".into(),
         ..act(number)
     };
-    let standing = |number| keys.standing(&domain, &owner().line(), &domain, Some(&place(number)));
+    let by = |number, own: &OwnTree| {
+        keys.standing(&domain, &owner().line(), &domain, Some(&place(number)), own)
+    };
+    let standing = |number| by(number, &all_own);
     assert_eq!(standing(5), Ok(Standing::ForGood { entry: head }));
     assert_eq!(standing(6), Ok(Standing::Waits));
+    assert_eq!(
+        by(5, &none_own),
+        Ok(Standing::Waits),
+        "a head of another tree holds an act"
+    );
     let other = LocalLedger::at(&folders(host.state.path())).waiting(std::time::Duration::ZERO);
     assert_eq!(other.entries().unwrap().len(), 3, "the store was kept");
     assert_eq!(starts.load(Ordering::SeqCst), 0);
@@ -122,7 +130,7 @@ fn an_accounts_domain_starts_the_serving_process_where_none_answers() {
     assert!(!host.state.path().join("stores").exists());
     assert_eq!(keys.holder(&domain, &member().line()), held(&domain, None));
     assert_eq!(
-        keys.standing(&domain, &member().line(), &domain, None),
+        keys.standing(&domain, &member().line(), &domain, None, &all_own),
         Ok(Standing::Waits)
     );
     assert_eq!(starts.load(Ordering::SeqCst), 1);
@@ -216,7 +224,7 @@ fn a_domain_that_no_ledger_of_the_host_holds_is_unreadable_naming_it() {
     let pinned = Digest::of(b"another account's first entry");
     for (what, said) in [
         unreadable(keys.holder(&pinned, &member().line())),
-        unreadable(keys.standing(&pinned, &member().line(), &own, None)),
+        unreadable(keys.standing(&pinned, &member().line(), &own, None, &all_own)),
     ] {
         assert!(what.contains(pinned.as_str()), "{what}");
         assert!(
@@ -367,4 +375,93 @@ fn only_the_owners_key_makes_a_persons_act_in_the_hosts_own_ledger() {
     let person = PersonKey::new(Box::new(keys));
     is_a_machines(told(&person, &domain, &desk, &principal));
     assert_eq!(starts.load(Ordering::SeqCst), 0);
+}
+
+/// account-ledger-copy: A domain that this host holds no copy of. The host's
+/// own domain and an attached account's are held, each other domain is not,
+/// and a CI job and a host that no account attaches hold no account's; none
+/// of these is unreadable.
+#[test]
+fn a_domain_is_unheld_only_where_this_host_holds_no_copy_of_its_ledger() {
+    let host = Host::new();
+    let own = host.makes_domain();
+    let (log, domain) = chucks();
+    let (start, starts) = starting(|| ());
+    let alone = keys(&host, false, Arc::clone(&start));
+    assert_eq!(alone.unheld(&own), Ok(None));
+    let why = alone.unheld(&domain).unwrap().expect("no account attaches");
+    assert!(why.contains("no host.toml attaches"), "{why}");
+
+    let _cloud = host.attach(ACCOUNT, &[], &log);
+    host.serve(&host.leading());
+    let attached = keys(&host, false, Arc::clone(&start));
+    assert_eq!(attached.unheld(&own), Ok(None));
+    assert_eq!(attached.unheld(&domain), Ok(None));
+    let another = Digest::of(b"another account's first entry");
+    let why = attached.unheld(&another).unwrap().expect("another domain");
+    assert!(why.contains(&log.domain()), "{why}");
+
+    let job = keys(&host, true, start);
+    assert_eq!(job.unheld(&own), Ok(None));
+    let why = job.unheld(&domain).unwrap().expect("a CI job");
+    assert!(why.contains("CI job"), "{why}");
+    assert_eq!(starts.load(Ordering::SeqCst), 0);
+}
+
+/// A `host.toml` that does not read may attach the host to the domain's
+/// account, so whether the host holds a copy is unreadable, never none.
+#[test]
+fn an_attachment_that_does_not_read_leaves_the_copy_unreadable() {
+    let host = Host::new();
+    let folder = host.accounts().join(ACCOUNT);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("host.toml"), "not a table").unwrap();
+    let (_, domain) = chucks();
+    let (start, _) = starting(|| ());
+    let (what, _) = unreadable(keys(&host, false, start).unheld(&domain));
+    assert!(what.contains(domain.as_str()), "{what}");
+}
+
+/// The command's own write to the host's ledger is read by its next ask.
+#[test]
+fn the_hosts_own_ledger_is_read_again_once_the_command_wrote_to_it() {
+    let host = Host::new();
+    let domain = host.makes_domain();
+    host.writes_head("local", 5);
+    let (start, _) = starting(|| ());
+    let ledger = LocalLedger::at(&folders(host.state.path()));
+    let keys = HostKeys::new(
+        host.state.path(),
+        &local(),
+        ledger.clone(),
+        None,
+        false,
+        Ok(timber_seams::RepositoryName {
+            owner: "acme".into(),
+            name: "app".into(),
+        }),
+        start,
+    );
+    let desk = host_key().line();
+    let revoked = || match keys.holder(&domain, &desk) {
+        Ok(Holder::Held { revoked, .. }) => revoked,
+        other => panic!("the host's key answered {other:?}"),
+    };
+    assert_eq!(revoked(), None);
+    let held = timber_core::domain::read(&ledger.entries().unwrap())
+        .unwrap()
+        .unwrap();
+    let print = timber_core::domain::fingerprint(&desk);
+    let at = "2026-12-14T10:00:00Z";
+    let Ok(timber_core::domain::Revocation::Ask(ask)) =
+        timber_core::domain::ask_revoke(&held, &owner().line(), &print, at)
+    else {
+        panic!("the host's key is not revoked")
+    };
+    let signature = owner()
+        .sign(timber_core::domain::NAMESPACE, &ask.message)
+        .unwrap();
+    let signed = ask.signed(timber_seams::domain::Sshsig::new(signature), None);
+    let entry = ledger.append(Some(&ask.head), &signed).unwrap().number;
+    assert_eq!(revoked(), Some(entry));
 }

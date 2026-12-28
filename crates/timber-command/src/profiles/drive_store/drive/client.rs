@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
-use timber_seams::domain::Tree;
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReports, InstallationName, Publish, Read, Record, RepositoryName, Seam, SeamError,
@@ -654,6 +654,15 @@ impl DriveStore for Client {
 
     fn tree(&self) -> SeamResult<Tree> {
         self.ask(false, Ask::Tree)
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.ask(
+            false,
+            Ask::Roots {
+                sizes: sizes.to_vec(),
+            },
+        )
     }
 
     fn across(&self, roots: &[RepositoryName]) {

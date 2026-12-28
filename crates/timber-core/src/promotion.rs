@@ -914,11 +914,10 @@ pub(crate) enum Moving {
 /// version judged. A refusal at any step is the answer, and nothing after
 /// it is done. `refusing` names the version once it is known, a move
 /// back's as the chain names it among them, so a refusal after is
-/// recorded naming it. A person's ask, `counted` the channel's counted
-/// policy, finds the channel there only where its head counts, for good or
-/// while it waits; a head that is a person's move counting for nothing is
-/// moved from as any other, to its own version too. The policy's move, which
-/// asks no ledger, finds it there whatever its head is.
+/// recorded naming it. Either finds the channel there only where its head
+/// counts ([`head_counts`]), `counted` being the channel's counted policy
+/// where the caller has it; a head that counts for nothing is moved from as
+/// any other, to its own version too.
 fn prepare(
     seams: &Seams,
     history: &History,
@@ -1009,10 +1008,15 @@ fn prepare(
 
     // The channel there already, by a head that counts.
     if let Some(at) = at.as_ref().filter(|a| a.index == to.index) {
-        let head = match (counted, kept.chain.last(), &last) {
-            (Some(counted), Some(envelope), Some((_, promotion))) => {
-                head_counts(seams, m, counted, envelope, promotion)?
-            }
+        let head = match (kept.chain.last(), &last) {
+            (Some(envelope), Some((_, promotion))) => head_counts(
+                seams,
+                history,
+                m.at_head,
+                (m.listed, m.required),
+                counted,
+                (envelope, promotion),
+            )?,
             _ => HeadCounts::Yes(None),
         };
         if let HeadCounts::Yes(stands) = head {
@@ -1075,34 +1079,48 @@ fn prepare(
     }))
 }
 
-/// Whether the head of a channel's chain counts where a person asks a move
-/// to the version it is at: with how it stands where it is a person's move.
-enum HeadCounts {
+/// Whether the head of a channel's chain counts where a move to the version
+/// it is at is asked: with how it stands where it is a person's move.
+pub(crate) enum HeadCounts {
     Yes(Option<Stands>),
     ForNothing,
 }
 
 /// Whether the head in `envelope`, holding `promotion`, counts on its host:
-/// the policy's move as recorded, and a person's where it is told through
-/// `counted`'s approvers in no run and stands, for good or waiting. One
-/// refused at any of these counts for nothing; what cannot be read is the
-/// answer, since a move is never asked again over a head that may count.
-fn head_counts(
+/// the policy's move where one of the channel's promoters signed it, made as
+/// its kind is, by a key that still stands ([`check::by_a_standing_key`]);
+/// and a person's where it is told through the counted approvers in no run
+/// and stands, for good or waiting. One refused at any of these counts for
+/// nothing; what cannot be read is the answer, since a move is never asked
+/// again over a head that may count. `counted` is the channel's counted
+/// policy where the caller, a person's ask, has it. The policy's move of a
+/// person's head works it out, and where that or the standing cannot be
+/// read, as in a CI job, the head may count, so the channel is there.
+pub(crate) fn head_counts(
     seams: &Seams,
-    m: &Move<'_>,
-    counted: &Counted,
-    envelope: &Envelope,
-    promotion: &Promotion,
+    history: &History,
+    at_head: &Landed,
+    (listed, required): (&DeclaredChannel, &Required),
+    counted: Option<&Counted>,
+    (envelope, promotion): (&Envelope, &Promotion),
 ) -> SeamResult<HeadCounts> {
-    if promotion.asker != Some(Asker::Person) {
-        return Ok(HeadCounts::Yes(None));
-    }
-    let told = counted::signed(
-        seams, counted, m.listed, m.required, envelope, promotion, None,
-    )
-    .and_then(|signed| {
-        let promoters = m.required.promoted_by();
-        let governed = (m.branch, check::Reads::Landings);
+    let by_person = promotion.asker == Some(Asker::Person);
+    let told = || -> SeamResult<Option<Stands>> {
+        let signed = if by_person {
+            let worked;
+            let counted = match counted {
+                Some(counted) => counted,
+                None => {
+                    worked = counted::counted(seams, history, at_head, &listed.channel, required)?;
+                    &worked
+                }
+            };
+            counted::signed(seams, counted, listed, required, envelope, promotion, None)?
+        } else {
+            check::signed(seams, listed, required, envelope, promotion, None)?
+        };
+        let promoters = required.promoted_by();
+        let governed = (at_head.branch(), check::Reads::Landings);
         check::ran(
             &seams.signers,
             promoters,
@@ -1110,12 +1128,21 @@ fn head_counts(
             signed.asker,
             &signed.made,
         )?;
+        check::by_a_standing_key(
+            seams,
+            Some(at_head.revision()),
+            promoters,
+            envelope,
+            &signed,
+            check::MadeAt::Earlier,
+        )?;
         signed.counts()?;
         Ok(signed.stands)
-    });
-    match told {
+    };
+    match told() {
         Ok(stands) => Ok(HeadCounts::Yes(stands)),
         Err(SeamError::Refused(_)) => Ok(HeadCounts::ForNothing),
+        Err(_) if by_person && counted.is_none() => Ok(HeadCounts::Yes(None)),
         Err(not) => Err(not),
     }
 }
@@ -1233,7 +1260,14 @@ pub(crate) fn moved(
         signed.asker,
         &signed.made,
     )?;
-    check::by_no_persons_key(seams, m.at_head, promoters, &envelope, &signed)?;
+    check::by_a_standing_key(
+        seams,
+        Some(m.at_head.revision()),
+        promoters,
+        &envelope,
+        &signed,
+        check::MadeAt::Now,
+    )?;
 
     // Held by the drive store before the store is written, after the chain
     // the store's claims project where the drive store held none of it, never
@@ -1395,7 +1429,14 @@ pub(crate) fn kept(
             signed.asker,
             &signed.made,
         )?;
-        check::by_no_persons_key(seams, at_head, promoters, &link.envelope, &signed)?;
+        check::by_a_standing_key(
+            seams,
+            Some(at_head.revision()),
+            promoters,
+            &link.envelope,
+            &signed,
+            check::MadeAt::Earlier,
+        )?;
         signed.counts().map_err(|not| match not {
             SeamError::Refused(mut refused) => {
                 refused.said = said;

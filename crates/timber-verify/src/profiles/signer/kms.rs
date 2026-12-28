@@ -223,6 +223,18 @@ impl Signer for Kms {
     fn lists_a_key(&self, listing: &NamedSigner) -> bool {
         listing.root.is_none() && self.reads(listing)
     }
+
+    /// The half that `listing` carries; unreadable naming the key where it
+    /// carries none, since this profile reaches no key service.
+    fn public_half(&self, listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        let Ok(key) = KeyArn::parse(&listing.verified_by) else {
+            return Ok(None);
+        };
+        match carried(listing) {
+            Some(line) => Ok(Some(line.clone())),
+            None => Err(unreadable(listing, &key, NO_SERVICE.into())),
+        }
+    }
 }
 
 /// One of an envelope's signatures, read as a DER-encoded ECDSA P-256

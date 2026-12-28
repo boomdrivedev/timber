@@ -119,7 +119,7 @@ use timber_seams::{
     SeamResult, Seams, SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
-use crate::check::{self, channel_of};
+use crate::check::{self, channel_of, Signed};
 use crate::standing::stands;
 use crate::{
     also, answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History,
@@ -893,7 +893,7 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// its digest.
 pub fn judge(
     seams: &Seams,
-    branch: &Branch,
+    (branch, policy_at): (&Branch, Option<&Revision>),
     (required, publishers): (&[RequiredClaim], &[NamedSigner]),
     located: &Located,
     on_index: &[Envelope],
@@ -952,6 +952,27 @@ pub fn judge(
                         uncounted.push(words);
                         continue;
                     }
+                    let signed = Signed {
+                        asker,
+                        made,
+                        stands: None,
+                    };
+                    match check::by_a_standing_key(
+                        seams,
+                        policy_at,
+                        &wanted.signers,
+                        envelope,
+                        &signed,
+                        check::MadeAt::Earlier,
+                    ) {
+                        Ok(()) => {}
+                        Err(not @ SeamError::Refused(_)) => {
+                            uncounted.push(words(not));
+                            continue;
+                        }
+                        Err(not) => return Err(not),
+                    }
+                    let made = signed.made;
                     if asker == Asker::Person {
                         let stands = stands(seams, &wanted.signers, &made, &envelope.digest())?;
                         if let Err(not) = stands.counts() {
@@ -1119,10 +1140,14 @@ impl LandingRead<'_> {
 }
 
 /// Why a promotion counted for nothing, in the words its refusal's
-/// [`Why`] says it with, as the check of a move refuses it.
+/// [`Why`] says it with, as the check of a move refuses it, or in those said
+/// beside one that names nothing.
 fn words(not: SeamError) -> String {
     match not {
-        SeamError::Refused(r) => r.why.to_string(),
+        SeamError::Refused(r) => match (r.why, r.said) {
+            (Why::Said, Some(said)) => said,
+            (why, _) => why.to_string(),
+        },
         other => other.to_string(),
     }
 }
@@ -1554,7 +1579,7 @@ fn judged(
     let publishers = readers(own, &ask.trusted, ClaimKind::Provenance, None);
     match judge(
         seams,
-        &ask.branch,
+        (&ask.branch, own.map(|own| &own.revision)),
         (&required, &publishers),
         &located,
         &on_index,
@@ -1650,7 +1675,7 @@ fn judged_public(
     };
     match judge(
         seams,
-        &ask.branch,
+        (&ask.branch, own.as_ref().map(|own| &own.revision)),
         (&required, &publishers),
         &located,
         &[],

@@ -90,6 +90,9 @@ zeroize.workspace = true
 livestore.workspace = true
 livestore-schema.workspace = true
 livestore-sync.workspace = true
+# The query of a store's log, by which the drive store computes the root of
+# the store's own tree at a head's size.
+livestore-sqlite.workspace = true
 # The host key's signed note of a store's head, a C2SP signed note with one
 # Ed25519 signature, by which the tests of `verify --export` sign each head
 # of the exports they write too
@@ -105,9 +108,6 @@ signed_note.workspace = true
 tools = []
 
 [dev-dependencies]
-# The query of a store's log, by which the tests hold each event's leaf and
-# the store's root to the log as it is written.
-livestore-sqlite.workspace = true
 # weir's check, which holds the generated events to what weir's generator
 # writes from the schema, so the gate needs no `weir` binary and no Node: the
 # drive profile's unit test runs it, and the trust domain's ledger's over the

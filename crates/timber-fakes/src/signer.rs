@@ -321,6 +321,18 @@ impl Signer for FakeSigner {
         listing.root.is_none() && self.state().keys.contains(&listing.id)
     }
 
+    /// For an identity listed by a key, the listing a test scripted for it,
+    /// or a line made of its name, which no ledger holds. It is no
+    /// operation of its own, so no call is recorded.
+    fn public_half(&self, listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        if !self.lists_a_key(listing) {
+            return Ok(None);
+        }
+        let scripted = self.state().listings.get(&listing.id).cloned();
+        let line = scripted.unwrap_or_else(|| format!("the key of {}", listing.id));
+        Ok(Some(KeyLine::new(line)))
+    }
+
     /// The fake signs a note with a plain Ed25519 key, as a host key does.
     fn key_kind(&self) -> String {
         "ssh-ed25519".into()

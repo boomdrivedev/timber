@@ -22,11 +22,12 @@ use timber_command::profiles::domain::LocalLedger;
 use timber_command::profiles::signer::person_key::PersonKey;
 use timber_command::Binding;
 use timber_core::domain::{
-    ask_person_key, ask_revoke, domain_made, fingerprint, read, Ask, Domain, Revocation, NAMESPACE,
+    ask_machine_key, ask_person_key, ask_revoke, domain_made, fingerprint, read, Ask, Domain,
+    Revocation, NAMESPACE,
 };
 use timber_fakes::{SoftKey, SoftType};
 use timber_seams::domain::{KeyEvent, KeyLine, Ledger, Sshsig};
-use timber_seams::keys::{Holder, LedgerKeys, Place, Standing};
+use timber_seams::keys::{Holder, LedgerKeys, OwnTree, Place, Standing};
 use timber_seams::{Digest, Envelope, SeamResult, Signature, SignerId, IN_TOTO};
 use timber_verify::profiles::signer::host_key::pae;
 
@@ -63,6 +64,10 @@ struct PlainKeys {
 }
 
 impl LedgerKeys for PlainKeys {
+    fn unheld(&self, domain: &Digest) -> SeamResult<Option<String>> {
+        self.ledgers.unheld(domain)
+    }
+
     fn holder(&self, domain: &Digest, key: &KeyLine) -> SeamResult<Holder> {
         self.ledgers.holder(domain, &self.pairs.registered(key))
     }
@@ -73,9 +78,10 @@ impl LedgerKeys for PlainKeys {
         key: &KeyLine,
         principal: &Digest,
         place: Option<&Place>,
+        own: &OwnTree,
     ) -> SeamResult<Standing> {
         let key = self.pairs.registered(key);
-        self.ledgers.standing(domain, &key, principal, place)
+        self.ledgers.standing(domain, &key, principal, place, own)
     }
 }
 
@@ -232,6 +238,24 @@ impl Person {
         self.registered = next;
         self.key = plain(seed);
         self.pair();
+    }
+
+    /// The machine `name`'s key registered in `ledger`, the person's own
+    /// domain's, signed by the key registered for them.
+    pub fn adds_machine(&self, ledger: &LocalLedger, name: &str, key: &KeyLine) {
+        let domain = read(&ledger.entries().expect("the ledger reads"))
+            .expect("the domain reads")
+            .expect("the domain was made");
+        let at = "2026-12-22T09:30:00.000Z";
+        let ask = ask_machine_key(&domain, &self.registered.line(), name, key, None, at)
+            .expect("the machine's key is asked");
+        let signature = self
+            .registered
+            .sign(NAMESPACE, &ask.message)
+            .expect("the key signs");
+        ledger
+            .append(Some(&ask.head), &ask.signed(Sshsig::new(signature), None))
+            .expect("the entry is written");
     }
 
     /// `payload` signed, as timber carries it.

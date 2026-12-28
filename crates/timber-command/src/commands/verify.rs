@@ -102,10 +102,11 @@ pub fn run(
         );
     }
     let answer = ask(args, binding, at);
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        render::json(out, &answer)
+        render::json_warned(out, &answer, None, &warnings)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::warning_lines(out, &warnings))
     };
     render::exit(&answer)
 }

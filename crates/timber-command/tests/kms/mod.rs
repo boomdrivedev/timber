@@ -33,6 +33,7 @@ use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::EncodePublicKey;
 use serde_json::{json, Value};
 use timber_command::profiles::signer::kms::{https, KeyArn, Kms, Reach};
+use timber_seams::domain::KeyLine;
 use timber_seams::{
     Claim, ClaimKind, Envelope, Made, NamedSigner, SeamResult, SignedAs, Signer, SignerId,
 };
@@ -439,6 +440,10 @@ impl Signer for Bound {
 
     fn lists_a_key(&self, listing: &NamedSigner) -> bool {
         self.0.borrow().lists_a_key(listing)
+    }
+
+    fn public_half(&self, listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        self.0.borrow().public_half(listing)
     }
 }
 

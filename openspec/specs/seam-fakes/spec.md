@@ -979,7 +979,8 @@ it (`a-key-event-counts-only-with-its-domains-proof`).
 
 The fake of the keys' seam SHALL answer, for each domain a test sets,
 each key's principal, registration and revocation, and each act's
-standing as the test scripts it by the act's envelope or its place. It
+standing as the test scripts it by the act's envelope or its place, or by
+the heads that the test sets. It
 SHALL answer an act it is told nothing of as counting for good where its
 key is held and not revoked. It SHALL record each call and let a test
 script each answer unreadable.
@@ -997,7 +998,7 @@ script each answer unreadable.
 #### Scenario: A domain no test set
 
 - **WHEN** holder is asked in a domain that no test set
-- **THEN** the fake answers unreadable naming the domain
+- **THEN** the fake answers unreadable naming the domain, and unheld says that the host holds no ledger of it
 
 ### Requirement: The fake drive store places each envelope it holds
 

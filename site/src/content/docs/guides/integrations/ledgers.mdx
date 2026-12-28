@@ -115,7 +115,10 @@ gets its records back: `timber rebuild` records each publish and each
 report again from the bound store and git, and each channel's chain
 comes back from the promotion claims attached in the store at its next
 move (63). A refusal is kept in timber's store
-alone, so a deleted store's refusals are gone.
+alone, so a deleted store's refusals are gone. The heads that the domain's
+ledger holds of the deleted store hold no act of the new one: timber
+writes the new store's head after its first write, and a person's move
+counts for good by that one.
 
 The bindings file binds no store of timber's own. A `[ledger]` table is
 unreadable, naming it and saying that each chain is kept in timber's

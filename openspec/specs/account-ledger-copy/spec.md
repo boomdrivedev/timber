@@ -164,3 +164,20 @@ say that no one signed.
 
 - **WHEN** a CI job applies an installation whose channel's head is a person's move
 - **THEN** the apply is unreadable naming the signer, the root and the domain, and the target is asked nothing
+
+### Requirement: The policy's move needs no copy of the pinned domain's ledger
+
+On a host with no copy of a pinned domain's ledger, a check of the policy's
+move by a key SHALL count it by the policy alone, and warn (`move-checks`).
+Where a `host.toml` does not read, the check SHALL be unreadable, since that
+file can attach the domain's account.
+
+#### Scenario: A host that no account attaches
+
+- **WHEN** a host with no `host.toml` applies a move of `beta` that a listed `ssh` key signed, and the policy pins an account's domain
+- **THEN** the move counts by the policy, and the answer warns that a revocation of the key can't be seen
+
+#### Scenario: A host.toml that does not read
+
+- **WHEN** the host's one `host.toml` is no table, and the same move is applied
+- **THEN** the apply is unreadable naming the domain, and the target is asked nothing

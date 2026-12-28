@@ -84,17 +84,17 @@ use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 use timber_seams::{
-    Act, AppliedBy, Asker, Audience, Before, Branch, ChannelId, ChannelName, Component,
-    ComponentName, CredentialName, Deploy, Digest, Fingerprint, Given, Held, Installation,
-    InstallationId, InstallationName, InstallationReport, Manifest, Moved, Record, Revision,
-    Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source, Step, Store, Target,
-    TargetTable, UnknownKey, Verified, Version, Why,
+    Act, AppliedBy, Asker, Audience, Before, Branch, Cause, ChannelId, ChannelName, Component,
+    ComponentName, CredentialName, DeclaredChannel, Deploy, Digest, Fingerprint, Given, Held,
+    Installation, InstallationId, InstallationName, InstallationReport, Manifest, Moved, Record,
+    Required, Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source,
+    Step, Store, Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
 use crate::actions::given_by_its_run;
 use crate::check::{self, Chained, Signed, Subject};
-use crate::counted::{self, Waits};
+use crate::counted::{self, Counted, Waits};
 use crate::heads;
 use crate::issues;
 use crate::output_settings::{self, Revisions};
@@ -341,6 +341,101 @@ fn first_of(refused: Vec<SeamError>, head: &Revision) -> SeamError {
     }
 }
 
+/// The move at the head of an installation's channel, checked for who made
+/// it: before the target is asked anything, and again once a person said yes
+/// to what an apply shows, since an approver can be taken off while they
+/// answer.
+struct MovedBy<'a> {
+    seams: &'a Seams,
+    history: &'a History,
+    at_head: &'a Landed,
+    listed: &'a DeclaredChannel,
+    required: &'a Required,
+    component: &'a ComponentName,
+    head: &'a HeadMove,
+}
+
+impl MovedBy<'_> {
+    /// The move told by its signature through the list that its kind names,
+    /// with the channel's counted policy for a person's; made as its kind
+    /// is, the policy's by a key that still stands
+    /// ([`check::by_a_standing_key`]), and a person's applied only once it
+    /// counts for good, the signed policy that brought its signer too
+    /// (a-release-moves-only-on-a-yes-that-counts-for-good).
+    fn told(&self) -> SeamResult<(Signed, Option<Counted>)> {
+        let MovedBy {
+            seams,
+            history,
+            at_head,
+            listed,
+            required,
+            ..
+        } = *self;
+        let (envelope, promotion) = (&self.head.envelope, &self.head.promotion);
+        let (signed, approved) = if promotion.asker == Some(Asker::Person) {
+            let counted = counted::counted(seams, history, at_head, &listed.channel, required)?;
+            let signed =
+                counted::signed(seams, &counted, listed, required, envelope, promotion, None)?;
+            (signed, Some(counted))
+        } else {
+            let signed = check::signed(seams, listed, required, envelope, promotion, None)
+                .map_err(|not| self.anew(not))?;
+            (signed, None)
+        };
+        let promoters = required.promoted_by();
+        let governed = (at_head.branch(), check::Reads::of(at_head.results()));
+        check::ran(
+            &seams.signers,
+            promoters,
+            governed,
+            signed.asker,
+            &signed.made,
+        )?;
+        check::by_a_standing_key(
+            seams,
+            Some(at_head.revision()),
+            promoters,
+            envelope,
+            &signed,
+            check::MadeAt::Earlier,
+        )
+        .map_err(|not| self.anew(not))?;
+        if let Some(approved) = &approved {
+            approved.for_good(&signed)?;
+        }
+        Ok((signed, approved))
+    }
+
+    /// `not`, the refusal of the policy's move for who signed it, with the
+    /// command by which another promoter moves the channel anew, to the
+    /// version it is at too.
+    fn anew(&self, not: SeamError) -> SeamError {
+        let SeamError::Refused(mut refused) = not else {
+            return not;
+        };
+        let promotion = &self.head.promotion;
+        let mut command = "timber follow".to_string();
+        if matches!(promotion.cause, None | Some(Cause::Publish { .. })) {
+            command.push_str(&format!(" {}", promotion.to.version));
+        }
+        command.push_str(&format!(" --component {}", self.component));
+        let branch = self.at_head.branch();
+        if branch.as_str() != "main" {
+            command.push_str(&format!(" --branch {branch}"));
+        }
+        let words = format!(
+            "`{command}`, run by another signer that the policy lists for promotions, moves {} \
+             to {} anew",
+            promotion.channel, promotion.to.version,
+        );
+        refused.said = Some(match refused.said {
+            Some(said) => format!("{said}; {words}"),
+            None => words,
+        });
+        SeamError::Refused(refused)
+    }
+}
+
 /// The apply `ask` names, unrecorded, `refusing` naming what it learned.
 fn applying(
     seams: &Seams,
@@ -449,45 +544,16 @@ fn applying(
             SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
             other => other,
         })?;
-    let (signed, approved) = if head_move.promotion.asker == Some(Asker::Person) {
-        let counted = counted::counted(seams, history, &at_head, &installation.channel, &required)?;
-        let signed = counted::signed(
-            seams,
-            &counted,
-            &listed,
-            &required,
-            &head_move.envelope,
-            &head_move.promotion,
-            None,
-        )?;
-        (signed, Some(counted))
-    } else {
-        let signed = check::signed(
-            seams,
-            &listed,
-            &required,
-            &head_move.envelope,
-            &head_move.promotion,
-            None,
-        )?;
-        (signed, None)
+    let moved_by = MovedBy {
+        seams,
+        history,
+        at_head: &at_head,
+        listed: &listed,
+        required: &required,
+        component: &component.name,
+        head: &head_move,
     };
-    let promoters = required.promoted_by();
-    let governed = (&ask.branch, check::Reads::of(at_head.results()));
-    check::ran(
-        &seams.signers,
-        promoters,
-        governed,
-        signed.asker,
-        &signed.made,
-    )?;
-    check::by_no_persons_key(seams, &at_head, promoters, &head_move.envelope, &signed)?;
-    // A person's move applied only once it counts for good, the signed
-    // policy that brought its signer too
-    // (a-release-moves-only-on-a-yes-that-counts-for-good).
-    if let Some(approved) = &approved {
-        approved.for_good(&signed)?;
-    }
+    let (signed, approved) = moved_by.told()?;
     let Signed {
         asker,
         made,
@@ -550,6 +616,7 @@ fn applying(
         secrets: read.secrets.as_ref(),
         target,
         gathered: &gathered,
+        moved_by: &moved_by,
         verified: Verified::new(index.clone(), version.clone(), tag, judged_in).with_issues(issues),
     };
 
@@ -642,6 +709,7 @@ struct Judged<'a> {
     secrets: Option<&'a Secrets>,
     target: &'a dyn Target,
     gathered: &'a check::Gathered<'a>,
+    moved_by: &'a MovedBy<'a>,
     verified: Verified,
 }
 
@@ -849,6 +917,7 @@ fn agreed(
         version: judged.verified.version(),
         index: judged.verified.index(),
         gathered: judged.gathered,
+        counts: &|| judged.moved_by.told().map(drop),
         runs,
     };
     let now = checked.asked().map_err(at(Step::Desired))?;

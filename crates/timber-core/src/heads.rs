@@ -7,8 +7,10 @@
 //! [`write`] takes design 7's order, each cheap check before a key is
 //! read: the domain read, where no domain whose first entry counts writes
 //! nothing and warns of none; the drive store's tree, where an empty store
-//! or a size the ledger's newest counted head of the store and drive
-//! reaches writes nothing; the key the host's signer signs a note with,
+//! or a tree whose very size and root a counted head of the ledger has
+//! writes nothing, and any other is written, one that is smaller than the
+//! ledger's newest head among them, since a head of another tree holds no
+//! act of this one; the key the host's signer signs a note with,
 //! and the machine whose standing key it is, where none is a warning that
 //! names the key and `timber keys add --machine`
 //! (only-an-owner-adds-or-revokes-a-machines-key); the host's id from the
@@ -198,10 +200,7 @@ fn once(
             })
         }
     };
-    if domain
-        .newest_head(&tree.store, &tree.drive)
-        .is_some_and(|held| held.size >= tree.size)
-    {
+    if domain.holds_head_of(&tree) {
         return Ok(Written::Nothing);
     }
     let warn = |why: String| HeadWarning {

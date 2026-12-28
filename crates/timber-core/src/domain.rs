@@ -61,12 +61,14 @@ use base64::Engine as _;
 use regex::Regex;
 use serde::Serialize;
 use timber_seams::domain::{
-    Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Root, Sshsig, StoreHead,
+    Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Root, Sshsig, StoreHead, Tree,
 };
-use timber_seams::keys::{Holder, Place, PrincipalKind, Standing};
+use timber_seams::keys::{first_own, HeldHead, Holder, OwnTree, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
 use timber_verify::export::{head_key, read_head};
 use weir_sign::{PublicKey, Touch};
+
+use crate::heads::host_id;
 
 /// The namespace every signature of a key event is made in.
 pub const NAMESPACE: &str = "timber-key";
@@ -311,10 +313,26 @@ pub struct CountedHead {
 }
 
 impl CountedHead {
-    /// Whether the head holds the act at `place`: it is of the act's store
-    /// and drive, and its size is at least the act's number.
-    fn holds(&self, place: &Place) -> bool {
-        self.store == place.store && self.drive == place.drive && self.size >= place.number
+    /// Whether the head's size reaches the act at `place`: it is of the
+    /// act's store and drive, of its host for the drive `local` where the
+    /// place names the host by its id, and its size is at least the act's
+    /// number. It holds the act only where it is of the store's own tree
+    /// too, which the store answers.
+    fn reaches(&self, place: &Place) -> bool {
+        let of_its_host = self.drive != LOCAL || place.host == LOCAL || self.host == place.host;
+        self.store == place.store
+            && self.drive == place.drive
+            && of_its_host
+            && self.size >= place.number
+    }
+
+    /// The head as one that may hold an act.
+    fn held(&self) -> HeldHead {
+        HeldHead {
+            entry: self.entry,
+            size: self.size,
+            root: self.root.clone(),
+        }
     }
 }
 
@@ -366,6 +384,8 @@ impl Domain {
 
     /// How an act at `place` that `key` signed as the principal whose id is
     /// `principal` stands: ordered by the first head that holds the act,
+    /// one whose size reaches it and that `own` answers to be of the
+    /// store's own tree,
     /// for good at that head where the key was registered for the principal
     /// before it and not revoked before it, and revoked where it was; where
     /// no head holds the act, or it has no place, it waits while the key
@@ -373,21 +393,33 @@ impl Domain {
     /// registration of the key for the principal comes before
     /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
     /// The ledger's order alone decides it.
-    pub fn standing(&self, key: &KeyLine, principal: &Digest, place: Option<&Place>) -> Standing {
-        let holding =
-            place.and_then(|place| self.counted_heads.iter().find(|head| head.holds(place)));
-        let before = |entry: u64| holding.is_none_or(|head| entry < head.entry);
+    pub fn standing(
+        &self,
+        key: &KeyLine,
+        principal: &Digest,
+        place: Option<&Place>,
+        own: &OwnTree,
+    ) -> SeamResult<Standing> {
+        let reaching: Vec<HeldHead> = place.map_or_else(Vec::new, |place| {
+            let counted = self.counted_heads.iter();
+            counted
+                .filter(|head| head.reaches(place))
+                .map(CountedHead::held)
+                .collect()
+        });
+        let holding = first_own(&reaching, own)?;
+        let before = |entry: u64| holding.as_ref().is_none_or(|head| entry < head.entry);
         let held = self
             .held(key)
             .filter(|(holder, held)| holder.id == *principal && before(held.registered));
-        match held {
+        Ok(match held {
             None => Standing::NeverHeld,
-            Some((_, held)) => match (held.revoked.filter(|at| before(*at)), holding) {
+            Some((_, held)) => match (held.revoked.filter(|at| before(*at)), &holding) {
                 (Some(entry), _) => Standing::Revoked { entry },
                 (None, Some(head)) => Standing::ForGood { entry: head.entry },
                 (None, None) => Standing::Waits,
             },
-        }
+        })
     }
 
     /// The standing owner key whose line is `key`, if one is.
@@ -411,6 +443,17 @@ impl Domain {
                 .iter()
                 .find(|held| held.fingerprint == fingerprint)
                 .map(|held| (principal, held))
+        })
+    }
+
+    /// Whether a counted head of the tree's store and drive has the tree's
+    /// own size and root.
+    pub fn holds_head_of(&self, tree: &Tree) -> bool {
+        self.counted_heads.iter().any(|head| {
+            head.store == tree.store
+                && head.drive == tree.drive
+                && head.size == tree.size
+                && head.root == tree.root
         })
     }
 
@@ -566,11 +609,12 @@ pub const LOCAL: &str = "local";
 
 /// The machine of `domain` whose standing `ssh-ed25519` key signed
 /// `head`'s checkpoint as a signed note of its store's origin, its size
-/// and root the entry's; the words why the head counts for nothing
+/// and root the entry's, and whose host's id is the one the head names;
+/// the words why the head counts for nothing
 /// otherwise: a checkpoint that is no signed note of the origin, one of
 /// another size or root, naming it, one signed by a machine's key revoked
-/// before it, naming the revocation's entry, or one no machine's standing
-/// key signed.
+/// before it, naming the revocation's entry, one whose key is another
+/// host's than it names, or one no machine's standing key signed.
 fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
     let origin = origin(&head.store, &head.drive, &head.host);
     let read = read_head(&head.checkpoint, &origin, &[]);
@@ -612,7 +656,16 @@ fn head_counts(domain: &Domain, head: &StoreHead) -> Result<String, String> {
         for held in principal.keys.iter().filter(|held| signed_by(held)) {
             let name = principal.name.clone().unwrap_or_default();
             match held.revoked {
-                None => return Ok(name),
+                None => {
+                    let host = host_id(&held.key)?;
+                    if host != head.host {
+                        return Err(format!(
+                            "its checkpoint is signed by the key {} of the host {host}, and the entry names the host {}",
+                            held.fingerprint, head.host
+                        ));
+                    }
+                    return Ok(name);
+                }
                 Some(at) => revoked = Some((name, held.fingerprint.clone(), at)),
             }
         }

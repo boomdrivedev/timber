@@ -421,13 +421,14 @@ impl Host {
                 .unwrap();
         }
         let after = after_of(&ledger.entries().unwrap());
+        let host = timber_core::heads::host_id(&key).unwrap();
         let head = StoreHead {
             store: STORE.into(),
             drive: drive.into(),
-            host: HOST.into(),
             size,
             root: Root::new(ROOT),
-            checkpoint: checkpoint(drive, HOST, size),
+            checkpoint: checkpoint(drive, &host, size),
+            host,
             at: at.into(),
         };
         ledger

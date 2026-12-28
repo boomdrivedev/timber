@@ -436,6 +436,34 @@ holds no ledger of the pinned domain, as a CI job holds none, answers a
 person's act unreadable, naming the signer, the root and the domain,
 and never that no one signed.
 
+#### A computer's key in the ledger
+
+The policy says whom a channel trusts, and the ledger whether that key
+still stands. Where `[signers]` lists a computer by its SSH key, or by a
+key in KMS, and a domain that the policy pins holds that key, timber
+reads it there:
+
+| the key | a new move | a move made before |
+|---|---|---|
+| stands for a machine | counts | counts |
+| is revoked | is refused | counts where a head of the store holds it before the revocation |
+| is past its `valid-before`, or disabled in KMS | is refused | counts |
+| is a person's | is refused | is refused |
+| is held by no pinned domain | counts by the policy | counts by the policy |
+
+On a computer or a CI job that holds no copy of the pinned ledger, the
+policy alone counts, and the answer warns that a revocation can't be
+seen there.
+
+A channel whose newest move counts no more isn't there already: another
+signer that the policy lists for promotions moves it anew, to the same
+version too, with `timber follow <version> --component <component>`. The
+refusal of an apply names that command.
+
+After `timber keys revoke`, take the key out of the policy too. The
+answer names each signer of this repository's policy that still lists
+it. Every other repository that lists the key needs the same change.
+
 #### Signing a change of the policy
 
 A commit that changes who signs a person's move of a channel, a person
@@ -838,7 +866,9 @@ events in the store's log and the root of its tree, in a checkpoint
 signed as a C2SP note under `boomdrive.dev/timber/<drive>`, or
 `boomdrive.dev/timber/local/<host>` for the drive `local`. The ledger
 then orders every act against every key event, and each head fixes the
-store's order up to it. A write
+store's order up to it. A head holds an act only while its root is the
+root of the store's own tree at that size: a head of a store that was
+deleted since holds nothing, and the next write writes a new one. A write
 that holds nothing new writes no head, so no hour passes in which the
 store moved and the ledger did not take it.
 

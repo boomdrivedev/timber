@@ -76,7 +76,7 @@ use timber_seams::{
 
 use crate::check::{self, Asked, Chained, Gathered, Subject};
 use crate::machines;
-use crate::promotion::{moved, Asking, Move, Moving, Wants};
+use crate::promotion::{head_counts, held, moved, Asking, HeadCounts, Move, Moving, Wants};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
     Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
@@ -681,6 +681,34 @@ fn on_requirements(
         }
     }
     candidates.sort_by(|(_, a), (_, b)| check::by_version(&b.version, &a.version));
+
+    // A head that counts for nothing is never there already: the channel is
+    // moved to its version anew, as the bound channel's newest promotion to
+    // it and the requirements met say.
+    if let (true, Some(at)) = (candidates.is_empty(), &head) {
+        let chain = held(drive_store, channel)?;
+        let last = chain.last().map(|envelope| {
+            Ok::<_, SeamError>((envelope, check::promotion_of(channel, envelope)?))
+        });
+        if let Some((envelope, promotion)) = last.transpose()? {
+            let counts = head_counts(
+                seams,
+                history,
+                f.at_head,
+                (listed, &required),
+                None,
+                (envelope, &promotion),
+            )?;
+            if matches!(counts, HeadCounts::ForNothing) {
+                let moves = promotions(drive_store, &bound)?;
+                let anew = moves
+                    .into_iter()
+                    .rev()
+                    .find(|(_, p)| p.to.index == at.index);
+                candidates.extend(anew.map(|(digest, promotion)| (digest, promotion.to)));
+            }
+        }
+    }
 
     // 3: there already where none is newer, and not answered where it and
     // its bound channel hold none.

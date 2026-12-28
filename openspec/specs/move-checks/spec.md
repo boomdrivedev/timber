@@ -1491,8 +1491,9 @@ A gate that moves a channel's name or applies an installation SHALL count
 a person's move only once the move counts for good (`act-standing`,
 `a-release-moves-only-on-a-yes-that-counts-for-good`). A move that waits
 SHALL be refused there, naming the store whose head it waits for, and one
-that counts for nothing SHALL be refused naming why. The policy's own
-move SHALL ask no ledger.
+that counts for nothing SHALL be refused naming why. The signed policy that
+brought the move's signer SHALL count for good too. A policy's move that a
+workflow signed SHALL ask no ledger.
 
 #### Scenario: A move that waits
 
@@ -1508,6 +1509,11 @@ move SHALL ask no ledger.
 
 - **WHEN** the head of `beta`'s chain is the policy's move `main` signed in a run, on a host with no ledger
 - **THEN** the move is counted, and the keys' seam is asked nothing
+
+#### Scenario: A signer whom a waiting change brought
+
+- **WHEN** `timber verify` or `timber status` reads `alice`'s move of `stable`, and the signed policy that added `alice` waits for its store's head
+- **THEN** the move does not count there, as an apply does not count it
 
 ### Requirement: A file is the one that its landing's signed result names
 
@@ -1588,9 +1594,9 @@ none there.
 
 ### Requirement: A person's key signs no move of the policy
 
-Where an `ssh` line lists the signer of a policy's move, and a trust
-domain that the policy at the landed head pins holds that key for an owner
-or a member in a ledger that the host reads, every check of the move
+Where the policy lists the signer of a policy's move by a key, an SSH key or
+a key in a key service, and a trust domain that the policy at the landed
+head pins holds that key for an owner or a member, every check of the move
 SHALL refuse it, naming the signer, the key's fingerprint and the person,
 before a target is asked anything and before the move is appended
 (`who-signed-is-read-from-the-key`).
@@ -1605,16 +1611,67 @@ before a target is asked anything and before the move is appended
 - **WHEN** the domain holds the listed key for a machine
 - **THEN** the move counts as the policy says
 
-### Requirement: The policy alone says who signs its moves where no ledger is read
+### Requirement: The policy's move is signed by a key that still stands
 
-Where the host reads no ledger of a pinned domain, a check SHALL take the
-policy alone as saying who may sign its moves. A person's move, and a policy's move that a
-workflow signed, SHALL ask no ledger for this.
+The policy says whom a channel trusts, and the ledger whether that key still
+stands (`who-signed-is-read-from-the-key`). A new move of the policy SHALL be
+refused naming its signer, with nothing appended, where a trust domain that
+the policy at the landed head pins holds the signer's key as revoked, or
+where the key is past the `valid-before` of its line or disabled in its key
+service. An SSH key and a key in a key service SHALL be told alike.
+
+#### Scenario: A new move by a revoked key
+
+- **WHEN** `[signers.studio]` lists by `ssh` a key that `acme`'s domain holds as revoked at entry 28, and `timber follow 0.2.0` runs on the host that signs as `studio`
+- **THEN** `beta`'s answer is refused naming `studio`, the key and entry 28, and nothing is appended
+
+#### Scenario: A new move by a revoked key in KMS
+
+- **WHEN** `[signers.release]` lists a KMS key by its ARN, whose public half the domain holds as revoked, and `release` signs a move
+- **THEN** the move is refused as `studio`'s is
+
+#### Scenario: A new move by a key past its valid-before
+
+- **WHEN** `studio`'s line names a `valid-before` that has passed, and `studio` signs a move
+- **THEN** the move is refused naming `studio` and the `valid-before`
+
+### Requirement: An earlier move of the policy counts by a head before its key's revocation
+
+A move of the policy whose key was revoked since SHALL count where a head
+that holds it, of the store's own tree, is in the ledger before the
+revocation (`act-standing`), and SHALL be refused otherwise, naming the
+signer, the key's fingerprint and the revocation's entry. An earlier move by
+a key that is now past its `valid-before` SHALL count.
+
+#### Scenario: An earlier move held before the revocation
+
+- **WHEN** `studio`'s move of `beta` is held by a head at entry 20, and its key was revoked at entry 28
+- **THEN** an apply of `beta`'s head counts the move
+
+#### Scenario: An earlier move that no head holds
+
+- **WHEN** no head in the ledger before entry 28 holds `studio`'s move
+- **THEN** an apply of it is refused naming `studio`, the key and entry 28, and the target is asked nothing
+
+### Requirement: The policy alone says who signs its moves where no ledger holds the key
+
+A key that no pinned domain holds SHALL count by the policy alone. So SHALL
+one on a host that holds no copy of a pinned domain's ledger, as a CI job
+holds none of an account's, and there the act's answer SHALL warn that a
+revocation of the key can't be seen, naming the signer and the domain. A
+ledger that the host holds and can't read SHALL make the check unreadable.
+A person's move, and a policy's move that a workflow signed, SHALL ask no
+ledger for this.
 
 #### Scenario: A CI job's apply
 
 - **WHEN** a CI job, which holds no copy of an account's ledger, applies a move of `beta` that a listed `ssh` key signed
-- **THEN** the move counts as the policy says
+- **THEN** the move counts as the policy says, and the answer warns that a revocation of the key can't be seen there
+
+#### Scenario: A ledger that can't be read
+
+- **WHEN** the host holds the pinned domain's ledger, and its read fails
+- **THEN** the check is unreadable naming the ledger, and the target is asked nothing
 
 ### Requirement: A policy that lists no key to promote reads as before
 

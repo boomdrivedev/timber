@@ -10,7 +10,7 @@ says of it, for a move of a channel and for a signed policy alike.
 ### Requirement: An act counts for good once its head is in the ledger before a revocation
 
 timber SHALL count a person's act for good where the first head in the
-ledger that holds the act entered after its key's registration and
+ledger that holds the act, a head of the store's own tree, entered after its key's registration and
 before any revocation of the key
 (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation`).
 The ledger's order alone SHALL decide it, never a time that an event or a
@@ -30,6 +30,30 @@ claim names.
 
 - **WHEN** the same move's claim names a time a day before the revocation's own
 - **THEN** the move still counts for nothing
+
+### Requirement: A head holds an act only by the store's own tree
+
+Before a head in the ledger holds an act, timber SHALL compare the head's
+root with the root of the store's own tree at the head's size, in the host's
+own ledger and in an account's alike. Where they differ, or where the store
+holds fewer events than the head, the head SHALL hold nothing, and the answer
+SHALL name it by its entry and its size. The next head that reaches the act
+SHALL then be asked.
+
+#### Scenario: A store begun anew
+
+- **WHEN** the ledger holds a head of the store at size 500, at entry 7, the store's folder was deleted and begun anew, `chuck`'s key was revoked at entry 20, and a move by it is then recorded as event 1
+- **THEN** the move counts for nothing, naming entry 20, and the answer says that the head at entry 7 is of another tree and holds nothing
+
+#### Scenario: A head of the new store
+
+- **WHEN** the key stands, and the ledger then takes a head of the store's own tree at size 1, at entry 21
+- **THEN** the move counts for good at entry 21
+
+#### Scenario: A store whose tree cannot be read
+
+- **WHEN** a head reaches the move, and the store cannot answer its root
+- **THEN** the move's standing is unreadable
 
 ### Requirement: An act whose head is not in the ledger counts on its host
 

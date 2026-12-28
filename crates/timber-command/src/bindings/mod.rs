@@ -1133,6 +1133,10 @@ impl DriveStore for NoDriveStore {
     fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
         Err(self.absent())
     }
+
+    fn roots(&self, _: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        Err(self.absent())
+    }
 }
 
 /// The binding the bindings file at `file` names for `command`, in the

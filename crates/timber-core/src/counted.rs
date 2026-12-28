@@ -625,8 +625,11 @@ fn head_alone(
 /// Whether `envelope`, a move of `channel` holding `promotion`, counts by
 /// its signature, and a person's for good by the ledger, as an apply tells
 /// it: made by one the channel's policy at the head names for its kind, a
-/// person's by a counted approver, and made as its kind is; refused as the
-/// check of it refuses otherwise. The
+/// person's by a counted approver, and made as its kind is, a person's once
+/// the signed policy that brought its signer counts for good too
+/// ([`Counted::for_good`]), and the policy's by a key that still stands
+/// ([`check::by_a_standing_key`]); refused as the check of it refuses
+/// otherwise. The
 /// signed policies serve as last read, as `timber policy` reads them, since
 /// verify and status, which ask it, move nothing; and each key that the
 /// counted policy was read without is the answer
@@ -642,7 +645,7 @@ pub(crate) fn move_counts(
 ) -> SeamResult<Vec<UnknownKey>> {
     let of = Audience::Channel(channel.channel.clone());
     let required = policy_at(seams.policy.as_ref(), at_head, &of)?;
-    let (signed, unknown_keys) = if promotion.asker == Some(Asker::Person) {
+    let (signed, approvers) = if promotion.asker == Some(Asker::Person) {
         let approvers = counted_from(
             seams,
             history,
@@ -654,10 +657,10 @@ pub(crate) fn move_counts(
         let signed = signed(
             seams, &approvers, channel, &required, envelope, promotion, None,
         )?;
-        (signed, approvers.unknown_keys)
+        (signed, Some(approvers))
     } else {
         let signed = check::signed(seams, channel, &required, envelope, promotion, None)?;
-        (signed, Vec::new())
+        (signed, None)
     };
     let promoters = required.promoted_by();
     let governed = (at_head.branch(), check::Reads::of(at_head.results()));
@@ -668,11 +671,18 @@ pub(crate) fn move_counts(
         signed.asker,
         &signed.made,
     )?;
-    check::by_no_persons_key(seams, at_head, promoters, envelope, &signed)?;
-    if let Some(stands) = &signed.stands {
-        stands.for_good()?;
+    check::by_a_standing_key(
+        seams,
+        Some(at_head.revision()),
+        promoters,
+        envelope,
+        &signed,
+        check::MadeAt::Earlier,
+    )?;
+    if let Some(approvers) = &approvers {
+        approvers.for_good(&signed)?;
     }
-    Ok(unknown_keys)
+    Ok(approvers.map_or_else(Vec::new, |approvers| approvers.unknown_keys))
 }
 
 /// What the record of a signed policy is given: the branch whose landed

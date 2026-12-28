@@ -581,7 +581,7 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
     assert_eq!(
         judge(
             &fakes.seams(),
-            &governed(),
+            (&governed(), None),
             (&required, &provenance().signers),
             &located,
             std::slice::from_ref(&moves),
@@ -594,7 +594,7 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
     other_check.push(provenance_of(&located, &["lint"]));
     let answer = judge(
         &fakes.seams(),
-        &governed(),
+        (&governed(), None),
         (&required, &provenance().signers),
         &located,
         &[moves],
@@ -665,7 +665,7 @@ proptest! {
             .collect();
         let answer = judge(
             &fakes.seams(),
-            &governed(),
+            (&governed(), None),
             (std::slice::from_ref(&required), &provenance().signers),
             &located,
             &[],
@@ -781,7 +781,7 @@ fn judged_for(
     let on_artifact = own_claims(fakes, located);
     judge(
         &fakes.seams(),
-        &Branch::new(branch),
+        (&Branch::new(branch), Some(&released())),
         (required, &provenance().signers),
         located,
         &on_index,
@@ -849,6 +849,42 @@ fn a_listed_keys_ci_promotion_admits_its_version() {
     assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
 }
 
+/// A pinned domain holds the laptop's key: revoked with no head before, or a
+/// person's, it admits no version, and the words say why.
+#[test]
+fn a_listed_key_that_does_not_stand_admits_no_version() {
+    use timber_seams::keys::PrincipalKind;
+    for (kind, revoked, said) in [
+        (PrincipalKind::Machine, false, None),
+        (PrincipalKind::Machine, true, Some("28")),
+        (PrincipalKind::Member, false, Some("a person's key")),
+    ] {
+        let fakes = Fakes::new();
+        let located = published(&fakes.store, "pkg", "1.1.0");
+        moved_by_laptop(&fakes, &located);
+        fakes.landing.land(&governed(), &released());
+        let held = timber_seams::Member {
+            key: timber_seams::domain::KeyLine::new("the key of laptop"),
+            ..timber_fakes::person(Digest::of(b"the laptop").as_str())
+        };
+        let domain = Digest::of(b"acme's first entry");
+        fakes.policy.pins("acme", domain.clone());
+        fakes.keys.holds_as(&domain, &held, kind, 12);
+        if revoked {
+            fakes.keys.revokes(&domain, &held.key, 28);
+        }
+        let required = files_given(&fakes, &located, vec![laptop_key()]);
+        let answer = judged_for(&fakes, "main", &required, &located);
+        match said {
+            None => assert_eq!(answer, Ok(vec![])),
+            Some(said) => {
+                let words = uncounted(answer, &["laptop"]);
+                assert!(words.contains(said), "{words}");
+            }
+        }
+    }
+}
+
 /// A layout in another repository holds no landing of the version's revision,
 /// and one that runs for another branch holds none there.
 #[test]
@@ -903,7 +939,7 @@ fn a_landing_that_cannot_be_read_is_no_refusal() {
     let required = files_given(&fakes, &located, vec![laptop_key()]);
     let answer = judge(
         &fakes.seams(),
-        &governed(),
+        (&governed(), None),
         (&required, &provenance().signers),
         &located,
         &fakes.store.claims_of(&located.index).unwrap(),
@@ -1159,7 +1195,7 @@ fn a_members_person_promotion_holds_the_version_reading_no_other_artifacts_claim
     assert_eq!(
         judge(
             &fakes.seams(),
-            &governed(),
+            (&governed(), None),
             (&required, &provenance().signers),
             &located,
             &on_index,
@@ -1335,7 +1371,7 @@ fn a_layout_that_needs_a_ledger_the_host_lacks_is_unreadable() {
     let on_index = fakes.store.claims_of(&located.index).unwrap();
     match judge(
         &fakes.seams(),
-        &governed(),
+        (&governed(), None),
         (&required, &provenance().signers),
         &located,
         &on_index,

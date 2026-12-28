@@ -44,6 +44,7 @@ use std::time::UNIX_EPOCH;
 
 use base64::Engine;
 use livestore_schema::EventInput;
+use livestore_sqlite::EventQuery;
 use serde_json::{Map, Value};
 use timber_seams::domain::{Root, Tree};
 use timber_seams::keys::Place;
@@ -55,6 +56,7 @@ use timber_seams::{
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
     SignerId, Source, StoreSync, SyncFailure, Team, Version, Why,
 };
+use timber_verify::export::{self, chain_of, Document, TreeHash};
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
 use weir_words::Known;
@@ -933,14 +935,77 @@ impl<'a> LiveDriveStore<'a> {
             store: STORE.into(),
             drive: self.reading.drive.clone(),
             size: head.size,
-            root: Root::new(base64::engine::general_purpose::STANDARD.encode(head.root.0)),
+            root: root_words(&head.root),
         })
+    }
+
+    /// The root of the store's tree at each of `sizes`, over the events
+    /// that [`LiveDriveStore::tree`] reads, computed from the log as it
+    /// lies; none for a size past them.
+    pub fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        let id = self.store.id();
+        let what = format!("the tree of the store {id}");
+        let head = self
+            .store
+            .head()
+            .map_err(|error| self.unreadable(&what, error.to_string()))?;
+        let reached = sizes.iter().copied().filter(|size| *size <= head.size);
+        let Some(last) = reached.max() else {
+            return Ok(vec![None; sizes.len()]);
+        };
+        let roots = chain_of(&Document {
+            store: id.to_string(),
+            class: String::new(),
+            events: self.events_to(last, &what)?,
+            heads: Vec::new(),
+            before: Vec::new(),
+            consistency: Vec::new(),
+            included: Vec::new(),
+        })
+        .roots;
+        Ok(sizes
+            .iter()
+            .map(|size| roots.get(size).map(root_words))
+            .collect())
+    }
+
+    /// The first `last` events of the store's log, in the log's order, as
+    /// the tree reads an event; none that LiveStore keeps on the client
+    /// alone.
+    fn events_to(&self, last: u64, what: &str) -> SeamResult<Vec<export::Event>> {
+        let log = self.store.log().ok_or_else(|| {
+            self.unreadable(what, format!("the store {} is shut", self.store.id()))
+        })?;
+        let number = |at: i64| u64::try_from(at).unwrap_or_default();
+        let events = log
+            .events(&EventQuery {
+                batch_size: Some(usize::try_from(last).unwrap_or(usize::MAX)),
+                ..EventQuery::default()
+            })
+            .map_err(|error| self.unreadable(what, error))?;
+        Ok(events
+            .into_iter()
+            .map(|event| export::Event {
+                number: number(event.seq_num.global),
+                parent: number(event.parent_seq_num.global),
+                name: event.name,
+                args: event.args,
+                client: event.client_id,
+                session: event.session_id,
+            })
+            .collect())
     }
 
     /// The store's sync, read with no call to a remote.
     pub fn sync(&self) -> SeamResult<StoreSync> {
         Ok(sync_of(&self.store.health()))
     }
+}
+
+/// A tree's root as the ledger writes one: its 32 bytes in base64 with its
+/// padding.
+fn root_words(root: &TreeHash) -> Root {
+    Root::new(base64::engine::general_purpose::STANDARD.encode(root.0))
 }
 
 /// A refusal's text as its event holds it in every store: with weir's

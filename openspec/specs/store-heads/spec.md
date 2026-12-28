@@ -12,12 +12,11 @@ stores`.
 
 After each write to timber's store for a drive, a publish, a report, a
 promotion, a member's signed move, a refusal, a declared policy or a
-signed one,
-timber SHALL write the store's head into the host's trust domain's
-ledger, unless the ledger holds a head of that store and drive at that
-size or larger, so no hour passes in which the head moved and the
-ledger did not take it
-(`each-store-writes-its-signed-head-into-the-ledger`).
+signed one, timber SHALL write the store's head into the host's trust
+domain's ledger, so no hour passes in which the head moved and the ledger
+did not take it (`each-store-writes-its-signed-head-into-the-ledger`). It
+SHALL write none where the ledger's newest head of the store is of the
+store's own tree at that size or larger.
 
 #### Scenario: A publish
 
@@ -38,6 +37,11 @@ ledger did not take it
 
 - **WHEN** a report already held is recorded again, and the store holds the events it held
 - **THEN** the ledger takes no entry
+
+#### Scenario: A store begun anew
+
+- **WHEN** the ledger's newest head of `timber_local` is at size 500, the store's folder was deleted, and a publish is recorded as the new store's event 1
+- **THEN** the ledger's last entry is the head of the new store at size 1
 
 ### Requirement: Each head is a v1.HeadWritten
 
@@ -169,7 +173,10 @@ that only an `ssh-ed25519` host key signs a store's head.
 The core SHALL count a head entry only where its checkpoint is a signed
 note of its store's origin whose size and root are the entry's, signed
 by a key standing for a machine at the entry's place; any other head
-SHALL count for nothing, with why.
+SHALL count for nothing, with why. This is the rule of a host's own ledger,
+which timber reads itself. The heads of an account's ledger are the ones that
+weir's reader gives, and there each is held to the store's own tree alone
+(`act-standing`).
 
 #### Scenario: A checkpoint of another root
 
@@ -183,8 +190,8 @@ SHALL count for nothing, with why.
 
 ### Requirement: Only a head that counts holds an act
 
-An act SHALL count for good by a head that counts alone, and any other
-head SHALL leave each act under it as it stood
+An act SHALL count for good only by a head that counts and that is of the
+store's own tree (`act-standing`), and any other head SHALL leave each act under it as it stood
 (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation`).
 
 #### Scenario: A move under a head that does not count

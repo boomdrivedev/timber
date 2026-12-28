@@ -218,13 +218,13 @@ impl Entry {
 /// else through it, and the identity it signs as, none where the binding
 /// binds no signer for one; the binding's clock, which stamps each head
 /// with the moment it is written, so the core reads no clock; and the
-/// words of each head the act's writes left out, in order and each once,
-/// which the act's answer carries
-/// (each-store-writes-its-signed-head-into-the-ledger).
+/// words of each head the act's writes left out and of each thing that a
+/// check could not see, in order and each once, which the act's answer
+/// carries (each-store-writes-its-signed-head-into-the-ledger).
 pub struct Heads {
     signing: Option<(SignerId, Box<dyn Signer>)>,
     clock: fn() -> u64,
-    left_out: RefCell<Vec<String>>,
+    warnings: RefCell<Vec<String>>,
 }
 
 impl Heads {
@@ -234,7 +234,7 @@ impl Heads {
         Heads {
             signing,
             clock,
-            left_out: RefCell::new(Vec::new()),
+            warnings: RefCell::new(Vec::new()),
         }
     }
 
@@ -258,16 +258,25 @@ impl Heads {
 
     /// `words`, why a head is not in the ledger, kept once.
     pub fn left_out(&self, words: impl Into<String>) {
-        let words = words.into();
-        let mut left_out = self.left_out.borrow_mut();
-        if !left_out.contains(&words) {
-            left_out.push(words);
+        self.warned(words.into());
+    }
+
+    /// `words`, what a check could not see on this host, kept once.
+    pub fn unseen(&self, words: impl Into<String>) {
+        self.warned(words.into());
+    }
+
+    fn warned(&self, words: String) {
+        let mut warnings = self.warnings.borrow_mut();
+        if !warnings.contains(&words) {
+            warnings.push(words);
         }
     }
 
-    /// The words of each head left out, in order.
+    /// The words of each head left out and of each thing not seen, in
+    /// order.
     pub fn warnings(&self) -> Vec<String> {
-        self.left_out.borrow().clone()
+        self.warnings.borrow().clone()
     }
 }
 

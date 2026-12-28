@@ -987,7 +987,7 @@ fn a_layout_holds_a_version_only_on_a_result_that_says_its_check_passed() {
         let publishers = [listed(&host, &[ClaimKind::Provenance], &[])];
         let answer = judge(
             &seams,
-            &world.main,
+            (&world.main, None),
             (&[required], &publishers),
             &located,
             &[],

@@ -99,9 +99,16 @@ pub fn run(
     }
     let (answer, drive) = ask(args, binding, at);
     let drive = drive.as_ref();
+    let warnings = render::warnings_of(binding);
     let _ = match (&answer, args.json) {
-        (_, true) => render::document(out, &document(&answer, drive)),
-        (Ok(overview), false) => text(out, overview, drive),
+        (_, true) => {
+            let mut value = document(&answer, drive);
+            render::with_warnings(&mut value, &warnings);
+            render::document(out, &value)
+        }
+        (Ok(overview), false) => {
+            text(out, overview, drive).and_then(|()| render::warning_lines(out, &warnings))
+        }
         (Err(not), false) => render::not(out, "", not),
     };
     render::exit(&answer)

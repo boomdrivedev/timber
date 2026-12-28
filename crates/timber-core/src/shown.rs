@@ -103,6 +103,9 @@ pub(crate) struct Checked<'a, 'g> {
     pub(crate) version: &'a Version,
     pub(crate) index: &'a Digest,
     pub(crate) gathered: &'a Gathered<'g>,
+    /// Whether the move at the channel's head counts, read again at each
+    /// call: refused as the apply refuses it.
+    pub(crate) counts: &'a dyn Fn() -> SeamResult<()>,
     /// False only where the target says that the installation runs nothing.
     pub(crate) runs: bool,
 }
@@ -147,7 +150,9 @@ impl Checked<'_, '_> {
     }
 
     /// Whether the branch, the channel or what the installation runs moved
-    /// since `agreed` was read, so what was shown may stand no more.
+    /// since `agreed` was read, or the head's move counts no more, as where
+    /// its approver was taken off, so what was shown may stand no more. The
+    /// round that follows checks it whole, and refuses in its own words.
     pub(crate) fn moved(&self, agreed: &Agreed) -> SeamResult<bool> {
         if self.history.head(self.branch)? != *self.at_head.revision() {
             return Ok(true);
@@ -156,6 +161,10 @@ impl Checked<'_, '_> {
         let head = head_move(self.channel, &chain)?.map(|head| head.envelope.digest());
         if head.as_ref() != Some(&agreed.head) {
             return Ok(true);
+        }
+        match (self.counts)() {
+            Err(SeamError::Refused(_)) => return Ok(true),
+            counts => counts?,
         }
         Ok(self.newest()?.map(|newest| newest.claim) != agreed.reported)
     }

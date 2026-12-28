@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::Tree;
+use crate::domain::{Root, Tree};
 use crate::keys::Place;
 use crate::{
     AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim, ClaimKind,
@@ -686,6 +686,13 @@ pub trait DriveStore {
     /// A store's head is written from it
     /// (each-store-writes-its-signed-head-into-the-ledger).
     fn tree(&self) -> SeamResult<Tree>;
+
+    /// The root of that store's own tree at each of `sizes`, in their
+    /// order: the root over its first events up to the size, and none for a
+    /// size past its log. A head of the ledger holds an act only where its
+    /// root is the store's own at its size
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>>;
 
     /// How the drive store reads its store now, asked with no call to a
     /// remote: [`Read::Source`] where it reads from the source; else as

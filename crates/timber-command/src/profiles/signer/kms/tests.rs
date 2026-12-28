@@ -345,6 +345,36 @@ fn a_carried_public_half_reaches_no_kms() {
     assert_eq!(sent(&count), 0, "a request reached the stand-in");
 }
 
+/// A listing's public half, which a ledger holds a revocation by: the one
+/// that the listing carries, with nothing reached, or KMS's own; unreadable
+/// naming the key where KMS is out of reach, and none for a listing of
+/// another form.
+#[test]
+fn a_listings_public_half_is_the_one_it_carries_or_kmss_own() {
+    let (reach, count) = public_keys(7, "ECC_NIST_P256", "SIGN_VERIFY");
+    let kms = Kms::verifying().reaching(reach);
+    let carried = kms.public_half(&carrying(9)).unwrap().unwrap();
+    assert_eq!(sent(&count), 0, "a carried half reached KMS");
+    let own = kms.public_half(&listed("fleet", ARN)).unwrap().unwrap();
+    assert_eq!(sent(&count), 1);
+    let line = |seed| {
+        let listing = carrying(seed);
+        listing.machines.unwrap().machine.unwrap().key
+    };
+    assert_eq!((carried, own), (line(9), line(7)));
+    assert_eq!(
+        kms.public_half(&listed("desk", "ssh-ed25519 AAAA")),
+        Ok(None)
+    );
+    let answer = Kms::verifying()
+        .reaching(Reach::None)
+        .public_half(&listed("fleet", ARN));
+    match answer {
+        Err(SeamError::Unreadable(u)) => assert!(u.what.contains(ARN), "{u:?}"),
+        other => panic!("a half out of reach answered {other:?}"),
+    }
+}
+
 // Requirement: The signer signs a note
 
 /// A key in KMS is a P-256 key: each kind of the profile refuses a note's

@@ -20,13 +20,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use ssh_key::PublicKey;
-use timber_seams::domain::KeyLine;
-use timber_seams::keys::{Holder, Place, PrincipalKind, Standing};
+use timber_seams::domain::{KeyLine, Root};
+use timber_seams::keys::{HeldHead, Holder, Place, PrincipalKind, Standing};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::HeadWords;
-use weir_ledger::{Act, Answer, At, Counted, Ledger, Stop, Words};
+use weir_ledger::{Answer, At, Ledger, Stop, Words};
 use weir_resident::health::SyncHealth;
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{DriveId, OpenError, OpenStore, LEDGER, STORES};
@@ -261,52 +261,59 @@ impl Read {
         }
     }
 
-    /// How an act at `place` that `line` signed as the principal whose id
-    /// is `principal` stands, by weir's count; with no place, by the key's
-    /// holder at the head. An act that counts for good, and one whose key
-    /// is revoked, rest on entries before any stop of the read, and every
-    /// other answer is unreadable where the read stopped. A place in the
-    /// drive `local` is this host's own store's, so it is counted by the
-    /// heads that the host wrote as the account knows it.
-    pub fn standing(
-        &self,
-        line: &KeyLine,
-        principal: &Digest,
-        place: Option<&Place>,
-    ) -> SeamResult<Standing> {
-        let key = self.key(line)?;
-        let answer = self.held(&key)?;
-        let Some(held) = answer.value else {
-            return self.settled(Standing::NeverHeld, answer.stale);
-        };
-        if self.id(&held)? != *principal {
-            return Ok(Standing::NeverHeld);
-        }
-        let Some(place) = place else {
-            return match held.revoked {
-                Some(entry) => Ok(Standing::Revoked { entry }),
-                None => self.settled(Standing::Waits, answer.stale),
-            };
-        };
+    /// The heads that the ledger counts whose size reaches the act at
+    /// `place`, in the ledger's order: of its store and drive, and of its
+    /// host for the drive `local`, whose store is this host's own, so its
+    /// heads are those that the host wrote as the account knows it. weir's
+    /// reader checks no head's signature, so a head holds the act only where
+    /// its root is the store's own at its size, which the asker answers.
+    pub fn heads(&self, place: &Place) -> Vec<HeldHead> {
         let host = match &self.host {
             Some(host) if place.drive == LOCAL => host.clone(),
             _ => place.host.clone(),
         };
-        let counted = self.ledger.counts(
-            &key,
-            &held.principal,
-            &Act {
-                store: place.store.clone(),
-                drive: place.drive.clone(),
-                host,
-                number: place.number,
-            },
-        );
-        match counted.value {
-            Counted::ForGood { entry } => Ok(Standing::ForGood { entry }),
-            Counted::Revoked { entry } => Ok(Standing::Revoked { entry }),
-            Counted::HostOnly => self.settled(Standing::Waits, counted.stale),
-            Counted::NeverHeld => self.settled(Standing::NeverHeld, counted.stale),
+        let heads = self.ledger.heads().iter();
+        heads
+            .filter(|head| {
+                let of_host = place.drive != LOCAL || head.host.as_deref() == Some(host.as_str());
+                head.store == place.store
+                    && head.drive == place.drive
+                    && of_host
+                    && head.size >= place.number
+            })
+            .map(|head| HeldHead {
+                entry: head.entry,
+                size: head.size,
+                root: Root::new(&head.root),
+            })
+            .collect()
+    }
+
+    /// How an act that `line` signed as the principal whose id is
+    /// `principal` stands, `head` the entry of the first head of its store's
+    /// own tree that holds it: for good there where the key was registered
+    /// before it and not revoked before it; and with no head, by the key's
+    /// holder at the last one. An act that counts for good, and one whose
+    /// key is revoked, rest on entries before any stop of the read, and
+    /// every other answer is unreadable where the read stopped.
+    pub fn standing(
+        &self,
+        line: &KeyLine,
+        principal: &Digest,
+        head: Option<u64>,
+    ) -> SeamResult<Standing> {
+        let answer = self.held(&self.key(line)?)?;
+        let Some(held) = answer.value else {
+            return self.settled(Standing::NeverHeld, answer.stale);
+        };
+        let before = |entry: u64| head.is_none_or(|head| entry < head);
+        if self.id(&held)? != *principal || !before(held.registered) {
+            return Ok(Standing::NeverHeld);
+        }
+        match (held.revoked.filter(|entry| before(*entry)), head) {
+            (Some(entry), _) => Ok(Standing::Revoked { entry }),
+            (None, Some(entry)) => Ok(Standing::ForGood { entry }),
+            (None, None) => self.settled(Standing::Waits, answer.stale),
         }
     }
 }
@@ -327,6 +334,18 @@ mod tests {
             Err(SeamError::Unreadable(u)) => (u.source.profile, u.said.unwrap_or_default()),
             other => panic!("answered {other:?}"),
         }
+    }
+
+    /// How the act at `place` that `line` signed as `principal` stands in
+    /// `read`, each head that reaches it of its store's own tree.
+    fn standing(
+        read: &Read,
+        line: &KeyLine,
+        principal: &Digest,
+        place: Option<&Place>,
+    ) -> SeamResult<Standing> {
+        let head = place.and_then(|place| read.heads(place).into_iter().next());
+        read.standing(line, principal, head.map(|head| head.entry))
     }
 
     /// A copy lies in `ledger/<account>/` of the state folder, and one that
@@ -393,8 +412,8 @@ mod tests {
             );
             let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::EcdsaSk, 9);
             assert_eq!(read.holder(&stranger.line()), Ok(Holder::Never));
-            let chucks = |place: Option<&Place>| read.standing(&member().line(), &id(1), place);
-            let danas = |place: Option<&Place>| read.standing(&dana().line(), &id(2), place);
+            let chucks = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
+            let danas = |place: Option<&Place>| standing(&read, &dana().line(), &id(2), place);
             assert_eq!(chucks(Some(&act(41))), Ok(Standing::ForGood { entry: 3 }));
             assert_eq!(chucks(Some(&act(42))), Ok(Standing::Waits));
             assert_eq!(chucks(None), Ok(Standing::Waits));
@@ -405,11 +424,11 @@ mod tests {
             );
             assert_eq!(danas(None), Ok(Standing::Revoked { entry: revoked }));
             assert_eq!(
-                read.standing(&member().line(), &id(2), Some(&act(41))),
+                standing(&read, &member().line(), &id(2), Some(&act(41))),
                 Ok(Standing::NeverHeld)
             );
             assert_eq!(
-                read.standing(&stranger.line(), &id(1), None),
+                standing(&read, &stranger.line(), &id(1), None),
                 Ok(Standing::NeverHeld)
             );
             scene.end().await;
@@ -434,7 +453,7 @@ mod tests {
                 ..act(7)
             };
             assert_eq!(
-                read.standing(&member().line(), &id, Some(&own)),
+                standing(&read, &member().line(), &id, Some(&own)),
                 Ok(Standing::ForGood { entry: mine })
             );
             scene.end().await;
@@ -454,13 +473,13 @@ mod tests {
             scene.write(&log.from(revoked));
             let id = Digest::parse(&log.digest(1)).unwrap();
             assert_eq!(
-                first.standing(&member().line(), &id, Some(&act(1))),
+                standing(&first, &member().line(), &id, Some(&act(1))),
                 Ok(Standing::Waits)
             );
             let next = scene.copy.read().await.unwrap();
             assert_eq!((first.size(), next.size()), (1, 2));
             assert_eq!(
-                next.standing(&member().line(), &id, Some(&act(1))),
+                standing(&next, &member().line(), &id, Some(&act(1))),
                 Ok(Standing::Revoked { entry: revoked })
             );
             scene.end().await;
@@ -570,13 +589,13 @@ mod tests {
             let scene = Scene::over(&log).await;
             let read = scene.copy.read().await.unwrap();
             let id = |entry| Digest::parse(&log.digest(entry)).unwrap();
-            let chucks = |place: Option<&Place>| read.standing(&member().line(), &id(1), place);
+            let chucks = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
             assert_eq!(
                 chucks(Some(&act(41))),
                 Ok(Standing::ForGood { entry: head })
             );
             assert_eq!(
-                read.standing(&dana().line(), &id(2), Some(&act(42))),
+                standing(&read, &dana().line(), &id(2), Some(&act(42))),
                 Ok(Standing::Revoked { entry: revoked })
             );
             assert!(matches!(
@@ -588,7 +607,7 @@ mod tests {
                 unread(chucks(Some(&act(42)))),
                 unread(chucks(None)),
                 unread(read.holder(&stranger.line())),
-                unread(read.standing(&stranger.line(), &id(1), Some(&act(42)))),
+                unread(standing(&read, &stranger.line(), &id(1), Some(&act(42)))),
             ] {
                 let (named, said) = unsettled;
                 assert_eq!(named, scene.id());

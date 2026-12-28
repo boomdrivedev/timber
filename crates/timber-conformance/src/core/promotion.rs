@@ -396,6 +396,10 @@ impl DriveStore for Watching {
         self.inner.tree()
     }
 
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.inner.roots(sizes)
+    }
+
     fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
         self.inner.place(envelope)
     }

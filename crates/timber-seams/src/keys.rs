@@ -1,5 +1,5 @@
 //! The keys of the host's ledgers: one interface beside the eight,
-//! holding `holder` and `standing` and no other operation, by which the
+//! holding `unheld`, `holder` and `standing` and no other operation, by which the
 //! core learns who holds a key and how a person's act stands in a pinned
 //! trust domain, whichever ledger of the host holds that domain, its own
 //! or its copy of an account's
@@ -11,7 +11,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::KeyLine;
+use crate::domain::{KeyLine, Root};
 use crate::{Digest, SeamResult};
 
 /// Where a store holds an act: the store by its name, its drive, the host
@@ -111,8 +111,50 @@ impl Standing {
     }
 }
 
+/// A store's head that a ledger holds and counts, as one that may hold an
+/// act: the ledger's entry that holds it, and its tree's size and root.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldHead {
+    pub entry: u64,
+    pub size: u64,
+    pub root: Root,
+}
+
+/// Whether each head given is a head of the store's own tree: the store,
+/// as it lies now, has that root at that size. The core answers it of the
+/// drive's store, and a ledger asks it of each head whose size reaches an
+/// act before that head holds the act
+/// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+pub type OwnTree<'a> = dyn Fn(&[HeldHead]) -> SeamResult<Vec<bool>> + 'a;
+
+/// The first of `heads`, in the ledger's order, that is of the store's own
+/// tree, as `own` answers: the first alone is asked, and the rest only
+/// where it is of another.
+pub fn first_own(heads: &[HeldHead], own: &OwnTree) -> SeamResult<Option<HeldHead>> {
+    let Some((first, rest)) = heads.split_first() else {
+        return Ok(None);
+    };
+    if own(std::slice::from_ref(first))? == [true] {
+        return Ok(Some(first.clone()));
+    }
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    let owned = own(rest)?;
+    Ok(rest
+        .iter()
+        .zip(owned)
+        .find_map(|(head, owned)| owned.then(|| head.clone())))
+}
+
 /// The keys of the ledgers that the host holds.
 pub trait LedgerKeys {
+    /// Why this host holds no ledger of the domain whose digest is
+    /// `domain`, none where it holds one. A ledger that the host may hold and
+    /// that cannot be read, one that another process holds among them, is
+    /// unreadable, and never answered as one that it does not hold.
+    fn unheld(&self, domain: &Digest) -> SeamResult<Option<String>>;
+
     /// Who holds `key` in the domain whose digest is `domain`: the
     /// principal and its kind, the entry that registered it and the entry that revoked
     /// it, or never held, which is no absence. A domain that the host
@@ -124,14 +166,17 @@ pub trait LedgerKeys {
     /// whose digest is `domain`: `place` where its store holds it, none
     /// where its store's object has not taken it or no store of the host
     /// holds it. With no place it is answered by the last head alone,
-    /// waiting where the key stands. A domain that the host holds no
-    /// ledger of is unreadable naming it.
+    /// waiting where the key stands. A head whose size reaches the act
+    /// holds it only where `own` answers that it is of the store's own
+    /// tree; any other holds nothing, and the next is asked. A domain that
+    /// the host holds no ledger of is unreadable naming it.
     fn standing(
         &self,
         domain: &Digest,
         key: &KeyLine,
         principal: &Digest,
         place: Option<&Place>,
+        own: &OwnTree,
     ) -> SeamResult<Standing>;
 }
 
@@ -159,6 +204,29 @@ mod tests {
             round_trip(holder);
             round_trip(standing);
         }
+    }
+
+    /// A head of another tree is passed over for the first of the store's
+    /// own, and the rest are asked only where the first is not.
+    #[test]
+    fn the_first_head_of_the_stores_own_tree_is_answered() {
+        let head = |entry, root: &str| HeldHead {
+            entry,
+            size: 5,
+            root: Root::new(root),
+        };
+        let heads = [head(4, "another"), head(7, "own"), head(9, "own")];
+        let asked = std::cell::RefCell::new(Vec::new());
+        let own = |heads: &[HeldHead]| {
+            asked.borrow_mut().push(heads.len());
+            Ok(heads.iter().map(|h| h.root.as_str() == "own").collect())
+        };
+        assert_eq!(first_own(&heads, &own), Ok(Some(heads[1].clone())));
+        assert_eq!(asked.take(), [1, 2]);
+        assert_eq!(first_own(&heads[1..], &own), Ok(Some(heads[1].clone())));
+        assert_eq!(asked.take(), [1]);
+        assert_eq!(first_own(&heads[..1], &own), Ok(None));
+        assert_eq!(first_own(&[], &own), Ok(None));
     }
 
     /// Each of the four answers names itself and its entry where it names

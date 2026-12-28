@@ -6,7 +6,7 @@
 //! is the trust domain's, as the term gives it.
 //!
 //! Like `timber keys`, it binds nothing: it opens the store `ledger_local`
-//! of timber's state folder itself, reads it through the core's read of
+//! of timber's data folder itself, reads it through the core's read of
 //! the domain, and writes nothing; a host whose ledger holds no entry
 //! answers absent naming `timber init`, and no store is made.
 //!
@@ -126,7 +126,9 @@ mod tests {
     const AT: &str = "2026-12-13T09:00:00Z";
 
     /// The host every head of these tests names.
-    const HOST: &str = "hst-21fe31dfa154a261626bf854046fd227";
+    fn host() -> String {
+        timber_core::heads::host_id(&delta().line()).unwrap()
+    }
 
     fn owner() -> SoftKey {
         SoftKey::new(SoftType::Ed25519Sk, 1)
@@ -160,12 +162,12 @@ mod tests {
     /// The head of `timber_<drive>` at `size` with the root of `seed`
     /// bytes, signed by `by` at `at`.
     fn head(drive: &str, size: u64, seed: u8, by: &SoftKey, at: &str) -> KeyEvent {
-        let origin = timber_core::domain::origin("timber", drive, HOST);
+        let origin = timber_core::domain::origin("timber", drive, &host());
         let root = TreeHash([seed; 32]);
         KeyEvent::Head(StoreHead {
             store: "timber".into(),
             drive: drive.into(),
-            host: HOST.into(),
+            host: host(),
             size,
             root: Root::new(base64::engine::general_purpose::STANDARD.encode(root.0)),
             checkpoint: by.sign_note(&checkpoint_text(&origin, size, root)).unwrap(),

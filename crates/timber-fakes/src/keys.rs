@@ -10,14 +10,20 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 use timber_seams::domain::KeyLine;
-use timber_seams::keys::{Holder, LedgerKeys, Place, PrincipalKind, Standing};
+use timber_seams::keys::{
+    first_own, HeldHead, Holder, LedgerKeys, OwnTree, Place, PrincipalKind, Standing,
+};
 use timber_seams::{Digest, Member, Seam, SeamError, SeamResult, Source};
 
 use crate::{Fake, FakeDriveStore};
 
+/// Why the fake host holds no ledger of a domain that no test set.
+const NO_LEDGER: &str = "no ledger of this host opens with that entry";
+
 /// The fake keys' operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeysOp {
+    Unheld,
     Holder,
     Standing,
 }
@@ -38,7 +44,34 @@ pub struct KeysState {
     domains: BTreeMap<Digest, BTreeMap<String, HeldKey>>,
     envelopes: BTreeMap<Digest, Standing>,
     places: BTreeMap<Place, Standing>,
+    heads: BTreeMap<Digest, Vec<HeldHead>>,
     drive_store: FakeDriveStore,
+}
+
+/// What `own` answers of a test's heads, where each is of the store's own
+/// tree.
+pub fn all_own(heads: &[HeldHead]) -> SeamResult<Vec<bool>> {
+    Ok(vec![true; heads.len()])
+}
+
+/// What `own` answers of a test's heads, where none is of the store's own
+/// tree.
+pub fn none_own(heads: &[HeldHead]) -> SeamResult<Vec<bool>> {
+    Ok(vec![false; heads.len()])
+}
+
+impl HeldKey {
+    /// How an act of the key stands by `head`, the entry of the first head
+    /// that holds it, none where no head does.
+    fn at(&self, head: Option<u64>) -> Standing {
+        let before = |entry: u64| head.is_none_or(|head| entry < head);
+        match (before(self.registered), self.revoked, head) {
+            (false, _, _) => Standing::NeverHeld,
+            (true, Some(entry), _) if before(entry) => Standing::Revoked { entry },
+            (true, _, Some(entry)) => Standing::ForGood { entry },
+            (true, _, None) => Standing::Waits,
+        }
+    }
 }
 
 impl KeysState {
@@ -48,7 +81,7 @@ impl KeysState {
             SeamError::unreadable(
                 source,
                 format!("the ledger of the domain {domain}"),
-                Some("no ledger of this host opens with that entry".into()),
+                Some(NO_LEDGER.into()),
             )
         })
     }
@@ -67,6 +100,7 @@ impl FakeKeys {
                 domains: BTreeMap::new(),
                 envelopes: BTreeMap::new(),
                 places: BTreeMap::new(),
+                heads: BTreeMap::new(),
                 drive_store: drive_store.clone(),
             },
         )
@@ -119,6 +153,14 @@ impl FakeKeys {
         self.state().envelopes.insert(envelope.clone(), standing);
     }
 
+    /// The ledger of `domain` holds `heads` of the drive's store, in its
+    /// order, from now: each act that a test scripts not stands by the first
+    /// of them that reaches it and is of the store's own tree, and by its
+    /// key's entries.
+    pub fn holds_heads(&self, domain: &Digest, heads: Vec<HeldHead>) {
+        self.state().heads.insert(domain.clone(), heads);
+    }
+
     /// The act held at `place` stands as `standing`, whatever its key.
     pub fn stands_at(&self, place: &Place, standing: Standing) {
         self.state().places.insert(place.clone(), standing);
@@ -126,6 +168,19 @@ impl FakeKeys {
 }
 
 impl LedgerKeys for FakeKeys {
+    /// Held where a test set the domain.
+    fn unheld(&self, domain: &Digest) -> SeamResult<Option<String>> {
+        self.ask(
+            KeysOp::Unheld,
+            json!({ "domain": domain }),
+            format!("the ledger of the domain {domain}"),
+            |s, _| {
+                let held = s.domains.contains_key(domain);
+                Ok((!held).then(|| NO_LEDGER.to_string()))
+            },
+        )
+    }
+
     fn holder(&self, domain: &Digest, key: &KeyLine) -> SeamResult<Holder> {
         self.ask(
             KeysOp::Holder,
@@ -146,7 +201,8 @@ impl LedgerKeys for FakeKeys {
     }
 
     /// As a test scripts the act, by its place or by the envelope that the
-    /// fake drive store holds at it; else by its key: never held, revoked,
+    /// fake drive store holds at it; else by the heads that a test set; else
+    /// by its key: never held, revoked,
     /// waiting where it has no place, and for good, at the entry after the
     /// key's registration, where it has one.
     fn standing(
@@ -155,7 +211,25 @@ impl LedgerKeys for FakeKeys {
         key: &KeyLine,
         principal: &Digest,
         place: Option<&Place>,
+        own: &OwnTree,
     ) -> SeamResult<Standing> {
+        // The store is asked before the fake's own state is held, since the
+        // fake drive store may be asked within.
+        let head = {
+            let state = self.state();
+            let heads = state.heads.get(domain).cloned();
+            drop(state);
+            match heads {
+                Some(heads) => {
+                    let reaching: Vec<HeldHead> = heads
+                        .into_iter()
+                        .filter(|head| place.is_some_and(|place| head.size >= place.number))
+                        .collect();
+                    Some(first_own(&reaching, own)?.map(|head| head.entry))
+                }
+                None => None,
+            }
+        };
         self.ask(
             KeysOp::Standing,
             json!({ "domain": domain, "key": key, "principal": principal, "place": place }),
@@ -174,6 +248,7 @@ impl LedgerKeys for FakeKeys {
                 Ok(match (scripted, held) {
                     (Some(standing), _) => *standing,
                     (None, None) => Standing::NeverHeld,
+                    (None, Some(held)) if head.is_some() => held.at(head.flatten()),
                     (
                         None,
                         Some(HeldKey {
@@ -236,7 +311,15 @@ mod tests {
     #[test]
     fn an_act_scripted_to_wait_waits_and_the_calls_name_what_was_asked() {
         let (envelope, place, chuck, keys) = held();
-        let standing = || keys.standing(&acme(), &chuck.key, &chuck.principal, Some(&place));
+        let standing = || {
+            keys.standing(
+                &acme(),
+                &chuck.key,
+                &chuck.principal,
+                Some(&place),
+                &all_own,
+            )
+        };
         keys.stands(&envelope.digest(), Standing::Waits);
         assert_eq!(standing(), Ok(Standing::Waits));
         let call = keys.calls().pop().unwrap();
@@ -256,12 +339,13 @@ mod tests {
     #[test]
     fn an_act_told_nothing_of_stands_as_its_key_does() {
         let (_, place, chuck, keys) = held();
-        let standing = |place| keys.standing(&acme(), &chuck.key, &chuck.principal, place);
+        let standing =
+            |place| keys.standing(&acme(), &chuck.key, &chuck.principal, place, &all_own);
         assert_eq!(standing(Some(&place)), Ok(Standing::ForGood { entry: 13 }));
         assert_eq!(standing(None), Ok(Standing::Waits));
         let another = Digest::of(b"another principal");
         assert_eq!(
-            keys.standing(&acme(), &chuck.key, &another, Some(&place)),
+            keys.standing(&acme(), &chuck.key, &another, Some(&place), &all_own),
             Ok(Standing::NeverHeld)
         );
         keys.revokes(&acme(), &chuck.key, 28);

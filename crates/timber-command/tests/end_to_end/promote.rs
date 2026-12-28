@@ -21,7 +21,7 @@ use ssh_key::{Algorithm, PrivateKey};
 use timber_command::bindings::For;
 use timber_command::profiles::store::layout::Layout;
 use timber_core::{channel, Channel};
-use timber_seams::domain::Ledger as _;
+use timber_seams::domain::{KeyLine, Ledger as _};
 use timber_seams::{
     channel_name, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, IndexMeta,
     Manifest, Name, Placed, Read, Revision, SeamResult, SignerId, Store, Version,
@@ -68,6 +68,8 @@ struct Two {
     a: Machine,
     b: Machine,
     chuck: Person,
+    /// The desk's public key, which signs machine A's heads.
+    desk: KeyLine,
     indexes: [Digest; 2],
     _scratch: Scratch,
 }
@@ -140,6 +142,7 @@ fn two() -> Two {
         a,
         b,
         chuck,
+        desk: KeyLine::new(key.public_key().to_openssh().unwrap()),
         indexes: indexes.try_into().unwrap(),
         _scratch: scratch,
     }
@@ -193,6 +196,7 @@ fn an_owners_moves_wait_until_a_head_that_a_machines_key_signed_holds_them() {
         chuck,
         indexes: [first, second],
         _scratch,
+        ..
     } = two();
     let before = files(&b.layout());
     let (code, printed) = a.moved_by(&chuck, &["promote", "0.1.0", "--to", "rc"]);
@@ -246,4 +250,29 @@ fn an_owners_moves_wait_until_a_head_that_a_machines_key_signed_holds_them() {
         "a ref under refs/timber/ledger/ was written"
     );
     assert_eq!(files(&b.layout()), before, "machine B's layout was touched");
+}
+
+/// The desk's key is a machine's in the owner's domain: timber writes the
+/// store's head right after the owner's move, so the move counts for good
+/// with its record and the layout's name moves.
+#[test]
+fn an_owners_move_counts_for_good_with_its_record_where_the_hosts_key_is_a_machines() {
+    let Two {
+        a,
+        chuck,
+        desk,
+        indexes: [first, _],
+        _scratch,
+        ..
+    } = two();
+    chuck.adds_machine(&a.ledger(), DESK, &desk);
+    let (code, printed) = a.moved_by(&chuck, &["promote", "0.1.0", "--to", "rc"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("it counts for good"), "{printed}");
+    assert_eq!(named(&a), Some(first));
+    let domain = timber_core::domain::read(&a.ledger().entries().unwrap())
+        .unwrap()
+        .expect("chuck's domain");
+    assert_eq!(domain.uncounted_heads, []);
+    assert!(!domain.counted_heads.is_empty(), "no head was written");
 }
