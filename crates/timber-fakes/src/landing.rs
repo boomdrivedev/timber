@@ -661,9 +661,15 @@ mod tests {
         (landing, recent)
     }
 
+    /// A branch that is deleted has no landings of its own, so the landing is
+    /// answered as another branch's, which stops no prune.
     #[test]
     fn a_dated_landing_of_a_deleted_branch_is_recent_while_it_is_reached() {
         let (landing, recent) = dated();
+        let recent = RecentLanding {
+            of_branch: false,
+            ..recent
+        };
         landing.delete(&Branch::new("bolt/x"));
         assert_eq!(landing.naming_since(&Branch::new("bolt/x"), 99), Ok(vec![]));
         landing.reached(&recent.revision);

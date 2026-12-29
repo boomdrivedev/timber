@@ -3798,6 +3798,7 @@ fn address_of(host: &Host, repo: &Path, command: For) -> SeamResult<Option<Strin
 fn names_a_detached_checkout_by_its_one_remote() {
     let host = Host::new();
     let (repo, head) = committed(&host, Some(Path::new("https://GitHub.com/acme/shop.git")));
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
     let git = git2::Repository::open(&repo).unwrap();
     git.set_head_detached(git2::Oid::from_str(head.as_str()).unwrap())
         .unwrap();
