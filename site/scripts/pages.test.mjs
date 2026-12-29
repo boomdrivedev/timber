@@ -95,6 +95,15 @@ describe("faults", () => {
     expect(faults("how-it-works/index.html", page({ actions: "" }))).toEqual([]);
   });
 
+  test("a page that sends its reader on at once to a page of the site needs no header", () => {
+    const sends = (content) =>
+      kinds(faults("claim/x/v1/index.html", `<meta http-equiv="refresh" content="${content}">`));
+    expect(sends("0;url=/claims/#x")).toEqual([]);
+    expect(sends("5;url=/claims/#x")).toEqual(["header"]);
+    expect(sends("0;url=https://example.com/")).toEqual(["header"]);
+    expect(sends("0;url=//example.com/")).toEqual(["header"]);
+  });
+
   test("a canonical link outside timber.dev is an address", () => {
     const found = faults("index.html", page({ canonical: "https://example.com/timber/" }));
     expect(kinds(found)).toEqual(["address"]);
@@ -342,6 +351,20 @@ const hrefs = (path, selector) => {
   return found;
 };
 
+// The addresses that a signed claim gives, whose pages only send a reader on.
+const claimAddresses = [
+  "claim/promotion/v1",
+  "claim/report/v1",
+  "claim/layout_policy/v1",
+  "claim/policy_change/v1",
+  "claim/policy_landing/v1",
+  "claim/fetch/v1",
+  "build/output/v1",
+  "build/notes/v1",
+  "publish/v1",
+  "rebuild/v1",
+];
+
 describe("the built site", () => {
   test("holds a start page and no CNAME", () => {
     expect(existsSync(join(dist, "index.html"))).toBe(true);
@@ -354,6 +377,24 @@ describe("the built site", () => {
 
   test("links Pricing and Sign up in every header", () => {
     expect(builtFaults("header")).toEqual([]);
+  });
+
+  // Each such page has no header, so what it leads to has to be there.
+  test("leads each address that a claim gives to its section of the claims page", () => {
+    const sections = new Set();
+    new HTMLRewriter()
+      .on("[id]", {
+        element(el) {
+          sections.add(`/claims/#${el.getAttribute("id")}`);
+        },
+      })
+      .transform(readFileSync(join(dist, "claims/index.html"), "utf8"));
+    for (const address of claimAddresses) {
+      const path = `${address}/index.html`;
+      const [to] = hrefs(path, "a[href]");
+      expect(sections).toContain(to);
+      expect(readFileSync(join(dist, path), "utf8")).toContain(`content="0;url=${to}"`);
+    }
   });
 
   test("links Get started and See pricing in the start page's hero", () => {
