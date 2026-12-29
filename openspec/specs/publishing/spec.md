@@ -1688,14 +1688,21 @@ nothing built in its place.
 
 Where the landing has no verdict, and each record that it could not read was
 found under no revision, as a signer's ref that points at no commit is, a
-publish SHALL build the outputs as it does for a landing with no result, and
-the command SHALL name each such ref. The ref says nothing of the tested
-commit, so it is no record of the landing's.
+publish SHALL do as it does for a landing with no result: build the outputs
+where the policy at the judging revision lists no signer of results, and refuse
+the version unchecked where it lists one. Either way, the command SHALL name
+each such ref. The ref says nothing of the tested commit, so it is no record of
+the landing's.
 
 #### Scenario: A stray ref beside no result
 
-- **WHEN** the policy lists `studio` for results, the landing has no result, and the ref of `studio`, or of any other name, points at no commit
+- **WHEN** the policy lists no signer of results, the landing has no result, and a ref of any name points at no commit
 - **THEN** the build is asked to ensure each output, the version is published with no verdict carried, and the command names the ref
+
+#### Scenario: A stray ref where results are signed
+
+- **WHEN** the policy lists `studio` for results, the landing has no result, and the ref of `studio`, or of any other name, points at no commit
+- **THEN** the publish is refused naming the output unchecked and the ref, and the build is asked nothing
 
 #### Scenario: A stray ref beside a pass that does not count
 

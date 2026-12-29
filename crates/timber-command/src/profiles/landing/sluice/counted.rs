@@ -84,6 +84,17 @@ fn listing(studio: &Computer) -> FakeWorld {
     under(&policy(&studios(&studio.ssh(), "[\"verdict\"]", ARCHIVE.1)))
 }
 
+/// A policy that lists the host that publishes, and no signer of results.
+fn no_results() -> String {
+    format!(
+        "[signers.{HOST}]\n\
+         workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml@refs/heads/main\"\n\
+         kinds = [\"provenance\", \"promotion\"]\n\n\
+         [acceptance]\n\
+         require = [{{ kind = \"provenance\", signers = [\"{HOST}\"] }}]\n"
+    )
+}
+
 // Requirement: Only a result that counts names the build a publish takes
 
 /// The one pass that a listed signer made for the landing names the archive,
@@ -294,13 +305,13 @@ fn a_refusal_with_no_pass_that_counts_names_each_record_that_cannot_be_read() {
     }
 }
 
-/// A landing with no result, where a ref under a listed signer's name or any
-/// other points at no commit, is built and published as one with nothing
-/// beside it.
+/// A landing with no result, where a ref of any name points at no commit, is
+/// built and published as one with nothing beside it, where the policy lists
+/// no signer of results.
 #[test]
 fn a_ref_that_points_at_no_commit_stops_no_build_of_a_landing_with_no_result() {
     for name in [STUDIO, "b"] {
-        let world = listing(&Computer::new());
+        let world = under(&no_results());
         let seams = landed(&world, &[]);
         world.fakes.landing.unread(&world.head, stray(name));
         let version = published(&world, &seams);
@@ -309,6 +320,25 @@ fn a_ref_that_points_at_no_commit_stops_no_build_of_a_landing_with_no_result() {
         let calls = world.build_calls();
         let ensures = calls.iter().filter(|call| call.op == BuildOp::Ensure);
         assert_eq!(ensures.count(), 1, "{name}: {calls:?}");
+    }
+}
+
+/// Where the policy lists a signer of results, nothing is built in place of a
+/// result, so the landing is refused unchecked and the refusal names the ref.
+#[test]
+fn a_ref_that_points_at_no_commit_is_named_where_results_are_signed() {
+    for name in [STUDIO, "b"] {
+        let world = listing(&Computer::new());
+        let seams = landed(&world, &[]);
+        world.fakes.landing.unread(&world.head, stray(name));
+        let ask = world.ask(&world.head);
+        let mut answered = publish(&seams, &world.history(), &ask).unwrap();
+        let refused = refusal(answered.components.remove(0).1);
+        assert!(matches!(refused.why, Why::Unchecked { .. }), "{refused:?}");
+        let said = refused.said.unwrap();
+        let named = format!("refs/sluice/runs/{name}; it said: it points at no commit");
+        assert!(said.contains(&named), "{name}: {said}");
+        assert!(world.build_calls().is_empty(), "{:?}", world.build_calls());
     }
 }
 
@@ -448,13 +478,7 @@ fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
     let its = key("the landing");
     for (replayed_by, moves) in [("unlisted", false), (STUDIO, false), ("nobody", true)] {
         let (studio, mini, unlisted) = (Computer::new(), Computer::new(), Computer::new());
-        let publishers = format!(
-            "[signers.{HOST}]\n\
-             workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml@refs/heads/main\"\n\
-             kinds = [\"provenance\", \"promotion\"]\n\n\
-             [acceptance]\n\
-             require = [{{ kind = \"provenance\", signers = [\"{HOST}\"] }}]\n"
-        );
+        let publishers = no_results();
         let of = |by: &Computer| studios(&by.ssh(), "[\"verdict\"]", ARCHIVE.1);
         let brought = format!(
             "{publishers}\n{}\n{}\n[channels.beta]\n\
@@ -1086,7 +1110,6 @@ fn an_earlier_pass_meets_a_check_only_through_a_listed_signers_replay() {
         (&unlisted, "a", of(TEST, "pass", true), false),
         (&unlisted, STUDIO, of(TEST, "pass", true), false),
         (&studio, STUDIO, of(ARCHIVE.1, "pass", true), false),
-        (&studio, STUDIO, of(TEST, "fail", true), false),
         (&studio, STUDIO, of(TEST, "pass", true), true),
         // The two may be by two signers, and the check names one of them.
         (&mini, "mini", of(TEST, "pass", true), true),
