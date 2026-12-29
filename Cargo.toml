@@ -191,60 +191,60 @@ toml_edit = "0.25"
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),
 # and the check that the store's committed Rust is what weir's generator
 # writes from the published schema set the shell pins, with no weir binary
-# and no Node. Every weir crate is at one revision of weir's main,
-# f107dcc8, which the sluice crates above name too: weir-resident and
-# sluice-core take the same weir crates, all at version 0.0.0, and the
-# flake finds a git crate's hash by its name and version, so a build holds
-# one revision of each. The pins of weir and sluice move together.
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+# and no Node. Every weir crate that timber names is at one revision of
+# weir, 52766897, on its bolt/weir-29-december. The sluice crates above name
+# f107dcc8 until sluice takes this weir, so a build holds two copies of each
+# crate that both take. The flake finds a git crate's hash by its name and
+# version, so its package builds only at one revision of each: the pin of
+# sluice moves to the first revision that names this weir.
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # weir's one check of an event against the file of its version, which the
 # Rust that weir writes from the published schema set calls, at the revision of weir's
 # other crates (weir-instance-holds-the-one-check-of-a-value-against-its-version).
-weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # A host's attachment to the cloud: the accounts' host.toml, which names
 # the drives whose stores sync, and the host's key the sync's tokens are
 # asked with, at the revision of weir's other crates
 # (a-hosts-attachment-lies-in-flumes-configuration-folder).
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # The family's one reader of five-field cron, by which the policy file's
 # `check_schedule` is read (a-rule-two-tools-apply-has-one-owner). It is at
-# the revision of weir's other crates, which sluice's crates name too, so a
-# build holds one copy, and it needs no runtime and no client.
-weir-cadence = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+# the revision of weir's other crates, and it needs no runtime and no client.
+weir-cadence = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # A person's act signed with the key itself, an `sshsig` in the caller's
 # namespace with the user-presence flag, through `ssh-keygen`, and its
 # check, at the revision of weir's other crates
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
-weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-sign = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # The one reader of the host's copy of an account's ledger: its opening,
 # who holds a key, and how an act stands against its store's heads
 # (weir-reads-the-hosts-copy-of-the-ledger-for-every-tool), at the revision
 # of weir's other crates.
-weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-ledger = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # The halt that ends a store's ask of a sync token, which weir-resident
 # gives a tool's own source of tokens, at the revision of weir's other
 # crates (a-store-syncs-with-the-sync-its-tool-gives).
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # The one way a family's tool names a build by its files, which the
 # program's build script calls: the tree id of the checkout, or the id that a
 # Nix build is given (a-rule-two-tools-apply-has-one-owner), at the revision
 # of weir's other crates.
-weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # The hash tree of a store's log and the reading of its signed heads, which
 # timber-verify checks a drive's export with, so timber keeps no copy
 # (a-capability-is-built-once-in-the-context-responsible-for-it), at the
 # revision of weir's other crates.
-weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # weir's stand-ins for a secret and for a path of the computer in a text,
 # which a refusal's words take before the drive store records them, at the
 # revision of weir's other crates.
-weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # The family's one reader of a length of time as a person writes it, such as
 # `48h`, which needs no other package and builds for WebAssembly
 # (a-length-of-time-is-a-whole-number-and-one-unit), at the revision of
 # weir's other crates.
-weir-duration = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+weir-duration = { git = "https://github.com/boomdrivedev/weir", rev = "5276689720ca441399a23e960df6c0222c5ad981" }
 # The family's retry crate: exponential backoff with jitter, slept on
 # tokio, as weir-attach's calls to the cloud and every call that sluice
 # makes to a remote take it, at the version weir takes. The workflow
@@ -263,13 +263,13 @@ tokio-util = { version = "0.7", features = ["rt"] }
 time = { version = "0.3", features = ["parsing"] }
 # LiveStore's Rust client, its schema and its sync, at the source and
 # revision that weir's workspace names at the revision timber takes weir
-# at, afterthought's livestore-contrib at edeedc8a, so that a build holds
+# at, afterthought's livestore-contrib at e25663e6, so that a build holds
 # one copy of each
 # (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
-livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
-livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
-livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
-livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "edeedc8a6522c08229500c429f71e0ccf4d11b4f" }
+livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
 # A workflow's file as YAML 1.2, where `on` is a word and not true, by which
 # `timber check` reads each workflow of a checkout, at the version sluice
 # takes.

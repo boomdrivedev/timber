@@ -15,10 +15,11 @@ inputs:
     url: github:boomdrivedev/schemas/24b8acb5260d2cf1b58c520474f6976efd4f6529
     flake: false
   # The published schemas that the trust domain's ledger's events are built
-  # from, stores/ledger: a beta set, whose version 4 holds a person's plain
-  # SSH key. Main takes a stable set alone, so once version 4 is stable
-  # `schemas` moves to that set and this input goes
-  # (each-tool-offers-only-schema-versions-the-cloud-speaks).
+  # from, stores/ledger. The committed Rust is of the ledger's one version, as
+  # boomdrive-cloud holds it at b919f1dd4960, which this pin moves to once it is
+  # published. Once a set holds the newest form of both stores, `schemas`
+  # moves to that set and this input goes
+  # (until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format).
   ledger-schemas:
     url: github:boomdrivedev/schemas/798835a0f216e0868badea45c47f75fe9b0fc399
     flake: false

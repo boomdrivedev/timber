@@ -111,12 +111,12 @@ pub fn store_id(drive: &DriveId) -> String {
 
 /// timber's store as the cloud speaks it, given beside its schema at each
 /// opening, so weir checks each event of a commit as the cloud would check
-/// its push: the events [`SPOKEN`] names, the generated check, and
-/// [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
+/// its push: the events [`SPOKEN`] names, the generated builder of
+/// each event's checker, and [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     Spoken {
         names: SPOKEN,
-        check: events::check,
+        checker: events::checker,
         makers: MAKERS,
     }
 }

@@ -315,7 +315,7 @@ store, and each SHALL answer at once.
 #### Scenario: A store that waits on a person
 
 - **WHEN** the store asks a person to unlock it, nobody answers, and a store's head is to be signed
-- **THEN** the sign answers unreadable at the limit, and the next one at once, with the store asked once
+- **THEN** the sign answers unreadable at the limit, and one while that read goes on answers at once, with the store asked once
 
 #### Scenario: The store unlocked
 

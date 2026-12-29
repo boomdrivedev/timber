@@ -16,6 +16,7 @@ use timber_seams::{Digest, SeamError, Why};
 use weir_resident::check::Unfit;
 use weir_resident::kit::{self, Setup};
 use weir_resident::store::{CommitError, SESSION};
+use weir_words::SecretForm;
 
 use super::events;
 use super::local::LocalLedger;
@@ -424,12 +425,13 @@ fn a_private_key_in_a_public_field_is_refused_naming_the_field_alone() {
                     &spoken, &fields, None, "client", None, name, &args,
                 )
                 .unwrap_err();
-                assert_eq!(
-                    refused,
-                    Unfit::Secret {
-                        field: (*field).to_string()
-                    },
-                    "{name}"
+                assert!(
+                    matches!(
+                        &refused,
+                        Unfit::Secret { field: named, form: SecretForm::PrivateKey, .. }
+                            if named == field
+                    ),
+                    "{name}: {refused:?}"
                 );
             }
             assert!(held > 0, "no example of {name} holds {field}");

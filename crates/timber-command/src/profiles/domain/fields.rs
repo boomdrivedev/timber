@@ -9,18 +9,17 @@
 //! A field is found by the type that its event's published schema gives it,
 //! with no list of events to add a new one to.
 //!
-//! Beside them, timber's own check refuses a store's head whose `writtenBy`
+//! Beside them, weir's own check of a computer's ledger refuses a store's head whose `writtenBy`
 //! is the cloud: a computer's own ledger has none.
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use serde_json::Value;
 use weir_instance::Version;
-use weir_resident::check::{Fault, Fields, OwnCheck};
+use weir_resident::check::Fields;
 
 use super::events::{self, v1};
-use super::map::HEAD;
 
 /// The schema's shared types whose every value is public and can look like a
 /// secret. A digest is none of them: it is `sha256:` and lowercase hex, which
@@ -45,8 +44,11 @@ pub(super) const SCHEMAS: [Version<'static>; 1] = [v1::SCHEMA];
 /// which the schema gives no type of its own, and each that the schema gives
 /// a type of [`PUBLIC`].
 static IDENTIFIERS: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(|| {
-    let mut found: BTreeSet<(&'static str, &'static str)> =
-        weir_ledger::fields().identifiers.iter().copied().collect();
+    let mut found: BTreeSet<(&'static str, &'static str)> = weir_ledger::local_fields()
+        .identifiers
+        .iter()
+        .copied()
+        .collect();
     for version in &SCHEMAS {
         let shared = version.shared.map_or(Value::Null, parsed);
         for (event, text) in version.files {
@@ -66,24 +68,7 @@ static IDENTIFIERS: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(
 pub fn fields() -> Fields {
     Fields {
         identifiers: IDENTIFIERS.as_slice(),
-        own: Some(Arc::new(NoCloud)),
-        ..weir_ledger::fields()
-    }
-}
-
-/// The check that refuses a store's head that the cloud wrote. Every other
-/// form of `writtenBy` is the schema's check to refuse.
-struct NoCloud;
-
-impl OwnCheck for NoCloud {
-    fn check(&self, name: &str, args: &Value) -> Result<(), Fault> {
-        if name == HEAD && args["writtenBy"]["is"] == "cloud" {
-            return Err(Fault {
-                field: "/writtenBy/is",
-                why: "names the cloud, and a computer's own ledger has none",
-            });
-        }
-        Ok(())
+        ..weir_ledger::local_fields()
     }
 }
 

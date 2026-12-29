@@ -392,9 +392,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::profiles::domain::signing::{keep, Said};
     use crate::profiles::drive_store::drive::open::folders;
-    use crate::profiles::setup::host::OwnStore;
+    use crate::profiles::setup::host::{waited, OwnStore};
     use crate::profiles::signer::host_key::own::name_in;
     use weir_attach::{Secret, SecretStore as _};
+    use weir_bounded::Halt;
 
     const AT: &str = "2026-12-13T09:00:00Z";
 
@@ -469,7 +470,7 @@ pub(crate) mod tests {
     pub(crate) fn keep_as_the_given_key(file: &Path, key: &SoftKey) {
         let name = name_in(file.parent().unwrap()).unwrap();
         let secret = Secret::new(key.openssh_file("delta").into_bytes()).unwrap();
-        OwnStore.keep_secret(&name, &secret).unwrap();
+        waited(OwnStore.keep_secret(&name, &secret, &Halt::default())).unwrap();
     }
 
     /// A host whose folders lie under `at`, whose ledger holds the owner's key,

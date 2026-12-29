@@ -20,8 +20,10 @@ use timber_seams::Store as _;
 
 use super::*;
 use crate::profiles::setup::host::in_memory::{InMemory, Locked, NoStore};
+use crate::profiles::setup::host::Asked;
 use crate::profiles::store::layout::Layout;
-use weir_attach::{KeyError, Secret, SecretName};
+use weir_attach::{Secret, SecretName};
+use weir_bounded::Halt;
 
 /// An Ed25519 key under the passphrase `a passphrase`, as ssh-keygen
 /// wrote it.
@@ -511,14 +513,23 @@ struct Waiting {
 }
 
 impl SecretStore for Waiting {
-    fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
-        self.store.keep_secret(name, secret)
+    fn keep_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        secret: &'a Secret,
+        halt: &'a Halt,
+    ) -> Asked<'a, ()> {
+        self.store.keep_secret(name, secret, halt)
     }
 
-    fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
+    fn read_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        halt: &'a Halt,
+    ) -> Asked<'a, Option<Secret>> {
         self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let _ = self.opened.lock().unwrap().recv();
-        self.store.read_secret(name)
+        self.store.read_secret(name, halt)
     }
 }
 

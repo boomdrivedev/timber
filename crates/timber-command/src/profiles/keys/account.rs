@@ -40,7 +40,7 @@ use timber_verify::export::{head_key, read_head, HeadKey, TIMBER_STORE};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::HeadWords;
-use weir_ledger::{Answer, At, Ledger, Principal, Stop, StoreHead, Words};
+use weir_ledger::{Answer, At, HeadWriter, Ledger, Principal, Stop, StoreHead, Words};
 use weir_resident::health::SyncHealth;
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{DriveId, OpenError, OpenStore, LEDGER, STORES};
@@ -249,7 +249,10 @@ fn none_of_the_keys(reached: bool) -> Option<String> {
 
 /// The host that wrote `head`, by its id: none where the cloud did.
 fn wrote(head: &StoreHead) -> Option<&str> {
-    head.host.as_deref()
+    match &head.writer {
+        HeadWriter::Host(host) => Some(host),
+        HeadWriter::Cloud => None,
+    }
 }
 
 /// Whether `head`'s checkpoint is a note of `origin` at the size and the

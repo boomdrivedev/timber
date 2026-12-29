@@ -6,37 +6,140 @@
 //! The address is no secret: it is kept there so that what an apply trusts
 //! is no file that a checkout's script can write.
 
+use std::future::Future;
+use std::io;
 use std::path::PathBuf;
+use std::pin::Pin;
+use std::thread;
 
 use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source};
 use weir_attach::{keep_secret_and_read_back, KeyError, Secret, SecretName, SecretStore};
+use weir_bounded::Halt;
 
 use super::{weir_address, weir_sign_in, Hidden, Local, TOOL};
+
+/// What a store of secrets answers an act with, once it is awaited.
+pub(crate) type Asked<'a, T> = Pin<Box<dyn Future<Output = Result<T, KeyError>> + Send + 'a>>;
+
+/// The failure of an act on a store of secrets that could not be begun.
+fn unbegun(error: io::Error) -> KeyError {
+    KeyError::Store {
+        run: "the act on the key store".into(),
+        why: format!("could not be begun: {error}"),
+    }
+}
+
+/// What `asked` of a store of secrets answers, awaited on this thread, which
+/// is no runtime's.
+pub(crate) fn awaited<T>(asked: impl Future<Output = Result<T, KeyError>>) -> Result<T, KeyError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(unbegun)?
+        .block_on(asked)
+}
+
+/// What `asked` of a store of secrets answers, waited for here. What asks is
+/// synchronous and can stand on a runtime's own thread, which may not wait on
+/// a runtime, so it is awaited on a thread of its own.
+pub(crate) fn waited<T: Send>(
+    asked: impl Future<Output = Result<T, KeyError>> + Send,
+) -> Result<T, KeyError> {
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .name("key-store".into())
+            .spawn_scoped(scope, || awaited(asked))
+            .map_err(unbegun)?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
 
 /// This host's own store of secrets, opened at each act, so a run that
 /// keeps nothing there reaches none. A unit test's is in memory, whatever
 /// binds it, so no unit test reaches the store of the computer it runs on.
 pub struct OwnStore;
 
+/// This host's store for one act, and the children through which it runs the
+/// system's program (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+/// Their records lie in a folder of the act's own, which goes with it: another
+/// act of this process, at the same moment, owns its children alone.
 #[cfg(not(test))]
-impl SecretStore for OwnStore {
-    fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
-        weir_attach::secret_store()?.keep_secret(name, secret)
+struct Opened {
+    store: Box<dyn SecretStore>,
+    tasks: weir_resident::tasks::Tasks,
+    _records: tempfile::TempDir,
+}
+
+#[cfg(not(test))]
+impl Opened {
+    async fn open() -> Result<Opened, KeyError> {
+        let records = tempfile::tempdir().map_err(unbegun)?;
+        let tasks = weir_resident::tasks::Tasks::new();
+        let children = weir_resident::children::Children::own(records.path(), &tasks, 1)
+            .await
+            .map_err(unbegun)?;
+        Ok(Opened {
+            store: weir_attach::secret_store(std::sync::Arc::new(children))?,
+            tasks,
+            _records: records,
+        })
     }
 
-    fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
-        weir_attach::secret_store()?.read_secret(name)
+    /// Waits for the end of each child's group, and lets the records go.
+    async fn shut(self) {
+        self.tasks.tracker().close();
+        self.tasks.tracker().wait().await;
+    }
+}
+
+#[cfg(not(test))]
+impl SecretStore for OwnStore {
+    fn keep_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        secret: &'a Secret,
+        halt: &'a Halt,
+    ) -> Asked<'a, ()> {
+        Box::pin(async move {
+            let opened = Opened::open().await?;
+            let kept = opened.store.keep_secret(name, secret, halt).await;
+            opened.shut().await;
+            kept
+        })
+    }
+
+    fn read_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        halt: &'a Halt,
+    ) -> Asked<'a, Option<Secret>> {
+        Box::pin(async move {
+            let opened = Opened::open().await?;
+            let read = opened.store.read_secret(name, halt).await;
+            opened.shut().await;
+            read
+        })
     }
 }
 
 #[cfg(test)]
 impl SecretStore for OwnStore {
-    fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
-        in_memory::OWN.keep_secret(name, secret)
+    fn keep_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        secret: &'a Secret,
+        halt: &'a Halt,
+    ) -> Asked<'a, ()> {
+        in_memory::OWN.keep_secret(name, secret, halt)
     }
 
-    fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
-        in_memory::OWN.read_secret(name)
+    fn read_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        halt: &'a Halt,
+    ) -> Asked<'a, Option<Secret>> {
+        in_memory::OWN.read_secret(name, halt)
     }
 }
 
@@ -82,7 +185,7 @@ impl ThisHost {
     /// What the store keeps under `name`, `what` as a person reads it.
     fn read(&self, name: &str, what: &str) -> SeamResult<Option<Secret>> {
         SecretName::of(&self.state, TOOL, name)
-            .and_then(|name| self.store.read_secret(&name))
+            .and_then(|name| waited(self.store.read_secret(&name, &Halt::default())))
             .map_err(unkept(what))
     }
 
@@ -92,7 +195,14 @@ impl ThisHost {
         let name = SecretName::of(&self.state, TOOL, name).map_err(unkept(what))?;
         let secret = Secret::new(value.to_vec()).map_err(unkept(what))?;
         crate::commands::serve::host::private(&self.state)?;
-        keep_secret_and_read_back(&name, &secret, self.store.as_ref()).map_err(unkept(what))
+        let halt = Halt::default();
+        waited(keep_secret_and_read_back(
+            &name,
+            &secret,
+            self.store.as_ref(),
+            &halt,
+        ))
+        .map_err(unkept(what))
     }
 }
 
@@ -145,6 +255,7 @@ impl Local for ThisHost {
 /// A store of secrets in memory, for the tests of what reads one.
 #[cfg(test)]
 pub(crate) mod in_memory {
+    use std::future::ready;
     use std::path::Path;
     use std::sync::{Arc, LazyLock, Mutex};
 
@@ -188,17 +299,26 @@ pub(crate) mod in_memory {
     }
 
     impl SecretStore for InMemory {
-        fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
+        fn keep_secret<'a>(
+            &'a self,
+            name: &'a SecretName,
+            secret: &'a Secret,
+            _: &'a Halt,
+        ) -> Asked<'a, ()> {
             let mut kept = self.kept.lock().unwrap();
             kept.retain(|(held, _)| held != name);
             kept.push((name.clone(), secret.clone()));
-            Ok(())
+            Box::pin(ready(Ok(())))
         }
 
-        fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
+        fn read_secret<'a>(
+            &'a self,
+            name: &'a SecretName,
+            _: &'a Halt,
+        ) -> Asked<'a, Option<Secret>> {
             let kept = self.kept.lock().unwrap();
             let found = kept.iter().find(|(held, _)| held == name);
-            Ok(found.map(|(_, secret)| (self.gives)(secret)))
+            Box::pin(ready(Ok(found.map(|(_, secret)| (self.gives)(secret)))))
         }
     }
 
@@ -206,12 +326,17 @@ pub(crate) mod in_memory {
     pub(crate) struct NoStore;
 
     impl SecretStore for NoStore {
-        fn keep_secret(&self, _: &SecretName, _: &Secret) -> Result<(), KeyError> {
+        fn keep_secret<'a>(
+            &'a self,
+            _: &'a SecretName,
+            _: &'a Secret,
+            _: &'a Halt,
+        ) -> Asked<'a, ()> {
             unreachable!("a computer with no store is asked to keep nothing")
         }
 
-        fn read_secret(&self, _: &SecretName) -> Result<Option<Secret>, KeyError> {
-            Err(KeyError::OldSystemd(255))
+        fn read_secret<'a>(&'a self, _: &'a SecretName, _: &'a Halt) -> Asked<'a, Option<Secret>> {
+            Box::pin(ready(Err(KeyError::OldSystemd(255))))
         }
     }
 
@@ -237,12 +362,17 @@ pub(crate) mod in_memory {
     }
 
     impl SecretStore for Locked {
-        fn keep_secret(&self, _: &SecretName, _: &Secret) -> Result<(), KeyError> {
+        fn keep_secret<'a>(
+            &'a self,
+            _: &'a SecretName,
+            _: &'a Secret,
+            _: &'a Halt,
+        ) -> Asked<'a, ()> {
             unreachable!("an apply keeps nothing")
         }
 
-        fn read_secret(&self, _: &SecretName) -> Result<Option<Secret>, KeyError> {
-            Err(KeyError::SecretLength(0))
+        fn read_secret<'a>(&'a self, _: &'a SecretName, _: &'a Halt) -> Asked<'a, Option<Secret>> {
+            Box::pin(ready(Err(KeyError::SecretLength(0))))
         }
     }
 }
