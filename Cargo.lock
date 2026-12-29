@@ -8521,6 +8521,7 @@ dependencies = [
  "nodejs-semver",
  "p256 0.13.2",
  "proptest",
+ "rusqlite",
  "secretspec",
  "semver",
  "serde",

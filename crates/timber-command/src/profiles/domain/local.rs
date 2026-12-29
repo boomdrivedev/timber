@@ -11,6 +11,7 @@
 //! it runs on after its write; the append is taken only after the head
 //! the caller read, so another writer between the two is refused and the
 //! core reads again (each-store-writes-its-signed-head-into-the-ledger).
+//! Every read is of the store's log, whole, and of no table.
 //! A read where the data folder holds no `ledger/host/stores/ledger_local/`
 //! answers no entry and makes none: only an append makes the store. A store's
 //! head is refused where an account's `host.toml` is in flume's
@@ -23,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use timber_core::domain::ONCE_BACK;
 use timber_seams::domain::{head_of, Entry, Head, KeyEvent, Ledger};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, Why};
@@ -302,45 +303,35 @@ impl LocalLedger {
     /// that reads the ledger keeps no other command from it. None where the
     /// host has no such store, which it does not make.
     pub fn entries_once(&self) -> SeamResult<Option<Vec<Entry>>> {
-        if let Some(opened) = self.opened().as_ref() {
-            return Self::read(opened).map(Some);
-        }
-        if !self.exists()? {
-            return Ok(None);
-        }
-        Self::read(&self.open()?).map(Some)
+        self.once(Self::read)
     }
 
     /// Every event of the store's log from the first, whole, as weir's tree
     /// reads an event and as the store holds it, no signature of them checked
-    /// here. The store is let go again where no operation held it before. Unreadable where the log's events and
-    /// the store's head differ, so a part is never given as the whole, and
-    /// where the store holds no event. None where the host has no such store,
-    /// which it does not make.
+    /// here. The store is let go again where no operation held it before.
+    /// Unreadable where the log's events and the store's head differ, so a
+    /// part is never given as the whole, and where the store holds no event.
+    /// None where the host has no such store, which it does not make.
     pub fn events_once(&self) -> SeamResult<Option<Vec<export::Event>>> {
-        let what = "the ledger's entries";
-        let read = |opened: &Opened| {
-            let store = opened.store();
-            let head = store
-                .head()
-                .map_err(|error| Self::unreadable(what, error.to_string()))?;
-            // Every event of the log, not the head's number of them, which
-            // stops where the log's chain breaks.
-            let events = logged(store, u64::MAX)
-                .and_then(|events| whole(events, &head))
-                .map_err(|said| Self::unreadable(what, said))?;
+        self.once(|opened| {
+            let (events, _) = Self::log(opened)?;
             if events.is_empty() {
                 return Err(self.emptied());
             }
-            Ok(Some(events))
-        };
+            Ok(events)
+        })
+    }
+
+    /// `read` over the store, let go again where no operation held it before;
+    /// none where the host has no such store, which it does not make.
+    fn once<T>(&self, read: impl FnOnce(&Opened) -> SeamResult<T>) -> SeamResult<Option<T>> {
         if let Some(opened) = self.opened().as_ref() {
-            return read(opened);
+            return read(opened).map(Some);
         }
         if !self.exists()? {
             return Ok(None);
         }
-        read(&self.open()?)
+        read(&self.open()?).map(Some)
     }
 
     /// `act` over the store, opened at the first operation and held after,
@@ -364,27 +355,27 @@ impl LocalLedger {
         Accounts::at(self.accounts.as_deref()?).first_attachment()
     }
 
-    /// Every entry the store holds, in order from the first, each event
-    /// mapped with the domain's digest, the leaf of the first.
+    /// Every entry of the store's log, in order from the first, each event
+    /// mapped with the domain's digest, the leaf of the first. No table is
+    /// read: the log alone is what the ledger's head covers.
     fn read(opened: &Opened) -> SeamResult<Vec<Entry>> {
+        Self::entries_of(&Self::log(opened)?.0)
+    }
+
+    /// Every event of the store's log, whole, and its head, which its number
+    /// of events and their root give; unreadable where they do not.
+    fn log(opened: &Opened) -> SeamResult<(Vec<export::Event>, HeadAt)> {
         let what = "the ledger's entries";
-        let tables = opened
-            .store()
-            .tables()
-            .ok_or_else(|| Self::unreadable(what, format!("the store {STORE_ID} is shut")))?;
-        let rows = tables
-            .rows(
-                "select seq, name, args, leaf from entries order by seq",
-                &[],
-            )
-            .map_err(|error| Self::unreadable(what, error))?;
-        let mut entries: Vec<Entry> = Vec::with_capacity(rows.len());
-        for row in rows {
-            let (number, name, args, leaf) =
-                row_of(&row).map_err(|said| Self::unreadable(what, said))?;
-            entries.push(Self::entry(&entries, number, &name, &args, leaf)?);
-        }
-        Ok(entries)
+        let store = opened.store();
+        let head = store
+            .head()
+            .map_err(|error| Self::unreadable(what, error.to_string()))?;
+        // Every event of the log, not the head's number of them, which
+        // stops where the log's chain breaks.
+        let events = logged(store, u64::MAX)
+            .and_then(|events| whole(events, &head))
+            .map_err(|said| Self::unreadable(what, said))?;
+        Ok((events, head))
     }
 
     /// The entry `number` after the entries `before`, its event mapped;
@@ -460,31 +451,6 @@ fn seconds(wait: Duration) -> String {
         1 => "1 second".into(),
         n => format!("{n} seconds"),
     }
-}
-
-/// An entry's row: its number, its event's name and arguments, and its
-/// leaf; the words why it reads as none.
-fn row_of(row: &Map<String, Value>) -> Result<(u64, String, Value, Digest), String> {
-    let number = row
-        .get("seq")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("a row of entries holds no number: {row:?}"))?;
-    let text = |column: &str| {
-        row.get(column)
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .ok_or_else(|| format!("entry {number} holds no {column}"))
-    };
-    let name = text("name")?;
-    let args = match row.get("args") {
-        Some(Value::String(json)) => serde_json::from_str(json)
-            .map_err(|error| format!("entry {number}'s arguments are no JSON: {error}"))?,
-        Some(other) => other.clone(),
-        None => return Err(format!("entry {number} holds no arguments")),
-    };
-    let leaf = Digest::parse(&text("leaf")?)
-        .map_err(|bad| format!("entry {number}'s leaf is no digest: {bad}"))?;
-    Ok((number, name, args, leaf))
 }
 
 impl Ledger for LocalLedger {

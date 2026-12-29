@@ -270,6 +270,9 @@ livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
 livestore-sqlite = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
 livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+# SQLite as livestore-sqlite takes it, at its version, by which a test alters
+# the table of a store that is shut.
+rusqlite = "=0.37.0"
 # A workflow's file as YAML 1.2, where `on` is a word and not true, by which
 # `timber check` reads each workflow of a checkout, at the version sluice
 # takes.

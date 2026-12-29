@@ -15,7 +15,7 @@ use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Ss
 use timber_seams::{Digest, SeamError, Why};
 use weir_resident::check::Unfit;
 use weir_resident::kit::{self, Setup};
-use weir_resident::store::{CommitError, SESSION};
+use weir_resident::store::{CommitError, Folders, SESSION};
 use weir_words::SecretForm;
 
 use super::events;
@@ -1168,5 +1168,47 @@ fn a_head_after_the_hosts_attach_is_refused_naming_its_host_toml() {
         assert!(said.contains(&host_toml.display().to_string()), "{said}");
         assert!(said.contains("takes no entry after its attach"), "{said}");
         assert_eq!(ledger.entries().unwrap(), [one]);
+    });
+}
+
+// Requirement: The ledger is read from its log
+
+/// Timber's folders under `at`, the state folder apart from the data folder,
+/// as they lie on a computer.
+fn apart(at: &Path) -> Folders {
+    Folders {
+        data: at.join("data"),
+        state: at.join("state"),
+    }
+}
+
+/// The entries of the store's table changed and taken away under it change
+/// nothing that the ledger answers.
+#[test]
+fn the_entries_are_the_logs_whatever_the_table_holds() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let one = LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        let event = later(&one, &one.head(), 2);
+        let two = LocalLedger::at(&at).append(Some(&one.head()), &event);
+        let entries = [one, two.unwrap()];
+        let tables: Vec<PathBuf> = std::fs::read_dir(open::folder(&at.data))
+            .unwrap()
+            .map(|file| file.unwrap().path())
+            .filter(|file| {
+                let name = file.file_name().unwrap().to_string_lossy();
+                name.starts_with("state") && name.ends_with(".db")
+            })
+            .collect();
+        assert_eq!(tables.len(), 1, "{tables:?}");
+        let table = rusqlite::Connection::open(&tables[0]).unwrap();
+        let gone = table
+            .execute("delete from entries where seq = 2", [])
+            .unwrap();
+        assert_eq!(gone, 1);
+        drop(table);
+        assert_eq!(LocalLedger::at(&at).entries().unwrap(), entries);
+        let once = LocalLedger::at(&at).entries_once().unwrap();
+        assert_eq!(once.as_deref(), Some(&entries[..]));
     });
 }

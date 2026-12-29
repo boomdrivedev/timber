@@ -320,6 +320,17 @@ answer to `ledger` SHALL be `unreadable` and give no entry.
 - **WHEN** the log gives 4 entries and the store's head is at 2, and a tool asks for the entries
 - **THEN** the answer is `unreadable`, saying that the log gives 4 entries and the store's head is at 2
 
+### Requirement: The ledger is read from its log
+
+timber SHALL read the entries of `ledger_local`, for each decision and for
+each tool that asks, from the store's log, whose events the store's head
+covers, and from no table of the store.
+
+#### Scenario: A table that lacks an entry
+
+- **WHEN** the log holds 2 entries, the store's table of entries lacks the second, and the ledger is read
+- **THEN** both entries are read
+
 ### Requirement: The serving process and the command give one document
 
 The serving process SHALL answer the questions `ledger` and
