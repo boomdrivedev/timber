@@ -234,10 +234,13 @@ fn check(at: &Path, strict: bool) -> Checked {
                 .into_iter()
                 .for_each(|not| refused.push(Refusal::of_policy(not))),
         }
-        // What an apply does not ask, and a rule below rests on.
+        // What an apply does not ask, and another command asks of the policy
+        // in force, which refuses it once the file has landed.
         refused.or(POLICY_FILE, policy.patterns.clone());
         refused.or(POLICY_FILE, policy.signers.clone());
-        refused.or(POLICY_FILE, policy.channels.clone());
+        for not in &policy.beside {
+            refused.push(Refusal::of_policy(not.clone()));
+        }
         refused.or(POLICY_FILE, policy.kept.clone());
     }
     rules(
@@ -303,7 +306,7 @@ fn rules(
         let requires = Requires {
             acceptance: claims.unwrap_or_default(),
             layout: policy.layout.as_ref().map_or(&[], Required::claims),
-            channels: policy.channels.as_deref().unwrap_or_default(),
+            channels: &policy.channels,
         };
         let runner = gates.runner.as_deref();
         let makes = |check: &str| tasks::makes(&tasks::Checkout(root), runner, check);
@@ -879,6 +882,60 @@ jobs:
         assert_eq!(code, render::UNREADABLE, "{printed}");
         assert!(printed.contains("[acceptance]"), "{printed}");
         assert!(printed.contains("laptop"), "{printed}");
+    }
+
+    // Requirement: timber check passes no policy that would be refused in
+    // force
+
+    /// Provenance by `laptop`, whom no file here names as a signer.
+    const BY_LAPTOP: &str = "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n";
+
+    #[test]
+    fn a_part_that_no_apply_reads_is_refused_where_it_would_be_in_force() {
+        for (text, named) in [
+            (format!("[layout]\n{BY_LAPTOP}"), ["[layout]", "laptop"]),
+            (format!("[upstream]\n{BY_LAPTOP}"), ["[upstream]", "laptop"]),
+            (
+                format!("[channels.web.edge]\npolicy = \"manual\"\n{BY_LAPTOP}"),
+                ["[channels.web.edge]", "laptop"],
+            ),
+            (
+                "[cache]\nexpire_after = \"1h30m\"\n".into(),
+                ["expire_after", "`90m`"],
+            ),
+        ] {
+            let (code, printed) = Scratch::of(&text).check();
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert_eq!(printed.lines().count(), 1, "{printed}");
+            assert!(named.iter().all(|n| printed.contains(n)), "{printed}");
+        }
+    }
+
+    /// One run names every wrong part, each wrong channel that nothing
+    /// follows among them, and a wrong channel hides no other.
+    #[test]
+    fn each_wrong_channel_that_nothing_follows_is_named_in_one_run() {
+        let channel =
+            |name: &str| format!("[channels.web.{name}]\npolicy = \"manual\"\n{BY_LAPTOP}\n");
+        let (code, printed) = Scratch::of(&format!(
+            "[layout]\n{BY_LAPTOP}\n[upstream]\n{BY_LAPTOP}\n{}{}",
+            channel("edge"),
+            channel("night")
+        ))
+        .check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        let tables = [
+            "[layout]",
+            "[upstream]",
+            "[channels.web.edge]",
+            "[channels.web.night]",
+        ];
+        for table in tables {
+            let line = format!("{POLICY_FILE}: {table}");
+            let told = printed.lines().filter(|l| l.starts_with(&line)).count();
+            assert_eq!(told, 1, "{table}\n{printed}");
+        }
+        assert_eq!(printed.lines().count(), tables.len(), "{printed}");
     }
 
     // Requirement: timber check reads each target's settings by its adapter
