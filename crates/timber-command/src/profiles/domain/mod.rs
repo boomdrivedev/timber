@@ -34,6 +34,7 @@
 // a person edits it.
 #[rustfmt::skip]
 pub mod events;
+pub mod fields;
 pub mod local;
 pub mod map;
 pub mod moved;
