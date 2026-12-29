@@ -39,8 +39,11 @@ timber adds two members beside DSSE's own, and a library passes over them:
 
 - `signer` is the name that the host or the job signed under;
 - `material` is what the signature is verified with where the key alone does
-  not do it: a CI job's certificate and its entry in the log, as a Sigstore
-  bundle writes them.
+  not do it: a CI job's certificate and its entry in the log, at
+  `verificationMaterial`, and at `mediaType` the form that they are in,
+  `application/vnd.dev.sigstore.bundle.v0.3+json`, both as a Sigstore bundle
+  writes them. With the envelope beside them as `dsseEnvelope`, less timber's
+  two members, they are that bundle again.
 
 `keyid` is the SHA-256 fingerprint of a computer's or a person's SSH key, or the
 ARN of a key in AWS KMS. It is left out of a CI job's signature. Like `signer`,

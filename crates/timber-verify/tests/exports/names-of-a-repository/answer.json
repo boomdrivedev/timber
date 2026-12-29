@@ -16,7 +16,7 @@
           "heads": [
             {
               "size": 5,
-              "root": "8b11c5398c91330da41c7c0a3c4a3bca7c9eef8b6f389b996686dcd0f67f6037",
+              "root": "b29533b76db47d6b7ddcb26e1053fef78a87f080be8cc44f43ac33af7dd2a40b",
               "answer": "holds"
             }
           ],
@@ -27,7 +27,7 @@
                 "event": 2,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:dff46d01e3e9f362212b9b71617dbc117ea3e821c84b8e6345fb9173deb7e7fc",
+                "digest": "sha256:c437ef1d0f14d42529449b637d323005862a0124f3ff4ea6a48e22416dbf048d",
                 "made_by": "ops",
                 "answer": "holds"
               },
@@ -35,7 +35,7 @@
                 "event": 3,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:56f04df33702825421af46bbc11ff799bbffbb87d59bfef3d8cbc025da725e7d",
+                "digest": "sha256:514b4b74b1f3567e96d7e4fc25f579906c0dacc04baa18a668a26c5f8dd813b7",
                 "answer": "fails",
                 "why": "its claim names the repository https://github.com/acme/site, and its event is of acme/shop"
               },
@@ -43,7 +43,7 @@
                 "event": 4,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:7e20477b56f4a524e00cf3bb55bf08a3f8a922da2e602eb21f72b0aa491e4f4c",
+                "digest": "sha256:9ea54a40200f14468808486621e939247944d78e7bebe60d6e4ab97eb9d808d5",
                 "answer": "fails",
                 "why": "its claim says that its repository has no address, and its event is of acme/shop"
               },
@@ -51,7 +51,7 @@
                 "event": 5,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:6e298f535613a5b25e47cb7ee3a2df9f696d7e27d3a07d93e18e6d44702cd3d4",
+                "digest": "sha256:3ed08eac24eb81db31b24c1ac9fff0150e0dd41579bb9340e56c3a3f924340c1",
                 "made_by": "ops",
                 "answer": "holds"
               }

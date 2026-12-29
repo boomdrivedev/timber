@@ -545,7 +545,7 @@ impl StandIn {
             "payload": envelope["payload"],
             "payloadType": envelope["payloadType"],
             "signatures": [{
-                "material": bundle["verificationMaterial"],
+                "material": material(&bundle),
                 "sig": envelope["signatures"][0]["sig"],
                 "signer": signer,
             }],
@@ -898,6 +898,15 @@ fn log(body: &[u8], keys: &Keys, state: &Mutex<State>, address: &str) -> (u16, V
     )
 }
 
+/// What timber's envelope carries of `bundle`, a Sigstore bundle, beside the
+/// envelope in it.
+fn material(bundle: &Value) -> Value {
+    json!({
+        "mediaType": bundle["mediaType"],
+        "verificationMaterial": bundle["verificationMaterial"],
+    })
+}
+
 /// The envelope a GitHub Actions job signed under Sigstore's public-good
 /// instance, as timber carries it, from the bundle the module names: the
 /// bundle's DSSE payload and type under its one signature, carrying the
@@ -915,7 +924,7 @@ pub fn public_good(signer: &str) -> (Envelope, &'static str, &'static str) {
             signer: SignerId::new(signer),
             keyid: String::new(),
             sig: decode(&dsse["signatures"][0]["sig"]),
-            material: Some(bundle["verificationMaterial"].clone()),
+            material: Some(material(&bundle)),
         },
     );
     (

@@ -37,7 +37,7 @@ use timber_seams::{
     Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
     SignerId, Source, IN_TOTO,
 };
-use timber_verify::profiles::signer::workflow::{self as half, words, Root};
+use timber_verify::profiles::signer::workflow::{self as half, words, Material, Root};
 
 pub use half::{listed, means_workflow, WorkflowIdentity, ISSUER};
 
@@ -504,12 +504,13 @@ impl Workflow {
                 "the instance answered no DSSE envelope".into(),
             ));
         };
-        let material = serde_json::to_value(&bundle.verification_material).map_err(|e| {
-            unreadable(
-                format!("a signature through {}", self.instance.root.named()),
-                e.to_string(),
-            )
-        })?;
+        let material =
+            serde_json::to_value(Material::new(bundle.verification_material)).map_err(|e| {
+                unreadable(
+                    format!("a signature through {}", self.instance.root.named()),
+                    e.to_string(),
+                )
+            })?;
         Ok(Envelope::signed(
             IN_TOTO,
             payload,

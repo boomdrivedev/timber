@@ -1208,8 +1208,8 @@ policy SHALL name one as a kind a signer may claim or a claim required
 A signature SHALL carry, beside its signer, its key id and its bytes,
 the material its signer profile verifies it by where the policy's
 listing alone does not hold it: for a workflow identity's signature,
-its certificate and the log's entry, in the form Sigstore's bundle
-writes them. The core SHALL read none of it. A signature that carries
+its certificate and the log's entry, with the media type that names their
+form, as Sigstore's bundle writes both. The core SHALL read none of it. A signature that carries
 none SHALL be written with no word of it (10, 142).
 
 #### Scenario: A workflow identity's signature read back
@@ -3603,7 +3603,13 @@ timber SHALL read one form wherever it reads an envelope, a key's and a
 workflow's alike
 (`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`),
 and SHALL pass over a member that it does not know.
-`material` SHALL hold Sigstore's verification material alone.
+`material` SHALL hold two members of Sigstore's bundle, `mediaType`, which is
+`application/vnd.dev.sigstore.bundle.v0.3+json`, and `verificationMaterial`.
+
+#### Scenario: Sigstore's bundle again
+
+- **WHEN** a workflow signs a claim, and the envelope is put beside the two members of its `material` as `dsseEnvelope`
+- **THEN** a public library of Sigstore's reads the three as a bundle
 
 #### Scenario: An envelope in another form
 

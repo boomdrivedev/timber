@@ -4,9 +4,10 @@
 //! transparency log, told apart offline under a trusted root timber is
 //! given by the identity its certificate names, naming the run it was made
 //! in. The signature carries its certificate and the log's entry in its
-//! material, as Sigstore's bundle writes its verification material, and
-//! verify rebuilds the bundle from the envelope and that material and
-//! tells it under the root, reaching no service
+//! material, with the media type that names their form, as Sigstore's bundle
+//! writes both ([`Material`]), and verify rebuilds the bundle from the
+//! envelope and that material and tells it under the root, reaching no
+//! service
 //! (a-bundle-is-verified-under-a-given-root-with-no-service). A verdict
 //! from a pool, a sluice run record that the pool's workflow signed, is in
 //! the same form and is told in the same way
@@ -18,6 +19,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use sigstore_trust_root::{SigstoreInstance, TrustedRoot};
 use sigstore_types::{
     Artifact, ArtifactDigest, Bundle, DsseEnvelope, DsseSignature, HashAlgorithm, KeyId, MediaType,
@@ -72,6 +74,26 @@ impl Root {
     /// The words that name the instance in an answer.
     pub fn named(&self) -> &str {
         &self.named
+    }
+}
+
+/// What a workflow's signature carries under `material`: the two members of a
+/// Sigstore bundle beside the envelope, as the bundle writes them. With the
+/// envelope as `dsseEnvelope` beside them they are that bundle again.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    media_type: String,
+    verification_material: VerificationMaterial,
+}
+
+impl Material {
+    /// `held` in the one form that timber writes and reads, v0.3.
+    pub fn new(held: VerificationMaterial) -> Material {
+        Material {
+            media_type: MediaType::Bundle0_3.as_str().into(),
+            verification_material: held,
+        }
     }
 }
 
@@ -286,17 +308,25 @@ fn subject(payload: &[u8]) -> Option<ArtifactDigest> {
 /// as: the envelope's payload and type under that signature, and the
 /// material it carries; or the words saying why its material is none.
 fn rebuilt(attestation: &Envelope, held: &Signature) -> Result<Bundle, String> {
-    let material: VerificationMaterial =
-        serde_json::from_value(held.material.clone().unwrap_or_default()).map_err(|e| {
-            format!(
-                "the signature the envelope names as made by {} carries no Sigstore \
-                 verification material: {e}",
-                held.signer
-            )
-        })?;
+    let none = |said: String| {
+        format!(
+            "the signature the envelope names as made by {} carries no Sigstore verification \
+             material: {said}",
+            held.signer
+        )
+    };
+    let material: Material = serde_json::from_value(held.material.clone().unwrap_or_default())
+        .map_err(|e| none(e.to_string()))?;
+    let form = MediaType::Bundle0_3.as_str();
+    if material.media_type != form {
+        return Err(none(format!(
+            "its form is {}, and this timber reads {form}",
+            material.media_type
+        )));
+    }
     Ok(Bundle::new(
         MediaType::Bundle0_3,
-        material,
+        material.verification_material,
         SignatureContent::DsseEnvelope(DsseEnvelope::new(
             attestation.payload_type.clone(),
             PayloadBytes::from(attestation.payload.clone()),

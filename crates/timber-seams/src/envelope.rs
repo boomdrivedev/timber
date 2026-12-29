@@ -50,8 +50,8 @@ pub struct Sealed {
 /// it (10, 142).
 ///
 /// A workflow identity's signature carries its certificate and the log's
-/// entry in `material`, as Sigstore's bundle writes its verification
-/// material. The core reads none of it: only the profile that made it
+/// entry in `material`, with the media type of their form, as Sigstore's
+/// bundle writes both. The core reads none of it: only the profile that made it
 /// does. The name and the key id are hints, and decide nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Signature {

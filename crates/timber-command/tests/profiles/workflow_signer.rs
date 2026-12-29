@@ -59,7 +59,7 @@ fn three_tries() -> Retry {
 /// The one signature's certificate, as DER, from its material.
 fn certificate_of(envelope: &Envelope) -> Vec<u8> {
     let material = envelope.sole().unwrap().material.clone().unwrap();
-    let raw = material["certificate"]["rawBytes"]
+    let raw = material["verificationMaterial"]["certificate"]["rawBytes"]
         .as_str()
         .unwrap_or_else(|| panic!("no certificate in {material}"));
     STANDARD.decode(raw).unwrap()
@@ -85,7 +85,9 @@ fn a_claim_signed_in_a_job_carries_its_certificate_and_the_logs_entry() {
     assert_eq!(signature.signer, main());
     let material = signature.material.clone().expect("material");
     assert_eq!(
-        material["tlogEntries"].as_array().map(Vec::len),
+        material["verificationMaterial"]["tlogEntries"]
+            .as_array()
+            .map(Vec::len),
         Some(1),
         "{material}"
     );
@@ -198,7 +200,9 @@ fn a_busy_log_is_tried_again_and_the_claim_signed_at_the_try_it_takes() {
     assert_eq!(Claim::from_envelope(&envelope), Some(claim));
     let material = envelope.sole().unwrap().material.clone().unwrap();
     assert_eq!(
-        material["tlogEntries"].as_array().map(Vec::len),
+        material["verificationMaterial"]["tlogEntries"]
+            .as_array()
+            .map(Vec::len),
         Some(1),
         "{material}"
     );
@@ -376,12 +380,45 @@ fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words_on_t
     assert!(said.to_lowercase().contains("chain"), "{said}");
 }
 
+/// The material names its form, as Sigstore's own bundle does, and with the
+/// envelope beside it is that bundle again. One that names no form, or
+/// another, is refused, naming the form that is read.
+#[test]
+fn a_signatures_material_names_its_form_and_is_a_bundle_with_the_envelope() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let form = "application/vnd.dev.sigstore.bundle.v0.3+json";
+    let mut bundle = envelope.sole().unwrap().material.clone().unwrap();
+    assert_eq!(bundle["mediaType"], form);
+    assert_eq!(bundle.as_object().unwrap().len(), 2);
+    let mut dsse: serde_json::Value = serde_json::from_slice(envelope.written()).unwrap();
+    let signature = dsse["signatures"][0].as_object_mut().unwrap();
+    signature.retain(|member, _| member == "sig");
+    bundle["dsseEnvelope"] = dsse;
+    let read = sigstore_types::Bundle::from_json(&bundle.to_string()).unwrap();
+    assert!(read.signing_certificate().is_some());
+
+    let bare = envelope.changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        *material = material["verificationMaterial"].take();
+    });
+    let another = envelope.changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        material["mediaType"] = json!("application/vnd.dev.sigstore.bundle.v0.4+json");
+    });
+    for (changed, names) in [(bare, "mediaType"), (another, form)] {
+        let (_, said) =
+            refused(bound(&stand_in).verify(&changed, &[main_listed()], SignedAs::Claim));
+        assert!(said.contains(names), "{said}");
+    }
+}
+
 #[test]
 fn an_entry_the_log_does_not_hold_is_refused() {
     let stand_in = StandIn::start();
     let envelope = signed_then_stopped(&stand_in).changed(|held| {
         let material = held.signatures[0].material.as_mut().unwrap();
-        material["tlogEntries"][0]["inclusionProof"]["rootHash"] =
+        material["verificationMaterial"]["tlogEntries"][0]["inclusionProof"]["rootHash"] =
             json!(STANDARD.encode([0u8; 32]));
     });
     let (checked, said) =

@@ -119,7 +119,8 @@ fetched among them (93, core.33).
 
 A run record SHALL be an envelope in DSSE's own form, a host's and a pool's
 alike, each signature naming the signer whose ref holds it under `signer`, and
-a pool's carrying Sigstore's verification material under `material`. Its
+a pool's carrying Sigstore's verification material, and the media type of its
+form, under `material`. Its
 payload SHALL be an in-toto statement of the type
 `https://in-toto.io/attestation/test-result/v0.1`
 (`every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue`,

@@ -1,7 +1,7 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:3b97a1018ffc09c6afc4cba0eea1ad5795a573c97201a319efb9c96c0f147f0b",
+    "record": "sha256:d97a31a3854d2bed393bf8ac6495b9cfe448650b6877a610f4fb4d15ac4ae427",
     "revision": "0000000000000000000000000000000000000001",
     "policy": "sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
     "moves": [
@@ -9,18 +9,18 @@
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:2478c22817d4f9342ba408d1cfc543b93e76efee0ddfdc731c84d5cd97a4f147",
-            "sha256:fe661e5fb7a52972621e9404441ab8b6d710af0a3f5771a464d9f2e0c174e088"
+            "sha256:9458abdf81026b053701ddaf742182507b1964dd4157816f8b24edeb362dfd59",
+            "sha256:032e68db6bcd3349da8be6226056985d811e70633dcd9708da1214f7e6b22347"
           ]
         },
-        "claim": "sha256:cca6ccafa49c4c4cc021c48a6b4a4609f6a77455bb0c9ba0cb0b2215ba6ccd97",
+        "claim": "sha256:44f78b1c6efa5882f85d2d5f1ac6c8ddd5bfed0675de9fb5080a8812c18c5582",
         "version": "0.1.0",
         "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       },
       {
         "error": {
           "kind": "refused",
-          "message": "the policy (bound) refused: the move sha256:4f52d75a2af94dc53d01fa64e7e9317951417e141b6ecf6d9ff409a39e1ef0b5 names the repository https://github.com/acme/site, and it was read for https://github.com/acme/shop",
+          "message": "the policy (bound) refused: the move sha256:97e4363a74f442498e15266041968a58a987ac1ae89095bbc6a4e8e8047321e1 names the repository https://github.com/acme/site, and it was read for https://github.com/acme/shop",
           "next": [],
           "source": {
             "seam": "policy",
@@ -28,7 +28,7 @@
           },
           "why": {
             "misnamed": {
-              "claim": "sha256:4f52d75a2af94dc53d01fa64e7e9317951417e141b6ecf6d9ff409a39e1ef0b5",
+              "claim": "sha256:97e4363a74f442498e15266041968a58a987ac1ae89095bbc6a4e8e8047321e1",
               "kind": "promotion",
               "why": {
                 "repository": {
@@ -40,7 +40,7 @@
           },
           "said": null
         },
-        "claim": "sha256:4f52d75a2af94dc53d01fa64e7e9317951417e141b6ecf6d9ff409a39e1ef0b5",
+        "claim": "sha256:97e4363a74f442498e15266041968a58a987ac1ae89095bbc6a4e8e8047321e1",
         "version": "0.2.0",
         "index": "sha256:5491e9177d4bb64fac7bff796fde767aee9f8fc1f62f030642236d44cba0bf77"
       }

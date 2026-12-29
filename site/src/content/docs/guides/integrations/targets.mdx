@@ -729,8 +729,11 @@ This is how each part is read:
   promise a low `S`, so a library that takes only a low one needs it made low
   first. The public half is in no part of the file: get it once with `aws kms
   get-public-key`, and keep it with your policy.
-- **A workflow identity's** `material` holds its certificate and its entry in the
-  log, as a Sigstore bundle writes them.
+- **A workflow identity's** `material` holds two members of a Sigstore bundle:
+  `mediaType`, which is `application/vnd.dev.sigstore.bundle.v0.3+json`, and
+  `verificationMaterial`, its certificate and its entry in the log. Add the
+  envelope as `dsseEnvelope`, without the members `signer` and `material` that
+  timber adds, and any Sigstore library reads the bundle.
 - **`keyid` is a hint, and so is `signer`.** Neither is signed, so anyone can write
   another name there. The key that verifies the signature says who signed.
 - **`predecessor`** in a move is `sha256:` and the SHA-256 of the envelope before

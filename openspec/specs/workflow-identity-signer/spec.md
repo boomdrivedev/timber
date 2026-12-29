@@ -307,7 +307,8 @@ hand in a GitHub Actions job against Sigstore's public-good instance
 ### Requirement: verify tells a pool's record as it tells a claim
 
 A pool's signed run record is an envelope in DSSE's own form, whose one
-signature carries Sigstore's verification material under `material`. verify
+signature carries under `material` the `mediaType` and the
+`verificationMaterial` of Sigstore's bundle. verify
 SHALL tell it as it tells a claim of a workflow's: by the bundle that it
 rebuilds from the envelope and that material, under the bound root and by the
 listing (142, `a-carried-act-counts-only-by-its-makers-own-signature`).
@@ -316,6 +317,11 @@ listing (142, `a-carried-act-counts-only-by-its-makers-own-signature`).
 
 - **WHEN** a pool's run record, read by the sluice landing, is verified against `forge` listed by its workflow on `main` under the root of its instance
 - **THEN** verify names `forge` and the run on `main` at its revision, and nothing is reached
+
+#### Scenario: Material that names no form, or another
+
+- **WHEN** a signature's `material` is the verification material alone, or its `mediaType` is not `application/vnd.dev.sigstore.bundle.v0.3+json`
+- **THEN** verify is refused, saying which form it reads
 
 #### Scenario: A signature beside another payload
 
