@@ -25,14 +25,46 @@ use crate::trust::KEY;
 
 /// The keys of one table: those that timber reads, in the order that an
 /// answer lists them; those that it reads only to refuse them in words of
-/// their own; and those of settings planned and not read yet, which the
-/// change that reads one moves to `read`.
+/// their own; those that have another name now; and those of settings
+/// planned and not read yet, which the change that reads one moves to
+/// `read`.
 pub(super) struct Keys {
     read: &'static [&'static str],
     refused: &'static [&'static str],
+    renamed: &'static [Renamed],
     not_yet: &'static [&'static str],
     /// What an answer that lists the keys says after them.
     also: &'static str,
+}
+
+/// A key that has another name now. Its old name is a key that timber does
+/// not know, whose refusal says the line to write; no file is read by it
+/// (until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format).
+struct Renamed {
+    was: &'static str,
+    now: &'static str,
+    /// The old value as the file writes it under the new name, and none
+    /// where it says nothing to write.
+    anew: fn(&Value) -> Option<String>,
+    /// What the new key takes, for a value that `anew` gives none of.
+    takes: &'static str,
+}
+
+impl Renamed {
+    /// The words after the old name in the refusal of `table`, which holds
+    /// it.
+    fn words(&self, table: &Table) -> String {
+        let Renamed { was, now, .. } = self;
+        let write = if table.contains_key(*now) {
+            format!("remove it, since the table names {now} too")
+        } else {
+            match table.get(*was).and_then(self.anew) {
+                Some(text) => format!("write {now} = {text} in its place"),
+                None => format!("write {now} in its place, {}", self.takes),
+            }
+        };
+        format!("which is {now} now: {write}")
+    }
 }
 
 impl Keys {
@@ -40,6 +72,7 @@ impl Keys {
         Keys {
             read,
             refused: &[],
+            renamed: &[],
             not_yet: &[],
             also: "",
         }
@@ -97,6 +130,7 @@ const TOP: Keys = Keys {
         "secrets",
     ],
     refused: &[],
+    renamed: &[],
     not_yet: &[],
     also: "",
 };
@@ -116,6 +150,7 @@ const SIGNER: Keys = Keys {
         "installations",
     ],
     refused: &[],
+    renamed: &[],
     not_yet: &[],
     also: "",
 };
@@ -126,6 +161,7 @@ const ROOT: Keys = Keys::of(&[TRUSTED_ROOT, DOMAIN]);
 const AUDIENCE: Keys = Keys {
     read: &["require"],
     refused: &["promotes_from"],
+    renamed: &[],
     not_yet: &[],
     also: "",
 };
@@ -142,7 +178,21 @@ const ENTRY: Keys = Keys::of(&[
     "signers",
 ]);
 
-const CACHE: Keys = Keys::of(&["expire_after"]);
+const CACHE: Keys = Keys {
+    read: &["expire_after"],
+    refused: &[],
+    renamed: &[Renamed {
+        was: "keep_days",
+        now: "expire_after",
+        anew: |value| {
+            let days = u32::try_from(value.as_integer()?).ok()?;
+            Some(format!("\"{days}d\""))
+        },
+        takes: "a whole number and one unit such as \"30d\"",
+    }],
+    not_yet: &[],
+    also: "",
+};
 
 /// A channel's keys, which also mark a table as a channel's own.
 /// `followers_see` is no given's: a fragment knows no repository's
@@ -161,6 +211,12 @@ pub(super) const CHANNEL: Keys = Keys {
         "branches",
     ],
     refused: &["held", "on"],
+    renamed: &[Renamed {
+        was: "bound_to",
+        now: "promotes_from",
+        anew: |value| value.is_str().then(|| value.to_string()),
+        takes: "the name of a channel",
+    }],
     not_yet: &["approvals"],
     also: "",
 };
@@ -184,6 +240,7 @@ pub(super) const INSTALLATION: Keys = Keys {
         "soak_time",
     ],
     refused: &[],
+    renamed: &[],
     not_yet: &["approvals"],
     also: ", and a target's own settings sit in the target's table",
 };
@@ -201,6 +258,7 @@ pub(super) const INTEGRATION: Keys = Keys {
         "credential",
     ],
     refused: &["credentials"],
+    renamed: &[],
     not_yet: &[],
     also: "",
 };
@@ -213,6 +271,7 @@ const RUNS: Keys = Keys::of(&["ci", "kind", "schedule", "preview"]);
 const AGENTS: Keys = Keys {
     read: &["policy", "approvers", "access"],
     refused: &["require"],
+    renamed: &[],
     not_yet: &["approvals"],
     also: "",
 };
@@ -322,7 +381,8 @@ impl Written {
 }
 
 /// A key that timber does not know: its table as an answer names it, none
-/// at the file's top level, and the closest key where one is close. It
+/// at the file's top level, and the closest key where one is close, or the
+/// name that it has now where it had another. It
 /// reads as the words of its refusal, which say what to write.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Unknown {
@@ -331,6 +391,8 @@ pub(super) struct Unknown {
     instead: Option<&'static str>,
     written: Written,
     not_yet: bool,
+    /// The words that say the line to write for a key's former name.
+    renamed: Option<String>,
     holds: &'static [&'static str],
     also: &'static str,
 }
@@ -359,6 +421,9 @@ impl fmt::Display for Unknown {
                 Some(table) => write!(f, "{table} names {key}, {NOT_YET}"),
                 None => write!(f, "{key} is {NOT_YET}"),
             };
+        }
+        if let Some(renamed) = &self.renamed {
+            return write!(f, "{within} names {key}, {renamed}");
         }
         write!(f, "{within} names {key}, which timber does not know: ")?;
         match self.instead {
@@ -442,9 +507,11 @@ impl Walk {
         kept: Option<&str>,
     ) {
         for key in unknown {
+            let renamed = keys.renamed.iter().find(|renamed| renamed.was == key);
             self.0.push(Unknown {
                 table: at.map(str::to_string),
-                instead: keys.closest(&key),
+                instead: renamed.map_or_else(|| keys.closest(&key), |renamed| Some(renamed.now)),
+                renamed: renamed.map(|renamed| renamed.words(table)),
                 written: table.get(&key).map_or(Written::Key, Written::of),
                 not_yet: keys.not_yet.contains(&key.as_str()),
                 holds: keys.read,

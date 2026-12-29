@@ -471,3 +471,73 @@ proptest! {
         prop_assert_eq!(&added, &file);
     }
 }
+
+// Requirement: The refusal of a key's former name says the line to write
+
+/// A key by the name it had is refused with the line to write in its
+/// place, taken from the value that stands there; where that says nothing
+/// to write, with what the new key takes; and beside the new key, with the
+/// word to remove it.
+#[test]
+fn a_former_name_is_refused_with_the_line_to_write() {
+    for (text, words) in [
+        (
+            "[channels.stable]\nbound_to = \"beta\"\n",
+            "[channels.stable] names bound_to, which is promotes_from now: \
+             write promotes_from = \"beta\" in its place",
+        ),
+        (
+            "[[component]]\nname = \"web\"\n[channels.web.stable]\nbound_to = \"beta\"\n",
+            "[channels.web.stable] names bound_to, which is promotes_from now: \
+             write promotes_from = \"beta\" in its place",
+        ),
+        (
+            "[channels.stable]\nbound_to = 3\n",
+            "[channels.stable] names bound_to, which is promotes_from now: \
+             write promotes_from in its place, the name of a channel",
+        ),
+        (
+            "[channels.stable]\nbound_to = \"beta\"\npromotes_from = \"beta\"\n",
+            "[channels.stable] names bound_to, which is promotes_from now: \
+             remove it, since the table names promotes_from too",
+        ),
+        (
+            "[cache]\nkeep_days = 14\n",
+            "[cache] names keep_days, which is expire_after now: \
+             write expire_after = \"14d\" in its place",
+        ),
+        (
+            "[cache]\nkeep_days = -1\n",
+            "[cache] names keep_days, which is expire_after now: \
+             write expire_after in its place, a whole number and one unit such as \"30d\"",
+        ),
+    ] {
+        assert_eq!(said(text), [words], "{text}");
+    }
+}
+
+/// The line that the refusal says to write is one that the walk leaves
+/// alone, and an old name's value is never read under the new one: the
+/// file is left without the key.
+#[test]
+fn a_former_name_is_left_out_and_never_translated() {
+    let (found, left) = walked("[channels.stable]\nbound_to = \"beta\"\n");
+    assert_eq!(found[0].instead, Some("promotes_from"));
+    assert_eq!(left, toml::from_str("[channels.stable]\n").unwrap());
+    for text in [
+        "[channels.stable]\npromotes_from = \"beta\"\n",
+        "[cache]\nexpire_after = \"14d\"\n",
+    ] {
+        assert_eq!(walked(text).0, [], "{text}");
+    }
+}
+
+/// A former name in a table that never held it is a key like any other
+/// that timber does not know.
+#[test]
+fn a_former_name_of_another_table_names_no_line() {
+    assert_eq!(
+        said("[acceptance]\nbound_to = \"beta\"\n"),
+        ["[acceptance] names bound_to, which timber does not know: [acceptance] holds require"]
+    );
+}

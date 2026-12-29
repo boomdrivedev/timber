@@ -1976,6 +1976,15 @@ $ timber check
 .config/timber.toml: [channels.stable] names aprovers, which timber does not know: write approvers in its place
 ```
 
+A key that has another name now is refused with the line to write in its
+place:
+
+```console
+$ timber check
+.config/timber.toml: [cache] names keep_days, which is expire_after now: write expire_after = "30d" in its place
+.config/timber.toml: [channels.stable] names bound_to, which is promotes_from now: write promotes_from = "beta" in its place
+```
+
 Every command that reads the policy at the branch's head refuses such a
 file whole, so a misspelled `approvers` never leaves a channel without the
 people who sign for it. The names that you choose stay free: a component,

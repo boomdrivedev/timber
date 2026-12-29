@@ -2521,10 +2521,7 @@ adapter that reads it.
 
 The words SHALL name the closest key of the same table where one is close.
 Where none is, they SHALL name every key that the table holds. A key that
-timber reads only to refuse SHALL never be named as one to write. A key's
-former name is a key that timber does not know, and the same words say what
-to write in its place
-(`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`).
+timber reads only to refuse SHALL never be named as one to write.
 
 #### Scenario: A close key
 
@@ -2540,6 +2537,39 @@ to write in its place
 
 - **WHEN** `[channels.stable]` names `heldd`
 - **THEN** the words list the channel's keys, and `held` is not among them
+
+### Requirement: The refusal of a key's former name says the line to write
+
+A key's former name is a key that timber does not know: `bound_to` in a
+channel's table, which is `promotes_from`, and `keep_days` in `[cache]`, which
+is `expire_after`. Its refusal SHALL name the new key, and SHALL say the line
+to write in its place, with the value that stands in the file in the form that
+the new key takes. Where that value says nothing to write, the words SHALL say
+what the new key takes, and where the table names the new key too, to remove
+the old one. No value SHALL be read under the new key, in force or at an older
+revision, which answers the new key as the closest
+(`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused@9a5dab7e209a`,
+`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`).
+
+#### Scenario: A channel's former key
+
+- **WHEN** `[channels.stable]` names `bound_to = "beta"`
+- **THEN** the words are `[channels.stable] names bound_to, which is promotes_from now: write promotes_from = "beta" in its place`
+
+#### Scenario: The cache's former key
+
+- **WHEN** `[cache]` names `keep_days = 14`
+- **THEN** the words are `[cache] names keep_days, which is expire_after now: write expire_after = "14d" in its place`
+
+#### Scenario: A former key beside the new one
+
+- **WHEN** `[channels.stable]` names `bound_to = "beta"` and `promotes_from = "beta"`
+- **THEN** the words say to remove `bound_to`, since the table names `promotes_from` too
+
+#### Scenario: A former key whose value says nothing to write
+
+- **WHEN** `[cache]` names `keep_days = -1`
+- **THEN** the words say to write `expire_after`, a whole number and one unit
 
 ### Requirement: A setting that timber does not read yet says so
 
