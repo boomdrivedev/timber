@@ -23,7 +23,7 @@ use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, NotesFrom,
     Placed, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy,
-    StoreSync, Why,
+    StoreSync, VersionNotes, Why,
 };
 
 use timber_seams::{Claim, ClaimKind, NamedRepository, Taken, Took};
@@ -457,12 +457,17 @@ impl FakeDriveStore {
     }
 
     /// The recorded publish of `index` names from now that its notes were
-    /// rendered from `notes`, as one of another history does, or names
-    /// nothing, as one of before notes.
+    /// rendered from `notes`, as one of another history does, or names no
+    /// notes.
     pub fn noted_from(&self, index: &Digest, notes: Option<NotesFrom>) {
         for publish in &mut self.state().publishes {
             if publish.index == *index {
-                publish.notes = notes.clone();
+                publish.notes = notes.clone().map(|from| VersionNotes {
+                    from,
+                    text: "notes\n".into(),
+                    cut: false,
+                    digest: Digest::of(b"notes\n"),
+                });
             }
         }
     }
@@ -953,6 +958,7 @@ mod tests {
             store: Source::new(Seam::Store, "fake"),
             notes: None,
             link: None,
+            outputs: vec![],
         }
     }
 
@@ -982,6 +988,7 @@ mod tests {
                 channel: ChannelName::new("beta"),
                 applied_by: None,
                 address: None,
+                agents: timber_seams::AgentRules::default(),
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
@@ -991,6 +998,7 @@ mod tests {
                 policy: None,
                 require: vec![],
                 approvers: vec![],
+                followers_see: vec![],
             }],
         }
     }
@@ -1054,6 +1062,7 @@ mod tests {
             revision: Revision::new("4f2a9c1"),
             policy: Digest::of(b"the policy file"),
             envelope: policy.clone(),
+            channels: vec![],
         };
         drive_store.append(&beta, &promotion, None).unwrap();
         drive_store.record(&Record::SignedPolicy(signed)).unwrap();
@@ -1173,6 +1182,7 @@ mod tests {
                     material: None,
                 }
             }),
+            channels: vec![],
         }
     }
 

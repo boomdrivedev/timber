@@ -463,6 +463,7 @@ impl World {
             revision: at.clone(),
             policy: over.policy,
             envelope: device.sign(&claim, &SignerId::new(signer)).unwrap(),
+            channels: vec![],
         }
     }
 

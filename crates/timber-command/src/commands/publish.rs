@@ -680,6 +680,7 @@ mod tests {
             channel: ChannelName::new("beta"),
             applied_by: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         };
         let channel = |name: &str| PolicyChannel {
             component: ComponentName::new("lib"),
@@ -689,6 +690,7 @@ mod tests {
             policy: None,
             require: vec![],
             approvers: vec![],
+            followers_see: vec![],
         };
         let policy = DeclaredPolicy {
             installations: vec![installation("srv"), installation("web")],
@@ -783,20 +785,15 @@ mod tests {
         assert_eq!(exit(&Ok(publish)), render::code(&unreadable));
     }
 
-    /// A policy the drive store refuses for a check it requires prints the
-    /// channel, the check and the reason in text and in JSON, and exits 1
-    /// though each component was published
+    /// A policy the drive store refuses prints the store's reason in text and
+    /// in JSON, and exits 1 though each component was published
     /// (absent-refused-and-unreadable-are-three-answers).
     #[test]
-    fn a_policy_refused_for_a_check_prints_its_reason_and_exits_1() {
+    fn a_policy_refused_prints_its_reason_and_exits_1() {
         let refused = SeamError::refused(
             &Source::new(Seam::DriveStore, "drive"),
-            timber_seams::Why::CheckNotKept {
-                component: ComponentName::new("lib"),
-                channel: ChannelName::new("stable"),
-                check: timber_seams::Check::new("cli:test-tools"),
-            },
-            None,
+            timber_seams::Why::Said,
+            Some("the store takes no policy now".into()),
         );
         let publish = Publish {
             rooted: None,
@@ -807,8 +804,7 @@ mod tests {
         };
         let text = written(publish.clone());
         for named in [
-            "stable of lib requires the check cli:test-tools",
-            "timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can",
+            "the store takes no policy now",
             "\nlib unchanged since lib-v0.1.0\n",
         ] {
             assert!(text.contains(named), "{named} is not in {text}");
@@ -816,10 +812,7 @@ mod tests {
         let json = answer_json(&Ok(publish.clone()));
         let policy = &json["value"]["policy"];
         assert_eq!(policy["error"]["kind"], "refused", "{json}");
-        assert_eq!(
-            policy["error"]["why"]["check_not_kept"]["check"], "cli:test-tools",
-            "{json}"
-        );
+        assert_eq!(policy["error"]["why"], "said", "{json}");
         assert_eq!(exit(&Ok(publish)), 1);
     }
 

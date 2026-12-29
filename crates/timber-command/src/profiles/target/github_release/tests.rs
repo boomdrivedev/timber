@@ -475,6 +475,7 @@ mod reads {
                 store: Source::new(Seam::Store, "first"),
                 notes: None,
                 link: None,
+                outputs: vec![],
             }),
         )
         .unwrap();

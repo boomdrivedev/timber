@@ -764,7 +764,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         hello,
         json!({
             "hello": "timber",
-            "protocol": 15,
+            "protocol": 16,
             "version": "",
             "managed": false,
             "tree": "unknown",
@@ -929,7 +929,7 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
     assert_eq!(get(address, "/serving.json").0, 200);
     let said = json!({
         "hello": "timber",
-        "protocol": 15,
+        "protocol": 16,
         "version": "0.51.0",
         "managed": true,
         "tree": "unknown",
@@ -1088,6 +1088,7 @@ fn lib(version: &str) -> Publish {
         store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
         notes: None,
         link: None,
+        outputs: vec![],
     }
 }
 

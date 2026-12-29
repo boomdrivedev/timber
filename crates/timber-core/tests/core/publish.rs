@@ -1565,6 +1565,7 @@ fn named(installation: &DeclaredInstallation) -> PolicyInstallation {
         channel: installation.channel.name.clone(),
         applied_by: installation.applied_by.clone(),
         address: None,
+        agents: AgentRules::default(),
     }
 }
 
@@ -1583,29 +1584,14 @@ fn a_publish_of_one_component_records_the_whole_policy() {
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
 }
 
-/// The drive store refuses the landed policy, whose `stable` requires a
-/// check: that is the publish's policy, `lib` is published and recorded
+/// The drive store refuses the landed policy: that is the publish's policy, `lib` is published and recorded
 /// as it would be otherwise, and no refusal of an act is recorded.
 #[test]
-fn a_policy_the_store_refuses_for_a_check_stops_no_component() {
+fn a_policy_the_store_refuses_stops_no_component() {
     let world = World::new();
-    world.fakes.policy.require(
-        Audience::Channel(lib("stable")),
-        Required::Channel {
-            claims: vec![world::required_check(world::TOOLS)],
-            promotes_from: Some(ChannelName::new("beta")),
-            promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![]),
-        },
-    );
-    let why = Why::CheckNotKept {
-        component: ComponentName::new("lib"),
-        channel: ChannelName::new("stable"),
-        check: Check::new(world::TOOLS),
-    };
     world.fakes.drive_store.fault_recording(
         Recording::Policy,
-        Fault::Refused(why.to_string()),
+        Fault::Refused("the store takes no policy now".into()),
         Times::UntilHealed,
     );
     let publish = world.publish(&world.ask_for("lib")).unwrap();
@@ -1614,9 +1600,7 @@ fn a_policy_the_store_refuses_for_a_check_stops_no_component() {
     };
     assert_eq!(refusal.source.seam, Seam::DriveStore);
     let words = publish.policy.as_ref().unwrap_err().to_string();
-    for named in ["stable of lib", world::TOOLS, "take the entry out"] {
-        assert!(words.contains(named), "{named} is not in {words}");
-    }
+    assert!(words.contains("the store takes no policy now"), "{words}");
     let [(component, Ok(published))] = publish.components.as_slice() else {
         panic!("{:?}", publish.components)
     };
@@ -1711,6 +1695,8 @@ fn a_publish_records_each_channels_gate() {
         check: Some(Check::new("test")),
         installation: None,
         signers: vec![SignerId::new(world::LANDING)],
+        suite: None,
+        soak_time: None,
     };
     assert_eq!(
         policy.channels,
@@ -1727,9 +1713,12 @@ fn a_publish_records_each_channels_gate() {
                     check: None,
                     installation: None,
                     signers: vec![SignerId::new("qa")],
+                    suite: None,
+                    soak_time: None,
                 },
             ],
             approvers: vec![Team::new("@release")],
+            followers_see: vec![],
         }]
     );
 }
@@ -1763,6 +1752,7 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
             policy: Some(PromotionPolicy::Auto),
             require: vec![],
             approvers: vec![],
+            followers_see: vec![],
         }]
     );
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
@@ -1922,6 +1912,7 @@ fn record_elsewhere(world: &World, revision: &Revision) {
             store: Source::new(Seam::Store, "registry ghcr.io/acme/before"),
             notes: None,
             link: None,
+            outputs: vec![],
         }))
         .unwrap();
 }

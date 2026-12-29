@@ -1135,6 +1135,7 @@ pub(super) mod tests {
             store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
+            outputs: vec![],
         }
     }
 

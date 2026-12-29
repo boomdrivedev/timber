@@ -114,7 +114,7 @@ fn opened<'a>(reach: Reach<'_>, record: Publish) -> SeamResult<Stored<'a>> {
     Ok(Stored {
         index: record.index,
         name: record.store,
-        notes: record.notes,
+        notes: record.notes.map(|notes| notes.from),
         store: Held::Opened(store),
     })
 }

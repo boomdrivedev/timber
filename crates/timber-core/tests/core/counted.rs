@@ -211,6 +211,7 @@ impl Line {
                 revision: at.clone(),
                 policy: over.policy,
                 envelope,
+                channels: vec![],
             }))
             .unwrap();
     }

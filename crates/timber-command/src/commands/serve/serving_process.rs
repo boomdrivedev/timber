@@ -340,8 +340,14 @@ fn entry(revision: &Revision, notes: Option<Noted>) -> timber_seams::Publish {
         branch: Branch::new(MAIN),
         index: Digest::of(b"0.1.0's index"),
         store: Source::new(Seam::Store, "layout /srv/timber/layout"),
-        notes,
+        notes: notes.map(|from| timber_seams::VersionNotes {
+            from,
+            text: "notes\n".into(),
+            cut: false,
+            digest: Digest::of(b"0.1.0's notes"),
+        }),
         link: None,
+        outputs: vec![],
     }
 }
 

@@ -203,6 +203,12 @@ fn status_after_a_publish(world: &FakeWorld) {
     let Ok(Held::Bytes(carried)) = world.fakes.store.read(&notes.bytes) else {
         panic!("{} holds no bytes", notes.bytes)
     };
+    let text = String::from_utf8(carried).expect("the notes are text");
+    let Ok(Held::Manifest(Manifest::Index(meta))) = world.fakes.store.read(index) else {
+        panic!("{index} holds no index")
+    };
+    let outputs = timber_seams::VersionOutput::all_of(&meta);
+    assert_eq!(outputs.len() + 1, meta.artifacts().len(), "{meta:?}");
     let link = link_on(world, index);
     let asked = world.asked();
     let record = world.record();
@@ -231,18 +237,24 @@ fn status_after_a_publish(world: &FakeWorld) {
             branch: Branch::new(crate::fixture::MAIN),
             index: index.clone(),
             store: store.clone(),
-            notes: Some(Noted {
-                last: Some("v0.1.0".into()),
-                commits: vec![world.head.clone()],
+            notes: Some(timber_seams::VersionNotes {
+                from: Noted {
+                    last: Some("v0.1.0".into()),
+                    commits: vec![world.head.clone()],
+                },
+                text: text.clone(),
+                cut: false,
+                digest: notes.digest.clone(),
             }),
             link: Some(link),
+            outputs,
         }],
         "status answered another version, revision or index than the publish's, \
          or another entry than the commits the notes were rendered from"
     );
     assert_eq!(
         versions.versions[0].notes,
-        Some(Ok(String::from_utf8(carried).expect("the notes are text"))),
+        Some(Ok(text)),
         "status's notes are not the bytes the version carries"
     );
     assert_eq!(

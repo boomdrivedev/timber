@@ -84,6 +84,7 @@ fn publish(version: &str) -> Record {
         store: Source::new(Seam::Store, "layout, /srv/timber"),
         notes: None,
         link: None,
+        outputs: vec![],
     })
 }
 

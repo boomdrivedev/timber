@@ -1277,6 +1277,7 @@ fn channels_declared_or_not(world: &FakeWorld) {
             policy: Some(PromotionPolicy::Manual),
             require: vec![],
             approvers: vec![],
+            followers_see: vec![],
         }]),
         "the policy of a world that declares a channel does not name it"
     );
@@ -1833,6 +1834,7 @@ fn srv_named() -> PolicyInstallation {
         channel: ChannelName::new("beta"),
         applied_by: Some(AppliedBy::Ci("github-actions".into())),
         address: None,
+        agents: AgentRules::default(),
     }
 }
 
@@ -2079,6 +2081,8 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
         check: Some(Check::new("test")),
         installation: None,
         signers: vec![SignerId::new(LANDING)],
+        suite: None,
+        soak_time: None,
     };
     let component = ComponentName::new(REPOSITORY_COMPONENT);
     let gates = vec![
@@ -2090,6 +2094,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
             policy: Some(PromotionPolicy::Auto),
             require: vec![verdict.clone()],
             approvers: vec![],
+            followers_see: vec![],
         },
         PolicyChannel {
             component,
@@ -2104,9 +2109,12 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
                     check: None,
                     installation: None,
                     signers: vec![SignerId::new("qa")],
+                    suite: None,
+                    soak_time: None,
                 },
             ],
             approvers: vec![Team::new("@release")],
+            followers_see: vec![],
         },
     ];
     let held = world.fakes.drive_store.policies_recorded();

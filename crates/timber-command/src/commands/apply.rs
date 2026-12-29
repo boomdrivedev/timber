@@ -607,11 +607,17 @@ mod tests {
                 branch: Branch::new("main"),
                 index: index.clone(),
                 store: Source::new(Seam::Store, "fake"),
-                notes: Some(timber_seams::NotesFrom {
-                    last: None,
-                    commits: vec![Revision::new(commit.unwrap().to_string())],
+                notes: Some(timber_seams::VersionNotes {
+                    from: timber_seams::NotesFrom {
+                        last: None,
+                        commits: vec![Revision::new(commit.unwrap().to_string())],
+                    },
+                    text: format!("{message}\n"),
+                    cut: false,
+                    digest: Digest::of(message.as_bytes()),
                 }),
                 link: None,
+                outputs: vec![],
             };
             let record = timber_seams::Record::Publish(publish);
             self.fakes.drive_store.record(&record).unwrap();

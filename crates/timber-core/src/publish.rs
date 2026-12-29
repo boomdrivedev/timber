@@ -76,7 +76,7 @@ use timber_seams::{
     IndexMeta, Link, Manifest, Mark, Name, NamedResult, Origin, Outcome, Output, OutputName,
     OutputTask, PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision,
     Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
-    Verdicts, Version, Why,
+    Verdicts, Version, VersionNotes, VersionOutput, Why,
 };
 
 use timber_verify::provenance::{self, Notes};
@@ -1391,6 +1391,7 @@ impl<'a> Run<'a> {
                     &claimed.revision,
                     index,
                     link,
+                    VersionOutput::all_of(&meta),
                     artifacts,
                     notes,
                     named_in(&meta),
@@ -1425,6 +1426,7 @@ impl<'a> Run<'a> {
         .caused(caused)
         .says_breaking(Some(versioned.breaking()));
         said.causes = meta.causes().to_vec();
+        let outputs = VersionOutput::all_of(&meta);
         let index = self
             .seams
             .store
@@ -1441,6 +1443,7 @@ impl<'a> Run<'a> {
             &claimed.revision,
             index,
             link,
+            outputs,
             artifacts,
             Some(answered),
             said,
@@ -1854,8 +1857,9 @@ impl<'a> Run<'a> {
 
     /// The publish recorded through the drive store, the last write, then the
     /// answer, each naming the store as the host's bindings name it
-    /// (the-host-binds-its-seams-in-one-file); the record names the
-    /// notes' commits exactly when the index names notes, and carries the
+    /// (the-host-binds-its-seams-in-one-file); the record names each output
+    /// as the index does, carries the notes' text and names their commits and
+    /// their artifact exactly when the index names notes, and carries the
     /// link whole, the envelope attached beside the index
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
     /// timber-signs-only-what-its-own-party-observed,
@@ -1871,6 +1875,7 @@ impl<'a> Run<'a> {
         revision: &Revision,
         index: Digest,
         (envelope, link): (Envelope, Attached),
+        outputs: Vec<VersionOutput>,
         artifacts: Vec<PublishedArtifact>,
         notes: Option<PublishedNotes>,
         caused: Said,
@@ -1886,7 +1891,16 @@ impl<'a> Run<'a> {
                 branch: self.ask.branch.clone(),
                 index: index.clone(),
                 store: store.clone(),
-                notes: notes.as_ref().map(|_| noted_of(versioned)),
+                outputs,
+                notes: notes.as_ref().map(|notes| {
+                    VersionNotes {
+                        from: noted_of(versioned),
+                        text: notes.text.clone(),
+                        cut: false,
+                        digest: notes.digest.clone(),
+                    }
+                    .kept()
+                }),
                 link: Some(envelope),
             }))
             .map_err(|not| self.unrecorded(versioned, revision, not))?;

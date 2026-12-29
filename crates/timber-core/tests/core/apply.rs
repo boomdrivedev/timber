@@ -4294,7 +4294,7 @@ fn issues_handed(it: &Applying) -> Vec<Value> {
 fn noted(it: &Applying) -> timber_seams::NotesFrom {
     let publishes = it.world.fakes.drive_store.publishes_recorded();
     let publish = publishes.into_iter().find(|p| p.index == it.second);
-    publish.unwrap().notes.unwrap()
+    publish.unwrap().notes.unwrap().from
 }
 
 #[test]

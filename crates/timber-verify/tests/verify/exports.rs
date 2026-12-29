@@ -23,7 +23,7 @@ use timber_seams::{
     Address, Branch, Claim, ClaimKind, ComponentName, Digest, Envelope, Origin, Revision,
     Signature, SignerId, IN_TOTO,
 };
-use timber_verify::events::{self as store, v1, v2};
+use timber_verify::events::{self as store, v1};
 use timber_verify::export::{chain_of, document_text, Document, Event, HEADS_DOMAIN};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 
@@ -197,14 +197,17 @@ fn as_written(number: u64, written: impl Into<store::Event>) -> Event {
 fn apply_started(number: u64, index: &Digest) -> Event {
     as_written(
         number,
-        v2::ApplyStarted {
+        v1::ApplyStarted {
+            asked: None,
             at: AT.into(),
-            by: v2::ApplyStartedBy::Cloud,
-            channel: v2::Channel("stable".into()),
-            component: v2::Component("lib".into()),
-            index: v2::Digest(index.to_string()),
-            installation: v2::Installation("production".into()),
-            repository: v2::Repository("acme/app".into()),
+            by: v1::ApplyStartedBy::Cloud,
+            channel: v1::Channel("stable".into()),
+            component: v1::Component("lib".into()),
+            id: v1::Start("0194f3c2-7a10-7c3e-9b52-3d6f1a2b4c5d".into()),
+            index: v1::Digest(index.to_string()),
+            installation: v1::Installation("production".into()),
+            replaces: None,
+            repository: v1::Repository("acme/app".into()),
             try_: 1,
             wait_until: AT.into(),
         },

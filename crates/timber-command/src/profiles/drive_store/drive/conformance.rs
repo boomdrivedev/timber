@@ -811,6 +811,7 @@ fn the_tree_of_a_publish_and_a_refusal_is_the_export_checks_root_over_its_log() 
         store: timber_seams::Source::new(timber_seams::Seam::Store, "layout, /srv/timber"),
         notes: None,
         link: None,
+        outputs: vec![],
     };
     let refused = ActRefused {
         act: timber_seams::Act::Promote,
@@ -851,7 +852,7 @@ fn the_tree_of_a_publish_and_a_refusal_is_the_export_checks_root_over_its_log() 
         .collect();
     assert_eq!(
         events.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
-        ["v1.Published", "v3.Refused"]
+        ["v1.Published", "v1.Refused"]
     );
     let chained = timber_verify::export::chain_of(&timber_verify::export::Document {
         store: "timber_local".into(),

@@ -368,6 +368,7 @@ fn recorded_nowhere(world: &FakeWorld, named: &str) -> Digest {
             store: store(named),
             notes: None,
             link: None,
+            outputs: vec![],
         })),
         "the record",
     );

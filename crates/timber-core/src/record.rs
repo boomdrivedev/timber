@@ -43,11 +43,12 @@ use serde_json::{json, Value};
 use timber_seams::{
     utc, version_name, Branch, Claim, ComponentName, Digest, Held, IndexMeta, InstallationReport,
     Link, Manifest, Publish, Read, Record, Revision, Seam, SeamError, SeamResult, Seams, Source,
-    UnknownKey, Version, Why,
+    UnknownKey, Version, VersionNotes, VersionOutput, Why,
 };
 
 use crate::heads;
 use crate::notes::noted;
+use crate::verify::notes_at;
 use crate::{
     acted_reports, answer_json, declared, AskedPolicy, History, Landed, Reported, Tag, NOTES,
 };
@@ -175,21 +176,30 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
             };
             let version = Version::new(tag.version.to_string());
             let meta = indexed(ask, &component.name, &version, &tag, &index, held)?;
-            let notes = if meta
+            let named = meta
                 .artifacts()
                 .iter()
-                .any(|a| a.meta.ecosystem().as_str() == NOTES)
-            {
-                Some(noted(
-                    seams,
-                    history,
-                    &at,
-                    &component.name,
-                    &tag.name,
-                    &mut unknown_keys,
-                )?)
-            } else {
-                None
+                .find(|a| a.meta.ecosystem().as_str() == NOTES);
+            let notes = match named {
+                Some(artifact) => {
+                    let from = noted(
+                        seams,
+                        history,
+                        &at,
+                        &component.name,
+                        &tag.name,
+                        &mut unknown_keys,
+                    )?;
+                    let kept = notes_at(seams.store.as_ref(), &artifact.digest)?;
+                    let whole = VersionNotes {
+                        from,
+                        text: kept.text,
+                        cut: false,
+                        digest: kept.digest,
+                    };
+                    Some(whole.kept())
+                }
+                None => None,
             };
             // The first link beside the index made for the tag's revision,
             // as the first publish of it attached it, or none.
@@ -208,6 +218,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
                 branch: ask.branch.clone(),
                 index,
                 store: ask.store.clone(),
+                outputs: VersionOutput::all_of(&meta),
                 notes,
                 link,
             });
@@ -269,7 +280,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
 
     // The records, each recorded once every read has answered: a publish
     // held already left as it is, held with the same content but its link
-    // and refused naming it with other.
+    // and its notes' text, and refused naming it with other.
     let held = match seams.drive_store.published(None) {
         Ok(held) => held,
         Err(SeamError::Absent(_)) => Vec::new(),
@@ -308,7 +319,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
 
 /// `entry` recorded through the drive store where the drive store holds no publish
 /// of its component and version among `held`; held where it holds one of
-/// the same content on every part but its link, and refused naming its
+/// the same content on every part but its link and its notes' text, and refused naming its
 /// component and version where it holds one of other, which is left as
 /// it is.
 fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamResult<RecordedAs> {
@@ -316,7 +327,7 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
         .iter()
         .find(|p| p.component == entry.component && p.version == entry.version)
     {
-        Some(same) if unlinked(same) == unlinked(entry) => Ok(RecordedAs::Held),
+        Some(same) if compared(same) == compared(entry) => Ok(RecordedAs::Held),
         Some(other) => Err(SeamError::refused(
             &Source::new(Seam::DriveStore, crate::BOUND),
             Why::Said,
@@ -340,12 +351,19 @@ fn recorded_publish(seams: &Seams, held: &[Publish], entry: &Publish) -> SeamRes
     }
 }
 
-/// `publish` with no link, as a held publish is compared with the one a
-/// rebuild makes: one recorded before links holds none, and its index may
-/// carry one since.
-fn unlinked(publish: &Publish) -> Publish {
+/// `publish` as a held one is compared with the one a rebuild makes: with no
+/// link, since one rebuilt from an index that carried none holds none, and
+/// its index may carry one since; and with its notes told by their digest,
+/// not their text, which a store holds with a stand-in for each path of a
+/// person's computer.
+fn compared(publish: &Publish) -> Publish {
     Publish {
         link: None,
+        notes: publish.notes.clone().map(|notes| VersionNotes {
+            text: String::new(),
+            cut: false,
+            ..notes
+        }),
         ..publish.clone()
     }
 }

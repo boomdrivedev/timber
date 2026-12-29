@@ -335,11 +335,17 @@ mod tests {
             branch: Branch::new("main"),
             index: index(n),
             store: Source::new(Seam::Store, store),
-            notes: notes.map(|commits| Noted {
-                last: None,
-                commits: commits.iter().map(|&c| c.clone()).collect(),
+            notes: notes.map(|commits| timber_seams::VersionNotes {
+                from: Noted {
+                    last: None,
+                    commits: commits.iter().map(|&c| c.clone()).collect(),
+                },
+                text: "notes\n".into(),
+                cut: false,
+                digest: Digest::of(b"notes"),
             }),
             link: None,
+            outputs: vec![],
         })
     }
 

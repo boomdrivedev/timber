@@ -4434,7 +4434,7 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 /// of an apply, as the store writes it, which carries no claim, so no step;
 /// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
-    use crate::profiles::drive_store::drive::events::{v2, Event as Written};
+    use crate::profiles::drive_store::drive::events::{v1, Event as Written};
     use timber_core::export::{
         chain_of, document_text, Document, Event, HEADS_DOMAIN, TIMBER_STORE,
     };
@@ -4442,14 +4442,17 @@ fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u
         if class != TIMBER_STORE {
             return ("v1.Noted".into(), json!({ "n": number }));
         }
-        let started = Written::from(v2::ApplyStarted {
+        let started = Written::from(v1::ApplyStarted {
+            asked: None,
             at: "2026-12-03T12:34:56Z".into(),
-            by: v2::ApplyStartedBy::Cloud,
-            channel: v2::Channel("stable".into()),
-            component: v2::Component("lib".into()),
-            index: v2::Digest(Digest::of(b"an index").to_string()),
-            installation: v2::Installation("production".into()),
-            repository: v2::Repository("acme/app".into()),
+            by: v1::ApplyStartedBy::Cloud,
+            channel: v1::Channel("stable".into()),
+            component: v1::Component("lib".into()),
+            id: v1::Start("0194f3c2-7a10-7c3e-9b52-3d6f1a2b4c5d".into()),
+            index: v1::Digest(Digest::of(b"an index").to_string()),
+            installation: v1::Installation("production".into()),
+            replaces: None,
+            repository: v1::Repository("acme/app".into()),
             try_: i64::try_from(number).unwrap(),
             wait_until: "2026-12-03T12:34:56Z".into(),
         });

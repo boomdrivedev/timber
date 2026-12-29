@@ -811,6 +811,7 @@ fn recording(
         revision: revision.clone(),
         policy: over.policy.clone(),
         envelope: ask.envelope.clone(),
+        channels: Vec::new(),
     };
     let held = held(seams)?;
     let with: Vec<SignedPolicy> = held.iter().cloned().chain([signed.clone()]).collect();
@@ -882,7 +883,12 @@ fn recording(
             None,
         ));
     };
-    seams.drive_store.record(&Record::SignedPolicy(signed))?;
+    seams
+        .drive_store
+        .record(&Record::SignedPolicy(SignedPolicy {
+            channels: channels.clone(),
+            ..signed
+        }))?;
     heads::after(seams);
     // How it stands by its place, now that the store holds it. It is held
     // whatever this answers, so where its place cannot be told it stands as

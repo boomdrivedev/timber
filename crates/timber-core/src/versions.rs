@@ -368,6 +368,7 @@ mod tests {
                 store: Source::new(Seam::Store, "fake"),
                 notes: None,
                 link: None,
+                outputs: vec![],
             },
             notes,
             runs: Some(Ok(vec![])),

@@ -15,7 +15,7 @@ timber's store SHALL be built from `stores/timber` of one commit of `boomdrivede
 #### Scenario: The schema's folder
 
 - **WHEN** the repository is listed, and `stores/timber` of the folder `TIMBER_PUBLISHED_SCHEMAS` names is read
-- **THEN** the repository holds no `schema/`, and the pinned folder holds versions 1, 2 and 3, which weir's generator reads with no refusal
+- **THEN** the repository holds no `schema/`, and the pinned folder holds one version, `v1`, which weir's generator reads with no refusal
 
 ### Requirement: The committed Rust is what weir writes from the schema
 
@@ -29,7 +29,7 @@ changes in timber's tree but by a move of the pin.
 
 #### Scenario: A schema changed and its Rust not
 
-- **WHEN** one byte of the committed Rust of version 1 is changed
+- **WHEN** one byte of the committed Rust is changed
 - **THEN** the task fails naming the generated file that differs
 
 ### Requirement: The store opens as the cloud speaks it
@@ -311,26 +311,22 @@ reason, never an argument (`a-refused-push-waits-on-its-copy-and-is-shown`).
 ### Requirement: Each refused act is a Refused event
 
 Each refusal that a publish, a move, an apply or a signed policy's
-record answers SHALL be one `v3.Refused` event naming the repository,
+record answers SHALL be one `v1.Refused` event naming the repository,
 the act (`publish`, `promote`, `apply` or `policy`), and the branch, the
 revision, the component, version, channel, installation and index where
-the act names them, the refusing source, its words, and the moment. `accept` SHALL stay for events already written, and nothing
-SHALL write it. An answer absent or unreadable SHALL record none.
+the act names them, the refusing source by its seam's own name, its
+words, the offer it refuses or null where it refuses none, and the
+moment. An answer absent or unreadable SHALL record none.
 
 #### Scenario: A publish refused
 
 - **WHEN** a publish is refused because an output no verdict names, with the landing's words
-- **THEN** the store holds one `v3.Refused` event of the act `publish` naming the revision, the source and its words
+- **THEN** the store holds one `v1.Refused` event of the act `publish` naming the revision, the source and its words
 
 #### Scenario: The policy's move refused
 
 - **WHEN** `timber follow` judges a version for `beta` whose artifact lacks a claim each version requires
-- **THEN** the store holds one `v3.Refused` event of the act `promote` naming `beta`, the component, the version, the artifact and the claim found wanting
-
-#### Scenario: A refusal of the act accept already written
-
-- **WHEN** a store holds a `v1.Refused` event of the act `accept` that the gate wrote before
-- **THEN** the store opens and reads the event as written, and no act records another of the act `accept`
+- **THEN** the store holds one `v1.Refused` event of the act `promote` naming `beta`, the component, the version, the artifact and the claim found wanting
 
 #### Scenario: An apply unreadable
 
@@ -340,18 +336,18 @@ SHALL write it. An answer absent or unreadable SHALL record none.
 #### Scenario: A signed policy refused
 
 - **WHEN** `timber policy --signed` is given a signed policy that a signer who is no counted approver signed
-- **THEN** the store holds one `v3.Refused` event of the act `policy` naming the branch, the revision the signed policy names and the refusal's words
+- **THEN** the store holds one `v1.Refused` event of the act `policy` naming the branch, the revision the signed policy names and the refusal's words
 
 ### Requirement: The policy event takes the publish's permission
 
-The `Declared` event SHALL name `timber.publish` in `x-permission`, at
-version 1 and at version 3, the permission of the `Published` event,
+The `Declared` event SHALL name `timber.publish` in `x-permission`, the
+permission of the `Published` event,
 since the publish of a landing records both, and no other act records a
 policy.
 
 #### Scenario: The event's permission
 
-- **WHEN** `v1/Declared.schema.json`, `v3/Declared.schema.json` and `v1/Published.schema.json` of the pinned set are read
+- **WHEN** `v1/Declared.schema.json` and `v1/Published.schema.json` of the pinned set are read
 - **THEN** each names `timber.publish` in `x-permission`
 
 ### Requirement: Each policy event is a row of the policies table
@@ -369,21 +365,63 @@ greatest sequence.
 
 ### Requirement: A Published event's link may be left out
 
-The `Published` event's `link` SHALL NOT be required, so an event
-written before links were carried reads as written, and a publish with
+The `Published` event's `link` SHALL NOT be required, so a publish with
 no link, as a rebuild of an index that carries none records it, is
 written with none. A `link` that is there SHALL name both its digest and
 its envelope (`timbers-records-are-events-of-its-store-for-each-drive`).
 
-#### Scenario: An event written before links
+#### Scenario: A publish with no link
 
-- **WHEN** a store holds a `Published` event that names no `link`, as one written before this change, and the publishes are asked
+- **WHEN** a store holds a `Published` event that names no `link`, and the publishes are asked
 - **THEN** the event passes its check, and the drive store answers its publish with no link
 
 #### Scenario: A link with no digest
 
 - **WHEN** a `Published` event whose `link` names an envelope and no digest is committed
 - **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
+
+### Requirement: A Published event names each output
+
+Each `Published` event SHALL name each output of the version, in the order
+its index names them, by the artifact's name in its ecosystem, its digest
+and that ecosystem, as the index says them, and none where the version has
+none. The notes are no output.
+
+#### Scenario: A version with two outputs
+
+- **WHEN** a version whose index names the file `cli`, the npm package `lib` and its notes is published
+- **THEN** the event names the two outputs in that order, each with its digest and its ecosystem, and the notes under `notes` alone
+
+### Requirement: A Published event carries the notes
+
+Where the index names notes, the `Published` event SHALL carry the last
+release tag, the commits the notes were rendered from, the digest of their
+artifact, and their text, and `null` where it names none
+(`a-versions-notes-are-rendered-by-the-version-rules-tool`). A secret, and a
+path of a person's computer, SHALL stand in the text as weir's stand-in for
+it (`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A path in the notes
+
+- **WHEN** a version whose notes name `/Users/alice/app` is recorded
+- **THEN** the text holds `<path>` in its place, and the publish is held
+
+### Requirement: Long notes are cut after a line's end
+
+The notes' text SHALL hold at most 65,536 UTF-16 code units. A longer text
+SHALL be held as the whole lines that fit, with `cut` true, and `cut` SHALL
+be left out where the text is whole. No version SHALL be refused for the
+length of its notes.
+
+#### Scenario: Notes longer than the store keeps
+
+- **WHEN** a version whose notes are 70 lines of 1,000 characters each is recorded
+- **THEN** the event holds the first 65 lines with `cut` true, and the digest of the whole
+
+#### Scenario: Notes whose first line is too long
+
+- **WHEN** a version whose notes are one line longer than 65,536 characters is recorded
+- **THEN** the event holds an empty text with `cut` true, and the digest of the whole
 
 ### Requirement: The publishes table keeps each link
 
@@ -399,68 +437,63 @@ publish from timber's store alone.
 
 ### Requirement: Each policy a landing declares is a Declared event of its installations and channels
 
-Each policy the drive store writes SHALL be one `v3.Declared` event
-naming the repository, the branch, the landed revision, each
-installation with its component, the channel it follows, what runs its
-apply or none and its address or none, each channel in force with its
-component, the channel it is bound to or none and the installations it
-comes after, and the moment
-(`timbers-records-are-events-of-its-store-for-each-drive`). It SHALL
-hold no envelope and no target's settings.
+Each policy the drive store writes SHALL be one `v1.Declared` event
+naming the repository, the branch, the landed revision, the moment, each
+installation and each channel in force
+(`timbers-records-are-events-of-its-store-for-each-drive`), in the policy
+file's own keys (`names-use-the-domains-terms`). A part that the policy
+gives none of SHALL be left out, but for a channel's `after` and an
+installation's `agents`, which are always there. It SHALL hold no envelope
+and no target's settings.
 
 #### Scenario: A policy recorded
 
 - **WHEN** a publish of revision `4f2a9c1` on `main` in a repository that declares no component hands the drive store a policy whose `production` follows `stable` and is applied by `{ ci = "github-actions" }`, and whose `eu` comes after `us`
-- **THEN** the store holds one `v3.Declared` event naming `4f2a9c1`, `main`, `production` of `repository` following `stable` with `applied_by` `{ "by": "ci", "name": "github-actions" }`, and the channel `eu` of `repository` bound to `us` and coming after `us`, and no envelope and no target
+- **THEN** the store holds one `v1.Declared` event naming `4f2a9c1`, `main`, `production` of `repository` following `stable` with `runs` `{ "ci": "github-actions" }`, and the channel `eu` of `repository` promoting from `us` and coming after `us`, and no envelope and no target
 
 #### Scenario: An installation that names nothing that runs its apply
 
 - **WHEN** a policy whose `site` follows `beta` and writes no `runs` is recorded
-- **THEN** its `v3.Declared` event names `site` following `beta` with `applied_by` none
+- **THEN** its `v1.Declared` event names `site` following `beta` and holds no `runs` for it
+
+#### Scenario: An installation's rules for agents' acts
+
+- **WHEN** a policy whose `production` has an agent's act wait for a yes of `@release`, which grants 30 minutes, is recorded
+- **THEN** its `v1.Declared` event names `production` with `agents` `{ "policy": "manual", "approvers": ["@release"], "access": "30m" }`
+
+#### Scenario: A channel whose followers see an installation
+
+- **WHEN** a policy whose `stable` writes `followers_see = ["production"]` is recorded
+- **THEN** its `v1.Declared` event names `stable` with `followers_see` `["production"]`
 
 #### Scenario: An installation at its address
 
 - **WHEN** a policy whose `production` follows `stable` at the address `https://acme.example` is recorded
-- **THEN** its `v3.Declared` event names `production` following `stable` with `address` `"https://acme.example"`
+- **THEN** its `v1.Declared` event names `production` following `stable` with `address` `"https://acme.example"`
 
 #### Scenario: An installation the policy gives no address
 
 - **WHEN** a policy whose `site` follows `beta` and gives no address is recorded
-- **THEN** its `v3.Declared` event names `site` following `beta` and holds no `address` for it
+- **THEN** its `v1.Declared` event names `site` following `beta` and holds no `address` for it
 
-### Requirement: Version 1 names what follows a channel an installation
+### Requirement: Each event names an installation by one key
 
-Each event of version 1 that names what follows a channel SHALL name it
+Each event that names what follows a channel SHALL name it
 `installation`, `Declared` SHALL hold its list as `installations`, and
-a channel's `after` SHALL list installations. A stable set holds version
-1, so it SHALL never change
-(`a-released-schema-version-never-changes`), and an event a store holds
-under the key of before SHALL be cleaned up by hand, never read by a
-key of its own.
+a channel's `after` SHALL list installations.
 
 #### Scenario: A report's event names its installation
 
 - **WHEN** apply converges `srv` and the drive store records its report
 - **THEN** the store's `Reported` event names `srv` under `installation`
 
-#### Scenario: An event under the key of before
-
-- **WHEN** a `v1.Reported` event naming its installation under `environment` is checked against version 1's file <!-- boom: allow environment -->
-- **THEN** the check refuses it, as any event its version's file does not hold
-
 ### Requirement: A Declared installation's address may be left out
 
-A `Declared` event's installation SHALL NOT require `address`, at
-version 1 or version 3, so an event written before addresses reads as
-written and an installation with no address is written with none. An
+A `Declared` event's installation SHALL NOT require `address`, so an
+installation with no address is written with none. An
 `address` that is there SHALL be text that starts `https://` and holds
 no space, a limit both ends check
 (`a-stores-schema-gives-only-limits-both-ends-check`).
-
-#### Scenario: An event written before addresses
-
-- **WHEN** a store holds a `v1.Declared` event whose installations name no `address`, as one written before addresses, and the policies are asked
-- **THEN** the event passes its check, and the drive store answers each of its installations with no address
 
 #### Scenario: An address over http
 
@@ -474,33 +507,33 @@ no space, a limit both ends check
 
 ### Requirement: A Declared channel names its gate
 
-Each channel of a `v3.Declared` event SHALL name its gate in the gate's
-words beside `bound_to` and `after`: `policy`, `auto` or `manual`;
+Each channel of a `v1.Declared` event SHALL name its gate in the gate's
+words beside `promotes_from` and `after`: `policy`, `auto` or `manual`;
 `require`, each claim a move into it requires, the claims each version
-requires first, each with its `kind`, its `check` or `installation`
-where it names one, and its `signers` by the policy's names; and
+requires first, each with its `kind`, its `check`, `installation`, `suite`
+or `soak_time` where it names one, and its `signers` by the policy's names; and
 `approvers`, each team its policy names, `@<name>`
 (`a-stores-gate-records-use-the-gates-words`).
 
 #### Scenario: A manual stable and an auto beta
 
 - **WHEN** a policy whose acceptance requires a verdict of `set:boot` from `sluice`, whose `stable` is manual, bound to `beta`, requires a review from `qa` and names the team `@release` as its approvers, and whose `beta` writes no line, is recorded
-- **THEN** its `v3.Declared` event names `beta` with `policy` `"auto"`, `require` the verdict of `set:boot` by `sluice` and no `approvers`, and `stable` with `policy` `"manual"`, `require` that verdict and then the review by `qa`, and `approvers` `["@release"]`
+- **THEN** its `v1.Declared` event names `beta` with `policy` `"auto"`, `require` the verdict of `set:boot` by `sluice` and no `approvers`, and `stable` with `policy` `"manual"`, `require` that verdict and then the review by `qa`, and `approvers` `["@release"]`
 
 #### Scenario: A manual channel that names no approver
 
 - **WHEN** a policy whose `stable` is manual and names no approvers is recorded
-- **THEN** its `v3.Declared` event names `stable` with `policy` `"manual"` and no `approvers`, which reads as none named
+- **THEN** its `v1.Declared` event names `stable` with `policy` `"manual"` and no `approvers`, which reads as none named
 
 #### Scenario: The channel a manual installation makes
 
 - **WHEN** a policy whose installation `prod` follows `stable`, manual, naming the team `@release` as its approvers, is recorded
-- **THEN** its `v3.Declared` event names `prod` following the channel `prod`, and the channel `prod`, bound to `stable`, with `policy` `"manual"` and `approvers` `["@release"]`
+- **THEN** its `v1.Declared` event names `prod` following the channel `prod`, and the channel `prod`, bound to `stable`, with `policy` `"manual"` and `approvers` `["@release"]`
 
 #### Scenario: A channel an after makes
 
 - **WHEN** a policy whose `eu` comes after `us`, and whose signer `deployer` may claim a report, is recorded
-- **THEN** its `v3.Declared` event names `eu` with `policy` `"auto"`, and in `require` a report of `us` by `deployer`
+- **THEN** its `v1.Declared` event names `eu` with `policy` `"auto"`, and in `require` a report of `us` by `deployer`
 
 #### Scenario: The policies table keeps each channel's gate
 
@@ -509,50 +542,49 @@ where it names one, and its `signers` by the policy's names; and
 
 ### Requirement: A Declared channel's gate may be left out
 
-Version 3 SHALL hold `policy`, `require` and `approvers`, none of them
-required, and version 1 holds none of them, so a `v1.Declared` reads
-with each of its channels naming no promotion policy, no claim and no
-approver (`a-released-schema-version-never-changes`).
+The `Declared` event SHALL require none of `policy`, `require` and
+`approvers` of a channel, and a channel that names none SHALL read as one
+with no promotion policy, no claim and no approver.
 
-#### Scenario: An event written before the gate's words
+#### Scenario: A channel that names no gate
 
 - **WHEN** a store holds a `v1.Declared` event whose channels name no `policy`, `require` or `approvers`, and the policies are asked
 - **THEN** the event passes its check, and the drive store answers each of its channels with no promotion policy, no claim and no approver
 
 ### Requirement: A Declared channel's gate holds to limits both ends check
 
-A `v3.Declared` channel's `policy` SHALL be `auto` or `manual`, each
+A `v1.Declared` channel's `policy` SHALL be `auto` or `manual`, each
 `kind` in its `require` the name of one of timber's claim kinds, each
 check, installation and signer text of one character or more, and each
 approver `@` and a name with no `@` and no white space, limits that
 both ends check (`a-stores-schema-gives-only-limits-both-ends-check`).
-Version 1 SHALL refuse a channel's gate.
 
 #### Scenario: A promotion policy there is not
 
-- **WHEN** a `v3.Declared` event whose channel names `policy` `"sometimes"` is checked against version 3
-- **THEN** version 3 refuses it naming the event, and timber's event for version 3 has no word for it to write
+- **WHEN** a `v1.Declared` event whose channel names `policy` `"sometimes"` is checked
+- **THEN** the check refuses it naming the event, and timber's event has no word for it to write
 
 #### Scenario: A claim kind there is not
 
-- **WHEN** a `v3.Declared` event whose channel's `require` names the kind `"vibe"` is checked against version 3
-- **THEN** version 3 refuses it naming the event, and timber's event for version 3 has no word for it to write
+- **WHEN** a `v1.Declared` event whose channel's `require` names the kind `"vibe"` is checked
+- **THEN** the check refuses it naming the event, and timber's event has no word for it to write
 
 #### Scenario: Every claim kind written and read back
 
-- **WHEN** a policy whose channel requires one claim of each of timber's claim kinds is recorded, and the policies are asked
-- **THEN** the event passes its check, and the drive store answers each claim with its kind as given
+- **WHEN** a policy whose channel requires one claim of each kind that a channel can require, a check among them, is recorded, and the policies are asked
+- **THEN** the event passes its check, and the drive store answers each claim as given
 
 #### Scenario: An approver of no characters
 
-- **WHEN** a `v3.Declared` event whose channel names `approvers` `[""]`, `["@"]` or `["mbr_7Q2"]` is committed
+- **WHEN** a `v1.Declared` event whose channel names `approvers` `[""]`, `["@"]` or `["mbr_7Q2"]` is committed
 - **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
 
 ### Requirement: Each signed policy is a PolicySigned event carrying its claim
 
 Each signed policy that the drive store holds SHALL be one
-`v3.PolicySigned` event. The event names the repository, the branch,
-the landed revision and the policy's digest. It carries the envelope
+`v1.PolicySigned` event of the repository, the branch, the landed revision,
+the policy's digest, each channel whose counted policy it moves, and its
+offer, null where a person signed with timber's command. It carries the envelope
 whole, as the member signed it, with its digest, so a verify checks its
 signature as it checks a move's. The signed policies SHALL be the
 `PolicySigned` events in their order.
@@ -560,7 +592,7 @@ signature as it checks a move's. The signed policies SHALL be the
 #### Scenario: A signed policy's event
 
 - **WHEN** `chuck` signs the policy at revision `4f2a9c1` on `main`, and it is recorded
-- **THEN** the store holds one `v3.PolicySigned` event naming `4f2a9c1`, `main` and the policy's digest, whose envelope is byte for byte the one `chuck` signed
+- **THEN** the store holds one `v1.PolicySigned` event naming `4f2a9c1`, `main` and the policy's digest, whose envelope is byte for byte the one `chuck` signed
 
 ### Requirement: The signed policy event takes the promotion's permission
 
@@ -571,56 +603,33 @@ record the signed policy that decides who signs it.
 
 #### Scenario: The event's permission
 
-- **WHEN** `v3/PolicySigned.schema.json` and `v1/Promoted.schema.json` of the pinned set are read
+- **WHEN** `v1/PolicySigned.schema.json` and `v1/Promoted.schema.json` of the pinned set are read
 - **THEN** each names `timber.promote` in `x-permission`
 
 ### Requirement: Each signed policy is a row of the signed_policies table
 
 The store's tables SHALL keep one row of `signed_policies` for each
 `PolicySigned` event, by its sequence. The row names the repository, the
-branch, the revision, the policy's digest, the envelope's digest and the
-envelope, as the event holds them.
+branch, the revision, the policy's digest, the envelope's digest, the
+envelope and the channels, as the event holds them.
 
 #### Scenario: Two signed policies of one repository
 
 - **WHEN** two signed policies are recorded for `acme/app` in `timber_local`
 - **THEN** `signed_policies` holds two rows of `acme/app`, the second's sequence the greater, each as its event holds it
 
-#### Scenario: A store made before the table
+### Requirement: An event that timber does not read is no row of timber's
 
-- **WHEN** a drive's store written before this change is opened
-- **THEN** it opens with an empty `signed_policies` table, and its other events read as written
-
-### Requirement: A start of an apply is held and is no row of timber's
-
-The store SHALL hold each `v2.ApplyStarted` event, a start of an apply
-that the cloud or timber's command line writes, and its materializer
-SHALL write no row, since timber reads no start of an apply from its
-store (`timbers-records-are-events-of-its-store-for-each-drive`).
+The store SHALL hold each event of its schema that the cloud writes and
+timber reads nothing of, a start of an apply, a closed channel, a policy's
+landing, a carried run and a signed policy offered, and its materializer
+SHALL write no row
+(`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: A start of an apply committed
 
-- **WHEN** the first example of `v2.ApplyStarted` is committed with a publish, a policy and a refusal
+- **WHEN** the first example of `v1.ApplyStarted` is committed with a publish, a policy and a refusal
 - **THEN** the commit is taken, and the tables hold the rows of the publish, the policy and the refusal alone
-
-### Requirement: timber's store refuses a policy that requires a check
-
-timber's store for a drive SHALL refuse the record of a policy a channel
-of which requires a check, naming the channel, its component and the
-check. Its words SHALL say that timber's store cannot keep a required
-check yet, and to take the entry out until a timber that can, and SHALL
-name no unit or plan of timber's. It SHALL write no event, and the policy
-it held before SHALL stay its newest.
-
-#### Scenario: A policy requiring a check
-
-- **WHEN** the store holds a policy of `acme/app`, and a policy whose `stable` requires `cli:test-tools` from `forge` is recorded
-- **THEN** the record is refused naming `stable`, its component and `cli:test-tools`, and saying to take the entry out, no `Declared` event is appended, and the store answers the policy it held before
-
-#### Scenario: A policy requiring none
-
-- **WHEN** a policy that requires no check is recorded after that refusal
-- **THEN** it is held as any policy is
 
 ### Requirement: A command too old to start the serving process holds the store alone
 
@@ -728,16 +737,16 @@ the store that the event names.
 - **WHEN** a version is published on the drive `local` with `layout = "~/.local/share/timber/layout"`, and `timber status` and `timber apply` then run in another clone of the repository
 - **THEN** status names the version in that layout, and the apply reads the version from it
 
-### Requirement: A read of an event leaves out what its version lacks
+### Requirement: A read of an event leaves out what its schema lacks
 
 timber SHALL read an event of its store without each property that the
-event's version lacks, and SHALL hold the rest to the version, since a
-version may gain a property (`a-released-schema-version-only-grows`). It
-SHALL write no event with such a property.
+event's schema lacks, and SHALL hold the rest to the schema
+(`a-reader-ignores-properties-its-pinned-set-lacks`). It SHALL write no
+event with such a property.
 
-#### Scenario: A channel's gate at version 1
+#### Scenario: A property that the schema lacks
 
-- **WHEN** a `v1.Declared` event whose channel names a `policy` is written, and one is read
+- **WHEN** a `v1.Reported` event with a property that its schema does not hold is written, and one is read
 - **THEN** the write is refused naming the property, and the read gives the event without it
 
 ### Requirement: A place is the event's number once its object took it

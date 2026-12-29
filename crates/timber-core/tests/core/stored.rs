@@ -40,6 +40,7 @@ fn recorded(fakes: &Fakes, version: &str, index: &Digest, named: &str) {
             store: store(named),
             notes: None,
             link: None,
+            outputs: vec![],
         }))
         .unwrap();
 }

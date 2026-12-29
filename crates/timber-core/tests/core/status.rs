@@ -31,6 +31,7 @@ pub(crate) fn entry(component: &str, version: &str, revision: &str) -> Publish {
         store: world::store(),
         notes: None,
         link: None,
+        outputs: vec![],
     }
 }
 
@@ -113,9 +114,14 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
     kept(&world, entry("lib", "0.1.0", world.start.as_str()));
     let gone = Revision::new("4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c");
     let lost = Publish {
-        notes: Some(Noted {
-            last: Some("web-v0.1.0".into()),
-            commits: vec![world.start.clone(), gone.clone()],
+        notes: Some(timber_seams::VersionNotes {
+            from: Noted {
+                last: Some("web-v0.1.0".into()),
+                commits: vec![world.start.clone(), gone.clone()],
+            },
+            text: "notes\n".into(),
+            cut: false,
+            digest: Digest::of(b"notes"),
         }),
         ..entry("web", "0.2.0", world.start.as_str())
     };

@@ -551,13 +551,6 @@ pub enum Why {
     },
     /// The record already holds an entry at `path` with other content.
     KeptOther { path: String },
-    /// `channel` of `component` requires `check` of a version, and timber's
-    /// store cannot keep a required check, so it takes none of the policy.
-    CheckNotKept {
-        component: ComponentName,
-        channel: crate::ChannelName,
-        check: Check,
-    },
     /// `checks` were asked for at `revision`, and none of them was taken,
     /// for `because`
     /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
@@ -1238,14 +1231,6 @@ impl fmt::Display for Why {
                 or_nothing(first)
             ),
             Why::KeptOther { path } => write!(f, "{path} already holds another entry"),
-            Why::CheckNotKept {
-                component,
-                channel,
-                check,
-            } => write!(
-                f,
-                "{channel} of {component} requires the check {check}, and timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can"
-            ),
             Why::NotAsked {
                 revision,
                 checks,

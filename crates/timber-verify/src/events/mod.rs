@@ -1,29 +1,25 @@
-// Written by `weir schema gen` from versions 1, 2 and 3 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
-pub mod v2;
-pub mod v3;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2, 3];
+pub const VERSIONS: &[u32] = &[1];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
+    "v1.ApplyStarted",
+    "v1.ChannelClosed",
     "v1.Declared",
+    "v1.PolicyLanded",
+    "v1.PolicySigned",
     "v1.Promoted",
     "v1.Published",
     "v1.Refused",
     "v1.Reported",
-    "v2.ApplyStarted",
-    "v3.Declared",
-    "v3.PolicySigned",
-    "v3.Refused",
+    "v1.RunCarried",
+    "v1.SignedPolicyOffered",
 ];
 /// The text of each version's files.
-const SCHEMA: &[::weir_instance::Version<'static>] = &[
-    v1::SCHEMA,
-    v2::SCHEMA,
-    v3::SCHEMA,
-];
+const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
 /// version's own shared definitions, fetching nothing.
@@ -42,19 +38,41 @@ pub const SKIPPABLE: &[&str] = &[];
 /// holds `<Name>`, and `V<N><Name>` in each later version `<N>`.
 #[derive(Clone, Debug)]
 pub enum Event {
+    ApplyStarted(v1::ApplyStarted),
+    ChannelClosed(v1::ChannelClosed),
     Declared(v1::Declared),
+    PolicyLanded(v1::PolicyLanded),
+    PolicySigned(v1::PolicySigned),
     Promoted(v1::Promoted),
     Published(v1::Published),
     Refused(v1::Refused),
     Reported(v1::Reported),
-    ApplyStarted(v2::ApplyStarted),
-    V3Declared(v3::Declared),
-    PolicySigned(v3::PolicySigned),
-    V3Refused(v3::Refused),
+    RunCarried(v1::RunCarried),
+    SignedPolicyOffered(v1::SignedPolicyOffered),
+}
+impl ::std::convert::From<v1::ApplyStarted> for Event {
+    fn from(event: v1::ApplyStarted) -> Self {
+        Event::ApplyStarted(event)
+    }
+}
+impl ::std::convert::From<v1::ChannelClosed> for Event {
+    fn from(event: v1::ChannelClosed) -> Self {
+        Event::ChannelClosed(event)
+    }
 }
 impl ::std::convert::From<v1::Declared> for Event {
     fn from(event: v1::Declared) -> Self {
         Event::Declared(event)
+    }
+}
+impl ::std::convert::From<v1::PolicyLanded> for Event {
+    fn from(event: v1::PolicyLanded) -> Self {
+        Event::PolicyLanded(event)
+    }
+}
+impl ::std::convert::From<v1::PolicySigned> for Event {
+    fn from(event: v1::PolicySigned) -> Self {
+        Event::PolicySigned(event)
     }
 }
 impl ::std::convert::From<v1::Promoted> for Event {
@@ -77,24 +95,14 @@ impl ::std::convert::From<v1::Reported> for Event {
         Event::Reported(event)
     }
 }
-impl ::std::convert::From<v2::ApplyStarted> for Event {
-    fn from(event: v2::ApplyStarted) -> Self {
-        Event::ApplyStarted(event)
+impl ::std::convert::From<v1::RunCarried> for Event {
+    fn from(event: v1::RunCarried) -> Self {
+        Event::RunCarried(event)
     }
 }
-impl ::std::convert::From<v3::Declared> for Event {
-    fn from(event: v3::Declared) -> Self {
-        Event::V3Declared(event)
-    }
-}
-impl ::std::convert::From<v3::PolicySigned> for Event {
-    fn from(event: v3::PolicySigned) -> Self {
-        Event::PolicySigned(event)
-    }
-}
-impl ::std::convert::From<v3::Refused> for Event {
-    fn from(event: v3::Refused) -> Self {
-        Event::V3Refused(event)
+impl ::std::convert::From<v1::SignedPolicyOffered> for Event {
+    fn from(event: v1::SignedPolicyOffered) -> Self {
+        Event::SignedPolicyOffered(event)
     }
 }
 impl Event {
@@ -104,44 +112,50 @@ impl Event {
     /// The event's name, `v<N>.<Name>`.
     pub fn name(&self) -> &'static str {
         match self {
+            Event::ApplyStarted(_) => "v1.ApplyStarted",
+            Event::ChannelClosed(_) => "v1.ChannelClosed",
             Event::Declared(_) => "v1.Declared",
+            Event::PolicyLanded(_) => "v1.PolicyLanded",
+            Event::PolicySigned(_) => "v1.PolicySigned",
             Event::Promoted(_) => "v1.Promoted",
             Event::Published(_) => "v1.Published",
             Event::Refused(_) => "v1.Refused",
             Event::Reported(_) => "v1.Reported",
-            Event::ApplyStarted(_) => "v2.ApplyStarted",
-            Event::V3Declared(_) => "v3.Declared",
-            Event::PolicySigned(_) => "v3.PolicySigned",
-            Event::V3Refused(_) => "v3.Refused",
+            Event::RunCarried(_) => "v1.RunCarried",
+            Event::SignedPolicyOffered(_) => "v1.SignedPolicyOffered",
         }
     }
     /// The number of the event's version.
     pub fn version(&self) -> u32 {
         match self {
+            Event::ApplyStarted(_) => 1,
+            Event::ChannelClosed(_) => 1,
             Event::Declared(_) => 1,
+            Event::PolicyLanded(_) => 1,
+            Event::PolicySigned(_) => 1,
             Event::Promoted(_) => 1,
             Event::Published(_) => 1,
             Event::Refused(_) => 1,
             Event::Reported(_) => 1,
-            Event::ApplyStarted(_) => 2,
-            Event::V3Declared(_) => 3,
-            Event::PolicySigned(_) => 3,
-            Event::V3Refused(_) => 3,
+            Event::RunCarried(_) => 1,
+            Event::SignedPolicyOffered(_) => 1,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
     /// its type could not write it, which its check refuses.
     pub fn args(&self) -> ::serde_json::Value {
         let written = match self {
+            Event::ApplyStarted(event) => ::serde_json::to_value(event),
+            Event::ChannelClosed(event) => ::serde_json::to_value(event),
             Event::Declared(event) => ::serde_json::to_value(event),
+            Event::PolicyLanded(event) => ::serde_json::to_value(event),
+            Event::PolicySigned(event) => ::serde_json::to_value(event),
             Event::Promoted(event) => ::serde_json::to_value(event),
             Event::Published(event) => ::serde_json::to_value(event),
             Event::Refused(event) => ::serde_json::to_value(event),
             Event::Reported(event) => ::serde_json::to_value(event),
-            Event::ApplyStarted(event) => ::serde_json::to_value(event),
-            Event::V3Declared(event) => ::serde_json::to_value(event),
-            Event::PolicySigned(event) => ::serde_json::to_value(event),
-            Event::V3Refused(event) => ::serde_json::to_value(event),
+            Event::RunCarried(event) => ::serde_json::to_value(event),
+            Event::SignedPolicyOffered(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -185,8 +199,28 @@ impl Event {
             name: name.to_string(),
         };
         match name {
+            "v1.ApplyStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ApplyStarted)
+                    .map_err(|_| unread())
+            }
+            "v1.ChannelClosed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ChannelClosed)
+                    .map_err(|_| unread())
+            }
             "v1.Declared" => {
                 ::serde_json::from_value(args).map(Event::Declared).map_err(|_| unread())
+            }
+            "v1.PolicyLanded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PolicyLanded)
+                    .map_err(|_| unread())
+            }
+            "v1.PolicySigned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PolicySigned)
+                    .map_err(|_| unread())
             }
             "v1.Promoted" => {
                 ::serde_json::from_value(args).map(Event::Promoted).map_err(|_| unread())
@@ -202,24 +236,14 @@ impl Event {
             "v1.Reported" => {
                 ::serde_json::from_value(args).map(Event::Reported).map_err(|_| unread())
             }
-            "v2.ApplyStarted" => {
+            "v1.RunCarried" => {
                 ::serde_json::from_value(args)
-                    .map(Event::ApplyStarted)
+                    .map(Event::RunCarried)
                     .map_err(|_| unread())
             }
-            "v3.Declared" => {
+            "v1.SignedPolicyOffered" => {
                 ::serde_json::from_value(args)
-                    .map(Event::V3Declared)
-                    .map_err(|_| unread())
-            }
-            "v3.PolicySigned" => {
-                ::serde_json::from_value(args)
-                    .map(Event::PolicySigned)
-                    .map_err(|_| unread())
-            }
-            "v3.Refused" => {
-                ::serde_json::from_value(args)
-                    .map(Event::V3Refused)
+                    .map(Event::SignedPolicyOffered)
                     .map_err(|_| unread())
             }
             _ => {
@@ -239,7 +263,19 @@ impl Event {
         self.check()?;
         Ok(
             match self {
+                Event::ApplyStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ChannelClosed(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
                 Event::Declared(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PolicyLanded(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::PolicySigned(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::Promoted(event) => {
@@ -254,16 +290,10 @@ impl Event {
                 Event::Reported(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
-                Event::ApplyStarted(event) => {
+                Event::RunCarried(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
-                Event::V3Declared(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::PolicySigned(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::V3Refused(event) => {
+                Event::SignedPolicyOffered(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

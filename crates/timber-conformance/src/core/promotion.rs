@@ -1582,10 +1582,12 @@ fn the_change_signed_then_the_move_recorded(world: &FakeWorld) {
         [stable()],
         "the signed policy counts for another channel"
     );
+    let recorded = world.fakes.drive_store.signed_recorded();
+    let moved: Vec<_> = recorded.iter().map(|signed| &signed.channels[..]).collect();
     assert_eq!(
-        world.fakes.drive_store.signed_recorded().len(),
-        1,
-        "the drive store does not hold the signed policy"
+        moved,
+        [&[stable()][..]],
+        "the drive store does not hold the one signed policy with the channel it moves"
     );
     match world.moved_by(&world.promote_ask(STABLE, to("0.2.0")), crate::world::ALICE) {
         Ok(Promoted::Moved { waits: None, .. }) => {}

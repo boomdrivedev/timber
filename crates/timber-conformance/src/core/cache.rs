@@ -704,6 +704,7 @@ fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
                 store: world.store(),
                 notes: None,
                 link: None,
+                outputs: vec![],
             }),
         ),
         "the record's entry",

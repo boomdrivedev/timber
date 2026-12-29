@@ -599,13 +599,6 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             now,
         }),
         words().prop_map(|path| Why::KeptOther { path }),
-        (component(), channel_name(), check()).prop_map(|(component, channel, check)| {
-            Why::CheckNotKept {
-                component,
-                channel,
-                check,
-            }
-        }),
         prop::collection::vec(component(), 0..3)
             .prop_map(|declared| Why::WhichComponent { declared }),
         not_asked(),
@@ -904,8 +897,24 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
 
 fn publish() -> impl Strategy<Value = Publish> {
     use proptest::option::of;
-    let notes = of((of(words()), prop::collection::vec(revision(), 0..3))
-        .prop_map(|(last, commits)| NotesFrom { last, commits }));
+    let notes = of((
+        of(words()),
+        prop::collection::vec(revision(), 0..3),
+        words(),
+        any::<bool>(),
+        digest(),
+    )
+        .prop_map(|(last, commits, text, cut, digest)| VersionNotes {
+            from: NotesFrom { last, commits },
+            text,
+            cut,
+            digest,
+        }));
+    let output = (meta(), digest()).prop_map(|(meta, digest)| VersionOutput {
+        name: meta.name().clone(),
+        digest,
+        projection: meta.ecosystem().clone(),
+    });
     (
         component(),
         version(),
@@ -914,33 +923,31 @@ fn publish() -> impl Strategy<Value = Publish> {
         branch(),
         digest(),
         source(),
+        prop::collection::vec(output, 0..3),
         notes,
         of(envelope()),
     )
         .prop_map(
-            |(component, version, tag, revision, branch, index, store, notes, link)| Publish {
-                component,
-                version,
-                tag,
-                revision,
-                branch,
-                index,
-                store,
-                notes,
-                link,
+            |(component, version, tag, revision, branch, index, store, outputs, notes, link)| {
+                Publish {
+                    component,
+                    version,
+                    tag,
+                    revision,
+                    branch,
+                    index,
+                    store,
+                    outputs,
+                    notes,
+                    link,
+                }
             },
         )
 }
 
 fn refusal() -> impl Strategy<Value = ActRefused> {
     use proptest::option::of;
-    let act = prop::sample::select(vec![
-        Act::Publish,
-        Act::Accept,
-        Act::Promote,
-        Act::Apply,
-        Act::Policy,
-    ]);
+    let act = prop::sample::select(vec![Act::Publish, Act::Promote, Act::Apply, Act::Policy]);
     (
         act,
         of(branch()),
@@ -997,13 +1004,36 @@ fn policy_claim() -> impl Strategy<Value = PolicyClaim> {
         named_kind(),
         proptest::option::of(check()),
         proptest::option::of(installation()),
+        proptest::option::of(suite()),
+        proptest::option::of(soak_time()),
         prop::collection::vec(signer(), 0..2),
     )
-        .prop_map(|(kind, check, installation, signers)| PolicyClaim {
-            kind,
-            check,
-            installation,
-            signers,
+        .prop_map(
+            |(kind, check, installation, suite, soak_time, signers)| PolicyClaim {
+                kind,
+                check,
+                installation,
+                suite,
+                soak_time,
+                signers,
+            },
+        )
+}
+
+/// An installation's rules for agents' acts, an access named only where an
+/// act waits.
+fn agent_rules() -> impl Strategy<Value = AgentRules> {
+    (
+        promotion_policy(),
+        prop::collection::vec(team(), 0..2),
+        proptest::option::of(1..=60u32),
+    )
+        .prop_map(|(policy, approvers, minutes)| AgentRules {
+            policy,
+            approvers,
+            access: minutes
+                .filter(|_| policy == PromotionPolicy::Manual)
+                .map(|minutes| AccessTime::new(format!("{minutes}m"))),
         })
 }
 
@@ -1015,32 +1045,45 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         channel_name(),
         of(applied_by()),
         of(address()),
+        agent_rules(),
     )
-        .prop_map(|(component, installation, channel, applied_by, address)| {
-            PolicyInstallation {
+        .prop_map(
+            |(component, installation, channel, applied_by, address, agents)| PolicyInstallation {
                 component,
                 installation,
                 channel,
                 applied_by,
                 address,
-            }
-        });
+                agents,
+            },
+        );
     let channel = (
         component(),
         channel_name(),
         of(channel_name()),
+        prop::collection::vec(self::installation(), 0..2),
         prop::collection::vec(self::installation(), 0..2),
         of(promotion_policy()),
         prop::collection::vec(policy_claim(), 0..3),
         prop::collection::vec(team(), 0..2),
     )
         .prop_map(
-            |(component, channel, promotes_from, after, policy, require, approvers)| {
+            |(
+                component,
+                channel,
+                promotes_from,
+                after,
+                followers_see,
+                policy,
+                require,
+                approvers,
+            )| {
                 PolicyChannel {
                     component,
                     channel,
                     promotes_from,
                     after,
+                    followers_see,
                     policy,
                     require,
                     approvers,
@@ -1065,14 +1108,22 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
 
 /// A member's signed policy as the drive store holds it.
 pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
-    (branch(), revision(), digest(), envelope()).prop_map(|(branch, revision, policy, envelope)| {
-        SignedPolicy {
-            branch,
-            revision,
-            policy,
-            envelope,
-        }
-    })
+    (
+        branch(),
+        revision(),
+        digest(),
+        envelope(),
+        prop::collection::vec(channel(), 1..3),
+    )
+        .prop_map(
+            |(branch, revision, policy, envelope, channels)| SignedPolicy {
+                branch,
+                revision,
+                policy,
+                envelope,
+                channels,
+            },
+        )
 }
 
 /// The signed policies the drive store answers, and how they were read.

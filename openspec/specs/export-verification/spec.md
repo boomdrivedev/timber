@@ -257,17 +257,22 @@ alone, by the name that the store's own definition gives it, the one
 the store writes it under. An event whose name is none of the store's
 events that `verify` reads SHALL fail as a step, naming its event and
 its name, and SHALL never be passed over. An event of the store that
-carries no claim, a policy declared, an act refused or an apply's
-start, SHALL be no step.
+carries no claim, a policy declared, an act refused, an apply's start, a
+channel closed or a signed policy offered, SHALL be no step.
 
 #### Scenario: A signed policy under a name the store writes none under
 
-- **WHEN** timber's store holds an event `v1.PolicySigned`, which no version of the store's schema holds
+- **WHEN** timber's store holds an event `v2.PolicySigned`, which the store's schema does not hold
 - **THEN** the step fails, naming its event and its name, and the store does not hold
+
+#### Scenario: A carried run
+
+- **WHEN** timber's store holds a `v1.RunCarried` event, whose signature is sluice's and which `verify` does not read
+- **THEN** the step fails, naming its event and its name
 
 #### Scenario: An event that carries no claim
 
-- **WHEN** timber's store holds a `v2.ApplyStarted` event
+- **WHEN** timber's store holds a `v1.ApplyStarted` event
 - **THEN** it is no step, and the store holds where every other check holds
 
 ### Requirement: A promotion's predecessor is held before it
@@ -387,7 +392,7 @@ and no head is unproved.
 
 ### Requirement: A signed policy's step holds the digests it names
 
-For each `v3.PolicySigned` event of timber's store, `verify` SHALL check
+For each `v1.PolicySigned` event of timber's store, `verify` SHALL check
 that the digest the event names is its envelope's digest. It SHALL check
 that the envelope holds a claim of timber's form of the kind
 `policy_change`, and that the claim's subject is the policy digest the
@@ -396,18 +401,30 @@ event. Its signature SHALL be told as each step's is.
 
 #### Scenario: A signed policy as signed
 
-- **WHEN** a `v3.PolicySigned` event holds an envelope, its digest, and the policy digest that its claim is about
+- **WHEN** a `v1.PolicySigned` event holds an envelope, its digest, and the policy digest that its claim is about
 - **THEN** the step's digests hold, and its signature is told by the signers that the trusted root gives
 
 #### Scenario: A signed policy over another policy
 
-- **WHEN** a `v3.PolicySigned` event names a policy digest that is not its claim's subject
+- **WHEN** a `v1.PolicySigned` event names a policy digest that is not its claim's subject
 - **THEN** the step fails, naming its event and both digests
 
 #### Scenario: A move held as a signed policy
 
-- **WHEN** a `v3.PolicySigned` event holds the envelope of a promotion, under that envelope's digest
+- **WHEN** a `v1.PolicySigned` event holds the envelope of a promotion, under that envelope's digest
 - **THEN** the step fails, naming the claim's kind and its event's
+
+### Requirement: A policy's landing holds the digests it names
+
+For each `v1.PolicyLanded` event of timber's store, `verify` SHALL hold the
+event's digests as it holds a signed policy's, its claim of the kind
+`policy_landing`, and SHALL tell its signature as each step's is
+(`a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it`).
+
+#### Scenario: A policy's landing as signed
+
+- **WHEN** a `v1.PolicyLanded` event holds an envelope, its digest, and the policy digest that its claim is about
+- **THEN** the step's digests hold, and its signature is told by the signers that the trusted root gives
 
 ### Requirement: A trusted root's signer may name installations
 

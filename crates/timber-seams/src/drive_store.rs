@@ -17,10 +17,11 @@ use serde::{Deserialize, Serialize};
 use crate::domain::{Root, Tree};
 use crate::keys::Place;
 use crate::{
-    AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim, ClaimKind,
-    ComponentName, DeclaredInstallation, Digest, Envelope, Executor, InstallationAddress,
-    InstallationName, Name, PolicyChannels, PromotionPolicy, Read, RepositoryName, Required,
-    RequiredClaim, Revision, SeamResult, SignerId, Source, Team, Version,
+    AgentRules, AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim,
+    ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName, Envelope,
+    Executor, IndexMeta, InstallationAddress, InstallationName, Name, PolicyChannels,
+    PromotionPolicy, Read, RepositoryName, Required, RequiredClaim, Revision, SeamResult, SignerId,
+    SoakTime, Source, Suite, Team, Version, NOTES,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -221,22 +222,86 @@ pub struct Chain {
 /// What a version's notes were rendered from: the last release tag as
 /// the history spells it, and each commit's revision in the order the
 /// history gives them
-/// (a-versions-notes-are-rendered-by-the-version-rules-tool). Never the
-/// notes' text or their digest, which are the store's.
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotesFrom {
     pub last: Option<String>,
     pub commits: Vec<Revision>,
 }
 
+/// The most characters of a version's notes that a publish's record keeps,
+/// counted as UTF-16 code units.
+pub const MOST_NOTES: usize = 65_536;
+
+/// A version's notes as the record of its publish keeps them: what they were
+/// rendered from; their text as rendered at the offer, or its first part,
+/// which `cut` says; and the digest of the notes' artifact, as the version's
+/// index names it, which names the whole notes, cut or not
+/// (a-versions-notes-are-rendered-by-the-version-rules-tool).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionNotes {
+    #[serde(flatten)]
+    pub from: NotesFrom,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    pub digest: Digest,
+}
+
+impl VersionNotes {
+    /// The notes with as many whole lines of their text as [`MOST_NOTES`]
+    /// takes: the whole where it fits, and otherwise its first part, cut
+    /// after a line's end and never inside a line, so none where the first
+    /// line alone is longer. No version is refused for the length of its
+    /// notes.
+    pub fn kept(mut self) -> VersionNotes {
+        let (mut units, mut end) = (0, 0);
+        for line in self.text.split_inclusive('\n') {
+            units += line.encode_utf16().count();
+            if units > MOST_NOTES {
+                self.text.truncate(end);
+                self.cut = true;
+                return self;
+            }
+            end += line.len();
+        }
+        self
+    }
+}
+
+/// An output of a published version, as the version's index names it: the
+/// artifact's name in its ecosystem, its digest, and that ecosystem.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionOutput {
+    pub name: EcosystemName,
+    pub digest: Digest,
+    pub projection: Ecosystem,
+}
+
+impl VersionOutput {
+    /// Each output of the version whose index is `meta`, in the order it
+    /// names them; its notes, which it names as an artifact too, are none.
+    pub fn all_of(meta: &IndexMeta) -> Vec<VersionOutput> {
+        meta.artifacts()
+            .iter()
+            .filter(|artifact| artifact.meta.ecosystem().as_str() != NOTES)
+            .map(|artifact| VersionOutput {
+                name: artifact.meta.name().clone(),
+                digest: artifact.digest.clone(),
+                projection: artifact.meta.ecosystem().clone(),
+            })
+            .collect()
+    }
+}
+
 /// A publish of a version: the component, the version and its tag, the
 /// revision and branch it was published from, the index's digest and the
-/// store it was offered to, where the index names notes, what they were
-/// rendered from, and its signed link to its landing, whole, the
+/// store it was offered to, each output the index names, the notes where it
+/// names any, and its signed link to its landing, whole, the
 /// envelope as attached beside the index
 /// (every-publish-signs-a-link-to-its-landing,
 /// timbers-records-are-events-of-its-store-for-each-drive). It holds no
-/// artifact's bytes, no envelope but its link and no credential
+/// artifact's bytes but its notes' text, no envelope but its link and no credential
 /// (timber-keeps-no-credential). A publish is held once by its component
 /// and version, whatever link a later record of it carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,11 +313,11 @@ pub struct Publish {
     pub branch: Branch,
     pub index: Digest,
     pub store: Source,
-    /// None for an index offered with no notes.
+    pub outputs: Vec<VersionOutput>,
+    /// None for an index that names no notes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notes: Option<NotesFrom>,
-    /// None for a publish recorded before links, or rebuilt from an index
-    /// that carries none.
+    pub notes: Option<VersionNotes>,
+    /// None for a publish rebuilt from an index that carries none.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -279,13 +344,10 @@ pub struct InstallationReport {
 /// person's move or the policy's (a-channel-move-is-signed-by-whoever-makes-it),
 /// an apply, or the record of a signed policy
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
-/// `Accept` is kept for the refusals the gate recorded before timber
-/// signed no acceptance, and no act records it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {
     Publish,
-    Accept,
     Promote,
     Apply,
     Policy,
@@ -329,11 +391,12 @@ pub struct DeclaredPolicy {
 /// An installation of a declared policy: its component, the channel it
 /// follows, which is the one made for it where it waits or comes after
 /// another, what runs its apply where the policy names it
-/// (an-apply-runs-wherever-the-operator-binds-it), and its address where
+/// (an-apply-runs-wherever-the-operator-binds-it), its address where
 /// the policy gives one, as written
-/// (an-installations-address-is-declared-in-its-policy). An address
-/// counts in what a policy declares, so a policy that moves one alone is
-/// another policy.
+/// (an-installations-address-is-declared-in-its-policy), and its rules for
+/// an agent's act through a connection that names it, as the policy answers
+/// them (an-agents-act-passes-its-installations-rules). Each counts in what
+/// a policy declares, so a policy that moves one alone is another policy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyInstallation {
     pub component: ComponentName,
@@ -343,20 +406,20 @@ pub struct PolicyInstallation {
     pub applied_by: Option<AppliedBy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
+    pub agents: AgentRules,
 }
 
 /// A channel in force of a declared policy: its component, the channel
-/// of that component it is bound to or none, the installations it comes
-/// after, in the order the policy writes them
-/// (a-channel-is-its-component-and-its-name), and its gate in the gate's
+/// of that component it promotes from or none, the installations it comes
+/// after and those its followers see, each in the order the policy writes
+/// them (a-channel-is-its-component-and-its-name), and its gate in the gate's
 /// words (a-stores-gate-records-use-the-gates-words): `policy`, whether
 /// the policy's move moves it or it waits for a person's; `require`, each
 /// claim a move into it requires, the claims each version requires first
 /// and then its own, in the order a check judges them; and `approvers`,
 /// each team of the account its policy names, `@<name>`, none where it
-/// names none (every-gate-names-its-approvers-as-members). A channel
-/// recorded before the gate's words names no promotion policy, no claim
-/// and no approver, and its gate counts in what a policy declares.
+/// names none (every-gate-names-its-approvers-as-members). Its gate counts
+/// in what a policy declares.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PolicyChannel {
     pub component: ComponentName,
@@ -364,6 +427,8 @@ pub struct PolicyChannel {
     pub promotes_from: Option<ChannelName>,
     #[serde(default)]
     pub after: Vec<InstallationName>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followers_see: Vec<InstallationName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<PromotionPolicy>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -373,9 +438,10 @@ pub struct PolicyChannel {
 }
 
 /// A claim a declared policy's channel requires, as the drive store records
-/// it: its kind, the check it is for where it is a verdict, the
-/// installation it is a report of where it is a report, and the signers
-/// that may make it by the names the policy gives them. Who verifies a
+/// it: its kind, the check it is for where it is a verdict or a check, the
+/// installation it is a report of or a test ran on, the suite a test is of,
+/// the soak time of a soak, and the signers that may make it by the names
+/// the policy gives them. Who verifies a
 /// signer, and the artifacts a claim is asked of, are the landed policy's
 /// and are left out (a-stores-gate-records-use-the-gates-words).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -385,17 +451,22 @@ pub struct PolicyClaim {
     pub check: Option<Check>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installation: Option<InstallationName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite: Option<Suite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soak_time: Option<SoakTime>,
     pub signers: Vec<SignerId>,
 }
 
 impl PolicyClaim {
-    /// `claim` as recorded: its kind, check and installation, and each
-    /// signer by its name.
+    /// `claim` as recorded: each part it names, and each signer by its name.
     pub fn of(claim: &RequiredClaim) -> PolicyClaim {
         PolicyClaim {
             kind: claim.kind,
             check: claim.check.clone(),
             installation: claim.installation.clone(),
+            suite: claim.suite.clone(),
+            soak_time: claim.soak_time.clone(),
             signers: claim.signers.iter().map(|s| s.id.clone()).collect(),
         }
     }
@@ -404,8 +475,8 @@ impl PolicyClaim {
 impl DeclaredPolicy {
     /// The policy that `revision` of `branch` declares, made from the
     /// policy seam's answers: each installation with its channel's
-    /// component, and each channel in force with the channel it is bound
-    /// to, the installations it comes after and its gate: its promotion
+    /// component, and each channel in force with the channel it promotes
+    /// from, the installations it comes after and its gate: its promotion
     /// policy, `acceptance`, the claims each version requires, and then
     /// the claims of its own policy, which `policy_for` answers, and each
     /// team its policy names as its approvers
@@ -430,6 +501,7 @@ impl DeclaredPolicy {
                     channel: declared.channel.name.clone(),
                     promotes_from: declared.promotes_from.clone(),
                     after: declared.after.clone(),
+                    followers_see: declared.followers_see.clone(),
                     policy: Some(declared.policy),
                     require: acceptance
                         .iter()
@@ -455,6 +527,7 @@ impl DeclaredPolicy {
                     channel: installation.channel.name.clone(),
                     applied_by: installation.applied_by.clone(),
                     address: installation.address.clone(),
+                    agents: installation.agents.clone(),
                 })
                 .collect(),
             channels,
@@ -476,8 +549,9 @@ impl DeclaredPolicy {
 
 /// A member's signed policy as the drive store holds it: the branch whose
 /// landed revision it is of, that revision, the digest of the policy file
-/// there, which its claim is about, and its envelope as the member signed
-/// it (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// there, which its claim is about, its envelope as the member signed
+/// it, and each channel whose counted policy it moves, in the order the
+/// policy answers them (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedPolicy {
     pub branch: Branch,
@@ -485,6 +559,7 @@ pub struct SignedPolicy {
     pub policy: Digest,
     #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
+    pub channels: Vec<ChannelId>,
 }
 
 /// The signed policies the drive store holds, in the order recorded, and how
@@ -1014,6 +1089,8 @@ mod tests {
             kind,
             check: check.map(Check::new),
             installation: installation.map(InstallationName::new),
+            suite: None,
+            soak_time: None,
             signers: vec![SignerId::new(by)],
         }
     }
@@ -1138,6 +1215,7 @@ mod tests {
                     channel: ChannelName::new("beta"),
                     applied_by: Some(AppliedBy::Kind("timber/apply".into())),
                     address: Some(InstallationAddress::new("https://srv.acme.example")),
+                    agents: AgentRules::default(),
                 },
                 PolicyInstallation {
                     component: lib_.clone(),
@@ -1145,6 +1223,7 @@ mod tests {
                     channel: ChannelName::new("prod"),
                     applied_by: None,
                     address: None,
+                    agents: AgentRules::default(),
                 },
             ]
         );
@@ -1154,6 +1233,7 @@ mod tests {
             channel: ChannelName::new(name),
             promotes_from: promotes_from.map(ChannelName::new),
             after: vec![],
+            followers_see: vec![],
             policy: Some(policy),
             require: vec![verdict()],
             approvers: vec![],
@@ -1292,8 +1372,8 @@ mod tests {
     }
 
     /// A channel's gate is written in the gate's words and reads back the
-    /// same, and a channel's JSON that names none of them, one recorded
-    /// before them, reads as no promotion policy, no claim and no approver
+    /// same, and a channel's JSON that names none of them reads as no
+    /// promotion policy, no claim and no approver
     /// (a-stores-gate-records-use-the-gates-words).
     #[test]
     fn each_record_and_answer_round_trips_through_json() {
@@ -1315,21 +1395,20 @@ mod tests {
         assert!(beta.get("approvers").is_none(), "{written}");
         round_trip(Record::Policy(policy));
 
-        let before: PolicyChannel = serde_json::from_value(json!({
+        let ungated: PolicyChannel = serde_json::from_value(json!({
             "component": "lib",
             "channel": "stable",
             "promotes_from": "beta",
             "after": [],
         }))
         .unwrap();
-        assert_eq!(before.policy, None);
-        assert!(before.require.is_empty());
-        assert!(before.approvers.is_empty());
+        assert_eq!(ungated.policy, None);
+        assert!(ungated.require.is_empty());
+        assert!(ungated.approvers.is_empty());
     }
 
     /// A policy's installation writes its address as given under
-    /// `address`, and one with none writes no `address` key, so a policy
-    /// of before reads and writes back the same
+    /// `address`, and one with none writes no `address` key
     /// (an-installations-address-is-declared-in-its-policy).
     #[test]
     fn a_policys_installation_writes_its_address_or_no_key() {
@@ -1342,6 +1421,7 @@ mod tests {
                 channel: ChannelName::new("beta"),
                 applied_by: None,
                 address: address.map(InstallationAddress::new),
+                agents: AgentRules::default(),
             }],
             channels: vec![],
         };

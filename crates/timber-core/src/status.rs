@@ -200,7 +200,10 @@ pub(crate) fn versions_held(
     let mut components: Vec<Versions> = Vec::new();
     for entry in entries {
         let shown = Shown {
-            notes: entry.notes.as_ref().map(|noted| notes_of(&entry, noted)),
+            notes: entry
+                .notes
+                .as_ref()
+                .map(|notes| notes_of(&entry, &notes.from)),
             runs: None,
             entry,
         };

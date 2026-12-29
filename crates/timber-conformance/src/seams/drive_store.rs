@@ -39,12 +39,12 @@
 //! each-store-writes-its-signed-head-into-the-ledger).
 
 use timber_seams::{
-    Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldAddress, HeldReport,
-    InstallationAddress, InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel,
-    PolicyClaim, PolicyInstallation, PromotionPolicy, Publish, Read, Record, RepositoryName,
-    Revision, Seam, SeamError, SeamResult, Signature, SignedPolicy, SignerId, Source, Team,
-    Version, Why, IN_TOTO,
+    Act, ActRefused, AgentRules, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check,
+    ClaimKind, ComponentName, DeclaredPolicy, Digest, DriveStore, Ecosystem, EcosystemName,
+    Envelope, HeldAddress, HeldReport, InstallationAddress, InstallationName, InstallationReport,
+    Link, NotesFrom, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Publish,
+    Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signature, SignedPolicy,
+    SignerId, Source, Team, Version, VersionNotes, VersionOutput, Why, IN_TOTO,
 };
 
 use timber_seams::{Address, Claim, Moved, Origin, Promotion, Satisfied};
@@ -547,7 +547,7 @@ fn two_components_channels_of_one_name(rig: &dyn DriveStoreRig) {
 }
 
 /// A publish of `version` of `component`, from revision `4f2a9c1` on
-/// `main`, its notes rendered from one commit.
+/// `main`, with one output and its notes rendered from one commit.
 fn publish(component: &str, version: &str) -> Publish {
     Publish {
         component: ComponentName::new(component),
@@ -557,9 +557,19 @@ fn publish(component: &str, version: &str) -> Publish {
         branch: Branch::new("main"),
         index: Digest::of(format!("{component} {version}'s index").as_bytes()),
         store: Source::new(Seam::Store, "registry, ghcr.io/acme/app"),
-        notes: Some(NotesFrom {
-            last: None,
-            commits: vec![Revision::new("4f2a9c1")],
+        outputs: vec![VersionOutput {
+            name: EcosystemName::new(component),
+            digest: Digest::of(format!("{component} {version}").as_bytes()),
+            projection: Ecosystem::new("npm"),
+        }],
+        notes: Some(VersionNotes {
+            from: NotesFrom {
+                last: None,
+                commits: vec![Revision::new("4f2a9c1")],
+            },
+            text: format!("## {version}\n"),
+            cut: false,
+            digest: Digest::of(format!("{component} {version}'s notes").as_bytes()),
         }),
         link: None,
     }
@@ -859,6 +869,7 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
         policy: None,
         require: vec![],
         approvers: vec![],
+        followers_see: vec![],
     }];
     declared.extend_from_slice(channels);
     DeclaredPolicy {
@@ -870,6 +881,7 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
             channel: ChannelName::new("beta"),
             applied_by: Some(AppliedBy::Kind("timber/apply".into())),
             address: None,
+            agents: AgentRules::default(),
         }],
         channels: declared,
     }
@@ -885,6 +897,7 @@ fn eu() -> PolicyChannel {
         policy: None,
         require: vec![],
         approvers: vec![],
+        followers_see: vec![],
     }
 }
 
@@ -1017,6 +1030,8 @@ fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> 
         check: Some(Check::new("test")),
         installation: None,
         signers: vec![SignerId::new("landing")],
+        suite: None,
+        soak_time: None,
     };
     let mut gated = policy(
         revision,
@@ -1028,6 +1043,7 @@ fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> 
             policy: Some(stable_policy),
             require: vec![verdict.clone()],
             approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
+            followers_see: vec![],
         }],
     );
     gated.channels[0].policy = Some(PromotionPolicy::Auto);
@@ -1318,6 +1334,7 @@ fn signed_policy(rig: &dyn DriveStoreRig, revision: &str, n: u32) -> SignedPolic
         revision: Revision::new(revision),
         policy: Digest::of(format!("the policy at {revision}").as_bytes()),
         envelope: rig.promotion(&stable(), n),
+        channels: vec![],
     }
 }
 

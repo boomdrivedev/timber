@@ -1600,8 +1600,7 @@ The drive store SHALL record, with each installation of a policy it is given,
 the installation's address, or none, and SHALL answer the policies it
 holds with each installation's address as recorded
 (`an-installations-address-is-declared-in-its-policy`, 65, 136). A
-policy recorded with no address, as one recorded before addresses,
-SHALL answer each of its installations with none.
+policy recorded with no address SHALL answer each of its installations with none.
 
 #### Scenario: A policy with an address recorded and read back
 
@@ -1637,9 +1636,9 @@ The drive store SHALL record, with each channel of a policy it is given, the
 channel's promotion policy, the claims a move into it requires and the
 teams it names as its approvers, each `@<name>`, and SHALL answer the policies it
 holds with each channel's gate as recorded
-(`a-stores-gate-records-use-the-gates-words`, 65, 136). A policy
-recorded before the gate's words SHALL answer each of its channels with
-no promotion policy, no claim and no approver.
+(`a-stores-gate-records-use-the-gates-words`, 65, 136). A channel
+recorded with no gate SHALL be answered with no promotion policy, no claim
+and no approver.
 
 #### Scenario: A policy's gates recorded and read back
 
@@ -1673,11 +1672,6 @@ whose gates are the newest's SHALL be answered held and written once
 
 - **WHEN** a policy whose `stable` names the team `@release` is recorded, and then the same policy whose `stable` names `@release` and `@ops`
 - **THEN** the drive store answers two policies, the second naming both teams
-
-#### Scenario: A policy recorded before the gate's words
-
-- **WHEN** the drive store holds a policy recorded before the gate's words, and the same installations and channels are recorded with their gates
-- **THEN** the record answers held, and the drive store answers two policies, the second with each channel's gate
 
 #### Scenario: The same gates declared by two landings
 

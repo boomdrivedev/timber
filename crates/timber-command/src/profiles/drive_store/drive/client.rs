@@ -740,6 +740,7 @@ mod tests {
             store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
+            outputs: vec![],
         }
     }
 
@@ -759,6 +760,7 @@ mod tests {
                 channel: ChannelName::new("beta"),
                 applied_by: Some(AppliedBy::Kind("timber/apply".into())),
                 address: None,
+                agents: timber_seams::AgentRules::default(),
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
@@ -768,6 +770,7 @@ mod tests {
                 policy: None,
                 require: vec![],
                 approvers: vec![],
+                followers_see: vec![],
             }],
         }
     }
@@ -789,6 +792,7 @@ mod tests {
                     material: None,
                 },
             ),
+            channels: vec![],
         }
     }
 

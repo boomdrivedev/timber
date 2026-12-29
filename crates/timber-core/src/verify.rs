@@ -358,7 +358,7 @@ fn counted_entries(
 /// artifact of one layer there, or bytes that are not text
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn notes_at(read: &dyn Store, digest: &Digest) -> SeamResult<VerifiedNotes> {
+pub(crate) fn notes_at(read: &dyn Store, digest: &Digest) -> SeamResult<VerifiedNotes> {
     let store = Source::new(Seam::Store, BOUND);
     let what = format!("the notes {digest}");
     let layer = match read.read(digest)? {
