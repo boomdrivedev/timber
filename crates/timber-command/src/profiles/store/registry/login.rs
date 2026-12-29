@@ -522,22 +522,28 @@ mod tests {
     }
 
     /// The registry opens the upload itself, and sends the first part to
-    /// another host, whose answer gives the address of the second one.
+    /// another host, whose answer gives the address of the second one. The
+    /// largest part is 1 MiB, the least that a file is sent in parts by.
     #[test]
     fn a_parts_next_address_that_another_host_names_is_refused() {
+        const PART: usize = 1024 * 1024;
+        let file = [vec![b'a'; PART], vec![b'b']].concat();
         for given in ["https://third.example/next?key=signed-key", "/next"] {
             let (bytes, parts) = host("https://bytes.example", move |_| {
                 reply("202 Accepted", &format!("location: {given}\r\n"), "")
             });
-            let to = format!("location: {bytes}/up?key=signed-key\r\noci-chunk-max-length: 2\r\n");
+            let to =
+                format!("location: {bytes}/up?key=signed-key\r\noci-chunk-max-length: {PART}\r\n");
             let (registry, asked) = host(FAR, move |_| reply("202 Accepted", &to, ""));
             let put = bound(&registry, |store| {
-                store.upload(IN, &Digest::of(b"site"), b"site")
+                store.upload(IN, &Digest::of(&file), &file)
             });
             refusal(put, &registry, &format!("{bytes}/up"));
             let parts = parts.lock().unwrap();
-            let sent: Vec<_> = parts.iter().map(|(_, login, body)| (login, body)).collect();
-            assert_eq!(sent, [(&None, &b"si".to_vec())], "{given}");
+            let sent: Vec<_> = parts.iter().map(|(_, login, b)| (login, b.len())).collect();
+            assert_eq!(sent, [(&None, PART)], "{given}");
+            let first = parts[0].2 == file[..PART];
+            assert!(first, "{given}: the part is not the file's first 1 MiB");
             assert_eq!(asked.lock().unwrap().len(), 1, "{given}");
         }
     }
