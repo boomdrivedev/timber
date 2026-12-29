@@ -1,71 +1,46 @@
 # Verification
 
-Head read: `fbddf32054`, against `bolt/timber-next`.
+Head read: `46543d85af`, against `origin/bolt/timber-next` at `f236d05a7a`.
 
-**Outcome: the work falls short of one requirement. The change is not
-archived.** No test result stands behind this report.
+**Outcome: the work holds by reading, and the checks that the gate names
+pass. No test was run here: the tests are owed on the Mac Studio.**
 
 ## Checks
 
 | Check | Outcome |
 |---|---|
-| `sluice exec bolt/timber-next` | Started once and ended by this stage before any check finished: `stopped: the run was ended; nothing recorded`. boomdrive-ops directed that no tests run on this computer. It had reached `cli:lint`, with no failure shown. |
-| `openspec instructions apply --change a-policy-says-what-starts-a-publish --json` | 17 of 17 tasks done |
+| `sluice exec bolt/timber-next`, once | exit 0: `passed: 11 tasks`, `recorded 11 results under their keys for 46543d8`. They are lint and type checks, `root:commits` and `nix:typecheck` among them, and no test. |
+| `openspec instructions apply --change a-policy-says-what-starts-a-publish --json` | 18 of 18 tasks done |
 | `openspec validate a-policy-says-what-starts-a-publish --strict` | valid, exit 0 |
 
 **Owed, on the Mac Studio, on the bolt's newest head:** the whole tests, among
-them each check that `tasks.md` names, and the format, lint and type checks of
-the projects that the change touches. None of them has a result here.
+them each test run and site build that `tasks.md` names as a check. By
+boomdrive-ops' direction, tests of a next bolt run there and not on this
+computer. The ticks in `tasks.md` are no evidence that those runs passed.
 
-The rest of this report comes from reading the code, the tests and the
-documents.
-
-## Found
-
-### 1. A publish of a named revision passes the refusal of `codebuild` where the branch's local head has not landed
-
-Requirement: "timber starts no build in AWS, and does not take its place", in
-`release-binding`. Where the policy at the branch's landed head names
-`codebuild`, `timber publish` SHALL be refused, "with a revision or none".
-
-- `at_head` in `crates/timber-command/src/commands/in_aws.rs` reads the local
-  branch's head and gives none where that head has not landed, or where the
-  checkout holds no such local branch. `publish` there then answers `Ok`.
-- The comment there leaves such a case "to the act itself, whose answer it is".
-  With no revision that holds: `release::run` refuses an unlanded head. With a
-  revision it does not: `publishing` in `crates/timber-core/src/publish.rs`
-  checks that the named revision landed, and never the branch's head.
-- So on a `main` with one commit that is not pushed, where the landed policy
-  names `codebuild`, `timber publish <landed revision>` goes on to sign and
-  publish on the computer. The same holds in a checkout with no local `main`.
-- No test covers it. `codebuild_named_for_a_publish_refuses_it_before_anything_is_asked`
-  has a landed head, and `codebuild_that_cannot_be_read_is_left_to_the_core`
-  has a policy that can't be read.
-
-To settle it: judge the binding also where the local head is unlanded or
-missing, such as at the named revision once it is landed, and add a test of
-`timber publish <landed revision>` over an unlanded head and over no local
-branch.
-
-The same read has a second effect to look at with it. With no revision, the
-commit to publish comes from the landing, which is the remote's where one is
-bound, and the binding comes from the local head. A checkout whose local `main`
-is behind publishes the newest commit under the older `[publish]`, so a
-`codebuild` that the newest commit lands is not seen.
-
-### 2. A broken sentence in a comment
-
-`crates/timber-fakes/src/policy.rs`, the module's comment, now reads "The What
-starts a publish, with a build's project and region, is what a test sets". The
-"The" belonged to the sentence on the tools told of each deploy.
+What follows comes from reading the code, the tests and the documents.
 
 ## Requirements read
 
 | Spec | Reading |
 |---|---|
-| `policy-file` | Met by the code. Each scenario has a test or a snapshot. |
-| `seam-contracts`, `seam-fakes`, `conformance-suite` | Met by the code. The policy's group declares the scenario for both rigs. |
-| `command-line` | Met by the code |
-| `actions-workflow` | Met by the code. The snapshot of a publish elsewhere holds the dispatch alone. |
-| `policy-check` | Met by the code |
-| `release-binding` | Met by the code but for finding 1 |
+| `policy-file` | Met. `codebuild` is a `ci`, and `setup_of` takes a setup for `github-actions` alone. Each scenario has a test or a snapshot. |
+| `release-binding`, the tables | Met. `release_of` and `codebuild_of` refuse each wrong form, with a file and a snapshot for each. |
+| `release-binding`, `timber policy` | Met, as text and as JSON |
+| `release-binding`, a publish with no revision | Met. `release::run` takes the newest landing from its source, publishes, and then makes each move. A component counts as touched since its own last release tag, so one that only an earlier merge touched is published too. |
+| `release-binding`, a second start | Met. `follow_once` leaves out a channel that held the version and was moved from it. |
+| `release-binding`, no build started in AWS | Met. Both commands refuse before a signer, a store, a target or a person is asked. |
+| `release-binding`, the policy of the newest landing | Met. `at_newest` in `in_aws.rs` reads the newest landing, then the checkout's landed head, then the revision named. Tests hold an unlanded head, no local branch, a checkout that is behind and a newest landing that can't be read. |
+| `seam-contracts`, `seam-fakes`, `conformance-suite` | Met. The policy's group has the scenario, and both rigs declare it. |
+| `command-line` | Met. With a revision the answer has its earlier form, and no channel moves. |
+| `actions-workflow` | Met. A publish elsewhere leaves the dispatch alone, and only the installations of GitHub's own service are served. |
+| `policy-check` | Met |
+
+## Noted, and no requirement broken
+
+In a checkout whose local branch is behind, `timber publish` with no revision
+publishes the newest landing, and its moves read the policy at the local
+branch's head, as `timber follow` does. So a channel or a component that only
+the newer landing declares gets its move once the checkout is brought up to
+date. No test publishes from such a checkout with a policy that lets it, and
+the guide does not say to update the checkout first.
