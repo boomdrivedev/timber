@@ -650,6 +650,20 @@ pub trait DriveStore {
     /// and unreadable naming a record that cannot be read, never absent.
     fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
 
+    /// What the drive store took of `repository` before its claims had the
+    /// names, and each address that the links and moves it holds name, made
+    /// by [`crate::Taken::of`] from its records in the order recorded: of the
+    /// repository it is bound for, across its roots, and of another
+    /// repository of its drive, from that one's records alone. A drive store
+    /// that is not taught it is unreadable, so nothing counts by it.
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<crate::Taken> {
+        Err(crate::SeamError::unreadable(
+            &Source::new(crate::Seam::DriveStore, "untaught"),
+            format!("what it took of {repository} before the names"),
+            Some("this drive store does not answer it".into()),
+        ))
+    }
+
     /// Every policy the drive store holds of the repository, under the root it
     /// is bound for, in the order recorded, each as recorded; absent where
     /// it holds none, and unreadable naming a record that cannot be read,

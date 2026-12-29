@@ -113,6 +113,17 @@ pub trait Roots {
     /// left for the bound one, reading past the mark naming the bound
     /// one.
     fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft>;
+    /// The address of the repository of the binding's checkout, as its
+    /// landing's remote is written, or none where it has none. A binding that
+    /// is not taught it is unreadable, and never one with no address
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    fn address(&self) -> SeamResult<Option<crate::Address>> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::Host, "untaught"),
+            "the repository's address",
+            Some("this binding does not answer it".into()),
+        ))
+    }
 }
 
 /// A root the repository left, bound: its store, which reads past the mark

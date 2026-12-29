@@ -627,6 +627,15 @@ impl DriveStore for Client {
         self.ask(false, Ask::Refusals)
     }
 
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.ask(
+            false,
+            Ask::Taken {
+                of: repository.clone(),
+            },
+        )
+    }
+
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.ask(false, Ask::Policies)
     }

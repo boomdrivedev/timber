@@ -168,6 +168,11 @@ pub enum Ask {
         component: ComponentName,
     },
     Refusals,
+    /// A serving process of the same protocol from before this ask answers
+    /// that it does not read, and then nothing counts by it.
+    Taken {
+        of: RepositoryName,
+    },
     Policies,
     SignedPolicies,
     Place {
@@ -349,6 +354,7 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
             component,
         } => value(drive_store.reports(&installation, &component)?),
         Ask::Refusals => value(drive_store.refusals()?),
+        Ask::Taken { of } => value(drive_store.taken(&of)?),
         Ask::Policies => value(drive_store.policies()?),
         Ask::SignedPolicies => value(drive_store.signed_policies()?),
         Ask::Place { envelope } => value(drive_store.place(&envelope)?),

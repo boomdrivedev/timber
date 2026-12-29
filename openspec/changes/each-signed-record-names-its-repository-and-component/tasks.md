@@ -17,11 +17,11 @@ stand on both bases"). New tests stand in new files where they can.
 
 ## 2. The store and the binding answer what a check needs
 
-- [ ] 2.1 Add `DriveStore::taken(repository)`, whose own answer is unreadable, and the pure function that makes `Taken` from the records in their order. Test both sorts of claim, each kind, a claim that says none, and an address that does not end in its root. Check: `sluice exec main -- moon run seams:test-files -- names_taken_`
-- [ ] 2.2 Answer it in the fake, with the scenarios of `seam-contracts` in the conformance suite's drive store, another repository of the drive among them. Check: `sluice exec main -- moon run conformance:test-files -- --test suite the_fake_drive_store_keeps_the_drive_stores_contract`
-- [ ] 2.3 Answer it in the drive's profile, across the bound repository's roots, through its client and the serving process's store, and unreadable where no drive store is bound. Check: `sluice exec main -- moon run command:test-files -- --lib profiles::drive_store::drive::live::tests::names_`
-- [ ] 2.4 Add `Roots::address`, whose own answer is unreadable, and answer it in the host's binding from the landing's remote: a detached checkout, `[landing] remote`, no remote, and a git configuration that can't be read. Check: `sluice exec main -- moon run command:test-files -- --lib bindings::tests::names_`
-- [ ] 2.5 Answer an address that a test can change in the fakes' roots, and have the fakes' signer name a claim that a test leaves unnamed, unless the test asks for one without the names. Check: `sluice exec main -- moon run fakes:test-files -- names_`
+- [x] 2.1 Add `DriveStore::taken(repository)`, whose own answer is unreadable, and the pure function that makes `Taken` from the records in their order. Test both sorts of claim, each kind, a claim that says none, and an address that does not end in its root. Check: `sluice exec main -- moon run seams:test-files -- names_taken_`
+- [x] 2.2 Answer it in the fake, with the scenarios of `seam-contracts` in the conformance suite's drive store, another repository of the drive among them. Check: `sluice exec main -- moon run conformance:test-files -- --test suite the_fake_drive_store_keeps_the_drive_stores_contract`
+- [x] 2.3 Answer it in the drive's profile, across the bound repository's roots, through its client and the serving process's store, and unreadable where no drive store is bound. Check: `sluice exec main -- moon run command:test-files -- --lib profiles::drive_store::drive::live::tests::names_`
+- [x] 2.4 Add `Roots::address`, whose own answer is unreadable, and answer it in the host's binding from the landing's remote: a detached checkout, `[landing] remote`, no remote, and a git configuration that can't be read. Check: `sluice exec main -- moon run command:test-files -- --lib bindings::tests::names_`
+- [x] 2.5 Answer an address that a test can change in the fakes' roots, and have the fakes' signer name a claim that a test leaves unnamed, unless the test asks for one without the names. Check: `sluice exec main -- moon run fakes:test-files -- names_`
 
 ## 3. Each claim is held to its names
 

@@ -447,6 +447,7 @@ mod tests {
         };
         let signer = FakeSigner::new();
         signer.hold(&host);
+        signer.unnamed();
         let claim = made(ClaimKind::Promotion);
         for form in Form::ALL {
             let envelope = signed_in(form, || signer.sign(&claim, &host).unwrap());

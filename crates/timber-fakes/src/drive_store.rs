@@ -26,6 +26,8 @@ use timber_seams::{
     StoreSync, Why,
 };
 
+use timber_seams::{Claim, ClaimKind, NamedRepository, Taken, Took};
+
 use crate::{Fake, Fault, Times, NOW};
 
 /// The store, the drive and the host that the fake places each envelope in.
@@ -54,6 +56,7 @@ pub enum DriveStoreOp {
     Published,
     Reports,
     Refusals,
+    Taken,
     Policies,
     SignedPolicies,
     Place,
@@ -127,6 +130,12 @@ pub struct DriveStoreState {
     reports: Vec<InstallationReport>,
     refusals: Vec<ActRefused>,
     policies: Vec<DeclaredPolicy>,
+    /// Every promotion held, of whichever channel, in the order held.
+    moves: Vec<Envelope>,
+    /// The roots that the core last handed the store, oldest first.
+    across: Vec<RepositoryName>,
+    /// The records of each other repository of the drive.
+    beside: BTreeMap<RepositoryName, Vec<Record>>,
     signed: Vec<SignedPolicy>,
     reported: BTreeMap<(InstallationName, ComponentName), (Vec<HeldReport>, u64)>,
     signed_answered: Option<u64>,
@@ -145,6 +154,51 @@ impl DriveStoreState {
             0 => fake_root(size),
             times => words_root(&format!("fake tree {size} rebuilt {times}")),
         }
+    }
+
+    /// Each promotion of the chains that `moves` lacks added to it: called
+    /// before each append, so a chain holds at most what one act left.
+    fn settle(&mut self) {
+        for link in self.chains.values().flatten() {
+            if !self.moves.contains(&link.promotion) {
+                self.moves.push(link.promotion.clone());
+            }
+        }
+    }
+
+    /// What the store took of `repository`, as [`Taken::of`] makes it: of
+    /// another repository of the drive from its own records, and else from
+    /// the store's own, each held under the root that its claim names among
+    /// those the store reads across, and under `repository` where it names
+    /// none of them.
+    fn taken(&mut self, repository: &RepositoryName) -> Taken {
+        self.settle();
+        if let Some(records) = self.beside.get(&repository.lowercased()) {
+            return Taken::of(records.iter().filter_map(|record| took(repository, record)));
+        }
+        let own = self
+            .publishes
+            .iter()
+            .cloned()
+            .map(Record::Publish)
+            .chain(self.reports.iter().cloned().map(Record::Report))
+            .chain(self.signed.iter().cloned().map(Record::SignedPolicy))
+            .collect::<Vec<_>>();
+        let moves = self.moves.iter().map(|envelope| Took {
+            root: repository,
+            kind: ClaimKind::Promotion,
+            publishes: None,
+            envelope: Some(envelope),
+        });
+        let held = own.iter().filter_map(|record| took(repository, record));
+        Taken::of(moves.chain(held).map(|mut held| {
+            let named = held.envelope.and_then(Claim::from_envelope);
+            if let Some(NamedRepository::At(address)) = named.map(|claim| claim.names()) {
+                let root = self.across.iter().find(|root| address.ends_in(root));
+                held.root = root.unwrap_or(repository);
+            }
+            held
+        }))
     }
 
     /// The latest moment the drive store answered from the source: its read,
@@ -181,6 +235,9 @@ impl Default for DriveStoreState {
             reports: Vec::new(),
             refusals: Vec::new(),
             policies: Vec::new(),
+            moves: Vec::new(),
+            across: Vec::new(),
+            beside: BTreeMap::new(),
             signed: Vec::new(),
             reported: BTreeMap::new(),
             signed_answered: None,
@@ -218,7 +275,30 @@ fn fork(chain: &[Link]) -> Option<Why> {
     })
 }
 
+/// The claim that `record` holds under `root`, none where it holds none.
+fn took<'a>(root: &'a RepositoryName, record: &'a Record) -> Option<Took<'a>> {
+    let (kind, publishes, envelope) = match record {
+        Record::Publish(p) => (ClaimKind::Link, Some(&p.index), p.link.as_ref()),
+        Record::Report(r) => (ClaimKind::Report, None, Some(&r.envelope)),
+        Record::SignedPolicy(s) => (ClaimKind::PolicyChange, None, Some(&s.envelope)),
+        Record::Refusal(_) | Record::Policy(_) => return None,
+    };
+    Some(Took {
+        root,
+        kind,
+        publishes,
+        envelope,
+    })
+}
+
 impl FakeDriveStore {
+    /// `record` held as `repository`'s, another one of the store's drive.
+    pub fn record_beside(&self, repository: &RepositoryName, record: &Record) {
+        let mut state = self.state();
+        let held = state.beside.entry(repository.lowercased()).or_default();
+        held.push(record.clone());
+    }
+
     pub fn new() -> Self {
         Fake::with(Seam::DriveStore, DriveStoreState::default())
     }
@@ -419,6 +499,7 @@ impl DriveStore for FakeDriveStore {
             given,
             format!("the chain of {channel}"),
             |s, source| {
+                s.settle();
                 if let Some(words) = &s.unreachable {
                     let what = format!("the chain of {channel}");
                     return Err(SeamError::unreadable(source, what, Some(words.clone())));
@@ -669,6 +750,19 @@ impl DriveStore for FakeDriveStore {
         )
     }
 
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<Taken> {
+        let what = format!("what the store took of {repository} before the names");
+        self.ask(
+            DriveStoreOp::Taken,
+            json!({ "repository": repository }),
+            what.clone(),
+            |s, source| match s.never_read() {
+                Some(words) => Err(SeamError::unreadable(source, what, Some(words.clone()))),
+                None => Ok(s.taken(repository)),
+            },
+        )
+    }
+
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.ask(
             DriveStoreOp::Policies,
@@ -828,14 +922,18 @@ impl DriveStore for FakeDriveStore {
         })
     }
 
-    /// Records the roots handed, and reads every chain as one root's: the
-    /// fake keeps one repository's records.
+    /// Keeps the roots handed, by which it tells the root of each claim that
+    /// names one, and reads every chain as one root's: the fake keeps one
+    /// repository's records.
     fn across(&self, roots: &[RepositoryName]) {
         let _ = self.ask(
             DriveStoreOp::Across,
             json!({ "roots": roots }),
             "the roots",
-            |_, _| Ok(()),
+            |s, _| {
+                s.across = roots.to_vec();
+                Ok(())
+            },
         );
     }
 }

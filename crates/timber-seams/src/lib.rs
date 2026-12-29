@@ -95,6 +95,7 @@ pub mod shared;
 pub mod signer;
 pub mod standing;
 pub mod store;
+pub mod taken;
 pub mod target;
 pub mod tool;
 
@@ -125,6 +126,7 @@ pub use shared::*;
 pub use signer::*;
 pub use standing::*;
 pub use store::*;
+pub use taken::*;
 pub use target::*;
 pub use tool::*;
 

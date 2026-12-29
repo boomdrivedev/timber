@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
-use timber_seams::{RepositoryName, RootLeft, Roots, Seam, SeamError, SeamResult, Source};
+use timber_seams::{Address, RepositoryName, RootLeft, Roots, Seam, SeamError, SeamResult, Source};
 
 use crate::{Fake, FakeDriveStore, FakeStore, PROFILE};
 
@@ -15,14 +15,36 @@ use crate::{Fake, FakeDriveStore, FakeStore, PROFILE};
 pub enum RootsOp {
     Bound,
     Left,
+    Address,
 }
 
-/// The root bound, and each root left's store and drive store by the root
+/// The address that the fakes' repository has until a test gives another:
+/// what [`FakeRoots`] answers, and what a [`crate::FakeSigner`] names a
+/// claim with that a test leaves unnamed.
+pub const ADDRESS: &str = "https://github.com/acme/app";
+
+/// [`ADDRESS`] as a repository's address.
+pub fn address() -> Address {
+    Address::parse(ADDRESS).expect("the fakes' address")
+}
+
+/// The root bound, the address, none for a repository with none, and each root left's store and drive store by the root
 /// lowercased, as two roots differing only in case are one.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct RootsState {
     bound: Option<RepositoryName>,
+    address: Option<Address>,
     left: BTreeMap<RepositoryName, (FakeStore, FakeDriveStore)>,
+}
+
+impl Default for RootsState {
+    fn default() -> Self {
+        RootsState {
+            bound: None,
+            address: Some(address()),
+            left: BTreeMap::new(),
+        }
+    }
 }
 
 /// Roots in memory, answering as the host's bindings
@@ -36,7 +58,8 @@ impl Default for FakeRoots {
 }
 
 impl FakeRoots {
-    /// No root bound and no root left bound.
+    /// No root bound, no root left bound, and the repository at
+    /// [`ADDRESS`].
     pub fn new() -> Self {
         Fake::with(Seam::Host, RootsState::default())
     }
@@ -44,6 +67,11 @@ impl FakeRoots {
     /// `root` answered as the root the store is bound for.
     pub fn bind(&self, root: &RepositoryName) {
         self.state().bound = Some(root.clone());
+    }
+
+    /// The repository is at `address` from now, or has none.
+    pub fn set_address(&self, address: Option<Address>) {
+        self.state().address = address;
     }
 
     /// `from`, a root the repository left, bound with `store` and
@@ -68,6 +96,13 @@ impl Roots for FakeRoots {
         })
     }
 
+    fn address(&self) -> SeamResult<Option<Address>> {
+        let what = "the repository's address";
+        self.ask(RootsOp::Address, json!({}), what, |s, _| {
+            Ok(s.address.clone())
+        })
+    }
+
     fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
         let mut found = None;
         self.ask(
@@ -88,5 +123,21 @@ impl Roots for FakeRoots {
             drive_store: Box::new(drive_store),
             source: FakeRoots::source_of(from),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_the_address_that_a_test_gives_and_else_the_fakes_own() {
+        let roots = FakeRoots::new();
+        assert_eq!(roots.address(), Ok(Some(address())));
+        let shop = Address::parse("https://github.com/acme/shop");
+        roots.set_address(shop.clone());
+        assert_eq!(roots.address(), Ok(shop));
+        roots.set_address(None);
+        assert_eq!(roots.address(), Ok(None));
     }
 }
