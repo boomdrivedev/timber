@@ -17,8 +17,8 @@ use timber_fakes::FakeDriveStore;
 use timber_seams::{
     cache_name, upstream_name, Artifact, ArtifactMeta, BuildId, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Held,
-    IndexMeta, Manifest, Name, Pushed, Revision, Seam, SeamError, SeamResult, Signature, SignerId,
-    Store, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
+    IndexMeta, Manifest, Name, Origin, Pushed, Revision, Seam, SeamError, SeamResult, Signature,
+    SignerId, Store, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 
 use crate::seams::unreadable;
@@ -599,6 +599,7 @@ fn promotion(subject: &Digest) -> Envelope {
         build: None,
         body: json!({ "channel": "stable" }),
     };
+    let claim = claim.naming(&Origin::NONE, None);
     let payload = claim.payload();
     let sig = Digest::of(&payload).as_str().as_bytes().to_vec();
     Envelope::signed(

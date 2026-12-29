@@ -98,16 +98,13 @@ pub enum Cause {
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head,
 /// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
-/// A body that names no asker's kind, such as one made before the kinds
-/// were named, reads with none and no cause and is written back as it
-/// was, so its claim keeps its digest; it is no host's move and counts
-/// for no move (offering-is-never-trusting). A person's move names no one
-/// who asked: its asker is the member its signature's certificate names,
-/// and no field of the body is a name its asker fills
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified); a body made
-/// before that names who asked reads and writes as it did. A person's move
+/// It names no one who asked: the asker of a person's move is the member its
+/// signature's certificate names, that of the policy's move the signer that
+/// made it, and no field of the body is a name its asker fills
+/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified). A person's move
 /// states no executor, and one that states none reads as an open executor's
-/// ([`Executor`]). It is defined with the seam because a drive store's profile walks by it.
+/// ([`Executor`]). It is defined with the seam because a drive store's
+/// profile walks by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Promotion {
     pub channel: ChannelName,
@@ -115,10 +112,7 @@ pub struct Promotion {
     pub to: Moved,
     pub from: Option<Moved>,
     pub predecessor: Option<Digest>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asked_by: Option<SignerId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asker: Option<Asker>,
+    pub asker: Asker,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<Cause>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -659,16 +653,15 @@ pub trait DriveStore {
     /// and unreadable naming a record that cannot be read, never absent.
     fn refusals(&self) -> SeamResult<Vec<ActRefused>>;
 
-    /// What the drive store took of `repository` before its claims had the
-    /// names, and each address that the links and moves it holds name, made
-    /// by [`crate::Taken::of`] from its records in the order recorded: of the
+    /// Each address that the links and moves the drive store holds of
+    /// `repository` name, made by [`crate::Taken::of`] from its records in the order recorded: of the
     /// repository it is bound for, across its roots, and of another
     /// repository of its drive, from that one's records alone. A drive store
     /// that is not taught it is unreadable, so nothing counts by it.
     fn taken(&self, repository: &RepositoryName) -> SeamResult<crate::Taken> {
         Err(crate::SeamError::unreadable(
             &Source::new(crate::Seam::DriveStore, "untaught"),
-            format!("what it took of {repository} before the names"),
+            format!("the addresses that its claims of {repository} name"),
             Some("this drive store does not answer it".into()),
         ))
     }
@@ -769,8 +762,7 @@ mod tests {
                 index: Digest::of(b"0.1.0's index"),
             }),
             predecessor: Some(Digest::of(b"the claim before")),
-            asked_by: Some(SignerId::new("main")),
-            asker: Some(Asker::Person),
+            asker: Asker::Person,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -779,6 +771,11 @@ mod tests {
             },
             at: 1_793_000_000,
         }
+    }
+
+    /// `claim` with its repository, which every one that is signed names.
+    fn named(claim: Claim) -> Claim {
+        claim.naming(&crate::Origin::NONE, None)
     }
 
     fn sealed(claim: &Claim) -> Envelope {
@@ -801,10 +798,6 @@ mod tests {
         /// kind, or about another digest, reads as one
         /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
         /// a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
-        /// A person's move names no one who asked and writes no
-        /// `asked_by`, and a body made before that names who asked reads
-        /// and writes as it did
-        /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
         #[test]
         fn every_promotion_reads_back_from_its_claim_and_no_other_claim_reads_as_one(
             made in arbitrary::promotion(),
@@ -812,11 +805,10 @@ mod tests {
             other_kind in arbitrary::kind(),
             other_subject in arbitrary::digest(),
         ) {
-            let claim = made.claim(revision.clone());
+            let claim = named(made.claim(revision.clone()));
             prop_assert_eq!(&claim.subject, &made.to.index);
             prop_assert_eq!(claim.kind, ClaimKind::Promotion);
             prop_assert_eq!(&claim.build, &None);
-            prop_assert_eq!(claim.body.get("asked_by").is_none(), made.asked_by.is_none());
             let back = Claim::from_envelope(&sealed(&claim)).unwrap();
             prop_assert_eq!(&back.revision, &revision);
             prop_assert_eq!(Promotion::of(&back), Some(made.clone()));
@@ -853,14 +845,14 @@ mod tests {
     #[test]
     fn the_policys_move_on_a_publish_reads_back_naming_ci_its_revision_and_index() {
         let made = Promotion {
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(Cause::Publish {
                 revision: Revision::new("4f2a9c1"),
                 index: Digest::of(b"0.2.0's index"),
             }),
             ..promotion()
         };
-        let claim = made.claim(Revision::new("77b0e3d"));
+        let claim = named(made.claim(Revision::new("77b0e3d")));
         let back = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap());
         assert_eq!(back, Some(made.clone()));
         let body = serde_json::to_value(&made).unwrap();
@@ -886,11 +878,11 @@ mod tests {
             Digest::of(b"staging's report of 1.4.1"),
         ];
         let made = Promotion {
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(Cause::Requirements(claims.clone())),
             ..promotion()
         };
-        let claim = made.claim(Revision::new("77b0e3d"));
+        let claim = named(made.claim(Revision::new("77b0e3d")));
         let back = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap());
         assert_eq!(back, Some(made.clone()));
         let body = serde_json::to_value(&made).unwrap();
@@ -899,24 +891,11 @@ mod tests {
     }
 
     #[test]
-    fn a_body_that_names_no_askers_kind_reads_and_writes_back_the_same() {
-        let mut before = serde_json::to_value(promotion()).unwrap();
-        let fields = before.as_object_mut().unwrap();
-        fields.remove("asker");
-        fields.remove("cause");
-        let mut signed = before.clone();
-        signed["at"] = json!(crate::utc(promotion().at));
-        let claim = Claim {
-            body: signed,
-            ..promotion().claim(Revision::new("77b0e3d"))
-        };
-        let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap())
-            .expect("a body that names no asker's kind still reads");
-        assert_eq!(read.asker, None);
-        assert_eq!(read.cause, None);
-        assert_eq!(serde_json::to_value(&read).unwrap(), before);
-        let again = read.claim(Revision::new("77b0e3d"));
-        assert_eq!(again.payload(), claim.payload());
+    fn a_body_that_names_no_askers_kind_is_no_promotion() {
+        let mut claim = named(promotion().claim(Revision::new("77b0e3d")));
+        claim.body.as_object_mut().unwrap().remove("asker");
+        let read = Claim::from_envelope(&sealed(&claim)).unwrap();
+        assert_eq!(Promotion::of(&read), None);
     }
 
     /// The policy's move states its executor in the one form, and reads back
@@ -924,12 +903,11 @@ mod tests {
     #[test]
     fn a_ci_promotion_reads_back_with_its_executor() {
         let made = Promotion {
-            asked_by: Some(SignerId::new("studio")),
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             executor: Some(Executor::open(&SignerId::new("studio"))),
             ..promotion()
         };
-        let claim = made.claim(Revision::new("77b0e3d"));
+        let claim = named(made.claim(Revision::new("77b0e3d")));
         assert_eq!(
             claim.body["executor"],
             json!({ "name": "studio", "confined": false })
@@ -938,21 +916,18 @@ mod tests {
         assert_eq!(back, Some(made));
     }
 
-    /// One made before the statement reads as stating none and is written
-    /// again as it was, so its claim keeps its digest; and a member that
-    /// timber does not know beside the two is passed over.
+    /// One that states none reads as stating none; and a member that timber
+    /// does not know beside the two is passed over.
     #[test]
-    fn a_promotion_that_states_no_executor_keeps_its_bytes() {
+    fn a_promotion_may_state_no_executor() {
         let made = Promotion {
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             ..promotion()
         };
-        let claim = made.claim(Revision::new("77b0e3d"));
+        let claim = named(made.claim(Revision::new("77b0e3d")));
         assert_eq!(claim.body.get("executor"), None, "{}", claim.body);
         let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap()).unwrap();
         assert_eq!(read.executor, None);
-        let again = read.claim(Revision::new("77b0e3d"));
-        assert_eq!(again.payload(), claim.payload());
 
         let mut later = claim;
         later.body["executor"] = json!({ "name": "studio", "confined": false, "later": 1 });

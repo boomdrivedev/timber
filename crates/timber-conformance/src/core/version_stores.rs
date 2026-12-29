@@ -17,7 +17,7 @@ use timber_seams::{
 };
 
 use crate::core::publish::{landed, one};
-use crate::world::{FakeWorld, HOST, REBUILDER, STABLE, TARGET, WHEN};
+use crate::world::{rebuilt, FakeWorld, HOST, REBUILDER, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "version_stores";
@@ -150,7 +150,7 @@ fn published_into(world: &FakeWorld, name: &str, revision: &Revision) -> Digest 
         kind: ClaimKind::Rebuild,
         revision: revision.clone(),
         build: None,
-        body: json!({ "matched": true }),
+        body: rebuilt(revision, true),
     };
     let envelope = ok(theirs.sign(&rebuild, &id), "the rebuild's sign");
     ok(into.attach(&index, &envelope), "the rebuild's attach");

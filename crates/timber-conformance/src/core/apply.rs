@@ -269,13 +269,7 @@ fn applying(world: &FakeWorld) -> (Digest, Digest) {
         let Published::Version { index, .. } = published else {
             panic!("{revision} was not published: {published:?}")
         };
-        world.attach_as(
-            REBUILDER,
-            &index,
-            ClaimKind::Rebuild,
-            revision,
-            json!({ "matched": true }),
-        );
+        world.attach_rebuild(REBUILDER, &index, revision, true);
         indexes.push(index);
     }
     world.channel_policy(STABLE, true, None);
@@ -584,7 +578,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
 fn head_moved(
     world: &FakeWorld,
     signer: &str,
-    (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    (asker, cause): (timber_seams::Asker, Option<timber_seams::Cause>),
     from: Option<&Digest>,
     to: &Digest,
 ) {
@@ -608,7 +602,6 @@ fn head_moved(
             index: index.clone(),
         }),
         predecessor: predecessor.clone(),
-        asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
         executor: None,
@@ -668,7 +661,7 @@ fn a_stolen_build_keys_move_stops_the_apply(world: &FakeWorld) {
     head_moved(
         world,
         "box",
-        (Some(timber_seams::Asker::Ci), Some(cause)),
+        (timber_seams::Asker::Ci, Some(cause)),
         Some(&second),
         &first,
     );
@@ -687,7 +680,7 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
     head_moved(
         world,
         crate::world::CHUCK,
-        (Some(timber_seams::Asker::Person), None),
+        (timber_seams::Asker::Person, None),
         Some(&first),
         &first,
     );
@@ -717,7 +710,7 @@ fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
     head_moved(
         world,
         crate::world::CHUCK,
-        (Some(timber_seams::Asker::Person), None),
+        (timber_seams::Asker::Person, None),
         Some(&second),
         &first,
     );
@@ -955,7 +948,7 @@ fn a_keys_persons_move_at_an_apply(world: &FakeWorld) {
     head_moved(
         world,
         "desk",
-        (Some(timber_seams::Asker::Person), None),
+        (timber_seams::Asker::Person, None),
         Some(&second),
         &first,
     );
@@ -979,7 +972,7 @@ fn a_change_that_waits_at_an_apply(world: &FakeWorld) {
     head_moved(
         world,
         crate::world::ALICE,
-        (Some(Asker::Person), None),
+        (Asker::Person, None),
         Some(&second),
         &first,
     );

@@ -157,7 +157,7 @@ nothing (63).
 
 #### Scenario: An entry held with no link
 
-- **WHEN** the drive store holds a publish of a version with no link, as one recorded before this change, its index now carries a link, and the record is rebuilt
+- **WHEN** the drive store holds a publish of a version with no link, its index now carries a link, and the record is rebuilt
 - **THEN** that publish is answered held, and it is unchanged
 
 ### Requirement: A rebuild that cannot read is unreadable, and writes nothing

@@ -1,15 +1,13 @@
-//! What a claim is read for: the repository, the component and the version
-//! whose reader asks it, and the one rule that a claim for something else
+//! What a claim is read for: the repository and the component whose reader
+//! asks it, and the one rule that a claim for something else
 //! counts for nothing, whoever signed it
 //! (each-claim-that-timber-signs-names-its-repository-and-its-component).
 //!
-//! A claim names its repository's address, or says that it has none, or, one
-//! made before the names, neither. One that names the address read for asks
-//! nothing more. One that names another address, or none, asks what timber's
-//! store took: an address counts where a claim that the store holds shows
-//! that the repository had it, and a claim without the names where the store
-//! took it before the first that has them. A store that can't be read then
-//! makes the check unreadable, and refuses nothing
+//! A claim names its repository's address, or says that it has none. One that
+//! names the address read for asks nothing more. One that names another
+//! address asks what timber's store holds: an address counts where a claim
+//! that the store holds shows that the repository had it. A store that can't
+//! be read then makes the check unreadable, and refuses nothing
 //! (absent-refused-and-unreadable-are-three-answers).
 
 use std::cell::OnceCell;
@@ -32,49 +30,21 @@ pub trait Repository {
     fn has(&self, named: &Address) -> SeamResult<bool>;
     /// Whether it has no address at all.
     fn has_none(&self) -> SeamResult<bool>;
-    /// Whether `unnamed`, a claim that names no repository, was taken before
-    /// the first that names one.
-    fn took(&self, unnamed: &Unnamed<'_>) -> SeamResult<bool>;
 }
 
-/// A claim that names no repository: its kind, its envelope's digest, and
-/// the index of the version that it is read for, where it is one's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Unnamed<'a> {
-    pub kind: ClaimKind,
-    pub claim: &'a Digest,
-    pub version: Option<&'a Digest>,
-}
-
-impl Unnamed<'_> {
-    /// Whether `taken`, what the drive's store took before the names, holds
-    /// it: itself, for a kind that the store holds, and by its version's
-    /// publish or move, for one that is held in the registry alone.
-    pub fn is_in(&self, taken: &Taken) -> bool {
-        match self.kind {
-            ClaimKind::Promotion
-            | ClaimKind::Link
-            | ClaimKind::Report
-            | ClaimKind::PolicyChange => taken.claim(self.kind, self.claim),
-            _ => self.version.is_some_and(|index| taken.version(index)),
-        }
-    }
-}
-
-/// What a claim is read for: the repository; the component, none where the
-/// reader asks none; and the index of the version, for a claim of one.
+/// What a claim is read for: the repository; and the component, none where
+/// the reader asks none.
 #[derive(Clone, Copy)]
 pub struct ReadFor<'a> {
     pub repository: &'a dyn Repository,
     pub component: Option<&'a ComponentName>,
-    pub version: Option<&'a Digest>,
 }
 
 /// What a refusal calls a repository that has no address.
 const NO_ADDRESS: &str = "a repository that has none";
 
 /// Where the repository of a checkout is asked: its present address, none
-/// where it has none, and what the drive's store took of it.
+/// where it has none, and the addresses that the drive's store holds of it.
 pub trait Asked {
     fn address(&self) -> SeamResult<Option<Address>>;
     fn taken(&self) -> SeamResult<Taken>;
@@ -96,7 +66,7 @@ where
 }
 
 /// The repository of the checkout that a check runs in: its present address,
-/// and what the drive's store took of it, each asked the first time that a
+/// and the addresses that the drive's store holds of it, each asked the first time that a
 /// claim needs it, and once.
 pub struct Own<A> {
     asked: A,
@@ -118,7 +88,7 @@ impl<A: Asked> Own<A> {
         once(&self.present, || self.asked.address()).map(Option::as_ref)
     }
 
-    /// What the drive's store took of it before the names.
+    /// The addresses that the drive's store holds of it.
     pub fn taken(&self) -> SeamResult<&Taken> {
         once(&self.before, || self.asked.taken())
     }
@@ -146,10 +116,6 @@ impl<A: Asked> Repository for Own<A> {
     fn has_none(&self) -> SeamResult<bool> {
         Ok(self.present()?.is_none())
     }
-
-    fn took(&self, unnamed: &Unnamed<'_>) -> SeamResult<bool> {
-        Ok(unnamed.is_in(self.taken()?))
-    }
 }
 
 /// What [`tell_run`] tells of `envelope`, held to `read_for`: a claim that a
@@ -175,7 +141,7 @@ pub fn hold(mut told: Told, envelope: &Envelope, read_for: &ReadFor<'_>) -> Seam
         return Ok(told);
     }
     if let Some(claim) = Claim::from_envelope(envelope) {
-        told.misnamed = misnamed(&claim, &told.envelope, read_for)?;
+        told.misnamed = misnamed(&claim, read_for)?;
         told.counts = told.misnamed.is_none();
     }
     Ok(told)
@@ -189,7 +155,7 @@ pub fn held(envelope: &Envelope, read_for: &ReadFor<'_>) -> SeamResult<()> {
         return Ok(());
     };
     let digest = envelope.digest();
-    match misnamed(&claim, &digest, read_for)? {
+    match misnamed(&claim, read_for)? {
         None => Ok(()),
         Some(why) => Err(refused(MisnamedClaim {
             claim: digest,
@@ -210,21 +176,21 @@ pub fn refused(claim: MisnamedClaim) -> SeamError {
 
 /// How far a claim is held to its names.
 enum Asks {
-    /// To both, and one that names no repository only from before the names.
+    /// To both, and to name its repository or to say that it has none.
     Both,
-    /// To name no other repository, since the kind has no place for the
-    /// names, or timber signs none of it.
+    /// To name no other repository, since another party may sign it.
     NoOther,
-    /// To nothing: another builder's build record, a merge queue's result,
-    /// and a fetch, which belongs to no repository.
+    /// To nothing: another builder's build record, and a fetch, which belongs
+    /// to no repository.
     Nothing,
 }
 
 fn asks(claim: &Claim) -> Asks {
     match claim.kind {
         ClaimKind::Provenance if !is_timbers(claim) => Asks::Nothing,
-        ClaimKind::Fetch | ClaimKind::Verdict => Asks::Nothing,
+        ClaimKind::Fetch => Asks::Nothing,
         ClaimKind::Provenance
+        | ClaimKind::Rebuild
         | ClaimKind::Link
         | ClaimKind::LayoutPolicy
         | ClaimKind::Promotion
@@ -236,22 +202,15 @@ fn asks(claim: &Claim) -> Asks {
 }
 
 /// Whether `claim`, a build record, is of timber's own: of one of its build
-/// types, or in the form of before, which names none.
+/// types.
 pub(crate) fn is_timbers(claim: &Claim) -> bool {
-    match claim.body.pointer("/buildDefinition/buildType") {
-        None => true,
-        Some(built) => built == OUTPUT_BUILD || built == NOTES_BUILD,
-    }
+    let built = &claim.body["buildDefinition"]["buildType"];
+    built == OUTPUT_BUILD || built == NOTES_BUILD
 }
 
-/// Why `claim`, whose envelope's digest is `digest`, is not for what
-/// `read_for` says; none where it is. Its repository is asked first, and then
+/// Why `claim` is not for what `read_for` says; none where it is. Its repository is asked first, and then
 /// its component: one that names none names no other.
-fn misnamed(
-    claim: &Claim,
-    digest: &Digest,
-    read_for: &ReadFor<'_>,
-) -> SeamResult<Option<Misnamed>> {
+fn misnamed(claim: &Claim, read_for: &ReadFor<'_>) -> SeamResult<Option<Misnamed>> {
     let asks = asks(claim);
     if matches!(asks, Asks::Nothing) {
         return Ok(None);
@@ -276,16 +235,9 @@ fn misnamed(
             }
         }
         NamedRepository::NotSaid => {
-            let unnamed = Unnamed {
-                kind: claim.kind,
-                claim: digest,
-                version: read_for.version,
-            };
-            if !repository.took(&unnamed)? {
-                return Ok(Some(Misnamed::NotNamed {
-                    read_for: repository.called()?,
-                }));
-            }
+            return Ok(Some(Misnamed::NotNamed {
+                read_for: repository.called()?,
+            }));
         }
     }
     let (Some(component), true) = (read_for.component, has_a_component(claim.kind)) else {
@@ -303,6 +255,8 @@ fn has_a_component(kind: ClaimKind) -> bool {
     matches!(
         kind,
         ClaimKind::Provenance
+            | ClaimKind::Rebuild
+            | ClaimKind::Test
             | ClaimKind::Link
             | ClaimKind::LayoutPolicy
             | ClaimKind::Promotion

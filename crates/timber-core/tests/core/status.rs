@@ -8,12 +8,11 @@ use std::fs;
 
 use crate::world::World;
 use timber_core::{
-    overview, row, status, Ask, Channel, ChannelStatus, Head, HeadAt, History, InstallationCounts,
-    Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, RunsOn, Shown, StatusAsk,
-    LOCAL, NOTES,
+    overview, row, status, Ask, AskedMove, Channel, ChannelStatus, Head, HeadAt, History,
+    InstallationCounts, Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, RunsOn,
+    Shown, StatusAsk, LOCAL, NOTES,
 };
-use timber_fakes::form::signed_in;
-use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, LandingOp, StoreOp, Times, NOW};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
     AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
     DriveStore, Envelope, Held, Manifest, Moved, Outcome, Promotion, PromotionPolicy, Publish,
@@ -274,13 +273,12 @@ fn sealed_to(
         to: to.clone(),
         from: from.cloned(),
         predecessor: predecessor.cloned(),
-        asked_by: Some(SignerId::new("gate")),
-        asker: None,
+        asker: timber_seams::Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
-            claims: vec![Digest::of(b"acceptance")],
+            claims: vec![Digest::of(b"a test")],
         },
         at,
     };
@@ -301,7 +299,7 @@ pub(crate) fn promoted(
     world: &World,
     channel: &ChannelId,
     versions: &[&str],
-) -> Vec<(Digest, Promotion)> {
+) -> Vec<(Digest, AskedMove)> {
     let moves: Vec<Moved> = versions.iter().map(|v| moved(v)).collect();
     promoted_to(world, channel, &moves)
 }
@@ -309,8 +307,8 @@ pub(crate) fn promoted(
 /// `channel` promoted in the fake drive store to each version and index in
 /// turn, each from the one before: every promotion with its envelope's
 /// digest.
-fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Digest, Promotion)> {
-    let mut chain: Vec<(Digest, Promotion)> = Vec::new();
+fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Digest, AskedMove)> {
+    let mut chain: Vec<(Digest, AskedMove)> = Vec::new();
     for (i, to) in moves.iter().enumerate() {
         let from = i.checked_sub(1).map(|j| &moves[j]);
         let predecessor = chain.last().map(|(d, _)| d.clone());
@@ -327,7 +325,14 @@ fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Dige
             .drive_store
             .append(channel, &envelope, predecessor.as_ref())
             .unwrap();
-        chain.push((digest, promotion));
+        let asked_by = Some(SignerId::new("gate"));
+        chain.push((
+            digest,
+            AskedMove {
+                promotion,
+                asked_by,
+            },
+        ));
     }
     chain
 }
@@ -413,7 +418,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
     assert_eq!(json["published"]["answer"], "absent", "{json}");
 }
 
-/// A person's move whose body names no one who asked: shown by the
+/// A person's move, which names no one who asked: shown by the
 /// fingerprint of the key that its signature carries, whatever its envelope
 /// calls its signer, and by that name where the signature carries no key;
 /// neither a signer nor the keys' seam is asked anything.
@@ -429,8 +434,7 @@ fn a_persons_move_is_shown_by_the_key_its_signature_carries_and_no_ledger_is_rea
         let world = World::new();
         declare(&world, &stable(), None);
         let promotion = Promotion {
-            asked_by: None,
-            asker: Some(timber_seams::Asker::Person),
+            asker: timber_seams::Asker::Person,
             ..sealed_to(&world, &stable(), &moved("0.1.0"), None, None, AT).0
         };
         let device = FakeSigner::new();
@@ -780,7 +784,7 @@ fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_b
 
 /// `channel` promoted to each version in turn, each version's index held
 /// in the fake store: every promotion with its envelope's digest.
-fn held_chain(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, Promotion)> {
+fn held_chain(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, AskedMove)> {
     for version in versions {
         held_index(world, &format!("{version}'s index"));
     }
@@ -1588,61 +1592,6 @@ fn reported_converged(
     envelope
 }
 
-// Requirement: A report signed under the key of before reads as made
-
-#[test]
-fn a_report_of_before_counts_in_status() {
-    let world = World::new();
-    lets_report(&world);
-    declare(&world, &stable(), None);
-    declares(&world, "srv", &stable(), false, &[]);
-    let chain = held_chain(&world, &stable(), &["0.1.0"]);
-    let index = &chain[0].1.to.index;
-    let report = timber_core::Reported {
-        installation: inst("srv"),
-        component: stable().component_name(),
-        channel: stable().name.clone(),
-        version: Version::new("0.1.0"),
-        index: index.clone(),
-        runs: index.clone(),
-        converged_at: "2026-10-31T09:00:00Z".into(),
-        at: AT,
-        credentials: Default::default(),
-    };
-    let mut body = serde_json::to_value(&report).unwrap();
-    let srv = body
-        .as_object_mut()
-        .unwrap()
-        .remove("installation")
-        .unwrap();
-    body["environment"] = srv; // boom: allow environment
-    let envelope = attach_claim(
-        &world,
-        index,
-        DEPLOYER,
-        timber_seams::ClaimKind::Report,
-        body,
-    );
-    world
-        .fakes
-        .drive_store
-        .record(&Record::Report(timber_seams::InstallationReport {
-            installation: inst("srv"),
-            component: report.component.clone(),
-            channel: report.channel.clone(),
-            index: index.clone(),
-            envelope: envelope.clone(),
-        }))
-        .unwrap();
-
-    let answer = asked(&world, &ask(&world));
-    let srv = one(&answer, "srv");
-    let runs = srv.runs.as_ref().expect("srv's report of before counts");
-    assert_eq!(&runs.index, index);
-    assert_eq!(runs.claim, envelope.digest());
-    assert_eq!(srv.state, Ok(timber_core::State::Converged));
-}
-
 // Requirement: Each version status shows names each installation that
 // runs it; Where a version runs is read as the installations part reads it
 
@@ -2020,8 +1969,7 @@ fn beta_follows(world: &World, versions: &[&str]) {
         let to = moved(version);
         let (mut promotion, _) =
             sealed_to(world, &beta(), &to, from.as_ref(), predecessor.as_ref(), AT);
-        promotion.asked_by = Some(host.clone());
-        promotion.asker = Some(timber_seams::Asker::Ci);
+        promotion.asker = timber_seams::Asker::Ci;
         promotion.cause = Some(timber_seams::Cause::Publish {
             revision: world.head.clone(),
             index: to.index.clone(),
@@ -2183,8 +2131,7 @@ fn a_missing_checks_command_is_not_given_where_none_is_missing() {
     }
 }
 
-/// A move of `channel` to `to` from `from`, in the form a person's move
-/// takes, naming the world's head and the result `pass`, signed by
+/// A person's move of `channel` to `to` from `from`, naming the world's head and the result `pass`, signed by
 /// `signer` on a device of its own, and appended at the chain's end however
 /// it was made, as a drive store holds any envelope it is given.
 pub(crate) fn moved_by(
@@ -2196,8 +2143,7 @@ pub(crate) fn moved_by(
     pass: &Digest,
 ) {
     let (mut promotion, _) = sealed_to(world, channel, to, from, None, AT);
-    promotion.asked_by = None;
-    promotion.asker = Some(timber_seams::Asker::Person);
+    promotion.asker = timber_seams::Asker::Person;
     promotion.policy.claims = vec![pass.clone()];
     let device = FakeSigner::new();
     device.hold(&SignerId::new(signer));
@@ -2610,56 +2556,36 @@ fn unknown_key_version_at_the_head_leaves_the_channels_unreadable() {
     assert_eq!(answer.unknown_keys, []);
 }
 
-// Requirement: A time in a claim reads as text or as seconds
+// Requirement: A time in a claim is RFC 3339 text
 
-/// The JSON answers that print a claim's moment, status's whole and an
-/// installation's newest report, over a chain and a report signed in
-/// `form`. Each envelope's digest, which its form changes, is replaced by
-/// the envelope's place.
-fn printed_over(form: Form) -> (serde_json::Value, serde_json::Value) {
-    signed_in(form, || {
-        let world = World::new();
-        let [_, (newer, index)] = running(&world, &["srv"]);
-        let report = reported_converged(
-            &world,
-            DEPLOYER,
-            ("srv", &stable()),
-            (newer.as_str(), &index),
-            ("2026-12-05T14:02:11Z", ELEVEN),
-        );
-        let chain = world.fakes.drive_store.chain(&stable()).unwrap();
-        let envelopes: Vec<Envelope> = chain.claims.into_iter().chain([report]).collect();
-        let placed = |answer: serde_json::Value| -> serde_json::Value {
-            let mut text = answer.to_string();
-            for (at, envelope) in envelopes.iter().enumerate() {
-                text = text.replace(envelope.digest().as_str(), &format!("envelope {at}"));
-            }
-            serde_json::from_str(&text).unwrap()
-        };
-        let newest = timber_core::newest(
-            &world.fakes.seams(),
-            &inst("srv"),
-            &ComponentName::new("lib"),
-            &[deployer()],
-            None,
-        );
-        (
-            placed(serde_json::to_value(asked(&world, &ask(&world))).unwrap()),
-            placed(timber_core::answer_json(&newest)),
-        )
-    })
-}
-
+/// status's whole answer and an installation's newest report print the moment
+/// that a claim signs as text in seconds.
 #[test]
-fn claim_form_changes_no_json_answer_that_prints_a_claims_moment() {
-    let (status, newest) = printed_over(Form::Before);
+fn claim_form_prints_a_claims_moment_in_seconds() {
+    let world = World::new();
+    let [_, (newer, index)] = running(&world, &["srv"]);
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("srv", &stable()),
+        (newer.as_str(), &index),
+        ("2026-12-05T14:02:11Z", ELEVEN),
+    );
+    let first = world.fakes.drive_store.chain(&stable()).unwrap().claims[0].digest();
+    let newest = timber_core::newest(
+        &world.fakes.seams(),
+        &inst("srv"),
+        &ComponentName::new("lib"),
+        &[deployer()],
+        None,
+    );
+    let newest = timber_core::answer_json(&newest);
+    let status = serde_json::to_value(asked(&world, &ask(&world))).unwrap();
     let head = &status["channels"]["value"]["channels"][0]["at"]["value"]["head"];
     assert_eq!(head["at"], AT + 1, "{status}");
-    assert_eq!(head["predecessor"], "envelope 0", "{status}");
+    assert_eq!(head["predecessor"], first.as_str(), "{status}");
     assert_eq!(
         newest["value"]["newest"]["report"]["at"], ELEVEN,
         "{newest}"
     );
-
-    assert_eq!(printed_over(Form::Stays), (status, newest));
 }

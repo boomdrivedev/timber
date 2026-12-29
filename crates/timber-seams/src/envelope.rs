@@ -1,11 +1,9 @@
 //! The envelope that carries a claim signed
 //! (an-attestation-is-kept-only-beside-its-digest), in the bytes that it was
-//! written in, and the two forms of those bytes: DSSE's own JSON, and the one
-//! that timber wrote before it.
+//! written in: DSSE's own JSON, whoever wrote it.
 //!
-//! An envelope's digest is of its own bytes, so one that is held keeps its
-//! digest whatever form timber writes. The bytes are kept beside what they
-//! hold, a place that keeps or sends an envelope takes [`Envelope::written`],
+//! An envelope's digest is of its own bytes. The bytes are kept beside what
+//! they hold, a place that keeps or sends an envelope takes [`Envelope::written`],
 //! and one inside another record's JSON is those bytes in base64 ([`text`]).
 //! [`Envelope`] has no serializer, so nothing writes one again.
 
@@ -17,7 +15,7 @@ use base64::alphabet;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
 use base64::engine::DecodePaddingMode;
 use base64::Engine;
-use serde::de::{Error as _, IgnoredAny};
+use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
@@ -30,7 +28,6 @@ use crate::{canonical, Digest, SignerId};
 pub struct Envelope {
     held: Sealed,
     written: Vec<u8>,
-    dsse: bool,
 }
 
 /// What an envelope holds: the payload's type, the payload,
@@ -86,33 +83,6 @@ struct DsseSignature {
     signer: SignerId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     material: Option<Value>,
-}
-
-/// The JSON that timber wrote before DSSE's own: the payload and each
-/// signature as lists of numbers. A signature with no key id or no material
-/// writes neither.
-#[derive(Serialize, Deserialize)]
-struct Before {
-    payload_type: String,
-    payload: Vec<u8>,
-    signatures: Vec<BeforeSignature>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct BeforeSignature {
-    signer: SignerId,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    keyid: String,
-    sig: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    material: Option<Value>,
-}
-
-/// The member that DSSE's form has and the one of before never had.
-#[derive(Deserialize)]
-struct Told {
-    #[serde(rename = "payloadType")]
-    dsse: Option<IgnoredAny>,
 }
 
 /// The signer of a signature whose maker wrote no name.
@@ -226,25 +196,8 @@ pub mod text {
     }
 }
 
-/// An envelope as a member of a provenance in timber's layout of before,
-/// which holds one as an object of the form of before in place of its bytes.
-/// timber wrote each such object from what the envelope holds, so its bytes
-/// are that form's.
-pub mod inlined {
-    use super::{Before, Deserialize, Deserializer, Envelope, Serialize, Serializer};
-
-    pub fn serialize<S: Serializer>(held: &Envelope, serializer: S) -> Result<S::Ok, S::Error> {
-        Before::from(&held.held).serialize(serializer)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Envelope, D::Error> {
-        Before::deserialize(deserializer).map(|before| Envelope::before(before.held()))
-    }
-}
-
 impl Envelope {
-    /// `payload` of `payload_type` under `signature` alone, in the form that
-    /// timber writes: every claim that timber signs.
+    /// `payload` of `payload_type` under `signature` alone: every claim that timber signs.
     pub fn signed(
         payload_type: impl Into<String>,
         payload: Vec<u8>,
@@ -257,7 +210,7 @@ impl Envelope {
         })
     }
 
-    /// `held` in the form that timber writes, DSSE's own.
+    /// `held` in DSSE's JSON.
     pub fn of(held: Sealed) -> Envelope {
         let written = canonical(&Dsse {
             payload: STANDARD.encode(&held.payload),
@@ -273,43 +226,15 @@ impl Envelope {
                 })
                 .collect(),
         });
-        Envelope {
-            held,
-            written,
-            dsse: true,
-        }
+        Envelope { held, written }
     }
 
-    /// `held` in the form of before, which timber writes no more: what a
-    /// provenance of before holds one as.
-    pub fn before(held: Sealed) -> Envelope {
-        let written = canonical(&Before::from(&held));
-        Envelope {
-            held,
-            written,
-            dsse: false,
-        }
-    }
-
-    /// The envelope that `bytes` are, in either form, which it keeps as they
-    /// are.
+    /// The envelope that `bytes` are, which it keeps as they are.
     pub fn read(bytes: &[u8]) -> Result<Envelope, serde_json::Error> {
-        let told: Told = serde_json::from_slice(bytes)?;
-        let held = match told.dsse {
-            Some(_) => serde_json::from_slice::<Dsse>(bytes)?.held()?,
-            None => serde_json::from_slice::<Before>(bytes)?.held(),
-        };
         Ok(Envelope {
-            held,
+            held: serde_json::from_slice::<Dsse>(bytes)?.held()?,
             written: bytes.to_vec(),
-            dsse: told.dsse.is_some(),
         })
-    }
-
-    /// Whether it is in DSSE's own form, the only one that the lasting media
-    /// type `application/vnd.timber.envelope.v1+json` holds.
-    pub fn is_dsse(&self) -> bool {
-        self.dsse
     }
 
     /// Its bytes as they were written: what every store, event and export
@@ -318,8 +243,7 @@ impl Envelope {
         &self.written
     }
 
-    /// The envelope that holds what this one does but for `change`, in the
-    /// form that timber writes.
+    /// The envelope that holds what this one does but for `change`.
     pub fn changed(&self, change: impl FnOnce(&mut Sealed)) -> Envelope {
         let mut held = self.held.clone();
         change(&mut held);
@@ -368,81 +292,26 @@ impl Dsse {
     }
 }
 
-impl From<&Sealed> for Before {
-    fn from(held: &Sealed) -> Before {
-        Before {
-            payload_type: held.payload_type.clone(),
-            payload: held.payload.clone(),
-            signatures: held
-                .signatures
-                .iter()
-                .map(|s| BeforeSignature {
-                    signer: s.signer.clone(),
-                    keyid: s.keyid.clone(),
-                    sig: s.sig.clone(),
-                    material: s.material.clone(),
-                })
-                .collect(),
-        }
-    }
-}
-
-impl Before {
-    fn held(self) -> Sealed {
-        Sealed {
-            payload_type: self.payload_type,
-            payload: self.payload,
-            signatures: self
-                .signatures
-                .into_iter()
-                .map(|s| Signature {
-                    signer: s.signer,
-                    keyid: s.keyid,
-                    sig: s.sig,
-                    material: s.material,
-                })
-                .collect(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Claim, Promotion};
 
-    const BEFORE: &[u8] = include_bytes!("../tests/signed_before/promotion.json");
-
-    /// An envelope of before keeps the bytes it is read from, and its digest is
-    /// of them.
+    /// An envelope keeps the bytes it is read from, whatever stands between its
+    /// members, and its digest is of them.
     #[test]
-    fn envelope_of_before_keeps_its_bytes_and_its_digest() {
-        let read = Envelope::read(BEFORE).unwrap();
-        assert_eq!(read.written(), BEFORE);
-        assert_eq!(read.digest(), Digest::of(BEFORE));
+    fn an_envelope_keeps_its_bytes_and_its_digest() {
+        let given = br#"{ "payload": "cA==",  "payloadType": "t", "signatures": [] }"#;
+        let read = Envelope::read(given).unwrap();
+        assert_eq!(read.written(), given);
+        assert_eq!(read.digest(), Digest::of(given));
         let again: Envelope = read.to_string().parse().unwrap();
         assert_eq!(again, read);
-    }
-
-    /// The same content in DSSE's own form is the same claim under the same
-    /// signature, in other bytes with another digest.
-    #[test]
-    fn envelope_in_dsses_form_holds_the_same_claim() {
-        let before = Envelope::read(BEFORE).unwrap();
-        let dsse = Envelope::of(before.held.clone());
-        let read = Envelope::read(dsse.written()).unwrap();
-        assert!(read.is_dsse() && !before.is_dsse());
-        assert_eq!(read.held, before.held);
-        assert_ne!(read.digest(), before.digest());
-        let claim = Claim::from_envelope(&read).unwrap();
-        assert!(Promotion::of(&claim).is_some());
-        assert_eq!(Some(claim), Claim::from_envelope(&before));
     }
 
     /// The members of DSSE's document by their names, timber's own two beside
     /// them, and none for a hint or a material that there is not.
     #[test]
-    fn envelope_in_dsses_form_is_written_as_dsse_says() {
+    fn an_envelope_is_written_as_dsse_says() {
         let mut held = Sealed {
             payload_type: "t".into(),
             payload: b"p".to_vec(),
@@ -485,9 +354,9 @@ mod tests {
     }
 
     #[test]
-    fn envelope_of_neither_form_says_why() {
+    fn an_envelope_of_another_form_says_why() {
         for (given, why) in [
-            (&br#"{"payload":[1]}"#[..], "payload_type"),
+            (&br#"{"payload":[1]}"#[..], "expected a string"),
             (br#"{"payloadType":"t","payload":"e30="}"#, "signatures"),
             (
                 br#"{"payloadType":"t","payload":"%","signatures":[]}"#,

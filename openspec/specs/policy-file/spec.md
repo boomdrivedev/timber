@@ -693,33 +693,27 @@ keys, and it SHALL refuse what the core refused of them
 - **WHEN** the file at the revision declares two components that carry the same tag prefix
 - **THEN** declarations are refused naming both components and the prefix
 
-### Requirement: Acceptance is no kind a signer claims or a require names
+### Requirement: A word that is no kind is refused
 
-`acceptance` in a `[signers.<name>]` table's `kinds`, or as the `kind`
-of an entry of any `require`, SHALL make the file unreadable naming the
-file, the revision and the table, in words that say timber signs no
-acceptance and each check works it out from the version's claims
-(timber-signs-under-the-public-catalogue-of-claim-kinds,
+A word that is no kind of a claim, `acceptance` and `carried` among them, in
+a `[signers.<name>]` table's `kinds`, or as the `kind` of an entry of any
+`require`, SHALL make the file unreadable naming the file, the revision, the
+table and the word (timber-signs-under-the-public-catalogue-of-claim-kinds,
 a-channel-move-is-signed-by-whoever-makes-it).
 
 #### Scenario: Acceptance among a signer's kinds
 
 - **WHEN** `[signers.gate]` names `kinds = ["acceptance", "promotion"]`
-- **THEN** the answer is unreadable, naming the file, the revision and `[signers.gate]`, and saying timber signs no acceptance and each check works it out from the version's claims
+- **THEN** the answer is unreadable, naming the file, the revision, `[signers.gate]` and `acceptance`
 
 #### Scenario: Acceptance a channel requires
 
 - **WHEN** `[channels.stable]` writes `require = [{ kind = "acceptance", signers = ["ci"] }]`
-- **THEN** the answer is unreadable naming `[channels.stable]`, in the same words
+- **THEN** the answer is unreadable naming `[channels.stable]` and `acceptance`
 
-#### Scenario: Acceptance among the claims each version requires
+#### Scenario: A signer of moves
 
-- **WHEN** `[acceptance]` writes a `require` entry of kind `acceptance`
-- **THEN** the answer is unreadable naming `[acceptance]`, in the same words
-
-#### Scenario: The signer that moved channels keeps its moves
-
-- **WHEN** `[signers.gate]` names `kinds = ["promotion"]` alone, and no table names `acceptance`
+- **WHEN** `[signers.gate]` names `kinds = ["promotion"]` alone
 - **THEN** the file is read, and `gate` may claim a promotion
 
 ### Requirement: A signer claims only the kinds its table names

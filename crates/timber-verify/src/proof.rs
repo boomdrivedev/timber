@@ -20,8 +20,8 @@ use serde::Serialize;
 use timber_seams::{
     utc, ActRefused, Address, Asker, Audience, Branch, Chain, ChannelId, ChannelName, Check, Claim,
     ClaimKind, ComponentName, DeclaredChannel, Digest, Envelope, HeldReports, IndexMeta,
-    InstallationName, Made, Misnamed, NamedSigner, Proof, Read, Required, RequiredClaim, Revision,
-    SeamError, SeamResult, Signer, SignerId, Source, Unbuilt, Verdicts, Version, Why, FILE,
+    InstallationName, Made, NamedSigner, Proof, Read, Required, RequiredClaim, Revision, SeamError,
+    SeamResult, Signer, SignerId, Source, Unbuilt, Verdicts, Version, Why, FILE,
 };
 
 use crate::check::{self, Found, Head, Judging, Placing, Reading};
@@ -30,7 +30,7 @@ use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::followed::{bytes_of, order};
 use crate::index;
 use crate::landed::{self, policy_at, Landed};
-use crate::names::{self, tell_for, ReadFor, Repository, Unnamed};
+use crate::names::{self, tell_for, ReadFor, Repository};
 use crate::policy::{Blob, Givens, Parsed, ReadFrom};
 use crate::profiles::signer::kms::{Kms, NO_SERVICE};
 use crate::profiles::signer::{following, workflow::Root};
@@ -157,8 +157,6 @@ pub struct Earlier {
     pub version: Version,
     pub index: Digest,
     pub signer: Option<SignerId>,
-    /// Whether it names the repository: one from before the names does not.
-    pub names_repository: bool,
 }
 
 /// The last move, judged.
@@ -344,8 +342,7 @@ fn by_subject(proof: &Proof) -> BTreeMap<Digest, Vec<&Envelope>> {
 }
 
 /// The repository that the reader names, by its present address alone: only a
-/// store can say which other address was its own, and which claims it took
-/// before the names.
+/// store can say which other address was its own.
 struct Own<'a>(&'a Address);
 
 impl Repository for Own<'_> {
@@ -360,20 +357,12 @@ impl Repository for Own<'_> {
     fn has_none(&self) -> SeamResult<bool> {
         Ok(false)
     }
-
-    fn took(&self, _unnamed: &Unnamed<'_>) -> SeamResult<bool> {
-        Ok(false)
-    }
 }
 
-/// What a misnamed claim is answered: one that names no repository is not
-/// checked, since only a store can say that it was taken before the names,
-/// and one that names another is refused.
+/// What a misnamed claim is answered: refused, saying what it names.
 fn misnamed(misnamed: &timber_seams::MisnamedClaim) -> Answer {
-    let why = misnamed.to_string();
-    match misnamed.why {
-        Misnamed::NotNamed { .. } => Answer::NotChecked { why },
-        _ => Answer::Refused { why },
+    Answer::Refused {
+        why: misnamed.to_string(),
     }
 }
 
@@ -402,14 +391,6 @@ fn unshown(not: &SeamError) -> Option<String> {
                 branch,
                 ..
             } => Some(landing(signer, branch)),
-            Why::Misnamed(claim)
-            | Why::BuildRecord {
-                why: Unbuilt::Misnamed(claim),
-                ..
-            } => match misnamed(claim) {
-                Answer::NotChecked { why } => Some(why),
-                _ => None,
-            },
             Why::NotAMember { signer, .. } => Some(a_persons(signer)),
             _ => None,
         },
@@ -500,7 +481,6 @@ impl Checker<'_> {
         ReadFor {
             repository: &self.repository,
             component: Some(self.reader.component),
-            version: Some(self.digest),
         }
     }
 
@@ -689,22 +669,13 @@ impl Checker<'_> {
     /// names another repository or another component than the reader's.
     fn earlier(&self, link: &order::Link<'_>) -> SeamResult<Earlier> {
         let index = &link.promotion.to.index;
-        let read_for = ReadFor {
-            version: Some(index),
-            ..self.read_for()
-        };
-        let names_repository = match names::held(link.envelope, &read_for) {
-            Ok(()) => true,
-            Err(not) if unshown(&not).is_some() => false,
-            Err(not) => return Err(not),
-        };
+        names::held(link.envelope, &self.read_for())?;
         let signer = self.maker(link)?;
         Ok(Earlier {
             claim: link.digest.clone(),
             version: link.promotion.to.version.clone(),
             index: index.clone(),
             signer,
-            names_repository,
         })
     }
 
@@ -758,7 +729,6 @@ impl Checker<'_> {
         let mut notes = Notes::default();
         let mut required = self.required()?;
         self.taken_out(&mut required, &mut notes);
-        let asker = check::kind(link.envelope, &link.promotion).ok();
         let (signer, answer) = self.asked(link, &required, claims, &mut notes)?;
         let (met, answer) = match answer {
             Err(why) => (Vec::new(), Answer::Refused { why }),
@@ -774,7 +744,9 @@ impl Checker<'_> {
             claim: link.digest.clone(),
             version: link.promotion.to.version.clone(),
             index: link.promotion.to.index.clone(),
-            person: signer.clone().filter(|_| asker == Some(Asker::Person)),
+            person: signer
+                .clone()
+                .filter(|_| link.promotion.asker == Asker::Person),
             signer,
             met,
             answer,
@@ -812,10 +784,7 @@ impl Checker<'_> {
         notes: &mut Notes,
     ) -> SeamResult<(Option<SignerId>, Result<Vec<Digest>, String>)> {
         let (envelope, promotion) = (link.envelope, &link.promotion);
-        let asker = match check::kind(envelope, promotion) {
-            Ok(asker) => asker,
-            Err(not) => return Ok((None, Err(words(&not)))),
-        };
+        let asker = promotion.asker;
         let told = check::signed(
             self.signers,
             self.listed,

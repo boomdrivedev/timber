@@ -2,7 +2,9 @@
 //! reader's policy written here.
 
 use p256::ecdsa::signature::Signer as _;
-use timber_seams::{Address, Asker, Cause, Signature, Why, IN_TOTO};
+use timber_seams::{
+    Address, Asker, Cause, Misnamed, Signature, TestOutcome, TestResult, Why, IN_TOTO,
+};
 
 use super::*;
 use crate::followed::world::{absent, why, Published, World, POLICY, SHOP};
@@ -100,15 +102,14 @@ impl Case {
         self.checks(&self.proof(version))
     }
 
-    /// `claim` of `kind` on `version`'s file, signed as `signer` and given.
-    fn claims(&mut self, kind: ClaimKind, version: &Published, signer: &str) {
-        let claim = Claim {
-            subject: version.artifact.clone(),
-            kind,
-            revision: version.revision.clone(),
-            build: None,
-            body: serde_json::json!({}),
+    /// A test of `version`'s file that passed, signed as `signer` and given.
+    fn tested(&mut self, version: &Published, signer: &str) {
+        let passed = TestResult {
+            result: TestOutcome::Passed,
+            suite: None,
+            installation: None,
         };
+        let claim = passed.claim(version.artifact.clone(), version.revision.clone(), None);
         let signed = self.world.signed(&claim, signer);
         self.world.records.claims.push(signed);
     }
@@ -343,11 +344,11 @@ fn last_move_is_refused_under_a_policy_that_lists_none_of_the_signers() {
 #[test]
 fn claims_of_a_stranger_are_refused_and_the_move_counts() {
     let (mut case, [_, two], _) = Case::moved();
-    case.claims(ClaimKind::Review, &two, "stranger");
+    case.tested(&two, "stranger");
     let checked = case.checked(&two).unwrap();
-    let review = of_kind(&checked, ClaimKind::Review);
-    assert!(refusal(review[0]).contains("stranger"));
-    assert!(checked.holds, "nothing asks for the review");
+    let test = of_kind(&checked, ClaimKind::Test);
+    assert!(refusal(test[0]).contains("stranger"));
+    assert!(checked.holds, "nothing asks for the test");
 }
 
 #[test]
@@ -372,17 +373,6 @@ fn claims_for_another_project_are_refused_naming_both_addresses() {
     let why = refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
     assert!(why.contains(SITE) && why.contains(SHOP), "{why}");
     refusal(&checked.last.answer);
-}
-
-#[test]
-fn claims_that_name_no_repository_are_not_checked_and_the_move_does_not_count() {
-    let (mut case, one) = Case::bare();
-    case.world.signer.unnamed();
-    case.built(&one);
-    let checked = case.checked(&one).unwrap();
-    unchecked(of_kind(&checked, ClaimKind::Provenance)[0]);
-    unchecked(&checked.last.answer);
-    assert!(!checked.holds);
 }
 
 #[test]
@@ -539,7 +529,7 @@ fn unshown_key_of_a_key_service_is_named_and_the_move_does_not_count() {
     assert!(!checked.holds);
 }
 
-/// [`POLICY`] with chuck, listed by a principal's id, who may review and move.
+/// [`POLICY`] with chuck, listed by a principal's id, who may test and move.
 fn with_a_person() -> String {
     format!(
         r#"{POLICY}
@@ -548,7 +538,7 @@ domain = "sha256:4c1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee9be0c1
 
 [signers.chuck]
 key = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@people"
-kinds = ["review", "promotion"]
+kinds = ["test", "promotion"]
 "#
     )
 }
@@ -561,7 +551,7 @@ fn unshown_key_of_a_person_is_named_and_the_move_does_not_count() {
     case.world.signer.stray(&SignerId::new("chuck"));
     let one = case.world.accepted("1.0.0", 1);
     let mut promotion = case.world.promotion("beta", &one, None);
-    (promotion.asker, promotion.cause) = (Some(Asker::Person), None);
+    (promotion.asker, promotion.cause) = (Asker::Person, None);
     case.world.moves(&promotion, &one.revision, "chuck");
     let checked = case.checked(&one).unwrap();
     assert!(unchecked(&checked.last.answer).contains("chuck"));
@@ -569,18 +559,18 @@ fn unshown_key_of_a_person_is_named_and_the_move_does_not_count() {
 }
 
 #[test]
-fn unshown_review_of_a_person_that_the_policy_asks_for_refuses_no_move() {
+fn unshown_test_of_a_person_that_the_policy_asks_for_refuses_no_move() {
     let (mut case, [_, two], _) = Case::moved();
     case.then = Some(|| Box::new(Persons));
     case.world.signer.stray(&SignerId::new("chuck"));
     case.policy = format!(
-        "{}\n[channels.shop.beta]\npolicy = \"auto\"\nrequire = [{{ kind = \"review\", signers = [\"chuck\"] }}]\n",
+        "{}\n[channels.shop.beta]\npolicy = \"auto\"\nrequire = [{{ kind = \"test\", signers = [\"chuck\"] }}]\n",
         with_a_person()
     );
-    case.claims(ClaimKind::Review, &two, "chuck");
+    case.tested(&two, "chuck");
     let checked = case.checked(&two).unwrap();
-    unchecked(of_kind(&checked, ClaimKind::Review)[0]);
-    assert!(unchecked(&checked.last.answer).contains("review"));
+    unchecked(of_kind(&checked, ClaimKind::Test)[0]);
+    assert!(unchecked(&checked.last.answer).contains("test"));
 }
 
 // What the answer says beside them.
@@ -599,20 +589,6 @@ fn told_earlier_moves_have_their_signer_or_none_and_no_part_in_the_answer() {
     let signers: Vec<_> = checked.earlier.iter().map(|told| &told.signer).collect();
     assert_eq!(signers, [&None, &Some(SignerId::new("main"))]);
     assert!(checked.holds);
-}
-
-#[test]
-fn told_earlier_move_from_before_the_names_leaves_the_answer_alone() {
-    let mut case = Case::new();
-    case.world.signer.unnamed();
-    let one = case.world.accepted("1.0.0", 1);
-    let first = case.world.moved("beta", &one, None);
-    case.world.signer.at(Address::parse(SHOP));
-    let two = case.world.accepted("1.1.0", 2);
-    case.world.moved("beta", &two, Some((&first, &one)));
-    let checked = case.checked(&two).unwrap();
-    assert!(!checked.earlier[0].names_repository);
-    assert!(checked.holds, "{checked:?}");
 }
 
 #[test]
@@ -637,7 +613,7 @@ fn told_person_whose_key_the_policy_lists_is_named() {
     case.world.signer.by_key(&SignerId::new("ada"));
     let one = case.world.accepted("1.0.0", 1);
     let mut promotion = case.world.promotion("beta", &one, None);
-    (promotion.asker, promotion.cause) = (Some(Asker::Person), None);
+    (promotion.asker, promotion.cause) = (Asker::Person, None);
     case.world.moves(&promotion, &one.revision, "ada");
     let checked = case.checked(&one).unwrap();
     assert_eq!(checked.last.person, Some(SignerId::new("ada")));
@@ -648,9 +624,11 @@ fn told_person_whose_key_the_policy_lists_is_named() {
 fn told_as_three_values_of_answer() {
     let (mut case, one) = Case::bare();
     case.built(&one);
-    case.claims(ClaimKind::Review, &one, "stranger");
-    case.world.signer.unnamed();
-    case.built(&one);
+    case.tested(&one, "stranger");
+    case.then = Some(|| Box::new(Persons));
+    case.policy = with_a_person();
+    case.world.signer.stray(&SignerId::new("chuck"));
+    case.tested(&one, "chuck");
     let checked = case.checked(&one).unwrap();
     let json = serde_json::to_value(&checked).unwrap();
     let answers: BTreeSet<&str> = json["claims"]

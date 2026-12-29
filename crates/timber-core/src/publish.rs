@@ -91,7 +91,7 @@ use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
     also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
-    noted_of, paths_hold, policy_at, recorded, run, touched, AskedPolicy, At, Carried, DeclaredAt,
+    noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt,
     Derived, FromResult, History, Judging, Landed, MadeBy, Provenance, Refusing, Requirement, Tag,
     Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
 };
@@ -842,7 +842,7 @@ impl<'a> Run<'a> {
                 ));
             };
             taken.push(built.named.as_ref().map(|pass| FromResult {
-                result: run::digest(&pass.envelope),
+                result: pass.envelope.digest(),
                 file: file.clone(),
             }));
         }
@@ -978,7 +978,7 @@ impl<'a> Run<'a> {
             let recorded: Vec<&Verdict> = of_task
                 .iter()
                 .copied()
-                .filter(|v| run::digest(&v.envelope) == *digest)
+                .filter(|v| v.envelope.digest() == *digest)
                 .collect();
             let passed: Vec<&Verdict> = recorded
                 .iter()
@@ -1107,7 +1107,7 @@ impl<'a> Run<'a> {
     /// file attach nothing: a consumer lays the given beneath itself. A
     /// policy that cannot be read stops the publish before the name
     /// moves. An index already carrying a layout-policy claim that requires
-    /// the same claims, in either form, has nothing signed.
+    /// the same claims has nothing signed.
     fn layout_policy(&mut self, index: &Digest, component: &ComponentName) -> SeamResult<()> {
         let (seams, landed, judging) = (self.seams, self.landed, self.judging);
         let policy = self.policy;
@@ -1126,7 +1126,7 @@ impl<'a> Run<'a> {
                 c.subject == *index
                     && layout_policy_claims(&c).is_some_and(|claims| claims == required.claims())
             });
-            if carried && names::is_for(&envelope, &self.read_for(index, component))? {
+            if carried && names::is_for(&envelope, &self.read_for(component))? {
                 return Ok(());
             }
         }
@@ -1142,16 +1142,11 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// What a claim about the version of `component` at `index` is read for.
-    fn read_for<'r>(
-        &'r self,
-        index: &'r Digest,
-        component: &'r ComponentName,
-    ) -> names::ReadFor<'r> {
+    /// What a claim about a version of `component` is read for.
+    fn read_for<'r>(&'r self, component: &'r ComponentName) -> names::ReadFor<'r> {
         names::ReadFor {
             repository: &self.own,
             component: Some(component),
-            version: Some(index),
         }
     }
 
@@ -1206,7 +1201,7 @@ impl<'a> Run<'a> {
         for envelope in seams.store.claims_of(index)? {
             let carried = envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
                 && Claim::from_envelope(&envelope).and_then(|c| Link::of(&c)) == Some(link.clone());
-            if carried && names::is_for(&envelope, &self.read_for(index, component))? {
+            if carried && names::is_for(&envelope, &self.read_for(component))? {
                 let digest = envelope.digest();
                 return Ok((envelope, attached(digest)));
             }
@@ -1372,9 +1367,14 @@ impl<'a> Run<'a> {
 
         let (artifacts, (notes, answered)) = match held {
             Some((index, meta, artifacts)) => {
-                let of = (&index, &claimed.revision);
-                let (artifacts, notes) =
-                    self.again(versioned, of, &outputs, &packed, &rendered, &artifacts)?;
+                let (artifacts, notes) = self.again(
+                    versioned,
+                    &claimed.revision,
+                    &outputs,
+                    &packed,
+                    &rendered,
+                    &artifacts,
+                )?;
                 self.layout_policy(&index, &component.name)?;
                 let link = self.link(&index, &component.name, &claimed.revision)?;
                 self.name_artifacts(&index, &packed)?;
@@ -1587,7 +1587,7 @@ impl<'a> Run<'a> {
     fn again(
         &self,
         versioned: &Versioned,
-        (index, revision): (&Digest, &Revision),
+        revision: &Revision,
         outputs: &[Judged],
         packed: &[PackedArtifact],
         rendered: &Rendered,
@@ -1644,14 +1644,14 @@ impl<'a> Run<'a> {
 
         let mut artifacts = Vec::new();
         for (output, packed, digest, bytes) in same {
-            let claims = self.records(index, &versioned.component, &digest, || {
+            let claims = self.records(&versioned.component, &digest, || {
                 self.record_of(versioned, output, &packed.meta, &digest, revision)
             })?;
             artifacts.push(answered(output, packed, digest, bytes, claims));
         }
         let notes = match notes {
             Some(digest) => Some(PublishedNotes {
-                claims: self.records(index, &versioned.component, &digest, || {
+                claims: self.records(&versioned.component, &digest, || {
                     self.notes_record(versioned, &digest, revision)
                 })?,
                 digest,
@@ -1663,14 +1663,13 @@ impl<'a> Run<'a> {
         Ok((artifacts, notes))
     }
 
-    /// The provenance claims this host attached to `digest`, an artifact of
-    /// the version of `component` at `index`, as the store holds them, each
+    /// The provenance claims this host attached to `digest`, an artifact of a
+    /// version of `component`, as the store holds them, each
     /// that counts for this repository and the component. Where none does and
     /// no other host's does in their place, as for a version published with no
     /// address, `sign` makes one beside those there.
     fn records(
         &self,
-        index: &Digest,
         component: &ComponentName,
         digest: &Digest,
         sign: impl FnOnce() -> SeamResult<Attached>,
@@ -1684,7 +1683,7 @@ impl<'a> Run<'a> {
                 continue;
             }
             let ours = envelope.sole().is_some_and(|s| s.signer == self.ask.signer);
-            let counts = names::is_for(&envelope, &self.read_for(index, component))?;
+            let counts = names::is_for(&envelope, &self.read_for(component))?;
             signed |= ours;
             by_another |= counts && !ours;
             if ours && counts {

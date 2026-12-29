@@ -32,8 +32,7 @@
 //! the layout's governed branch, the branch its sync runs for, with the
 //! version's build record, and a `person` move signed by a member in no run
 //! (a-given-layout-admits-what-a-counted-move-reached,
-//! offering-is-never-trusting). An acceptance a store
-//! still holds counts for nothing. Every version
+//! offering-is-never-trusting). Every version
 //! thus has a policy, so no layout holds a version judged under none
 //! (a-layout-holds-only-versions-its-policy-satisfies).
 //!
@@ -931,13 +930,7 @@ pub fn judge(
                     else {
                         continue;
                     };
-                    let asker = match check::kind(envelope, &promotion) {
-                        Ok(asker) => asker,
-                        Err(not) => {
-                            uncounted.push(words(not));
-                            continue;
-                        }
-                    };
+                    let asker = promotion.asker;
                     let (told, made) =
                         tell_run(&seams.signers, &wanted.signers, on, envelope, kind)?;
                     let told = names::hold(told, envelope, &publisher.read_for()?)?;

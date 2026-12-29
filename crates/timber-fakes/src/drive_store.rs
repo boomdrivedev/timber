@@ -166,7 +166,7 @@ impl DriveStoreState {
         }
     }
 
-    /// What the store took of `repository`, as [`Taken::of`] makes it: of
+    /// The addresses that the store holds of `repository`, as [`Taken::of`] makes them: of
     /// another repository of the drive from its own records, and else from
     /// the store's own, each held under the root that its claim names among
     /// those the store reads across, and under `repository` where it names
@@ -176,23 +176,19 @@ impl DriveStoreState {
         if let Some(records) = self.beside.get(&repository.lowercased()) {
             return Taken::of(records.iter().filter_map(|record| took(repository, record)));
         }
-        let own = self
-            .publishes
-            .iter()
-            .cloned()
-            .map(Record::Publish)
-            .chain(self.reports.iter().cloned().map(Record::Report))
-            .chain(self.signed.iter().cloned().map(Record::SignedPolicy))
-            .collect::<Vec<_>>();
         let moves = self.moves.iter().map(|envelope| Took {
             root: repository,
             kind: ClaimKind::Promotion,
-            publishes: None,
-            envelope: Some(envelope),
+            envelope,
         });
-        let held = own.iter().filter_map(|record| took(repository, record));
-        Taken::of(moves.chain(held).map(|mut held| {
-            let named = held.envelope.and_then(Claim::from_envelope);
+        let links = self.publishes.iter().filter_map(|p| p.link.as_ref());
+        let links = links.map(|envelope| Took {
+            root: repository,
+            kind: ClaimKind::Link,
+            envelope,
+        });
+        Taken::of(moves.chain(links).map(|mut held| {
+            let named = Claim::from_envelope(held.envelope);
             if let Some(NamedRepository::At(address)) = named.map(|claim| claim.names()) {
                 let root = self.across.iter().find(|root| address.ends_in(root));
                 held.root = root.unwrap_or(repository);
@@ -275,20 +271,17 @@ fn fork(chain: &[Link]) -> Option<Why> {
     })
 }
 
-/// The claim that `record` holds under `root`, none where it holds none.
+/// The publish's link that `record` holds under `root`, none where it holds
+/// none.
 fn took<'a>(root: &'a RepositoryName, record: &'a Record) -> Option<Took<'a>> {
-    let (kind, publishes, envelope) = match record {
-        Record::Publish(p) => (ClaimKind::Link, Some(&p.index), p.link.as_ref()),
-        Record::Report(r) => (ClaimKind::Report, None, Some(&r.envelope)),
-        Record::SignedPolicy(s) => (ClaimKind::PolicyChange, None, Some(&s.envelope)),
-        Record::Refusal(_) | Record::Policy(_) => return None,
-    };
-    Some(Took {
-        root,
-        kind,
-        publishes,
-        envelope,
-    })
+    match record {
+        Record::Publish(publish) => Some(Took {
+            root,
+            kind: ClaimKind::Link,
+            envelope: publish.link.as_ref()?,
+        }),
+        _ => None,
+    }
 }
 
 impl FakeDriveStore {
@@ -750,7 +743,7 @@ impl DriveStore for FakeDriveStore {
     }
 
     fn taken(&self, repository: &RepositoryName) -> SeamResult<Taken> {
-        let what = format!("what the store took of {repository} before the names");
+        let what = format!("the addresses that the claims of {repository} name");
         self.ask(
             DriveStoreOp::Taken,
             json!({ "repository": repository }),

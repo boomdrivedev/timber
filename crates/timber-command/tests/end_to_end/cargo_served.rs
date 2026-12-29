@@ -48,7 +48,7 @@ use timber_command::profiles::store::layout::Layout;
 use timber_core::{paths_hold, RepositoryName};
 use timber_seams::{
     artifact_name, Artifact, Asker, BuildId, Cause, ChannelName, Claim, Component, ComponentName,
-    Digest, Ecosystem, Envelope, IndexMeta, Manifest, Moved, Output, OutputName, PackAt,
+    Digest, Ecosystem, Envelope, IndexMeta, Manifest, Moved, Origin, Output, OutputName, PackAt,
     Projection, Promotion, Refusal, Revision, Satisfied, SeamError, Signer, SignerId, Store,
     Version,
 };
@@ -268,8 +268,7 @@ impl Publisher {
             },
             from: None,
             predecessor: None,
-            asked_by: by_key.then(|| SignerId::new(PROMOTER)),
-            asker: Some(if by_key { Asker::Ci } else { Asker::Person }),
+            asker: if by_key { Asker::Ci } else { Asker::Person },
             cause: by_key.then(|| Cause::Publish {
                 revision: revision.clone(),
                 index: index.clone(),
@@ -281,7 +280,7 @@ impl Publisher {
             },
             at: 1_793_000_000,
         };
-        let envelope = mover.signs(&promotion.claim(revision));
+        let envelope = mover.signs(&promotion.claim(revision).naming(&Origin::NONE, None));
         layout.attach(&index, &envelope).unwrap();
         packed
     }

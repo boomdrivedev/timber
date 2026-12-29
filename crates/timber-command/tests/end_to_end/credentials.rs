@@ -24,6 +24,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde_json::Value;
 
 use crate::keyless::StandIn;
@@ -352,7 +354,7 @@ impl World {
         };
         let envelope = blob(envelope);
         let payload = within(&envelope, "payload").expect("an envelope's payload");
-        let payload: Vec<u8> = serde_json::from_value(payload.clone()).unwrap();
+        let payload = STANDARD.decode(payload.as_str().unwrap()).unwrap();
         serde_json::from_slice(&payload).unwrap()
     }
 

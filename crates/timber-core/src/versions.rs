@@ -328,10 +328,12 @@ pub fn hand_roots(seams: &Seams, history: &History, branch: &Branch) {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use timber_seams::{InstallationName, Moved, Promotion, Revision, Satisfied, SignerId, Why};
+    use timber_seams::{
+        Asker, InstallationName, Moved, Promotion, Revision, Satisfied, SignerId, Why,
+    };
 
     use super::*;
-    use crate::Versions;
+    use crate::{AskedMove, Versions};
 
     fn lib() -> ComponentName {
         ComponentName::new("lib")
@@ -385,7 +387,7 @@ mod tests {
 
     /// The chain of `name`, moved to each version at its moment.
     fn chain(name: &str, moves: &[(&str, u64)]) -> (ChannelId, SeamResult<Channel>) {
-        let chain: Vec<(Digest, Promotion)> = moves
+        let chain: Vec<(Digest, AskedMove)> = moves
             .iter()
             .map(|(version, at)| {
                 let promotion = Promotion {
@@ -397,8 +399,7 @@ mod tests {
                     },
                     from: None,
                     predecessor: None,
-                    asked_by: Some(SignerId::new("gate")),
-                    asker: None,
+                    asker: Asker::Ci,
                     cause: None,
                     executor: None,
                     policy: Satisfied {
@@ -407,7 +408,11 @@ mod tests {
                     },
                     at: *at,
                 };
-                (Digest::of(format!("{name} at {at}").as_bytes()), promotion)
+                let moved = AskedMove {
+                    promotion,
+                    asked_by: Some(SignerId::new("host")),
+                };
+                (Digest::of(format!("{name} at {at}").as_bytes()), moved)
             })
             .collect();
         let at = Channel::At {

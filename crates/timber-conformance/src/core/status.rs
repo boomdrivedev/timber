@@ -681,20 +681,14 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
 
 fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
     // 0.1.0 at the world's start and 0.2.0 at its head, each published
-    // and accepted by the gate; beta promoted to the first.
+    // and tested by the gate; beta promoted to the first.
     for revision in [world.start.clone(), world.head.clone()] {
         passing(world, &revision);
         let answer = ok(one(world.publish(&world.ask(&revision))), "the publish");
         let Published::Version { index, .. } = answer else {
             panic!("{revision} was not published: {answer:?}")
         };
-        world.attach_as(
-            GATE,
-            &index,
-            timber_seams::ClaimKind::Acceptance,
-            &revision,
-            serde_json::json!({}),
-        );
+        world.attach_tested(GATE, &index, &revision);
     }
     world.channel_policy(BETA, false, None);
     ok(
@@ -888,8 +882,8 @@ pub(crate) struct Released {
 /// The world's one component published at `start` as 0.1.0, at `head` as
 /// 0.2.0 and at a feature grown on the site after it as 0.3.0, each
 /// named `v<version>` in the fake store with its notes and carrying the
-/// gate's acceptance; `stable` declared moving by a promotion alone,
-/// requiring that acceptance, so an apply judges it
+/// gate's test; `stable` declared moving by a promotion alone, whose
+/// version an apply judges
 /// (a-reconciler-verifies-before-every-apply); the policy for a layout
 /// letting the host's signer claim a report; and the fake target's
 /// applies converging at [`CONVERGED`]
@@ -918,7 +912,7 @@ pub(crate) fn three_versions(world: &FakeWorld) -> [Released; 3] {
             world.fakes.store.resolve(&Name::new(format!("v{version}"))),
             "the version's name",
         );
-        world.attach_as(GATE, &index, ClaimKind::Acceptance, &revision, json!({}));
+        world.attach_tested(GATE, &index, &revision);
         Released {
             index,
             version: Version::new(version),
@@ -927,7 +921,7 @@ pub(crate) fn three_versions(world: &FakeWorld) -> [Released; 3] {
     })
 }
 
-/// Each of `channels` declared requiring the gate's acceptance, bound
+/// Each of `channels` declared moving by a promotion alone, bound
 /// to `bound_to` where it names a channel.
 fn accepting(world: &FakeWorld, channels: &[&str], bound_to: Option<&str>) {
     for name in channels {

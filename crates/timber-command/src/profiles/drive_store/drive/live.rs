@@ -816,14 +816,13 @@ impl<'a> LiveDriveStore<'a> {
         Ok(held)
     }
 
-    /// What the store took of `repository` before its claims had the names,
-    /// and each address that its links and moves name: of the bound
+    /// Each address that the links and moves of `repository` name: of the bound
     /// repository across its roots, and of another from its own records
     /// alone, each kind's in the order recorded; unreadable with the sync's
     /// words where the store was never read from its source
     /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
     pub fn taken(&self, repository: &RepositoryName) -> SeamResult<Taken> {
-        let what = format!("what the store took of {repository} before the names");
+        let what = format!("the addresses that the claims of {repository} name");
         self.read().map_err(|said| self.unreadable(&what, said))?;
         let asked = repository.lowercased().to_string();
         let roots = match asked == self.keeping.bound() {
@@ -835,25 +834,21 @@ impl<'a> LiveDriveStore<'a> {
         for (table, kind) in [
             ("publishes", ClaimKind::Link),
             ("promotions", ClaimKind::Promotion),
-            ("reports", ClaimKind::Report),
-            ("signed_policies", ClaimKind::PolicyChange),
         ] {
             let sql = format!(
                 "select * from \"{table}\" where repository in ({}) order by seq",
                 roots.join(", ")
             );
             for row in self.rows(&sql, &what)? {
-                held.push(held_of(&row, kind, &what).map_err(|said| self.unreadable(&what, said))?);
+                let one = held_of(&row, kind, &what);
+                held.extend(one.map_err(|said| self.unreadable(&what, said))?);
             }
         }
-        Ok(Taken::of(held.iter().map(
-            |(root, kind, publishes, envelope)| Took {
-                root,
-                kind: *kind,
-                publishes: publishes.as_ref(),
-                envelope: envelope.as_ref(),
-            },
-        )))
+        Ok(Taken::of(held.iter().map(|(root, kind, envelope)| Took {
+            root,
+            kind: *kind,
+            envelope,
+        })))
     }
 
     /// Every policy held of the bound root, in the order recorded, each as
@@ -1235,9 +1230,7 @@ fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireI
         ClaimKind::Test => Kind::Test,
         ClaimKind::Review => Kind::Review,
         ClaimKind::Rebuild => Kind::Rebuild,
-        ClaimKind::Acceptance => Kind::Acceptance,
         ClaimKind::Promotion => Kind::Promotion,
-        ClaimKind::Carried => Kind::Carried,
         ClaimKind::LayoutPolicy => Kind::LayoutPolicy,
         ClaimKind::Report => Kind::Report,
         ClaimKind::Link => Kind::Link,
@@ -1269,8 +1262,14 @@ fn claim_written(claim: &PolicyClaim) -> Result<v3::DeclaredChannelsItemRequireI
     })
 }
 
-/// A claim a channel requires, read back from the event.
-fn claim_read(written: &v3::DeclaredChannelsItemRequireItem) -> PolicyClaim {
+/// Why a required claim of `kind` is not read.
+fn none_of_timbers(kind: &str) -> String {
+    format!("a channel requires a claim of the kind {kind}, which is none of timber's")
+}
+
+/// A claim a channel requires, read back from the event, or why its kind is
+/// none of timber's.
+fn claim_read(written: &v3::DeclaredChannelsItemRequireItem) -> Result<PolicyClaim, String> {
     use v3::DeclaredChannelsItemRequireItemKind as Kind;
     let kind = match written.kind {
         Kind::Provenance => ClaimKind::Provenance,
@@ -1278,15 +1277,15 @@ fn claim_read(written: &v3::DeclaredChannelsItemRequireItem) -> PolicyClaim {
         Kind::Test => ClaimKind::Test,
         Kind::Review => ClaimKind::Review,
         Kind::Rebuild => ClaimKind::Rebuild,
-        Kind::Acceptance => ClaimKind::Acceptance,
         Kind::Promotion => ClaimKind::Promotion,
-        Kind::Carried => ClaimKind::Carried,
         Kind::LayoutPolicy => ClaimKind::LayoutPolicy,
         Kind::Report => ClaimKind::Report,
         Kind::Link => ClaimKind::Link,
         Kind::PolicyChange => ClaimKind::PolicyChange,
+        Kind::Acceptance => return Err(none_of_timbers("acceptance")),
+        Kind::Carried => return Err(none_of_timbers("carried")),
     };
-    PolicyClaim {
+    Ok(PolicyClaim {
         kind,
         check: written.check.as_deref().map(Check::new),
         installation: written
@@ -1294,7 +1293,7 @@ fn claim_read(written: &v3::DeclaredChannelsItemRequireItem) -> PolicyClaim {
             .as_ref()
             .map(|e| InstallationName::new(e.0.as_str())),
         signers: written.signers.iter().map(SignerId::new).collect(),
-    }
+    })
 }
 
 /// What runs an apply as the event writes it: the binding by `by` and its
@@ -1363,20 +1362,26 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
             .collect(),
         channels: channels
             .iter()
-            .map(|c| PolicyChannel {
-                component: ComponentName::new(c.component.0.as_str()),
-                channel: ChannelName::new(c.channel.0.as_str()),
-                bound_to: c.bound_to.as_deref().map(ChannelName::new),
-                after: c
-                    .after
-                    .iter()
-                    .map(|e| InstallationName::new(e.0.as_str()))
-                    .collect(),
-                policy: c.policy.as_ref().map(promotion_policy_read),
-                require: c.require.iter().map(claim_read).collect(),
-                approvers: c.approvers.iter().map(Team::new).collect(),
+            .map(|c| {
+                Ok(PolicyChannel {
+                    component: ComponentName::new(c.component.0.as_str()),
+                    channel: ChannelName::new(c.channel.0.as_str()),
+                    bound_to: c.bound_to.as_deref().map(ChannelName::new),
+                    after: c
+                        .after
+                        .iter()
+                        .map(|e| InstallationName::new(e.0.as_str()))
+                        .collect(),
+                    policy: c.policy.as_ref().map(promotion_policy_read),
+                    require: c
+                        .require
+                        .iter()
+                        .map(claim_read)
+                        .collect::<Result<_, String>>()?,
+                    approvers: c.approvers.iter().map(Team::new).collect(),
+                })
             })
-            .collect(),
+            .collect::<Result<_, String>>()?,
     })
 }
 
@@ -1489,11 +1494,15 @@ fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
 }
 
 /// The claim of `kind` that a row holds, its envelope held to the row's
-/// digest: the root that holds it, the index that it publishes where it is a
-/// publish, and its envelope, none for a publish with no link.
-type HeldClaim = (RepositoryName, ClaimKind, Option<Digest>, Option<Envelope>);
+/// digest: the root that holds it and its envelope, none for a publish with no
+/// link.
+type HeldClaim = (RepositoryName, ClaimKind, Envelope);
 
-fn held_of(row: &Map<String, Value>, kind: ClaimKind, what: &str) -> Result<HeldClaim, String> {
+fn held_of(
+    row: &Map<String, Value>,
+    kind: ClaimKind,
+    what: &str,
+) -> Result<Option<HeldClaim>, String> {
     let root = text_of(row, "repository")?;
     let root = root
         .split_once('/')
@@ -1502,10 +1511,11 @@ fn held_of(row: &Map<String, Value>, kind: ClaimKind, what: &str) -> Result<Held
             name: name.to_string(),
         })
         .ok_or_else(|| format!("{root:?} names no owner and name"))?;
-    Ok(match kind {
-        ClaimKind::Link => (root, kind, Some(digest_of(row, "index")?), link_of(row)?),
-        _ => (root, kind, None, Some(envelope_of(row, what)?)),
-    })
+    let envelope = match kind {
+        ClaimKind::Link => link_of(row)?,
+        _ => Some(envelope_of(row, what)?),
+    };
+    Ok(envelope.map(|envelope| (root, kind, envelope)))
 }
 
 /// The refusal a row of `refusals` holds.
@@ -1999,7 +2009,7 @@ mod tests {
     }
 
     /// A publish of `version` of `lib` whose link names `repository`'s
-    /// address, or nothing.
+    /// address, or says that it has none.
     fn linked(version: &str, repository: Option<&str>) -> Record {
         let Record::Publish(mut made) = publish(version) else {
             unreachable!("a publish");
@@ -2009,34 +2019,17 @@ mod tests {
             revision: made.revision.clone(),
             verdicts: vec![],
         };
-        let claim = match repository {
-            Some(address) => link.claim().naming(
-                &timber_seams::Origin {
-                    address: timber_seams::Address::parse(address),
-                    branch: None,
-                },
-                Some(&made.component),
-            ),
-            None => link.claim(),
+        let origin = timber_seams::Origin {
+            address: repository.and_then(timber_seams::Address::parse),
+            branch: None,
         };
-        made.link = Some(timber_fakes::form::sealed(
-            &claim,
-            timber_fakes::Form::Before,
-            "host",
-        ));
+        let claim = link.claim().naming(&origin, Some(&made.component));
+        made.link = Some(timber_fakes::form::sealed(&claim, "host"));
         Record::Publish(made)
     }
 
-    /// The versions that `taken` holds, of those that [`linked`] publishes.
-    fn versions(taken: &Taken) -> Vec<&'static str> {
-        ["0.1.0", "0.2.0", "0.3.0", "0.4.0"]
-            .into_iter()
-            .filter(|version| taken.version(&Digest::of(version.as_bytes())))
-            .collect()
-    }
-
-    /// What the store took is answered across the bound repository's roots,
-    /// in the order the store recorded it, and of another repository of the
+    /// The addresses that a repository's claims name are answered across the
+    /// bound repository's roots, and of another repository of the
     /// drive from its own records alone.
     #[test]
     fn names_what_it_took_across_the_roots_and_of_another_repository_apart() {
@@ -2048,32 +2041,35 @@ mod tests {
             let site = Keeping::new(&repository("Site"), &[]);
             let [old, app, site] =
                 [&old, &app, &site].map(|kept| LiveDriveStore::new(&store, kept, &reading));
-            old.record(&publish("0.1.0")).await.unwrap();
             old.record(&linked("0.2.0", Some("https://github.com/acme/old")))
                 .await
                 .unwrap();
             app.record(&linked("0.3.0", None)).await.unwrap();
-            site.record(&linked("0.4.0", None)).await.unwrap();
+            site.record(&linked("0.4.0", Some("https://github.com/acme/site")))
+                .await
+                .unwrap();
 
             let taken = app.taken(&repository("App")).unwrap();
-            assert_eq!(versions(&taken), ["0.1.0"]);
-            let address = timber_seams::Address::parse("https://github.com/acme/old").unwrap();
-            assert!(taken.earlier(&address), "{taken:?}");
+            let address = |at: &str| timber_seams::Address::parse(at).unwrap();
+            let (olds, sites) = (
+                address("https://github.com/acme/old"),
+                address("https://github.com/acme/site"),
+            );
+            assert!(taken.earlier(&olds), "{taken:?}");
+            assert!(!taken.earlier(&sites), "{taken:?}");
 
             let beside = app.taken(&repository("Site")).unwrap();
-            assert_eq!(versions(&beside), ["0.4.0"]);
-            assert_eq!(beside.addresses, []);
+            assert!(beside.earlier(&sites), "{beside:?}");
+            assert!(!beside.earlier(&olds), "{beside:?}");
             assert_eq!(beside, site.taken(&repository("site")).unwrap());
             assert_eq!(app.taken(&repository("None")), Ok(Taken::default()));
         });
     }
 
-    /// A chain that starts in one form and goes on in the other is appended
-    /// and answered as signed, byte for byte, each event holding what it
-    /// holds of a chain of one form.
+    /// A chain is appended and answered as signed, byte for byte, each event
+    /// holding the envelope, its digest and the move before it.
     #[test]
-    fn claim_form_a_chain_of_both_forms_is_answered_byte_for_byte() {
-        use timber_fakes::{form::signed_in, Form};
+    fn a_chain_is_answered_as_signed_byte_for_byte() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let reading = Reading::new(kit.state(), &local(), false);
@@ -2081,11 +2077,10 @@ mod tests {
             let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
             let beta = of("lib", "beta");
             let mut made: Vec<Envelope> = vec![];
-            for (n, form) in (1..).zip([Form::Before, Form::Stays, Form::Before, Form::Stays]) {
+            for n in 1..=4 {
                 let head = made.last().map(Envelope::digest);
-                let envelope = signed_in(form, || {
-                    conformance::moved(&beta, n, head.clone(), 1_793_000_000 + u64::from(n))
-                });
+                let at = 1_793_000_000 + u64::from(n);
+                let envelope = conformance::moved(&beta, n, head.clone(), at);
                 drive_store
                     .append(&beta, &envelope, head.as_ref())
                     .await
@@ -2456,9 +2451,7 @@ mod tests {
                 ClaimKind::Test,
                 ClaimKind::Review,
                 ClaimKind::Rebuild,
-                ClaimKind::Acceptance,
                 ClaimKind::Promotion,
-                ClaimKind::Carried,
                 ClaimKind::LayoutPolicy,
                 ClaimKind::Report,
                 ClaimKind::Link,

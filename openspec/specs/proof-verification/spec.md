@@ -67,19 +67,18 @@ not ask for SHALL not refuse the move.
 ### Requirement: A claim is held to the repository and the component given
 
 The check SHALL refuse a claim or a move that names another repository or
-another component than the reader gave, naming both. One that names no
-repository SHALL be not checked, since only a store can say that it was taken
-before the names (`claim-names`).
+another component than the reader gave, naming both, and one of timber's own
+that names no repository (`claim-names`).
 
 #### Scenario: One key, two projects
 
 - **WHEN** the reader gives `https://github.com/acme/shop`, and a listed key signed the file's only build record for `https://github.com/acme/site`
 - **THEN** the claim is refused naming both addresses, and the last move is refused
 
-#### Scenario: A record from before the names
+#### Scenario: A record that names no repository
 
-- **WHEN** the only build record of a file names no repository
-- **THEN** it is not checked, and the last move is not counted
+- **WHEN** the only build record of a file, of timber's build type, names no repository
+- **THEN** it is refused, saying that it names none, and the last move is refused
 
 ### Requirement: The answer says where the moves begin
 

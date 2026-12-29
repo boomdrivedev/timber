@@ -644,8 +644,8 @@ cache entry SHALL be carried.
 
 #### Scenario: A move carried
 
-- **WHEN** a repository that published `v1.2.0`, whose index carries an acceptance as an older timber attached it, and moved `beta` to it under `acme/app` publishes from a checkout whose remote now names `acme/site`
-- **THEN** `acme/app` holds the mark naming `acme/site`, `acme/site` holds `v1.2.0` with every claim on it, the acceptance as it was made and the promotion among them, and `beta` at its index, and the record's last root is `acme/site`, each before the new version is claimed
+- **WHEN** a repository that published `v1.2.0`, whose index carries a claim of another builder's, and moved `beta` to it under `acme/app` publishes from a checkout whose remote now names `acme/site`
+- **THEN** `acme/app` holds the mark naming `acme/site`, `acme/site` holds `v1.2.0` with every claim on it, the other builder's as it was made and the promotion among them, and `beta` at its index, and the record's last root is `acme/site`, each before the new version is claimed
 
 #### Scenario: A version published before the move promoted after it
 
@@ -1104,28 +1104,23 @@ change, and SHALL write no such word for it.
 - **WHEN** the store holds the index of 0.4.0, which says nothing of a breaking change, and its revision, which holds one, is published again
 - **THEN** the answer names the same index, and that index still says nothing
 
-### Requirement: A repeat publish takes a claim of either form as made
+### Requirement: A repeat publish signs no claim that is there already
 
-A repeat publish of a version whose index carries this signer's link, in
-either form, naming the same revision and the same verdicts, SHALL sign no
-second link and SHALL answer that one. A layout policy in either form that
-requires the same claims SHALL be signed no second time (10, 113). Each
-SHALL be one that counts for the repository and the component.
+A repeat publish of a version whose index carries this signer's link,
+naming the same revision and the same verdicts, SHALL sign no second link
+and SHALL answer that one. A layout policy that requires the same claims
+SHALL be signed no second time (10, 113). Each SHALL be one that counts for
+the repository and the component.
 
-#### Scenario: A version published by a newer timber
+#### Scenario: A version published twice
 
-- **WHEN** a version whose link and layout policy are in the form that stays is published again at the same revision
+- **WHEN** a version with a link and a layout policy is published again at the same revision
 - **THEN** its index carries one link and one layout policy, and the answer names that link
 
 #### Scenario: A layout policy with a member added later
 
 - **WHEN** an index carries two layout policies that require the same claims, one of them with a member that timber does not know
 - **THEN** a consumer's layout reads them as one policy
-
-#### Scenario: A version published before the names
-
-- **WHEN** the store took a version's publish before the first that names its repository, and the version is published again at the same revision
-- **THEN** no second link and no second layout policy is signed
 
 #### Scenario: A version published with no address
 

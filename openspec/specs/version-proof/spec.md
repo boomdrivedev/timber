@@ -31,18 +31,17 @@ stand beside them in a signature.
 - **WHEN** a public DSSE library that is not timber's reads the decoded bytes of an entry of the guide's example
 - **THEN** it opens the envelope, and gives the payload that timber reads and the bytes that the key signed
 
-### Requirement: An entry of the proof is read in either form and keeps its bytes
+### Requirement: An entry of the proof is read as it was written and keeps its bytes
 
-timber's reader SHALL pass over a member of an envelope that it does not know,
-and SHALL read an envelope of the form of before beside those in DSSE's own. An
-envelope's digest SHALL be the SHA-256 of the bytes that its entry holds, and
-neither the proof's writer nor its reader SHALL write an envelope again to
+timber's reader SHALL pass over a member of an envelope that it does not know.
+An envelope's digest SHALL be the SHA-256 of the bytes that its entry holds,
+and neither the proof's writer nor its reader SHALL write an envelope again to
 compute one.
 
-#### Scenario: An entry of before
+#### Scenario: An entry with a member that timber does not know
 
-- **WHEN** one entry of `claims` is an envelope in the form of before, and the others are in DSSE's own
-- **THEN** each is read, and the digest of each is the SHA-256 of its own entry's bytes
+- **WHEN** one entry of `claims` is an envelope with a member that timber does not know
+- **THEN** it is read, and its digest is the SHA-256 of its own entry's bytes
 
 ### Requirement: The guide shows an entry of the proof opened
 

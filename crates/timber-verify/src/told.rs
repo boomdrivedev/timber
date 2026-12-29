@@ -432,9 +432,9 @@ pub fn tell_run(
     };
     // A verdict is told here for no check, and none that a signer's `checks`
     // name.
-    let never = [ClaimKind::Acceptance, ClaimKind::Verdict];
     let counts = of_it
-        && kind.is_some_and(|kind| !never.contains(&kind))
+        && kind != Some(ClaimKind::Verdict)
+        && kind.is_some()
         && made.as_ref().is_some_and(|m| {
             signers.iter().any(|s| {
                 s.id == m.signer
@@ -589,10 +589,8 @@ impl Recorded<'_> {
             return Ok(false);
         };
         for replay in self.replays {
-            let answers = Run::read(&replay.envelope).is_ok_and(|run| {
-                run.claims.system == ran.claims.system
-                    && run.replayed(self.check, self.build) == Some(Outcome::Pass)
-            });
+            let answers = Run::read(&replay.envelope)
+                .is_ok_and(|run| run.system == ran.system && run.replayed(self.check, self.build));
             if answers && able(bound, signers, self.check, &replay.envelope)?.is_some() {
                 return Ok(true);
             }

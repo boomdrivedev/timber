@@ -24,7 +24,7 @@ use timber_verify::entries::SignerEntries;
 use timber_verify::profiles::signer::host_key::{NAMESPACE, RESULT_NAMESPACE};
 
 use super::computer::{
-    holds, lands, policy, seams, site, studios, under, Computer, ARCHIVE, STUDIO,
+    holds, lands, origin, policy, seams, site, studios, under, Computer, ARCHIVE, STUDIO,
 };
 use super::followed::{beta, followed, published};
 use super::published::rendered;
@@ -541,8 +541,7 @@ fn moved(
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(HOST)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: world.head.clone(),
             index: index.clone(),
@@ -651,8 +650,11 @@ fn carrying(claim: &Claim, provenance: &Provenance, result: Carried, by: &Comput
     signed_by(&claim, HOST, by)
 }
 
-/// `claim` as `by` signs it for timber, under the name `signer`.
+/// `claim` of the world's repository and its one component, as `by` signs it
+/// for timber, under the name `signer`.
 fn signed_by(claim: &Claim, signer: &str, by: &Computer) -> Envelope {
+    let component = ComponentName::new(REPOSITORY_COMPONENT);
+    let claim = claim.clone().naming(&origin(), Some(&component));
     let payload = claim.payload();
     let sig = by.sig(NAMESPACE, &payload).into_bytes();
     let signature = Signature {

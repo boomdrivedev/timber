@@ -17,7 +17,7 @@ use std::os::unix::fs::PermissionsExt;
 use scratch::gate::{Gate, SIGNER};
 use scratch::recorder::{remote_file, Ran, Recorder};
 use scratch::{git_fails, moon_hash, moon_workspace, Scratch, Task, MAIN};
-use timber_command::profiles::landing::sluice::{as_written, Sluice};
+use timber_command::profiles::landing::sluice::Sluice;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
 use timber_seams::{
@@ -217,7 +217,7 @@ fn a_real_landing() {
     assert_eq!(verdict.build.as_str(), moon_hash(&at.path, "app:test"));
     assert!(verdict.found.starts_with("origin refs/sluice/runs/box:"));
     let held = remote_file(&scratch.remote, "refs/sluice/runs/box", path_of(&verdict));
-    assert_eq!(as_written(&verdict.envelope), held);
+    assert_eq!(verdict.envelope.written(), held);
     assert_eq!(verdict.envelope.signatures[0].keyid, recorder.key(SIGNER).1);
 }
 
@@ -746,7 +746,7 @@ fn the_results_at_a_landed_revision() {
         [passed("cli:test-tools", "forge")],
         "the merge's verdict is none of them"
     );
-    assert_eq!(as_written(&results.verdicts[0].envelope), bytes);
+    assert_eq!(results.verdicts[0].envelope.written(), bytes);
     assert_eq!(path_of(&results.verdicts[0]), path);
     assert_eq!(
         named(&landing.verdicts_of(&revision).unwrap().verdicts),
@@ -777,7 +777,7 @@ fn the_results_at_a_landed_revision() {
             passed("cli:test-e2e", "box")
         ]
     );
-    assert_eq!(as_written(&replayed[1].envelope), by_box);
+    assert_eq!(replayed[1].envelope.written(), by_box);
 
     // A combination that landed as the revision itself.
     scratch.repo.write("itself.txt", "itself");

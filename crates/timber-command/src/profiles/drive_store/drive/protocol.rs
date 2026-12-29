@@ -411,8 +411,8 @@ mod tests {
         );
     }
 
-    /// An append carries the promotion's envelope as its own bytes, in either
-    /// form and as another hand wrote it, so its digest is the one it had.
+    /// An append carries the promotion's envelope as its own bytes, as
+    /// timber writes it and as another hand did, so its digest is the one it had.
     #[test]
     fn envelope_bytes_reach_the_serving_process_as_they_were_written() {
         let held = Sealed {
@@ -424,7 +424,7 @@ mod tests {
             br#"{ "payloadType": "t", "payload": "YSBtb3Zl", "signatures": [], "more": 1 }"#,
         )
         .unwrap();
-        for promotion in [Envelope::before(held.clone()), Envelope::of(held), spaced] {
+        for promotion in [Envelope::of(held), spaced] {
             let ask = Ask::Append {
                 channel: ChannelId {
                     component: Some(ComponentName::new("lib")),

@@ -22,12 +22,13 @@ use timber_core::{
     apply, cache_name_at, follow_publish, publish, After, ApplyAsk, Ask, FollowPublish, Promoted,
     Published,
 };
+use timber_fakes::form::says_pushed;
 use timber_seams::{
-    AgentRules, Asker, Audience, BuildId, BuildTask, Cause, ChannelName, ComponentName,
+    AgentRules, Asker, Audience, Branch, BuildId, BuildTask, Cause, ChannelName, ComponentName,
     Declarations, DeclaredInstallation, Digest, DriveStore, Ecosystem, Envelope, Executor,
-    InstallationName, Moved, Outcome, OutputName, Promotion, Revision, Satisfied, Seam, SeamError,
-    SeamResult, Seams, Signature, SignerId, Source, Store, TargetProfile, TargetTable, Verdict,
-    Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
+    InstallationName, Moved, Origin, Outcome, OutputName, Promotion, Revision, Satisfied, Seam,
+    SeamError, SeamResult, Seams, Signature, SignerId, Source, Store, TargetProfile, TargetTable,
+    Verdict, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
@@ -76,9 +77,7 @@ impl Computer {
             .unwrap()
     }
 
-    /// The record of a run of `results` for `combination` on the computer's
-    /// system, signed in `namespace` and found under `name`'s ref, as this
-    /// landing's own reader reads it.
+    /// [`record_on`](Computer::record_on) the computer's own system.
     pub(super) fn record(
         &self,
         name: &str,
@@ -86,20 +85,32 @@ impl Computer {
         combination: &str,
         results: &[serde_json::Value],
     ) -> records::Held {
-        let mut statement = records::tests::statement(combination, SYSTEM, results);
+        self.record_on(SYSTEM, (name, namespace), combination, results)
+    }
+
+    /// The record of a run of `results` for `combination` on `system`, signed in `namespace` and found under `name`'s ref, as this
+    /// landing's own reader reads it.
+    pub(super) fn record_on(
+        &self,
+        system: &str,
+        (name, namespace): (&str, &str),
+        combination: &str,
+        results: &[serde_json::Value],
+    ) -> records::Held {
+        let mut statement = records::tests::statement(combination, system, results);
         if results.iter().any(|result| result.get("files").is_some()) {
-            statement["predicate"]["pushed"] = json!(true);
+            says_pushed(&mut statement, true);
         }
         let payload = serde_json::to_vec(&statement).unwrap();
         let sig = self.sig(namespace, &payload);
         let bytes = serde_json::to_vec(&json!({
             "payload": STANDARD.encode(&payload),
             "payloadType": IN_TOTO,
-            "signatures": [{ "keyid": name, "sig": STANDARD.encode(sig) }],
+            "signatures": [{ "keyid": name, "sig": STANDARD.encode(sig), "signer": name }],
         }))
         .unwrap();
         let source = Source::new(Seam::Landing, "sluice");
-        let path = format!("{combination}/{SYSTEM}/0123456789abcdef.json");
+        let path = format!("{combination}/{system}/0123456789abcdef.json");
         records::Held {
             signer: name.into(),
             record: records::record(&source, "origin", name, &path, &bytes).unwrap(),
@@ -425,6 +436,14 @@ fn moves_nothing(namespace: &str, kinds: &str, promoters: &[&str]) {
     assert_eq!(refusal.why, not_promoter);
 }
 
+/// What a claim of the world's repository names.
+pub(super) fn origin() -> Origin {
+    Origin {
+        address: Some(timber_fakes::address()),
+        branch: Some(Branch::new("main")),
+    }
+}
+
 /// The statement of the policy's move of `beta` from nothing to `version`.
 fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
     let promotion = Promotion {
@@ -436,8 +455,7 @@ fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(STUDIO)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: world.head.clone(),
             index,
@@ -449,7 +467,8 @@ fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
         },
         at: WHEN,
     };
-    promotion.claim(world.head.clone()).payload()
+    let claim = promotion.claim(world.head.clone());
+    claim.naming(&origin(), None).payload()
 }
 
 /// `studio` may claim a promotion, and signed this one as a result.
@@ -553,7 +572,7 @@ fn one_computer_builds_moves_and_applies_a_version() {
     let chain = world.fakes.drive_store.chain(&beta()).unwrap().claims;
     let claim = timber_seams::Claim::from_envelope(&chain[0]).unwrap();
     let made = Promotion::of(&claim).unwrap();
-    assert_eq!(made.asker, Some(Asker::Ci));
+    assert_eq!(made.asker, Asker::Ci);
     assert_eq!(made.executor, Some(Executor::open(&signer)));
 
     world.fakes.policy.declares_at(head, site());

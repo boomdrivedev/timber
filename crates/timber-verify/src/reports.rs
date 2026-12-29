@@ -21,15 +21,11 @@ use crate::checking::Chains;
 /// digest the target reported it runs and the time the target says it
 /// converged, and `at`, the moment of the apply that made it, in seconds
 /// since the Unix epoch, by which an installation's newest report is
-/// ordered. A claim is signed with both times as RFC 3339 text in UTC, and one
-/// of before, whose `at` is seconds and whose `converged_at` is as the target
-/// wrote it, reads too. `credentials` names the fingerprint of each credential
-/// the apply used, by its name, and is left out where the apply used none, so
-/// a report with none is as one made before it
+/// ordered. A claim holds both times as RFC 3339 text. `credentials` names the fingerprint of each credential
+/// the apply used, by its name, and is left out where the apply used none
 /// (each-report-names-a-fingerprint-of-each-credential-it-used).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reported {
-    #[serde(alias = "environment")] // boom: allow environment
     pub installation: InstallationName,
     pub component: ComponentName,
     pub channel: ChannelName,
@@ -170,20 +166,18 @@ mod tests {
         Digest::of(b"index")
     }
 
-    /// A report's body as a host signed it, naming its installation under
-    /// `key`.
-    fn body(key: &str) -> serde_json::Value {
-        let mut body = json!({
+    /// A report's body as a host signs it.
+    fn body() -> serde_json::Value {
+        json!({
+            "installation": "srv",
             "component": "lib",
             "channel": "stable",
             "version": "1.3.0",
             "index": index(),
             "runs": Digest::of(b"runs"),
             "converged_at": "2026-12-10T09:00:00Z",
-            "at": 1_700_000_000,
-        });
-        body[key] = json!("srv");
-        body
+            "at": "2023-11-14T22:13:20Z",
+        })
     }
 
     fn report_of(body: serde_json::Value) -> Claim {
@@ -196,30 +190,18 @@ mod tests {
         }
     }
 
-    // Requirement: A report signed under the key of before reads as made
-    #[test]
-    fn reported_of_a_body_of_before_names_its_installation() {
-        let before = report_of(body("environment")); // boom: allow environment
-        let reported = Reported::of(&before).expect("a report of before reads as made");
-        assert_eq!(reported.installation, InstallationName::new("srv"));
-        assert_eq!(
-            Reported::of(&report_of(body("installation"))),
-            Some(reported)
-        );
-    }
-
-    /// A report's moment reads as text in any zone and as seconds, and is
-    /// signed as text in UTC; a member added is passed over.
+    /// A report's moment reads as text in any zone, and is signed as text in
+    /// UTC; a member added is passed over.
     #[test]
     fn claim_form_reads_a_reports_moment_and_passes_over_a_member() {
-        let signed = report_of(body("installation"));
-        let reported = Reported::of(&signed).expect("a report of before");
+        let signed = report_of(body());
+        let reported = Reported::of(&signed).expect("a report");
         assert_eq!(reported.at, 1_700_000_000);
         for at in ["2023-11-14T22:13:20Z", "2023-11-15T00:13:20+02:00"] {
-            let mut later = body("installation");
+            let mut later = body();
             later["at"] = json!(at);
             later["added_later"] = json!({ "says": "more" });
-            let read = Reported::of(&report_of(later)).expect("a report of the form that stays");
+            let read = Reported::of(&report_of(later)).expect("a report");
             assert_eq!(read, reported, "{at}");
             let written = read.claim(Revision::new("4f2a9c1"));
             assert_eq!(written.body["at"], "2023-11-14T22:13:20Z");
@@ -232,16 +214,10 @@ mod tests {
 
     #[test]
     fn claim_form_reads_no_report_whose_moment_is_no_time() {
-        let mut other = body("installation");
-        other["at"] = json!("yesterday");
-        assert_eq!(Reported::of(&report_of(other)), None);
-    }
-
-    #[test]
-    fn reported_writes_installation() {
-        let reported = Reported::of(&report_of(body("installation"))).unwrap();
-        let written = reported.claim(Revision::new("4f2a9c1")).body;
-        assert_eq!(written["installation"], "srv", "{written}");
-        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
+        for at in [json!("yesterday"), json!(1_700_000_000)] {
+            let mut other = body();
+            other["at"] = at;
+            assert_eq!(Reported::of(&report_of(other)), None);
+        }
     }
 }

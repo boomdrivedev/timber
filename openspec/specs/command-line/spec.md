@@ -1575,5 +1575,5 @@ values of `answer`, so no reader takes one for another (57).
 
 #### Scenario: Three answers in the JSON
 
-- **WHEN** one claim counts, one is refused and one names no repository
+- **WHEN** one claim counts, one is refused and one asks what no file can show
 - **THEN** `--json` gives the three `answer` values `counts`, `refused` and `not_checked`, with the reason beside each of the last two

@@ -31,9 +31,9 @@ use std::path::Path;
 use clap::Args;
 use serde_json::Value;
 use timber_core::{
-    overview, overview_kept, overview_unbound, Between, Channel, ChannelStatus, Channels,
-    Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations, Logged,
-    MovesOn, Overview, OverviewAsk, State, Status,
+    overview, overview_kept, overview_unbound, AskedMove, Between, Channel, ChannelStatus,
+    Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations,
+    Logged, MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
     printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
@@ -473,7 +473,7 @@ fn promoted(
     out: &mut dyn Write,
     indent: &str,
     claim: &Digest,
-    promotion: &Promotion,
+    promotion: &AskedMove,
 ) -> io::Result<()> {
     let from = promotion.from.as_ref().map_or_else(
         || ", the first".to_string(),
@@ -829,14 +829,13 @@ mod versions_printed {
 
     /// `beta`'s lines, whose one promotion moved it to `to` from `from`.
     fn of_channel(to: &str, from: Option<&str>) -> Vec<String> {
-        let head = Promotion {
+        let promotion = Promotion {
             channel: ChannelName::new("beta"),
             component: ComponentName::new("cli"),
             to: moved(to),
             from: from.map(moved),
             predecessor: None,
-            asked_by: None,
-            asker: None,
+            asker: timber_seams::Asker::Ci,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -844,6 +843,10 @@ mod versions_printed {
                 claims: vec![],
             },
             at: 0,
+        };
+        let head = timber_core::AskedMove {
+            promotion,
+            asked_by: Some(SignerId::new("host")),
         };
         let status = ChannelStatus {
             declared: DeclaredChannel {

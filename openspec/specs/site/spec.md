@@ -316,7 +316,7 @@ place on that page.
 
 #### Scenario: A move's type opened
 
-- **WHEN** a reader of a move opens `https://timber.dev/claim/promotion/v2`
+- **WHEN** a reader of a move opens `https://timber.dev/claim/promotion/v1`
 - **THEN** the site leads to what a promotion's claim holds
 
 #### Scenario: A build type opened

@@ -169,46 +169,16 @@ pub(crate) fn read() -> impl Strategy<Value = Read> {
     ]
 }
 
-/// Every kind of claim, `check` left out, since no claim is of it. A kind
-/// added to [`ClaimKind`] fails to build the match below until it is
-/// listed here too, or left out by name.
+/// Every kind that a claim is of.
 pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
-    let every = [
-        ClaimKind::Provenance,
-        ClaimKind::Verdict,
-        ClaimKind::Test,
-        ClaimKind::Review,
-        ClaimKind::Rebuild,
-        ClaimKind::Acceptance,
-        ClaimKind::Promotion,
-        ClaimKind::Carried,
-        ClaimKind::LayoutPolicy,
-        ClaimKind::Report,
-        ClaimKind::Link,
-        ClaimKind::PolicyChange,
-        ClaimKind::Fetch,
-        ClaimKind::PolicyLanding,
-    ];
-    for kind in every {
-        match kind {
-            ClaimKind::Provenance
-            | ClaimKind::Verdict
-            | ClaimKind::Test
-            | ClaimKind::Review
-            | ClaimKind::Rebuild
-            | ClaimKind::Acceptance
-            | ClaimKind::Promotion
-            | ClaimKind::Carried
-            | ClaimKind::LayoutPolicy
-            | ClaimKind::Report
-            | ClaimKind::Link
-            | ClaimKind::PolicyChange
-            | ClaimKind::Fetch
-            | ClaimKind::PolicyLanding
-            | ClaimKind::Check => {}
-        }
-    }
-    prop::sample::select(every.to_vec())
+    prop::sample::select(ClaimKind::CLAIMED.to_vec())
+}
+
+/// Every kind that a policy may name: one a claim is of, or one that is met
+/// by a claim of another kind.
+pub(crate) fn named_kind() -> impl Strategy<Value = ClaimKind> {
+    let asked = [ClaimKind::Verdict, ClaimKind::Review, ClaimKind::Check];
+    prop_oneof![kind(), prop::sample::select(asked.to_vec())]
 }
 
 /// A JSON value two levels deep at most, of every JSON type but a
@@ -251,25 +221,20 @@ pub(crate) fn signature() -> impl Strategy<Value = Signature> {
 }
 
 /// An envelope of timber's payload type or another's, holding any bytes
-/// and any number of signatures up to three, in either form.
+/// and any number of signatures up to three.
 pub(crate) fn envelope() -> impl Strategy<Value = Envelope> {
     let payload_type = prop_oneof![Just(IN_TOTO.to_string()), words()];
     (
         payload_type,
         prop::collection::vec(any::<u8>(), 0..12),
         prop::collection::vec(signature(), 0..3),
-        any::<bool>(),
     )
-        .prop_map(|(payload_type, payload, signatures, dsse)| {
-            let held = Sealed {
+        .prop_map(|(payload_type, payload, signatures)| {
+            Envelope::of(Sealed {
                 payload_type,
                 payload,
                 signatures,
-            };
-            match dsse {
-                true => Envelope::of(held),
-                false => Envelope::before(held),
-            }
+            })
         })
 }
 
@@ -326,7 +291,7 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
     (
         signer(),
         words(),
-        prop::collection::vec(kind(), 0..3),
+        prop::collection::vec(named_kind(), 0..3),
         prop::collection::vec(check(), 0..2),
         proptest::option::of(root()),
         proptest::option::of(prop::collection::vec(words(), 0..3)),
@@ -398,11 +363,11 @@ pub(crate) fn required_check() -> impl Strategy<Value = RequiredClaim> {
     })
 }
 
-/// A required claim of a kind a claim is of.
+/// A required claim of a kind that a policy may name.
 fn claimed() -> impl Strategy<Value = RequiredClaim> {
     let asked_of = prop_oneof![Just(AskedOf::Every), Just(AskedOf::Built)];
     (
-        kind(),
+        named_kind(),
         proptest::option::of(check()),
         proptest::option::of(installation()),
         proptest::option::of(suite()),
@@ -665,7 +630,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
     ]
     .boxed();
     let of_moves = prop_oneof![
-        (kind(), of(check()), of(installation()), signers()).prop_map(
+        (named_kind(), of(check()), of(installation()), signers()).prop_map(
             |(kind, check, installation, signers)| Why::Wanting {
                 kind,
                 check,
@@ -753,13 +718,6 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             head,
             desired,
         }),
-        (channel(), digest(), of(signer())).prop_map(|(channel, claim, signer)| {
-            Why::NoAskersKind {
-                channel,
-                claim,
-                signer,
-            }
-        }),
     ]
     .boxed();
     let of_signers = prop_oneof![
@@ -787,10 +745,9 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         ),
         (signer(), ran()).prop_map(|(signer, ran)| Why::PersonInRun { signer, ran }),
         (channel(), signer()).prop_map(|(channel, signer)| Why::NotAMember { channel, signer }),
-        of(prop_oneof![Just(Asker::Ci), Just(Asker::Person)])
+        prop_oneof![Just(Asker::Ci), Just(Asker::Person)]
             .prop_map(|asker| Why::NotAPersonsMove { asker }),
-        (of(cause()), of(signer()))
-            .prop_map(|(cause, asked_by)| Why::PersonsMoveFilled { cause, asked_by }),
+        cause().prop_map(|cause| Why::PersonsMoveFilled { cause }),
         channel().prop_map(|channel| Why::NoMember { channel }),
         (channel(), prop::collection::vec(team(), 1..3))
             .prop_map(|(channel, teams)| Why::NoTeamMember { channel, teams }),
@@ -902,15 +859,15 @@ pub(crate) fn not() -> impl Strategy<Value = SeamError> {
     ]
 }
 
-/// A promotion of every kind of move: a person's, the policy's on a
-/// publish or on reports, or one that names no asker's kind.
 pub(crate) fn executor() -> impl Strategy<Value = Executor> {
     (signer(), any::<bool>()).prop_map(|(name, confined)| Executor { name, confined })
 }
 
+/// A promotion of every kind of move: a person's, or the policy's on a
+/// publish or on reports.
 pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
     use proptest::option::of;
-    let asker = of(prop_oneof![Just(Asker::Ci), Just(Asker::Person)]);
+    let asker = prop_oneof![Just(Asker::Ci), Just(Asker::Person)];
     let satisfied =
         (revision(), digests()).prop_map(|(revision, claims)| Satisfied { revision, claims });
     (
@@ -919,32 +876,19 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
         moved(),
         of(moved()),
         of(digest()),
-        of(signer()),
         asker,
         (of(cause()), of(executor())),
         satisfied,
         moment(),
     )
         .prop_map(
-            |(
-                channel,
-                component,
-                to,
-                from,
-                predecessor,
-                asked_by,
-                asker,
-                (cause, executor),
-                policy,
-                at,
-            )| {
+            |(channel, component, to, from, predecessor, asker, (cause, executor), policy, at)| {
                 Promotion {
                     channel,
                     component,
                     to,
                     from,
                     predecessor,
-                    asked_by,
                     asker,
                     cause,
                     executor,
@@ -1047,7 +991,7 @@ pub(crate) fn team() -> impl Strategy<Value = Team> {
 /// it.
 fn policy_claim() -> impl Strategy<Value = PolicyClaim> {
     (
-        kind(),
+        named_kind(),
         proptest::option::of(check()),
         proptest::option::of(installation()),
         prop::collection::vec(signer(), 0..2),

@@ -32,8 +32,9 @@ use timber_command::{run, Cli};
 use timber_core::{Reported, RepositoryName};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Asker, ChannelId, ChannelName, ComponentName, Digest, IndexMeta, InstallationName, Manifest,
-    Moved, Promotion, Revision, Satisfied, Signer, SignerId, Store, Version,
+    Address, Asker, Branch, ChannelId, ChannelName, ComponentName, Digest, IndexMeta,
+    InstallationName, Manifest, Moved, Origin, Promotion, Revision, Satisfied, Signer, SignerId,
+    Store, Version,
 };
 
 /// Where the plugin's tests read the documents of `scene`.
@@ -131,8 +132,7 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
             to: to.clone(),
             from,
             predecessor: predecessor.clone(),
-            asked_by: Some(SignerId::new("ci")),
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -457,8 +457,13 @@ fn reported(
         credentials: Default::default(),
     };
     let deployer = SignerId::new("deployer");
+    let origin = Origin {
+        address: Address::parse("https://example.com/agentplot/gizmo"),
+        branch: Some(Branch::new(MAIN)),
+    };
+    let claim = report.claim(revision.clone()).naming(&origin, None);
     let envelope = HostKey::new(deployer.clone(), key)
-        .sign(&report.claim(revision.clone()), &deployer)
+        .sign(&claim, &deployer)
         .expect("the deployer's key signs");
     let binding = host.bind(at).expect("the host binds");
     binding

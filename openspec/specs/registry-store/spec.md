@@ -669,7 +669,7 @@ answer held already only where each held it (8, C.1, core.27).
 
 #### Scenario: A claim attached after the names are made
 
-- **WHEN** an acceptance is attached to an index whose component's version and artifacts' names are made
+- **WHEN** a promotion is attached to an index whose component's version and artifacts' names are made
 - **THEN** the repository's own, the component's repository and each artifact's name's repository list it
 
 #### Scenario: An attestation held in part
@@ -1061,18 +1061,10 @@ form SHALL be unreadable in both, with no helper run.
 
 ### Requirement: The lasting envelope type holds DSSE's form alone
 
-An envelope in DSSE's own form and one in the form of before SHALL each
-be attached, held and answered byte for byte. One in the form of before
-SHALL be held under the media type of before alone, and never under
-`application/vnd.timber.envelope.v1+json`, whichever names the store
-writes. A layout on disk SHALL hold to the same.
+Each envelope SHALL be in DSSE's own form, and SHALL be attached, held and
+answered byte for byte. A layout on disk SHALL hold to the same.
 
-#### Scenario: Both forms beside one version
+#### Scenario: Two envelopes beside one version
 
-- **WHEN** an envelope of each form is attached to one version
+- **WHEN** two envelopes are attached to one version, one of them with spaces in its JSON
 - **THEN** claims-of answers both, byte for byte, each at the digest of its bytes
-
-#### Scenario: An old envelope copied into a store that writes the lasting names
-
-- **WHEN** an envelope in the form of before is attached under the lasting names
-- **THEN** it is held under the media type of before, with its bytes and its digest

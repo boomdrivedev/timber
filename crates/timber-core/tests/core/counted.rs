@@ -9,8 +9,7 @@
 use crate::world::{self, World, CHUCK, MEMBER};
 use timber_core::counted::{self, Counted, PolicyHeld, SignedPolicyAsk};
 use timber_core::{promote, Asked, Landed, PromoteAsk, Promoted, Promotion, To};
-use timber_fakes::form::signed_in;
-use timber_fakes::{FakeSigner, Form};
+use timber_fakes::FakeSigner;
 use timber_seams::keys::Standing;
 use timber_seams::{
     Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
@@ -234,8 +233,7 @@ impl Line {
             },
             from: None,
             predecessor: None,
-            asked_by: None,
-            asker: Some(Asker::Person),
+            asker: Asker::Person,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -861,17 +859,14 @@ fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
     let statement: serde_json::Value = serde_json::from_str(&once.payload).unwrap();
     assert_eq!(
         statement["predicateType"],
-        "https://timber.dev/claim/policy_change/v2"
+        "https://timber.dev/claim/policy_change/v1"
     );
     assert_eq!(statement["predicate"]["revision"], head.as_str());
     assert_eq!(
         statement["subject"][0]["digest"]["sha256"],
         Digest::of(format!("the policy at {head}").as_bytes()).hex()
     );
-    assert_eq!(
-        statement["predicate"]["body"]["roots"][0]["name"],
-        "authority"
-    );
+    assert_eq!(statement["predicate"]["roots"][0]["name"], "authority");
     assert_eq!(once.payload.as_bytes(), line.signed(&head, CHUCK).payload);
 }
 
@@ -1193,8 +1188,7 @@ fn a_signed_move_given_as_a_signed_policy_is_refused_naming_its_kind() {
         },
         from: None,
         predecessor: None,
-        asked_by: None,
-        asker: Some(Asker::Person),
+        asker: Asker::Person,
         cause: None,
         executor: None,
         policy: Satisfied {
@@ -1363,38 +1357,28 @@ fn unknown_key_at_the_head_moves_nothing() {
     assert!(chain.map_or(true, |c| c.claims.is_empty()));
 }
 
-// Requirement: A claim counts alike in either form
-
-/// `chuck`, the counted approver, signs the policy that adds `alice`, in
-/// either form: the signature is over that policy, is held, and `alice`'s
-/// move counts.
+/// `chuck`, the counted approver, signs the policy that adds `alice`: the
+/// signature is over that policy, is held, and `alice`'s move counts.
 #[test]
-fn claim_form_counts_a_signed_policy_in_each_form() {
-    for form in Form::ALL {
-        let line = Line::new();
-        line.first(&[chuck()]);
-        let head = line.at(&[chuck(), alice()]);
-        assert!(line.counted(&head).waits.is_some());
-        let envelope = signed_in(form, || line.signed(&head, CHUCK));
-        let over = line.seams.policy.signed_over(&head).unwrap();
-        let own = timber_core::names::own(&line.seams);
-        assert_eq!(
-            counted::is_over(&own, &envelope, &head, &over),
-            Ok(true),
-            "{form:?}"
-        );
+fn claim_form_counts_a_signed_policy() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    assert!(line.counted(&head).waits.is_some());
+    let envelope = line.signed(&head, CHUCK);
+    let over = line.seams.policy.signed_over(&head).unwrap();
+    let own = timber_core::names::own(&line.seams);
+    assert_eq!(counted::is_over(&own, &envelope, &head, &over), Ok(true));
 
-        let answer = line.record(envelope);
-        assert!(answer.is_ok(), "{form:?}: {answer:?}");
-        let counted = line.counted(&head);
-        assert_eq!(counted.waits, None, "{form:?}");
-        assert_eq!(counted.revision, head);
-        line.moves(&stable(), &counted, &head, ALICE).unwrap();
-    }
+    let answer = line.record(envelope);
+    assert!(answer.is_ok(), "{answer:?}");
+    let counted = line.counted(&head);
+    assert_eq!(counted.waits, None);
+    assert_eq!(counted.revision, head);
+    line.moves(&stable(), &counted, &head, ALICE).unwrap();
 }
 
 // Requirement: A claim for another repository counts for nothing
-// Requirement: A claim without the names counts only from before them
 
 /// A device that signs for the repository at `address`.
 fn device_at(address: &str) -> FakeSigner {
@@ -1425,33 +1409,11 @@ fn names_of_another_repositorys_signed_policy_count_for_no_approver() {
     assert_eq!(ids(line.counted(&head).approvers.signers()), [ALICE, CHUCK]);
 }
 
-/// One that the store took before the names counts still, and one without
-/// them that it took after the first that has them does not.
-#[test]
-fn names_missing_from_a_signed_policy_count_only_from_before_them() {
-    let before = FakeSigner::new();
-    before.unnamed();
-    let line = Line::new();
-    line.first(&[chuck()]);
-    let head = line.at(&[chuck(), alice()]);
-    line.holds_as(&head, line.signed_on(&before, &head, CHUCK));
-    assert_eq!(ids(line.counted(&head).approvers.signers()), [ALICE, CHUCK]);
-
-    let line = Line::new();
-    line.first(&[chuck()]);
-    line.holds(&line.at(&[chuck(), alice()]), CHUCK);
-    let late = line.at(&[chuck(), alice(), dana()]);
-    line.holds_as(&late, line.signed_on(&before, &late, CHUCK));
-    let counted = line.counted(&late);
-    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
-    assert_eq!(counted.waits.map(|w| w.revision), Some(late));
-}
-
 // Requirement: A person's statement names the repository
 
 /// The statement of a change that waits holds the repository's address, and
-/// what is signed without it is refused at its record, which says to ask for
-/// the statement again.
+/// what is signed with no address is refused at its record, which says to ask
+/// for the statement again.
 #[test]
 fn names_statement_of_a_policys_change_holds_the_address_and_its_record_asks_it() {
     let line = Line::new();
@@ -1459,12 +1421,12 @@ fn names_statement_of_a_policys_change_holds_the_address_and_its_record_asks_it(
     let head = line.at(&[chuck(), alice()]);
     let waits = line.counted(&head).waits.unwrap();
     let statement: serde_json::Value = serde_json::from_str(&waits.statement.payload).unwrap();
-    assert_eq!(statement["predicate"]["body"]["repository"], world::APP);
+    assert_eq!(statement["predicate"]["repository"], world::APP);
 
-    let before = FakeSigner::new();
-    before.unnamed();
-    let refused = world::misnamed(line.record(line.signed_on(&before, &head, CHUCK)));
-    let why = timber_seams::Misnamed::NotNamed {
+    let nowhere = FakeSigner::new();
+    nowhere.at(None);
+    let refused = world::misnamed(line.record(line.signed_on(&nowhere, &head, CHUCK)));
+    let why = timber_seams::Misnamed::NoAddress {
         read_for: world::APP.into(),
     };
     assert_eq!(refused.why, why);

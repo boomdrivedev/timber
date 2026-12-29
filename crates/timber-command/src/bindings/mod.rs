@@ -1125,7 +1125,7 @@ impl DriveStore for NoDriveStore {
     fn taken(&self, of: &RepositoryName) -> SeamResult<timber_seams::Taken> {
         Err(SeamError::unreadable(
             &Source::new(Seam::DriveStore, "unbound"),
-            format!("what the drive store took of {of} before the names"),
+            format!("the addresses that the claims of {of} name"),
             Some(format!("timber {} binds no drive store", self.0.word())),
         ))
     }

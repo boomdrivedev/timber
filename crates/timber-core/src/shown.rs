@@ -223,7 +223,6 @@ impl Checked<'_, '_> {
         let read_for = names::ReadFor {
             repository: self.gathered.checking().repository,
             component: Some(&self.component.name),
-            version: Some(self.index),
         };
         for artifact in self.gathered.index(self.index)?.artifacts() {
             for envelope in self.gathered.claims_of(&artifact.digest)? {

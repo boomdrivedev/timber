@@ -253,7 +253,7 @@ pub(super) fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> 
 fn head_of(world: &FakeWorld, name: &str) -> Option<Digest> {
     match chain(&world.fakes.drive_store, &channel(name)) {
         Ok(Channel::Empty { .. }) => None,
-        Ok(Channel::At { head, .. }) => Some(head.to.index),
+        Ok(Channel::At { head, .. }) => Some(head.promotion.to.index),
         Err(not) => panic!("the chain of {name} answered {not:?}"),
     }
 }
@@ -495,7 +495,7 @@ fn s16(world: &FakeWorld) {
     assert_eq!(
         (head.asker, head.cause.clone()),
         (
-            Some(timber_seams::Asker::Ci),
+            timber_seams::Asker::Ci,
             Some(timber_seams::Cause::Reports(vec![report.clone()]))
         ),
         "step 2: second's move names another kind or cause than the policy's on first's report"

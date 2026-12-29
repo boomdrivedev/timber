@@ -147,8 +147,7 @@ pub(crate) fn appended(
         },
         from: before,
         predecessor: chain.last().map(Envelope::digest),
-        asked_by: Some(signer.clone()),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: revision.clone(),
             index: index.clone(),

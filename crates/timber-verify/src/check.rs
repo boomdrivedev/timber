@@ -391,30 +391,6 @@ pub fn refused(
     )
 }
 
-/// The asker's kind `promotion`, held in `envelope`, names, the one
-/// reading of it every check of a move makes before it tells the
-/// signature; refused [`Why::NoAskersKind`] where it names none, naming
-/// the channel and component the promotion names, the envelope's digest
-/// and the signer its sole signature names, none where it names no one
-/// signer. A move that names no kind names no maker and counts for no
-/// move, whoever signed it, so no list of signers is asked for it and the
-/// signer seam is asked nothing of it (offering-is-never-trusting,
-/// a-channel-move-is-signed-by-whoever-makes-it).
-pub fn kind(envelope: &Envelope, promotion: &Promotion) -> SeamResult<Asker> {
-    if let Some(asker) = promotion.asker {
-        return Ok(asker);
-    }
-    Err(SeamError::refused(
-        &Source::new(Seam::Policy, BOUND),
-        Why::NoAskersKind {
-            channel: channel_of(promotion),
-            claim: envelope.digest(),
-            signer: envelope.sole().map(|s| s.signer.clone()),
-        },
-        None,
-    ))
-}
-
 /// The channel `promotion` moves, by the component and the channel it
 /// names, the repository's own component naming none
 /// (a-channel-is-its-component-and-its-name).
@@ -657,7 +633,7 @@ pub fn signed(
         }
         (not, _) => not,
     };
-    let asker = kind(envelope, promotion).map_err(beside)?;
+    let asker = promotion.asker;
     let claimed = envelope
         .sole()
         .map_or_else(|| SignerId::new(""), |s| s.signer.clone());
@@ -1215,7 +1191,6 @@ impl Judging {
             let read_for = ReadFor {
                 repository: checking.repository,
                 component: Some(component),
-                version: Some(index),
             };
             let (made, output) = made(
                 checking.signers,
@@ -1256,7 +1231,6 @@ impl Judging {
         ReadFor {
             repository,
             component: Some(&self.component),
-            version: Some(&self.index),
         }
     }
 
@@ -1885,9 +1859,6 @@ impl Judging {
         let (bound, wanted) = (checking.signers, asking.wanted);
         let names = asking.names();
         let read_for = self.read_for(checking.repository);
-        if wanted.kind == ClaimKind::Acceptance {
-            return Ok(Err(WhyWanting::Missing));
-        }
         let attached = own
             .iter()
             .map(|e| (artifact, e))
@@ -2297,7 +2268,7 @@ fn off_the_result(
         .filter(|from| named.contains(&from.result));
     let carried = from.and_then(|from| {
         let mut carried = provenance.carried.iter().map(|c| &c.envelope);
-        Some((from, carried.find(|c| run::digest(c) == from.result)?))
+        Some((from, carried.find(|c| c.digest() == from.result)?))
     });
     let Some((from, result)) = carried else {
         return Some(Unbuilt::OtherResult {

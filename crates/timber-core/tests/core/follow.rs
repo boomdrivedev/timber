@@ -1,11 +1,11 @@
 //! Each channel an `after` makes moved to what the installations it comes
 //! after last reported, over the fakes, two versions of `lib` published
-//! in the test, each carrying the gate's acceptance, and `stable`
+//! in the test, each carrying the gate's test, and `stable`
 //! promoted between them.
 
 use crate::world;
 use crate::world::{required_check, version_of, World, E2E, TOOLS};
-use serde_json::{json, Value};
+use serde_json::json;
 use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{Newest, PromoteAsk, Promoted, Published, Reported, To};
 use timber_fakes::{DriveStoreOp, FakeSigner, SignerOp, StoreOp};
@@ -17,7 +17,7 @@ use timber_seams::{
 };
 
 /// The identity the host signs promotions as, which the policy names
-/// for acceptance and promotion.
+/// for tests and promotion.
 pub(crate) const GATE: &str = "gate";
 
 /// The signer each channel an `after` makes lets claim a report.
@@ -53,7 +53,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
 }
 
 pub(crate) fn gate() -> NamedSigner {
-    named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])
+    named(GATE, &[ClaimKind::Test, ClaimKind::Promotion])
 }
 
 fn deployer() -> NamedSigner {
@@ -101,7 +101,7 @@ pub(crate) struct Two {
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0 by the
 /// gate, main's CI job, in a run on `main`, each index carrying the
-/// gate's acceptance; `stable` promoted by the gate and asked for by
+/// gate's test; `stable` promoted by the gate and asked for by
 /// `desk`; `srv` declared at the head, following `stable`; and the host's
 /// signer holding the gate's identity, signing in a run on `main`.
 fn two() -> Two {
@@ -159,7 +159,7 @@ fn two_built_as(second_by: &str, name: &str) -> Two {
     let second = index_of(&world.publish_one(&by_second).unwrap(), "0.2.0");
     world.fakes.signer.hold(&SignerId::new(GATE));
     for index in [&first, &second] {
-        attach(&world, index, GATE, ClaimKind::Acceptance, json!({}));
+        world::tested_by(&world, index, GATE);
     }
     world.fakes.policy.require(
         Audience::Channel(of("stable")),
@@ -212,29 +212,6 @@ fn index_of(published: &Published, version: &str) -> Digest {
     index.clone()
 }
 
-/// A claim of `kind` about `index` by `signer`, attached to it.
-fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Value) {
-    let theirs = FakeSigner::new();
-    let id = SignerId::new(signer);
-    theirs.hold(&id);
-    let revision = match world.fakes.store.read(index) {
-        Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) => meta
-            .revision()
-            .cloned()
-            .unwrap_or_else(|| world.head.clone()),
-        _ => world.head.clone(),
-    };
-    let claim = Claim {
-        subject: index.clone(),
-        kind,
-        revision,
-        build: None,
-        body,
-    };
-    let envelope = theirs.sign(&claim, &id).unwrap();
-    world.fakes.store.attach(index, &envelope).unwrap();
-}
-
 /// `stable` moved to `to` at `at` by a person's move, `chuck` asking and
 /// signing on their own device.
 pub(crate) fn move_to(world: &World, to: To, at: u64) {
@@ -273,8 +250,7 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
         },
         from: before.map(|p| p.to),
         predecessor: last.map(timber_seams::Envelope::digest),
-        asked_by: None,
-        asker: Some(timber_seams::Asker::Person),
+        asker: timber_seams::Asker::Person,
         cause: None,
         executor: None,
         policy: timber_seams::Satisfied {
@@ -1406,13 +1382,7 @@ pub(crate) mod on_publish {
             .store
             .name(&Name::new("v0.1.0"), &index, None)
             .unwrap();
-        let provenance = Claim {
-            subject: artifact.clone(),
-            kind: ClaimKind::Provenance,
-            revision: head.clone(),
-            build: None,
-            body: serde_json::json!({}),
-        };
+        let provenance = crate::world::build_record(&artifact, &head);
         let provenance = fakes
             .signer
             .sign(&provenance, &SignerId::new(HOST))
@@ -1465,9 +1435,9 @@ pub(crate) mod on_publish {
         assert_eq!(fakes.store.resolve(&channel_name(&edge)), Ok(index));
         let chain = fakes.drive_store.chain(&edge).unwrap().claims;
         let [made] = <[_; 1]>::try_from(chain).unwrap();
+        assert_eq!(made.sole().unwrap().signer.as_str(), HOST);
         let made = Promotion::of(&Claim::from_envelope(&made).unwrap()).unwrap();
-        assert_eq!(made.asked_by, Some(SignerId::new(HOST)));
-        assert_eq!(made.asker, Some(Asker::Ci));
+        assert_eq!(made.asker, Asker::Ci);
         assert!(
             fakes
                 .policy
@@ -1530,7 +1500,7 @@ pub(crate) mod on_publish {
         for channel in [beta(), stable] {
             let made = the_one_move(&world, &channel);
             assert_eq!(&made.to.index, index, "{channel}");
-            assert_eq!(made.asker, Some(Asker::Ci), "{channel}");
+            assert_eq!(made.asker, Asker::Ci, "{channel}");
             assert!(
                 matches!(&made.cause, Some(Cause::Publish { index: i, .. }) if i == index),
                 "{channel}: {made:?}"
@@ -1773,11 +1743,10 @@ pub(crate) mod on_publish {
     }
 
     /// `beta`'s name in the store at a version before, whose attached
-    /// claim, made by `signer` naming `asker` as its kind, none where it
-    /// names none, moves `beta` to it, the drive store holding none of `beta`:
-    /// that claim. The policy's move, `ci`, names the publish of that
+    /// claim, made by `signer` naming `asker` as its kind, moves `beta` to it,
+    /// the drive store holding none of `beta`: that claim. The policy's move, `ci`, names the publish of that
     /// version as its cause and is signed in a run on the governed branch.
-    fn beta_attached(world: &World, signer: &str, asker: Option<Asker>) -> timber_seams::Envelope {
+    fn beta_attached(world: &World, signer: &str, asker: Asker) -> timber_seams::Envelope {
         let before = world
             .fakes
             .store
@@ -1786,7 +1755,7 @@ pub(crate) mod on_publish {
             .digest;
         let theirs = timber_fakes::FakeSigner::new();
         theirs.hold(&SignerId::new(signer));
-        let cause = (asker == Some(Asker::Ci)).then(|| {
+        let cause = (asker == Asker::Ci).then(|| {
             theirs.in_run(&SignerId::new(signer), Some(&world.main));
             Cause::Publish {
                 revision: world.start.clone(),
@@ -1802,7 +1771,6 @@ pub(crate) mod on_publish {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(SignerId::new(signer)),
             asker,
             cause,
             executor: None,
@@ -1831,7 +1799,7 @@ pub(crate) mod on_publish {
     #[test]
     fn a_following_channels_chain_from_before_the_drives_store_is_brought_first() {
         let (world, _) = beta_world();
-        let attached = beta_attached(&world, HOST, Some(Asker::Ci));
+        let attached = beta_attached(&world, HOST, Asker::Ci);
         let answer = channels(followed(&world, "0.2.0"));
         assert!(moved(&answer[0].1), "{answer:?}");
         let chain = world.fakes.drive_store.chain(&beta()).unwrap().claims;
@@ -1853,10 +1821,10 @@ pub(crate) mod on_publish {
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
         );
-        beta_attached(&world, HOST, Some(Asker::Ci));
+        beta_attached(&world, HOST, Asker::Ci);
         let answer = channels(followed(&world, "0.2.0"));
         assert!(
-            !matches!(refusal(&answer[0].1).why, Why::NoAskersKind { .. }),
+            matches!(refusal(&answer[0].1).why, Why::Wanting { .. }),
             "{answer:?}"
         );
         assert!(chain_of(&world, &beta()).is_empty());
@@ -2155,7 +2123,7 @@ mod drive_store_first {
                 index: first,
             })
         );
-        assert_eq!(made_second.asker, Some(Asker::Ci));
+        assert_eq!(made_second.asker, Asker::Ci);
     }
 
     #[test]
@@ -2172,8 +2140,7 @@ mod drive_store_first {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(SignerId::new("rival")),
-            asker: Some(Asker::Person),
+            asker: Asker::Person,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -2337,8 +2304,7 @@ pub(crate) mod on_requirements {
             to: to.moved(),
             from: before.map(|p| p.to),
             predecessor: last.map(Envelope::digest),
-            asked_by: Some(SignerId::new(GATE)),
-            asker: Some(timber_seams::Asker::Ci),
+            asker: timber_seams::Asker::Ci,
             cause: Some(Cause::Publish {
                 revision: to.revision.clone(),
                 index: to.index.clone(),
@@ -2560,7 +2526,7 @@ pub(crate) mod on_requirements {
             ]))
         );
         let made = chain_of(&world, &of("stable")).pop().unwrap();
-        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert_eq!(made.asker, timber_seams::Asker::Ci);
         assert!(made.policy.claims.contains(&reports[0].claim), "{made:?}");
     }
 
@@ -2698,14 +2664,10 @@ pub(crate) mod on_requirements {
         };
         let artifact = &meta.artifacts()[0].digest;
         let another = Digest::of(b"another policy");
-        let dependency = json!({ "name": "policy", "digest": { "sha256": another.hex() } });
-        let claim = Claim {
-            subject: artifact.clone(),
-            kind: ClaimKind::Provenance,
-            revision: held[1].revision.clone(),
-            build: None,
-            body: json!({ "buildDefinition": { "resolvedDependencies": [dependency] } }),
-        };
+        let claim = timber_fakes::form::judged_by(
+            crate::world::build_record(artifact, &held[1].revision),
+            &json!({ "sha256": another.hex() }),
+        );
         let gate = SignerId::new(GATE);
         let envelope = world.fakes.signer.sign(&claim, &gate).unwrap();
         world.fakes.store.attach(artifact, &envelope).unwrap();
@@ -2916,7 +2878,7 @@ pub(crate) mod on_requirements {
             (Version::new("0.2.0"), held[1].index.clone())
         );
         let made = chain_of(&world, &of("stable")).pop().unwrap();
-        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert_eq!(made.asker, timber_seams::Asker::Ci);
         assert_eq!(
             made.cause,
             Some(Cause::Requirements(vec![
@@ -3031,7 +2993,8 @@ fn a_move_on_requirements_moves_from_a_head_that_counts_for_nothing_to_its_versi
         if revoked {
             assert_eq!(moved_to(&answer), (Version::new("0.2.0"), second));
             assert_eq!(chain.len(), 2, "{chain:?}");
-            assert_eq!(chain[1].asked_by, Some(other.id));
+            let claims = world.fakes.drive_store.chain(&of("eu")).unwrap().claims;
+            assert_eq!(claims[1].sole().unwrap().signer, other.id);
         } else {
             assert!(
                 matches!(

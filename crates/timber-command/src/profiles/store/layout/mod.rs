@@ -340,7 +340,6 @@ impl Layout {
         subject: &Digest,
         attestation: &Envelope,
     ) -> SeamResult<Put> {
-        let names = oci::names_of(attestation, names);
         let marker = self.opened()?;
         self.blob_size(subject)?;
         let bytes = attestation.written();
@@ -989,53 +988,25 @@ pub(super) mod tests {
         }
     }
 
-    /// An envelope in either form is held under the digest of its own bytes
-    /// and answered in them.
+    /// An envelope is held under the digest of the bytes it was written in and
+    /// answered in them, laid out as whoever wrote it did.
     #[test]
-    fn envelope_of_either_form_is_held_in_the_bytes_it_was_written_in() {
+    fn an_envelope_is_held_in_the_bytes_it_was_written_in() {
         let (_dir, layout) = fresh();
         let subject = layout
             .put_artifact(&Manifest::Index(site_index(&layout)))
             .unwrap()
             .digest;
-        let held = (*claim("it passed")).clone();
-        let forms = [Envelope::before(held.clone()), Envelope::of(held)];
-        for envelope in &forms {
+        let spaced =
+            br#"{ "payloadType": "t", "payload": "aXQgcGFzc2Vk", "signatures": [], "more": 1 }"#;
+        let held = [claim("it passed"), Envelope::read(spaced).unwrap()];
+        for envelope in &held {
             let put = layout.attach(&subject, envelope).unwrap();
             assert_eq!((put.digest, put.held_already), (envelope.digest(), false));
         }
-        assert_eq!(layout.claims_of(&subject), Ok(forms.to_vec()));
-    }
-
-    /// The lasting media type holds DSSE's own form alone: an envelope of
-    /// before that is attached under the lasting names is held under those of
-    /// before, and answered.
-    #[test]
-    fn envelope_of_before_is_never_held_under_the_lasting_media_type() {
-        let (_dir, layout) = fresh();
-        let subject = put_under(
-            &layout,
-            &Names::TIMBER,
-            &Manifest::Index(site_index(&layout)),
-        );
-        let now = claim("it passed");
-        let before = Envelope::before((*now).clone());
-        for envelope in [&before, &now] {
-            layout
-                .attach_under(&Names::TIMBER, &subject, envelope)
-                .unwrap();
-        }
-        let index: serde_json::Value =
-            serde_json::from_slice(&fs::read(layout.index_path()).unwrap()).unwrap();
-        for (envelope, names) in [(&before, &Names::BEFORE), (&now, &Names::TIMBER)] {
-            let entries = index["manifests"].as_array().unwrap();
-            let entry = entries
-                .iter()
-                .find(|entry| entry["digest"] == envelope.digest().as_str())
-                .unwrap();
-            assert_eq!(entry["mediaType"], names.envelope);
-        }
-        assert_eq!(layout.claims_of(&subject), Ok(vec![before, now]));
+        let answered = layout.claims_of(&subject).unwrap();
+        assert_eq!(answered, held);
+        assert_eq!(answered[1].written(), spaced);
     }
 
     /// An attestation's entry is read by the set of its own media type.

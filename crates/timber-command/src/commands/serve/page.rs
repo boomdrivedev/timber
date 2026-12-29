@@ -11,7 +11,7 @@
 use std::fmt::Write as _;
 
 use timber_core::{
-    Between, Channel, ChannelStatus, Channels, Direction, HeadAt, InstallationCounts,
+    AskedMove, Between, Channel, ChannelStatus, Channels, Direction, HeadAt, InstallationCounts,
     InstallationStatus, Installations, Logged, MovesOn, Overview, Repositories, RepositoryName,
     Row, State, Status,
 };
@@ -350,7 +350,7 @@ fn channel_html(body: &mut String, channel: &ChannelStatus) {
 /// satisfied it, when, and its claim and its predecessor's
 /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 /// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-fn promoted(claim: &Digest, promotion: &Promotion) -> String {
+fn promoted(claim: &Digest, promotion: &AskedMove) -> String {
     let from = promotion.from.as_ref().map_or_else(
         || "the first".to_string(),
         |f| {

@@ -21,19 +21,26 @@ use timber_command::profiles::signer::kms::{KeyArn, Kms};
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
-    SignedAs, Signer, SignerId, Why,
+    catalogue, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Origin, Revision, SeamError,
+    SeamResult, SignedAs, Signer, SignerId, Why,
 };
 
-/// A claim about one digest.
+/// A claim about one digest, of a repository with no address.
 fn claim(kind: ClaimKind, says: &str) -> Claim {
-    Claim {
+    let claim = Claim {
         subject: Digest::of(b"an index"),
         kind,
         revision: Revision::new("4f2a9c1"),
         build: Some(timber_seams::BuildId::new("b7e1")),
-        body: json!({ "says": says }),
-    }
+        body: json!({
+            "buildDefinition": {
+                "resolvedDependencies": [catalogue::source(&Revision::new("4f2a9c1"))],
+            },
+            "runDetails": { "metadata": { "invocationId": "b7e1" } },
+            "says": says,
+        }),
+    };
+    claim.naming(&Origin::NONE, None)
 }
 
 fn provenance() -> Claim {

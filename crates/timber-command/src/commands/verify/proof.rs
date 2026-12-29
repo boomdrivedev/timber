@@ -176,14 +176,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         .collect();
     for told in &checked.earlier {
         let version = printable(told.version.as_str());
-        let unnamed = if told.names_repository {
-            ""
-        } else {
-            "; it names no repository"
-        };
         lines.push((
             format!("move to {version} {}", by(told.signer.as_ref())),
-            format!("before the last, not judged{unnamed}"),
+            "before the last, not judged".to_string(),
         ));
     }
     let last = &checked.last;

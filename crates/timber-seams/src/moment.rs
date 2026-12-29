@@ -1,5 +1,4 @@
-//! The moment a signed claim names, read as RFC 3339 text in any zone or
-//! as whole seconds since the Unix epoch, the form of before
+//! The moment a signed claim names, read as RFC 3339 text in any zone
 //! (a-recorded-time-is-rfc-3339-in-a-field-named-at). In memory and in a
 //! JSON answer it is seconds, and a claim is signed with it as text.
 
@@ -17,15 +16,7 @@ impl Visitor<'_> for Moment {
     type Value = u64;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a moment, as RFC 3339 text or as whole seconds since the Unix epoch")
-    }
-
-    fn visit_u64<E: Error>(self, seconds: u64) -> Result<u64, E> {
-        Ok(seconds)
-    }
-
-    fn visit_i64<E: Error>(self, seconds: i64) -> Result<u64, E> {
-        u64::try_from(seconds).map_err(|_| E::invalid_value(Unexpected::Signed(seconds), &self))
+        f.write_str("a moment, as RFC 3339 text")
     }
 
     fn visit_str<E: Error>(self, text: &str) -> Result<u64, E> {
@@ -39,7 +30,7 @@ impl Visitor<'_> for Moment {
 /// The seconds since the Unix epoch of the moment that a claim's body
 /// names, for a field's `deserialize_with`.
 pub fn seconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
-    deserializer.deserialize_any(Moment)
+    deserializer.deserialize_str(Moment)
 }
 
 /// `text`, an RFC 3339 time in any zone, as the same moment in UTC, with
@@ -103,15 +94,14 @@ mod tests {
             .map(|timed| timed.at)
     }
 
-    /// One moment as text in two zones and as seconds reads the same, and
-    /// so does one written as JSON text.
+    /// One moment as text in several zones reads the same, and so does one
+    /// written as JSON text.
     #[test]
-    fn claim_form_time_reads_one_moment_in_each_form() {
+    fn claim_form_time_reads_one_moment_in_each_zone() {
         for at in [
             json!("2025-12-24T01:58:00Z"),
             json!("2025-12-24T03:58:00+02:00"),
             json!("2025-12-23T20:58:00-05:00"),
-            json!(AT),
         ] {
             assert_eq!(read(at.clone()), Some(AT), "{at}");
         }
@@ -126,6 +116,7 @@ mod tests {
             json!("2025-12-24"),
             json!("2025-12-24T01:58:00"),
             json!("1766541480"),
+            json!(AT),
             json!("1969-12-31T23:59:59Z"),
             json!(-1),
             json!(1.5),
@@ -202,14 +193,13 @@ mod tests {
         }
     }
 
-    /// A promotion and a fetch each name one moment, read in every form, and
+    /// A promotion and a fetch each name one moment, read in any zone, and
     /// are signed with it as text in UTC and answered with it in seconds.
     #[test]
     fn names_lasting_time_is_signed_by_each_body_as_text_in_utc() {
         for at in [
             json!("2025-12-24T01:58:00Z"),
             json!("2025-12-24T03:58:00+02:00"),
-            json!(AT),
         ] {
             let (mut signed, mut body) = (promotion(), promotion());
             signed["at"] = json!("2025-12-24T01:58:00Z");

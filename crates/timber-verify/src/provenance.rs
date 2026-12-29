@@ -14,7 +14,7 @@ use timber_seams::{
 };
 
 /// The media type that a carried verdict's entry names its envelope by.
-const ENVELOPE: &str = "application/vnd.timber.envelope.v1+json";
+const ENVELOPE: &str = "application/vnd.dsse.envelope.v1+json";
 
 /// What a provenance claim says: the output, what its projection made
 /// of it, the build's outcome, what the output's file came from, and every
@@ -22,21 +22,17 @@ const ENVELOPE: &str = "application/vnd.timber.envelope.v1+json";
 /// (timber-signs-only-what-its-own-party-observed,
 /// every-claim-names-its-revision-and-its-build), and the executor that made
 /// the claim (a-channels-policy-says-which-executors-it-trusts). It is signed
-/// in SLSA's layout ([`Provenance::claim`]), and its own JSON is the body of
-/// before. `made_by` and `executor` are each left out where there is none.
-/// The repository, the component and the policy stand beside these in the
-/// claim's body, at SLSA's paths, which [`Claim::names`],
-/// [`Claim::names_component`] and [`policies`] read in either layout.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// in SLSA's layout ([`Provenance::claim`]). The repository, the component and
+/// the policy stand beside these in the claim's body, at SLSA's paths, which
+/// [`Claim::names`], [`Claim::names_component`] and [`policies`] read.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provenance {
     pub output: OutputName,
     pub ecosystem: Ecosystem,
     pub name: EcosystemName,
     pub version: Version,
     pub outcome: Outcome,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_by: Option<MadeBy>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub executor: Option<Executor>,
     pub carried: Vec<Carried>,
 }
@@ -53,7 +49,7 @@ pub struct MadeBy {
 }
 
 /// The signed result that a file was taken from, by the digest that a
-/// landing commit names it by ([`crate::run::digest`]), and the file's own.
+/// landing commit names it by, its envelope's, and the file's own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FromResult {
     pub result: Digest,
@@ -64,21 +60,20 @@ pub struct FromResult {
 /// was found, the landing's reading of it, and its envelope byte for
 /// byte, never decoded and never signed again
 /// (timber-signs-only-what-its-own-party-observed).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carried {
     pub found: Found,
     pub check: Check,
     pub build: BuildId,
     pub outcome: Outcome,
     pub signer: SignerId,
-    #[serde(with = "timber_seams::envelope::inlined")]
     pub envelope: Envelope,
 }
 
 /// Where a carried verdict was found: the seam that answered it, the
 /// revision it was asked for, and where the landing says it found it, in
 /// the landing's own words.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub seam: Seam,
     pub revision: Revision,
@@ -215,44 +210,24 @@ impl Provenance {
         }
     }
 
-    /// The provenance `claim` holds, in timber's layout or in SLSA's, or
-    /// `None` for a claim of another kind or one whose body is not a
-    /// provenance's, such as another builder's that names no output.
+    /// The provenance `claim` holds, or `None` for a claim of another kind or
+    /// one whose body is not a provenance's, such as another builder's that
+    /// names no output.
     pub fn of(claim: &Claim) -> Option<Provenance> {
         if claim.kind != ClaimKind::Provenance {
             return None;
         }
-        if in_slsas_layout(claim) {
-            let slsa: Slsa = serde_json::from_value(claim.body.clone()).ok()?;
-            return slsa.provenance();
-        }
-        serde_json::from_value(claim.body.clone()).ok()
+        let slsa: Slsa = serde_json::from_value(claim.body.clone()).ok()?;
+        slsa.provenance()
     }
-}
-
-/// Whether `claim`'s body is SLSA's layout: it names a build type, which
-/// each provenance of SLSA's does and none of before does, though one of
-/// before may name its policy in SLSA's member ([`policies`]). No other
-/// member says so, since a signer may add any; and a claim under SLSA's type
-/// that names no build type names no revision either, so it counts for none
-/// ([`timber_seams::catalogue`]).
-fn in_slsas_layout(claim: &Claim) -> bool {
-    claim.body.pointer("/buildDefinition/buildType").is_some()
 }
 
 /// Whether `claim`, a provenance, is of the notes that timber rendered: of
-/// timber's build type for them in SLSA's layout, whether or not it names
-/// an invocation's id, or, in the form of before, naming no build. Another
-/// builder's provenance is never one
+/// timber's build type for them, whether or not it names an invocation's id.
+/// Another builder's provenance is never one
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub fn is_of_notes(claim: &Claim) -> bool {
-    if claim.kind != ClaimKind::Provenance {
-        return false;
-    }
-    if in_slsas_layout(claim) {
-        return claim.body["buildDefinition"]["buildType"] == NOTES_BUILD;
-    }
-    claim.build.is_none()
+    claim.kind == ClaimKind::Provenance && claim.body["buildDefinition"]["buildType"] == NOTES_BUILD
 }
 
 /// What an output's provenance says in SLSA's layout.
@@ -418,7 +393,7 @@ pub fn policies(claim: &Claim) -> Vec<Option<Digest>> {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use timber_fakes::form::{sealed, Form};
+    use timber_fakes::form::sealed;
     use timber_seams::{
         Address, Branch, ComponentName, NamedRepository, Origin, Sealed, Signature, IN_TOTO,
     };
@@ -427,7 +402,7 @@ mod tests {
 
     /// Each entry `policy` is read by its SHA-256 digest, one with none or
     /// one that is no digest said as none, and every other entry passed
-    /// over; a provenance of timber's own form names none.
+    /// over; a body of no build names none.
     #[test]
     fn policies_reads_each_entry_that_names_a_policy() {
         let file = Digest::of(b"[acceptance]");
@@ -476,10 +451,10 @@ mod tests {
         Claim::from_envelope(&envelope).expect("a provenance's claim")
     }
 
-    /// A verdict carried before envelopes were in DSSE's own form, whose bytes the
-    /// predicate below holds in base64.
+    /// A verdict that another party signed, whose bytes the predicate below
+    /// holds in base64.
     fn theirs(words: &str) -> Envelope {
-        Envelope::before(Sealed {
+        Envelope::of(Sealed {
             payload_type: "application/vnd.their-own+json".into(),
             payload: words.as_bytes().to_vec(),
             signatures: vec![Signature {
@@ -491,8 +466,8 @@ mod tests {
         })
     }
 
-    const PASSED: &str = r#"{"payload_type":"application/vnd.their-own+json","payload":[111,107],"signatures":[{"signer":"runner","keyid":"SHA256:runner","sig":[7,0,255]}]}"#;
-    const FAILED: &str = r#"{"payload_type":"application/vnd.their-own+json","payload":[110,111],"signatures":[{"signer":"runner","keyid":"SHA256:runner","sig":[7,0,255]}]}"#;
+    const PASSED: &str = r#"{"payload":"b2s=","payloadType":"application/vnd.their-own+json","signatures":[{"keyid":"SHA256:runner","sig":"BwD/","signer":"runner"}]}"#;
+    const FAILED: &str = r#"{"payload":"bm8=","payloadType":"application/vnd.their-own+json","signatures":[{"keyid":"SHA256:runner","sig":"BwD/","signer":"runner"}]}"#;
 
     /// The predicate of an output's build record, whole.
     fn of_an_output() -> serde_json::Value {
@@ -501,7 +476,7 @@ mod tests {
                 "name": check,
                 "digest": { "sha256": Digest::of(written.as_bytes()).hex() },
                 "content": BASE64_STANDARD.encode(written),
-                "mediaType": "application/vnd.timber.envelope.v1+json",
+                "mediaType": "application/vnd.dsse.envelope.v1+json",
                 "annotations": {
                     "build": "b7e1",
                     "result": result,
@@ -620,7 +595,10 @@ mod tests {
         });
         assert_eq!(first.body, whole);
         assert_eq!(first.build, None);
-        assert_eq!(first.predicate_type(), "https://slsa.dev/provenance/v1");
+        assert_eq!(
+            catalogue::type_of(first.kind).as_deref(),
+            Some("https://slsa.dev/provenance/v1")
+        );
         assert!(is_of_notes(&first));
 
         whole["buildDefinition"]["internalParameters"]["last"] = serde_json::json!("web-v1.3.0");
@@ -647,7 +625,7 @@ mod tests {
         for claim in [output, notes] {
             assert_eq!(policies(&claim), []);
             let named = judged_by(claim, &file);
-            let read = Claim::from_envelope(&sealed(&named, Form::Stays, "studio")).unwrap();
+            let read = Claim::from_envelope(&sealed(&named, "studio")).unwrap();
             assert_eq!(read, named);
             assert_eq!(read.revision, Revision::new(COMMIT));
             assert_eq!(policies(&read), [Some(file.clone())]);
@@ -670,8 +648,8 @@ mod tests {
         })
     }
 
-    /// Each member that timber's own layout has and SLSA's has not, one of
-    /// another name, and the values that a signer may give each.
+    /// Members that SLSA's layout has not, and the values that a signer may
+    /// give each.
     fn added() -> [(&'static str, serde_json::Value); 5] {
         [
             ("output", serde_json::json!("dist/app")),
@@ -725,9 +703,8 @@ mod tests {
         assert_eq!(Provenance::of(&slsa(&other)), None);
     }
 
-    /// The notes' provenance is told by its build type, and in the form of
-    /// before by its naming no build; another builder's is of no notes,
-    /// though it names no invocation.
+    /// The notes' provenance is told by its build type; another builder's is
+    /// of no notes, though it names no invocation.
     #[test]
     fn claim_form_tells_the_notes_from_another_builders_provenance() {
         let source = serde_json::json!([{ "name": "source", "digest": { "gitCommit": COMMIT } }]);
@@ -754,47 +731,6 @@ mod tests {
         assert_eq!(another.build, None);
         assert_eq!(Provenance::of(&another), None);
         assert!(!is_of_notes(&another));
-
-        // One of before that names its policy as SLSA does is still timber's.
-        let policy = serde_json::json!({ "resolvedDependencies": [
-            { "name": "source", "digest": { "gitCommit": COMMIT } },
-            { "name": "policy", "digest": { "sha256": Digest::of(b"[acceptance]").hex() } },
-        ] });
-        let naming = |mut body: serde_json::Value, build: Option<&str>| {
-            body["buildDefinition"] = policy.clone();
-            Claim {
-                build: build.map(BuildId::new),
-                body,
-                ..another.clone()
-            }
-        };
-        assert!(is_of_notes(&naming(
-            serde_json::json!({ "notes": { "component": "web" } }),
-            None
-        )));
-        let output = serde_json::json!({
-            "output": "web:package",
-            "ecosystem": "npm",
-            "name": "@acme/web",
-            "version": "1.4.0",
-            "outcome": "pass",
-            "carried": [],
-        });
-        let output = naming(output, Some("b7e1"));
-        assert!(!is_of_notes(&output));
-        assert!(Provenance::of(&output).is_some());
-
-        let before = |build: Option<&str>| Claim {
-            build: build.map(BuildId::new),
-            body: serde_json::json!({}),
-            ..another.clone()
-        };
-        assert!(is_of_notes(&before(None)));
-        assert!(!is_of_notes(&before(Some("b7e1"))));
-        assert!(!is_of_notes(&Claim {
-            kind: ClaimKind::Review,
-            ..before(None)
-        }));
     }
 
     /// A provenance that carries no verdict, its file made by `made_by`.
@@ -811,23 +747,22 @@ mod tests {
         }
     }
 
-    /// `provenance`'s claim, and the same read back from its envelope signed
-    /// in `form`.
-    fn signed_in(provenance: &Provenance, form: Form) -> (Claim, Claim) {
+    /// `provenance`'s claim, and the same read back from its envelope.
+    fn signed(provenance: &Provenance) -> (Claim, Claim) {
         let claim = provenance.claim(
             Digest::of(b"the site"),
             Revision::new(COMMIT),
             BuildId::new("b7e1"),
         );
-        let read = Claim::from_envelope(&sealed(&claim, form, "studio")).expect("a claim");
+        let read = Claim::from_envelope(&sealed(&claim, "studio")).expect("a claim");
         (claim, read)
     }
 
     /// The check that made an output, and the result and the file that a
-    /// landing names for it, read alike from timber's layout and from
-    /// SLSA's; a check with no result named is the check alone.
+    /// landing names for it, read back as signed; a check with no result named
+    /// is the check alone.
     #[test]
-    fn a_provenance_reads_what_its_file_came_from_in_both_layouts() {
+    fn a_provenance_reads_what_its_file_came_from() {
         let (result, file) = (Digest::of(b"a signed result"), Digest::of(b"the archive"));
         let check = Check::new("site:release");
         for (from, written) in [
@@ -847,16 +782,10 @@ mod tests {
                 check: check.clone(),
                 from,
             }));
-            for form in Form::ALL {
-                let (claim, read) = signed_in(&provenance, form);
-                let definition = &claim.body["buildDefinition"];
-                assert_eq!(definition["internalParameters"]["made_by"], written);
-                assert_eq!(
-                    Provenance::of(&read).as_ref(),
-                    Some(&provenance),
-                    "{form:?}"
-                );
-            }
+            let (claim, read) = signed(&provenance);
+            let definition = &claim.body["buildDefinition"];
+            assert_eq!(definition["internalParameters"]["made_by"], written);
+            assert_eq!(Provenance::of(&read), Some(provenance));
         }
     }
 
@@ -868,10 +797,9 @@ mod tests {
     }
 
     /// The address, the branch and the component that an output's build record
-    /// and the notes' each name, read alike from timber's layout and from
-    /// SLSA's, every other fact as it was.
+    /// and the notes' each name read back, every other fact as it was.
     #[test]
-    fn names_of_a_build_record_read_alike_in_both_layouts() {
+    fn names_of_a_build_record_read_back() {
         let provenance = made(None);
         let output = provenance.claim(
             Digest::of(b"the site"),
@@ -890,58 +818,42 @@ mod tests {
                 (shop(None), NamedRepository::NoAddress),
             ] {
                 let named = claim.clone().naming(&origin, Some(&web));
-                for form in Form::ALL {
-                    let read = Claim::from_envelope(&sealed(&named, form, "studio")).unwrap();
-                    assert_eq!(read.names(), names, "{form:?}");
-                    assert_eq!(read.names_component(), Some(web.clone()), "{form:?}");
-                    assert_eq!(read.revision, Revision::new(COMMIT));
-                    assert_eq!(is_of_notes(&read), of_notes, "{form:?}");
-                    assert_eq!(in_slsas_layout(&read), form == Form::Stays);
-                    assert_eq!(
-                        Provenance::of(&read),
-                        (!of_notes).then(|| provenance.clone())
-                    );
-                    let source = &read.body["buildDefinition"]["resolvedDependencies"][0];
-                    let uri = origin
-                        .address
-                        .as_ref()
-                        .map(|_| format!("git+{shop_at}@refs/heads/main"));
-                    assert_eq!(
-                        source.get("uri").cloned(),
-                        uri.map(|u| serde_json::json!(u))
-                    );
-                }
+                let read = Claim::from_envelope(&sealed(&named, "studio")).unwrap();
+                assert_eq!(read.names(), names);
+                assert_eq!(read.names_component(), Some(web.clone()));
+                assert_eq!(read.revision, Revision::new(COMMIT));
+                assert_eq!(is_of_notes(&read), of_notes);
+                assert_eq!(
+                    Provenance::of(&read),
+                    (!of_notes).then(|| provenance.clone())
+                );
+                let source = &read.body["buildDefinition"]["resolvedDependencies"][0];
+                let uri = origin
+                    .address
+                    .as_ref()
+                    .map(|_| format!("git+{shop_at}@refs/heads/main"));
+                assert_eq!(
+                    source.get("uri").cloned(),
+                    uri.map(|u| serde_json::json!(u))
+                );
             }
         }
     }
 
-    /// One made before the names says nothing of them in either layout.
-    #[test]
-    fn names_of_a_build_record_of_before_are_not_said() {
-        for form in Form::ALL {
-            let (_, read) = signed_in(&made(None), form);
-            assert_eq!(read.names(), NamedRepository::NotSaid, "{form:?}");
-            assert_eq!(read.names_component(), None, "{form:?}");
-        }
-    }
-
-    /// A provenance that names none is written with no word of it, so one
-    /// made before the member keeps its bytes.
+    /// A provenance that names no check that made its file is written with no
+    /// word of it.
     #[test]
     fn a_provenance_with_no_made_by_is_written_without_it() {
-        for form in Form::ALL {
-            let (claim, read) = signed_in(&made(None), form);
-            let internal = &claim.body["buildDefinition"]["internalParameters"];
-            assert_eq!(internal.get("made_by"), None, "{}", claim.body);
-            assert_eq!(Provenance::of(&read), Some(made(None)), "{form:?}");
-        }
+        let (claim, read) = signed(&made(None));
+        let internal = &claim.body["buildDefinition"]["internalParameters"];
+        assert_eq!(internal.get("made_by"), None, "{}", claim.body);
+        assert_eq!(Provenance::of(&read), Some(made(None)));
     }
 
-    /// The executor that a provenance states, read alike from timber's layout
-    /// and from SLSA's, a member that timber does not know beside the two
-    /// passed over.
+    /// The executor that a provenance states, read back as signed, a member
+    /// that timber does not know beside its two passed over.
     #[test]
-    fn a_provenance_reads_its_executor_in_both_layouts() {
+    fn a_provenance_reads_its_executor() {
         for confined in [false, true] {
             let provenance = Provenance {
                 executor: Some(Executor {
@@ -950,28 +862,14 @@ mod tests {
                 }),
                 ..made(None)
             };
-            for form in Form::ALL {
-                let (claim, mut read) = signed_in(&provenance, form);
-                assert_eq!(
-                    claim.body["runDetails"]["builder"]["timber_executor"],
-                    serde_json::json!({ "name": "studio", "confined": confined })
-                );
-                assert_eq!(
-                    Provenance::of(&read).as_ref(),
-                    Some(&provenance),
-                    "{form:?}"
-                );
-                let stated = match form {
-                    Form::Before => &mut read.body["executor"],
-                    Form::Stays => &mut read.body["runDetails"]["builder"]["timber_executor"],
-                };
-                stated["later"] = serde_json::json!(1);
-                assert_eq!(
-                    Provenance::of(&read).as_ref(),
-                    Some(&provenance),
-                    "{form:?}"
-                );
-            }
+            let (claim, mut read) = signed(&provenance);
+            assert_eq!(
+                claim.body["runDetails"]["builder"]["timber_executor"],
+                serde_json::json!({ "name": "studio", "confined": confined })
+            );
+            assert_eq!(Provenance::of(&read).as_ref(), Some(&provenance));
+            read.body["runDetails"]["builder"]["timber_executor"]["later"] = serde_json::json!(1);
+            assert_eq!(Provenance::of(&read), Some(provenance));
         }
     }
 
@@ -982,24 +880,18 @@ mod tests {
     fn slsas_layout_states_the_executor_by_timbers_name_alone() {
         let stated = serde_json::json!({ "name": "studio", "confined": false });
         for at in ["/runDetails/builder", "/buildDefinition/internalParameters"] {
-            let (_, mut read) = signed_in(&made(None), Form::Stays);
+            let (_, mut read) = signed(&made(None));
             read.body.pointer_mut(at).unwrap()["executor"] = stated.clone();
             assert_eq!(Provenance::of(&read), Some(made(None)), "{at}");
         }
     }
 
-    /// One made before the statement reads as stating none, and is written
-    /// again as it was.
+    /// A provenance that states no executor is written with no word of it.
     #[test]
-    fn a_provenance_that_states_no_executor_keeps_its_bytes() {
-        for form in Form::ALL {
-            let (_, read) = signed_in(&made(None), form);
-            assert!(!read.body.to_string().contains("executor"), "{form:?}");
-            let again = Provenance::of(&read).expect("a provenance");
-            assert_eq!(again, made(None), "{form:?}");
-            let (_, signed_again) = signed_in(&again, form);
-            assert_eq!(signed_again.payload(), read.payload(), "{form:?}");
-        }
+    fn a_provenance_that_states_no_executor_is_written_without_it() {
+        let (_, read) = signed(&made(None));
+        assert!(!read.body.to_string().contains("executor"));
+        assert_eq!(Provenance::of(&read), Some(made(None)));
     }
 
     fn outcome(pass: bool) -> Outcome {
@@ -1026,8 +918,7 @@ mod tests {
     }
 
     /// A landing's verdict in an envelope of its own form: any payload
-    /// type, any payload bytes, any signatures, in DSSE's own form or the one of
-    /// before.
+    /// type, any payload bytes, any signatures.
     fn verdict() -> impl Strategy<Value = Verdict> {
         (
             ("[a-z]{1,6}", "[a-z0-9]{1,8}", any::<bool>(), "[a-z]{1,8}"),
@@ -1035,19 +926,15 @@ mod tests {
             prop::collection::vec(any::<u8>(), 0..32),
             prop::collection::vec(signature(), 0..3),
             "[ -~]{0,24}",
-            prop_oneof![
-                Just(Envelope::of as fn(Sealed) -> Envelope),
-                Just(Envelope::before as fn(Sealed) -> Envelope),
-            ],
         )
             .prop_map(
-                |((check, build, pass, signer), payload_type, payload, signatures, found, form)| {
+                |((check, build, pass, signer), payload_type, payload, signatures, found)| {
                     Verdict {
                         check: Check::new(check),
                         build: BuildId::new(build),
                         outcome: outcome(pass),
                         signer: SignerId::new(signer),
-                        envelope: form(Sealed {
+                        envelope: Envelope::of(Sealed {
                             payload_type,
                             payload,
                             signatures,
@@ -1127,7 +1014,7 @@ mod tests {
                 );
             }
             let other = Claim {
-                kind: ClaimKind::Acceptance,
+                kind: ClaimKind::Test,
                 ..back
             };
             prop_assert_eq!(Provenance::of(&other), None);

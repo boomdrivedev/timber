@@ -1,11 +1,8 @@
 //! sluice's signed run records, as verdicts: a file in the tree of
 //! `refs/sluice/runs/<signer>` at `<combination>/<system or any>/<16
-//! hex>.json`, a DSSE envelope, bare from a host or in a Sigstore bundle
-//! from a pool, whose payload is an in-toto statement of one run. Its
-//! subjects are the run's results and their files: for each result, one
-//! named `<check>@<system>` with the key as its sha256 digest, then one for
-//! each file that the result names ([`files`]). Its predicate holds each
-//! result, the signer's claims of the run, and its combination.
+//! hex>.json`, a DSSE envelope in the one form that a host's key and a
+//! pool's workflow both write ([`Envelope`]), whose payload is an in-toto
+//! statement of one run ([`timber_verify::run`]).
 //!
 //! Each result of the combination that landed a revision is one verdict,
 //! carrying the record's envelope whole. A result sluice marks replayed
@@ -24,14 +21,14 @@ use timber_seams::{
 };
 use timber_verify::run::{files, Run, RunResult};
 
-use super::{dsse, Sluice};
+use super::Sluice;
 use crate::profiles::run::GIT_REPOSITORY_ENV;
 
 /// Where each signer's records are, on the remote.
 pub(super) const RUNS: &str = "refs/sluice/runs/";
 
-/// A run record as read: its envelope whole, every signature found under
-/// the signer whose ref holds it, and the run its statement holds.
+/// A run record as read: its envelope whole, every signature naming the
+/// signer whose ref holds it, and the run its statement holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Record {
     pub envelope: Envelope,
@@ -65,9 +62,9 @@ pub(super) fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamErro
 
 /// The record `bytes` hold, found under `signer`'s ref at `path` on
 /// `remote`; unreadable naming the ref and the path, with the parser's
-/// words, when they are neither a bare DSSE envelope nor a bundle of
-/// [`dsse::BUNDLE`] holding one, the envelope holds no run's statement, or
-/// the run breaks sluice's form of the files that it names ([`files`]).
+/// words, when they are no DSSE envelope, a signature names another signer
+/// than the ref's, the envelope holds no run's statement, or the run breaks
+/// sluice's form of the files that it names ([`files`]).
 /// sluice writes no such file, so one is a record that something else wrote:
 /// it counts for nothing, and [`Sluice::held`] answers it beside the records
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -79,7 +76,17 @@ pub(super) fn record(
     bytes: &[u8],
 ) -> SeamResult<Record> {
     let read = || -> Result<Record, String> {
-        let envelope = dsse::read(bytes, &SignerId::new(signer))?;
+        let envelope =
+            Envelope::read(bytes).map_err(|e| format!("the record is not a DSSE envelope: {e}"))?;
+        for (n, signature) in envelope.signatures.iter().enumerate() {
+            let named = signature.signer.as_str();
+            if named != signer {
+                return Err(format!(
+                    "signature {} names the signer {named:?}, and the ref is {signer:?}'s",
+                    n + 1
+                ));
+            }
+        }
         let run = Run::read(&envelope)?;
         Ok(Record { envelope, run })
     };
@@ -89,12 +96,13 @@ pub(super) fn record(
     })
 }
 
-/// The verdict `result` of the record `held` is.
-fn verdict(remote: &str, held: &Held, result: &RunResult) -> Verdict {
+/// The verdict `result` of the record `held` is, which ran and came to
+/// `outcome`.
+fn verdict(remote: &str, held: &Held, result: &RunResult, outcome: Outcome) -> Verdict {
     Verdict {
         check: Check::new(result.check.clone()),
         build: BuildId::new(result.key.clone()),
-        outcome: result.outcome,
+        outcome,
         signer: SignerId::new(held.signer.clone()),
         envelope: held.record.envelope.clone(),
         found: found(remote, &held.signer, &held.path),
@@ -106,7 +114,7 @@ fn verdict(remote: &str, held: &Held, result: &RunResult) -> Verdict {
 /// The verdicts of `combination`'s records among `under`, the records
 /// under its path in every signer's ref: one per result of each whose
 /// statement names it, a record whose statement names another left out.
-/// A passing result that was replayed is carried as every pass of its check
+/// A result that was replayed is carried as every pass of its check
 /// recorded on its key and its system by a result that was not replayed,
 /// among every record `all` reads, which it reads only when a result was
 /// replayed. Such a pass of another commit carries each replay that answers
@@ -125,10 +133,9 @@ pub(super) fn verdicts(
             continue;
         }
         for result in &held.record.run.results {
-            if !result.replayed {
-                verdicts.push(verdict(remote, held, result));
-            } else if result.outcome == Outcome::Pass {
-                replayed.push((result, held));
+            match result.outcome {
+                Some(outcome) => verdicts.push(verdict(remote, held, result, outcome)),
+                None => replayed.push((result, held)),
             }
         }
     }
@@ -138,19 +145,18 @@ pub(super) fn verdicts(
     let all = all()?;
     let mut answered: Vec<Verdict> = Vec::new();
     for (replay, by) in replayed {
-        let system = &by.record.run.claims.system;
+        let system = &by.record.run.system;
         for held in &all {
-            if held.record.run.claims.system != *system {
+            if held.record.run.system != *system {
                 continue;
             }
             for result in &held.record.run.results {
-                if result.replayed
-                    || result.outcome != Outcome::Pass
+                if result.outcome != Some(Outcome::Pass)
                     || (&result.check, &result.key) != (&replay.check, &replay.key)
                 {
                     continue;
                 }
-                let pass = verdict(remote, held, result);
+                let pass = verdict(remote, held, result, Outcome::Pass);
                 // One of the revision's own stands for it already.
                 if verdicts.contains(&pass) {
                     continue;
@@ -329,11 +335,9 @@ pub(super) mod tests {
     use base64::Engine;
     use serde_json::{json, Value};
     pub use timber_fakes::form::run as statement;
+    use timber_fakes::form::says_pushed;
     use timber_seams::{Seam, IN_TOTO};
-    use timber_verify::run::files::Files;
 
-    use super::super::as_written;
-    use super::super::fixtures::{NAMED, NAMED_STATEMENT, POOL};
     use super::*;
 
     const REMOTE: &str = "origin";
@@ -351,28 +355,33 @@ pub(super) mod tests {
         r
     }
 
-    /// `statement` in a host's envelope, signed with a key named `keyid`.
-    pub fn signed(statement: &Value, keyid: &str) -> Vec<u8> {
+    /// `statement` in the envelope that `signer` writes, naming the signer and
+    /// its key.
+    pub fn signed(statement: &Value, signer: &str) -> Vec<u8> {
         let payload = serde_json::to_vec(statement).unwrap();
         serde_json::to_vec(&json!({
             "payload": STANDARD.encode(payload),
             "payloadType": IN_TOTO,
-            "signatures": [{ "keyid": keyid, "sig": STANDARD.encode(format!("signed by {keyid}")) }],
+            "signatures": [{
+                "keyid": format!("SHA256:{signer}"),
+                "sig": STANDARD.encode(format!("signed by {signer}")),
+                "signer": signer,
+            }],
         }))
         .unwrap()
     }
 
     /// A run of `results` on `system` for `combination`, in sluice's
-    /// statement, signed with a key named `keyid`.
-    fn run(combination: &str, system: &str, results: &[Value], keyid: &str) -> Vec<u8> {
-        signed(&statement(combination, system, results), keyid)
+    /// statement, signed by `signer`.
+    fn run(combination: &str, system: &str, results: &[Value], signer: &str) -> Vec<u8> {
+        signed(&statement(combination, system, results), signer)
     }
 
     /// Why `statement`, signed, does not read, once the refusal is seen to
     /// name its record; or the run it holds.
-    pub fn read(statement: &Value) -> Result<Run, String> {
+    fn read(statement: &Value) -> Result<Run, String> {
         let path = "c0ffee/linux-x64/0123456789abcdef.json";
-        match record(&source(), REMOTE, "box", path, &signed(statement, "k")) {
+        match record(&source(), REMOTE, "box", path, &signed(statement, "box")) {
             Ok(record) => Ok(record.run),
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, source());
@@ -404,7 +413,7 @@ pub(super) mod tests {
                 result("app:test", "4863a9af", "pass", false),
                 result("app:lint", "6de6b709", "fail", false),
             ],
-            "SHA256:b0x",
+            "box",
         );
         let box_ = held("box", "c0ffee/linux-x64/0123456789abcdef.json", &bytes);
         let read = verdicts(REMOTE, "c0ffee", std::slice::from_ref(&box_), none).unwrap();
@@ -427,8 +436,8 @@ pub(super) mod tests {
             ]
         );
         for verdict in &read {
-            assert_eq!(as_written(&verdict.envelope), bytes);
-            assert_eq!(verdict.envelope.signatures[0].keyid, "SHA256:b0x");
+            assert_eq!(verdict.envelope.written(), bytes);
+            assert_eq!(verdict.envelope.signatures[0].keyid, "SHA256:box");
             assert_eq!(
                 verdict.found,
                 "origin refs/sluice/runs/box:c0ffee/linux-x64/0123456789abcdef.json"
@@ -442,7 +451,7 @@ pub(super) mod tests {
             "beef00",
             "linux-x64",
             &[result("app:test", "4863a9af", "pass", false)],
-            "SHA256:b0x",
+            "box",
         );
         let moved = held("box", "c0ffee/linux-x64/0123456789abcdef.json", &other);
         assert_eq!(verdicts(REMOTE, "c0ffee", &[moved], none), Ok(vec![]));
@@ -460,9 +469,10 @@ pub(super) mod tests {
                     result("app:test", "4863a9af", "pass", true),
                     result("app:lint", "6de6b709", "pass", false),
                 ],
-                "SHA256:b0x",
+                "box",
             ),
         );
+        assert_eq!(replay.record.run.results[0].outcome, None);
         let ran = held(
             "box",
             "beef00/linux-x64/2222222222222222.json",
@@ -470,7 +480,7 @@ pub(super) mod tests {
                 "beef00",
                 "linux-x64",
                 &[result("app:test", "4863a9af", "pass", false)],
-                "SHA256:b0x",
+                "box",
             ),
         );
         let elsewhere = held(
@@ -480,7 +490,7 @@ pub(super) mod tests {
                 "beef00",
                 "macos-arm64",
                 &[result("app:test", "4863a9af", "pass", false)],
-                "SHA256:f0rge",
+                "forge",
             ),
         );
         let failed = held(
@@ -490,7 +500,7 @@ pub(super) mod tests {
                 "beef00",
                 "linux-x64",
                 &[result("app:test", "4863a9af", "fail", false)],
-                "SHA256:f0rge",
+                "forge",
             ),
         );
         let of_another_check = held(
@@ -500,7 +510,7 @@ pub(super) mod tests {
                 "beef00",
                 "linux-x64",
                 &[result("app:lint", "4863a9af", "pass", false)],
-                "SHA256:f0rge",
+                "forge",
             ),
         );
         let every = vec![
@@ -546,7 +556,7 @@ pub(super) mod tests {
                 "c0ffee",
                 "linux-x64",
                 &[result("app:test", "4863a9af", "pass", true)],
-                "SHA256:b0x",
+                "box",
             ),
         );
         let elsewhere = held(
@@ -556,7 +566,7 @@ pub(super) mod tests {
                 "beef00",
                 "macos-arm64",
                 &[result("app:test", "4863a9af", "pass", false)],
-                "SHA256:b0x",
+                "box",
             ),
         );
         let every = vec![replay.clone(), elsewhere];
@@ -566,80 +576,25 @@ pub(super) mod tests {
         );
     }
 
-    /// A pool's bundle and a host's bare envelope of the same statement
-    /// and signature read to the same run and the same envelope, but for
-    /// the bundle that the pool's signature carries.
+    /// Whoever writes a signer's ref writes what it holds, so a record that
+    /// names another signer is none of that ref's.
     #[test]
-    fn both_forms_read_to_the_same_statement() {
-        let path = "7e96a39b4169f63c9da4733a544925a65a9270d1/linux-arm64/df32f393ebcd5fc4.json";
-        let bundle: Value = serde_json::from_str(POOL).unwrap();
-        let bare = serde_json::to_vec(&bundle["dsseEnvelope"]).unwrap();
-        let pool = record(&source(), REMOTE, "forge", path, POOL.as_bytes()).unwrap();
-        let host = record(&source(), REMOTE, "forge", path, &bare).unwrap();
-        assert_eq!(pool.run, host.run);
-        assert_eq!(
-            pool.run.combination,
-            "7e96a39b4169f63c9da4733a544925a65a9270d1"
-        );
-        let [result] = <[RunResult; 1]>::try_from(pool.run.results.clone()).unwrap();
-        assert_eq!(
-            (
-                result.check.as_str(),
-                result.outcome,
-                pool.run.claims.system.as_str()
-            ),
-            ("cli:dist-aarch64-linux", Outcome::Pass, "linux-arm64")
-        );
-        let unbundled = pool
-            .envelope
-            .changed(|held| held.signatures[0].material = None);
-        assert_eq!(unbundled, host.envelope);
-    }
-
-    /// sluice's example of a run that names its files reads from a host's
-    /// envelope and from a pool's bundle to one run, with the file on the
-    /// check that made it and the word that the run pushed it.
-    #[test]
-    fn a_run_that_names_its_files_reads_in_both_forms() {
-        let path = "f0b4e0048365b49a1ca11509b749ce04bbb4170e/linux-x64/0123456789abcdef.json";
-        let bundle = in_a_pools_bundle(NAMED);
-        let host = record(&source(), REMOTE, "box", path, NAMED.as_bytes()).unwrap();
-        let pool = record(&source(), REMOTE, "box", path, &bundle).unwrap();
-        assert_eq!(pool.run, host.run);
-        assert_eq!(as_written(&pool.envelope), bundle);
-        assert!(pool.envelope.signatures[0].material.is_some());
-        let unbundled = pool
-            .envelope
-            .changed(|held| held.signatures[0].material = None);
-        assert_eq!(unbundled, host.envelope);
-
-        let statement: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();
-        let file = &statement["subject"][1];
-        let named = json!({ file["name"].as_str().unwrap(): file["digest"]["sha256"] });
-        let read: Vec<_> = host
-            .run
-            .results
-            .iter()
-            .map(|r| (r.check.as_str(), r.outcome, r.replayed, r.files.clone()))
-            .collect();
-        assert_eq!(
-            read,
-            [
-                (
-                    "cli:build",
-                    Outcome::Pass,
-                    false,
-                    serde_json::from_value(named).unwrap()
-                ),
-                ("cli:lint", Outcome::Pass, false, Files::default()),
-                ("cli:test", Outcome::Fail, false, Files::default()),
-                ("site:archive", Outcome::Pass, true, Files::default()),
-            ]
-        );
-        assert_eq!(
-            host.run.pushed,
-            serde_json::from_value(json!(true)).unwrap()
-        );
+    fn a_record_that_names_another_signer_than_its_ref_is_unreadable_naming_both() {
+        let path = "c0ffee/linux-x64/0123456789abcdef.json";
+        let passed = [result("app:test", "4863a9af", "pass", false)];
+        let by_box = run("c0ffee", "linux-x64", &passed, "box");
+        assert!(record(&source(), REMOTE, "box", path, &by_box).is_ok());
+        match record(&source(), REMOTE, "forge", path, &by_box) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.source, source());
+                assert_eq!(u.what, format!("origin refs/sluice/runs/forge:{path}"));
+                assert_eq!(
+                    u.said.as_deref(),
+                    Some("signature 1 names the signer \"box\", and the ref is \"forge\"'s")
+                );
+            }
+            other => panic!("answered {other:?}"),
+        }
     }
 
     #[test]
@@ -651,7 +606,7 @@ pub(super) mod tests {
         built["files"] = json!({ second: "b".repeat(64), first: "a".repeat(64) });
         let lint = result("app:lint", "6de6b709", "pass", false);
         let mut agreed = statement("c0ffee", "linux-x64", &[built, lint]);
-        agreed["predicate"]["pushed"] = json!(true);
+        says_pushed(&mut agreed, true);
         let named: Vec<&str> = agreed["subject"]
             .as_array()
             .unwrap()
@@ -666,40 +621,33 @@ pub(super) mod tests {
 
         type Change = fn(&mut Vec<Value>);
         let cases: [(&str, Change); 5] = [
-            ("a subject that no result names", |s| {
-                s.push(json!({ "name": "4863a9af.txt", "digest": { "sha256": "c".repeat(64) } }));
+            (
+                "app:pack@linux-x64 has no outcome, and is not marked replayed",
+                |s| s[0]["name"] = json!("app:pack@linux-x64"),
+            ),
+            (
+                "app:lint@linux-x64 has an outcome and is no check's subject",
+                |s| {
+                    s.pop();
+                },
+            ),
+            ("the file 4863a9af.Zip comes before any check", |s| {
+                s.swap(0, 1);
             }),
-            ("a file's subject with another digest", |s| {
-                s[1]["digest"]["sha256"] = json!("c".repeat(64));
+            ("two subjects are named 4863a9af.Zip", |s| {
+                s.insert(2, s[1].clone());
             }),
-            ("no subject for a named file", |s| {
-                s.remove(1);
-            }),
-            ("a file's subject before its check's", |s| s.swap(0, 1)),
-            ("two files' subjects out of order", |s| s.swap(1, 2)),
+            (
+                "app:lint names the file 4863a9af.tar.gz, which is not its key",
+                |s| s.swap(2, 3),
+            ),
         ];
-        for (case, change) in cases {
+        for (why, change) in cases {
             let mut other = agreed.clone();
             change(other["subject"].as_array_mut().unwrap());
-            assert_eq!(
-                read(&other),
-                Err("the statement's subjects are not its results and their files".into()),
-                "{case}"
-            );
+            let said = read(&other).unwrap_err();
+            assert!(said.starts_with(why), "{said}");
         }
-    }
-
-    /// `POOL` with `envelope` in place of its own. Its certificate and its
-    /// log entry stay another run's, which no reader of a record reads.
-    pub fn in_a_pools_bundle(envelope: &str) -> Vec<u8> {
-        pool_changed(|b| b["dsseEnvelope"] = serde_json::from_str(envelope).unwrap())
-    }
-
-    /// `POOL` with `change` made to its bundle.
-    fn pool_changed(change: impl FnOnce(&mut Value)) -> Vec<u8> {
-        let mut bundle: Value = serde_json::from_str(POOL).unwrap();
-        change(&mut bundle);
-        serde_json::to_vec(&bundle).unwrap()
     }
 
     /// The name of a record's file, and the words that its bytes put into why
@@ -732,25 +680,12 @@ pub(super) mod tests {
                 "the envelope holds text/plain",
             ),
             (
-                pool_changed(|b| {
-                    b["mediaType"] = json!("application/vnd.dev.sigstore.bundle.v0.2+json");
-                }),
-                "the record is a bundle of application/vnd.dev.sigstore.bundle.v0.2+json, \
-                 not application/vnd.dev.sigstore.bundle.v0.3+json",
-            ),
-            (
-                pool_changed(|b| {
-                    let envelope = b.as_object_mut().unwrap().remove("dsseEnvelope");
-                    b["messageSignature"] = envelope.unwrap();
-                }),
-                "the bundle holds no DSSE envelope",
-            ),
-            (
-                pool_changed(|b| {
-                    let signature = b["dsseEnvelope"]["signatures"][0].clone();
-                    b["dsseEnvelope"]["signatures"] = json!([signature.clone(), signature]);
-                }),
-                "the bundle's envelope holds 2 signatures, not one",
+                serde_json::to_vec(&json!({
+                    "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+                    "dsseEnvelope": { "payload": "e30=", "payloadType": IN_TOTO, "signatures": [] },
+                }))
+                .unwrap(),
+                "the record is not a DSSE envelope",
             ),
         ];
         for (bytes, why) in cases {
@@ -764,30 +699,5 @@ pub(super) mod tests {
                 other => panic!("answered {other:?}"),
             }
         }
-        let mut statement: Value = serde_json::from_slice(
-            &dsse::read(
-                &run(
-                    "c0ffee",
-                    "linux-x64",
-                    &[result("app:test", "4863a9af", "pass", false)],
-                    "k",
-                ),
-                &SignerId::new("box"),
-            )
-            .unwrap()
-            .payload,
-        )
-        .unwrap();
-        statement["subject"][0]["digest"]["sha256"] = json!("beef");
-        let forged = serde_json::to_vec(&json!({
-            "payload": STANDARD.encode(serde_json::to_vec(&statement).unwrap()),
-            "payloadType": IN_TOTO,
-            "signatures": [],
-        }))
-        .unwrap();
-        assert!(matches!(
-            record(&source(), REMOTE, "box", path, &forged),
-            Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the statement's subjects are not its results and their files")
-        ));
     }
 }

@@ -354,56 +354,29 @@ fn repository_of(event: &Event) -> Option<RepositoryName> {
 
 /// `steps`, each whose digests hold held to the repository of its event, the
 /// one that `repositories` gives at its number: a claim that names another
-/// address than one of that owner and name fails, as does one that says that
-/// there is none, and one that names nothing after a step of the same kind and
-/// repository that names one. An export knows no host of a repository, and its
-/// own order is what the store took first
+/// address than one of that owner and name fails, as does one that names
+/// none. An export knows no host of a repository
 /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
 fn held_to_their_repositories(
     mut steps: Vec<ReadStep>,
     repositories: &BTreeMap<u64, RepositoryName>,
 ) -> Vec<ReadStep> {
-    let mut first: BTreeMap<(ClaimKind, RepositoryName), u64> = BTreeMap::new();
-    let mut unnamed = Vec::new();
-    for (at, step) in steps.iter_mut().enumerate() {
-        let number = step.verified.event;
-        let Some((envelope, kind)) = &step.signed else {
+    for step in &mut steps {
+        let Some((envelope, _)) = &step.signed else {
             continue;
         };
         let names = Claim::from_envelope(envelope).map(|claim| claim.names());
-        let (Some(names), Some(of)) = (names, repositories.get(&number)) else {
+        let (Some(names), Some(of)) = (names, repositories.get(&step.verified.event)) else {
             continue;
         };
-        let why = match names {
-            NamedRepository::At(named) if named.ends_in(of) => {
-                let before = first.entry((*kind, of.lowercased())).or_insert(number);
-                *before = number.min(*before);
-                continue;
-            }
-            NamedRepository::At(named) => {
-                format!("its claim names the repository {named}, and its event is of {of}")
-            }
-            NamedRepository::NoAddress => format!(
-                "its claim says that its repository has no address, and its event is of {of}"
-            ),
-            NamedRepository::NotSaid => {
-                unnamed.push((at, *kind, of));
-                continue;
-            }
+        let said = match names {
+            NamedRepository::At(named) if named.ends_in(of) => continue,
+            NamedRepository::At(named) => format!("names the repository {named}"),
+            NamedRepository::NoAddress => "says that its repository has no address".into(),
+            NamedRepository::NotSaid => "names no repository".into(),
         };
-        step.verified.answer = Answer::Fails(why);
+        step.verified.answer = Answer::Fails(format!("its claim {said}, and its event is of {of}"));
         step.signed = None;
-    }
-    for (at, kind, of) in unnamed {
-        let step = &mut steps[at];
-        let before = first.get(&(kind, of.lowercased()));
-        if let Some(before) = before.filter(|before| **before < step.verified.event) {
-            step.verified.answer = Answer::Fails(format!(
-                "its claim names no repository, and that of event {before}, a {kind} of {of} \
-                 before it, names one"
-            ));
-            step.signed = None;
-        }
     }
     steps
 }
@@ -1373,8 +1346,7 @@ mod tests {
         assert_eq!(proved(&document, &[stage()]).chain.at, Some(5));
     }
 
-    use timber_fakes::form::signed_in;
-    use timber_fakes::{FakeSigner, Form};
+    use timber_fakes::{FakeSigner, Naming};
     use timber_seams::Revision;
 
     use crate::events as store;
@@ -2129,9 +2101,8 @@ mod tests {
     }
 
     /// The export of a store holding, for each of two versions, its publish
-    /// with its link, `beta`'s move to it and `srv`'s report of it, what is
-    /// of the version `n` signed in the `n`th of `forms`.
-    fn export_in(forms: [Form; 2]) -> Document {
+    /// with its link, `beta`'s move to it and `srv`'s report of it.
+    fn export_of_two() -> Document {
         use timber_seams::{
             Asker, ChannelName, ComponentName, InstallationName, Link, Moved, Promotion, Satisfied,
             Version,
@@ -2141,7 +2112,7 @@ mod tests {
         signer.hold(&gate);
         let mut events: Vec<Event> = vec![];
         let mut before: Option<(Moved, Digest)> = None;
-        for (n, form) in (1..).zip(forms) {
+        for n in 1..=2_u8 {
             let revision = Revision::new(format!("{n:040x}"));
             let to = Moved {
                 version: Version::new(format!("0.{n}.0")),
@@ -2159,8 +2130,7 @@ mod tests {
                 to: to.clone(),
                 from: before.as_ref().map(|(at, _)| at.clone()),
                 predecessor: before.as_ref().map(|(_, digest)| digest.clone()),
-                asked_by: None,
-                asker: Some(Asker::Ci),
+                asker: Asker::Ci,
                 cause: None,
                 executor: None,
                 policy: Satisfied {
@@ -2180,7 +2150,7 @@ mod tests {
                 at: 1_793_000_000 + u64::from(n),
                 credentials: BTreeMap::new(),
             };
-            let sign = |claim: &Claim| signed_in(form, || signer.sign(claim, &gate)).unwrap();
+            let sign = |claim: &Claim| signer.sign(claim, &gate).unwrap();
             let link = sign(&link);
             let moved = sign(&promotion.claim(revision.clone()));
             let report = sign(&report.claim(revision));
@@ -2239,46 +2209,40 @@ mod tests {
         }
     }
 
-    /// An export whose links, moves and reports are of both forms holds,
-    /// each step told by its signer, and a move follows the one before it
-    /// whatever form each is in.
+    /// An export's links, moves and reports hold, each step told by its
+    /// signer, and a move follows the one before it.
     #[test]
-    fn claim_form_an_export_of_both_forms_holds() {
-        use Form::{Before, Stays};
-        for forms in [[Before, Stays], [Stays, Before], [Stays, Stays]] {
-            let document = export_in(forms);
-            assert!(chain_of(&document).chain.answer.holds());
-            let steps = told_by_the_gate(&document);
-            assert_eq!(steps.len(), 6);
-            for step in &steps {
-                assert_eq!(step.answer, Answer::Holds, "{forms:?}: {step:?}");
-                assert_eq!(step.made_by, Some(SignerId::new("gate")));
-            }
-            assert_eq!(
-                steps.iter().map(|s| s.kind.unwrap()).collect::<Vec<_>>(),
-                [ClaimKind::Link, ClaimKind::Promotion, ClaimKind::Report].repeat(2)
-            );
-            assert_eq!(steps[4].predecessor, Some(Linked::Held(2)));
+    fn claim_form_an_exports_steps_hold() {
+        let document = export_of_two();
+        assert!(chain_of(&document).chain.answer.holds());
+        let steps = told_by_the_gate(&document);
+        assert_eq!(steps.len(), 6);
+        for step in &steps {
+            assert_eq!(step.answer, Answer::Holds, "{step:?}");
+            assert_eq!(step.made_by, Some(SignerId::new("gate")));
         }
+        assert_eq!(
+            steps.iter().map(|s| s.kind.unwrap()).collect::<Vec<_>>(),
+            [ClaimKind::Link, ClaimKind::Promotion, ClaimKind::Report].repeat(2)
+        );
+        assert_eq!(steps[4].predecessor, Some(Linked::Held(2)));
     }
 
     /// `claim_of`'s step at event 2 of an export of `acme/app`, after a
     /// report that names its repository.
-    fn step_naming(origin: Option<&timber_seams::Origin>) -> StepVerified {
+    fn step_naming(origin: &timber_seams::Origin) -> StepVerified {
         let fake = FakeSigner::new();
-        fake.unnamed();
+        fake.naming(Naming::Kept);
         let gate = SignerId::new("gate");
         fake.hold(&gate);
-        let mut claim = Claim {
+        let claim = Claim {
             subject: index(1),
             kind: ClaimKind::Promotion,
             revision: Revision::new("4f2a9c1"),
             build: None,
             body: json!({}),
-        };
-        if let Some(origin) = origin {
-            claim = claim.naming(origin, None);
         }
+        .naming(origin, None);
         let envelope = fake.sign(&claim, &gate).unwrap();
         let mut step = promoted(2, "stable", &index(1), None, "gate");
         step.args["digest"] = json!(envelope.digest());
@@ -2289,8 +2253,7 @@ mod tests {
         steps[1].clone()
     }
 
-    /// A step's claim names its event's repository whatever its case, or no
-    /// repository where no step of its kind before it does; one of another
+    /// A step's claim names its event's repository whatever its case; one of another
     /// repository, or that says that there is no address, fails naming both.
     #[test]
     fn names_of_a_step_are_held_to_its_events_repository() {
@@ -2299,12 +2262,11 @@ mod tests {
             branch: None,
         };
         let holds = Answer::Holds;
-        assert_eq!(step_naming(None).answer, holds);
         for own in [
             "https://github.com/acme/app",
             "https://git.acme.io/Acme/App",
         ] {
-            assert_eq!(step_naming(Some(&at(own))).answer, holds, "{own}");
+            assert_eq!(step_naming(&at(own)).answer, holds, "{own}");
         }
         for (origin, named) in [
             (
@@ -2313,18 +2275,17 @@ mod tests {
             ),
             (timber_seams::Origin::NONE, "no address"),
         ] {
-            let Answer::Fails(why) = step_naming(Some(&origin)).answer else {
+            let Answer::Fails(why) = step_naming(&origin).answer else {
                 panic!("a step that names {named} held")
             };
             assert!(why.contains(named) && why.contains("acme/app"), "{why}");
         }
     }
 
-    /// A claim in the form that stays about another index than its event
-    /// names fails its step alone.
+    /// A claim about another index than its event names fails its step alone.
     #[test]
     fn claim_form_a_step_about_another_index_fails() {
-        let mut document = export_in([Form::Before, Form::Stays]);
+        let mut document = export_of_two();
         document.events[5].args["index"] = json!(index(1));
         let steps = told_by_the_gate(&document);
         let Answer::Fails(why) = &steps[5].answer else {

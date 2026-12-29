@@ -13,7 +13,7 @@ use sigstore_types::DsseEnvelope;
 use ssh_key::{HashAlg, PublicKey, SshSig};
 use timber_seams::{
     Audience, ChannelId, ChannelName, Claim, ComponentName, Digest, Envelope, Proof, Revision,
-    Sealed, IN_TOTO,
+    IN_TOTO,
 };
 use timber_verify::index;
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
@@ -124,30 +124,16 @@ fn proof_example_opens_in_a_public_library() {
     }
 }
 
-/// The first claim in the form that timber wrote before DSSE's own, beside
-/// the others as they are: it is read as the same record, its digest is of its
-/// own bytes, and the file is written with the same bytes again.
+/// An entry that is no DSSE envelope leaves the proof unread, saying what the
+/// entry lacks.
 #[test]
-fn proof_with_an_entry_of_before_is_read_beside_the_others() {
+fn proof_with_an_entry_that_is_no_dsse_envelope_does_not_read() {
     let mut written: Value = serde_json::from_slice(&kept("proof.json")).unwrap();
-    let now: Proof = serde_json::from_value(written.clone()).unwrap();
-    let before = Envelope::before(Sealed::clone(&now.claims[0]));
-    let bytes = before.written();
-    assert!(serde_json::from_slice::<DsseEnvelope>(bytes).is_err());
-    written["claims"][0] = json!(STANDARD.encode(bytes));
-
-    let read: Proof = serde_json::from_value(written.clone()).unwrap();
-    assert_eq!(read.claims[0].payload, now.claims[0].payload);
-    assert!(verifies(
-        &read.claims[0],
-        &allowed("host", NAMESPACE),
-        NAMESPACE
-    ));
-    assert_eq!(read.claims[0].digest(), Digest::of(bytes));
-    assert_ne!(read.claims[0].digest(), now.claims[0].digest());
-    assert_eq!(read.claims[1..], now.claims[1..]);
-    assert_eq!(read.moves, now.moves);
-    assert_eq!(json!(read), written);
+    let other = br#"{"payload_type":"application/vnd.in-toto+json","payload":[],"signatures":[]}"#;
+    written["claims"][0] = json!(STANDARD.encode(other));
+    let not = serde_json::from_value::<Proof>(written).unwrap_err();
+    let words = not.to_string();
+    assert!(words.contains("an envelope that does not read"), "{words}");
 }
 
 /// What of a case does not hold, read as the guide tells a reader in any
@@ -178,10 +164,10 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
     let moves: Vec<Value> = proof
         .moves
         .iter()
-        .map(|envelope| statement(envelope)["predicate"]["body"].clone())
+        .map(|envelope| statement(envelope)["predicate"].clone())
         .collect();
-    for body in &moves {
-        fault(body["repository"] == repository, "repository");
+    for moved in &moves {
+        fault(moved["repository"] == repository, "repository");
     }
     for (before, after) in proof.moves.iter().zip(&moves[1..]) {
         fault(after["predecessor"] == before.digest().as_str(), "moves");
@@ -249,10 +235,10 @@ fn proof_cases_policy_reads() {
     assert_eq!(movers, ["ada", "ci", "host"]);
 }
 
-/// Every statement of the example is in the form that stays, whose types a
-/// reader tells the records by.
+/// The type of each statement of the example, which a reader tells the records
+/// by.
 #[test]
-fn proof_example_is_in_the_form_that_stays() {
+fn proof_example_names_the_type_of_each_record() {
     let proof: Proof = serde_json::from_slice(&kept("proof.json")).unwrap();
     let types: Vec<String> = proof
         .claims
@@ -264,7 +250,7 @@ fn proof_example_is_in_the_form_that_stays() {
         })
         .collect();
     let record = "https://slsa.dev/provenance/v1";
-    let moved = "https://timber.dev/claim/promotion/v2";
+    let moved = "https://timber.dev/claim/promotion/v1";
     let expected = [
         "https://in-toto.io/attestation/link/v0.3",
         record,

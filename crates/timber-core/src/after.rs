@@ -225,7 +225,6 @@ pub fn newest_of(
     let read_for = names::ReadFor {
         repository: &own,
         component: Some(component),
-        version: None,
     };
     for (_, attached) in newest_first {
         let told = tell(

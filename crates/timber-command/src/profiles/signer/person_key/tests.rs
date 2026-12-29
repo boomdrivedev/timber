@@ -59,15 +59,16 @@ fn line(key: &SoftKey) -> KeyLine {
     KeyLine::new(weir_sign::key_line(&key.public_key()))
 }
 
-/// The claim of `kind`, saying `says`.
+/// The claim of `kind`, saying `says`, of a repository with no address.
 fn claim(kind: ClaimKind, says: &str) -> Claim {
-    Claim {
+    let claim = Claim {
         subject: Digest::of(b"an index"),
         kind,
         revision: Revision::new("4f2a9c1"),
         build: None,
         body: json!({ "says": says }),
-    }
+    };
+    claim.naming(&timber_seams::Origin::NONE, None)
 }
 
 /// `claim` in an envelope that `key` signed in `namespace`, naming `signer`.

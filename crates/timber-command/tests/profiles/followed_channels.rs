@@ -7,8 +7,8 @@
 //! With `TIMBER_VERIFY_CHANNELS=write` this program writes every case
 //! again: the stand-in instance signs each record as the workflow file and
 //! the branch that a job of `acme/shop` would run on, a plain SSH key made
-//! in memory, whose signature marks no touch, signs a person's move and a
-//! review, and no key is kept (no-credential-in-the-repository,
+//! in memory, whose signature marks no touch, signs a person's move,
+//! and no key is kept (no-credential-in-the-repository,
 //! no-gate-task-signs-with-a-persons-key). Without it, each case
 //! that the folder holds is one written here, and each one written here is
 //! there, so no example outlives its case.
@@ -16,12 +16,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde_json::json;
 use timber_command::profiles::signer::workflow::Workflow;
 use timber_fakes::form::ran;
 use timber_seams::{
-    Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName,
-    Digest, Ecosystem, EcosystemName, Envelope, Moved, Origin, Outcome, OutputName, PolicyLanding,
+    Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName, Digest,
+    Ecosystem, EcosystemName, Envelope, Moved, Origin, Outcome, OutputName, PolicyLanding,
     Promotion, Revision, RootFile, Satisfied, Seam, Signature, Signer, SignerId, Version, IN_TOTO,
 };
 use timber_verify::followed::{Bytes, Records};
@@ -93,13 +92,8 @@ const SLUICE: &str = "sluice.yml";
 type Case = (&'static str, fn() -> Shop, &'static [&'static str]);
 
 /// The cases, in the order of their folders' names.
-const CASES: [Case; 12] = [
+const CASES: [Case; 11] = [
     ("a-bound-channels-move", a_bound_channels_move, &["ok"]),
-    (
-        "a-chain-that-gains-the-names",
-        a_chain_that_gains_the_names,
-        &["ok", "ok", "ok"],
-    ),
     ("a-claim-missing", a_claim_missing, &["ok", "wanting"]),
     ("a-members-review", a_members_review, &["wanting"]),
     ("a-persons-move", a_persons_move, &["no_signed_head", "ok"]),
@@ -191,12 +185,10 @@ fn write(case: &str, shop: &Shop) {
     }
 }
 
-/// A version published: where a move to it goes, its artifact and its
-/// revision.
+/// A version published: where a move to it goes, and its revision.
 #[derive(Clone)]
 struct Published {
     to: Moved,
-    artifact: Digest,
     revision: Revision,
 }
 
@@ -206,9 +198,8 @@ struct Shop {
     /// The root's bytes, which the policy's `acme` names too.
     root: Vec<u8>,
     records: Records,
-    /// The address that each claim names from here on, none for claims as a
-    /// timber of before the names signed them.
-    names: Option<&'static str>,
+    /// The address that each claim names from here on.
+    names: &'static str,
 }
 
 fn revision(n: u32) -> Revision {
@@ -233,25 +224,27 @@ impl Shop {
                 indexes: BTreeMap::new(),
                 claims: vec![],
             },
-            names: None,
+            names: "https://github.com/acme/shop",
         }
+    }
+
+    /// `claim` with the repository's address and its one component.
+    fn named(&self, claim: &Claim) -> Claim {
+        let origin = Origin {
+            address: Address::parse(self.names),
+            branch: Some(Branch::new("main")),
+        };
+        claim
+            .clone()
+            .naming(&origin, Some(&ComponentName::new("shop")))
     }
 
     /// `claim` signed as `signer` by a job of the workflow file `file` on
     /// `reference`, at the claim's revision.
     fn signed(&self, claim: &Claim, signer: &str, file: &str, reference: &str) -> Envelope {
         let signer = SignerId::new(signer);
-        let named = self.names.map(|address| {
-            let origin = Origin {
-                address: Address::parse(address),
-                branch: Some(Branch::new("main")),
-            };
-            claim
-                .clone()
-                .naming(&origin, Some(&ComponentName::new("shop")))
-        });
         self.job(&signer, file, (reference, &claim.revision))
-            .sign(named.as_ref().unwrap_or(claim), &signer)
+            .sign(&self.named(claim), &signer)
             .unwrap()
     }
 
@@ -274,8 +267,8 @@ impl Shop {
     }
 
     /// `claim` signed by chuck's plain SSH key, which marks no touch.
-    fn yes(claim: &Claim) -> Envelope {
-        let payload = claim.payload();
+    fn yes(&self, claim: &Claim) -> Envelope {
+        let payload = self.named(claim).payload();
         let sig = SoftKey::new(Made::Plain, 7).sign(NAMESPACE, &pae(IN_TOTO, &payload));
         Envelope::signed(
             IN_TOTO,
@@ -377,7 +370,7 @@ impl Shop {
             executor: None,
             carried: verdict.into_iter().collect(),
         };
-        let provenance = provenance.claim(artifact.clone(), revision(n), build);
+        let provenance = provenance.claim(artifact, revision(n), build);
         let provenance = self.signed(&provenance, "main", TIMBER, MAIN);
         self.records.claims.push(provenance);
         Published {
@@ -385,7 +378,6 @@ impl Shop {
                 version: Version::new(version),
                 index: digest,
             },
-            artifact,
             revision: revision(n),
         }
     }
@@ -405,8 +397,7 @@ impl Shop {
             to: to.to.clone(),
             from: before.map(|(_, from)| from.to.clone()),
             predecessor: before.map(|(digest, _)| digest.clone()),
-            asked_by: None,
-            asker: Some(asker),
+            asker,
             cause,
             executor: None,
             policy: Satisfied {
@@ -454,32 +445,15 @@ impl Shop {
     }
 }
 
-/// A policy record, a version and a move without the names; then a record, a
-/// version and a move that name `acme/shop`, and a move that names it back to
-/// the first version, whose claims name nothing. Each move counts.
-fn a_chain_that_gains_the_names() -> Shop {
-    let mut shop = Shop::new();
-    let before = shop.lands(POLICY, 1, None, MAIN);
-    let one = shop.publishes("0.1.0", 1, true);
-    let first = shop.beta(&one, None);
-    shop.names = Some("https://github.com/acme/shop");
-    shop.lands(&format!("# the second\n{POLICY}"), 2, Some(&before), MAIN);
-    let two = shop.publishes("0.2.0", 2, true);
-    let second = shop.beta(&two, Some((&first, &one)));
-    shop.beta(&one, Some((&second, &two)));
-    shop
-}
-
 /// Two versions of `acme/shop`, the second's move signed by its own workflow
 /// for `acme/site`.
 fn another_repositorys_move() -> Shop {
     let mut shop = Shop::new();
-    shop.names = Some("https://github.com/acme/shop");
     shop.lands(POLICY, 1, None, MAIN);
     let one = shop.publishes("0.1.0", 1, true);
     let two = shop.publishes("0.2.0", 2, true);
     let first = shop.beta(&one, None);
-    shop.names = Some("https://github.com/acme/site");
+    shop.names = "https://github.com/acme/site";
     shop.beta(&two, Some((&first, &one)));
     shop
 }
@@ -510,14 +484,14 @@ fn a_persons_move() -> Shop {
     let one = shop.publishes("0.1.0", 1, true);
     let two = shop.publishes("0.2.0", 2, true);
     let claim = Shop::move_to("beta", &one, None, Asker::Person, None);
-    let yes = Shop::yes(&claim);
+    let yes = shop.yes(&claim);
     let first = shop.moved(yes);
     shop.beta(&two, Some((&first, &one)));
     shop
 }
 
-/// A person's review that the policy asks for: the records hold no ledger to
-/// tell whose key signed it, so the move wants it.
+/// A person's review that the policy asks for and no claim gives, so the move
+/// wants it.
 fn a_members_review() -> Shop {
     let mut shop = Shop::new();
     let asking = POLICY.replace(
@@ -526,14 +500,6 @@ fn a_members_review() -> Shop {
     );
     shop.lands(&asking, 1, None, MAIN);
     let one = shop.publishes("0.1.0", 1, true);
-    let review = Shop::yes(&Claim {
-        subject: one.artifact.clone(),
-        kind: ClaimKind::Review,
-        revision: one.revision.clone(),
-        build: None,
-        body: json!({}),
-    });
-    shop.records.claims.push(review);
     shop.beta(&one, None);
     shop
 }

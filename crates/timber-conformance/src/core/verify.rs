@@ -581,8 +581,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str, promoter: &str) -> V
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(signer)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: world.head.clone(),
             index: index.clone(),

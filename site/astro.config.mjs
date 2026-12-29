@@ -8,17 +8,9 @@ import starlightLinksValidator from "starlight-links-validator";
 
 // Each address that a claim gives leads to its section of the claims page.
 const claims = Object.fromEntries(
-  [
-    "promotion",
-    "report",
-    "layout_policy",
-    "policy_change",
-    "policy_landing",
-    "fetch",
-    "review",
-    "carried",
-    "verdict",
-  ].map((kind) => [`/claim/${kind}/v2`, `/claims/#${kind}`]),
+  ["promotion", "report", "layout_policy", "policy_change", "policy_landing", "fetch"].map(
+    (kind) => [`/claim/${kind}/v1`, `/claims/#${kind}`],
+  ),
 );
 
 export default defineConfig({

@@ -610,16 +610,6 @@ pub enum Why {
     /// CI job never signs a move that waits on a person
     /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
     PersonInRun { signer: SignerId, ran: Ran },
-    /// The promotion `claim` of `channel`, whose envelope names `signer`,
-    /// none where it names no one signer, names no asker's kind, so it
-    /// names no maker and counts for no move, whoever signed it
-    /// (offering-is-never-trusting,
-    /// a-channel-move-is-signed-by-whoever-makes-it).
-    NoAskersKind {
-        channel: ChannelId,
-        claim: Digest,
-        signer: Option<SignerId>,
-    },
     /// `signer` signed a person's move of `channel`, and the signer seam
     /// tells its signature as made by no member: a person's move counts
     /// only through a member's signature under a root the policy names
@@ -630,17 +620,12 @@ pub enum Why {
         signer: SignerId,
     },
     /// A signed move given to be recorded names `asker` as its asker's
-    /// kind, none where it names none, and a signed move recorded is a
-    /// person's (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-    NotAPersonsMove { asker: Option<Asker> },
-    /// A signed person's move given to be recorded names `cause`, or
-    /// `asked_by` as who asked, or both, and a person's move names
-    /// neither: its asker is the member its signature names
+    /// kind, and a signed move recorded is a person's (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    NotAPersonsMove { asker: Asker },
+    /// A signed person's move given to be recorded names `cause`, and a
+    /// person's move names none: its asker is the member its signature names
     /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
-    PersonsMoveFilled {
-        cause: Option<Cause>,
-        asked_by: Option<SignerId>,
-    },
+    PersonsMoveFilled { cause: Cause },
     /// No member may sign a person's move of `channel`: its policy names
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
@@ -1370,52 +1355,26 @@ impl fmt::Display for Why {
                 f,
                 "{signer} signed a person's move in {ran}, and a CI job never signs a person's move"
             ),
-            Why::NoAskersKind {
-                channel,
-                claim,
-                signer,
-            } => {
-                write!(f, "the promotion {claim} of {channel}, signed by ")?;
-                match signer {
-                    Some(signer) => write!(f, "{signer}")?,
-                    None => write!(f, "no one signer")?,
-                }
-                write!(f, ", names no asker's kind and counts for no move")
-            }
             Why::NotAMember { channel, signer } => write!(
                 f,
                 "{signer} signed a person's move of {channel} and is no member; a person's move is signed by a member"
             ),
-            Why::NotAPersonsMove { asker: Some(asker) } => write!(
+            Why::NotAPersonsMove { asker } => write!(
                 f,
                 "the signed move names {asker} as its asker's kind; a signed move recorded is a person's"
             ),
-            Why::NotAPersonsMove { asker: None } => write!(
-                f,
-                "the signed move names no asker's kind; a signed move recorded is a person's"
-            ),
-            Why::PersonsMoveFilled { cause, asked_by } => {
-                let mut names = Vec::new();
+            Why::PersonsMoveFilled { cause } => {
+                f.write_str("the signed move names ")?;
                 match cause {
-                    Some(Cause::Publish { revision, index }) => {
-                        names.push(format!("the publish of {index} at {revision} as its cause"));
+                    Cause::Publish { revision, index } => {
+                        write!(f, "the publish of {index} at {revision}")?;
                     }
-                    Some(Cause::Reports(reports)) => {
-                        names.push(format!("the reports {} as its cause", list(reports)));
+                    Cause::Reports(reports) => write!(f, "the reports {}", list(reports))?,
+                    Cause::Requirements(claims) => {
+                        write!(f, "the requirements {}", list(claims))?;
                     }
-                    Some(Cause::Requirements(claims)) => {
-                        names.push(format!("the requirements {} as its cause", list(claims)));
-                    }
-                    None => {}
                 }
-                if let Some(asked_by) = asked_by {
-                    names.push(format!("{asked_by} as who asked"));
-                }
-                write!(
-                    f,
-                    "the signed move names {}; a person's move names no cause and no one who asked, its asker the member its signature names",
-                    names.join(" and ")
-                )
+                f.write_str(" as its cause; a person's move names none")
             }
             Why::NoMember { channel } => write!(
                 f,

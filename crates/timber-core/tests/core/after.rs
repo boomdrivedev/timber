@@ -571,7 +571,7 @@ mod on_checks {
             ]))
         );
         let made = chain_of(&world, &of("stable")).pop().unwrap();
-        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert_eq!(made.asker, timber_seams::Asker::Ci);
         assert_eq!(made.policy.claims[..2], [tools, e2e]);
     }
 

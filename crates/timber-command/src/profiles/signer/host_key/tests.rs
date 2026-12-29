@@ -11,8 +11,8 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_seams::{
-    Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
-    SignedAs, Signer, SignerId, Why, IN_TOTO,
+    catalogue, Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError,
+    SeamResult, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
 use sigstore_types::DsseEnvelope;
@@ -89,7 +89,12 @@ fn claim() -> Claim {
         kind: ClaimKind::Provenance,
         revision: Revision::new("4f2a9c1"),
         build: Some(timber_seams::BuildId::new("b7e1")),
-        body: json!({ "outputs": ["site"] }),
+        body: json!({
+            "buildDefinition": {
+                "resolvedDependencies": [catalogue::source(&Revision::new("4f2a9c1"))],
+            },
+            "runDetails": { "metadata": { "invocationId": "b7e1" } },
+        }),
     }
 }
 
@@ -845,24 +850,21 @@ fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
     }
 }
 
-/// A key that signs for timber signs no result of the merge queue's: a
-/// verdict it signs is a claim of timber's and never told as a result.
+/// A key that signs for timber signs no result of the merge queue's: a test
+/// it signs is a claim of timber's and never told as a result, though both are
+/// in-toto's Test Result.
 #[test]
-fn a_verdict_that_timber_signs_is_no_result() {
+fn a_test_that_timber_signs_is_no_result() {
     let dir = TempDir::new().unwrap();
     let key = new_key();
     let host = host(&written(dir.path(), "host", &key));
-    let verdict = Claim {
-        kind: ClaimKind::Verdict,
-        body: json!({ "check": "cli:dist", "outcome": "pass" }),
-        ..claim()
-    };
-    let envelope = host.sign(&verdict, &SignerId::new("host")).unwrap();
+    let test = timber_fakes::form::tested(Digest::of(b"an index"), Revision::new("4f2a9c1"));
+    let envelope = host.sign(&test, &SignerId::new("host")).unwrap();
     let listing = host.listing_of(&envelope, SignedAs::Claim).unwrap();
     let own = [NamedSigner {
         id: SignerId::new("host"),
         verified_by: listing,
-        kinds: vec![ClaimKind::Verdict],
+        kinds: vec![ClaimKind::Test, ClaimKind::Verdict],
         checks: vec![Check::new("cli:dist")],
         root: None,
         installations: None,

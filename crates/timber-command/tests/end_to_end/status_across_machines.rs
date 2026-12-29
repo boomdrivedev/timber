@@ -213,7 +213,10 @@ impl Two {
                 kind: ClaimKind::Provenance,
                 revision: revision.clone(),
                 build: None,
-                body: serde_json::json!({ "version": version }),
+                body: serde_json::json!({
+                 "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(revision)] },
+                 "version": version,
+                }),
             };
             let envelope = binding.seams.signers[0]
                 .sign(&provenance, &SignerId::new(DESK))

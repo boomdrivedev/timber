@@ -389,8 +389,7 @@ fn publish(store: &FakeStore) {
         },
         from: None,
         predecessor: None,
-        asked_by: Some(promoter.clone()),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {
@@ -413,7 +412,7 @@ fn publish(store: &FakeStore) {
         kind: ClaimKind::Provenance,
         revision: Revision::new("p1b11s4"),
         build: None,
-        body: Value::Null,
+        body: serde_json::json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
     };
     store
         .attach(&built_on, &forged(signer.sign(&built, &promoter).unwrap()))

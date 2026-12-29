@@ -3,9 +3,10 @@
 //! sluice landing can be told: landing commits on the branch checked out,
 //! each with the revision before it and its entry's head as its parents
 //! and carrying sluice's trailers, `Sluice-Tested` and `Sluice-Judged-At`
-//! among them, and run records as sluice v0.37.0 writes them, signed by `ssh-keygen -Y sign -n sluice-run` over DSSE's
-//! pre-authentication encoding, each signer's key its own and its key id
-//! the key's `SHA256:` fingerprint, added to `refs/sluice/runs/<signer>`.
+//! among them, and run records as sluice writes them, an in-toto Test Result
+//! in one DSSE envelope, signed by `ssh-keygen -Y sign -n sluice-run` over
+//! DSSE's pre-authentication encoding, each signature naming its signer and,
+//! as its key id, the `SHA256:` fingerprint of that signer's own key, added to `refs/sluice/runs/<signer>`.
 
 use std::cell::Cell;
 use std::fs;
@@ -14,7 +15,8 @@ use std::process::Command;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use serde::Serialize;
+use serde_json::{json, Value};
+use timber_fakes::form;
 use timber_seams::{Digest, IN_TOTO};
 
 use super::{git_command, ssh_keygen, Repo, MAIN};
@@ -55,64 +57,6 @@ impl Ran {
 pub struct Landed {
     pub commits: Vec<String>,
     pub combination: String,
-}
-
-// sluice's statement and envelope, their fields in the order sluice
-// writes them (sluice `signing/statement.rs`, `signing/dsse.rs`).
-
-#[derive(Serialize)]
-struct Statement<'a> {
-    #[serde(rename = "_type")]
-    statement: &'a str,
-    subject: Vec<Subject>,
-    #[serde(rename = "predicateType")]
-    predicate_type: &'a str,
-    predicate: Run<'a>,
-}
-
-#[derive(Serialize)]
-struct Subject {
-    name: String,
-    digest: std::collections::BTreeMap<String, String>,
-}
-
-#[derive(Serialize)]
-struct Run<'a> {
-    results: Vec<RunResult<'a>>,
-    claims: Claims<'a>,
-    branch: &'a str,
-    combination: &'a str,
-    at: &'a str,
-}
-
-#[derive(Serialize)]
-struct RunResult<'a> {
-    check: &'a str,
-    key: &'a str,
-    outcome: &'a str,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    replayed: bool,
-}
-
-#[derive(Serialize)]
-struct Claims<'a> {
-    executor: &'a str,
-    confined: bool,
-    system: &'a str,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Envelope {
-    payload: String,
-    payload_type: String,
-    signatures: Vec<Signature>,
-}
-
-#[derive(Serialize)]
-struct Signature {
-    keyid: String,
-    sig: String,
 }
 
 /// sluice's landings in a repository, on the branch checked out in it, and
@@ -329,36 +273,18 @@ impl Recorder {
         system: &str,
         results: &[Ran],
     ) -> (String, Vec<u8>) {
-        let statement = Statement {
-            statement: "https://in-toto.io/Statement/v1",
-            subject: results
-                .iter()
-                .map(|r| Subject {
-                    name: format!("{}@{system}", r.check),
-                    digest: [("sha256".to_string(), r.key.clone())].into(),
+        let results: Vec<Value> = results
+            .iter()
+            .map(|r| {
+                json!({
+                    "check": r.check,
+                    "key": r.key,
+                    "outcome": r.outcome,
+                    "replayed": r.replayed,
                 })
-                .collect(),
-            predicate_type: "https://agentplot.github.io/sluice/run/v1",
-            predicate: Run {
-                results: results
-                    .iter()
-                    .map(|r| RunResult {
-                        check: &r.check,
-                        key: &r.key,
-                        outcome: &r.outcome,
-                        replayed: r.replayed,
-                    })
-                    .collect(),
-                claims: Claims {
-                    executor: "process",
-                    confined: false,
-                    system,
-                },
-                branch: MAIN,
-                combination,
-                at: "2026-10-19T12:00:00Z",
-            },
-        };
+            })
+            .collect();
+        let statement = form::run(combination, system, &results);
         let payload = serde_json::to_vec(&statement).unwrap();
         let (key, keyid) = self.key(signer);
         let mut pae = format!("DSSEv1 {} {IN_TOTO} {} ", IN_TOTO.len(), payload.len()).into_bytes();
@@ -374,14 +300,11 @@ impl Recorder {
             .unwrap();
         assert!(out.status.success(), "{out:?}");
         let sig = fs::read(signed.with_extension("pae.sig")).unwrap();
-        let bytes = serde_json::to_vec(&Envelope {
-            payload: STANDARD.encode(&payload),
-            payload_type: IN_TOTO.into(),
-            signatures: vec![Signature {
-                keyid,
-                sig: STANDARD.encode(sig),
-            }],
-        })
+        let bytes = serde_json::to_vec(&json!({
+            "payload": STANDARD.encode(&payload),
+            "payloadType": IN_TOTO,
+            "signatures": [{ "keyid": keyid, "sig": STANDARD.encode(sig), "signer": signer }],
+        }))
         .unwrap();
         let path = format!(
             "{combination}/{}/{}.json",

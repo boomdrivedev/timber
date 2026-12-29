@@ -406,7 +406,6 @@ pub fn is_over(
         let read_for = names::ReadFor {
             repository: own,
             component: None,
-            version: None,
         };
         names::held(envelope, &read_for)?;
     }

@@ -530,8 +530,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(ci.clone()),
-            asker: Some(timber_seams::Asker::Ci),
+            asker: timber_seams::Asker::Ci,
             cause: Some(timber_seams::Cause::Publish {
                 revision: Revision::new("p1b11s4"),
                 index: index.clone(),
@@ -560,7 +559,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             kind: ClaimKind::Provenance,
             revision: Revision::new("p1b11s4"),
             build: None,
-            body: Value::Null,
+            body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
         };
         store
             .attach(&artifact, &forged(theirs.sign(&built, &ci).unwrap()))
@@ -1392,14 +1391,12 @@ fn channels_asked(host: &Host, before: usize) -> usize {
 }
 
 /// The promotions `channel`'s chain holds, none where it holds none.
-fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
-    match fakes.drive_store.chain(channel) {
-        Ok(chain) => chain
-            .claims
-            .iter()
-            .map(|e| Promotion::of(&Claim::from_envelope(e).unwrap()).unwrap())
-            .collect(),
-        Err(_) => vec![],
+fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<timber_core::AskedMove> {
+    match timber_core::channel(&fakes.drive_store, channel) {
+        Ok(timber_core::Channel::At { chain, .. }) => {
+            chain.into_iter().map(|(_, made)| made).collect()
+        }
+        Ok(timber_core::Channel::Empty { .. }) | Err(_) => vec![],
     }
 }
 
@@ -1531,7 +1528,7 @@ fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0
     assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
     let chain = promotions(&host.fakes, &ChannelId::new(None, ChannelName::new("beta")));
     assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(chain[0].asker, timber_seams::Asker::Ci);
     assert_eq!(chain[0].asked_by, Some(SignerId::new("host")));
 
     // Again: beta is there, nothing is appended, and the exit is 0.
@@ -1699,7 +1696,7 @@ fn follow_moves_stable_on_its_requirements_in_json_and_exits_0() {
         &ChannelId::new(None, ChannelName::new("stable")),
     );
     assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(chain[0].asker, timber_seams::Asker::Ci);
     assert_eq!(
         chain[0].cause,
         Some(timber_seams::Cause::Requirements(vec![promotion, report]))
@@ -2140,8 +2137,7 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             to: moved(version),
             from: i.checked_sub(1).map(|j| moved(versions[j])),
             predecessor: predecessor.clone(),
-            asked_by: Some(SignerId::new("host")),
-            asker: None,
+            asker: timber_seams::Asker::Ci,
             cause: None,
             executor: None,
             policy: timber_seams::Satisfied {
@@ -4826,7 +4822,7 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
     assert_eq!(statement["payload_type"], timber_seams::IN_TOTO, "{json}");
     let payload: Value = serde_json::from_str(statement["payload"].as_str().unwrap()).unwrap();
     assert_eq!(
-        payload["predicateType"], "https://timber.dev/claim/policy_change/v2",
+        payload["predicateType"], "https://timber.dev/claim/policy_change/v1",
         "{json}"
     );
     assert_eq!(payload["predicate"]["revision"], head.as_str(), "{json}");

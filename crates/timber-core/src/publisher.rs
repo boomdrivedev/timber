@@ -12,10 +12,10 @@ use std::cell::{OnceCell, RefCell};
 
 use timber_seams::{
     Address, ComponentName, Digest, Held, Manifest, RepositoryName, Seam, SeamError, SeamResult,
-    Seams, Source, Taken, BOUND,
+    Seams, Source, BOUND,
 };
 
-use crate::names::{ReadFor, Repository, Unnamed};
+use crate::names::{ReadFor, Repository};
 
 /// Who published the version whose index is `index`, read from the store the
 /// first time that a claim needs it, and once.
@@ -23,7 +23,6 @@ pub struct Publisher<'a> {
     seams: &'a Seams,
     index: Digest,
     of: OnceCell<Of>,
-    taken: OnceCell<Taken>,
     address: RefCell<OneAddress>,
 }
 
@@ -53,7 +52,6 @@ impl<'a> Publisher<'a> {
             seams,
             index: index.clone(),
             of: OnceCell::new(),
-            taken: OnceCell::new(),
             address: RefCell::default(),
         }
     }
@@ -75,7 +73,6 @@ impl<'a> Publisher<'a> {
                 Of::Index { component, .. } => Some(component),
                 Of::NoOne => None,
             },
-            version: Some(&self.index),
         })
     }
 
@@ -149,22 +146,5 @@ impl Repository for Publisher<'_> {
             Of::Index { repository, .. } => repository.is_none(),
             Of::NoOne => true,
         })
-    }
-
-    /// Whether the consumer's drive took the version's publish, or a move to
-    /// it, before the first claim of its publisher that has the names.
-    fn took(&self, unnamed: &Unnamed<'_>) -> SeamResult<bool> {
-        let of = match self.said()? {
-            Of::NoOne => return Ok(true),
-            Of::Index { repository, .. } => repository,
-        };
-        let (Some(repository), Some(index)) = (of, unnamed.version) else {
-            return Ok(false);
-        };
-        if self.taken.get().is_none() {
-            let taken = self.seams.drive_store.taken(repository)?;
-            let _ = self.taken.set(taken);
-        }
-        Ok(self.taken.get().is_some_and(|taken| taken.version(index)))
     }
 }

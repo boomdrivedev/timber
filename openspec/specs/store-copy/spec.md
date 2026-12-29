@@ -33,7 +33,7 @@ the version's name is made there (8, 103, core.27).
 
 #### Scenario: Claims carried
 
-- **WHEN** a version whose index and artifacts carry a provenance, a verdict and an acceptance is copied
+- **WHEN** a version whose index and artifacts carry a provenance, a test and a promotion is copied
 - **THEN** claims-of in the target answers each of them on its digest, byte for byte
 
 ### Requirement: The version's name is made, and no channel is copied

@@ -272,11 +272,6 @@ channels a policy declares" says.
 - **WHEN** the policy for acceptance and for a channel bound to another are asked
 - **THEN** acceptance answers no channel, and the bound channel's answer names the channel it is bound to
 
-#### Scenario: No channel asks an acceptance
-
-- **WHEN** the policy for each channel the profile gives is asked at a revision that declares acceptance
-- **THEN** none of the claims it answers is of the kind acceptance
-
 #### Scenario: No policy for an audience
 
 - **WHEN** the policy for the channel `nightly` is asked where no policy declares it
@@ -758,8 +753,8 @@ register in the commit whose scenario first cites them.
 - **THEN** the first is refused naming the promotion checked against the host's own signer and `ci`, never `laptop`, and the second is held under the consumer's given
 
 #### Scenario: The given admits what a counted move reached over the fakes
-- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and one pinned version's index carries a promotion by `ci` and another only an acceptance by `ci`
-- **THEN** the first is held under the consumer's given, and the second is refused naming the promotion, its acceptance counting for nothing
+- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and one pinned version's index carries a promotion by `ci` and another only a test by `ci`
+- **THEN** the first is held under the consumer's given, and the second is refused naming the promotion
 
 #### Scenario: A version refused over the fakes
 - **WHEN** a pinned version's index lacks the promotion claim the consumer's given policy requires
@@ -817,7 +812,7 @@ attached to the index and `stable`'s name at it (33, 39, 101); S7 (35,
 #### Scenario: S6 over the fakes
 
 - **WHEN** `chuck`, the one member the policy for `stable`, which names no approvers, lets sign a person's move of it, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
-- **THEN** the drive store's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person`, no cause and no one who asked, and is attached to the index, and `stable`'s name resolves to it
+- **THEN** the drive store's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person` and no cause, and is attached to the index, and `stable`'s name resolves to it
 
 #### Scenario: S7 over the fakes
 
@@ -1503,7 +1498,7 @@ requires, which moves nothing and is recorded, playing S5 (9, 28)
 #### Scenario: Nothing moves before the policy's move
 
 - **WHEN** the suite publishes a version over the fakes and runs no `timber follow`
-- **THEN** the fake drive store and the fake store record no promotion, no acceptance and no append, and `beta` is empty (`the-core-starts-nothing-after-an-offer-or-a-landing`)
+- **THEN** the fake drive store and the fake store record no promotion and no append, and `beta` is empty (`the-core-starts-nothing-after-an-offer-or-a-landing`)
 
 #### Scenario: S3, a version a publish offered moves beta
 
@@ -1590,14 +1585,14 @@ The checks' group SHALL hold over the fakes each move's signer to the
 list its kind names: a `ci` move to the channel's promoters with a cause
 that fits how the channel moves; a `person` move to its approvers, or
 where it names none to the signers the policy lets claim a promotion;
-a move naming no asker to none; and each move to start where its
+and each move to start where its
 predecessor moved to (9, 32, 35, 105,
 `a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
 
 #### Scenario: Each kind counted through its own list
 
-- **WHEN** the policy for `beta`, which follows each publish, names `ci` as its promoter and `desk` as the one member that may sign a person's move of it, and five heads of `beta` are each checked: signed by `ci` asking `ci` for a publish, by `desk` asking `person`, by `ci` naming no asker, by `ci` asking `person`, and by `desk` asking `ci` for a publish
-- **THEN** the first two count, the third is refused naming its claim, `ci` and that it names no asker's kind, and the last two are each refused naming the signer and the list its kind names
+- **WHEN** the policy for `beta`, which follows each publish, names `ci` as its promoter and `desk` as the one member that may sign a person's move of it, and four heads of `beta` are each checked: signed by `ci` asking `ci` for a publish, by `desk` asking `person`, by `ci` asking `person`, and by `desk` asking `ci` for a publish
+- **THEN** the first two count, and the last two are each refused naming the signer and the list its kind names
 
 #### Scenario: A move that does not fit how the channel moves
 
@@ -1728,31 +1723,17 @@ of a person's key plays, and SHALL be in no register (rule core.33).
 - **WHEN** the coverage check runs
 - **THEN** 142 and 143 are cited by the signer's group and neither is in the register, and the check passes
 
-### Requirement: A move that names no asker's kind over the fakes
-
-The checks' group SHALL hold over the fakes, below its marker, that a
-promotion naming no asker's kind counts for no move at each check that
-meets it: an apply of the head of its chain, the walk of `timber
-promote` and of `timber follow` through the claims attached in the
-store, and a layout's admission of the version it moved to (9, 32, 47,
-`offering-is-never-trusting`).
-
-#### Scenario: A promotion that names no kind, met by every check
-
-- **WHEN** a promotion of `stable` and one of `beta`, which follows each publish, each name no asker's kind and are each signed by one of the channel's promoters, and each world meets one of them: as the head of the drive store's chain of `stable` that an apply checks; attached in the store where the drive store holds none of `stable`, as `timber promote` moves `stable`; attached in the store where the drive store holds none of `beta`, as `timber follow` moves `beta`; and as the one promotion on the index by which a consumer's given admits a version
-- **THEN** the apply, the promote and the follow are each refused naming the claim, its signer and that it names no asker's kind, the layout is refused naming the promotion as the claim found wanting, and nothing is signed, appended, applied or held
-
-### Requirement: The layouts' group holds a promotion that names no kind to admit nothing
+### Requirement: The layouts' group holds a claim that is no promotion's to admit nothing
 
 The layouts' group SHALL hold over the fakes, below its marker, that a
-promotion whose body names no asker's kind, or that is not a
-promotion's, satisfies no promotion a layout's policy requires, and
-that a promotion naming its kind by the same signer does (47, 9).
+claim of the promotion's kind whose body is not a promotion's satisfies no
+promotion a layout's policy requires, and that a promotion by the same
+signer does (47, 9).
 
-#### Scenario: A promotion that names no kind over the fakes
+#### Scenario: A claim that is no promotion's over the fakes
 
-- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and three pinned versions' indexes carry a promotion by `ci` naming `ci` as its asker's kind, one by `ci` naming no kind, and a claim of the promotion's kind by `ci` whose body is not a promotion's
-- **THEN** the first is held under the consumer's given, and the other two are each refused naming the promotion as the claim found wanting
+- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and two pinned versions' indexes carry a promotion by `ci` naming `ci` as its asker's kind, and a claim of the promotion's kind by `ci` whose body is not a promotion's
+- **THEN** the first is held under the consumer's given, and the other is refused naming the promotion as the claim found wanting
 
 ### Requirement: The publish group holds the publish's link
 

@@ -172,7 +172,7 @@ mod tests {
             kind,
             revision: Revision::new("4f2a9c1"),
             build: None,
-            body: json!({ "channel": "stable" }),
+            body: json!({ "channel": "stable", "repository": null }),
         };
         Envelope::signed(
             IN_TOTO,
@@ -220,10 +220,10 @@ mod tests {
     #[test]
     fn a_head_that_is_no_promotion_is_unreadable_naming_it() {
         let (_, head, _) = digests();
-        let acceptance = signed(&head, ClaimKind::Acceptance);
-        match head_of(&stable(), std::slice::from_ref(&acceptance)) {
+        let test = signed(&head, ClaimKind::Test);
+        match head_of(&stable(), std::slice::from_ref(&test)) {
             Err(SeamError::Unreadable(u)) => {
-                assert!(u.what.contains(acceptance.digest().as_str()), "{u:?}")
+                assert!(u.what.contains(test.digest().as_str()), "{u:?}")
             }
             other => panic!("answered {other:?}"),
         }

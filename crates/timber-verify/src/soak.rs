@@ -180,7 +180,6 @@ pub fn judged(
             &ReadFor {
                 repository,
                 component: Some(component),
-                version: Some(&started.index),
             },
         )
         .map_err(|not| untold(installation, component, started, not))?;

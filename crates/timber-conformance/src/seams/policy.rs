@@ -315,12 +315,6 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             run: declarations_that_cannot_be_reached,
         },
         Scenario {
-            name: "no channel asks an acceptance",
-            plays: None,
-            cites: &[82, 116],
-            run: no_channel_asks_an_acceptance,
-        },
-        Scenario {
             name: "a channel's promoters and approvers",
             plays: None,
             cites: &[82, 32, 33],
@@ -1260,32 +1254,6 @@ fn declarations_that_cannot_be_reached(rig: &dyn PolicyRig) {
         &words,
         "declarations",
     );
-}
-
-/// Each channel the profile gives answers its claims with no acceptance
-/// among them, at a revision that declares the claims each version
-/// requires: every check asks those first, and no channel asks the gate's
-/// acceptance (a-channel-move-is-signed-by-whoever-makes-it).
-fn no_channel_asks_an_acceptance(rig: &dyn PolicyRig) {
-    let at = rig.at(&[(
-        Audience::Acceptance,
-        Required::Acceptance { claims: claims() },
-    )]);
-    for given in rig.given(&[]) {
-        let required = ok(
-            rig.policy()
-                .policy_for(&at, &Audience::Channel(given.channel.clone())),
-            "policy-for a given channel",
-        );
-        assert!(
-            required
-                .claims()
-                .iter()
-                .all(|claim| claim.kind != ClaimKind::Acceptance),
-            "{} asks an acceptance: {required:?}",
-            given.channel
-        );
-    }
 }
 
 /// The ids of `signers`, ordered, so two profiles that list them in

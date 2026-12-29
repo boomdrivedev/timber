@@ -10,15 +10,15 @@ use super::*;
 fn records() -> Records {
     let mut world = World::under(POLICY);
     let index = b"an index".to_vec();
-    let claim = |kind| Claim {
+    let claim = Claim {
         subject: Digest::of(&index),
-        kind,
+        kind: ClaimKind::Promotion,
         revision: revision(1),
         build: None,
         body: json!({}),
     };
-    let claims = vec![world.signed(&claim(ClaimKind::Test), "forge")];
-    let moves = vec![world.signed(&claim(ClaimKind::Review), "main")];
+    let claims = vec![world.signed(&claim, "forge")];
+    let moves = vec![world.signed(&claim, "main")];
     world.records.indexes = BTreeMap::from([(Digest::of(&index), Bytes(index))]);
     world.records.claims = claims;
     world.records.moves = moves;

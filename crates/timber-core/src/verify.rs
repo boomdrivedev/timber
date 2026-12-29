@@ -5,10 +5,7 @@
 //! a-claim-counts-only-through-a-signer-the-policy-names,
 //! a-lapsed-signers-signature-is-made-and-expired), and the notes the
 //! index names, read from the store
-//! (a-versions-notes-are-rendered-by-the-version-rules-tool). An
-//! acceptance a store holds from before timber signed none is named as
-//! made and counted for no check
-//! (verify-answers-a-claim-signed-under-timbers-old-type). It writes
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). It writes
 //! nothing.
 
 use serde::{Serialize, Serializer};
@@ -191,7 +188,6 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     let read_for = names::ReadFor {
         repository: &own,
         component: Some(&component.name),
-        version: Some(&index),
     };
     let mut claims = Vec::new();
     let mut vouchers: Option<Vouchers> = None;

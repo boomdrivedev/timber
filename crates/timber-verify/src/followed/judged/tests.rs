@@ -159,26 +159,15 @@ fn example(case: &str, change: impl FnOnce(&mut Records)) -> Followed {
     super::super::moves(&records, &root, 0).unwrap()
 }
 
-fn is_review(envelope: &Envelope) -> bool {
-    Claim::from_envelope(envelope).is_some_and(|claim| claim.kind == ClaimKind::Review)
-}
-
-/// The records hold no ledger to tell whose key signed a review, so the move
-/// wants the person's, whether the version carries it or not.
+/// Nothing in the records is a review that a signer made, so the move wants
+/// the one that its policy asks for.
 #[test]
-fn a_persons_review_is_wanting_since_no_ledger_tells_whose_key_signed_it() {
-    let carried = example("a-members-review", |records| {
-        assert!(records.claims.iter().any(is_review));
-    });
-    let without = example("a-members-review", |records| {
-        records.claims.retain(|envelope| !is_review(envelope));
-    });
-    for followed in [carried, without] {
-        assert!(matches!(
-            why(followed.moves[0].answer.clone()),
-            Why::Wanting { kind: ClaimKind::Review, signers, .. } if signers == [SignerId::new("chuck")]
-        ));
-    }
+fn a_persons_review_is_wanting() {
+    let followed = example("a-members-review", |_| {});
+    assert!(matches!(
+        why(followed.moves[0].answer.clone()),
+        Why::Wanting { kind: ClaimKind::Review, signers, .. } if signers == [SignerId::new("chuck")]
+    ));
 }
 
 #[test]
@@ -187,7 +176,7 @@ fn a_persons_move_is_refused_and_the_policys_move_after_it_counts() {
     let one = world.accepted("0.1.0", 1);
     let two = world.accepted("0.2.0", 2);
     let mut promotion = world.promotion("beta", &one, None);
-    promotion.asker = Some(Asker::Person);
+    promotion.asker = Asker::Person;
     promotion.cause = None;
     let first = world.moves(&promotion, &one.revision, "chuck");
     let second = world.moved("beta", &two, Some((&first, &one)));
@@ -196,20 +185,6 @@ fn a_persons_move_is_refused_and_the_policys_move_after_it_counts() {
         other => panic!("refused {other:?}"),
     }
     assert!(world.answer(&second).is_ok());
-}
-
-#[test]
-fn a_move_that_names_no_askers_kind_is_refused_as_every_check_refuses_it() {
-    let mut world = World::under(POLICY);
-    let one = world.accepted("0.1.0", 1);
-    let mut promotion = world.promotion("beta", &one, None);
-    promotion.asker = None;
-    promotion.cause = None;
-    let claim = world.moves(&promotion, &one.revision, "main");
-    assert!(matches!(
-        why(world.answer(&claim)),
-        Why::NoAskersKind { .. }
-    ));
 }
 
 /// `stable` moves by itself once `production`, which follows `beta`, ran
@@ -299,7 +274,7 @@ fn a_bound_channels_forged_move_is_named_with_its_signer() {
 fn a_bound_channels_move_by_a_person_holds_nothing_here() {
     let (mut world, claim, two) = stable_moved();
     let mut promotion = world.promotion("beta", &two, None);
-    promotion.asker = Some(Asker::Person);
+    promotion.asker = Asker::Person;
     promotion.cause = None;
     let persons = world.moves(&promotion, &two.revision, "chuck");
     let answer = world.answer(&claim);
@@ -445,50 +420,18 @@ fn a_verdict_under_a_key_services_key_is_unreadable_naming_the_key() {
     }
 }
 
-// Requirement: A followed channel reads in either form
-
-/// A channel whose first policy record, move, index and claims are in one
-/// form and its second ones in the other: both moves count, oldest first.
-#[test]
-fn claim_form_a_channel_that_changes_form_counts_both_moves() {
-    use timber_fakes::Form::{Before, Stays};
-    for (first_as, second_as) in [(Before, Stays), (Stays, Before), (Stays, Stays)] {
-        let mut world = World::empty();
-        world.form = first_as;
-        let record = world.lands(POLICY, None);
-        let one = world.accepted("0.1.0", 1);
-        let first = world.moved("beta", &one, None);
-        world.form = second_as;
-        let later = world.lands(&stable_auto(), Some(&record));
-        let two = world.accepted("0.2.0", 2);
-        let second = world.moved("beta", &two, Some((&first, &one)));
-
-        let followed = world.followed().unwrap();
-        assert_eq!(followed.record, later);
-        let told: Vec<_> = followed.moves.iter().map(|told| &told.claim).collect();
-        assert_eq!(told, [&first, &second], "{first_as:?} then {second_as:?}");
-        for (told, provenance) in followed.moves.iter().zip(&world.records.claims) {
-            let met = told.answer.clone().unwrap().claims;
-            assert!(met.contains(&provenance.digest()), "{met:?}");
-            assert_eq!(met.len(), 2, "the provenance and the verdict it carries");
-        }
-    }
-}
-
-/// An index of the type that stays which names no component under the name
-/// that stays is unreadable, naming that annotation, though it names one
-/// under the name of before.
+/// An index which names no component is unreadable, naming the annotation,
+/// though it names one under a name that is none of timber's.
 #[test]
 fn claim_form_an_index_that_lacks_an_annotation_is_unreadable_naming_it() {
     use crate::index::Names;
     let mut world = World::under(POLICY);
-    world.form = timber_fakes::Form::Stays;
     let mut one = world.accepted("0.1.0", 1);
     let held = world.records.indexes.remove(&one.to.index).unwrap();
     let mut index: serde_json::Value = serde_json::from_slice(&held.0).unwrap();
     let annotations = index["annotations"].as_object_mut().unwrap();
     let component = annotations.remove(Names::TIMBER.component).unwrap();
-    annotations.insert(Names::BEFORE.component.into(), component);
+    annotations.insert("com.example.component".into(), component);
     let bytes = serde_json::to_vec(&index).unwrap();
     one.to.index = Digest::of(&bytes);
     world
@@ -679,72 +622,8 @@ fn names_of_an_earlier_address_want_a_signed_head() {
     assert!(world.answer(&second).is_ok());
 }
 
-/// Two moves without the names and then one with them: all three count. One
-/// without them after that counts for nothing.
-#[test]
-fn names_that_a_chain_gains_count_each_move_before_them() {
-    let mut world = World::empty();
-    world.signer.unnamed();
-    let record = world.lands(POLICY, None);
-    let one = world.accepted("0.1.0", 1);
-    let two = world.accepted("0.2.0", 2);
-    let first = world.moved("beta", &one, None);
-    let second = world.moved("beta", &two, Some((&first, &one)));
-    at(&world, super::super::world::SHOP);
-    world.lands(&with("# the second"), Some(&record));
-    let three = world.accepted("0.3.0", 3);
-    let third = world.moved("beta", &three, Some((&second, &two)));
-    for claim in [&first, &second, &third] {
-        assert!(world.answer(claim).is_ok(), "{:?}", world.answer(claim));
-    }
-
-    world.signer.unnamed();
-    let late = moved_later(&mut world, &two, (&third, &three));
-    let (kind, why) = misnamed_as(why(world.answer(&late)));
-    assert_eq!(kind, ClaimKind::Promotion);
-    assert!(matches!(why, timber_seams::Misnamed::NotNamed { .. }));
-}
-
-/// A chain at a version with the names moved back to one from before them, in
-/// a move that has them; and an old version that no old move reached, which
-/// only the publisher's store can tell.
-#[test]
-fn names_of_an_old_version_count_only_where_an_old_move_reached_it() {
-    let mut world = World::under(POLICY);
-    world.signer.unnamed();
-    let one = world.accepted("0.1.0", 1);
-    let never = world.accepted("0.1.1", 9);
-    let first = world.moved("beta", &one, None);
-    at(&world, super::super::world::SHOP);
-    let two = world.accepted("0.2.0", 2);
-    let second = world.moved("beta", &two, Some((&first, &one)));
-    let back = moved_later(&mut world, &one, (&second, &two));
-    assert!(world.answer(&back).is_ok(), "{:?}", world.answer(&back));
-    let late = moved_later(&mut world, &never, (&back, &one));
-    match why(world.answer(&late)) {
-        Why::NoSignedHead { what } => assert!(what.contains("names no repository"), "{what}"),
-        other => panic!("refused {other:?}"),
-    }
-}
-
-/// A chain given from a move whose predecessor is not given: what came before
-/// it is not known, so a move of it without the names shows nothing.
-#[test]
-fn names_missing_from_a_chain_given_in_part_count_nothing() {
-    let mut world = World::under(POLICY);
-    world.signer.unnamed();
-    let one = world.accepted("0.1.0", 1);
-    let two = world.accepted("0.2.0", 2);
-    let first = world.moved("beta", &one, None);
-    let second = world.moved("beta", &two, Some((&first, &one)));
-    assert!(world.answer(&second).is_ok());
-    world.records.moves.remove(0);
-    assert!(world.answer(&second).is_err());
-}
-
 /// The policy's records are held to the repository too: one of another
-/// project's landing ends the reading, and those from before the names count
-/// before the first that has them, and never after.
+/// project's landing ends the reading.
 #[test]
 fn names_of_a_policy_record_are_the_followed_repositorys() {
     let mut world = World::empty();
@@ -752,18 +631,10 @@ fn names_of_a_policy_record_are_the_followed_repositorys() {
     world.lands(POLICY, None);
     let (kind, _) = misnamed_as(why(world.followed()));
     assert_eq!(kind, ClaimKind::PolicyLanding);
-
-    let mut world = World::empty();
-    let named = world.lands(POLICY, None);
-    world.signer.unnamed();
-    world.lands(&with("# the second"), Some(&named));
-    let (kind, why) = misnamed_as(why(world.followed()));
-    assert_eq!(kind, ClaimKind::PolicyLanding);
-    assert!(matches!(why, timber_seams::Misnamed::NotNamed { .. }));
 }
 
-/// The publisher's own reading of a claim, by what its store took in the
-/// chain's order, counts each move that the follower counts, and each that
+/// The publisher's own reading of a claim, by what its store holds,
+/// counts each move that the follower counts, and each that
 /// the follower refuses for want of a signed head.
 #[test]
 fn names_that_a_follower_counts_the_publishers_own_check_counts() {
@@ -771,10 +642,10 @@ fn names_that_a_follower_counts_the_publishers_own_check_counts() {
     use timber_seams::{Address, RepositoryName, Taken, Took};
 
     let mut world = World::under(POLICY);
-    world.signer.unnamed();
+    at(&world, "https://github.com/acme/store");
     let one = world.accepted("0.1.0", 1);
     let first = world.moved("beta", &one, None);
-    at(&world, "https://github.com/acme/shop");
+    at(&world, super::super::world::SHOP);
     let two = world.accepted("0.2.0", 2);
     let second = world.moved("beta", &two, Some((&first, &one)));
     let third = moved_later(&mut world, &one, (&second, &two));
@@ -792,8 +663,7 @@ fn names_that_a_follower_counts_the_publishers_own_check_counts() {
             Ok(Taken::of(moves.iter().map(|envelope| Took {
                 root: &root,
                 kind: ClaimKind::Promotion,
-                publishes: None,
-                envelope: Some(envelope),
+                envelope,
             })))
         },
     ));
@@ -809,7 +679,6 @@ fn names_that_a_follower_counts_the_publishers_own_check_counts() {
         let read_for = ReadFor {
             repository: &own,
             component: Some(&shop),
-            version: Some(&to.to.index),
         };
         let mut claims = vec![envelope];
         claims.extend(

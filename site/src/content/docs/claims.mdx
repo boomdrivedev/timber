@@ -66,9 +66,11 @@ for another repository or another component counts for nothing.
 |---|---|---|
 | `provenance` | the `uri` of the entry `source` of `resolvedDependencies` | `component` in `externalParameters` |
 | `link` | the `uri` of the entry `source` of `materials` | `component` in that entry's `annotations` |
-| `promotion`, `report`, `layout_policy` | `repository` in the `body` | `component` in the `body` |
-| `policy_change`, `policy_landing` | `repository` in the `body` | none: a policy is the whole repository's |
-| `fetch` | `repository` in the `body`, always `null`: a kept public package is no repository's | none |
+| `test` | the `uri` of the entry `source` of `configuration` | `component` in that entry's `annotations` |
+| `rebuild` | `repository` in the member `https://timber.dev/rebuild/v1` | `component` in that member |
+| `promotion`, `report`, `layout_policy` | `repository` | `component` |
+| `policy_change`, `policy_landing` | `repository` | none: a policy is the whole repository's |
+| `fetch` | `repository`, always `null`: a kept public package is no repository's | none |
 
 A repository is named by its address, as in `https://github.com/acme/shop`. The
 `uri` of a `source` is that address after `git+`, then `@` and the branch that
@@ -76,9 +78,6 @@ versions land on. A repository with no remote has no address, and its claims say
 so: `repository` is `null`, or the `source` has no `uri` and its `annotations`
 hold `"repository": null`. A repository that declares no component has one,
 named `repository`.
-
-The catalogue has no place for either name in a test or a rebuild, and they hold
-none.
 
 ## The kinds
 
@@ -96,20 +95,21 @@ The other kinds are timber's own.
 
 | kind | what it says | type |
 |---|---|---|
-| [`promotion`](#promotion) | a channel moved to a version | `https://timber.dev/claim/promotion/v2` |
-| [`report`](#report) | an installation runs a version | `https://timber.dev/claim/report/v2` |
-| [`layout_policy`](#layout_policy) | the claims that a consumer must ask of a version | `https://timber.dev/claim/layout_policy/v2` |
-| [`policy_change`](#policy_change) | a member signed a change of the policy | `https://timber.dev/claim/policy_change/v2` |
-| [`policy_landing`](#policy_landing) | a policy landed | `https://timber.dev/claim/policy_landing/v2` |
-| [`fetch`](#fetch) | a public package was fetched and kept | `https://timber.dev/claim/fetch/v2` |
-| [`review`](#review) | a reviewer approved | `https://timber.dev/claim/review/v2` |
-| [`carried`](#carried) | another party's claim, kept as that party made it | `https://timber.dev/claim/carried/v2` |
-| [`verdict`](#verdict) | a check passed or failed on a build | `https://timber.dev/claim/verdict/v2` |
+| [`promotion`](#promotion) | a channel moved to a version | `https://timber.dev/claim/promotion/v1` |
+| [`report`](#report) | an installation runs a version | `https://timber.dev/claim/report/v1` |
+| [`layout_policy`](#layout_policy) | the claims that a consumer must ask of a version | `https://timber.dev/claim/layout_policy/v1` |
+| [`policy_change`](#policy_change) | a member signed a change of the policy | `https://timber.dev/claim/policy_change/v1` |
+| [`policy_landing`](#policy_landing) | a policy landed | `https://timber.dev/claim/policy_landing/v1` |
+| [`fetch`](#fetch) | a public package was fetched and kept | `https://timber.dev/claim/fetch/v1` |
 
 timber signs provenance, links, layout policies, promotions, reports and
 fetches. It writes the statement of a promotion or a policy change that a
 member signs on their own device. It reads the other kinds, and no command of
 timber signs one.
+
+A policy file also names `verdict`, `check` and `review` in a `require`. No claim
+is signed under those words. A `verdict` is met by
+[the merge queue's result](#a-run-of-the-merge-queues-checks).
 
 ## Provenance
 
@@ -150,7 +150,7 @@ The provenance of an artifact follows
         "name": "test",
         "digest": { "sha256": "19537b87…" },
         "content": "eyJwYXlsb2FkIjoi…",
-        "mediaType": "application/vnd.timber.envelope.v1+json",
+        "mediaType": "application/vnd.dsse.envelope.v1+json",
         "annotations": {
           "build": "b7e1c0d2",
           "result": "PASSED",
@@ -288,9 +288,9 @@ Its subject carries the name `index`.
 
 A test's result follows in-toto's
 [Test Result](https://github.com/in-toto/attestation/blob/main/spec/predicates/test-result.md).
-The one entry of `configuration` names the commit. Its `annotations` name the
-build, the suite and the installation. Each is left out where there is none, and
-`annotations` with them where there is none of the three:
+The one entry of `configuration` names the repository and the commit. Its
+`annotations` name the component, the build, the suite and the installation. The
+last three are each left out where there is none:
 
 ```json
 {
@@ -298,8 +298,10 @@ build, the suite and the installation. Each is left out where there is none, and
   "configuration": [
     {
       "name": "source",
+      "uri": "git+https://github.com/acme/shop@refs/heads/main",
       "digest": { "gitCommit": "4f2a9c1…" },
       "annotations": {
+        "component": "web",
         "build": "b7e1c0d2",
         "suite": "e2e",
         "installation": "staging"
@@ -308,6 +310,38 @@ build, the suite and the installation. Each is left out where there is none, and
   ]
 }
 ```
+
+### A run of the merge queue's checks
+
+The merge queue signs each run of its checks as a Test Result too, in the same
+envelope. timber reads it and never signs one. A `subject` named
+`<check>@<system>` is a check, and its digest is the check's key. A subject with
+no `@` is a file that the check before it made.
+
+```json
+{
+  "result": "PASSED",
+  "configuration": [
+    { "name": "combination", "digest": { "gitCommit": "9b1d7e3…" } },
+    {
+      "name": "executor",
+      "annotations": {
+        "system": "linux-x64",
+        "confined": false,
+        "at": "2025-12-24T01:55:00Z",
+        "pushed": true
+      }
+    }
+  ],
+  "passedTests": ["web:test@linux-x64"],
+  "failedTests": []
+}
+```
+
+`combination` is the commit that the run is for. `pushed` says whether the run
+pushed its files, and is there only where a subject is a file. A check that the
+run answered from an earlier one has `"replayed": true` in its subject's
+`annotations` and is in neither list: the earlier run's record holds its outcome.
 
 ## Rebuild
 
@@ -325,7 +359,12 @@ and `FAILED` where it did not:
   "inputAttestations": [{ "digest": { "sha256": "58fedf17…" } }],
   "verificationResult": "PASSED",
   "verifiedLevels": ["SLSA_BUILD_LEVEL_UNEVALUATED"],
-  "https://timber.dev/rebuild/v1": { "revision": "4f2a9c1…", "build": "b7e1c0d2" }
+  "https://timber.dev/rebuild/v1": {
+    "repository": "https://github.com/acme/shop",
+    "component": "web",
+    "revision": "4f2a9c1…",
+    "build": "b7e1c0d2"
+  }
 }
 ```
 
@@ -333,20 +372,22 @@ and `FAILED` where it did not:
 
 `https://timber.dev/rebuild/v1` is one rule: build the same commit again, and
 compare the two digests. It passes where they are equal. The member of the same
-name says which commit and which build were rebuilt, and leaves out `build`
-where there is none. The rule looks at no SLSA Build level, so
+name says which repository, component, commit and build were rebuilt, and leaves
+out `build` where there is none. The rule looks at no SLSA Build level, so
 `verifiedLevels` holds `SLSA_BUILD_LEVEL_UNEVALUATED` for a rebuild that passed,
 and `FAILED` for one that did not.
 
 ## timber's own kinds
 
-Each of these has the same predicate:
+The predicate of each holds its facts as members of its own. Two of them mean the
+same in every kind:
 
 | member | what it is | when it is there |
 |---|---|---|
+| `repository` | the address of the repository that the claim is for | always, and `null` where it has none |
 | `revision` | the commit that the claim speaks of | left out of a `fetch`, always there in the others |
-| `build` | the identity of the build that the claim speaks of | left out where there is none: only a `carried` or a `verdict` has one |
-| `body` | what the kind decides, as below | always |
+
+A statement of one of these types with no `repository` is no claim of timber's.
 
 ### promotion
 
@@ -355,21 +396,18 @@ move that the policy made, as a version was published:
 
 ```json
 {
+  "repository": "https://github.com/acme/shop",
   "revision": "4f2a9c1…",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "channel": "beta",
-    "component": "web",
-    "to": { "version": "1.4.0", "index": "sha256:d73932c2…" },
-    "from": { "version": "1.3.0", "index": "sha256:c9ae26f7…" },
-    "predecessor": "sha256:60ee0db1…",
-    "asked_by": "main",
-    "asker": "ci",
-    "cause": { "publish": { "revision": "4f2a9c1…", "index": "sha256:d73932c2…" } },
-    "executor": { "name": "main", "confined": false },
-    "policy": { "revision": "4f2a9c1…", "claims": ["sha256:b5a310b2…"] },
-    "at": "2025-12-24T01:58:00Z"
-  }
+  "channel": "beta",
+  "component": "web",
+  "to": { "version": "1.4.0", "index": "sha256:d73932c2…" },
+  "from": { "version": "1.3.0", "index": "sha256:c9ae26f7…" },
+  "predecessor": "sha256:60ee0db1…",
+  "asker": "ci",
+  "cause": { "publish": { "revision": "4f2a9c1…", "index": "sha256:d73932c2…" } },
+  "executor": { "name": "main", "confined": false },
+  "policy": { "revision": "4f2a9c1…", "claims": ["sha256:b5a310b2…"] },
+  "at": "2025-12-24T01:58:00Z"
 }
 ```
 
@@ -381,8 +419,7 @@ move that the policy made, as a version was published:
 | `to` | the `version` that it moved to, and the digest of that version's `index` | always |
 | `from` | the `version` and the `index` that it moved from | always, and `null` in a channel's first move |
 | `predecessor` | the digest of the envelope of the move before, so a channel's moves form a chain | always, and `null` in a channel's first move |
-| `asked_by` | the signer that made the move, by its name in the policy file | left out of a person's move, whose signature says who made it |
-| `asker` | `ci` for a move that the policy made, `person` for one that a person asked for | always |
+| `asker` | `ci` for a move that the policy made, `person` for one that a person asked for. The envelope's signature says who that was | always |
 | `cause` | what the policy's move followed, in one of the three forms below | left out of a person's move |
 | `executor` | what made the policy's move, as a provenance's [`timber_executor`](#the-builder) says it | left out of a person's move |
 | `policy` | the commit whose policy file was read, `revision`, and the digest of the envelope of each claim that satisfied it, `claims` | always |
@@ -412,18 +449,16 @@ This is a person's move, and the first of its channel:
 
 ```json
 {
+  "repository": "https://github.com/acme/shop",
   "revision": "4f2a9c1…",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "channel": "stable",
-    "component": "web",
-    "to": { "version": "1.4.0", "index": "sha256:d73932c2…" },
-    "from": null,
-    "predecessor": null,
-    "asker": "person",
-    "policy": { "revision": "4f2a9c1…", "claims": ["sha256:b5a310b2…"] },
-    "at": "2025-12-24T01:58:00Z"
-  }
+  "channel": "stable",
+  "component": "web",
+  "to": { "version": "1.4.0", "index": "sha256:d73932c2…" },
+  "from": null,
+  "predecessor": null,
+  "asker": "person",
+  "policy": { "revision": "4f2a9c1…", "claims": ["sha256:b5a310b2…"] },
+  "at": "2025-12-24T01:58:00Z"
 }
 ```
 
@@ -433,19 +468,17 @@ Its subject is the version's index.
 
 ```json
 {
+  "repository": "https://github.com/acme/shop",
   "revision": "4f2a9c1…",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "installation": "production",
-    "component": "web",
-    "channel": "stable",
-    "version": "1.4.0",
-    "index": "sha256:d73932c2…",
-    "runs": "sha256:2dd6ac73…",
-    "converged_at": "2025-12-24T01:59:30Z",
-    "at": "2025-12-24T02:00:00Z",
-    "credentials": { "CLOUDFLARE_API_TOKEN": "hmac-sha256:53538d15…" }
-  }
+  "installation": "production",
+  "component": "web",
+  "channel": "stable",
+  "version": "1.4.0",
+  "index": "sha256:d73932c2…",
+  "runs": "sha256:2dd6ac73…",
+  "converged_at": "2025-12-24T01:59:30Z",
+  "at": "2025-12-24T02:00:00Z",
+  "credentials": { "CLOUDFLARE_API_TOKEN": "hmac-sha256:53538d15…" }
 }
 ```
 
@@ -473,51 +506,49 @@ must find on the version.
 
 ```json
 {
+  "repository": "https://github.com/acme/shop",
+  "component": "web",
   "revision": "4f2a9c1…",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "component": "web",
-    "claims": [
-      {
-        "kind": "provenance",
-        "check": null,
-        "signers": [
-          {
-            "id": "main",
-            "verified_by": "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main",
-            "kinds": ["provenance", "promotion"],
-            "checks": []
-          }
-        ]
-      },
-      {
-        "kind": "verdict",
-        "check": "test",
-        "signers": [
-          {
-            "id": "pool",
-            "verified_by": "ssh-ed25519 AAAAC3Nz…",
-            "kinds": ["verdict", "report"],
-            "checks": ["test"],
-            "installations": ["staging"]
-          }
-        ]
-      },
-      {
-        "kind": "promotion",
-        "check": null,
-        "signers": [
-          {
-            "id": "dana",
-            "verified_by": "mbr_9D1@acme",
-            "kinds": ["promotion"],
-            "checks": [],
-            "root": { "name": "acme", "bytes": [123, 34, 109, "…"] }
-          }
-        ]
-      }
-    ]
-  }
+  "claims": [
+    {
+      "kind": "provenance",
+      "check": null,
+      "signers": [
+        {
+          "id": "main",
+          "verified_by": "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main",
+          "kinds": ["provenance", "promotion"],
+          "checks": []
+        }
+      ]
+    },
+    {
+      "kind": "verdict",
+      "check": "test",
+      "signers": [
+        {
+          "id": "pool",
+          "verified_by": "ssh-ed25519 AAAAC3Nz…",
+          "kinds": ["verdict", "report"],
+          "checks": ["test"],
+          "installations": ["staging"]
+        }
+      ]
+    },
+    {
+      "kind": "promotion",
+      "check": null,
+      "signers": [
+        {
+          "id": "dana",
+          "verified_by": "mbr_9D1@acme",
+          "kinds": ["promotion"],
+          "checks": [],
+          "root": { "name": "acme", "bytes": [123, 34, 109, "…"] }
+        }
+      ]
+    }
+  ]
 }
 ```
 
@@ -556,17 +587,15 @@ change of who may sign a move.
 
 ```json
 {
+  "repository": "https://github.com/acme/shop",
   "revision": "4f2a9c1…",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "roots": [
-      {
-        "name": "acme",
-        "path": ".config/timber/roots/acme.json",
-        "digest": "sha256:b21aeb20…"
-      }
-    ]
-  }
+  "roots": [
+    {
+      "name": "acme",
+      "path": ".config/timber/roots/acme.json",
+      "digest": "sha256:b21aeb20…"
+    }
+  ]
 }
 ```
 
@@ -583,18 +612,16 @@ the policy file, or of no bytes where the commit holds no policy file.
 
 ```json
 {
+  "repository": "https://github.com/acme/shop",
   "revision": "4f2a9c1…",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "roots": [
-      {
-        "name": "acme",
-        "path": ".config/timber/roots/acme.json",
-        "digest": "sha256:b21aeb20…"
-      }
-    ],
-    "predecessor": "sha256:0167fcf6…"
-  }
+  "roots": [
+    {
+      "name": "acme",
+      "path": ".config/timber/roots/acme.json",
+      "digest": "sha256:b21aeb20…"
+    }
+  ],
+  "predecessor": "sha256:0167fcf6…"
 }
 ```
 
@@ -611,16 +638,14 @@ part of a fetch, so it has no `revision`.
 
 ```json
 {
-  "body": {
-    "repository": null,
-    "ecosystem": "npm",
-    "name": "left-pad",
-    "version": "1.3.0",
-    "upstream": "https://registry.example.com",
-    "address": "https://registry.example.com/left-pad/-/left-pad-1.3.0.tgz",
-    "checksum": { "sha512": "abababab…" },
-    "fetched_at": "2025-12-24T01:58:00Z"
-  }
+  "repository": null,
+  "ecosystem": "npm",
+  "name": "left-pad",
+  "version": "1.3.0",
+  "upstream": "https://registry.example.com",
+  "address": "https://registry.example.com/left-pad/-/left-pad-1.3.0.tgz",
+  "checksum": { "sha512": "abababab…" },
+  "fetched_at": "2025-12-24T01:58:00Z"
 }
 ```
 
@@ -635,54 +660,6 @@ part of a fetch, so it has no `revision`.
 | `checksum` | the checksum that the registry gave, in hex, under `sha256` or `sha512` | always |
 | `fetched_at` | when it was fetched | always |
 
-### review
-
-Its subject is the digest that was reviewed. timber counts who signed it and
-reads nothing from its body.
-
-```json
-{
-  "revision": "4f2a9c1…",
-  "body": { "repository": "https://github.com/acme/shop" }
-}
-```
-
-### carried
-
-Its subject is the digest that the other party's claim is kept beside.
-
-```json
-{
-  "revision": "4f2a9c1…",
-  "build": "b7e1c0d2",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "found": "origin refs/runs/box:c0ffee",
-    "envelope": "eyJwYXlsb2FkIjoi…"
-  }
-}
-```
-
-`envelope` is that claim's envelope, whole and as it was signed, in base64.
-`found` is where it was. Both are always there.
-
-### verdict
-
-Its subject is the digest of what was checked. `check` is the check's name, and
-`outcome` is `pass` or `fail`. Both are always there.
-
-```json
-{
-  "revision": "4f2a9c1…",
-  "build": "b7e1c0d2",
-  "body": {
-    "repository": "https://github.com/acme/shop",
-    "check": "test",
-    "outcome": "pass"
-  }
-}
-```
-
 ## Times
 
 Every time in a claim is text in UTC, as in `2025-12-24T01:58:00Z`. A report's
@@ -696,21 +673,3 @@ addition that did change it would come under a new version of the type.
 
 SLSA asks a verifier to refuse an unknown member of `externalParameters`. If
 yours does, the tables above list every one that timber writes.
-
-## Claims signed before
-
-An older timber wrote the envelope in a JSON form of its own: `payload_type`,
-`payload` and `signatures`, with the payload and each `sig` as a list of numbers.
-Such an envelope keeps its bytes and its digest, and timber reads both forms.
-
-Claims signed by an older timber are under
-`https://agentplot.github.io/timber/claim/<kind>/v1`, for every kind. They have
-the predicate of timber's own kinds, `revision`, `build` and `body`. The body of
-the four kinds that a catalogue has a type for was in a layout of timber's own.
-A promotion's and a report's `at` and a fetch's `fetched_at` are seconds since
-1970. A report's `converged_at` is text, as the target wrote it, so it can be in
-any time zone. They name no repository. timber still reads them, and a channel's
-chain can hold both forms. One counts where timber's store took it, or its
-version's publish, before the first claim of its kind that names its
-repository. An `acceptance`, the record that a version met its
-requirements, was only ever signed under that address.

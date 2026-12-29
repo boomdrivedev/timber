@@ -100,9 +100,8 @@ pub(super) fn newest(records: &Records, signers: &[Box<dyn Signer>]) -> SeamResu
     })
 }
 
-/// Each record of `segments`, whose envelopes are `given`, names `repository`,
-/// or none where no record before it in the chain names one: the first that
-/// does not refuses the whole answer, one of an earlier address for want of a
+/// Each record of `segments`, whose envelopes are `given`, names
+/// `repository`: the first that does not refuses the whole answer, one of an earlier address for want of a
 /// signed head ([`Reader`]).
 fn named_for(
     repository: &str,
@@ -115,12 +114,11 @@ fn named_for(
         .map(|segment| segment.iter().map(|digest| given[digest]).collect())
         .collect();
     for chain in &chains {
-        reader.chain(true, chain.iter().map(|envelope| (*envelope, None)));
+        reader.chain(chain.iter().copied());
     }
     let read_for = ReadFor {
         repository: &reader,
         component: None,
-        version: None,
     };
     for envelope in chains.iter().flatten() {
         names::held(envelope, &read_for).map_err(|not| reader.for_want_of_a_head(not))?;

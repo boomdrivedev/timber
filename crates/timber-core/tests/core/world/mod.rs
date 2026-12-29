@@ -11,7 +11,7 @@ use timber_core::{
     cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
     Publish, Published, RecordAsk, NOTES,
 };
-use timber_fakes::form::{ran, signed_by};
+use timber_fakes::form::{self, ran, signed_by};
 use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
@@ -125,8 +125,8 @@ pub fn declarations_of(policy: &str) -> Declarations {
     }
 }
 
-/// The repository that the fakes are bound for, whose store took nothing
-/// before the names: what a check reads each claim for where a test asks it
+/// The repository that the fakes are bound for, whose store holds no other
+/// address of it: what a check reads each claim for where a test asks it
 /// by itself.
 pub fn at_home() -> impl timber_core::names::Repository {
     timber_verify::names::Own::of((
@@ -142,7 +142,6 @@ pub fn read_for(
     timber_core::names::ReadFor {
         repository,
         component: None,
-        version: None,
     }
 }
 
@@ -1054,15 +1053,7 @@ impl World {
         self.fakes.signer.at(address);
     }
 
-    /// What `act` signs is as a timber of before the names signs it.
-    pub fn before_the_names<T>(&self, act: impl FnOnce() -> T) -> T {
-        self.fakes.signer.naming(timber_fakes::Naming::Before);
-        let made = act();
-        self.fakes.signer.naming(timber_fakes::Naming::Kept);
-        made
-    }
-
-    /// How often the drive store was asked what it took before the names.
+    /// How often the drive store was asked for the addresses that it holds.
     pub fn takens_asked(&self) -> usize {
         let calls = self.fakes.drive_store.calls();
         let taken = |c: &&timber_fakes::Call<timber_fakes::DriveStoreOp>| {
@@ -1070,6 +1061,79 @@ impl World {
         };
         calls.iter().filter(taken).count()
     }
+}
+
+/// `claim` with the repository that the fakes are bound for, as every claim
+/// that timber signs names one.
+pub fn at_app(claim: Claim) -> Claim {
+    let origin = timber_seams::Origin {
+        address: Some(timber_fakes::address()),
+        branch: None,
+    };
+    claim.naming(&origin, None)
+}
+
+/// timber's build record of `artifact`, an output made at `revision` from
+/// the build `b7e1`, which names no check that made it and carries nothing.
+pub fn build_record(artifact: &Digest, revision: &Revision) -> Claim {
+    let provenance = timber_core::provenance::Provenance {
+        output: OutputName::new("site"),
+        ecosystem: Ecosystem::new("file"),
+        name: timber_seams::EcosystemName::new("site"),
+        version: Version::new("0.2.0"),
+        outcome: Outcome::Pass,
+        made_by: None,
+        executor: None,
+        carried: vec![],
+    };
+    provenance.claim(artifact.clone(), revision.clone(), BuildId::new("b7e1"))
+}
+
+/// The revision that the index `subject` names, the world's head for an
+/// artifact.
+fn made_at(world: &World, subject: &Digest) -> Revision {
+    match world.fakes.store.read(subject) {
+        Ok(Held::Manifest(Manifest::Index(meta))) => meta.revision().cloned(),
+        _ => None,
+    }
+    .unwrap_or_else(|| world.head.clone())
+}
+
+/// `claim` signed by `signer` on a device of its own and attached to what it
+/// is about.
+pub fn attached(world: &World, signer: &str, claim: &Claim) {
+    let (device, id) = (FakeSigner::new(), SignerId::new(signer));
+    device.hold(&id);
+    let envelope = device.sign(claim, &id).unwrap();
+    world.fakes.store.attach(&claim.subject, &envelope).unwrap();
+}
+
+/// A test of `subject` that passed, attached as `signer` signs it.
+pub fn tested_by(world: &World, subject: &Digest, signer: &str) {
+    let claim = form::tested(subject.clone(), made_at(world, subject));
+    attached(world, signer, &claim);
+}
+
+/// A rebuild of `subject`, whose digest came out the same where `matched`,
+/// attached as `signer` signs it.
+pub fn rebuilt_by(world: &World, subject: &Digest, signer: &str, matched: bool) {
+    let revision = made_at(world, subject);
+    let body = timber_seams::catalogue::rebuild(&timber_seams::catalogue::Rebuild {
+        revision: revision.clone(),
+        build: None,
+        matched,
+        at: timber_fakes::NOW,
+        artifact: "pkg:generic/lib@0.2.0".into(),
+        provenances: vec![],
+    });
+    let claim = Claim {
+        subject: subject.clone(),
+        kind: ClaimKind::Rebuild,
+        revision,
+        build: None,
+        body,
+    };
+    attached(world, signer, &claim);
 }
 
 /// The claim over whose names `answer` is a refusal.

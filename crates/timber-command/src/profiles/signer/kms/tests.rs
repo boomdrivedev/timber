@@ -15,13 +15,14 @@ const ARN: &str = "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56e
 
 /// A report of what an installation runs, the claim status reads.
 fn report() -> Claim {
-    Claim {
+    let report = Claim {
         subject: Digest::of(b"an index"),
         kind: ClaimKind::Report,
         revision: Revision::new("4f2a9c1"),
         build: Some(BuildId::new("b7e1")),
         body: json!({ "installation": "production" }),
-    }
+    };
+    report.naming(&timber_seams::Origin::NONE, None)
 }
 
 /// `claim` in an envelope signed with a P-256 key, as KMS signs one, its

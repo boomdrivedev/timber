@@ -23,8 +23,7 @@ pub enum Misnamed {
     },
     /// It says that its repository has no address.
     NoAddress { read_for: String },
-    /// It names no repository, and nothing shows that timber's store took it
-    /// before the first claim of its kind that names one.
+    /// It names no repository, as another builder's record may.
     NotNamed { read_for: String },
 }
 

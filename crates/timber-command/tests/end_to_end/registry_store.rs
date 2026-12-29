@@ -58,22 +58,17 @@ fn put(store: &dyn Store, version: &str) -> Digest {
         .digest
 }
 
-/// An attestation about `subject`, as a signer would make it.
+/// An attestation about `subject`, as a signer would make it, its signature
+/// the bytes of `says`.
 fn attestation(subject: &Digest, says: &str) -> Envelope {
-    let claim = Claim {
-        subject: subject.clone(),
-        kind: ClaimKind::Verdict,
-        revision: Revision::new("4f2a9c1"),
-        build: None,
-        body: json!({ "says": says }),
-    };
+    let claim = tested(subject.clone(), Revision::new("4f2a9c1"));
     Envelope::signed(
         IN_TOTO,
         claim.payload(),
         Signature {
             signer: SignerId::new("a tester"),
             keyid: String::new(),
-            sig: vec![7, 7],
+            sig: says.into(),
             material: None,
         },
     )
@@ -237,7 +232,7 @@ fn another_tools_referrer_is_not_answered_and_is_left() {
             for entry in timbers {
                 assert_eq!(
                     entry["annotations"]["in-toto.io/predicate-type"],
-                    ClaimKind::Verdict.predicate_type(),
+                    catalogue::TEST_RESULT,
                     "{entry}"
                 );
             }
@@ -585,9 +580,9 @@ fn reads_what_was_pushed_under(names: &Spelled) {
         let store = server.store().bound_for("moon", false);
         let api = own(&store);
         let (artifact, index, size) = push_version(&server, &api, names, "v1.3.0");
-        let before = Envelope::before((*attestation(&index, "it passed")).clone());
-        let dsse = Envelope::of((*attestation(&index, "it passed in DSSE's form")).clone());
-        push_referrer(&server, &api, names, (&index, size), &before, kind);
+        let first = attestation(&index, "it passed");
+        let second = attestation(&index, "it passed again");
+        push_referrer(&server, &api, names, (&index, size), &first, kind);
         let listed = format!("{}artifact/npm/site/", store.base());
         assert_eq!(push_version(&server, &listed, names, "1.3.0").1, index);
         let cache = format!("{api}cache/moon/");
@@ -638,11 +633,12 @@ fn reads_what_was_pushed_under(names: &Spelled) {
             })),
             "{at}"
         );
-        assert_eq!(store.claims_of(&index), Ok(vec![before.clone()]), "{at}");
-        assert_eq!(store.attach(&index, &dsse).unwrap().digest, dsse.digest());
+        assert_eq!(store.claims_of(&index), Ok(vec![first.clone()]), "{at}");
+        let put = store.attach(&index, &second).unwrap();
+        assert_eq!(put.digest, second.digest(), "{at}");
         let mut held = store.claims_of(&index).unwrap();
-        held.sort_by_key(|envelope| *envelope != before);
-        assert_eq!(held, [before, dsse], "{at}");
+        held.sort_by_key(|envelope| *envelope != first);
+        assert_eq!(held, [first, second], "{at}");
         assert_eq!(
             store.versions(&Ecosystem::new("npm"), &EcosystemName::new("site")),
             Ok(vec![Version::new("1.3.0")]),

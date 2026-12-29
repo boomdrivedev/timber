@@ -8,7 +8,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use serde_json::json;
 use timber_core::landed::listed;
 use timber_core::{
     channel, mirror, policy_at, Channel, Followed, Landed, Mirrored, PromoteAsk, Promoted,
@@ -18,8 +17,8 @@ use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, Fault, StoreOp, Time
 use timber_seams::keys::Standing;
 use timber_seams::{
     channel_name, Approvers, Audience, Chain, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Promotion, Read,
-    SeamError, SeamResult, Seams, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    ComponentName, Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Read, SeamError,
+    SeamResult, Seams, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::core::publish::{one, passing};
@@ -388,13 +387,7 @@ fn two_versions(world: &FakeWorld) -> (Digest, Digest) {
         let Published::Version { index, .. } = published else {
             panic!("{revision} was not published: {published:?}")
         };
-        world.attach_as(
-            REBUILDER,
-            &index,
-            ClaimKind::Rebuild,
-            revision,
-            json!({ "matched": true }),
-        );
+        world.attach_rebuild(REBUILDER, &index, revision, true);
         indexes.push(index);
     }
     world.channel_policy(STABLE, true, None);
@@ -435,18 +428,15 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
     )
 }
 
-/// The promotions of `channel`'s chain, in order.
-fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
-    ok(world.fakes.drive_store.chain(channel), "the chain")
-        .claims
-        .iter()
-        .map(|e| {
-            Claim::from_envelope(e)
-                .as_ref()
-                .and_then(Promotion::of)
-                .expect("a promotion claim of timber's form")
-        })
-        .collect()
+/// The promotions of `channel`'s chain, in order, each with who asked it.
+fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<timber_core::AskedMove> {
+    match ok(
+        timber_core::channel(&world.fakes.drive_store, channel),
+        "the chain",
+    ) {
+        Channel::Empty { .. } => vec![],
+        Channel::At { chain, .. } => chain.into_iter().map(|(_, made)| made).collect(),
+    }
 }
 
 /// A drive store that records, when it is asked to append, how many writes the
@@ -642,8 +632,8 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         (
             "0.2.0",
             &index,
-            &None,
-            Some(timber_seams::Asker::Person),
+            &Some(SignerId::new(CHUCK)),
+            timber_seams::Asker::Person,
             &None,
             WHEN
         )
@@ -1114,8 +1104,8 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, None);
-    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Person));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(CHUCK)));
+    assert_eq!(chain[0].asker, timber_seams::Asker::Person);
 
     let other = FakeWorld::new();
     given_stable(&other);
@@ -1250,7 +1240,7 @@ fn an_asker_the_policy_does_not_let_sign(world: &FakeWorld) {
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, None);
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(CHUCK)));
 }
 
 /// A channel whose approvers are a team counts no member's signature,

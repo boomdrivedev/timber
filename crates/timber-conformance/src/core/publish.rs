@@ -55,8 +55,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use timber_core::{
-    answer_json, layout_policy_body, publish, run, Declares, FromResult, MadeBy, Provenance,
-    Publish, Published, CACHE, NOTES,
+    answer_json, layout_policy_body, publish, Declares, FromResult, MadeBy, Provenance, Publish,
+    Published, CACHE, NOTES,
 };
 use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
 use timber_seams::{
@@ -1626,7 +1626,7 @@ pub(crate) struct Carried {
 }
 
 /// The world published under `acme/app`, `start` as `0.1.0` and `head`
-/// as `0.2.0`, each index carrying the gate's acceptance and the rebuild
+/// as `0.2.0`, each index carrying the gate's test and the rebuild
 /// signer's matching rebuild, and `stable` promoted to `0.1.0`; then moved
 /// to `acme/site`, and a revision grown since landed with no verdicts and
 /// published, which carries the history
@@ -1642,20 +1642,8 @@ pub(crate) fn carried(world: &FakeWorld) -> Carried {
         let Published::Version { index, .. } = published else {
             panic!("{revision} was not published: {published:?}")
         };
-        world.attach_as(
-            crate::world::GATE,
-            &index,
-            ClaimKind::Acceptance,
-            revision,
-            serde_json::json!({}),
-        );
-        world.attach_as(
-            crate::world::REBUILDER,
-            &index,
-            ClaimKind::Rebuild,
-            revision,
-            serde_json::json!({ "matched": true }),
-        );
+        world.attach_tested(crate::world::GATE, &index, revision);
+        world.attach_rebuild(crate::world::REBUILDER, &index, revision, true);
         indexes.push(index);
     }
     world.channel_policy(crate::world::STABLE, true, None);
@@ -2466,7 +2454,7 @@ fn a_publish_takes_the_named_result(world: &FakeWorld) {
         Some(MadeBy {
             check: Check::new("site:make"),
             from: Some(FromResult {
-                result: run::digest(&named.envelope),
+                result: named.envelope.digest(),
                 file: named.files[0].clone(),
             }),
         })
@@ -2559,7 +2547,7 @@ fn a_named_result_beside_a_stray_ref_refuses_the_version(world: &FakeWorld) {
 fn a_named_result_that_does_not_count_refuses_the_version(world: &FakeWorld) {
     let [_, named] = two_sites(world, MAKER, "laptop");
     world.names_result(&world.head, &named);
-    let digest = run::digest(&named.envelope);
+    let digest = named.envelope.digest();
     site_refused(world, &world.head, &digest, &["laptop"]);
 }
 
@@ -2575,7 +2563,7 @@ fn a_named_result_that_pushed_no_file_refuses_the_version(world: &FakeWorld) {
     );
     world.fakes.landing.verdict(&world.head, bare.clone());
     world.names_result(&world.head, &bare);
-    let digest = run::digest(&bare.envelope);
+    let digest = bare.envelope.digest();
     site_refused(world, &world.head, &digest, &["names no file"]);
 }
 

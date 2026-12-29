@@ -2968,11 +2968,6 @@ fn claims_of(
 ) -> Result<Vec<RequiredClaim>, String> {
     let mut claims = Vec::new();
     for entry in entries {
-        if entry.kind == ClaimKind::Acceptance {
-            return Err(format!(
-                "{table} requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
-            ));
-        }
         // No require names a change of the policy: a member signs one as
         // an approver of the counted policy
         // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
@@ -3128,7 +3123,7 @@ fn claims_of(
 /// is asked of, read from its kind alone until the file writes a form for
 /// it: the publisher's provenance, and the claims about the version as a
 /// whole, which a claim on the index satisfies, of every artifact; a
-/// build's claims, and a claim carried from one, of a built artifact
+/// build's claims, of a built artifact
 /// alone, since a rendered artifact has no build
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool); a fetch,
 /// about a kept public package's one artifact, of every artifact
@@ -3138,7 +3133,6 @@ fn claims_of(
 fn asked_of(kind: ClaimKind) -> AskedOf {
     match kind {
         ClaimKind::Provenance
-        | ClaimKind::Acceptance
         | ClaimKind::Promotion
         | ClaimKind::LayoutPolicy
         | ClaimKind::Report
@@ -3146,11 +3140,9 @@ fn asked_of(kind: ClaimKind) -> AskedOf {
         | ClaimKind::PolicyChange
         | ClaimKind::Fetch
         | ClaimKind::PolicyLanding => AskedOf::Every,
-        ClaimKind::Verdict
-        | ClaimKind::Test
-        | ClaimKind::Review
-        | ClaimKind::Rebuild
-        | ClaimKind::Carried => AskedOf::Built,
+        ClaimKind::Verdict | ClaimKind::Test | ClaimKind::Review | ClaimKind::Rebuild => {
+            AskedOf::Built
+        }
         ClaimKind::Check => AskedOf::Version,
     }
 }

@@ -151,8 +151,7 @@ fn moved(
         to: moved(to),
         from: from.map(moved),
         predecessor: predecessor.map(Envelope::digest),
-        asked_by: None,
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {

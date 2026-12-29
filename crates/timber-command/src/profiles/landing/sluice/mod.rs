@@ -32,54 +32,7 @@
 
 mod asks;
 mod commit;
-mod dsse;
 mod records;
-
-/// sluice's run records as its signers wrote them, each in one of its two
-/// forms, kept byte for byte.
-#[cfg(test)]
-mod fixtures {
-    /// A host's record in sluice v0.37.0's shape, a bare DSSE envelope: an
-    /// in-toto statement of one result, signed by `ssh-keygen -Y sign -n
-    /// sluice-run` over DSSE's pre-authentication encoding, the key named
-    /// by its fingerprint.
-    pub const HOST: &str = include_str!("fixtures/host-record-linux-x64.json");
-
-    /// A pool's record, a Sigstore bundle, as sluice's GitHub Actions pool
-    /// signed it for timber's main on 2026-12-17: the file
-    /// `7e96a39b4169f63c9da4733a544925a65a9270d1/linux-arm64/df32f393ebcd5fc4.json`
-    /// of `refs/sluice/runs/forge` at bf3c5deb7e76, which timber v0.16.1's
-    /// publish refused as no DSSE envelope.
-    pub const POOL: &str = include_str!("fixtures/pool-record-linux-arm64.json");
-
-    /// sluice 0.135.0's pool records, as sluice's GitHub Actions pool
-    /// signed them for the combination
-    /// `5307e627d375c13ea6f473bd1393a643affd32b2`, which landed as c04db597
-    /// on boomdrivedev/sluice's main: the files
-    /// `linux-x64/4a273cee9eb3422e.json` and
-    /// `linux-arm64/2dfdd7a9cfa05c0c.json` under it in
-    /// `refs/sluice/runs/forge`, which the publish of 0.135.0 counted and
-    /// its follow to beta refused.
-    pub const SLUICE_X64: &str = include_str!("fixtures/sluice-0.135.0-linux-x64.json");
-    pub const SLUICE_ARM64: &str = include_str!("fixtures/sluice-0.135.0-linux-arm64.json");
-
-    /// sluice's example of a signed run that names its files, the envelope
-    /// as a signer's ref holds it, byte for byte: `signed-run.json` of
-    /// `crates/sluice/tests/signing/run-with-files/`, the folder that
-    /// sluice's change `sluice-reads-a-signed-run-that-names-its-files`
-    /// adds, as its commit 905d7231a fixes it.
-    pub const NAMED: &str = include_str!("fixtures/run-with-files/signed-run.json");
-
-    /// The statement that [`NAMED`] holds, decoded, byte for byte:
-    /// `statement.json` of the same folder
-    /// `crates/sluice/tests/signing/run-with-files/`, change and commit
-    /// 905d7231a of sluice.
-    pub const NAMED_STATEMENT: &str = include_str!("fixtures/run-with-files/statement.json");
-
-    /// The public key of the signer of [`NAMED`].
-    pub const NAMED_KEY: &str =
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKsPoRE1n3H/52LTPidFwYDcHGgPs2xXBYxBVWai5Qp6";
-}
 
 #[cfg(test)]
 mod computer;
@@ -98,8 +51,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    AsksAnswered, Branch, Check, Envelope, IsLanded, Landing, NamedResult, NoAsk, Read, Revision,
-    Seam, SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts,
+    AsksAnswered, Branch, Check, IsLanded, Landing, NamedResult, NoAsk, Read, Revision, Seam,
+    SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts,
 };
 
 use super::copy::{Refs, HEADS};
@@ -145,14 +98,6 @@ pub struct Sluice {
 
 fn source() -> Source {
     Source::new(Seam::Landing, "sluice")
-}
-
-/// `envelope` as sluice wrote its run record: for a verdict's envelope,
-/// the bytes of the record it was found in, a host's bare DSSE envelope
-/// in DSSE's own form and a pool's Sigstore bundle as its signature
-/// carries it (timber-signs-only-what-its-own-party-observed).
-pub fn as_written(envelope: &Envelope) -> Vec<u8> {
-    timber_verify::run::written(envelope)
 }
 
 impl Sluice {

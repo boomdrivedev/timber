@@ -700,7 +700,7 @@ and verifies a signature over the payload's bytes, never over this form.
 
 timber signs each record in this form. The index is the one part that timber
 does not write so yet: it writes one with the names of before, which stand
-[below](#names-and-records-without-them).
+[below](#the-names-in-a-record).
 
 <Code code={oneFile} lang="json" title="one-file.json, opened" />
 
@@ -762,35 +762,31 @@ Trust it in no place but a test. The timber program tells every workflow under
 Sigstore's public root and takes no other, so it says `refused` of this case;
 `timber` gives what it answers under the root beside it, as its own tests ask.
 
-#### Names, and records without them
+#### The names in a record
 
-Each record names the repository and the component that it is of, where its type
-has a place for them, so a record of another project signed by the same key
-counts for nothing here. Each path is in the statement's `predicate`:
+Each record names the repository and the component that it is of, so a record of
+another project signed by the same key counts for nothing here. Each path is in
+the statement's `predicate`:
 
-| record, and its `predicateType` | the repository | the component | as timber writes it before this form |
-|---|---|---|---|
-| a move, `https://timber.dev/claim/promotion/v2` | `body.repository` | `body.component` | `https://agentplot.github.io/timber/claim/promotion/v1`, with no `body.repository`, and `body.at` in seconds since 1970 |
-| a build record, and the notes', `https://slsa.dev/provenance/v1` | `buildDefinition.resolvedDependencies`, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` | `https://agentplot.github.io/timber/claim/provenance/v1`, with `revision`, `build` and a `body` that names no repository, the results at `body.carried`, and a component for the notes alone, at `body.notes.component` |
-| the link, `https://in-toto.io/attestation/link/v0.3` | `materials`, at `uri` of the entry named `source` | `annotations.component` of that entry | `https://agentplot.github.io/timber/claim/link/v1`, whose `body` holds `landing` alone |
-| a test, `https://in-toto.io/attestation/test-result/v0.1` | none: the type has no place for it | none | `https://agentplot.github.io/timber/claim/test/v1`, with the result at `body.result` |
+| record, and its `predicateType` | the repository | the component |
+|---|---|---|
+| a move, `https://timber.dev/claim/promotion/v1` | `repository` | `component` |
+| a build record, and the notes', `https://slsa.dev/provenance/v1` | `buildDefinition.resolvedDependencies`, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` |
+| the link, `https://in-toto.io/attestation/link/v0.3` | `materials`, at `uri` of the entry named `source` | `annotations.component` of that entry |
+| a test, `https://in-toto.io/attestation/test-result/v0.1` | `configuration`, at `uri` of the entry named `source` | `annotations.component` of that entry |
 
-An envelope that timber wrote before this form has `payload_type` in place of
-`payloadType`, and its `payload` and each `sig` are JSON lists of numbers from 0
-to 255. No DSSE library opens that form. An entry keeps the bytes that it was
-written in, so one file can hold both, and `predecessor` names either by the
-SHA-256 of its own bytes.
+An entry keeps the bytes that it was written in, and `predecessor` names a move
+by the SHA-256 of them.
 
 The index has its own names, `dev.timber.…` and `application/vnd.timber.…`, which
 timber writes before this form as `io.github.agentplot.timber.…` and
 `application/vnd.agentplot.timber.…`. Every time in a record is RFC 3339 text in
-UTC, as a move's `body.at` is.
+UTC, as a move's `at` is.
 
-A repository with no address on a forge says so with `null`: at `body.repository` in a
+A repository with no address on a forge says so with `null`: at `repository` in a
 move, and at `annotations.repository` of the entry `source`, which then has no
-`uri`, in the others. That is not the same as a record that says nothing. An
-earlier record stays as it was signed, so one proof can hold both, and its
-reader decides whether a record with no repository is enough.
+`uri`, in the others. That is not the same as a record that says nothing: a move,
+a build record of timber's or a link that names no repository counts for nothing.
 
 #### What a proof cannot show
 
@@ -807,9 +803,7 @@ and the exit is 1:
 - that the channel it is bound to, `bound_to`, held the version;
 - that what a listed key signed landed on the governed branch;
 - a signature by a key of a key service whose public half is not at hand;
-- whether a key is a person's, which the ledger of the trust domain says;
-- a record that names no repository, since only the store knows that it is from
-  before the names.
+- whether a key is a person's, which the ledger of the trust domain says.
 
 A publisher's own policy often asks for some of them, so a copy of it never
 exits 0. Leave them out of the reader's: list what the proof can show, the

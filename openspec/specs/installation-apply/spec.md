@@ -93,7 +93,7 @@ apply path SHALL skip the judgment.
 
 #### Scenario: A head wanting a claim each version requires
 
-- **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries an acceptance the gate signed before and no provenance by `laptop`
+- **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries a promotion that `gate` signed and no provenance by `laptop`
 - **THEN** the apply is refused naming the provenance and `laptop`, and the target was asked to apply nothing
 
 ### Requirement: Apply hands the target the verified version
@@ -289,8 +289,8 @@ signer against those the channel's policy names for its kind of move
 promoters for the policy's move, whose cause fits how the channel
 moves; for a person's move the members the policy lets claim a
 promotion, none where the channel names teams. Any other SHALL refuse
-the apply naming the signer and who may sign; a head naming no kind,
-naming the head.
+the apply naming the signer and who may sign.
+
 #### Scenario: A policy's move by no promoter
 
 - **WHEN** `[signers]` lets `main` alone claim a promotion, and the head of `beta`'s chain is a policy's move signed by `laptop`
@@ -305,11 +305,6 @@ naming the head.
 
 - **WHEN** `beta` follows each publish, and the head of its chain is a policy's move signed by one of its promoters whose cause is reports
 - **THEN** the apply is refused naming the cause and how `beta` moves, and the target is asked nothing
-
-#### Scenario: A move made before the asker's kind
-
-- **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
-- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the drive store records one refusal of the act `apply` naming the installation and the version
 
 ### Requirement: The refusal of a policy's move names how the channel is moved anew
 
@@ -487,7 +482,7 @@ member's, naming the signer (143,
 
 #### Scenario: A person's move by a key at the head
 
-- **WHEN** the head of `stable`'s chain is a person's move a host key signed before this change
+- **WHEN** the head of `stable`'s chain is a person's move that a host key signed
 - **THEN** the apply is refused naming its signer, saying a person's move is signed by a member, and the target is asked nothing
 
 ### Requirement: Apply's answer names who moved the channel

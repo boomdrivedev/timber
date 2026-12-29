@@ -402,7 +402,7 @@ build identity, pack to the same bytes (84, 87, 100, 110, 123).
 
 ### Requirement: The publisher's layout policy is a kind of claim
 The claim kinds SHALL include the publisher's layout policy: a claim
-about a version's index whose body is the claims a layout must require,
+about a version's index that holds the claims a layout must require,
 each with the signers that may make it and what each may claim, as the
 publishing repository declared them at the revision the claim names
 (113). It SHALL be written under its own predicate type as every other
@@ -438,25 +438,15 @@ other audience's answer SHALL carry them.
 A promotion claim's body SHALL be one type defined with the drive store,
 readable by a program and read back the same (57): the channel, the
 component, the version and index it moves to and from or none, the
-predecessor's digest or none, who asked but for a person's move, whose
-member its signature names, the asker's kind, the policy's revision and
+predecessor's digest or none, the asker's kind, the policy's revision and
 the claims that satisfied it, and when, in RFC 3339 text in UTC
-(33, 39, 105).
+(33, 39, 105). It SHALL hold no member that says who asked, whom the
+signature names.
 
 #### Scenario: A promotion's body read back
 
 - **WHEN** a promotion claim is made with a body and its envelope is read back
-- **THEN** the body read is the body made, value for value, and an acceptance claim's envelope reads as no promotion
-
-#### Scenario: A person's move names no asker
-
-- **WHEN** a promotion's body names the asker's kind `person` and no one who asked, and is written in its machine-readable form and read back
-- **THEN** it is the same body, naming no one who asked
-
-#### Scenario: A body that names who asked, written before
-
-- **WHEN** a promotion's body made before this change names `desk` as who asked and the asker's kind `person`
-- **THEN** it reads naming `desk`, and written again it still names `desk`
+- **THEN** the body read is the body made, value for value, and a report claim's envelope reads as no promotion
 
 ### Requirement: A channel's name in the store
 
@@ -1168,7 +1158,7 @@ the policy makes, or `person` for a move a person asks for. A `ci` body
 SHALL also name its cause: `{ "publish": { "revision", "index" } }`,
 `{ "reports": [<digest>…] }`, or `{ "requirements": [<digest>…] }`, the
 claims that met its requirements. A body naming no asker's kind SHALL
-be read naming none and no cause, and SHALL be no host's move
+read as no promotion's
 (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
 
 #### Scenario: The policy's move on a publish read back
@@ -1186,33 +1176,27 @@ be read naming none and no cause, and SHALL be no host's move
 - **WHEN** a promotion's body names the asker's kind `person`, and is written in its machine-readable form and read back
 - **THEN** it is the same body, naming `person` and no cause
 
-#### Scenario: A body written before
+#### Scenario: A body with no asker's kind
 
-- **WHEN** a promotion's body that names no asker's kind is read
-- **THEN** it reads naming no asker's kind and no cause, and written again it gives the same form
+- **WHEN** a promotion claim whose body names no asker's kind is read
+- **THEN** it reads as no promotion
 
 #### Scenario: The policy's move on requirements read back
 
 - **WHEN** a promotion's body names the asker's kind `ci` and the cause of requirements, a promotion, a test and a report by their digests, and is written in its machine-readable form and read back
 - **THEN** it is the same body, naming `ci` and the three digests in the order made
 
-### Requirement: An acceptance is read as made and never signed
+### Requirement: Nothing signs that a version meets its acceptance
 
-The claim kinds SHALL keep acceptance, so an acceptance claim a store
-holds reads back as made, of the acceptance kind. No act of timber SHALL
-sign one, and no policy SHALL name it as a kind a signer may claim or a
-claim required (timber-signs-under-the-public-catalogue-of-claim-kinds,
-verify-answers-a-claim-signed-under-timbers-old-type).
+The claim kinds SHALL hold none that says a version met what
+`[acceptance]` requires. No act of timber SHALL sign such a claim, and no
+policy SHALL name one as a kind a signer may claim or a claim required
+(timber-signs-under-the-public-catalogue-of-claim-kinds).
 
-#### Scenario: An old acceptance read back
-
-- **WHEN** an acceptance claim about an index, signed before timber signed none, is read back from its envelope
-- **THEN** it is a claim of the acceptance kind about that index, as made, and reading its body as a promotion's answers none
-
-#### Scenario: No act signs an acceptance
+#### Scenario: What a version's life signs
 
 - **WHEN** a version is published, moved by the policy's move, moved by a person and applied, over the fakes
-- **THEN** the fake signer records no sign of a claim of the acceptance kind
+- **THEN** each claim that the fake signer records is a provenance, a link, a layout policy, a promotion or a report
 
 ### Requirement: A signature carries the material its profile verifies it by
 
@@ -1265,19 +1249,6 @@ in a CI job's run, naming its signer and the run (58).
 
 - **WHEN** each of the three refusals is written in its machine-readable form and read back
 - **THEN** it is the same refusal, naming what it names
-
-### Requirement: A promotion that names no asker's kind is a refusal of its own
-
-A move's refusal SHALL name, besides those a promotion gives and those
-of a move's run, a promotion whose body names no asker's kind: the
-channel, the digest of its claim and the signer its envelope names, in
-words that say the promotion names no asker's kind and counts for no
-move (58, `offering-is-never-trusting`).
-
-#### Scenario: The refusal read back
-
-- **WHEN** the refusal of a promotion of `lib/stable` that names no asker's kind, naming its claim's digest and `gate`, is written in its machine-readable form and read back
-- **THEN** it is the same refusal, and its words name `lib/stable`, the claim's digest, `gate` and that it names no asker's kind
 
 ### Requirement: The maker of targets from definitions
 
@@ -1469,8 +1440,7 @@ identity SHALL be answered with no member
 A move's refusal SHALL name, besides those a promotion gives: a
 person's move signed by no member, naming its signer and the channel; a
 signed move that is no person's, naming its asker's kind; a signed
-person's move whose body names a cause or one who asked, naming each it
-names; and a channel no member may sign a person's move of, naming the
+person's move that names a cause, naming it; and a channel no member may sign a person's move of, naming the
 channel (58).
 
 #### Scenario: Each refusal read back
@@ -1967,7 +1937,7 @@ the public catalogue carries none for it
 #### Scenario: A fetch claim written and read back
 
 - **WHEN** a fetch claim about an artifact, naming `npm`, `left-pad`, 1.3.0, the upstream `https://registry.npmjs.org`, the tarball's address, its integrity and a moment, is signed and read back from its envelope
-- **THEN** it is a claim of the kind `fetch` about that artifact, of the type `https://timber.dev/claim/fetch/v2`, naming no revision and no build identity, and its body is as made
+- **THEN** it is a claim of the kind `fetch` about that artifact, of the type `https://timber.dev/claim/fetch/v1`, naming no revision and no build identity, and its body is as made
 
 ### Requirement: A public package's store name is spelled once
 
@@ -2004,8 +1974,7 @@ may claim, in the same machine-readable form as a layout's (C.10).
 A required claim SHALL carry, beside its kind, its check, its
 installation and its signers, the suite a test is of and the soak time
 of a soak, each none where it names none and left out of its
-machine-readable form then, so a claim made before reads and writes as
-it did. A soak time SHALL be text of a whole number from 1 and `m`, `h`
+machine-readable form then. A soak time SHALL be text of a whole number from 1 and `m`, `h`
 or `d`, answering its seconds, a day 24 hours, and no other text
 SHALL make one.
 
@@ -2014,10 +1983,10 @@ SHALL make one.
 - **WHEN** the policy for `stable` requiring a soak of `staging` for `48h` by `deployer` is written in its machine-readable form and read back
 - **THEN** it is the same policy, its claim a report of `staging` with the soak time `48h`, which is 172800 seconds
 
-#### Scenario: A claim made before
+#### Scenario: A claim with neither
 
 - **WHEN** a required verdict naming no suite and no soak time is written in its machine-readable form
-- **THEN** its form names neither, as it did before
+- **THEN** its form names neither
 
 #### Scenario: A soak time outside its form
 
@@ -2553,10 +2522,10 @@ A claim SHALL read as a provenance under
 `https://slsa.dev/provenance/v1`, a rebuild under
 `https://slsa.dev/verification_summary/v1`, a test under
 `https://in-toto.io/attestation/test-result/v0.1`, a link under
-`https://in-toto.io/attestation/link/v0.3`, and every other kind but
-acceptance under `https://timber.dev/claim/<kind>/v1`, or `/v2` with its
-repository named
-(`every-claim-takes-the-catalogued-kind-for-what-it-says`).
+`https://in-toto.io/attestation/link/v0.3`, and a promotion, a report, a
+layout policy, a policy change, a policy landing and a fetch each under
+`https://timber.dev/claim/<kind>/v1`. A statement of any other type SHALL
+read as no claim of timber's.
 
 #### Scenario: A catalogued kind and one of timber's own
 
@@ -2565,25 +2534,19 @@ repository named
 
 #### Scenario: A type that timber never signs
 
-- **WHEN** a statement names `https://timber.dev/claim/provenance/v1` or `https://timber.dev/claim/acceptance/v1`
+- **WHEN** a statement names `https://timber.dev/claim/provenance/v1` or `https://timber.dev/claim/verdict/v1`
 - **THEN** it reads as no claim of timber's
 
-### Requirement: A claim in the form of before reads as the kind its type names
+### Requirement: A kind of timber's own holds its facts in the predicate
 
-A claim under `https://agentplot.github.io/timber/claim/<kind>/v1` SHALL
-read as a claim of that kind, for every kind, with the revision, the
-build identity and the facts it was signed with
-(`verify-answers-a-claim-signed-under-timbers-old-type`).
+A claim of a kind of timber's own SHALL hold each of its facts as a member
+of the statement's `predicate`: its `repository`, its `revision` where it
+speaks of a commit, and what the kind decides.
 
-#### Scenario: Each kind signed before
+#### Scenario: A report's statement
 
-- **WHEN** an envelope of each kind, as timber signed it before, is read
-- **THEN** each answers its kind, its revision, its build identity and the facts of its body
-
-#### Scenario: A chain of both forms
-
-- **WHEN** a promotion under `https://timber.dev/claim/promotion/v1` names as its predecessor the digest of a promotion signed before
-- **THEN** the chain reads whole, and its head is the newer one
+- **WHEN** a report of `live` of `site` is signed
+- **THEN** its predicate has the members `repository`, `revision`, `installation`, `component`, `channel`, `version`, `index`, `runs`, `converged_at` and `at`
 
 ### Requirement: A catalogued claim names its revision as its catalogue does
 
@@ -2622,23 +2585,17 @@ and place found, and its envelope byte for byte (12, 13).
 - **WHEN** another builder's provenance names no output
 - **THEN** it reads as a provenance claim of its revision that names no output
 
-### Requirement: A provenance's build type tells SLSA's layout
+### Requirement: A provenance is told by its build type
 
-A provenance SHALL read in SLSA's layout where its `buildDefinition`
-names a `buildType`, and in the form of before otherwise, whatever other
-member it holds. A provenance under `https://slsa.dev/provenance/v1` that
-names no build type SHALL read as naming no revision, and count for no
-version (13).
+A provenance SHALL be told as an output's or as the notes' by the
+`buildType` of its `buildDefinition`, whatever other member it holds. A
+provenance under `https://slsa.dev/provenance/v1` that names no build type
+SHALL read as naming no revision, and count for no version (13).
 
-#### Scenario: A member of the form of before added
+#### Scenario: A member added at the top
 
-- **WHEN** a member `output` or `notes` is added at the top of a provenance in SLSA's layout, an output's of timber's or another builder's
+- **WHEN** a member `output` or `notes` is added at the top of a provenance's predicate, an output's of timber's or another builder's
 - **THEN** it reads as it did without the member
-
-#### Scenario: A policy named in the form of before
-
-- **WHEN** a provenance in the form of before names its policy in `buildDefinition.resolvedDependencies`
-- **THEN** it reads in the form of before
 
 #### Scenario: No build type
 
@@ -2664,37 +2621,35 @@ no build identity (`a-publishs-link-is-in-totos-link`).
 
 ### Requirement: A rebuild matched only as its verification summary says
 
-A rebuild in SLSA's layout SHALL read as one that matched only where its
+A rebuild SHALL read as one that matched only where its
 `verificationResult` is `PASSED` and its `policy.uri` is
-`https://timber.dev/rebuild/v1`. A rebuild in the form of before SHALL
-read as one that matched where it says so.
+`https://timber.dev/rebuild/v1`.
 
-#### Scenario: A rebuild that matched, in each form
+#### Scenario: A rebuild that matched
 
-- **WHEN** a rebuild that matched is read in SLSA's layout and in the form of before
-- **THEN** each names its artifact, revision and build identity, and matched
+- **WHEN** a rebuild that matched is signed and read back
+- **THEN** it names its artifact, revision and build identity, and matched
 
 #### Scenario: A summary of another policy
 
 - **WHEN** a verification summary says `PASSED` of the policy `https://example.com/policy`
 - **THEN** it is no rebuild that matched
 
-### Requirement: A time in a claim reads as text or as seconds
+### Requirement: A time in a claim is RFC 3339 text
 
 A promotion's and a report's `at` and a fetch's `fetched_at` SHALL read
-as the same moment from RFC 3339 text, in any zone, and from whole seconds
-since the Unix epoch
+from RFC 3339 text, in any zone
 (`a-recorded-time-is-rfc-3339-in-a-field-named-at`). A body whose time is
-neither SHALL read as no body of its kind.
+any other value SHALL read as no body of its kind.
 
-#### Scenario: One moment in both forms
+#### Scenario: One moment in two zones
 
-- **WHEN** one promotion's `at` is `2025-12-24T01:58:00Z`, another's `2025-12-24T03:58:00+02:00` and a third's the number 1766541480
-- **THEN** all three read as the same moment
+- **WHEN** one promotion's `at` is `2025-12-24T01:58:00Z` and another's `2025-12-24T03:58:00+02:00`
+- **THEN** both read as the same moment
 
-#### Scenario: Text that is no time
+#### Scenario: A value that is no time
 
-- **WHEN** a promotion's `at` is `yesterday`
+- **WHEN** a promotion's `at` is `yesterday`, or the number 1766541480
 - **THEN** it reads as no promotion
 
 ### Requirement: A reader passes over a member it does not know
@@ -3057,7 +3012,7 @@ SHALL carry none. The landing SHALL not judge who signed a replay.
 #### Scenario: A pass of the revision's own
 
 - **WHEN** a verdict is of a check that ran for the revision
-- **THEN** it carries no replay, and is written in the form it had before
+- **THEN** it carries no replay, and is written with no word of one
 
 ### Requirement: The trust domain's ledger is a seam of its own
 
@@ -3337,13 +3292,13 @@ move SHALL state none.
 ### Requirement: A body that states no executor reads as an open one's
 
 A provenance or a promotion that states no executor SHALL read as made by an
-executor that was not confined, naming none, and SHALL be written again in the
-form that it had, so its claim keeps its digest
+executor that was not confined, naming none, and SHALL be written again with
+no word of one
 (`a-channels-policy-says-which-executors-it-trusts`).
 
-#### Scenario: A body written before
+#### Scenario: A body with no executor
 
-- **WHEN** a provenance and a `ci` promotion made before the statement was written are read and written again
+- **WHEN** a provenance and a `ci` promotion that state no executor are read and written again
 - **THEN** each reads as an open executor's, and gives the same form
 
 ### Requirement: The drive store answers its root at a size
@@ -3457,37 +3412,40 @@ that digest SHALL be refused naming both digests
 - **WHEN** bytes-of is asked for a digest that was never put
 - **THEN** the answer is absent, neither refused nor unreadable
 
+### Requirement: An envelope is read in DSSE's own form alone
+
+timber SHALL read one form wherever it reads an envelope, a key's and a
+workflow's alike, and SHALL pass over a member that it does not know.
+`material` SHALL hold Sigstore's verification material alone.
+
+#### Scenario: An envelope in another form
+
+- **WHEN** an envelope whose payload is a list of numbers and whose type is `payload_type` is read
+- **THEN** it is no envelope, and the answer says which member it lacks
+
 ### Requirement: An envelope is written in DSSE's own form
 
 timber SHALL write each envelope as DSSE's JSON: `payload` in base64,
 `payloadType`, and `signatures`, each with its `sig` in base64 and its
 `keyid` where it has one. `signer`, and `material` where the signature
 carries any, SHALL stand beside them. What the signature covers SHALL be
-DSSE's pre-authentication encoding of the type and the payload, in either
-form. timber SHALL read the form of before too, wherever it reads an
-envelope, and SHALL pass over a member that it does not know.
+DSSE's pre-authentication encoding of the type and the payload.
 
 #### Scenario: Another library opens a claim
 
 - **WHEN** a public library of DSSE reads the bytes of a claim that a host's key signed, as a store holds them
 - **THEN** it answers the claim's payload, its type and the key's fingerprint, and the key's signature verifies over the encoding that the library makes
 
-#### Scenario: An envelope of before
-
-- **WHEN** an envelope whose payload is a list of numbers and whose type is `payload_type` is read
-- **THEN** it holds the same claim and signature as its like in DSSE's form
-
 ### Requirement: An envelope keeps the bytes it was written in
 
-An envelope's digest SHALL be of its own bytes, in the form it was
-written in. timber SHALL hold, copy, carry, export and answer those
+An envelope's digest SHALL be of its own bytes, as they were written. timber SHALL hold, copy, carry, export and answer those
 bytes, and SHALL never write an envelope again to compute its digest. A
 claim that names another by its envelope SHALL name it by that digest.
 
-#### Scenario: A chain of both forms
+#### Scenario: A chain's moves by their bytes
 
-- **WHEN** a channel moved twice by a timber of before is moved twice more by this one
-- **THEN** its chain counts as four moves, the first new one names the last old one by the digest of its bytes, and the old ones keep theirs
+- **WHEN** a channel is moved twice
+- **THEN** the second move names the first by the digest of its bytes, and the first keeps them
 
 #### Scenario: Bytes that timber would write otherwise
 
@@ -3499,19 +3457,13 @@ claim that names another by its envelope SHALL name it by that digest.
 timber SHALL sign each claim, and write each statement that a member
 signs, under the type of its kind that stays: the catalogue's for a
 provenance, a rebuild, a test and a link, and
-`https://timber.dev/claim/<kind>/v2` for every other kind. It SHALL sign
-no claim under its type of before
-(`every-claim-takes-the-catalogued-kind-for-what-it-says`).
+`https://timber.dev/claim/<kind>/v1` for every other kind
+(`every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue`).
 
 #### Scenario: A catalogued kind and one of timber's own
 
 - **WHEN** a provenance and a promotion are signed
-- **THEN** their statements name `https://slsa.dev/provenance/v1` and `https://timber.dev/claim/promotion/v2`
-
-#### Scenario: A chain signed before goes on
-
-- **WHEN** a channel whose chain holds a promotion signed before is moved
-- **THEN** the new promotion names `https://timber.dev/claim/promotion/v2` and that one's digest as its predecessor, and both moves count
+- **THEN** their statements name `https://slsa.dev/provenance/v1` and `https://timber.dev/claim/promotion/v1`
 
 ### Requirement: A time in a claim is written as text in UTC
 
@@ -3556,24 +3508,16 @@ unreadable, and never no address.
 - **WHEN** a checkout has the remotes `origin` and `fork`, and `[landing]` names `fork`
 - **THEN** the binding answers the address of `fork`
 
-### Requirement: The drive store answers what it took before the names
+### Requirement: The drive store answers the addresses that its claims name
 
 The drive store SHALL answer, for a repository, each address that a link or
-a move which it holds names, with the root that holds it; for each kind that
-it holds, the claims that it took before the first of that kind that names
-its repository or says that it has none; and the versions whose publish, or
-a move to which, it took so. The order SHALL be the one that it recorded
-them in.
+a move which it holds names, with the root that holds it, in the order that
+it recorded them in.
 
-#### Scenario: A store with claims of both sorts
+#### Scenario: A repository renamed
 
-- **WHEN** the store took two publishes whose links name no repository, then one that names `https://github.com/acme/shop`, then one that names none
-- **THEN** it answers that address and the first two versions, and not the last
-
-#### Scenario: A store with none that names one
-
-- **WHEN** no move that the store holds names a repository
-- **THEN** it answers every move that it holds, and no address
+- **WHEN** the store holds a publish whose link names `https://github.com/acme/shop`, then one whose link names `https://github.com/acme/store`
+- **THEN** it answers both addresses, each with its root, in that order
 
 #### Scenario: Another repository of the drive
 

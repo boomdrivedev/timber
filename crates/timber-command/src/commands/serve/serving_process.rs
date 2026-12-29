@@ -280,8 +280,7 @@ impl World {
                 to: to.clone(),
                 from,
                 predecessor: predecessor.clone(),
-                asked_by: Some(SignerId::new("gate")),
-                asker: None,
+                asker: timber_seams::Asker::Ci,
                 cause: None,
                 executor: None,
                 policy: Satisfied {
@@ -1088,8 +1087,7 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(ci.clone()),
-            asker: Some(timber_seams::Asker::Ci),
+            asker: timber_seams::Asker::Ci,
             cause: Some(timber_seams::Cause::Publish {
                 revision: Revision::new("p1b11s4"),
                 index: index.clone(),
@@ -1117,7 +1115,7 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
             kind: ClaimKind::Provenance,
             revision: Revision::new("p1b11s4"),
             build: None,
-            body: serde_json::Value::Null,
+            body: serde_json::json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
         };
         let built = FakeSigner::forge_run(&signer.sign(&built, &ci).unwrap(), Some(&ran));
         store.attach(&built_on, &built).unwrap();

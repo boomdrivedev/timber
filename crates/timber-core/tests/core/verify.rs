@@ -12,8 +12,7 @@ use crate::world::{build_of, World, FORGE, HOST, LANDING, TOOLS};
 use timber_core::checks::{self, Requiring};
 use timber_core::SignerEntries;
 use timber_core::{verify, Published, Told, Verified, VerifiedNotes, VerifyAsk, NOTES};
-use timber_fakes::form::signed_in;
-use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, PolicyOp, SignerOp, Times};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, PolicyOp, SignerOp, Times};
 use timber_seams::{
     Approvers, AskedOf, Asker, Audience, Cause, ChannelId, ChannelName, Check, Claim, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, DriveStore, Envelope, Held, IndexMeta,
@@ -348,8 +347,7 @@ fn moved(
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(signer)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: world.head.clone(),
             index: index.clone(),
@@ -838,7 +836,7 @@ fn a_report_of_an_installation_its_signer_does_not_name() {
             "index": index,
             "runs": index,
             "converged_at": "2026-12-22T09:00:00Z",
-            "at": 1_796_029_200,
+            "at": timber_seams::utc(1_796_029_200),
         }))
     };
     let made = [
@@ -1182,38 +1180,20 @@ fn unknown_key_at_a_moves_revision_is_named_by_verify() {
     assert!(provenances(&verified).iter().all(|told| told.counts));
 }
 
-// Requirement: A claim counts alike in either form
-
-/// One version's claims, in each form, are told alike: the same kinds by
-/// the same signers, each counting, a carried verdict told by its own
-/// signature under the provenance that carries it.
+/// One version's claims are told each by its own signature: its provenances
+/// and the verdicts of `test` that they carry count.
 #[test]
-fn claim_form_verifies_a_version_of_each_form_alike() {
-    let [before, stays] = Form::ALL.map(|form| {
-        let (world, _) = signed_in(form, published);
-        let verified = verified(&world, &ask("0.2.0")).unwrap();
-        for told in &verified.claims {
-            let tested = told.check == Some(Check::new("test"));
-            if tested || told.kind == Some(ClaimKind::Provenance) {
-                assert!(told.counts, "{form:?}: {told:?}");
-            }
+fn claim_form_verifies_a_versions_provenances_and_what_they_carry() {
+    let (world, _) = published();
+    let verified = verified(&world, &ask("0.2.0")).unwrap();
+    for told in &verified.claims {
+        let tested = told.check == Some(Check::new("test"));
+        if tested || told.kind == Some(ClaimKind::Provenance) {
+            assert!(told.counts, "{told:?}");
         }
-        assert!(!carried(&verified).is_empty(), "{form:?}");
-        verified
-            .claims
-            .iter()
-            .map(|told| {
-                (
-                    told.kind,
-                    told.check.clone(),
-                    told.made_by.clone(),
-                    told.counts,
-                    told.carried_in.is_some(),
-                )
-            })
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(before, stays);
+    }
+    assert!(!provenances(&verified).is_empty());
+    assert!(!carried(&verified).is_empty());
 }
 
 // Requirement: verify is asked of a claim of timber's or of a merge queue's

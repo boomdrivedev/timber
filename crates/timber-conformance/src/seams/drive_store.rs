@@ -40,10 +40,11 @@
 
 use timber_seams::{
     Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldReport, InstallationAddress,
-    InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel, PolicyClaim,
-    PolicyInstallation, PromotionPolicy, Publish, Read, Record, RepositoryName, Revision, Seam,
-    SeamError, SeamResult, Signature, SignedPolicy, SignerId, Source, Team, Version, Why, IN_TOTO,
+    ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldAddress, HeldReport,
+    InstallationAddress, InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel,
+    PolicyClaim, PolicyInstallation, PromotionPolicy, Publish, Read, Record, RepositoryName,
+    Revision, Seam, SeamError, SeamResult, Signature, SignedPolicy, SignerId, Source, Team,
+    Version, Why, IN_TOTO,
 };
 
 use timber_seams::{Address, Claim, Moved, Origin, Promotion, Satisfied};
@@ -253,10 +254,10 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             run: two_signed_policies_in_order,
         },
         Scenario {
-            name: "a store with claims of both sorts",
+            name: "a store with claims that name an address and none",
             plays: None,
             cites: &[61],
-            run: a_store_with_claims_of_both_sorts,
+            run: a_store_with_claims_that_name_an_address_and_none,
         },
         Scenario {
             name: "a store with none that names one",
@@ -1141,19 +1142,14 @@ fn linked(publish: Publish, link: Envelope) -> Publish {
     }
 }
 
-/// `claim` naming `repository`'s address on `forge.example`, or left
-/// unnamed where none is given, in an envelope.
+/// `claim` naming `repository`'s address on `forge.example`, or saying that
+/// its repository has none, in an envelope.
 fn naming(claim: Claim, repository: Option<&RepositoryName>) -> Envelope {
-    let claim = match repository {
-        Some(repository) => claim.naming(
-            &Origin {
-                address: Some(address(repository)),
-                branch: None,
-            },
-            Some(&ComponentName::new("lib")),
-        ),
-        None => claim,
+    let origin = Origin {
+        address: repository.map(address),
+        branch: None,
     };
+    let claim = claim.naming(&origin, Some(&ComponentName::new("lib")));
     Envelope::signed(
         IN_TOTO,
         claim.payload(),
@@ -1171,7 +1167,7 @@ fn address(repository: &RepositoryName) -> Address {
     Address::parse(&remote).expect("a repository's address")
 }
 
-/// A publish of `version` whose link names `repository`, or nothing.
+/// A publish of `version` whose link names `repository`, or no address.
 fn publish_naming(version: &str, repository: Option<&RepositoryName>) -> Publish {
     let made = publish("lib", version);
     let link = Link {
@@ -1183,13 +1179,12 @@ fn publish_naming(version: &str, repository: Option<&RepositoryName>) -> Publish
     linked(made, link)
 }
 
-fn a_store_with_claims_of_both_sorts(rig: &dyn DriveStoreRig) {
+fn a_store_with_claims_that_name_an_address_and_none(rig: &dyn DriveStoreRig) {
     let (drive_store, repository) = (rig.drive_store(), rig.repository());
     let made = [
         publish_naming("0.1.0", None),
-        publish_naming("0.2.0", None),
+        publish_naming("0.2.0", Some(&repository)),
         publish_naming("0.3.0", Some(&repository)),
-        publish_naming("0.4.0", None),
     ];
     for publish in &made {
         ok(
@@ -1198,26 +1193,17 @@ fn a_store_with_claims_of_both_sorts(rig: &dyn DriveStoreRig) {
         );
     }
     let taken = ok(drive_store.taken(&repository), "what the store took");
-    assert!(
-        taken.earlier(&address(&repository)),
-        "the address that a link names is not answered: {taken:?}"
-    );
-    for (n, publish) in made.iter().enumerate() {
-        assert_eq!(
-            taken.version(&publish.index),
-            n < 2,
-            "the version {}, {taken:?}",
-            publish.version
-        );
-        let link = publish.link.as_ref().expect("a link").digest();
-        assert_eq!(taken.claim(ClaimKind::Link, &link), n < 2, "{taken:?}");
-    }
+    let held = HeldAddress {
+        address: address(&repository),
+        root: repository,
+    };
+    assert_eq!(taken.addresses, [held], "the address that two links name");
 }
 
 fn a_store_with_none_that_names_one(rig: &dyn DriveStoreRig) {
     let drive_store = rig.drive_store();
     let mut head: Option<Digest> = None;
-    let moves = ["0.1.0", "0.2.0"].map(|version| {
+    for version in ["0.1.0", "0.2.0"] {
         let promotion = Promotion {
             channel: stable().name,
             component: stable().component_name(),
@@ -1227,8 +1213,7 @@ fn a_store_with_none_that_names_one(rig: &dyn DriveStoreRig) {
             },
             from: None,
             predecessor: head.clone(),
-            asked_by: None,
-            asker: None,
+            asker: timber_seams::Asker::Ci,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -1243,14 +1228,9 @@ fn a_store_with_none_that_names_one(rig: &dyn DriveStoreRig) {
             "the append",
         );
         head = Some(held);
-        (promotion.to.index, envelope.digest())
-    });
+    }
     let taken = ok(drive_store.taken(&rig.repository()), "what the store took");
     assert_eq!(taken.addresses, [], "an address that no claim names");
-    for (index, claim) in moves {
-        assert!(taken.claim(ClaimKind::Promotion, &claim), "{taken:?}");
-        assert!(taken.version(&index), "{taken:?}");
-    }
 }
 
 fn another_repository_of_the_drive(rig: &dyn DriveStoreRig) {
@@ -1260,7 +1240,7 @@ fn another_repository_of_the_drive(rig: &dyn DriveStoreRig) {
         name: "site".into(),
     };
     let ours = publish_naming("0.1.0", Some(&repository));
-    let theirs = publish_naming("0.2.0", None);
+    let theirs = publish_naming("0.2.0", Some(&site));
     ok(
         drive_store.record(&Record::Publish(ours.clone())),
         "this repository's publish",
@@ -1270,11 +1250,11 @@ fn another_repository_of_the_drive(rig: &dyn DriveStoreRig) {
         "the other repository's publish",
     );
     let taken = ok(drive_store.taken(&site), "what the store took of the other");
-    assert_eq!(taken.addresses, [], "an address of this repository's");
-    assert!(taken.version(&theirs.index), "{taken:?}");
+    assert!(taken.earlier(&address(&site)), "{taken:?}");
+    assert!(!taken.earlier(&address(&repository)), "{taken:?}");
     let taken = ok(drive_store.taken(&repository), "what the store took");
     assert!(taken.earlier(&address(&repository)), "{taken:?}");
-    assert!(!taken.version(&theirs.index), "{taken:?}");
+    assert!(!taken.earlier(&address(&site)), "{taken:?}");
 }
 
 fn a_publishs_link_read_back(rig: &dyn DriveStoreRig) {

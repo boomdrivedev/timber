@@ -45,7 +45,7 @@ use timber_command::profiles::drive_store::drive::client::Client;
 use timber_command::profiles::drive_store::drive::open;
 use timber_command::profiles::store::layout::Layout;
 use timber_seams::{
-    ChannelId, ChannelName, Claim, ClaimKind, Digest, DriveStore as _, Held, Manifest,
+    catalogue, ChannelId, ChannelName, Claim, ClaimKind, Digest, DriveStore as _, Held, Manifest,
     NamedRepository, Store as _,
 };
 
@@ -581,8 +581,8 @@ impl Host {
 }
 
 /// Two repositories whose policies list one key, `acme/shop` and `acme/site`:
-/// what the first signs names its address under the type of its kind that
-/// lasts, and its move given to the second one's channel is refused there with
+/// what the first signs names its address under the type of its kind, and its
+/// move given to the second one's channel is refused there with
 /// both.
 #[test]
 fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
@@ -603,12 +603,15 @@ fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
         let signed_under = match claim.kind {
             ClaimKind::Provenance => "https://slsa.dev/provenance/v1",
             ClaimKind::Link => "https://in-toto.io/attestation/link/v0.3",
-            ClaimKind::LayoutPolicy => "https://timber.dev/claim/layout_policy/v2",
-            ClaimKind::Report => "https://timber.dev/claim/report/v2",
-            ClaimKind::Promotion => "https://timber.dev/claim/promotion/v2",
+            ClaimKind::LayoutPolicy => "https://timber.dev/claim/layout_policy/v1",
+            ClaimKind::Report => "https://timber.dev/claim/report/v1",
+            ClaimKind::Promotion => "https://timber.dev/claim/promotion/v1",
             other => panic!("a claim of {other:?} on the version"),
         };
-        assert_eq!(claim.predicate_type(), signed_under);
+        assert_eq!(
+            catalogue::type_of(claim.kind).as_deref(),
+            Some(signed_under)
+        );
     }
     let beta = ChannelId::new(None, ChannelName::new("beta"));
     let chain = shop.drive_store().chain(&beta).unwrap().claims;
@@ -618,8 +621,8 @@ fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
     let of_beta = Claim::from_envelope(moved).unwrap();
     assert_eq!(of_beta.names(), at);
     assert_eq!(
-        of_beta.predicate_type(),
-        "https://timber.dev/claim/promotion/v2"
+        catalogue::type_of(of_beta.kind).as_deref(),
+        Some("https://timber.dev/claim/promotion/v1")
     );
 
     let site = Host::of("acme/site", Rc::clone(&shop.stand_in));

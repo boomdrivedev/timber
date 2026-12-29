@@ -51,8 +51,8 @@ use timber_command::profiles::store::layout::Layout;
 use timber_core::{origin, Provenance};
 use timber_fakes::Alone;
 use timber_seams::{
-    artifact_name, Artifact, BuildId, ComponentName, Ecosystem, IndexMeta, Manifest, Outcome,
-    Output, OutputName, Projection, Revision, SeamResult, Signer, SignerId, Store,
+    artifact_name, Artifact, BuildId, ComponentName, Ecosystem, IndexMeta, Manifest, Origin,
+    Outcome, Output, OutputName, Projection, Revision, SeamResult, Signer, SignerId, Store,
 };
 
 /// The publisher's signer, as the consumer's policy file names it.
@@ -198,6 +198,7 @@ impl Publisher {
                 carried: vec![],
             };
             let claim = provenance.claim(digest.clone(), Revision::new(self.repo().head()), build);
+            let claim = claim.naming(&Origin::NONE, Some(&ComponentName::new(package)));
             let envelope = signer.sign(&claim, &SignerId::new(PUBLISHER)).unwrap();
             layout.attach(&digest, &envelope).unwrap();
         }

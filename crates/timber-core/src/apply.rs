@@ -383,8 +383,8 @@ impl MovedBy<'_> {
         moves
             .for_good(&self.head.envelope, promotion)
             .map_err(|not| match promotion.asker {
-                Some(Asker::Person) => not,
-                _ => self.anew(not),
+                Asker::Person => not,
+                Asker::Ci => self.anew(not),
             })
     }
 

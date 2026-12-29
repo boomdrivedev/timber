@@ -143,14 +143,17 @@ fn noted(number: u64) -> Event {
     }
 }
 
-/// A claim of `kind` about `index`.
+/// A claim of `kind` about `index`, of `acme/app`.
 fn claim(kind: ClaimKind, index: &Digest) -> Claim {
     Claim {
         subject: index.clone(),
         kind,
         revision: Revision::new("4f2a9c1"),
         build: None,
-        body: json!({ "channel": "stable" }),
+        body: json!({
+            "repository": "https://github.com/acme/app",
+            "channel": "stable",
+        }),
     }
 }
 
@@ -382,11 +385,10 @@ fn write_case(name: &str, documents: &[(&str, String)], trust: &str) {
     fs::write(case.join("answer.json"), answer).unwrap();
 }
 
-/// The case whose moves are of `acme/shop` before and after its claims have
-/// the names, and before and after it became `acme/store`: a move without the
-/// names and then one with them, each of which holds; one without them after
-/// that, and one of another repository, each of which fails; and one of the
-/// repository's new name, which holds.
+/// The case whose moves are of `acme/shop` before and after it became
+/// `acme/store`: one of the repository and one of its new name, each of which
+/// holds; and one of another repository and one that says that there is no
+/// address, each of which fails.
 const NAMES: &str = "names-of-a-repository";
 
 /// [`NAMES`], written.
@@ -400,21 +402,17 @@ pub fn write_names(keys: &Keys) {
     let store = at("https://github.com/acme/store");
     let site = at("https://github.com/acme/site");
     let moves = [
-        ("acme/shop", None),
-        ("acme/shop", Some(&shop)),
-        ("acme/shop", None),
-        ("acme/shop", Some(&site)),
-        ("acme/store", Some(&store)),
+        ("acme/shop", &shop),
+        ("acme/shop", &site),
+        ("acme/shop", &Origin::NONE),
+        ("acme/store", &store),
     ];
     let mut events = vec![apply_started(1, &index)];
     for ((of, origin), at) in moves.into_iter().zip(0..) {
         // Each at a moment of its own, so no two are one envelope.
         let mut moved = claim(ClaimKind::Promotion, &index);
         moved.body["at"] = json!(1_796_000_000 + at);
-        let moved = match origin {
-            Some(origin) => moved.naming(origin, Some(&ComponentName::new("lib"))),
-            None => moved,
-        };
+        let moved = moved.naming(origin, Some(&ComponentName::new("lib")));
         let signed = host_signed(&moved, &keys.ops, "ops");
         events.push(promoted_in(of, events.len() as u64 + 1, &index, &signed));
     }
@@ -427,10 +425,9 @@ pub fn write_names(keys: &Keys) {
     );
 }
 
-/// Each step of [`NAMES`]'s example, as its answer has it: those of a move
-/// without the names before one that has them, of one that names the event's
-/// repository, and of one that names its new name hold, and each other fails
-/// naming both repositories.
+/// Each step of [`NAMES`]'s example, as its answer has it: that of a move
+/// that names the event's repository and that of one that names its new name
+/// hold, and each other fails naming the event's.
 #[test]
 fn names_of_each_step_are_its_events() {
     let answer = fs::read_to_string(cases_folder().join(NAMES).join("answer.json")).unwrap();
@@ -451,17 +448,11 @@ fn names_of_each_step_are_its_events() {
     let answers: Vec<(u64, &str)> = steps.iter().map(|(at, is, _)| (*at, *is)).collect();
     assert_eq!(
         answers,
-        [
-            (2, "holds"),
-            (3, "holds"),
-            (4, "fails"),
-            (5, "fails"),
-            (6, "holds")
-        ]
+        [(2, "holds"), (3, "fails"), (4, "fails"), (5, "holds")]
     );
-    assert!(steps[2].2.contains("names no repository"), "{}", steps[2].2);
+    assert!(steps[2].2.contains("no address"), "{}", steps[2].2);
     for named in ["https://github.com/acme/site", "acme/shop"] {
-        assert!(steps[3].2.contains(named), "{}", steps[3].2);
+        assert!(steps[1].2.contains(named), "{}", steps[1].2);
     }
     assert_eq!(answer["value"]["holds"], false);
 }

@@ -12,14 +12,15 @@ use std::time::SystemTime;
 
 use serde_json::{json, Value};
 use timber_core::{
-    artifact_name, cache_name, cache_name_at, publish, run, sync_checkout, verify, Ask,
-    CheckoutAsk, CheckoutSynced, History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
+    artifact_name, cache_name, cache_name_at, publish, sync_checkout, verify, Ask, CheckoutAsk,
+    CheckoutSynced, History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
-use timber_fakes::form::{made_file, ran, signed_by};
+use timber_fakes::form::{made_file, ran, signed_by, tested};
 use timber_fakes::{
     BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
     FakeStore, FakeTreeMerge, Fakes, StoreOp, TargetOp,
 };
+use timber_seams::catalogue::{self, Rebuild};
 use timber_seams::{
     Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
     ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest,
@@ -581,7 +582,7 @@ impl FakeWorld {
         let result = NamedResult {
             check: verdict.check.clone(),
             system: "x86_64-linux".into(),
-            digest: run::digest(&verdict.envelope),
+            digest: verdict.envelope.digest(),
         };
         self.fakes
             .landing
@@ -1009,7 +1010,7 @@ impl FakeWorld {
     }
 
     /// A promotion of `beta` to `version` at `index`, its body about the
-    /// index naming `asker` as its asker's kind, none where it names none,
+    /// index naming `asker` as its asker's kind,
     /// signed by `signer` and attached to the index; the policy's move
     /// names the publish of the index at the world's start as its cause
     /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
@@ -1018,10 +1019,10 @@ impl FakeWorld {
         &self,
         index: &Digest,
         version: &str,
-        asker: Option<timber_seams::Asker>,
+        asker: timber_seams::Asker,
         signer: &str,
     ) -> Envelope {
-        let body = self.promotion_body(index, version, asker, signer);
+        let body = self.promotion_body(index, version, asker);
         self.attach(index, ClaimKind::Promotion, body, signer)
     }
 
@@ -1040,7 +1041,7 @@ impl FakeWorld {
         signer: &str,
     ) -> Envelope {
         let ran = self.on_main();
-        let asker = Some(timber_seams::Asker::Ci);
+        let asker = timber_seams::Asker::Ci;
         let moves = self.attach_promotion_made_in(index, version, asker, signer, Some(&ran));
         let Ok(Held::Manifest(Manifest::Index(meta))) = self.fakes.store.read(index) else {
             panic!("{index} holds no index the fake store reads");
@@ -1067,11 +1068,11 @@ impl FakeWorld {
         &self,
         index: &Digest,
         version: &str,
-        asker: Option<timber_seams::Asker>,
+        asker: timber_seams::Asker,
         signer: &str,
         ran: Option<&timber_seams::Ran>,
     ) -> Envelope {
-        let body = self.promotion_body(index, version, asker, signer);
+        let body = self.promotion_body(index, version, asker);
         let moves =
             FakeSigner::forge_run(&self.theirs(index, ClaimKind::Promotion, body, signer), ran);
         self.fakes
@@ -1091,7 +1092,7 @@ impl FakeWorld {
         ran: Option<&timber_seams::Ran>,
     ) -> Envelope {
         let built = FakeSigner::forge_run(
-            &self.theirs(artifact, ClaimKind::Provenance, Value::Null, signer),
+            &self.theirs(artifact, ClaimKind::Provenance, self.built(), signer),
             ran,
         );
         self.fakes
@@ -1101,17 +1102,17 @@ impl FakeWorld {
         built
     }
 
+    /// The predicate of a build record that names the world's start as the
+    /// commit it was built from, and nothing else.
+    pub fn built(&self) -> Value {
+        let source = catalogue::source(&self.start);
+        json!({ "buildDefinition": { "resolvedDependencies": [source] } })
+    }
+
     /// The body of a promotion of `beta` to `version` at `index`, naming
-    /// `asker` as its asker's kind, none where it names none, asked by
-    /// `signer`; the policy's move names the publish of the index at the
+    /// `asker` as its asker's kind; the policy's move names the publish of the index at the
     /// world's start as its cause.
-    fn promotion_body(
-        &self,
-        index: &Digest,
-        version: &str,
-        asker: Option<timber_seams::Asker>,
-        signer: &str,
-    ) -> Value {
+    fn promotion_body(&self, index: &Digest, version: &str, asker: timber_seams::Asker) -> Value {
         let promotion = timber_seams::Promotion {
             channel: ChannelName::new("beta"),
             component: self.component_of(index),
@@ -1121,9 +1122,8 @@ impl FakeWorld {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(SignerId::new(signer)),
             asker,
-            cause: (asker == Some(timber_seams::Asker::Ci)).then(|| timber_seams::Cause::Publish {
+            cause: (asker == timber_seams::Asker::Ci).then(|| timber_seams::Cause::Publish {
                 revision: self.start.clone(),
                 index: index.clone(),
             }),
@@ -1368,11 +1368,24 @@ impl FakeWorld {
 /// the gate.
 pub const REBUILDER: &str = "rebuild";
 
+/// The predicate of a rebuild of the site for `revision`, whose digest
+/// `matched` or did not.
+pub(crate) fn rebuilt(revision: &Revision, matched: bool) -> Value {
+    catalogue::rebuild(&Rebuild {
+        revision: revision.clone(),
+        build: None,
+        matched,
+        at: WHEN,
+        artifact: "pkg:generic/site".into(),
+        provenances: vec![],
+    })
+}
+
 impl FakeWorld {
     /// A claim of `kind` about `subject` for `revision`, its body `body`,
     /// signed as `signer` by a signer of its own and attached to the
     /// subject; its envelope's digest.
-    pub fn attach_as(
+    fn attach_as(
         &self,
         signer: &str,
         subject: &Digest,
@@ -1396,6 +1409,26 @@ impl FakeWorld {
         timber_seams::Store::attach(&self.fakes.store, subject, &envelope)
             .expect("the subject is held");
         envelope.digest()
+    }
+
+    /// `signer`'s test of `subject` for `revision`, which passed, attached to
+    /// it; its envelope's digest.
+    pub fn attach_tested(&self, signer: &str, subject: &Digest, revision: &Revision) -> Digest {
+        let test = tested(subject.clone(), revision.clone());
+        self.attach_as(signer, subject, test.kind, revision, test.body)
+    }
+
+    /// `signer`'s rebuild of `subject` for `revision`, whose digest `matched`
+    /// or did not, attached to it; its envelope's digest.
+    pub fn attach_rebuild(
+        &self,
+        signer: &str,
+        subject: &Digest,
+        revision: &Revision,
+        matched: bool,
+    ) -> Digest {
+        let body = rebuilt(revision, matched);
+        self.attach_as(signer, subject, ClaimKind::Rebuild, revision, body)
     }
 
     /// The fake policy for `channel`, of the one component: where
@@ -1577,12 +1610,12 @@ impl FakeWorld {
     /// claim's digest
     /// (a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
     /// a-promotion-is-appended-only-after-its-predecessor-is-the-head).
-    /// Each is made a second after the one before. It names no asker's
-    /// kind, as a move made before the kinds were named does: for a world
-    /// that only reads the chain, which still reads, since a check of a
-    /// move counts it for no move (offering-is-never-trusting).
+    /// Each is made a second after the one before. It is a policy's move that
+    /// names no cause: for a world that only reads the chain, since a check
+    /// counts it for no move
+    /// (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
     pub fn promote_fake(&self, channel: &str, version: &str) -> Digest {
-        self.promote_fake_naming(channel, version, None)
+        self.promote_fake_naming(channel, version, timber_seams::Asker::Ci)
     }
 
     /// What [`FakeWorld::promote_fake`] appends, naming a person's move
@@ -1592,11 +1625,11 @@ impl FakeWorld {
     /// that no `after` makes (a-channel-move-is-signed-by-whoever-makes-it,
     /// a-yes-that-moves-a-channel-is-the-members-signed-ask).
     pub fn promote_fake_by_person(&self, channel: &str, version: &str) -> Digest {
-        self.promote_fake_naming(channel, version, Some(timber_seams::Asker::Person))
+        self.promote_fake_naming(channel, version, timber_seams::Asker::Person)
     }
 
-    /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind,
-    /// or none: a person's move chuck signs, and any other the gate. Its
+    /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind: a
+    /// person's move chuck signs, and any other the gate. Its
     /// claim and the policy that it was made by name the revision the version's index names, as each move's
     /// does, or the head for an index that names none
     /// (every-claim-names-its-revision-and-its-build).
@@ -1604,9 +1637,9 @@ impl FakeWorld {
         &self,
         channel: &str,
         version: &str,
-        asker: Option<timber_seams::Asker>,
+        asker: timber_seams::Asker,
     ) -> Digest {
-        let person = asker == Some(timber_seams::Asker::Person);
+        let person = asker == timber_seams::Asker::Person;
         let signer = if person { CHUCK } else { GATE };
         let channel = ChannelId::new(None, ChannelName::new(channel));
         let index =
@@ -1622,7 +1655,7 @@ impl FakeWorld {
         let (from, predecessor, made) = match read {
             timber_core::Channel::Empty { .. } => (None, None, 0),
             timber_core::Channel::At { head, chain, .. } => (
-                Some(head.to),
+                Some(head.promotion.to),
                 chain.last().map(|(d, _)| d.clone()),
                 chain.len() as u64,
             ),
@@ -1636,7 +1669,6 @@ impl FakeWorld {
             },
             from,
             predecessor: predecessor.clone(),
-            asked_by: (!person).then(|| SignerId::new(GATE)),
             asker,
             cause: None,
             executor: None,

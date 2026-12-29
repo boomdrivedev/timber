@@ -30,7 +30,7 @@ for a claim that a host signs.
 
 A claim about a component's version, channel or installation SHALL name that
 component in its signed statement: a build record, the notes' record, a
-link, a move, a report and a layout policy. A signed policy, a policy's
+link, a move, a report, a layout policy, a test and a rebuild. A signed policy, a policy's
 landing and a fetch SHALL name none. The one component of a repository that
 declares none SHALL be named `repository`.
 
@@ -109,10 +109,10 @@ folder of a host.
 
 A repository whose landing has no remote, or has one that gives no address,
 SHALL have none, and each claim SHALL say so by the member `repository` as
-null: in the body of a kind of timber's own, and among the annotations
-of `source` in a build record and a link. A claim that has neither an
-address nor that member SHALL be read as naming nothing, never as saying
-that there is none.
+null: in the predicate of a kind of timber's own, among the annotations
+of `source` in a build record, a link and a test, and in a rebuild's member
+`https://timber.dev/rebuild/v1`. A claim that has neither an address nor that
+member SHALL be read as naming nothing, never as saying that there is none.
 
 #### Scenario: A trial on a computer
 
@@ -130,23 +130,21 @@ registry reads it. No check SHALL hold it to one.
 - **WHEN** a sync in `acme/shop` fetches `left-pad` 1.3.0, and a sync in `acme/site` reads the kept package
 - **THEN** the fetch's claim names neither repository, and both layouts hold the package
 
-### Requirement: The names take a new version of a type of timber's own
+### Requirement: A claim of timber's own always has the member repository
 
-A claim of a kind of timber's own that names its repository, or says that it
-has none, SHALL be signed under `https://timber.dev/claim/<kind>/v2`, since
-the names change what counts
-(`a-reader-of-a-signed-claim-passes-over-a-member-it-does-not-know`). A
-claim under that type that does neither SHALL be read as no claim of
-timber's.
+A claim of a kind of timber's own SHALL have the member `repository`, an
+address or null, never left out. A statement under
+`https://timber.dev/claim/<kind>/v1` with no such member SHALL be read as no
+claim of timber's.
 
 #### Scenario: A move read back
 
 - **WHEN** a move is signed and read back
-- **THEN** its type is `https://timber.dev/claim/promotion/v2`, and it names its repository
+- **THEN** its type is `https://timber.dev/claim/promotion/v1`, and it names its repository
 
-#### Scenario: A second version with no repository
+#### Scenario: A report with no repository
 
-- **WHEN** a statement under `https://timber.dev/claim/report/v2` has no member `repository`
+- **WHEN** a statement under `https://timber.dev/claim/report/v1` has no member `repository`
 - **THEN** it reads as no claim of timber's
 
 ### Requirement: A claim for another repository counts for nothing
@@ -211,56 +209,33 @@ that root names it. Any other address SHALL be another repository's.
 - **WHEN** a move read for `acme/store` names `https://github.com/acme/other`
 - **THEN** it counts for nothing
 
-### Requirement: A claim without the names counts only from before them
+### Requirement: A claim that names no repository counts for nothing
 
-A claim of a type or a layout without the names SHALL count only where
-timber's store took it before the first claim of its kind, of the
-repository, that has them. One that the store does not hold SHALL not
-count, though it is the only one.
+A build record of timber's build types, a link and a rebuild that neither
+name a repository nor say that there is none SHALL count for nothing, whatever
+timber's store holds.
 
-#### Scenario: A chain that goes on
+#### Scenario: A build record that names none
 
-- **WHEN** a chain holds two moves without the names and then one with them
-- **THEN** all three count
-
-#### Scenario: An old claim shown late
-
-- **WHEN** the store has taken a move of `beta` that names its repository, and then holds one of `stable` that names none
-- **THEN** the move of `stable` counts for nothing, saying that it names no repository
-
-#### Scenario: A statement signed late
-
-- **WHEN** a person's signed move that names no repository is given to be recorded
-- **THEN** it is refused, saying that the statement is to be asked for and signed again, and nothing is held
-
-### Requirement: A version's claims without the names count by its publish
-
-A claim that the store does not hold itself, a build record, the notes'
-record or a layout policy, SHALL count without the names only where the
-store took the publish of its version before the first publish whose link has
-them, or a move to that version before the first move that has them.
-
-#### Scenario: Back to an old version
-
-- **WHEN** a channel at a version published with the names is moved back to one that the store took before them
-- **THEN** the move names its repository and counts, and an apply of the old version counts
-
-#### Scenario: An old build record on a new version
-
-- **WHEN** a version whose link names its repository carries a build record that names none, and no other
+- **WHEN** a version carries a build record by a listed signer, of timber's build type, that names no repository, and no other
 - **THEN** a move to it is refused, saying that its build record names no repository
+
+#### Scenario: A signed move that names none
+
+- **WHEN** a person's signed move with no member `repository` is given to be recorded
+- **THEN** it is refused, and nothing is held
 
 ### Requirement: A store that can't be read refuses nothing
 
-Where a claim names no repository, or another address, and the store can't
-be read for what it took, the check SHALL be unreadable with the store's
+Where a claim names another address, and the store can't be read for the
+addresses that it holds, the check SHALL be unreadable with the store's
 words, and SHALL count nothing and refuse nothing. A claim that names the
 present address SHALL ask nothing of the store
 (`absent-refused-and-unreadable-are-three-answers`).
 
 #### Scenario: A store out of reach
 
-- **WHEN** a version whose build records name no repository is checked, and the store answers that it can't be read
+- **WHEN** a version whose build records name another address is checked, and the store answers that it can't be read
 - **THEN** the check is unreadable, with the store's words
 
 ### Requirement: A refusal says which name is wrong

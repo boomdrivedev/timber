@@ -68,18 +68,6 @@ fn moves_of(case: &str) -> Vec<serde_json::Value> {
     answer["value"]["moves"].as_array().unwrap().clone()
 }
 
-/// A chain whose first claims have no names and whose later ones do counts
-/// whole, a move back to the version of before among them.
-#[test]
-fn names_a_chain_that_gains_them_counts_each_move() {
-    let moves = moves_of("a-chain-that-gains-the-names");
-    assert_eq!(moves.len(), 3);
-    for told in &moves {
-        assert_eq!(told["answer"], "ok", "{told}");
-    }
-    assert_eq!(moves[0]["version"], moves[2]["version"]);
-}
-
 /// A move that the publisher's own workflow signed for another repository is
 /// refused naming both.
 #[test]

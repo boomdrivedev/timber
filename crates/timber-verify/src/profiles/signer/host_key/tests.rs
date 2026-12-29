@@ -135,11 +135,11 @@ fn claims() -> impl Strategy<Value = Claim> {
     (
         prop::collection::vec(any::<u8>(), 0..16),
         prop::sample::select(vec![
-            ClaimKind::Provenance,
-            ClaimKind::Verdict,
-            ClaimKind::Test,
-            ClaimKind::Acceptance,
             ClaimKind::Promotion,
+            ClaimKind::Report,
+            ClaimKind::LayoutPolicy,
+            ClaimKind::PolicyChange,
+            ClaimKind::Fetch,
         ]),
         "[0-9a-f]{7,40}",
         prop::option::of("[a-z0-9]{1,8}"),
@@ -150,7 +150,7 @@ fn claims() -> impl Strategy<Value = Claim> {
             kind,
             revision: Revision::new(revision),
             build: build.map(timber_seams::BuildId::new),
-            body: json!({ "says": says }),
+            body: json!({ "repository": null, "says": says }),
         })
 }
 
@@ -483,7 +483,7 @@ fn a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer() {
             NamedSigner {
                 id: SignerId::new("gate"),
                 verified_by,
-                kinds: vec![ClaimKind::Acceptance],
+                kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
                 root: None,
                 installations: None,

@@ -218,11 +218,6 @@ pub fn signer(name: &str, table: &toml::Table, roots: &Roots) -> Result<NamedSig
         None
     };
     let kinds: Vec<ClaimKind> = list(name, table, "kinds")?;
-    if kinds.contains(&ClaimKind::Acceptance) {
-        return Err(format!(
-            "[signers.{name}] names acceptance among its kinds, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it"
-        ));
-    }
     // No kind lets a signer sign a change of the policy: a member signs
     // one as an approver of the counted policy
     // (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).

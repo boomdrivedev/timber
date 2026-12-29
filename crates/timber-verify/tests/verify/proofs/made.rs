@@ -4,11 +4,6 @@
 //! 1.1.0 for an installation that runs 1.0.0. Beside it are the cases, right
 //! and wrong ([`cases`]), that a deploy tool in any language is tested by.
 //!
-//! Each record is in the form that stays: DSSE's own envelope, the public
-//! catalogue's types, `https://timber.dev/claim/` for each kind of timber's
-//! own, each time as text, and the store's names `dev.timber.`, which timber
-//! reads and does not write yet.
-//!
 //! Its keys are made in memory of the bytes below, which anyone can read, so
 //! they are no credential and nothing trusts them
 //! (no-credential-in-the-repository), and an Ed25519 signature of one text is
@@ -21,17 +16,17 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use ssh_key::private::Ed25519Keypair;
 use ssh_key::{HashAlg, LineEnding, PrivateKey};
-use timber_fakes::form::{payload, ran, Form};
+use timber_fakes::form::ran;
 use timber_seams::proof::Bytes;
 use timber_seams::{
-    canonical, catalogue, Asker, BuildId, Cause, ChannelName, Check, Claim, ClaimKind,
-    ComponentName, Digest, Ecosystem, EcosystemName, Envelope, Executor, Link, Moved, Outcome,
-    OutputName, Promotion, Proof, Revision, Satisfied, Seam, Signature, SignerId, Suite,
-    TestOutcome, TestResult, Version, IN_TOTO, NOTES,
+    canonical, Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName,
+    Digest, Ecosystem, EcosystemName, Envelope, Executor, Link, Moved, Origin, Outcome, OutputName,
+    Promotion, Proof, Revision, Satisfied, Seam, Signature, SignerId, Suite, TestOutcome,
+    TestResult, Version, IN_TOTO, NOTES,
 };
 use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
-use timber_verify::provenance::{Carried, Found, MadeBy, Provenance};
+use timber_verify::provenance::{Carried, Found, MadeBy, Notes, Provenance};
 
 /// The folder that holds the example, in the site's public files, seen from
 /// this crate's.
@@ -128,35 +123,13 @@ impl Key {
     }
 }
 
-/// `claim`'s statement in the form that stays, with the repository at
-/// `address` and the component at their places for its kind
-/// (each-claim-that-timber-signs-names-its-repository-and-its-component): a
-/// build record's and a link's at the source it was made from, and a move's
-/// repository in its body, under the second version of its type. A test has no
-/// place for them.
-fn named(address: &str, claim: &Claim) -> Vec<u8> {
-    let mut statement: Value = serde_json::from_slice(&payload(claim, Form::Stays)).unwrap();
-    let main = json!(format!("git+{address}@refs/heads/main"));
-    let predicate = &mut statement["predicate"];
-    match claim.kind {
-        ClaimKind::Provenance => {
-            let definition = &mut predicate["buildDefinition"];
-            definition["externalParameters"]["component"] = json!("shop");
-            definition["resolvedDependencies"][0]["uri"] = main;
-        }
-        ClaimKind::Link => {
-            let source = &mut predicate["materials"][0];
-            source["uri"] = main;
-            source["annotations"] = json!({ "component": "shop" });
-        }
-        ClaimKind::Promotion => {
-            predicate["body"]["repository"] = json!(address);
-            statement["predicateType"] = json!(format!("{}promotion/v2", catalogue::OWN));
-        }
-        ClaimKind::Test => {}
-        kind => unreachable!("the example holds no {kind:?}"),
+/// The repository at `address` on its branch `main`, as each record of it
+/// names it.
+fn of(address: &str) -> Origin {
+    Origin {
+        address: Address::parse(address),
+        branch: Some(Branch::new("main")),
     }
-    canonical(&statement)
 }
 
 /// A version published: its repository's address, where a move to it goes,
@@ -195,8 +168,8 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
     ));
     let executor = Executor::open(&SignerId::new(holds.by.signer()));
     let sealed = |claim: Claim| {
-        let statement = named(holds.address, &claim);
-        holds.by.signs(&revision, statement)
+        let named = claim.naming(&of(holds.address), Some(&ComponentName::new("shop")));
+        holds.by.signs(&revision, named.payload())
     };
 
     let mut manifests = Vec::new();
@@ -249,21 +222,15 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
             Some(build.clone()),
         )));
         let last = nth.checked_sub(1).map(|before| format!("v1.{before}.0"));
-        records.push(sealed(Claim {
-            subject: described(&mut manifests, NOTES, "shop", version),
-            kind: ClaimKind::Provenance,
-            revision: revision.clone(),
-            build: None,
-            body: json!({
-                "executor": executor,
-                "notes": {
-                    "component": "shop",
-                    "version": version,
-                    "last": last,
-                    "commits": [revision],
-                },
-            }),
-        }));
+        let notes = Notes {
+            component: ComponentName::new("shop"),
+            version: Version::new(version),
+            last,
+            commits: vec![revision.clone()],
+            executor: Some(executor),
+        };
+        let page = described(&mut manifests, NOTES, "shop", version);
+        records.push(sealed(notes.claim(page, revision.clone())));
     }
 
     let repository = holds.address.trim_start_matches("https://github.com/");
@@ -382,8 +349,7 @@ fn chain(moves: &[(&Published, By<'_>)]) -> Vec<Envelope> {
             to: to.to.clone(),
             from: from.replace(to.to.clone()),
             predecessor: chain.last().map(Envelope::digest),
-            asked_by: None,
-            asker: Some(if person { Asker::Person } else { Asker::Ci }),
+            asker: if person { Asker::Person } else { Asker::Ci },
             cause: (!person).then(|| Cause::Publish {
                 revision: to.revision.clone(),
                 index: to.to.index.clone(),
@@ -395,7 +361,8 @@ fn chain(moves: &[(&Published, By<'_>)]) -> Vec<Envelope> {
             },
             at,
         };
-        let statement = named(to.address, &promotion.claim(to.revision.clone()));
+        let claim = promotion.claim(to.revision.clone());
+        let statement = claim.naming(&of(to.address), None).payload();
         chain.push(by.signs(&to.revision, statement));
         at += TWO_DAYS;
     }
@@ -435,7 +402,7 @@ fn opened(value: Value) -> Value {
                 }
             }
             // A result that a build record carries is a whole envelope.
-            if members.get("mediaType") == Some(&json!(Names::TIMBER.envelope)) {
+            if members.get("mediaType") == Some(&json!("application/vnd.dsse.envelope.v1+json")) {
                 let content = members["content"].as_str().unwrap();
                 let envelope = STANDARD.decode(content).unwrap();
                 members["content"] = serde_json::from_slice(&envelope).unwrap();

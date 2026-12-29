@@ -32,6 +32,8 @@
 //! ask of the version the channel is at, by the same signed move given
 //! again, or by the next move.
 
+use std::ops::Deref;
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::{Serialize, Serializer};
@@ -271,10 +273,47 @@ pub enum Channel {
         read: Read,
     },
     At {
-        head: Promotion,
-        chain: Vec<(Digest, Promotion)>,
+        head: AskedMove,
+        chain: Vec<(Digest, AskedMove)>,
         read: Read,
     },
+}
+
+/// A move of a channel as a person is shown it: the promotion as its signer
+/// made it, and beside it the signer that asked for it, which the envelope
+/// names and the promotion does not
+/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AskedMove {
+    #[serde(flatten)]
+    pub promotion: Promotion,
+    /// None where the envelope names no one signer.
+    pub asked_by: Option<SignerId>,
+}
+
+impl Deref for AskedMove {
+    type Target = Promotion;
+
+    fn deref(&self) -> &Promotion {
+        &self.promotion
+    }
+}
+
+impl AskedMove {
+    /// `promotion`, which `envelope` holds: a person's move as asked by the
+    /// key that made its one signature, named by its fingerprint, and every
+    /// other as asked by the signer that its envelope names. No signature is
+    /// verified.
+    fn of(promotion: Promotion, envelope: &Envelope) -> AskedMove {
+        let asked_by = envelope.sole().map(|made| {
+            let key = (promotion.asker == Asker::Person).then(|| key_of(made));
+            key.flatten().unwrap_or_else(|| made.signer.clone())
+        });
+        AskedMove {
+            promotion,
+            asked_by: asked_by.filter(|signer| !signer.as_str().is_empty()),
+        }
+    }
 }
 
 /// The store's answer in the one form every surface renders.
@@ -430,8 +469,8 @@ fn asking(
         Ready::Wanting(w) => return Err(w.lacks.refused(&m.listed.channel)),
     };
 
-    // The claim a member signs: a person's, naming no cause and no one who
-    // asked, since its asker is the member its signature names
+    // The claim a member signs: a person's, naming no cause, its asker the
+    // member its signature names
     // (the-asker-of-a-promotion-is-a-signer-the-gate-verified), the head
     // its predecessor, and the statement it is signed as.
     let promotion = Promotion {
@@ -440,8 +479,7 @@ fn asking(
         to: prepared.to.clone(),
         from: prepared.at.clone(),
         predecessor: prepared.last.as_ref().map(|(digest, _)| digest.clone()),
-        asked_by: None,
-        asker: Some(Asker::Person),
+        asker: Asker::Person,
         cause: None,
         executor: None,
         policy: Satisfied {
@@ -545,7 +583,7 @@ fn recording(
             )),
         ));
     };
-    if promotion.asker != Some(Asker::Person) {
+    if promotion.asker != Asker::Person {
         return Err(SeamError::refused(
             &Source::new(Seam::Policy, BOUND),
             Why::NotAPersonsMove {
@@ -557,13 +595,10 @@ fn recording(
     // No field of a person's move is a name its asker fills: its asker is
     // the member its signature names
     // (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
-    if promotion.cause.is_some() || promotion.asked_by.is_some() {
+    if let Some(cause) = promotion.cause {
         return Err(SeamError::refused(
             &Source::new(Seam::Policy, BOUND),
-            Why::PersonsMoveFilled {
-                cause: promotion.cause,
-                asked_by: promotion.asked_by,
-            },
+            Why::PersonsMoveFilled { cause },
             None,
         ));
     }
@@ -602,8 +637,7 @@ fn recording(
         None,
     )?;
     let promoters = found.required.promoted_by();
-    // A statement signed late, without the names, is not held yet, so nothing
-    // shows that it was made before them
+    // The statement is of this repository and this component
     // (each-claim-that-timber-signs-names-its-repository-and-its-component).
     let own = names::own(seams);
     names::held(
@@ -611,7 +645,6 @@ fn recording(
         &names::ReadFor {
             repository: &own,
             component: Some(&channel.component_name()),
-            version: None,
         },
     )?;
     let governed = (&ask.branch, check::Reads::Landings);
@@ -1138,7 +1171,7 @@ pub(crate) fn head_counts(
         return Ok(HeadCounts::ForNothing);
     };
     let promotion = promotion_of(&listed.channel, envelope)?;
-    let by_person = promotion.asker == Some(Asker::Person);
+    let by_person = promotion.asker == Asker::Person;
     let moves = Moves::of(seams, history, at_head, listed, required).through(counted);
     match moves.counts(envelope, &promotion) {
         Ok(signed) => Ok(HeadCounts::Yes(signed.stands, moves.unknown_keys())),
@@ -1229,7 +1262,7 @@ pub(crate) fn moved(
     let head = m.at_head.revision();
     let Asking::Policy {
         cause,
-        signer: asked_by,
+        signer: promoter,
         ..
     } = &m.asked
     else {
@@ -1244,7 +1277,7 @@ pub(crate) fn moved(
     // how the channel moves, before anything of the channel is read
     // (a-channel-move-is-signed-by-whoever-makes-it,
     // an-after-channel-moves-only-to-what-every-environment-last-reported).
-    check::may_sign(m.listed, m.required, asked_by, Asker::Ci, Some(cause))?;
+    check::may_sign(m.listed, m.required, promoter, Asker::Ci, Some(cause))?;
 
     let prepared = match prepare(seams, history, m, None, refusing)? {
         // The channel there already: nothing appended but the chain the
@@ -1275,12 +1308,11 @@ pub(crate) fn moved(
         to: prepared.to.clone(),
         from: prepared.at.clone(),
         predecessor: prepared.last.map(|(digest, _)| digest),
-        asked_by: Some((*asked_by).clone()),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some((*cause).clone()),
         // Stated, and read by no check: the signature says who made it
         // (a-channels-policy-says-which-executors-it-trusts).
-        executor: Some(Executor::open(asked_by)),
+        executor: Some(Executor::open(promoter)),
         policy: Satisfied {
             revision: head.clone(),
             claims: prepared.claims,
@@ -1292,7 +1324,7 @@ pub(crate) fn moved(
         promotion.claim(prepared.revision),
         &names::origin(seams, m.branch)?,
         Some(&component.name),
-        asked_by,
+        promoter,
     )?;
 
     // The move told as every check of it tells it, before the drive store is
@@ -1435,9 +1467,7 @@ pub(crate) fn kept(
             unknown_keys: Vec::new(),
         });
     };
-    let moves = Moves::of(seams, history, at_head, listed, required)
-        .through(counted)
-        .attached();
+    let moves = Moves::of(seams, history, at_head, listed, required).through(counted);
     for link in &attached {
         let said = Some(format!(
             "the promotion {} attached to {} does not count",
@@ -1658,11 +1688,8 @@ fn headed<'a>(
 /// and with its words, an empty one among them, and one the drive store
 /// answers absent is empty as the source holds it; a claim of it
 /// holding no promotion of timber's form is unreadable naming its
-/// digest. A person's move whose body names no one who asked is read as
-/// asked by the key that made its one signature, named by its fingerprint,
-/// or as its envelope names its signer where the signature carries no key;
-/// no signer and no ledger is reached to tell it
-/// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
+/// digest. Each move is shown with who asked for it ([`AskedMove`]), and no
+/// signer and no ledger is reached to tell it.
 pub fn channel(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamResult<Channel> {
     Ok(channel_and_head(drive_store, channel)?.0)
 }
@@ -1681,14 +1708,8 @@ pub(crate) fn channel_and_head(
     };
     let mut read = Vec::new();
     for envelope in &chain.claims {
-        let mut promotion = promotion_of(channel, envelope)?;
-        if promotion.asked_by.is_none() && promotion.asker == Some(Asker::Person) {
-            promotion.asked_by = envelope
-                .sole()
-                .map(|made| key_of(made).unwrap_or_else(|| made.signer.clone()))
-                .filter(|signer| !signer.as_str().is_empty());
-        }
-        read.push((envelope.digest(), promotion));
+        let promotion = promotion_of(channel, envelope)?;
+        read.push((envelope.digest(), AskedMove::of(promotion, envelope)));
     }
     let head = head_move(channel, &chain.claims)?;
     let at = match read.last() {

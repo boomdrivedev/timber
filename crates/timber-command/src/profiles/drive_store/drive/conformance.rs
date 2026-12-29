@@ -69,8 +69,7 @@ pub(crate) fn moved(
         to: index(to),
         from: (to > 1).then(|| index(to - 1)),
         predecessor,
-        asked_by: Some(SignerId::new(GATE)),
-        asker: None,
+        asker: timber_seams::Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {

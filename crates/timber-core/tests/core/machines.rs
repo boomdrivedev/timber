@@ -420,7 +420,7 @@ mod other_checks {
                 "index": index,
                 "runs": index,
                 "converged_at": "2026-01-01T00:00:00Z",
-                "at": 0,
+                "at": "1970-01-01T00:00:00Z",
             }),
         );
         let of_us = RequiredClaim {
@@ -512,7 +512,7 @@ mod count {
 
     /// `report`'s claim in an envelope holding `signature` over it.
     fn sealed(report: &Reported, sign: impl FnOnce(&[u8]) -> Signature) -> Envelope {
-        let payload = report.claim(Revision::new("4f2a9c1")).payload();
+        let payload = crate::world::at_app(report.claim(Revision::new("4f2a9c1"))).payload();
         let signature = sign(&pae(IN_TOTO, &payload));
         Envelope::signed(IN_TOTO, payload, signature)
     }

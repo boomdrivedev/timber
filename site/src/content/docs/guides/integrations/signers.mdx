@@ -53,7 +53,7 @@ which no person keeps. A person signs their own move with their own key,
 a touch each time with a passkey or a security key, and no host's key
 stands for them. Every host binds the profile of a person's key,
 verify-only and last, and no `[signing]` names a person. There is no
-gate and no accepting signer: timber signs no acceptance.
+gate and no accepting signer.
 
 ## What a signer may claim
 
@@ -167,14 +167,12 @@ The key `check` is written on those two kinds alone. `check` is no kind a
 signer claims: written in a `kinds`, it is unreadable naming the signer's
 table.
 
-`acceptance` is no kind a signer claims, and
-no `require` names it: each check of a move works out from a version's
-claims whether it carries every claim `[acceptance]` requires at the
-revision whose gate judged the version's merge, each counted through its
-signer as the merged head lists it, and
-`acceptance` written in a `kinds` or a `require` is unreadable naming
-its table. An acceptance a store still holds from before stays readable
-as made and counts for no check.
+No signer claims that a version meets `[acceptance]`: each check of a move
+works out from a version's claims whether it carries every claim
+`[acceptance]` requires at the revision whose gate judged the version's
+merge, each counted through its signer as the merged head lists it. A word
+that is no kind, `acceptance` among them, written in a `kinds` or a `require`
+is unreadable naming its table.
 
 A channel's **promoters** sign the policy's move of it, `timber follow`,
 which a host that signs as one of them runs after a publish: for a given channel, or one
@@ -340,13 +338,11 @@ place for them:
 A build record is SLSA's provenance and a link is in-toto's, so a verifier of
 either reads them. A move, a report, a layout policy, a signed policy, a policy's
 landing and a fetch are of timber's own types,
-`https://timber.dev/claim/<kind>/v2`. [Claims](/claims/) gives each one, member by
-member. An older timber can't read these types
-([update timber](/guides/self-hosting/#update-timber)).
+`https://timber.dev/claim/<kind>/v1`. [Claims](/claims/) gives each one, member by
+member.
 
-A claim from before the names counts still where timber's store for the
-drive took it, or its version's publish, before the first claim of its kind
-that has them. `timber verify` says beside a claim why its names count for
+A build record of timber's or a link that names no repository counts for
+nothing. `timber verify` says beside a claim why its names count for
 nothing. [Self-hosting](/guides/self-hosting/#the-repository-that-each-claim-names)
 says what to do about each refusal.
 
@@ -569,20 +565,18 @@ move: the same key, the same namespace and the same envelope, over a
 statement of timber's own kind, `policy_change`, since the public
 catalogue holds none for a person's signature over a policy. Its
 subject is the digest of `.config/timber.toml` at the landed head, whose
-bytes hold each pinned domain, and its body names each root of that
+bytes hold each pinned domain, and its predicate names each root of that
 policy that is a file, by its name and path, with the file's digest:
 
 ```json
 {
   "_type": "https://in-toto.io/Statement/v1",
   "subject": [{ "digest": { "sha256": "<the policy file's digest>" } }],
-  "predicateType": "https://timber.dev/claim/policy_change/v2",
+  "predicateType": "https://timber.dev/claim/policy_change/v1",
   "predicate": {
+    "repository": "https://github.com/acme/shop",
     "revision": "<the landed head>",
-    "body": {
-      "repository": "https://github.com/acme/shop",
-      "roots": []
-    }
+    "roots": []
   }
 }
 ```
@@ -693,9 +687,8 @@ repository names an instance of its own.
 
 Every host binds the workflow identity verify-only. verify reaches no
 service, the instance's included: it rebuilds Sigstore's bundle from the
-envelope and the signature's certificate and log entry, or, for a
-verdict of sluice's pool, takes the bundle the verdict carries whole, as
-sluice wrote it, where that bundle's envelope is the verdict's own, and
+envelope and the signature's certificate and log entry, for a claim of
+timber's and a verdict of sluice's pool alike, and
 tells it under the bound trusted root, the certificate chaining to a certificate
 authority the root names and naming the listed identity with GitHub
 Actions' token issuer, its certificate timestamp from a log the root

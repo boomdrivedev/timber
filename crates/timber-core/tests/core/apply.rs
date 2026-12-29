@@ -1,6 +1,6 @@
 //! An installation applied, and its report: the installation `cache` of
 //! `lib` converged on its channel's head over the fakes, two versions of
-//! `lib` published in the test, each carrying the gate's acceptance and a
+//! `lib` published in the test, each carrying the gate's test and a
 //! second signer's rebuild, `stable` promoted to the second, and the
 //! report the deployer signs once it converged.
 
@@ -15,9 +15,8 @@ use timber_core::{
     answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, ApplyShown, PolicyShown,
     PromoteAsk, Published, Reported, RunsBefore, To,
 };
-use timber_fakes::form::signed_in;
 use timber_fakes::{
-    Call, DriveStoreOp, FakeTarget, Fault, Form, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
+    Call, DriveStoreOp, FakeTarget, Fault, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
     TargetOp, Times, ToolsOp,
 };
 use timber_seams::keys::{PrincipalKind, Standing};
@@ -32,7 +31,7 @@ use timber_seams::{
 };
 
 /// The identity the host signs promotions and its reports as, which the
-/// policy names for acceptance and promotion, and lets claim a report.
+/// policy names for tests and promotion, and lets claim a report.
 const GATE: &str = "gate";
 
 /// The second signer, whose rebuild the policy for `stable` requires.
@@ -76,7 +75,7 @@ fn wanted(kind: ClaimKind, signers: Vec<NamedSigner>) -> RequiredClaim {
 }
 
 fn gate() -> NamedSigner {
-    named(GATE, &[ClaimKind::Acceptance, ClaimKind::Promotion])
+    named(GATE, &[ClaimKind::Test, ClaimKind::Promotion])
 }
 
 /// The host, main's CI job, which builds each version in a run on
@@ -89,7 +88,7 @@ fn builder() -> NamedSigner {
     )
 }
 
-/// `stable` requires the gate's acceptance and a rebuild by
+/// `stable` requires the gate's test and a rebuild by
 /// `rebuilt_by`, is promoted by the gate and the host, and moved by a
 /// person through `chuck`, the one member that may claim a promotion.
 fn stable_policy(rebuilt_by: &str) -> Required {
@@ -171,7 +170,7 @@ struct Applying {
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
-/// index carrying the gate's acceptance and the second signer's rebuild;
+/// index carrying the gate's test and the second signer's rebuild;
 /// `stable` promoted to 0.2.0 by the gate under its policy; `cache`
 /// declared at the head following `stable` on the fake target, which
 /// runs 0.1.0.
@@ -224,14 +223,8 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
     let first = index_of(&world.publish_one(&at_start).unwrap(), "0.1.0");
     let second = index_of(&world.publish_one(&at_head).unwrap(), "0.2.0");
     for index in [&first, &second] {
-        attach(&world, index, GATE, ClaimKind::Acceptance, json!({}));
-        attach(
-            &world,
-            index,
-            REBUILD,
-            ClaimKind::Rebuild,
-            json!({ "matched": true }),
-        );
+        crate::world::tested_by(&world, index, GATE);
+        crate::world::rebuilt_by(&world, index, REBUILD, true);
     }
     world.fakes.signer.hold(&SignerId::new(GATE));
     world.fakes.member(
@@ -252,11 +245,7 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
                 named(REBUILD, &[ClaimKind::Rebuild]),
                 named(
                     GATE,
-                    &[
-                        ClaimKind::Acceptance,
-                        ClaimKind::Promotion,
-                        ClaimKind::Report,
-                    ],
+                    &[ClaimKind::Test, ClaimKind::Promotion, ClaimKind::Report],
                 ),
             ],
         },
@@ -296,29 +285,6 @@ fn index_of(published: &Published, version: &str) -> Digest {
     let (v, index) = version_of(published);
     assert_eq!(v.as_str(), version);
     index.clone()
-}
-
-/// A claim of `kind` about `index` by `signer`, attached to it.
-fn attach(world: &World, index: &Digest, signer: &str, kind: ClaimKind, body: Value) {
-    let theirs = timber_fakes::FakeSigner::new();
-    let id = SignerId::new(signer);
-    theirs.hold(&id);
-    let revision = match world.fakes.store.read(index) {
-        Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) => meta
-            .revision()
-            .cloned()
-            .unwrap_or_else(|| world.head.clone()),
-        _ => world.head.clone(),
-    };
-    let claim = Claim {
-        subject: index.clone(),
-        kind,
-        revision,
-        build: None,
-        body,
-    };
-    let envelope = theirs.sign(&claim, &id).unwrap();
-    world.fakes.store.attach(index, &envelope).unwrap();
 }
 
 fn ask() -> ApplyAsk {
@@ -783,7 +749,7 @@ fn the_verified_version_names_the_components_tag() {
         })
         .unwrap();
     let index = index_of(&published, "1.2.0");
-    attach(&world, &index, GATE, ClaimKind::Acceptance, json!({}));
+    crate::world::tested_by(&world, &index, GATE);
     world.fakes.signer.hold(&SignerId::new(GATE));
     world.fakes.member(
         &SignerId::new(CHUCK),
@@ -1298,7 +1264,7 @@ fn head_moved_in(
     world: &World,
     signer: &str,
     run: &Branch,
-    (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    (asker, cause): (timber_seams::Asker, Option<timber_seams::Cause>),
     from: (&str, &Digest),
     to: (&str, &Digest),
 ) {
@@ -1313,7 +1279,7 @@ fn head_moved_under(
     policy: &Revision,
     signer: &str,
     run: Option<&Branch>,
-    (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    (asker, cause): (timber_seams::Asker, Option<timber_seams::Cause>),
     from: (&str, &Digest),
     to: (&str, &Digest),
 ) {
@@ -1334,7 +1300,6 @@ fn head_moved_under(
         to: moved(to),
         from: Some(moved(from)),
         predecessor: predecessor.clone(),
-        asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
         executor: None,
@@ -1394,7 +1359,7 @@ fn a_head_mains_workflow_signed_for_a_version_it_built_is_handed_the_target() {
         crate::world::HOST,
         &world.main,
         (
-            Some(timber_seams::Asker::Ci),
+            timber_seams::Asker::Ci,
             Some(timber_seams::Cause::Publish {
                 revision: world.start.clone(),
                 index: first.clone(),
@@ -1501,13 +1466,13 @@ fn an_apply_reads_the_key_its_move_counted_by() {
     handed_the_second(applied_over(&at.world, &seams, &ask()), &at);
 }
 
-/// `stable`'s policy at the head adds a review by `box`, attached after the
+/// `stable`'s policy at the head adds a test by `box`, attached after the
 /// move, so no move counted it: it counts through `box`'s entry at the
 /// head, and not through another key.
 #[test]
 fn an_apply_counts_a_later_claim_by_the_head() {
     let at = applying_what_the_host_published();
-    let boxed = named("box", &[ClaimKind::Review]);
+    let boxed = named("box", &[ClaimKind::Test]);
     let later = landed_after(&at.world, &[rebuilder(), builder(), boxed.clone()]);
     let Required::Channel {
         mut claims,
@@ -1518,7 +1483,7 @@ fn an_apply_counts_a_later_claim_by_the_head() {
     else {
         unreachable!("stable's policy is a channel's")
     };
-    claims.push(wanted(ClaimKind::Review, vec![boxed]));
+    claims.push(wanted(ClaimKind::Test, vec![boxed]));
     at.world.fakes.policy.require_at(
         &later,
         Audience::Channel(stable()),
@@ -1529,22 +1494,22 @@ fn an_apply_counts_a_later_claim_by_the_head() {
             approvers,
         },
     );
-    attach(&at.world, &at.second, "box", ClaimKind::Review, json!({}));
+    crate::world::tested_by(&at.world, &at.second, "box");
     let on_index = at.world.fakes.store.claims_of(&at.second).unwrap();
-    let review = on_index.last().unwrap().digest();
+    let test = on_index.last().unwrap().digest();
     let under = |key: &str| {
-        let seams = seams_keyed(&at.world, &[(review.clone(), key)]);
+        let seams = seams_keyed(&at.world, &[(test.clone(), key)]);
         applied_over(&at.world, &seams, &ask())
     };
     assert!(
         matches!(
             refused(under("another key")),
             Why::Wanting {
-                kind: ClaimKind::Review,
+                kind: ClaimKind::Test,
                 ..
             }
         ),
-        "a review under another key counted"
+        "a test under another key counted"
     );
     handed_the_second(under("box's key"), &at);
 }
@@ -1638,7 +1603,7 @@ fn a_move_naming_a_revision_not_landed_refuses_the_apply() {
         &elsewhere,
         crate::world::HOST,
         Some(&at.world.main),
-        (Some(timber_seams::Asker::Ci), Some(cause)),
+        (timber_seams::Asker::Ci, Some(cause)),
         ("0.2.0", &at.second),
         ("0.1.0", &at.first),
     );
@@ -1761,8 +1726,7 @@ fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
             index: second.clone(),
         }),
         predecessor: predecessor.clone(),
-        asked_by: None,
-        asker: Some(timber_seams::Asker::Person),
+        asker: timber_seams::Asker::Person,
         cause: None,
         executor: None,
         policy: timber_seams::Satisfied {
@@ -1868,7 +1832,7 @@ fn the_policys_head_while_a_change_waits_counts_through_the_promoters_and_names_
         crate::world::HOST,
         &world.main,
         (
-            Some(timber_seams::Asker::Ci),
+            timber_seams::Asker::Ci,
             Some(timber_seams::Cause::Publish {
                 revision: world.start.clone(),
                 index: first.clone(),
@@ -3299,9 +3263,9 @@ fn names_lasting_converged_at_is_signed_in_utc() {
     let statement: Value = serde_json::from_slice(&envelope.payload).unwrap();
     assert_eq!(
         statement["predicateType"],
-        "https://timber.dev/claim/report/v2"
+        "https://timber.dev/claim/report/v1"
     );
-    let body = &statement["predicate"]["body"];
+    let body = &statement["predicate"];
     assert_eq!(body["converged_at"], "2026-11-06T18:04:11Z");
     assert_eq!(body["at"], timber_seams::utc(APPLIED_AT));
 }
@@ -3325,36 +3289,27 @@ fn names_lasting_converged_at_that_is_no_time_signs_no_report() {
     assert!(signed(&at.world).is_empty());
 }
 
-// Requirement: A claim counts alike in either form
-
-/// A version whose every claim is in `signed`, applied by a timber that
-/// signs in `applied_in`: the version counts, its report is signed once,
-/// and the next apply, of the other form, reads it as the newest.
+/// A version applied has its report signed once, and the next apply reads it
+/// as the newest.
 #[test]
-fn claim_form_applies_a_version_of_each_form_and_reports_it_once() {
-    for signed_as in Form::ALL {
-        for applied_as in Form::ALL {
-            let at = signed_in(signed_as, applying);
-            let answer = signed_in(applied_as, || applied(&at.world));
-            let report = answer.as_ref().unwrap().report.clone();
-            handed_the_second(answer, &at);
-            let [envelope] = <[Envelope; 1]>::try_from(reports_on(&at.world, &at.second)).unwrap();
-            assert_eq!(report, Ok(envelope.digest()));
-            assert_eq!(
-                Claim::from_envelope(&envelope)
-                    .and_then(|c| Reported::of(&c))
-                    .map(|r| r.at),
-                Some(APPLIED_AT)
-            );
+fn claim_form_applies_a_version_and_reports_it_once() {
+    let at = applying();
+    let answer = applied(&at.world);
+    let report = answer.as_ref().unwrap().report.clone();
+    handed_the_second(answer, &at);
+    let [envelope] = <[Envelope; 1]>::try_from(reports_on(&at.world, &at.second)).unwrap();
+    assert_eq!(report, Ok(envelope.digest()));
+    assert_eq!(
+        Claim::from_envelope(&envelope)
+            .and_then(|c| Reported::of(&c))
+            .map(|r| r.at),
+        Some(APPLIED_AT)
+    );
 
-            for form in Form::ALL {
-                let again = signed_in(form, || applied(&at.world)).unwrap();
-                assert!(!again.applied, "{again:?}");
-                assert_eq!(again.report, report, "answered another report");
-            }
-            assert_eq!(reports_on(&at.world, &at.second).len(), 1);
-        }
-    }
+    let again = applied(&at.world).unwrap();
+    assert!(!again.applied, "{again:?}");
+    assert_eq!(again.report, report, "answered another report");
+    assert_eq!(reports_on(&at.world, &at.second).len(), 1);
 }
 
 /// `staging`'s report of 0.2.0 at `index`, converged and applied at
@@ -3393,56 +3348,53 @@ fn staging_ran(world: &World, index: &Digest, converged: u64) -> Digest {
     digest
 }
 
-/// `staging` ran 0.2.0 for two hours, reported in one form and again ten
-/// minutes ago in the other, recorded in the other order: the soak starts
-/// at the first by its moment, whichever form it is in, and the newest
-/// report is the second.
+/// `staging` ran 0.2.0 for two hours, reported then and again ten minutes ago,
+/// recorded in the other order: the soak starts at the first by its moment, and
+/// the newest report is the second.
 #[test]
-fn claim_form_soaks_over_reports_of_both_forms() {
-    for (first_as, again_as) in [(Form::Before, Form::Stays), (Form::Stays, Form::Before)] {
-        let deployer = named("deployer", &[ClaimKind::Report]);
-        let mut reports = None;
-        let at = applying_after(|world, index| {
-            world.fakes.policy.declares_at(
-                &world.head,
-                DeclaredInstallation {
-                    name: InstallationName::new("staging"),
-                    ..cache_on(of("lib", "beta"), None)
-                },
-            );
-            world.fakes.policy.require(
-                Audience::Channel(stable()),
-                Required::Channel {
-                    claims: vec![RequiredClaim {
-                        installation: Some(InstallationName::new("staging")),
-                        soak_time: Some(timber_seams::SoakTime::parse("1h").unwrap()),
-                        ..wanted(ClaimKind::Report, vec![deployer.clone()])
-                    }],
-                    bound_to: None,
-                    promoted_by: vec![gate(), builder()],
-                    approvers: Approvers::NoneNamed(vec![chuck()]),
-                },
-            );
-            let again = signed_in(again_as, || staging_ran(world, index, AT - 600));
-            let first = signed_in(first_as, || staging_ran(world, index, AT - 2 * 3_600));
-            reports = Some((first, again));
-        });
-        let (first, again) = reports.unwrap();
-        let chain = at.world.fakes.drive_store.chain(&stable()).unwrap().claims;
-        let head = Claim::from_envelope(chain.last().unwrap()).unwrap();
-        let head = timber_seams::Promotion::of(&head).unwrap();
-        assert!(head.policy.claims.contains(&first), "{:?}", head.policy);
-        let newest = timber_core::newest(
-            &at.world.fakes.seams(),
-            &InstallationName::new("staging"),
-            &ComponentName::new("lib"),
-            std::slice::from_ref(&deployer),
-            None,
-        )
-        .unwrap();
-        assert_eq!(newest.newest.claim, again);
-        handed_the_second(applied(&at.world), &at);
-    }
+fn claim_form_soaks_from_the_first_report_by_its_moment() {
+    let deployer = named("deployer", &[ClaimKind::Report]);
+    let mut reports = None;
+    let at = applying_after(|world, index| {
+        world.fakes.policy.declares_at(
+            &world.head,
+            DeclaredInstallation {
+                name: InstallationName::new("staging"),
+                ..cache_on(of("lib", "beta"), None)
+            },
+        );
+        world.fakes.policy.require(
+            Audience::Channel(stable()),
+            Required::Channel {
+                claims: vec![RequiredClaim {
+                    installation: Some(InstallationName::new("staging")),
+                    soak_time: Some(timber_seams::SoakTime::parse("1h").unwrap()),
+                    ..wanted(ClaimKind::Report, vec![deployer.clone()])
+                }],
+                bound_to: None,
+                promoted_by: vec![gate(), builder()],
+                approvers: Approvers::NoneNamed(vec![chuck()]),
+            },
+        );
+        let again = staging_ran(world, index, AT - 600);
+        let first = staging_ran(world, index, AT - 2 * 3_600);
+        reports = Some((first, again));
+    });
+    let (first, again) = reports.unwrap();
+    let chain = at.world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let head = Claim::from_envelope(chain.last().unwrap()).unwrap();
+    let head = timber_seams::Promotion::of(&head).unwrap();
+    assert!(head.policy.claims.contains(&first), "{:?}", head.policy);
+    let newest = timber_core::newest(
+        &at.world.fakes.seams(),
+        &InstallationName::new("staging"),
+        &ComponentName::new("lib"),
+        std::slice::from_ref(&deployer),
+        None,
+    )
+    .unwrap();
+    assert_eq!(newest.newest.claim, again);
+    handed_the_second(applied(&at.world), &at);
 }
 
 // Requirement: The machine that makes a deploy tells each tool of it
@@ -4958,7 +4910,7 @@ fn the_policys_head_is_applied_where_no_ledger_can_be_read() {
         crate::world::HOST,
         &world.main,
         (
-            Some(timber_seams::Asker::Ci),
+            timber_seams::Asker::Ci,
             Some(timber_seams::Cause::Publish {
                 revision: world.start.clone(),
                 index: first.clone(),
@@ -4995,7 +4947,7 @@ fn moved_by_a_computers_key(kind: PrincipalKind) -> (Applying, timber_seams::Mem
         &world.head.clone(),
         listed.as_str(),
         None,
-        (Some(timber_seams::Asker::Ci), Some(cause)),
+        (timber_seams::Asker::Ci, Some(cause)),
         ("0.2.0", &applying.second),
         ("0.1.0", &applying.first),
     );

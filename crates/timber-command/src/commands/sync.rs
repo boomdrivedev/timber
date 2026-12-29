@@ -547,8 +547,7 @@ mod tests {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: Some(ci.clone()),
-                asker: Some(timber_seams::Asker::Ci),
+                asker: timber_seams::Asker::Ci,
                 cause: Some(timber_seams::Cause::Publish {
                     revision: Revision::new("p1b11s4"),
                     index: index.clone(),
@@ -576,7 +575,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: Revision::new("p1b11s4"),
                 build: None,
-                body: serde_json::Value::Null,
+                body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
             };
             let built = FakeSigner::forge_run(&signer.sign(&built, &ci).unwrap(), Some(&ran));
             store.attach(&digest, &built).unwrap();

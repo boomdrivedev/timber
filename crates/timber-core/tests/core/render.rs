@@ -197,48 +197,51 @@ fn provenance() -> RequiredClaim {
 
 /// A claim of `kind` about `subject` with `body`, signed as `signer`.
 fn signed(subject: &Digest, kind: ClaimKind, body: serde_json::Value, signer: &str) -> Envelope {
-    signed_of(subject, kind, None, body, signer)
+    signed_on(&FakeSigner::new(), (subject, kind), body, signer)
 }
 
-/// [`signed`], naming `build`. A provenance that names none is of the notes.
-fn signed_of(
-    subject: &Digest,
-    kind: ClaimKind,
-    build: Option<BuildId>,
-    body: serde_json::Value,
-    signer: &str,
-) -> Envelope {
-    signed_on(&FakeSigner::new(), (subject, kind), build, body, signer)
-}
-
-/// [`signed_of`] by `theirs`, which names what its test says.
+/// [`signed`] by `theirs`, which names what its test says.
 fn signed_on(
     theirs: &FakeSigner,
     (subject, kind): (&Digest, ClaimKind),
-    build: Option<BuildId>,
     body: serde_json::Value,
     signer: &str,
 ) -> Envelope {
-    let id = SignerId::new(signer);
-    theirs.hold(&id);
     let claim = Claim {
         subject: subject.clone(),
         kind,
-        revision: Revision::new("p1b11s4"),
-        build,
+        revision: released(),
+        build: None,
         body,
     };
-    theirs.sign(&claim, &id).unwrap()
+    claim_on(theirs, &claim, signer)
 }
 
-/// A promotion about `index`, of `asker`'s kind, none where it names
-/// none, signed as `signer`: the policy's move names the publish of
+/// `claim` signed as `signer` by `theirs`.
+fn claim_on(theirs: &FakeSigner, claim: &Claim, signer: &str) -> Envelope {
+    let id = SignerId::new(signer);
+    theirs.hold(&id);
+    theirs.sign(claim, &id).unwrap()
+}
+
+/// timber's build record of `artifact` at the version's revision, signed as
+/// `signer` by `theirs`.
+fn built_on(theirs: &FakeSigner, artifact: &Digest, signer: &str) -> Envelope {
+    claim_on(
+        theirs,
+        &crate::world::build_record(artifact, &released()),
+        signer,
+    )
+}
+
+/// A promotion about `index`, of `asker`'s kind, signed as `signer`: the
+/// policy's move names the publish of
 /// `index` as its cause. A layout reads its index, its kind, its component and
 /// its claim's revision alone.
 fn promoted_as(
     theirs: &FakeSigner,
     (index, component): (&Digest, ComponentName),
-    asker: Option<Asker>,
+    asker: Asker,
     signer: &str,
 ) -> Envelope {
     let promotion = Promotion {
@@ -250,9 +253,8 @@ fn promoted_as(
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(signer)),
         asker,
-        cause: (asker == Some(Asker::Ci)).then(|| Cause::Publish {
+        cause: (asker == Asker::Ci).then(|| Cause::Publish {
             revision: Revision::new("p1b11s4"),
             index: index.clone(),
         }),
@@ -266,7 +268,6 @@ fn promoted_as(
     signed_on(
         theirs,
         (index, ClaimKind::Promotion),
-        None,
         serde_json::to_value(&promotion).unwrap(),
         signer,
     )
@@ -314,12 +315,11 @@ fn counted_by(
 ) -> Envelope {
     let ran = on_main();
     let of = (&located.index, component_of(store, located));
-    let moves = promoted_as(mover, of, Some(Asker::Ci), signer);
+    let moves = promoted_as(mover, of, Asker::Ci, signer);
     let moves = FakeSigner::forge_run(&moves, Some(&ran));
     store.attach(&located.index, &moves).unwrap();
     for artifact in &located.artifacts {
-        let of = (&artifact.digest, ClaimKind::Provenance);
-        let built = signed_on(builder, of, None, json!(null), signer);
+        let built = built_on(builder, &artifact.digest, signer);
         let built = FakeSigner::forge_run(&built, Some(&ran));
         store.attach(&artifact.digest, &built).unwrap();
     }
@@ -706,7 +706,7 @@ proptest! {
         let on_artifact: Vec<Envelope> = claims
             .iter()
             .map(|signer| {
-                signed(&located.artifact.digest, ClaimKind::Provenance, json!({}), SIGNERS[*signer])
+                built_on(&FakeSigner::new(), &located.artifact.digest, SIGNERS[*signer])
             })
             .collect();
         let answer = judge(
@@ -809,7 +809,7 @@ fn moved_in(
     ran: Option<&Ran>,
 ) -> Envelope {
     let of = (&located.index, component_of(&fakes.store, located));
-    let moves = promoted_as(&FakeSigner::new(), of, Some(asker), signer);
+    let moves = promoted_as(&FakeSigner::new(), of, asker, signer);
     let moves = FakeSigner::forge_run(&moves, ran);
     fakes.store.attach(&located.index, &moves).unwrap();
     moves
@@ -818,7 +818,7 @@ fn moved_in(
 /// `signer`'s provenance of `artifact` at the version's revision, forged
 /// as made in `ran`, none for no run, and attached to it.
 fn built_in(fakes: &Fakes, artifact: &Artifact, signer: &str, ran: Option<&Ran>) {
-    let built = signed(&artifact.digest, ClaimKind::Provenance, json!(null), signer);
+    let built = built_on(&FakeSigner::new(), &artifact.digest, signer);
     let built = FakeSigner::forge_run(&built, ran);
     fakes.store.attach(&artifact.digest, &built).unwrap();
 }
@@ -1032,13 +1032,7 @@ fn a_layout_that_reads_the_landing_holds_a_file_to_its_named_result() {
     fakes.signer.by_key(&SignerId::new("laptop"));
     moved_in(&fakes, &located, Asker::Ci, "laptop", None);
     for artifact in &located.artifacts {
-        let built = signed_of(
-            &artifact.digest,
-            ClaimKind::Provenance,
-            Some(BuildId::new("b7e1")),
-            json!(null),
-            "laptop",
-        );
+        let built = built_on(&FakeSigner::new(), &artifact.digest, "laptop");
         fakes.store.attach(&artifact.digest, &built).unwrap();
     }
     fakes.landing.land(&governed(), &released());
@@ -3329,74 +3323,6 @@ fn names_of_a_layouts_claims_are_of_the_indexs_component() {
     let said = uncounted(answers(&Fakes::new(), (&app, &web)), &["main"]);
     assert!(said.contains("names the component web"), "{said}");
     assert!(said.contains("read for pkg"), "{said}");
-}
-
-/// Claims without the names count where the consumer's drive took the
-/// version's publish before them, by its records of the publisher; on another
-/// drive nothing shows it, and a drive that can't be read refuses nothing.
-#[test]
-fn names_missing_from_a_layouts_claims_count_by_the_drives_records() {
-    let before = signs_at(crate::world::APP);
-    before.unnamed();
-    let signs = (&before, &before);
-    let said = uncounted(answers(&Fakes::new(), signs), &["main"]);
-    assert!(said.contains("names no repository"), "{said}");
-
-    let taken = |index: Digest| {
-        let fakes = Fakes::new();
-        let app = RepositoryName {
-            owner: "acme".into(),
-            name: "app".into(),
-        };
-        let publish = timber_seams::Publish {
-            component: ComponentName::new("pkg"),
-            version: Version::new("1.1.0"),
-            tag: "pkg-v1.1.0".into(),
-            revision: released(),
-            branch: governed(),
-            index,
-            store: crate::world::store(),
-            notes: None,
-            link: None,
-        };
-        let record = timber_seams::Record::Publish(publish);
-        fakes.drive_store.record_beside(&app, &record);
-        fakes
-    };
-    let index = published_by(&Fakes::new().store, "app").index;
-    assert_eq!(answers(&taken(index), signs), Ok(vec![]));
-    let another = taken(Digest::of(b"another version"));
-    let said = uncounted(answers(&another, signs), &["main"]);
-    assert!(said.contains("publish the version again"), "{said}");
-
-    let fakes = Fakes::new();
-    fakes.drive_store.fault(
-        timber_fakes::DriveStoreOp::Taken,
-        Fault::Unreadable("the drive did not answer".into()),
-        Times::UntilHealed,
-    );
-    let index = published_by(&fakes.store, "app").index;
-    let policy = signed_on(
-        &before,
-        (&index, ClaimKind::LayoutPolicy),
-        None,
-        layout_policy_body(&[promotion()]),
-        HOST,
-    );
-    let answer = policy_for(
-        &fakes.seams(),
-        None,
-        &trusts(&[HOST]),
-        &index,
-        &[policy],
-        &Publisher::of(&fakes.seams(), &index),
-    );
-    match answer {
-        Err(SeamError::Unreadable(not)) => {
-            assert_eq!(not.said.as_deref(), Some("the drive did not answer"));
-        }
-        other => panic!("answered {other:?}, not unreadable"),
-    }
 }
 
 // Requirement: A fetch says that it has no repository

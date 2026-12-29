@@ -285,6 +285,7 @@ fn a_move(
         build: None,
         body: serde_json::json!({}),
     };
+    let claim = claim.naming(&timber_seams::Origin::NONE, None);
     let payload = claim.payload();
     let sig = key.sign(CLAIMS, &pae(IN_TOTO, &payload)).unwrap();
     let envelope = timber_seams::Envelope::signed(

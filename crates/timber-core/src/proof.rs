@@ -85,9 +85,9 @@ mod tests {
     use serde_json::json;
     use timber_fakes::{FakeStore, Fault, StoreOp, Times};
     use timber_seams::{
-        Artifact, ArtifactMeta, ChannelName, Claim, ClaimKind, ComponentName, Ecosystem,
-        EcosystemName, Manifest, Moved, Promotion, Revision, Satisfied, SeamError, Signature,
-        SignerId, Version, IN_TOTO,
+        Artifact, ArtifactMeta, Asker, ChannelName, Claim, ClaimKind, ComponentName, Ecosystem,
+        EcosystemName, Manifest, Moved, Origin, Promotion, Revision, Satisfied, SeamError,
+        Signature, SignerId, Version, IN_TOTO,
     };
 
     use super::*;
@@ -143,8 +143,7 @@ mod tests {
                 to: to.clone(),
                 from: from.replace(to),
                 predecessor: chain.last().map(Envelope::digest),
-                asked_by: None,
-                asker: None,
+                asker: Asker::Ci,
                 cause: None,
                 executor: None,
                 policy: Satisfied {
@@ -153,7 +152,8 @@ mod tests {
                 },
                 at: 1_767_225_600 + nth as u64,
             };
-            chain.push(signed(promotion.claim(revision()).payload(), "ci"));
+            let claim = promotion.claim(revision()).naming(&Origin::NONE, None);
+            chain.push(signed(claim.payload(), "ci"));
         }
         chain
     }
@@ -192,13 +192,13 @@ mod tests {
     #[test]
     fn moves_of_a_chain_with_a_claim_that_is_none_are_unreadable_naming_it() {
         let mut chain = chain(&["1.0.0", "1.1.0"]);
-        let review = claim(&index_of("1.0.0"), ClaimKind::Review, "ci");
-        chain.insert(0, review.clone());
+        let test = claim(&index_of("1.0.0"), ClaimKind::Test, "ci");
+        chain.insert(0, test.clone());
         let Err(SeamError::Unreadable(not)) = moves(&stable(), &chain, Some(&index_of("1.1.0")))
         else {
             panic!("the moves were answered");
         };
-        assert!(not.what.contains(review.digest().as_str()), "{not:?}");
+        assert!(not.what.contains(test.digest().as_str()), "{not:?}");
     }
 
     // Requirement: The proof holds the version's index as its store holds it
@@ -271,7 +271,7 @@ mod tests {
         let link = claim(&held.index, ClaimKind::Link, "ci");
         let page = claim(&held.page, ClaimKind::Provenance, "ci");
         let worker = claim(&held.worker, ClaimKind::Provenance, "ci");
-        let stranger = claim(&held.worker, ClaimKind::Review, "a stranger");
+        let stranger = claim(&held.worker, ClaimKind::Test, "a stranger");
         let unknown = signed(
             br#"{"predicateType":"https://later.example"}"#.to_vec(),
             "ci",

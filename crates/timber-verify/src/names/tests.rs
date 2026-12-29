@@ -59,7 +59,7 @@ fn builder() -> NamedSigner {
     serde_json::from_value(listed).unwrap()
 }
 
-/// A claim of `kind` that names nothing.
+/// A claim of `kind` whose maker has not named its repository.
 fn claim(kind: ClaimKind) -> Claim {
     let revision = Revision::new("4f2a9c1");
     if kind == ClaimKind::Link {
@@ -92,7 +92,7 @@ fn named(kind: ClaimKind, origin: &Origin, component: &str) -> Claim {
 /// `claim` as `builder` signs it, and the signers bound.
 fn signed(claim: &Claim) -> (Envelope, Vec<Box<dyn Signer>>) {
     let fake = FakeSigner::new();
-    fake.unnamed();
+    fake.naming(timber_fakes::Naming::Kept);
     fake.hold(&SignerId::new("builder"));
     let envelope = fake.sign(claim, &SignerId::new("builder")).unwrap();
     (envelope, vec![Box::new(fake)])
@@ -105,7 +105,6 @@ fn told(claim: &Claim, repository: &dyn Repository) -> SeamResult<Told> {
     let read_for = ReadFor {
         repository,
         component: Some(&web),
-        version: Some(&claim.subject),
     };
     let told = tell_for(
         &bound,
@@ -118,7 +117,7 @@ fn told(claim: &Claim, repository: &dyn Repository) -> SeamResult<Told> {
     Ok(told.0)
 }
 
-/// `acme/shop`, whose store took nothing, and a panic where it is asked.
+/// `acme/shop`, and a panic where its store is asked.
 fn shop() -> Own<impl Asked> {
     Own::of((
         || Ok(Some(address(SHOP))),
@@ -126,23 +125,21 @@ fn shop() -> Own<impl Asked> {
     ))
 }
 
-fn shop_that_took(taken: Taken) -> Own<impl Asked> {
+fn shop_that_holds(taken: Taken) -> Own<impl Asked> {
     Own::of((|| Ok(Some(address(SHOP))), move || Ok(taken.clone())))
 }
 
-/// What a store took: `claims`, in order, under `acme/<root>`.
-fn took(root: &str, claims: &[&Claim]) -> Taken {
+/// What a store holds: `claims`, in order, under `acme/<root>`.
+fn holds(root: &str, claims: &[&Claim]) -> Taken {
     let root = RepositoryName {
         owner: "acme".into(),
         name: root.into(),
     };
     let held: Vec<(ClaimKind, Envelope)> = claims.iter().map(|c| (c.kind, signed(c).0)).collect();
-    let index = index();
     Taken::of(held.iter().map(|(kind, envelope)| Took {
         root: &root,
         kind: *kind,
-        publishes: (*kind == ClaimKind::Link).then_some(&index),
-        envelope: Some(envelope),
+        envelope,
     }))
 }
 
@@ -170,7 +167,7 @@ fn a_claim_that_names_the_present_address_and_component_counts_and_asks_no_store
 fn a_claim_for_another_repository_is_told_as_made_and_not_counted() {
     for kind in HELD {
         let claim = named(kind, &at(SITE), "web");
-        let told = told(&claim, &shop_that_took(Taken::default())).unwrap();
+        let told = told(&claim, &shop_that_holds(Taken::default())).unwrap();
         assert!(!told.counts, "{kind:?}");
         assert_eq!(told.made_by, Some(SignerId::new("builder")));
         assert_eq!(
@@ -220,55 +217,15 @@ fn a_claim_that_says_there_is_no_address_counts_only_where_there_is_none() {
 }
 
 #[test]
-fn a_claim_that_names_nothing_counts_only_where_the_store_took_it_first() {
-    for kind in [
-        ClaimKind::Link,
-        ClaimKind::Promotion,
-        ClaimKind::Report,
-        ClaimKind::PolicyChange,
-    ] {
-        let unnamed = claim(kind);
-        let before = shop_that_took(took("shop", &[&unnamed, &named(kind, &at(SHOP), "web")]));
-        assert!(told(&unnamed, &before).unwrap().counts, "{kind:?}");
-        let after = shop_that_took(took("shop", &[&named(kind, &at(SHOP), "web"), &unnamed]));
-        for late in [after, shop_that_took(Taken::default())] {
-            assert_eq!(
-                told(&unnamed, &late).unwrap().misnamed,
-                Some(Misnamed::NotNamed {
-                    read_for: SHOP.into(),
-                }),
-                "{kind:?}"
-            );
-        }
-    }
-}
-
-/// A build record and a layout policy are held in the registry alone, so
-/// each counts by its version's publish.
-#[test]
-fn a_versions_claim_that_names_nothing_counts_by_its_publish() {
-    let (old, new) = (
-        claim(ClaimKind::Link),
-        named(ClaimKind::Link, &at(SHOP), "web"),
-    );
-    for kind in [ClaimKind::Provenance, ClaimKind::LayoutPolicy] {
-        let before = shop_that_took(took("shop", &[&old, &new]));
-        assert!(told(&claim(kind), &before).unwrap().counts, "{kind:?}");
-        let after = shop_that_took(took("shop", &[&new]));
-        assert!(!told(&claim(kind), &after).unwrap().counts, "{kind:?}");
-    }
-}
-
-#[test]
 fn a_claim_that_names_an_earlier_address_counts() {
     let renamed = |taken: Taken| Own::of((|| Ok(Some(address(STORE))), move || Ok(taken.clone())));
     let of_shop = named(ClaimKind::Promotion, &at(SHOP), "web");
     let of_site = named(ClaimKind::Promotion, &at(SITE), "web");
-    let held = took("shop", &[&of_shop]);
+    let held = holds("shop", &[&of_shop]);
     assert!(told(&of_shop, &renamed(held.clone())).unwrap().counts);
     assert!(!told(&of_site, &renamed(held)).unwrap().counts);
     // A claim of another project that reached the store makes no address.
-    let strayed = took("shop", &[&of_site]);
+    let strayed = holds("shop", &[&of_site]);
     assert!(!told(&of_site, &renamed(strayed)).unwrap().counts);
 }
 
@@ -286,14 +243,11 @@ fn what_cannot_be_read_counts_nothing_and_refuses_nothing() {
         || Ok(Some(address(SHOP))),
         || {
             asked.set(asked.get() + 1);
-            Err(out_of_reach("what it took"))
+            Err(out_of_reach("the addresses"))
         },
     ));
-    for origin in [None, Some(at(SITE))] {
-        let claim = match &origin {
-            Some(origin) => named(ClaimKind::Promotion, origin, "web"),
-            None => claim(ClaimKind::Promotion),
-        };
+    let claim = named(ClaimKind::Promotion, &at(SITE), "web");
+    for _ in 0..2 {
         let not = told(&claim, &shop).unwrap_err();
         assert!(matches!(not, SeamError::Unreadable(_)), "{not}");
         assert!(not.to_string().contains("the disk is gone"), "{not}");
@@ -315,7 +269,8 @@ fn the_store_is_asked_once_for_every_claim() {
         },
     ));
     for _ in 0..3 {
-        assert!(!told(&claim(ClaimKind::Report), &shop).unwrap().counts);
+        let of_site = named(ClaimKind::Report, &at(SITE), "web");
+        assert!(!told(&of_site, &shop).unwrap().counts);
     }
     assert_eq!(asked.get(), 1);
 }
@@ -332,7 +287,7 @@ fn another_builders_build_record_and_a_fetch_are_held_to_no_name() {
     assert!(told(&theirs, &shop()).unwrap().counts);
     for build in [OUTPUT_BUILD, NOTES_BUILD] {
         theirs.body["buildDefinition"]["buildType"] = json!(build);
-        let own = shop_that_took(Taken::default());
+        let own = shop_that_holds(Taken::default());
         assert!(!told(&theirs, &own).unwrap().counts, "{build}");
     }
     let fetch = claim(ClaimKind::Fetch).naming(&Origin::NONE, None);
@@ -378,7 +333,6 @@ fn a_claim_that_no_listed_signer_made_is_asked_no_name() {
     let read_for = ReadFor {
         repository: &shop,
         component: Some(&web),
-        version: None,
     };
     let (told, made) = tell_for(
         &bound,
@@ -396,11 +350,10 @@ fn a_claim_that_no_listed_signer_made_is_asked_no_name() {
 #[test]
 fn a_refusal_names_the_claim_and_both_repositories() {
     let (envelope, _) = signed(&named(ClaimKind::Promotion, &at(SITE), "web"));
-    let shop = shop_that_took(Taken::default());
+    let shop = shop_that_holds(Taken::default());
     let read_for = ReadFor {
         repository: &shop,
         component: None,
-        version: None,
     };
     let words = held(&envelope, &read_for).unwrap_err().to_string();
     for named in [envelope.digest().as_str(), SHOP, SITE] {

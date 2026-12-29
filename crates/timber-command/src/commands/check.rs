@@ -1489,7 +1489,7 @@ kinds = [\"verdict\"]
             kind: ClaimKind::Provenance,
             revision: s.head.clone(),
             build: None,
-            body: Value::Null,
+            body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&s.head)] } }),
         };
         let provenance = job.sign(&provenance, &main).unwrap();
         fakes.store.attach(&digest, &provenance).unwrap();
@@ -1503,8 +1503,7 @@ kinds = [\"verdict\"]
             },
             from: None,
             predecessor: None,
-            asked_by: None,
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(Cause::Publish {
                 revision: s.head.clone(),
                 index: index.clone(),

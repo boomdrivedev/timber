@@ -112,7 +112,7 @@ impl<'a> Judge<'a> {
             revision,
             before,
         } = link;
-        if check::kind(envelope, promotion)? == Asker::Person {
+        if promotion.asker == Asker::Person {
             return Err(no_signed_head(format!("the person's move {digest}")));
         }
         let before = before.as_ref().map_err(|missing| {
@@ -134,7 +134,6 @@ impl<'a> Judge<'a> {
         let read_for = ReadFor {
             repository: &self.reader,
             component: Some(&listed.channel.component_name()),
-            version: Some(index),
         };
         names::held(envelope, &read_for)?;
         let of = Of { judge: self, index };

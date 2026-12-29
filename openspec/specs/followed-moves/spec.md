@@ -161,8 +161,6 @@ A move that names `person` SHALL be refused, naming the move's digest and
 what it lacks: a head of the publisher's store and ledger signed by a
 machine that the publisher's policy names
 (`a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record`).
-A move that names no asker's kind SHALL be refused as every check refuses
-it.
 
 #### Scenario: A member's move of stable
 
@@ -311,17 +309,10 @@ refuses (`a-follower-counts-a-followed-move-only-where-the-publishers-check-woul
 - **WHEN** a `ci` move is checked by an apply in the publishing repository and from its records alone, once with every claim, and once with each check failing in turn
 - **THEN** both count it, or both refuse it for the same reason
 
-### Requirement: A followed channel reads in either form
+### Requirement: A followed channel's index names its component
 
-The check SHALL read each move, policy record, index and claim that it is
-given in the form of before and in the form that stays, and SHALL count
-the two alike, but for a claim that names no repository after one that does
-(`verify-answers-a-claim-signed-under-timbers-old-type`).
-
-#### Scenario: A channel that changes form
-
-- **WHEN** a channel's first policy record, move, index and claims are in the form of before, and its second ones in the form that stays
-- **THEN** both moves count, oldest first
+The check SHALL read an index that it is given by the names that timber
+writes, and SHALL answer one that lacks a name unreadable.
 
 #### Scenario: An index with an annotation missing
 
@@ -363,35 +354,12 @@ that the repository had it.
 - **WHEN** the reader follows `acme/store`, and the chain's first move names `https://github.com/acme/shop`
 - **THEN** that move is refused for want of a signed head, naming that address
 
-### Requirement: A follower counts a move without the names by its chain
+### Requirement: A follower counts no record that names no repository
 
-The check SHALL count a move or a policy record that names no repository only
-where no record before it in its chain names one. The chain's own signed
-predecessors SHALL give the order.
+The check SHALL refuse a move or a policy record that names no repository,
+and a version's claim of timber's own that names none.
 
-#### Scenario: A chain that goes on
+#### Scenario: A build record that names none
 
-- **WHEN** the first two moves given name no repository, and the third names the one followed
-- **THEN** all three count
-
-#### Scenario: One after the names
-
-- **WHEN** a move that names no repository follows one that does
-- **THEN** it is refused, saying that it names no repository
-
-### Requirement: A follower counts a version's old claims by an old move
-
-The check SHALL count a version's claim that names no repository only where a
-move to that version, in the chain, comes before the first move that names
-one. Otherwise it SHALL refuse the move for want of a signed head, since what
-the publisher's store took first is not shown.
-
-#### Scenario: Back to an old version
-
-- **WHEN** a channel's first move, without the names, is to `0.1.0`, its second, with them, to `0.2.0`, and its third back to `0.1.0`, whose claims name no repository
-- **THEN** all three count
-
-#### Scenario: An old version first moved to late
-
-- **WHEN** a move that names its repository is to a version whose claims name none, and no earlier move is to it
-- **THEN** it is refused for want of a signed head
+- **WHEN** a move is to a version whose only build record, of timber's build type, names no repository
+- **THEN** the move is refused, saying that its build record names no repository

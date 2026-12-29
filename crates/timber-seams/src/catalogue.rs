@@ -1,39 +1,32 @@
-//! The types that a claim of each kind is signed under, and the layouts of
+//! The type that a claim of each kind is signed under, and the layouts of
 //! the public catalogue's kinds: SLSA's provenance and verification
 //! summary, and in-toto's test result and link
 //! (every-claim-takes-the-catalogued-kind-for-what-it-says).
 //!
-//! A claim of a catalogued kind holds the catalogue's predicate, whole, as
-//! its body. Its revision and its build are read out of that predicate, and
-//! each reader takes the catalogue's layout or timber's own of before. A
-//! member that the catalogue's layout has and timber's never had tells which
-//! of the two a body is. A catalogued claim that leaves that member out
-//! names no revision, so it counts for no version.
-//!
-//! timber signs each catalogued kind so, through the constructors here, which
-//! stand beside the readers that they are held to. A kind of timber's own that
-//! names its repository is signed under [`OWN`], `/v2` ([`crate::naming`]).
-//! timber signs nothing under the type of before
-//! ([`ClaimKind::predicate_type`]), and a claim of before keeps it.
+//! Each kind has one type and one layout. A claim of a catalogued kind holds
+//! the catalogue's predicate, whole, as its body, and its revision and its
+//! build are read out of that predicate; one that names no revision counts
+//! for no version. A claim of timber's own kind has its facts directly in the
+//! predicate, its revision and its repository among them ([`crate::naming`]).
 
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::{
-    naming, utc, BuildId, Claim, ClaimKind, Digest, InstallationName, Link, Revision, Suite,
-    TestOutcome, TestResult, PREDICATES,
+    utc, BuildId, Claim, ClaimKind, Digest, InstallationName, Link, Revision, Suite, TestOutcome,
+    TestResult,
 };
 
 /// SLSA's provenance: where an artifact came from.
 pub const PROVENANCE: &str = "https://slsa.dev/provenance/v1";
 /// SLSA's verification summary: whether a second build gave the same digest.
 pub const VERIFICATION_SUMMARY: &str = "https://slsa.dev/verification_summary/v1";
-/// in-toto's test result.
+/// in-toto's test result: a test of a version, or a run of checks.
 pub const TEST_RESULT: &str = "https://in-toto.io/attestation/test-result/v0.1";
 /// in-toto's link: a publish's, to its landing.
 pub const LINK: &str = "https://in-toto.io/attestation/link/v0.3";
-/// What the type of each kind of timber's own begins with; the kind follows,
-/// and `/v2` for a claim that names its repository or says that it has none,
-/// else `/v1`.
+/// What the type of each kind of timber's own begins with; the kind and
+/// `/v1` follow.
 pub const OWN: &str = "https://timber.dev/claim/";
 
 /// The builder that a provenance of timber's names.
@@ -43,26 +36,16 @@ pub const OUTPUT_BUILD: &str = "https://timber.dev/build/output/v1";
 /// The build type of the provenance of a version's notes.
 pub const NOTES_BUILD: &str = "https://timber.dev/build/notes/v1";
 /// What a rebuild was checked against, and the member of its verification
-/// summary that holds its revision and its build.
+/// summary that holds its revision, its build and its repository.
 pub const REBUILD: &str = "https://timber.dev/rebuild/v1";
 /// The entry that names the commit that a claim was made for.
 pub const SOURCE: &str = "source";
 /// The step that a publish's link names.
 pub const PUBLISH_STEP: &str = "publish";
 
-/// Where a claim's revision, build and body stand in its predicate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Layout {
-    /// timber's own: `{ revision, build, body }`, whose body holds the names
-    /// of its repository where it is `named`.
-    Own { named: bool },
-    /// A catalogued kind's, whose whole predicate is the body.
-    Catalogued,
-}
-
 /// The type of the catalogue that `kind` is signed under, none for a kind of
-/// timber's own.
-fn catalogued(kind: ClaimKind) -> Option<&'static str> {
+/// timber's own and for one that no claim is of.
+pub(crate) fn catalogued(kind: ClaimKind) -> Option<&'static str> {
     match kind {
         ClaimKind::Provenance => Some(PROVENANCE),
         ClaimKind::Rebuild => Some(VERIFICATION_SUMMARY),
@@ -70,9 +53,7 @@ fn catalogued(kind: ClaimKind) -> Option<&'static str> {
         ClaimKind::Link => Some(LINK),
         ClaimKind::Verdict
         | ClaimKind::Review
-        | ClaimKind::Acceptance
         | ClaimKind::Promotion
-        | ClaimKind::Carried
         | ClaimKind::LayoutPolicy
         | ClaimKind::Report
         | ClaimKind::PolicyChange
@@ -82,60 +63,25 @@ fn catalogued(kind: ClaimKind) -> Option<&'static str> {
     }
 }
 
-/// The type of the catalogue that a claim of `kind` with `body` is signed
-/// under: the kind's, where the body is the catalogue's predicate, and none for
-/// one of before or of timber's own. A body of before keeps its form, though it
-/// may hold a member of the catalogue's.
-pub(crate) fn laid_out(kind: ClaimKind, body: &Value) -> Option<&'static str> {
-    let is = match kind {
-        ClaimKind::Provenance => text(&body["buildDefinition"]["buildType"]).is_some(),
-        ClaimKind::Link => body.get("materials").is_some() && body.get("landing").is_none(),
-        ClaimKind::Test => is_test_result(body),
-        ClaimKind::Rebuild => is_summary(body),
-        _ => false,
-    };
-    catalogued(kind).filter(|_| is)
-}
-
-/// The type that stays of `kind`: the catalogue's where it has the kind,
-/// else timber's own; none for an acceptance, which is read only as it was
-/// signed before, and none for a check, which no claim is of.
-pub fn type_that_stays(kind: ClaimKind) -> Option<String> {
-    match (kind, catalogued(kind)) {
-        (ClaimKind::Acceptance | ClaimKind::Check, _) => None,
-        (_, Some(catalogued)) => Some(catalogued.into()),
-        (_, None) => Some(format!("{OWN}{}/v1", kind.name())),
+/// The predicate type of `kind`: the catalogue's where it has the kind, else
+/// timber's own; none for a kind that no claim is of
+/// ([`ClaimKind::CLAIMED`]).
+pub fn type_of(kind: ClaimKind) -> Option<String> {
+    if !ClaimKind::CLAIMED.contains(&kind) {
+        return None;
     }
-}
-
-/// The type that a claim of `kind`, one of timber's own, is signed under once
-/// it names its repository or says that it has none.
-pub(crate) fn named_type(kind: ClaimKind) -> String {
-    format!("{OWN}{}/v2", kind.name())
-}
-
-/// The kind that a statement of `predicate_type` is a claim of, and where
-/// its facts stand; none for a type that is no claim of timber's.
-pub(crate) fn kind_of(predicate_type: &str) -> Option<(ClaimKind, Layout)> {
-    let before = predicate_type
-        .strip_prefix(PREDICATES)
-        .and_then(|rest| rest.strip_suffix("/v1"));
-    ClaimKind::CLAIMED.into_iter().find_map(|kind| {
-        if before == Some(kind.name()) {
-            return Some((kind, Layout::Own { named: false }));
-        }
-        if naming::is_own(kind) && named_type(kind) == predicate_type {
-            return Some((kind, Layout::Own { named: true }));
-        }
-        if type_that_stays(kind).as_deref() != Some(predicate_type) {
-            return None;
-        }
-        let layout = match catalogued(kind) {
-            Some(_) => Layout::Catalogued,
-            None => Layout::Own { named: false },
-        };
-        Some((kind, layout))
+    Some(match catalogued(kind) {
+        Some(catalogued) => catalogued.into(),
+        None => format!("{OWN}{}/v1", kind.name()),
     })
+}
+
+/// The kind that a statement of `predicate_type` is a claim of; none for a
+/// type that is no claim of timber's.
+pub(crate) fn kind_of(predicate_type: &str) -> Option<ClaimKind> {
+    ClaimKind::CLAIMED
+        .into_iter()
+        .find(|kind| type_of(*kind).as_deref() == Some(predicate_type))
 }
 
 /// The revision and the build that `predicate`, a catalogued claim's of
@@ -143,10 +89,6 @@ pub(crate) fn kind_of(predicate_type: &str) -> Option<(ClaimKind, Layout)> {
 pub(crate) fn made_for(kind: ClaimKind, predicate: &Value) -> (Option<Revision>, Option<BuildId>) {
     let build = |named: &Value| text(named).map(BuildId::new);
     match kind {
-        // SLSA requires the build type, and it tells the layout from timber's.
-        ClaimKind::Provenance if text(&predicate["buildDefinition"]["buildType"]).is_none() => {
-            (None, None)
-        }
         ClaimKind::Provenance => (
             commit(&predicate["buildDefinition"]["resolvedDependencies"]).map(|(_, at)| at),
             build(&predicate["runDetails"]["metadata"]["invocationId"]),
@@ -203,8 +145,8 @@ pub fn digest_set(digest: &Digest) -> Value {
     json!({ digest.algorithm(): digest.hex() })
 }
 
-/// The predicate of `link` in in-toto's layout: the step, the landed
-/// revision, and each verdict's envelope in order, under a name of its own.
+/// The predicate of `link`: the step, the landed revision, and each verdict's
+/// envelope in order, under a name of its own.
 pub fn link(link: &Link) -> Value {
     let verdicts = link.verdicts.iter().enumerate().map(
         |(at, verdict)| json!({ "name": format!("verdict-{}", at + 1), "digest": digest_set(verdict) }),
@@ -217,10 +159,10 @@ pub fn link(link: &Link) -> Value {
     })
 }
 
-/// The digest of each verdict's envelope that `body` names, a link's in
-/// in-toto's layout: every material but the one that names the revision,
-/// in order. None for a body of another layout, a link of another step,
-/// and one with a material that names no such digest.
+/// The digest of each verdict's envelope that `body` names, a link's: every
+/// material but the one that names the revision, in order. None for a body
+/// with no materials, a link of another step, and one with a material that
+/// names no such digest.
 pub(crate) fn linked(body: &Value) -> Option<Vec<Digest>> {
     let materials = body.get("materials")?;
     if body["name"] != PUBLISH_STEP {
@@ -239,8 +181,8 @@ pub(crate) fn linked(body: &Value) -> Option<Vec<Digest>> {
         .collect()
 }
 
-/// The predicate of `result` in in-toto's layout, a test at `revision`, and
-/// of `build` where it has one.
+/// The predicate of `result`, a test at `revision`, and of `build` where it
+/// has one.
 pub fn test(result: &TestResult, revision: &Revision, build: Option<&BuildId>) -> Value {
     let named = [
         ("build", build.map(BuildId::as_str)),
@@ -261,26 +203,84 @@ pub fn test(result: &TestResult, revision: &Revision, build: Option<&BuildId>) -
     json!({ "result": result.result, "configuration": [entry] })
 }
 
-/// Whether `body` is a test's in in-toto's layout, which a claim of before
-/// never is.
-pub(crate) fn is_test_result(body: &Value) -> bool {
-    body.get("configuration").is_some()
+/// in-toto's Test Result, the one reader of it: what a test of a version, or
+/// a run of checks, came to. A member that it does not know is passed over,
+/// as in-toto asks.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tested {
+    pub result: TestOutcome,
+    pub configuration: Vec<Configured>,
+    #[serde(default)]
+    pub passed_tests: Vec<String>,
+    #[serde(default)]
+    pub warned_tests: Vec<String>,
+    #[serde(default)]
+    pub failed_tests: Vec<String>,
 }
 
-/// The result that `body` holds, a test's in in-toto's layout: its suite
-/// and installation as the entry that names its revision is annotated.
-/// None for a result that is not one of in-toto's words.
+/// An entry of a Test Result's configuration: what was tested, or what ran
+/// the test.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Configured {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub digest: Committed,
+    #[serde(default)]
+    pub annotations: Annotated,
+}
+
+/// The digest of a [`Configured`] entry that names a commit.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Committed {
+    #[serde(default)]
+    pub git_commit: Option<Revision>,
+}
+
+/// What timber reads of a [`Configured`] entry's annotations: a test's build,
+/// suite and installation, and whether a run pushed its files and when it
+/// ended.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Annotated {
+    #[serde(default)]
+    pub build: Option<BuildId>,
+    #[serde(default)]
+    pub suite: Option<Suite>,
+    #[serde(default)]
+    pub installation: Option<InstallationName>,
+    #[serde(default)]
+    pub pushed: Option<bool>,
+    #[serde(default)]
+    pub at: Option<String>,
+}
+
+impl Tested {
+    /// The one entry of its configuration named `name`; or how many there
+    /// are.
+    pub fn entry(&self, name: &str) -> Result<&Configured, usize> {
+        let named = |entry: &&Configured| entry.name.as_deref() == Some(name);
+        let mut entries = self.configuration.iter().filter(named);
+        match (entries.next(), entries.count()) {
+            (Some(one), 0) => Ok(one),
+            (first, more) => Err(more + usize::from(first.is_some())),
+        }
+    }
+}
+
+/// The result that `body` holds, a test's: its suite and its installation as
+/// the entry that names its revision is annotated. None for a result that is
+/// not one of in-toto's words.
 pub(crate) fn tested(body: &Value) -> Option<TestResult> {
-    let result: TestOutcome = serde_json::from_value(body["result"].clone()).ok()?;
-    let configuration = &body["configuration"];
-    let annotated = |name: &str| {
-        let (at, _) = commit(configuration)?;
-        text(&configuration[at]["annotations"][name])
-    };
+    let tested: Tested = serde_json::from_value(body.clone()).ok()?;
+    let annotated = commit(&body["configuration"])
+        .and_then(|(at, _)| tested.configuration.get(at))
+        .map(|entry| &entry.annotations);
     Some(TestResult {
-        result,
-        suite: annotated("suite").map(Suite::new),
-        installation: annotated("installation").map(InstallationName::new),
+        result: tested.result,
+        suite: annotated.and_then(|a| a.suite.clone()),
+        installation: annotated.and_then(|a| a.installation.clone()),
     })
 }
 
@@ -326,31 +326,20 @@ pub fn rebuild(rebuild: &Rebuild) -> Value {
     })
 }
 
-/// Whether `body` is a rebuild's in SLSA's layout, which a claim of before
-/// never is.
-fn is_summary(body: &Value) -> bool {
-    body.get("verificationResult").is_some() || body.get(REBUILD).is_some()
-}
-
 /// Whether `claim` is a rebuild whose second build gave the artifact's
-/// digest: in SLSA's layout, where the summary passed the policy
-/// [`REBUILD`], since a summary of another policy says nothing of a
-/// rebuild; in the form of before, where it says so.
+/// digest: where the summary passed the policy [`REBUILD`], since a summary
+/// of another policy says nothing of a rebuild.
 pub fn matched(claim: &Claim) -> bool {
     let body = &claim.body;
-    if claim.kind != ClaimKind::Rebuild {
-        return false;
-    }
-    if is_summary(body) {
-        return body["verificationResult"] == "PASSED" && body["policy"]["uri"] == REBUILD;
-    }
-    body["matched"] == true
+    claim.kind == ClaimKind::Rebuild
+        && body["verificationResult"] == "PASSED"
+        && body["policy"]["uri"] == REBUILD
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Envelope, Promotion, Signature, SignerId, IN_TOTO};
+    use crate::{Envelope, Signature, SignerId, IN_TOTO};
 
     const COMMIT: &str = "4f2a9c1d5e6b7a8f9012345678901234567890ab";
 
@@ -476,7 +465,7 @@ mod tests {
                     body: predicate,
                 })
             );
-            assert_eq!(type_that_stays(kind).as_deref(), Some(predicate_type));
+            assert_eq!(type_of(kind).as_deref(), Some(predicate_type));
         }
     }
 
@@ -544,38 +533,8 @@ mod tests {
         }
     }
 
-    /// A claim of before that is made again is one of before, though it holds a
-    /// member that the catalogue's layout has.
-    #[test]
-    fn names_lasting_claim_of_before_keeps_its_type() {
-        let source = json!([{ "name": "source", "digest": { "gitCommit": COMMIT } }]);
-        for (kind, body) in [
-            (
-                ClaimKind::Provenance,
-                json!({ "output": "web", "buildDefinition": { "resolvedDependencies": source } }),
-            ),
-            (
-                ClaimKind::Link,
-                json!({ "landing": { "verdicts": [] }, "name": "publish", "materials": source }),
-            ),
-            (ClaimKind::Test, json!({ "result": "PASSED" })),
-            (ClaimKind::Rebuild, json!({ "matched": true })),
-        ] {
-            let claim = Claim {
-                subject: artifact(),
-                kind,
-                revision: Revision::new(COMMIT),
-                build: None,
-                body: body.clone(),
-            };
-            let predicate = json!({ "revision": COMMIT, "body": body });
-            assert_eq!(claim.predicate_type(), kind.predicate_type());
-            assert_eq!(read(&kind.predicate_type(), &predicate), Some(claim));
-        }
-    }
-
-    /// Each kind of timber's own reads under its type at `timber.dev`, as
-    /// it reads under the type of before.
+    /// Each kind of timber's own reads under its type at `timber.dev`, its
+    /// revision and its build beside its facts.
     #[test]
     fn claim_form_reads_each_kind_of_timbers_own_by_its_type() {
         let own = [
@@ -585,49 +544,36 @@ mod tests {
             ("policy_change", ClaimKind::PolicyChange),
             ("policy_landing", ClaimKind::PolicyLanding),
             ("fetch", ClaimKind::Fetch),
-            ("review", ClaimKind::Review),
-            ("carried", ClaimKind::Carried),
-            ("verdict", ClaimKind::Verdict),
         ];
-        let predicate = json!({ "revision": COMMIT, "build": "b7e1", "body": { "a": [1] } });
+        let predicate = json!({ "repository": null, "revision": COMMIT, "build": "b7e1", "a": 1 });
         for (name, kind) in own {
-            let stays = read(&format!("https://timber.dev/claim/{name}/v1"), &predicate);
-            let claim = stays.as_ref().unwrap_or_else(|| panic!("{name} reads"));
+            let claim = read(&format!("https://timber.dev/claim/{name}/v1"), &predicate)
+                .unwrap_or_else(|| panic!("{name} reads"));
             assert_eq!(claim.kind, kind);
             assert_eq!(claim.revision, Revision::new(COMMIT));
             assert_eq!(claim.build, Some(BuildId::new("b7e1")));
-            assert_eq!(claim.body, json!({ "a": [1] }));
-            assert_eq!(stays, read(&kind.predicate_type(), &predicate), "{name}");
+            assert_eq!(claim.body, json!({ "repository": null, "a": 1 }));
         }
-        // Four of the catalogue's, and an acceptance, are the rest.
-        assert_eq!(own.len() + 5, ClaimKind::CLAIMED.len());
+        // Four of the catalogue's are the rest.
+        assert_eq!(own.len() + 4, ClaimKind::CLAIMED.len());
     }
 
-    /// A type that timber never signs is no claim of its own.
+    /// A type that timber does not sign is no claim of its.
     #[test]
-    fn claim_form_reads_no_type_that_timber_never_signs() {
-        let predicate = json!({ "revision": COMMIT, "body": {} });
+    fn claim_form_reads_no_type_that_timber_does_not_sign() {
+        let predicate = json!({ "repository": null, "revision": COMMIT });
         for predicate_type in [
             "https://timber.dev/claim/provenance/v1",
-            "https://timber.dev/claim/acceptance/v1",
-            "https://timber.dev/claim/rebuild/v1",
-            "https://timber.dev/claim/test/v1",
-            "https://timber.dev/claim/link/v1",
+            "https://timber.dev/claim/verdict/v1",
             "https://timber.dev/claim/check/v1",
             "https://timber.dev/claim/promotion/v2",
-            "https://timber.dev/claim/promotion/v3",
             "https://timber.dev/claim/promotion",
+            "https://example.com/claim/promotion/v1",
             "https://slsa.dev/provenance/v0.2",
             "https://in-toto.io/attestation/test-result/v0.2",
         ] {
             assert_eq!(read(predicate_type, &predicate), None, "{predicate_type}");
         }
-        assert_eq!(type_that_stays(ClaimKind::Acceptance), None);
-        assert_eq!(type_that_stays(ClaimKind::Check), None);
-        assert_eq!(
-            read(&ClaimKind::Acceptance.predicate_type(), &predicate).map(|c| c.kind),
-            Some(ClaimKind::Acceptance)
-        );
     }
 
     /// The revision is the commit of the entry `source`, or of the one
@@ -647,7 +593,7 @@ mod tests {
             }
             entry
         };
-        let policy = json!({ "name": "policy", "digest": sha256("[acceptance]") });
+        let policy = json!({ "name": "policy", "digest": sha256("[channels]") });
         let (this, none) = (Revision::new(COMMIT), Revision::new(""));
 
         assert_eq!(named(json!([commit(None, COMMIT)])), this);
@@ -758,11 +704,6 @@ mod tests {
             &|p| p["policy"]["uri"] = json!("https://example.com/policy")
         ));
         assert!(!of(&|p| p["policy"] = json!({})));
-        // A member of timber's form of before says nothing in SLSA's layout.
-        assert!(!of(&|p| {
-            p["verificationResult"] = json!("FAILED");
-            p["matched"] = json!(true);
-        }));
 
         let made = Rebuild {
             revision: Revision::new(COMMIT),
@@ -784,14 +725,6 @@ mod tests {
         assert_eq!(claim.revision, Revision::new(COMMIT));
         assert_eq!(claim.build, None);
         assert!(!matched(&claim));
-
-        let before = |body: Value| {
-            let predicate = json!({ "revision": COMMIT, "build": "b7e1", "body": body });
-            matched(&read(&ClaimKind::Rebuild.predicate_type(), &predicate).unwrap())
-        };
-        assert!(before(json!({ "matched": true })));
-        assert!(!before(json!({ "matched": false })));
-        assert!(!before(json!({})));
     }
 
     /// A summary that names another policy and no rebuild's member is no
@@ -808,81 +741,5 @@ mod tests {
         .unwrap();
         assert!(!matched(&claim));
         assert_eq!(claim.revision, Revision::new(""));
-    }
-
-    /// The member that tells a catalogued body from one of before is one that
-    /// it cannot do without: a claim under the catalogue's type that leaves
-    /// it out, and holds the members of before in its place, names no
-    /// revision, so it counts for no version.
-    #[test]
-    fn claim_form_told_by_a_member_that_no_catalogued_claim_leaves_out() {
-        let mut no_build_type = provenance();
-        let definition = no_build_type["buildDefinition"].as_object_mut().unwrap();
-        definition.remove("buildType");
-        no_build_type["notes"] = json!({ "component": "web" });
-        let landing = json!({ "name": "publish", "landing": { "verdicts": [] } });
-        let named = [
-            (PROVENANCE, no_build_type),
-            (LINK, landing),
-            (TEST_RESULT, json!({ "result": "PASSED", "suite": "e2e" })),
-            (VERIFICATION_SUMMARY, json!({ "matched": true })),
-        ]
-        .map(|(of, predicate)| (of, read(of, &predicate).unwrap().revision));
-        let none = Revision::new("");
-        assert_eq!(
-            named,
-            [PROVENANCE, LINK, TEST_RESULT, VERIFICATION_SUMMARY].map(|of| (of, none.clone()))
-        );
-    }
-
-    /// A member of timber's form of before, added to a catalogued body, does
-    /// not change how the body reads.
-    #[test]
-    fn claim_form_told_the_same_with_a_member_of_before_added() {
-        let with = |mut predicate: Value, name: &str, value: Value| {
-            predicate[name] = value;
-            predicate
-        };
-        let link = with(landed(), "landing", json!({ "verdicts": [] }));
-        assert_eq!(
-            Link::of(&read(LINK, &link).unwrap()),
-            Link::of(&read(LINK, &landed()).unwrap())
-        );
-        let tested = with(e2e(), "suite", json!("smoke"));
-        assert_eq!(
-            TestResult::of(&read(TEST_RESULT, &tested).unwrap()),
-            TestResult::of(&read(TEST_RESULT, &e2e()).unwrap())
-        );
-        let mut other = with(summary(), "matched", json!(true));
-        other["policy"]["uri"] = json!("https://example.com/policy");
-        assert!(!matched(&read(VERIFICATION_SUMMARY, &other).unwrap()));
-    }
-
-    /// A promotion that stays follows one signed before by its envelope's
-    /// digest, so the two are one chain.
-    #[test]
-    fn claim_form_reads_a_promotion_that_follows_one_of_before() {
-        let before =
-            Envelope::read(include_bytes!("../tests/signed_before/promotion.json")).unwrap();
-        let first = Promotion::of(&Claim::from_envelope(&before).unwrap()).unwrap();
-        let next = json!({
-            "channel": first.channel,
-            "component": first.component,
-            "to": { "version": "1.5.0", "index": artifact() },
-            "from": first.to,
-            "predecessor": before.digest(),
-            "asker": "ci",
-            "policy": { "revision": COMMIT, "claims": [] },
-            "at": "2025-12-25T00:00:00Z",
-        });
-        let claim = read(
-            "https://timber.dev/claim/promotion/v1",
-            &json!({ "revision": COMMIT, "body": next }),
-        )
-        .unwrap();
-        let next = Promotion::of(&claim).unwrap();
-        assert_eq!(next.predecessor, Some(before.digest()));
-        assert_eq!(next.from, Some(first.to));
-        assert!(next.at > first.at);
     }
 }

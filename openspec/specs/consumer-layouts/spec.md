@@ -380,29 +380,22 @@ SHALL be read from the store.
 - **WHEN** a served layout is asked for a version the store names and the policy admits, which requires nothing of the family
 - **THEN** the answer is that version held, and the store was asked about that version alone
 
-### Requirement: A promotion that names no asker's kind admits no version
+### Requirement: Only a promotion about the index admits a version
 
 A promotion attached to a version's index SHALL count toward a promotion
 the policy requires only where its body is a promotion's, about that
-index, and names its asker's kind, `ci` or `person`, before its
-signature is told (`move-checks`, `offering-is-never-trusting`). A
-version that no other promotion satisfies SHALL be refused naming the
-promotion as the claim found wanting, its words naming each promotion
-that names no kind.
+index (`move-checks`, `offering-is-never-trusting`). A version that no
+other promotion satisfies SHALL be refused naming the promotion as the
+claim found wanting.
 
-#### Scenario: A promotion that names no asker's kind
+#### Scenario: A promotion that counts
 
-- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs a version whose index carries no layout-policy claim and one promotion by `ci`, whose body names no asker's kind
-- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `ci`, its words name that promotion's claim and that it names no asker's kind, and the layout does not hold the version
-
-#### Scenario: A promotion that names its asker's kind
-
-- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs for `main` a version whose index carries no layout-policy claim and one promotion by `ci`, whose body names `ci` as its asker's kind, made in a run on `main`, each artifact of whose index carries `ci`'s provenance made in a run on `main` at the version's revision
+- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs for `main` a version whose index carries no layout-policy claim and one promotion by `ci`, which names `ci` as its asker's kind, made in a run on `main`, each artifact of whose index carries `ci`'s provenance made in a run on `main` at the version's revision
 - **THEN** the version is held under the given at the consumer's revision
 
 #### Scenario: A claim of the promotion's kind whose body is no promotion's
 
-- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs a version whose index carries a claim of the promotion's kind by `ci` whose body is not a promotion's
+- **WHEN** a consumer whose file names `ci` for promotion and holds no layout line syncs a version whose index carries a claim of the promotion's kind by `ci` whose body is not a promotion's, as one that names no asker's kind
 - **THEN** the version is refused naming the promotion as the claim found wanting, and the claim stays attached as it was
 
 ### Requirement: A layout counts a `ci` promotion by an executor that its policy names
@@ -585,9 +578,9 @@ counted move reached it, and never with no policy (core.17).
 - **WHEN** a consumer whose file names one signer, `laptop`, for provenance, none for promotion and no layout line, on a host whose own signer is `box`, syncs a version whose index carries a promotion by `laptop` and one whose index carries a promotion by `box` that counts as its move
 - **THEN** the version `box` moved is held under the given at the consumer's revision, and the other is refused naming the promotion, checked against the host's trusted signers and not `laptop`
 
-#### Scenario: An acceptance and no promotion
-- **WHEN** a consumer with no policy file, on a host that trusts `gate`, syncs a version whose index carries no layout-policy claim, an acceptance by `gate` and no promotion
-- **THEN** the version is refused naming the promotion as the claim found wanting, and the acceptance stays attached and counts for nothing
+#### Scenario: Another claim and no promotion
+- **WHEN** a consumer with no policy file, on a host that trusts `gate`, syncs a version whose index carries no layout-policy claim, a test by `gate` and no promotion
+- **THEN** the version is refused naming the promotion as the claim found wanting, and the test stays attached
 
 #### Scenario: A host that trusts no signer
 - **WHEN** a consumer with no policy file syncs on a host whose bindings file names no `[signing]` and no `[trust]`
@@ -645,20 +638,14 @@ only where they name one component.
 - **WHEN** a version's build record names `lib` and its only move names `web`
 - **THEN** the version is refused, naming both components
 
-### Requirement: A layout counts old claims by the drive's own records
+### Requirement: A layout counts no claim that names no repository
 
-A layout SHALL count a version's claim that names no repository only where
-the consumer's drive holds records of the repository that the version's index
-names, and took the version's publish, or a move to it, before the first that
-has the names. A drive that holds none SHALL refuse the version, saying that
-its publisher is to publish it again.
+A layout SHALL count a version's claim of timber's own kinds only where it
+names its repository, whatever records the consumer's drive holds. A version
+whose claims name none SHALL be refused, saying that its publisher is to
+publish it again.
 
-#### Scenario: A publisher of the same drive
+#### Scenario: A build record that names none
 
-- **WHEN** the drive took the publish of `acme/ui`'s `1.0.0` before any that names a repository, and a checkout of `acme/shop` pins it
-- **THEN** the layout holds it
-
-#### Scenario: A publisher of another drive
-
-- **WHEN** the consumer's drive holds no record of the publisher's repository, and the version's claims name none
-- **THEN** the version is refused, saying that its claims name no repository
+- **WHEN** a version's only build record, of timber's build type, names no repository
+- **THEN** the version is refused, saying that its claim names no repository

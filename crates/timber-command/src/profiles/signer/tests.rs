@@ -588,7 +588,7 @@ mod own {
         let (key, _) = key_and_public_half(dir.path());
         let claim = Claim {
             subject: Digest::of(b"an index"),
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Provenance,
             revision: Revision::new("4f2a9c1"),
             build: None,
             body: json!({}),
@@ -598,7 +598,7 @@ mod own {
         // Read with the private key gone: the public half alone verifies.
         fs::remove_file(&key).unwrap();
         let mut trusted = own(Some(&signing(&key))).unwrap().unwrap();
-        trusted.kinds = vec![ClaimKind::Acceptance];
+        trusted.kinds = vec![ClaimKind::Provenance];
         let made = HostKey::verifying()
             .verify(&envelope, std::slice::from_ref(&trusted), SignedAs::Claim)
             .unwrap();

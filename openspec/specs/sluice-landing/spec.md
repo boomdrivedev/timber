@@ -41,13 +41,12 @@ set, neither absent nor unreadable (78; sluice ADR 0032).
 
 ### Requirement: A replayed result is carried as the pass that ran
 
-For a passing result its record marks replayed, verdicts-of SHALL answer
-every signed pass of the same check, key and system by a run that was not a
-replay, from the combination that ran it, under whichever signer's ref it was
-found, each as made and naming where it was found (C.5; sluice 108). Each
-SHALL carry the signed replays that it answers. Which of those count is the
-policy's, never the landing's (9, 104, core.7). A replay with no such pass
-SHALL give no verdict.
+For a result its record marks replayed, which gives no outcome of its own,
+verdicts-of SHALL answer every signed pass of the same check, key and system,
+from the run that ran it, under whichever signer's ref it was found, each as
+made and naming where it was found (C.5; sluice 108). Each SHALL carry the
+signed replays that it answers. Which count is the policy's, never the
+landing's (9, 104, core.7). A replay with no such pass SHALL give no verdict.
 
 #### Scenario: A replay of an earlier landing's pass
 
@@ -67,22 +66,21 @@ SHALL give no verdict.
 ### Requirement: Every envelope is carried whole
 
 Each verdict SHALL carry the record it was found in whole, as sluice
-wrote it: a host's envelope, its payload type, payload and every
-signature with its key id; a pool's bundle, every byte, its verification
-material among them, never its envelope alone. Each verdict SHALL say
+wrote it: the envelope, every byte, its payload type, payload and every
+signature with its signer, its key id and its material. Each verdict SHALL say
 where it was found: the remote, the signer's ref and the record's path
 (12, C.5, core.8). The landing SHALL verify no signature and sign
 nothing.
 
 #### Scenario: The envelope as sluice wrote it
 
-- **WHEN** a verdict's envelope from a host's record is written back in DSSE's own form
-- **THEN** it holds the same payload type, payload, key ids and signatures as the record sluice wrote
+- **WHEN** a verdict's envelope from a host's record is written back
+- **THEN** its bytes are those of the record sluice wrote
 
-#### Scenario: A pool's bundle kept whole
+#### Scenario: A pool's record kept whole
 
-- **WHEN** a verdict's envelope from a pool's record is written back as sluice wrote it
-- **THEN** its bytes are the bundle's, byte for byte, the verification material and the newline after the JSON among them
+- **WHEN** a verdict's envelope from a pool's record is written back
+- **THEN** its bytes are the record's, byte for byte, the verification material and the newline after the JSON among them
 
 ### Requirement: A landing that cannot be reached is unreadable
 
@@ -117,42 +115,61 @@ fetched among them (93, core.33).
 - **WHEN** sluice itself lands a revision of a scratch repository whose gate requires one moon task, signing as `box`
 - **THEN** landed answers landed, and verdicts-of answers that task's verdict by `box` with moon's hash, carrying the envelope sluice wrote under `refs/sluice/runs/box`
 
-### Requirement: A run record is read in either of sluice's forms
+### Requirement: A run record is a Test Result in a DSSE envelope
 
-The landing SHALL read a run record in either form sluice writes: a
-host's bare DSSE envelope, and a pool's Sigstore bundle of
-`application/vnd.dev.sigstore.bundle.v0.3+json`, whose `dsseEnvelope`
-holds the statement and its one signature. Both forms of one statement
-SHALL read to the same run and envelope
-(`a-run-record-is-an-in-toto-statement-in-a-dsse-envelope@bdfb16bfbf00`).
+A run record SHALL be an envelope in DSSE's own form, a host's and a pool's
+alike, each signature naming the signer whose ref holds it under `signer`, and
+a pool's carrying Sigstore's verification material under `material`. Its
+payload SHALL be an in-toto statement of the type
+`https://in-toto.io/attestation/test-result/v0.1`
+(`every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue`,
+`a-run-record-is-an-in-toto-statement-in-a-dsse-envelope@bdfb16bfbf00`).
 
-#### Scenario: Both forms of one statement
+#### Scenario: A host's record and a pool's
 
-- **WHEN** a pool's bundle, and a bare envelope that holds the bundle's own `dsseEnvelope`, are read
-- **THEN** both read to the same run and the same envelope, but for the bundle that the pool's signature carries
+- **WHEN** a host's record and a pool's hold one statement
+- **THEN** both read to the same run
 
-### Requirement: A bundle sluice does not write is unreadable
+#### Scenario: A signature that names another signer
 
-A bundle of another media type, a bundle with no DSSE envelope, and a
-bundle whose envelope holds other than one signature SHALL each be
-unreadable, naming the remote, the signer's ref and the record's path,
-and saying what the bundle lacks
+- **WHEN** a record in the ref of `box` has a signature whose `signer` is `forge`
+- **THEN** it is unreadable, naming the record, `forge` and `box`
+
+### Requirement: A run lists each check that ran and names its commit
+
+`passedTests` and `failedTests` of a run's statement SHALL list each check that
+ran by its subject's name. `configuration` SHALL hold the entry `combination`,
+whose `digest.gitCommit` is the commit that the run is for, and the entry
+`executor`, whose `annotations` say when the run ended and whether it pushed its
+files.
+
+#### Scenario: A run of two checks
+
+- **WHEN** `test@linux-x64` is in `passedTests` and `lint@linux-x64` in `failedTests`
+- **THEN** the run reads to a pass of `test` and a fail of `lint` for the commit of `combination`
+
+### Requirement: A record that is no run is unreadable
+
+A record that is no DSSE envelope, a Sigstore bundle among them, and one whose
+statement is of another type, whose lists and subjects disagree, or whose
+`configuration` lacks an entry SHALL each be unreadable, naming the remote,
+the signer's ref and the record's path, and saying what is wrong with it
 (`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
 
-#### Scenario: A bundle of another media type
+#### Scenario: A Sigstore bundle
 
-- **WHEN** a record is a bundle of `application/vnd.dev.sigstore.bundle.v0.2+json`
-- **THEN** it is unreadable, naming the remote, the signer's ref and the record's path, and saying that the bundle is of v0.2 and not of v0.3
+- **WHEN** a record is a bundle of `application/vnd.dev.sigstore.bundle.v0.3+json`
+- **THEN** it is unreadable, naming the remote, the signer's ref and the record's path, and saying that the record is not a DSSE envelope
 
-#### Scenario: A bundle without its envelope
+#### Scenario: A check with no outcome
 
-- **WHEN** a record is a bundle that holds a `messageSignature` and no `dsseEnvelope`
-- **THEN** it is unreadable, naming the record, and saying that the bundle holds no DSSE envelope
+- **WHEN** a subject is a check that neither list names and that is not marked replayed
+- **THEN** the record is unreadable, naming the record and the check
 
-#### Scenario: A bundle of two signatures
+#### Scenario: A replayed check with an outcome
 
-- **WHEN** a record is a bundle whose envelope holds two signatures
-- **THEN** it is unreadable, naming the record, and saying that the envelope holds 2 signatures and not one
+- **WHEN** a subject marked replayed is in `passedTests`
+- **THEN** the record is unreadable, naming the record and the check
 
 ### Requirement: The results at a revision are the signed records under it
 
@@ -375,27 +392,21 @@ and SHALL then answer as where the remote does not answer
 
 ### Requirement: A signed run that names its files is read
 
-The landing SHALL read a signed run whose results name in `files` the
-files that their checks made, each by its name with the SHA-256 of its
-bytes, and which says in `pushed` whether the run pushed them, in either
-of sluice's forms
-(`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). A
-run with neither SHALL read as it does without this requirement.
+The landing SHALL read a signed run whose checks made files: each file a
+subject after its check's, by its name with the SHA-256 of its bytes, and
+`pushed` among the executor's annotations, which says whether the run pushed
+them (`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). A
+run MAY name none.
 
-#### Scenario: A host's run that names a file
+#### Scenario: A run that names a file
 
-- **WHEN** a record is sluice's example, an envelope over a run whose `cli:build` passed and names one file, whose `cli:lint` passed, whose `cli:test` failed, whose `site:archive` was replayed, and whose `pushed` is true
-- **THEN** it reads, with those four results, that file and its digest on `cli:build`, and `pushed` true
-
-#### Scenario: A pool's run that names a file
-
-- **WHEN** a record is a Sigstore bundle whose `dsseEnvelope` is that example
-- **THEN** it reads to the same run as the bare envelope, and its signature carries the bundle whole
+- **WHEN** a record holds a run whose `cli:build` passed and made one file, whose `cli:lint` passed, whose `cli:test` failed, whose `site:archive` was replayed, and whose `pushed` is true
+- **THEN** it reads, with those four results, that file and its digest on `cli:build`, no outcome for `site:archive`, and `pushed` true
 
 #### Scenario: A run with neither
 
-- **WHEN** a record holds a run with no `files` and no `pushed`
-- **THEN** it reads to the same results, and is refused on the same subjects, as before
+- **WHEN** a record holds a run with no file's subject and no `pushed`
+- **THEN** it reads to its results alone
 
 ### Requirement: Each file is named by its check's key
 
@@ -408,22 +419,22 @@ path, the check and the file
 
 #### Scenario: A file named for another check's key
 
-- **WHEN** `cli:build`'s result names a file whose name starts with the key of `cli:lint`, and the subjects agree
+- **WHEN** `cli:build`'s result names a file whose name starts with the key of `cli:lint`
 - **THEN** the record is unreadable, naming `cli:build` and the file
 
 #### Scenario: A name in another form
 
-- **WHEN** a result names `<its key>/web.js`, `<its key>.`, `<its key>-web` or `<its key>.tar gz`, and the subjects agree
+- **WHEN** a result names `<its key>/web.js`, `<its key>.`, `<its key>-web` or `<its key>.tar gz`
 - **THEN** the record is unreadable, naming the check and the file
 
 #### Scenario: A digest in another form
 
-- **WHEN** a result gives a file a digest of 63 hex digits, or one with an uppercase digit, and the subjects agree
+- **WHEN** a result gives a file a digest of 63 hex digits, or one with an uppercase digit
 - **THEN** the record is unreadable, naming the check and the file
 
 ### Requirement: Only a check that ran and passed names files
 
-A result that failed, or that its record marks replayed, SHALL name no
+A check that failed, or that its record marks replayed, SHALL have no
 file, and a run SHALL name one file once
 (`a-run-ends-with-the-push-of-its-cache-entries@ee8b1cb91132`, point 3).
 A record that breaks either SHALL be unreadable, naming the record and
@@ -431,24 +442,24 @@ the file or the check.
 
 #### Scenario: A failed check that names a file
 
-- **WHEN** a run's `cli:test` failed and names a file under its key, and the subjects agree
+- **WHEN** a run's `cli:test` failed and names a file under its key
 - **THEN** the record is unreadable, naming `cli:test`
 
 #### Scenario: A replayed check that names a file
 
-- **WHEN** a run's `site:archive` was replayed and names a file under its key, and the subjects agree
+- **WHEN** a run's `site:archive` was replayed and names a file under its key
 - **THEN** the record is unreadable, naming `site:archive`
 
 #### Scenario: One file named by two results
 
-- **WHEN** two results of a run hold one key and both name `<key>.tar.gz`, and the subjects agree
+- **WHEN** two results of a run hold one key and both name `<key>.tar.gz`
 - **THEN** the record is unreadable, naming the file
 
 ### Requirement: A run says whether it pushed its files
 
-A run in which a result names a file SHALL say in `pushed` whether it
-pushed them, true or false, and a run whose results name none SHALL have
-no `pushed`
+A run that names a file SHALL say in `pushed`, among the annotations of its
+`executor`, whether it pushed its files, true or false, and a run that names
+none SHALL have no `pushed`
 (`a-run-ends-with-the-push-of-its-cache-entries@ee8b1cb91132`, point 4).
 A record that breaks either SHALL be unreadable, naming the record and
 saying which.
@@ -465,25 +476,30 @@ saying which.
 
 ### Requirement: A run's subjects are its results and their files
 
-A signed run's subjects SHALL be, for each result in order, its check's
-and then one for each file it names, in the byte order of the names, each
-named as the file is and holding the file's digest. A record with any
-other subjects SHALL be unreadable, naming the record.
+A signed run's subjects SHALL be each check, named `<check>@<system>` with its
+key as the digest, and after a check each file that it made, named as the file
+is with the file's digest. Every check of a run SHALL name one system. A
+record with any other subjects SHALL be unreadable, naming the record.
 
 #### Scenario: Two files of one check
 
-- **WHEN** a result names two files, and their subjects follow its check's in the byte order of their names
-- **THEN** the record reads
+- **WHEN** a check made two files, and their subjects follow its own
+- **THEN** the record reads, with both files on that check
 
-#### Scenario: Subjects that say other than the results
+#### Scenario: A file before any check
 
-- **WHEN** a statement has a subject that no result names, a file's subject with another digest, no subject for a named file, a file's subject before its check's, or two files' subjects out of the byte order of their names
-- **THEN** the record is unreadable, saying that the statement's subjects are not its results and their files
+- **WHEN** a statement's first subject is a file
+- **THEN** the record is unreadable, saying that the file comes before any check
+
+#### Scenario: One check twice
+
+- **WHEN** two subjects have one check's name
+- **THEN** the record is unreadable, naming it
 
 ### Requirement: Naming files changes no verdict and no publish
 
 Verdicts-of SHALL answer for a run that names its files the verdicts that
-it answers for the same run with no `files` and no `pushed`, whatever
+it answers for the same run with no file and no `pushed`, whatever
 `pushed` says, each carrying its own record's envelope; where `pushed` is
 true, each SHALL also give the digests of its result's files. A publish
 over such a landing, whose signer the policy lists for each check, SHALL
@@ -492,7 +508,7 @@ by those digests, and of any other by its build identity.
 
 #### Scenario: The same verdicts
 
-- **WHEN** verdicts-of is answered from sluice's example, from its bundle, from the same run with `pushed` false, and from the same run with no `files` and no `pushed`
+- **WHEN** verdicts-of is answered from a host's record that names its files, from a pool's of the same run, from the same run with `pushed` false, and from the same run with no file and no `pushed`
 - **THEN** each answers the same check, build identity, outcome and signer for each verdict, and none for the replay with no pass that ran
 
 #### Scenario: The same version
@@ -655,13 +671,13 @@ with no result in its place
 ### Requirement: A signed result is known by the digest of its bytes as sluice wrote it
 
 A signed result SHALL be told as the one that a landing commit names only by
-the SHA-256 of its whole bytes as sluice wrote them, the signature included:
-the envelope's own form for a host's, and the bundle for a pool's. The digest
-SHALL come out the same from a provenance that carries the result.
+the SHA-256 of the whole bytes of its envelope as sluice wrote them, the
+signature included. The digest SHALL come out the same from a provenance that
+carries the result.
 
 #### Scenario: A host's result and a pool's
 
-- **WHEN** a bare envelope and a bundle that sluice wrote are each read, carried in a provenance and read back
+- **WHEN** a host's record and a pool's are each read, carried in a provenance and read back
 - **THEN** the digest of each is that of the bytes that sluice wrote
 
 #### Scenario: Another signature over the same statement

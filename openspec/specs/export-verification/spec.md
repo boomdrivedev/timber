@@ -463,12 +463,11 @@ failure SHALL name both.
 - **WHEN** an export holds moves under `acme/shop` that name its address, and later ones under `acme/store` that name that one's
 - **THEN** each step holds
 
-### Requirement: A step without a repository comes before one that names it
+### Requirement: A step without a repository fails
 
-A step whose claim names no repository SHALL fail where an earlier step of
-the export, of the same kind and the same repository, names one.
+A step whose claim names no repository SHALL fail.
 
-#### Scenario: An old move after a new one
+#### Scenario: A link that names none
 
-- **WHEN** a promotion of `acme/shop` that names no repository comes after one that names it
+- **WHEN** a publish of `acme/shop` carries a link that names no repository
 - **THEN** its step fails, saying that it names no repository

@@ -209,8 +209,8 @@ mod tests {
         )
     }
 
-    /// A version of two artifacts, a provenance and a verdict on each and
-    /// an acceptance on the index naming its revision, its repository and
+    /// A version of two artifacts, a provenance and a test on each and
+    /// a link on the index naming its revision, its repository and
     /// its causes, published into `store` and named `web-v1.3.0`; its index.
     fn published(store: &FakeStore) -> Digest {
         let mut artifacts = Vec::new();
@@ -223,7 +223,7 @@ mod tests {
                 })
                 .unwrap()
                 .digest;
-            for kind in [ClaimKind::Provenance, ClaimKind::Verdict] {
+            for kind in [ClaimKind::Provenance, ClaimKind::Test] {
                 store.attach(&digest, &claim(&digest, kind)).unwrap();
             }
             artifacts.push(Artifact {
@@ -241,7 +241,7 @@ mod tests {
             .unwrap()
             .digest;
         store
-            .attach(&index, &claim(&index, ClaimKind::Acceptance))
+            .attach(&index, &claim(&index, ClaimKind::Link))
             .unwrap();
         store.name(&version(), &index, None).unwrap();
         index

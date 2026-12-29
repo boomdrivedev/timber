@@ -1,20 +1,18 @@
 //! The repository of the checkout that an act runs in, as every check here
-//! reads claims for it: its address, which the binding answers, and what the
-//! drive's store took of it before its claims had the names
+//! reads claims for it: its address, which the binding answers, and the
+//! addresses that the drive's store holds of it
 //! (each-claim-that-timber-signs-names-its-repository-and-its-component).
 //! The rule itself is timber-verify's ([`timber_verify::names`]).
 
-use std::cell::Cell;
-
 use timber_seams::{
-    Address, Branch, Claim, ClaimKind, ComponentName, Envelope, Origin, RepositoryName, Seam,
-    SeamError, SeamResult, Seams, SignerId, Source, Taken, BOUND,
+    Address, Branch, Claim, ComponentName, Envelope, Origin, RepositoryName, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, Taken, BOUND,
 };
 
 pub use timber_verify::names::*;
 
 /// The repository that `seams` are bound for, neither its address nor what
-/// the store took asked until a claim needs it.
+/// the store holds asked until a claim needs it.
 pub fn own(seams: &Seams) -> Own<'_> {
     timber_verify::names::Own::of(Bound(seams))
 }
@@ -30,7 +28,7 @@ impl Asked for Bound<'_> {
         self.0.roots.address()
     }
 
-    /// What the drive's store took of it, nothing where it has no address,
+    /// The addresses that the drive's store holds of it, none where it has no address,
     /// since the store holds each record under its repository's name.
     fn taken(&self) -> SeamResult<Taken> {
         let address = self.0.roots.address()?;
@@ -76,50 +74,6 @@ pub(crate) fn is_for(envelope: &Envelope, read_for: &ReadFor<'_>) -> SeamResult<
         Ok(()) => Ok(true),
         Err(SeamError::Refused(_)) => Ok(false),
         Err(not) => Err(not),
-    }
-}
-
-/// The repository of a channel's chain that is attached in the version's
-/// store and not yet held by the drive's: a move of it that names no
-/// repository is one of before while the drive's store holds no move that has
-/// the names and none came before it in the chain, since it is brought before
-/// the first that has them
-/// (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
-pub(crate) struct Attached<'o, 'a> {
-    own: &'o Own<'a>,
-    /// Whether a move of the chain that has the names was passed.
-    named: &'o Cell<bool>,
-}
-
-impl<'o, 'a> Attached<'o, 'a> {
-    /// The repository `own` as `envelope`, the chain's next move, is read for
-    /// it, `named` kept from one move to the next.
-    pub(crate) fn at(own: &'o Own<'a>, named: &'o Cell<bool>, envelope: &Envelope) -> Self {
-        if Claim::from_envelope(envelope).is_some_and(|claim| claim.names().said()) {
-            named.set(true);
-        }
-        Attached { own, named }
-    }
-}
-
-impl Repository for Attached<'_, '_> {
-    fn called(&self) -> SeamResult<String> {
-        self.own.called()
-    }
-
-    fn has(&self, named: &Address) -> SeamResult<bool> {
-        self.own.has(named)
-    }
-
-    fn has_none(&self) -> SeamResult<bool> {
-        self.own.has_none()
-    }
-
-    fn took(&self, unnamed: &Unnamed<'_>) -> SeamResult<bool> {
-        let is_first = unnamed.kind == ClaimKind::Promotion
-            && !self.named.get()
-            && !self.own.taken()?.named.contains(&ClaimKind::Promotion);
-        Ok(is_first || self.own.took(unnamed)?)
     }
 }
 

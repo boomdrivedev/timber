@@ -504,10 +504,6 @@ so what one key signs for one project counts for nothing in another.
   `git@work:acme/shop.git`, names the host `work`, so its claims are another
   repository's. A mirror that git's `insteadOf` puts in the address's place
   changes nothing.
-- **Update in order.** A timber from before the names reads no move that has
-  them. It refuses to apply, and moves nothing. So give the workflow, and
-  then each host, the release that reads the names before any host signs them
-  ([update timber](#update-timber)).
 - **A version with no address moves no channel.** A repository with no
   remote still publishes, for a trial on one computer. Give the repository
   its remote and publish the version again at the same revision: timber
@@ -521,10 +517,7 @@ and what it was read for:
 | names the repository `<address>`, and it was read for another | It was made for the other project, or in a checkout whose remote is written another way. Correct the remote with `git remote set-url origin <address>`. Then publish the version again, ask for the move again or apply again. |
 | names the component `<name>`, and it was read for another | It is about another component's version. Name the right one with `--component`, or publish the version of this one. |
 | says that its repository has no address | Give the repository a remote, and publish the version again. |
-| names no repository: a build record, a link or a layout policy | Publish the version again. A layout asks it of the version's publisher. |
-| names no repository: a person's move or a signed policy | The statement was asked of a timber from before the names. Ask for it again and sign that one. |
-| names no repository: a report | Apply the version again. |
-| names no repository: a policy's landing | Land the policy again, so its workflow records it. |
+| names no repository: a build record or a link | Publish the version again. A layout asks it of the version's publisher. |
 
 Where timber's store can't be read, a check that needs it is unreadable, and
 nothing is refused. Run it again once the store answers.
@@ -659,47 +652,24 @@ services.timber.package =
 
 ### Update timber
 
-Most updates need no order. The one that makes each signed record name its
-repository does. It comes as two releases, and each repository takes the first
-one everywhere before the second one anywhere:
-
-- **The first release reads** the new form of timber's records, and signs the
-  form of before.
-- **The second release signs** the new form. A timber older than the first
-  release can't read it.
-
-Take the first release in this order:
+Take a release on the repository's release workflow first, and then on each
+computer that moves its channels:
 
 1. **The repository's release workflow.** Each release run reads the
    repository's earlier records, so timber's action has to run a timber that
-   reads the new form. A workflow at `boomdrivedev/timber-action@v1` gets it once
-   `v1` is at that release. Where the policy's `[workflow] action` names a
-   commit, name one of that release, run `timber init actions --force`, and land
-   both files.
+   reads what the computers sign. A workflow at `boomdrivedev/timber-action@v1`
+   gets a release once `v1` is at it. Where the policy's `[workflow] action`
+   names a commit, name one of that release, run `timber init actions --force`,
+   and land both files.
 2. **The computers that move its channels.** Install the release on each
    computer where someone runs `timber promote`, `timber follow` or
    `timber apply` for the repository. `timber --version` says what a computer
    has.
 
-Then take the second release on all of them together, the workflow and each
-computer. The first record that one of them signs is in the new form: a publish,
-a move of a channel or an apply. Nothing else turns the new form on.
-
-:::caution
-One record in the new form before the workflow reads it stops the repository's
-next release. So publish, move and apply nothing for it from a computer that has
-the second release until its workflow has the first.
-:::
-
-A computer that you missed refuses to move or apply, and changes nothing, until
-you update it. One left on the first release still signs the form of before,
-which names no repository. Once a record of the same kind names its repository,
-such a record counts for nothing: update that computer, then publish, move or
-apply again.
-
-Once a repository has a record in the new form, don't go back to an older
-timber for it. [What each claim names](#the-repository-that-each-claim-names)
-says what the names are for, and [Claims](/claims/) gives the new form whole.
+timber reads one form of record, the one that [Claims](/claims/) gives whole. A
+record in any other form is no claim of timber's and counts for nothing.
+[What each claim names](#the-repository-that-each-claim-names) says what the names
+in it are for.
 
 ## The host's serving process
 
@@ -857,11 +827,10 @@ A signer's one key besides `kinds` and `checks` is what its signer
 profile verifies it by: for a host key, its public key as ssh-keygen
 lists one; for a key in AWS KMS, `kms = "<key ARN>"`; for a workflow,
 `workflow = "<its workflow identity>"`; for a person, `key`, their
-principal's id under a root, below. No signer claims
-`acceptance`, and no `require` names it: timber signs no acceptance, and
-each check of a move works out from a version's claims whether it
-carries what `[acceptance]` requires, so `acceptance` written in a
-`kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
+principal's id under a root, below. A word that is no kind, written in a
+`kinds` or a `require`, is unreadable naming its table. Each check of a move
+works out from a version's claims whether it carries what `[acceptance]`
+requires, and no signer claims that it does. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
 names `bound_to`. The policy is read at the landed revision, never from
 a checkout (65), but by two commands: `timber check`, which judges the
@@ -1636,12 +1605,11 @@ artifact against the claims each version requires, `[acceptance]`'s
 `require`, and then the channel's own, in the policy's order; the first
 found wanting refuses that channel, naming the artifact and the claim
 (28), and the others move on their own. Nothing records that a version
-carries every claim, and an acceptance a store still holds from before
-counts for nothing.
+carries every claim.
 
 Each artifact is asked only the claims asked of artifacts made its way
 (134). A version's notes are rendered from its history with no build
-behind them, and carry the publisher's provenance naming no build: they
+behind them, and carry the publisher's provenance of the notes' build type: they
 are asked that provenance and the claims about the version as a whole,
 and never a verdict, a test, a review or a rebuild, which the policy
 file asks of built artifacts alone. The check tells the notes are

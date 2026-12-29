@@ -534,7 +534,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: self.head.clone(),
                 build: None,
-                body: json!(null),
+                body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&self.head)] } }),
             };
             store
                 .attach(&digest, &signer.sign(&claim, &builder).unwrap())
@@ -574,8 +574,7 @@ mod tests {
                 to: moved(to),
                 from: after.map(|(from, _)| moved(from)),
                 predecessor: predecessor.cloned(),
-                asked_by: None,
-                asker: Some(timber_seams::Asker::Person),
+                asker: timber_seams::Asker::Person,
                 cause: None,
                 executor: None,
                 policy: Satisfied {
@@ -824,7 +823,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: s.head.clone(),
                 build: None,
-                body: json!(null),
+                body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&s.head)] } }),
             };
             let envelope = key.sign(&claim, &studio).unwrap();
             s.fakes.store.attach(&artifact.digest, &envelope).unwrap();
@@ -838,8 +837,7 @@ mod tests {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(studio.clone()),
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(timber_seams::Cause::Publish {
                 revision: s.head.clone(),
                 index: s.second.clone(),
