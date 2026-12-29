@@ -25,10 +25,11 @@ use timber_command::profiles::store::registry::Registry;
 use timber_command::profiles::store::End;
 use timber_conformance::run;
 use timber_conformance::seams::store::{self, BYTES};
+use timber_fakes::form::tested;
 use timber_seams::{
-    utc_seconds, ArtifactMeta, BuildId, Claim, ClaimKind, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, Manifest, Name, Pushed, Revision, SeamError, SeamResult, Signature, SignerId,
-    Store, Version, IN_TOTO,
+    catalogue, utc_seconds, ArtifactMeta, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
+    Held, Manifest, Name, Pushed, Revision, SeamError, SeamResult, Signature, SignerId, Store,
+    Version, IN_TOTO,
 };
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";

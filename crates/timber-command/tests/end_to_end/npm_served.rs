@@ -23,7 +23,6 @@
 //! the core's (one-serving-process-answers-a-host). Needs npm, so it is in
 //! the tools layer.
 
-use crate::ports::Ports;
 use crate::scratch;
 
 use std::fs;
