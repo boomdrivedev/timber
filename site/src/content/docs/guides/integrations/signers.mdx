@@ -439,12 +439,13 @@ file is a DSSE envelope with one signature:
 {
   "payloadType": "application/vnd.in-toto+json",
   "payload": "<the statement, in base64>",
-  "signatures": [{ "sig": "<the SSH signature's blob, in base64>" }]
+  "signatures": [{ "sig": "<the .sig file's text, in base64>" }]
 }
 ```
 
-`sig` is the body of the `.sig` file that `ssh-keygen` writes, without
-its first and last lines and its line breaks. The signature carries its
+`sig` is the whole `.sig` file that `ssh-keygen` writes, in base64, as in
+every record that timber signs. Any other form is refused, the signature
+without its first and last lines too. The signature carries its
 public key, so the envelope names no signer. A `keyid`, where the file
 has one, is the key's fingerprint, and one that names another key is
 refused.
@@ -469,15 +470,15 @@ Build the envelope from the ask and that signature, and record it:
 jq --rawfile sig move.sig '{
   payloadType: .value.statement.payload_type,
   payload: (.value.statement.payload | @base64),
-  signatures: [{ sig: ($sig | split("\n") | map(select(startswith("-----") | not)) | add) }]
+  signatures: [{ sig: ($sig | @base64) }]
 }' ask.json > yes.json
 timber promote --signed yes.json
 ```
 
 `timber promote --signed` reads the envelope with no verifying, and the
 core checks it as every check does before it appends it as made. A file
-that is no DSSE envelope, one with two signatures, or a Sigstore bundle
-is unreadable, naming the file.
+that is no DSSE envelope, one with two signatures or with a `sig` of another
+form, or a Sigstore bundle is unreadable, naming the file.
 
 #### When a yes counts
 
@@ -598,7 +599,7 @@ ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk -n timber-claim change
 jq --rawfile sig change.sig '{
   payloadType: .value.statement.payload_type,
   payload: (.value.statement.payload | @base64),
-  signatures: [{ sig: ($sig | split("\n") | map(select(startswith("-----") | not)) | add) }]
+  signatures: [{ sig: ($sig | @base64) }]
 }' ask.json > yes.json
 timber policy --signed yes.json
 ```

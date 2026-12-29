@@ -1523,18 +1523,24 @@ each installation that the signed policy counts for.
 - **WHEN** `timber policy --signed notes.txt` runs, and `notes.txt` holds no DSSE envelope
 - **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
 
-### Requirement: A signed file is DSSE's JSON as the cloud's page writes it
+### Requirement: A signed file is DSSE's JSON with the .sig file in it
 
 The file SHALL hold `payloadType`, `payload` in standard base64, and
-`signatures` with one entry, whose `sig` is the standard base64 of the
-`SSHSIG` blob and whose `keyid`, where it names one, is the key's
-fingerprint. timber SHALL take the key from the signature, and SHALL
-refuse a `keyid` that names another.
+`signatures` with one entry, whose `sig` is the standard base64 of the text of
+the `.sig` file as `ssh-keygen -Y sign` writes it, and whose `keyid`, where it
+names one, is the key's fingerprint. timber SHALL keep those bytes in the
+envelope, and SHALL refuse any other form of a signature. It SHALL take the
+key from the signature, and SHALL refuse a `keyid` that names another.
 
 #### Scenario: The page's committed vector
 
 - **WHEN** the envelope of the cloud's committed vector is read
 - **THEN** its payload, its one signature and its key's fingerprint are the vector's
+
+#### Scenario: A signature in another form
+
+- **WHEN** the file's `sig` is the base64 of the signature without its first and last lines
+- **THEN** it is unreadable naming the file, saying that `sig` is not the text of a `.sig` file as `ssh-keygen` writes it
 
 #### Scenario: Two signatures
 
