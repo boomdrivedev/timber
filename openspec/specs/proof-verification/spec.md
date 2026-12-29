@@ -261,7 +261,8 @@ Where a signer of the reader's policy names `vouches_for_landing = true`, a move
 or a build record that it signed SHALL count as one of a commit merged into the
 governed branch. Every other check SHALL be made as without it. Where the policy
 doesn't name it, the landing SHALL be not checked. A key past its end SHALL vouch
-for nothing.
+for nothing, but for a build record that the last move, by a signer whose listing
+stands, names (`a-lapsed-signers-signature-is-made-and-expired@80543c133002`).
 
 #### Scenario: A key's word
 
@@ -277,6 +278,16 @@ for nothing.
 
 - **WHEN** a run on `main` signed the build record and the move
 - **THEN** the text says `landed by its run on main`, and `landing` is `run`
+
+#### Scenario: A way back after a change of the key
+
+- **WHEN** `acme-versions-before`, whose key has ended, signed the build record, and `acme-versions` signed the last move, which names that record, and the reader takes the word of both
+- **THEN** the last move counts, by the word of both
+
+#### Scenario: A build that no move counted
+
+- **WHEN** the last move does not name that record
+- **THEN** the record and the last move are refused
 
 ### Requirement: Only a key for versions alone vouches
 
@@ -317,6 +328,11 @@ move, by a signer whose listing stands, names it among the claims that it counte
 
 - **WHEN** `old-queue`, whose line has ended, signed the only pass of `shop:test`, and the last move does not name it
 - **THEN** the result and the last move are refused
+
+#### Scenario: A result that counted before its key ended
+
+- **WHEN** the last move, by `host`, whose key stands, names that result
+- **THEN** the result counts
 
 ### Requirement: A test with no address never counts in a proof
 

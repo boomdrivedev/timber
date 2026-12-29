@@ -1038,6 +1038,15 @@ fn p256(seed: u8) -> p256::ecdsa::SigningKey {
     p256::ecdsa::SigningKey::from_slice(&[seed; 32]).unwrap()
 }
 
+/// The public half of the key of `seed`, as the file beside a policy.
+fn pem(seed: u8) -> Vec<u8> {
+    use p256::pkcs8::EncodePublicKey as _;
+
+    let key = *p256(seed).verifying_key();
+    let pem = key.to_public_key_pem(Default::default());
+    pem.unwrap().into_bytes()
+}
+
 /// `envelope` signed with the key of `seed` in place of its own signature.
 fn with_p256(envelope: &Envelope, seed: u8) -> Envelope {
     let signed = pae(IN_TOTO, &envelope.payload);
@@ -1051,14 +1060,8 @@ fn with_p256(envelope: &Envelope, seed: u8) -> Envelope {
 /// `beta` moved to 1.0.0 with every claim, its build record and its move
 /// signed with the key of `seed`, and read by `policy`, which lists key 7.
 fn vouched(policy: String, seed: u8) -> (Case, Published) {
-    use p256::pkcs8::EncodePublicKey as _;
-
     let mut case = Case::new();
-    let pem = p256(7)
-        .verifying_key()
-        .to_public_key_pem(Default::default());
-    case.beside
-        .insert("main.pem".into(), pem.unwrap().into_bytes());
+    case.beside.insert("main.pem".into(), pem(7));
     case.policy = policy;
     case.then = Some(|| Box::new(PublicKey { at: NOW }));
     let one = case.world.accepted("1.0.0", 1);
@@ -1126,6 +1129,38 @@ fn landed_by_the_word_of_a_key_until_it_ends() {
     let checked = case.checked(&one).unwrap();
     assert!(refusal(&checked.last.answer).contains("[signers.main] has ended"));
     refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
+}
+
+/// The release machine got a new key, which moves the channel back to a version
+/// that the old one built: the old key's word stands where the last move names
+/// its build record, and nowhere else.
+#[test]
+fn landed_by_the_word_of_a_key_that_ended_where_the_move_counted_its_record() {
+    let new =
+        format!("[signers.new]\npublic_key = \"new.pem\"\nkinds = [\"promotion\"]\n{VOUCHES}\n");
+    let ends = format!("{VOUCHES}\nends = \"20261201Z\"");
+    let policy = format!("{}\n{new}", by_a_file(&ends));
+    let policy = policy.replace("signers = [\"main\"]", "signers = [\"main\", \"new\"]");
+    let (mut case, one) = vouched(policy, 7);
+    case.beside.insert("new.pem".into(), pem(8));
+    let record = case.world.records.claims[0].digest();
+    let mut moved = |claims: Vec<Digest>| {
+        let mut promotion = case.world.promotion("beta", &one, None);
+        promotion.policy.claims = claims;
+        case.world.records.moves.clear();
+        case.world.moves(&promotion, &one.revision, "main");
+        let by_new = with_p256(&case.world.records.moves[0], 8);
+        case.world.records.moves[0] = by_new;
+        case.checked(&one).unwrap()
+    };
+    let checked = moved(vec![record]);
+    assert!(checked.holds, "{checked:?}");
+    assert_eq!(checked.last.landing, Some(LandingBy::Key));
+    assert_eq!(checked.last.vouched_by, ["main", "new"].map(SignerId::new));
+
+    let checked = moved(Vec::new());
+    refusal(&checked.last.answer);
+    assert!(refusal(of_kind(&checked, ClaimKind::Provenance)[0]).contains("has ended"));
 }
 
 /// Each way in which the reader's file can't be read, by its words.

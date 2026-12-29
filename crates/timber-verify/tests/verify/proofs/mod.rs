@@ -254,11 +254,17 @@ fn listed(file: &str) -> Vec<Listed> {
             moves: true,
             ..service("acme-versions")
         };
+        let versions_before = Listed {
+            builds: true,
+            moves: true,
+            ended: true,
+            ..service("acme-versions-before")
+        };
         let checks = Listed {
             checks: TEST,
             ..service("acme-checks")
         };
-        return vec![versions, checks, queue];
+        return vec![versions, versions_before, checks, queue];
     }
     let host = Listed {
         builds: true,
@@ -386,6 +392,12 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
     let from = case["from"].as_str();
     faults.unless(from.is_none_or(holds), "the move last taken");
 
+    // A move that a key which stands signed says what counted then.
+    let counted = |record: &Envelope| {
+        let mut claims = last["policy"]["claims"].as_array().unwrap().iter();
+        claims.any(|claim| claim == record.digest().as_str())
+    };
+
     // Each file's build record, and the result that it carries.
     for subject in subjects {
         let about_it = |record: &Value| {
@@ -406,6 +418,8 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
         let key = made_by(envelope);
         faults.unless(key.is_some(), "key");
         faults.unless(key.is_none_or(|key| key.builds), "what a key may sign");
+        let stands = key.is_none_or(|key| !key.ended || counted(envelope));
+        faults.unless(stands, "a build's key's time");
         let definition = &record["predicate"]["buildDefinition"];
         let of = &definition["externalParameters"]["component"];
         faults.unless(*of == reader["component"], "component");
@@ -425,12 +439,7 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
             let mut of_results = keys.iter();
             let key = of_results.find(|key| key.checks.contains(&"shop:test") && key.made(&result));
             faults.unless(key.is_some(), "a result's key");
-            // A move that a key which stands signed says what counted then.
-            let counted = last["policy"]["claims"].as_array().unwrap();
-            let counted = counted
-                .iter()
-                .any(|claim| claim == result.digest().as_str());
-            let stands = key.is_none_or(|key| !key.ended || counted);
+            let stands = key.is_none_or(|key| !key.ended || counted(&result));
             faults.unless(stands, "a result's key's time");
             let result = statement(&result);
             let mut ran = result["subject"].as_array().unwrap().iter();
@@ -532,6 +541,7 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("a-result-by-the-builds-key", &["a result's key"]),
         ("a-result-by-another-checks-key", &["a result's key"]),
         ("a-result-by-an-ended-key", &["a result's key's time"]),
+        ("a-result-that-counted-before-its-key-ended", &[]),
         ("a-build-of-another-commit", &["a build's commit"]),
         ("a-move-of-another-commit", &["the move's commit"]),
         ("another-tools-record", &[]),
@@ -561,6 +571,8 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("a-key-whose-word-is-not-taken", &[]),
         ("signed-by-another-key-service", &["key"]),
         ("a-key-service-and-a-computer", &[]),
+        ("a-build-by-an-ended-key", &["a build's key's time"]),
+        ("a-build-that-counted-before-its-key-ended", &[]),
     ]
     .into_iter()
     .map(|(case, faults)| (case, faults.iter().map(|fault| fault.to_string()).collect()))

@@ -768,7 +768,7 @@ require = [
 |---|---|
 | `public_key` | a file beside the policy with a P-256 public key in PEM. It stands in the place of `kms`, and no ARN beside it |
 | `vouches_for_landing` | `true` where they take this key's word that a version was built from a merged commit. It is `false` where it is not given, and then the landing is `not checked` |
-| `ends` | a time, such as `"20270301Z"`, from which a `public_key` counts no more. An `ssh` key's is its `valid-before` |
+| `ends` | a time, such as `"20270301Z"`, from which a `public_key` signs no move that counts, and no record but one that the last move names. An `ssh` key's is its `valid-before` |
 
 Two commands write the file, once, by someone who may read the key:
 
@@ -858,7 +858,10 @@ name after a rule is [a case](#proofs-to-test-a-tool-with) that breaks it.
     file's manifest in the index (`a-record-of-another-file`), whose repository and
     component are the reader's (`another-repository`), and whose commit,
     `gitCommit` of the entry `source`, is the index's revision
-    (`a-build-of-another-commit`).
+    (`a-build-of-another-commit`). A key past its end signs no build record that counts
+    (`a-build-by-an-ended-key`), but where the last move, by a key that stands, names
+    that record in `policy.claims`: it counted when the channel moved, and so does the
+    key's word for the merge (`a-build-that-counted-before-its-key-ended`).
 11. **The landing.** Where a workflow signed the build record, its certificate names a
     run on the governed branch (`a-run-on-another-branch`), at the index's
     revision (`a-run-at-another-commit`), and its issuer is the one that the reader
@@ -882,7 +885,8 @@ name after a rule is [a case](#proofs-to-test-a-tool-with) that breaks it.
     - It names the reader's repository (`another-repositorys-result`).
     - A key past its end signs no result that counts, as it signs no move
       (`a-result-by-an-ended-key`), but where the last move, by a key that stands, names
-      that result in `policy.claims`: it counted when the channel moved.
+      that result in `policy.claims`: it counted when the channel moved
+      (`a-result-that-counted-before-its-key-ended`).
 13. **A test beside the version.** A record of a test can stand in `claims` by itself. A
     carried result says that a check of the merge queue passed on the build that made the
     file. Such a test is signed after the build, by whoever tried the file, and its subject is
@@ -998,8 +1002,10 @@ for the two of a test,
 <a href="/examples/version-proof/cases/key-service.toml" download>`key-service.toml`</a>
 for those of a key service, and
 <a href="/examples/version-proof/cases/key-service-with-no-word.toml" download>`key-service-with-no-word.toml`</a>
-for the one whose reader takes no word. The two public keys that those name are
-<a href="/examples/version-proof/cases/acme-versions.pem" download>`acme-versions.pem`</a>
+for the one whose reader takes no word. The public keys that those name are
+<a href="/examples/version-proof/cases/acme-versions.pem" download>`acme-versions.pem`</a>,
+the release machine's key before it,
+<a href="/examples/version-proof/cases/acme-versions-before.pem" download>`acme-versions-before.pem`</a>,
 and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-checks.pem`</a>.
 
 | case | the file | what a tool finds | `timber` |
@@ -1029,6 +1035,7 @@ and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-check
 | `a-result-by-the-builds-key` | <a href="/examples/version-proof/cases/a-result-by-the-builds-key.json" download>`a-result-by-the-builds-key.json`</a> | `host` signed the check's result, and the reader trusts it for none | `refused` |
 | `a-result-by-another-checks-key` | <a href="/examples/version-proof/cases/a-result-by-another-checks-key.json" download>`a-result-by-another-checks-key.json`</a> | `linter` signed the result of `shop:test`, and the reader trusts it for `shop:lint` alone | `refused` |
 | `a-result-by-an-ended-key` | <a href="/examples/version-proof/cases/a-result-by-an-ended-key.json" download>`a-result-by-an-ended-key.json`</a> | the reader lists `old-queue` until 1 December, and it signed the check's result, which the move does not name | `refused` |
+| `a-result-that-counted-before-its-key-ended` | <a href="/examples/version-proof/cases/a-result-that-counted-before-its-key-ended.json" download>`a-result-that-counted-before-its-key-ended.json`</a> | right: `old-queue` signed the check's result, and the move, by `host`, whose key stands, names that result among the claims that it counted | `not_checked` |
 | `a-build-of-another-commit` | <a href="/examples/version-proof/cases/a-build-of-another-commit.json" download>`a-build-of-another-commit.json`</a> | the build record names another commit than the index | `refused` |
 | `a-move-of-another-commit` | <a href="/examples/version-proof/cases/a-move-of-another-commit.json" download>`a-move-of-another-commit.json`</a> | the move names another commit than the index | `refused` |
 | `another-tools-record` | <a href="/examples/version-proof/cases/another-tools-record.json" download>`another-tools-record.json`</a> | right: another builder's record of the file stands beside timber's, and names no repository | `not_checked` |
@@ -1046,6 +1053,8 @@ and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-check
 | `a-key-whose-word-is-not-taken` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | right: the same file, and its reader's policy does not name `vouches_for_landing` | `not_checked` |
 | `signed-by-another-key-service` | <a href="/examples/version-proof/cases/signed-by-another-key-service.json" download>`signed-by-another-key-service.json`</a> | another key signed the build record and the move under the name of the reader's key | `refused` |
 | `a-key-service-and-a-computer` | <a href="/examples/version-proof/cases/a-key-service-and-a-computer.json" download>`a-key-service-and-a-computer.json`</a> | right: a key of a key service signed the version, and the merge queue on a computer its check, with an SSH key | `counts` |
+| `a-build-by-an-ended-key` | <a href="/examples/version-proof/cases/a-build-by-an-ended-key.json" download>`a-build-by-an-ended-key.json`</a> | the reader lists `acme-versions-before` until 1 December, and it signed the build record, which the move does not name | `refused` |
+| `a-build-that-counted-before-its-key-ended` | <a href="/examples/version-proof/cases/a-build-that-counted-before-its-key-ended.json" download>`a-build-that-counted-before-its-key-ended.json`</a> | right: `acme-versions-before` signed the build record, and the move, by the new key `acme-versions`, names that record. The reader takes the word of both | `counts` |
 | `signed-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the first move, and each record signed by a run of `timber.yml` on `main` | `counts` |
 | `a-run-on-another-branch` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | the certificates name `main`, and the reader governs `release` | `refused` |
 | `a-run-at-another-commit` | <a href="/examples/version-proof/cases/a-run-at-another-commit.json" download>`a-run-at-another-commit.json`</a> | the certificates name another commit than the index | `refused` |

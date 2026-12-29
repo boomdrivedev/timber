@@ -281,6 +281,17 @@
       "timber": "refused"
     },
     {
+      "case": "a-result-that-counted-before-its-key-ended",
+      "proof": "a-result-that-counted-before-its-key-ended.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "move": "sha256:d0ee3b890acb730c19a66a731c89fc3244682fb2145829d0c5cd2c1bf526b1b5",
+      "wrong": null,
+      "timber": "not_checked"
+    },
+    {
       "case": "a-build-of-another-commit",
       "proof": "a-build-of-another-commit.json",
       "policy": "policy.toml",
@@ -464,6 +475,28 @@
       "sigstore": null,
       "from": null,
       "move": "sha256:4fbe99786f5a114747a78f7010ed8591f7c63e5d1368754a0c28ae099a2ed1ca",
+      "wrong": null,
+      "timber": "counts"
+    },
+    {
+      "case": "a-build-by-an-ended-key",
+      "proof": "a-build-by-an-ended-key.json",
+      "policy": "key-service.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "move": null,
+      "wrong": "acme-versions-before signed the build record, and its time in the reader's policy is over",
+      "timber": "refused"
+    },
+    {
+      "case": "a-build-that-counted-before-its-key-ended",
+      "proof": "a-build-that-counted-before-its-key-ended.json",
+      "policy": "key-service.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "move": "sha256:ef91a1385c379235b977507a3d435ad81318c395ed411cafe57fbd3bbd80ed6a",
       "wrong": null,
       "timber": "counts"
     },

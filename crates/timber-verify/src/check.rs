@@ -1338,6 +1338,7 @@ impl Judging {
             revision: &self.revision,
             results: self.results.as_deref(),
             vouched: &self.vouched,
+            counted: &self.counted,
         };
         let read_for = self.read_for(repository);
         build_record(bound, &read_for, &landed, promoters, &artifacts)
@@ -2195,14 +2196,17 @@ pub fn build_record(
 /// The landing that a version's build record is held to ([`build_record`]):
 /// the governed branch, the version's revision there, and the signed results
 /// that its landing commit names, none where the check read no landing
-/// ([`Reads`]); and the signers by a key whose word a proof's reader takes in
-/// place of a landing.
+/// ([`Reads`]); the signers by a key whose word a proof's reader takes in
+/// place of a landing; and the claims that a move counted already, whose
+/// signers' word stands though their key has ended since
+/// (a-lapsed-signers-signature-is-made-and-expired).
 #[derive(Clone, Copy, Debug)]
 pub struct Landing<'a> {
     pub branch: &'a Branch,
     pub revision: &'a Revision,
     pub results: Option<&'a [LandedResult]>,
     pub vouched: &'a [SignerId],
+    pub counted: &'a [Digest],
 }
 
 /// Why `artifact`, carrying `own`, has no build record of the landing
@@ -2230,12 +2234,12 @@ fn unbuilt(
         if let Some(misnamed) = told.is_misnamed() {
             near.get_or_insert(Unbuilt::Misnamed(misnamed));
         }
-        let expired = told.expired;
+        let stands = !told.expired || landed.counted.contains(&told.envelope);
         let (true, Some(signer)) = (told.counts, told.made_by) else {
             continue;
         };
         let ran = made.and_then(|m| m.ran);
-        let vouched = !expired && landed.vouched.contains(&signer);
+        let vouched = stands && landed.vouched.contains(&signer);
         let why = match ran {
             None if !by_key(bound, promoters, &signer) => Unbuilt::NoRun { signer },
             // Told before a nearer one, since a check that can read the

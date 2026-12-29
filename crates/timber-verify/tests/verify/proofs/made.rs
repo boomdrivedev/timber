@@ -128,7 +128,8 @@ pub struct Service {
 }
 
 /// The release machine's, for each version and move, and the check machine's,
-/// for each check's result. The third is the first one's in name alone.
+/// for each check's result. The third is the first one's in name alone, and the
+/// last is the release machine's key before this one, whose time is over.
 const VERSIONS: Service = Service {
     arn: "arn:aws:kms:us-east-1:111122223333:key/1b1b1b1b-0000-4000-8000-000000000001",
     seed: [11; 32],
@@ -140,6 +141,10 @@ const CHECKS: Service = Service {
 const OTHER_VERSIONS: Service = Service {
     arn: VERSIONS.arn,
     seed: [13; 32],
+};
+const VERSIONS_BEFORE: Service = Service {
+    arn: "arn:aws:kms:us-east-1:111122223333:key/3d3d3d3d-0000-4000-8000-000000000003",
+    seed: [14; 32],
 };
 
 impl Service {
@@ -722,6 +727,12 @@ fn of_a_key_service(word: &str) -> String {
 public_key = "acme-versions.pem"
 kinds = ["provenance", "promotion"]
 {word}
+# The release machine's key before this one.
+[signers.acme-versions-before]
+public_key = "acme-versions-before.pem"
+ends = "{ENDS}"
+kinds = ["provenance", "promotion"]
+{word}
 [signers.acme-checks]
 public_key = "acme-checks.pem"
 kinds = ["verdict"]
@@ -735,7 +746,7 @@ checks = ["shop:test"]
 
 [acceptance]
 require = [
-  {{ kind = "provenance", signers = ["acme-versions"] }},
+  {{ kind = "provenance", signers = ["acme-versions", "acme-versions-before"] }},
   {{ kind = "verdict", check = "shop:test", signers = ["acme-checks", "queue"] }},
 ]
 "#,
@@ -831,7 +842,21 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             ..right()
         },
     );
+    let counted_by_an_old_queue = by_an_old_queue.clone();
     by_an_old_queue.counted.pop();
+    // The same of a build record by the release machine's key before this one,
+    // where the new one moves the channel back to its version.
+    let built_before = published(
+        0,
+        &Holds {
+            result_by: By::Service(&CHECKS),
+            ..Holds::right(SHOP, By::Service(&VERSIONS_BEFORE), ONE)
+        },
+    );
+    let mut built_by_an_old_key = built_before.clone();
+    built_by_an_old_key.counted.remove(0);
+    let moved_by_the_new_key =
+        |version: &Published| proof(version, chain(&[(version, By::Service(&VERSIONS))]));
     let moved_elsewhere = Published {
         revision: Revision::new(COMMITS[1]),
         ..first.clone()
@@ -1000,6 +1025,13 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             proof(&by_an_old_queue, chain(&[(&by_an_old_queue, PUBLISH)])),
         ),
         (
+            "a-result-that-counted-before-its-key-ended",
+            proof(
+                &counted_by_an_old_queue,
+                chain(&[(&counted_by_an_old_queue, PUBLISH)]),
+            ),
+        ),
+        (
             "a-build-of-another-commit",
             one_of(
                 Holds {
@@ -1030,6 +1062,14 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         (
             "a-key-service-and-a-computer",
             of_a_service(&VERSIONS, By::Key(&QUEUE)),
+        ),
+        (
+            "a-build-by-an-ended-key",
+            moved_by_the_new_key(&built_by_an_old_key),
+        ),
+        (
+            "a-build-that-counted-before-its-key-ended",
+            moved_by_the_new_key(&built_before),
         ),
     ];
     let last_of = |file: &str| match files.iter().find(|(named, _)| *named == file) {
@@ -1171,6 +1211,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 "a-result-by-an-ended-key",
                 "old-queue signed the check's result, and its time in the reader's policy is over",
             ),
+            right("a-result-that-counted-before-its-key-ended"),
             wrong(
                 "a-build-of-another-commit",
                 "the build record names another commit than the index",
@@ -1235,6 +1276,17 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 &[service],
             ),
             but(right("a-key-service-and-a-computer"), &[service, counts]),
+            but(
+                wrong(
+                    "a-build-by-an-ended-key",
+                    "acme-versions-before signed the build record, and its time in the reader's policy is over",
+                ),
+                &[service],
+            ),
+            but(
+                right("a-build-that-counted-before-its-key-ended"),
+                &[service, counts],
+            ),
             but(right("signed-by-a-workflow"), &[sigstore, counts]),
             but(
                 of_file(
@@ -1276,6 +1328,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             of_a_key_service("").into_bytes(),
         ),
         ("cases/acme-versions.pem", VERSIONS.pem()),
+        ("cases/acme-versions-before.pem", VERSIONS_BEFORE.pem()),
         ("cases/acme-checks.pem", CHECKS.pem()),
         (
             "cases/a-member-twice-in-the-file.json",

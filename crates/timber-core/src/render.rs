@@ -1006,6 +1006,7 @@ pub fn judge(
                                 revision: &claim.revision,
                                 results,
                                 vouched: &[],
+                                counted: &[],
                             };
                             check::build_record(
                                 &seams.signers,
