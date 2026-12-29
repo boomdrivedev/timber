@@ -122,6 +122,15 @@ alone, are off in main's gate since 28 December 2026, until a Sluice that
 gives the new address of moon's plugins runs in GitHub's jobs. A merge
 into a bolt waits for none of these, which departs from
 `a-bolts-merge-builds-the-same-files-as-a-merge-into-main`.
+Three tests of `command:tools` wait for a Sluice that holds its commit
+b1af29aaf, which the pin of `devenv.nix` does not: a run names them as
+ignored and says which Sluice it was given. To run them, give the absolute
+path of a Sluice built at that commit or later, the program itself and no
+script around it:
+`sluice exec main -- env TIMBER_TOOLS_SLUICE=<sluice> moon run command:test-files -- --features tools --test end_to_end -- --ignored`.
+When the pin holds that commit,
+`newer_sluice::no_test_waits_for_a_sluice_that_the_shell_pins` fails until
+their marks are gone.
 No gate requires `nix:build`, the flake's package
 (`nix-users-take-each-tool-from-the-boomdrive-flake`), or
 `check-timber`, `timber check` over timber's own checkout: `timber.yml`

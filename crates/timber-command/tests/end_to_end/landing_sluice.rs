@@ -255,6 +255,7 @@ fn the_landing_group_over_sluice() {
 /// signing as `box`; its landing commit names the result that the run's push
 /// got, and the landing reads both.
 #[test]
+#[ignore = "needs a sluice that holds b1af29aaf, whose landing names its signed results"]
 fn a_real_landing() {
     let scratch = Scratch::new();
     moon_workspace(

@@ -158,6 +158,7 @@ fn answered(json: &Value) -> Vec<(String, Value)> {
 }
 
 #[test]
+#[ignore = "needs a sluice that holds b1af29aaf, whose landing names its signed results"]
 fn a_landing_pushed_on_its_host_replays_on_another_host() {
     let scratch = Scratch::new();
     let repo = &scratch.repo;
