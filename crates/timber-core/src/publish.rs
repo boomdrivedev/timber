@@ -1181,7 +1181,7 @@ impl<'a> Run<'a> {
 
     /// The publishing repository, by the owner and name of its landed
     /// branch's remote's address as the git configuration writes it,
-    /// whatever a host's `insteadOf` makes of it
+    /// with no `insteadOf` applied
     /// (an-address-a-client-records-names-no-host-and-no-owner,
     /// one-serving-process-answers-a-host); none where the branch names no
     /// remote or its address gives no owner and name, as a local path
