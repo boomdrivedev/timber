@@ -529,10 +529,9 @@ mod tests {
             let (bytes, parts) = host("https://bytes.example", move |_| {
                 reply("202 Accepted", &format!("location: {given}\r\n"), "")
             });
-            let to = format!("location: {bytes}/up?key=signed-key\r\n");
+            let to = format!("location: {bytes}/up?key=signed-key\r\noci-chunk-max-length: 2\r\n");
             let (registry, asked) = host(FAR, move |_| reply("202 Accepted", &to, ""));
             let put = bound(&registry, |store| {
-                let store = store.in_parts_of(2);
                 store.upload(IN, &Digest::of(b"site"), b"site")
             });
             refusal(put, &registry, &format!("{bytes}/up"));

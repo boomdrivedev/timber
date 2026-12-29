@@ -12,8 +12,8 @@ binary ships
 ### Requirement: In a job, the helper answers the job's identity token
 
 In a GitHub Actions job, `docker-credential-timber get` SHALL read a
-server's address on its standard input and answer, on its standard
-output, the address as `ServerURL`, `<token>` as `Username`, and as
+server's address on its standard input and, where that is the host of the
+cloud's own registry, answer, on its standard output, the address as `ServerURL`, `<token>` as `Username`, and as
 `Secret` the job's identity token, asked at that moment with the cloud's
 origin as its audience: `TIMBER_CLOUD`'s, else `https://app.timber.dev`.
 It SHALL write the token nowhere else (`timber-keeps-no-credential`).
@@ -25,8 +25,44 @@ It SHALL write the token nowhere else (`timber-keeps-no-credential`).
 
 #### Scenario: A job of the test copy
 
-- **WHEN** the same job sets `TIMBER_CLOUD` to `https://timber.example.com` and asks for `registry.example.com`
-- **THEN** the token URL is asked with the audience `https://timber.example.com`
+- **WHEN** the same job sets `TIMBER_CLOUD` to `https://timber.codecorral.dev` and asks for `registry.codecorral.dev`
+- **THEN** the token URL is asked with the audience `https://timber.codecorral.dev`
+
+### Requirement: The helper answers for the cloud's own registry alone
+
+`docker-credential-timber get` SHALL answer the job's identity token for the
+host of the own registry of the job's cloud alone: `registry.timber.dev` for
+`https://app.timber.dev`, and `registry.codecorral.dev` for
+`https://timber.codecorral.dev`. For any other address, and in a job of any
+other cloud, it SHALL print `credentials not found in native keychain`, exit 1
+and ask no token, naming on its standard error the address, and the registry
+it answers for where the cloud has one.
+
+#### Scenario: Another server
+
+- **WHEN** `docker-credential-timber get` runs in a job that gives its token URL and bearer, with `ghcr.io` on its standard input
+- **THEN** it prints `credentials not found in native keychain`, exits 1, names `ghcr.io` and `registry.timber.dev` on its standard error, and asks no token
+
+#### Scenario: Another cloud's registry
+
+- **WHEN** the same job sets `TIMBER_CLOUD` to `https://timber.codecorral.dev` and asks for `registry.timber.dev`
+- **THEN** it answers no credential, names `registry.codecorral.dev` as the registry it answers for, and asks no token
+
+### Requirement: The helper reads a server's address as timber's client does
+
+The helper SHALL hold an address to the cloud's registry by the function by
+which timber's own client does: the whole address is the registry's host,
+whatever its letters' case.
+
+#### Scenario: An address that only holds the host
+
+- **WHEN** `docker-credential-timber get` runs in a job of `https://app.timber.dev` with `registry.timber.dev.example`, `registry.timber.dev:8443` or `http://registry.timber.dev` on its standard input
+- **THEN** it answers no credential and asks no token
+
+#### Scenario: The host in other letters
+
+- **WHEN** the same job asks for `Registry.Timber.dev`
+- **THEN** it answers the job's identity token
 
 ### Requirement: The helper answers no credential where a job gives none
 

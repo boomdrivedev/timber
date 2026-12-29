@@ -2,8 +2,8 @@
 //! its own (see [`super::served`]), for the registry store's unit tests:
 //! repositories of blobs, manifests and tags spoken to over the
 //! distribution protocol as far as the store speaks it, every request
-//! kept, a mount it may decline, repositories it may make on push or hold
-//! only where made, a tag list it pages, a blob it may serve only beside a
+//! kept, a file it may take only in parts, a mount it may decline,
+//! repositories it may make on push or hold only where made, a tag list it pages, a blob it may serve only beside a
 //! manifest, and a manifest deleted by its digest with every tag at it, or
 //! a delete it refuses, and a subject's referrers, which it may answer
 //! filtered by the type a request names. An upload takes its bytes in one
@@ -25,14 +25,12 @@ use timber_seams::Digest;
 
 use super::served::{self, Request};
 
-/// One request the stub was asked: its method, its path with query, the
-/// byte range its `content-range` names, as an upload's part names one,
-/// and its `authorization`.
+/// One request the stub was asked: its method, its path with query, and
+/// its `authorization`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Asked {
     pub method: String,
     pub path: String,
-    pub range: Option<String>,
     pub authorization: Option<String>,
 }
 
@@ -53,6 +51,17 @@ impl Asked {
     }
 }
 
+/// One request that sent bytes to an upload, or closed one: its method and
+/// its path with query, the `Content-Range` it names, and how many bytes it
+/// holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Uploaded {
+    pub method: String,
+    pub path: String,
+    pub range: Option<String>,
+    pub length: usize,
+}
+
 /// One repository the stub holds.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Held {
@@ -66,11 +75,9 @@ struct State {
     repositories: BTreeMap<String, Held>,
     asked: Vec<Asked>,
     uploads: u64,
-    /// The bytes each open upload's parts held, by the upload's number.
-    parts: BTreeMap<String, Vec<u8>>,
-    /// How many parts the stub has taken, which numbers each location a
-    /// part's answer gives.
-    patches: u64,
+    /// The bytes that each open upload was sent, by its number.
+    open: BTreeMap<String, Vec<u8>>,
+    uploaded: Vec<Uploaded>,
     /// The namespaces GitHub's API answers, each with its type.
     namespaces: BTreeMap<String, String>,
     /// Every request to GitHub's API, with its headers.
@@ -111,6 +118,15 @@ pub(crate) enum Asks {
     TokenOf(u16),
 }
 
+/// How the stub does not take a part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// It answers 416.
+    Refuses,
+    /// It closes the connection without an answer.
+    Cuts,
+}
+
 /// What the stub does beside holding what it is given.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Behaviour {
@@ -145,12 +161,16 @@ pub(crate) struct Behaviour {
     /// It answers a package version's delete through GitHub's API 403,
     /// in [`GITHUB_FORBIDDEN`]'s words.
     pub github_refuses_deletes: bool,
-    /// It answers every part of an upload 416, in [`PART_REFUSED`]'s
-    /// words, as a registry that takes no upload in chunks may.
-    pub refuses_parts: bool,
     /// It takes each part of an upload and answers 202 with no
     /// `Location`.
     pub loses_part_locations: bool,
+    /// The `OCI-Chunk-Max-Length` it names as it opens an upload. Where that
+    /// is a length, it answers 413 to a request of an upload that holds more.
+    pub largest_part: Option<&'static str>,
+    /// The `OCI-Chunk-Min-Length` it names as it opens an upload.
+    pub least_part: Option<&'static str>,
+    /// How it does not take the second part that it is sent, of all uploads.
+    pub second_part: Option<Fault>,
 }
 
 impl Default for Behaviour {
@@ -165,8 +185,10 @@ impl Default for Behaviour {
             serves_referrers: false,
             refuses_deletes: false,
             github_refuses_deletes: false,
-            refuses_parts: false,
             loses_part_locations: false,
+            largest_part: None,
+            least_part: None,
+            second_part: None,
         }
     }
 }
@@ -186,10 +208,6 @@ pub(crate) const NAME_UNKNOWN: &str =
 /// not enabled.
 pub(crate) const UNSUPPORTED: &str =
     r#"{"errors":[{"code":"UNSUPPORTED","message":"The operation is unsupported."}]}"#;
-
-/// The registry's words for a part of an upload it refuses.
-pub(crate) const PART_REFUSED: &str =
-    r#"{"errors":[{"code":"BLOB_UPLOAD_INVALID","message":"the upload takes no part"}]}"#;
 
 /// GitHub's API's words for a delete the token may not make.
 pub(crate) const GITHUB_FORBIDDEN: &str = r#"{"message":"Must have admin rights to Repository.","documentation_url":"https://docs.github.com/rest/packages/packages#delete-package-version-for-an-organization","status":"403"}"#;
@@ -212,9 +230,8 @@ impl Stub {
         let state = Arc::new(Mutex::new(state));
         let (held, at) = (state.clone(), Arc::new(OnceLock::new()));
         let own = at.clone();
-        let port = served::serve(move |request| {
-            Some(answer(request, &held, behaviour, *own.get().unwrap()))
-        });
+        let port =
+            served::serve(move |request| answer(request, &held, behaviour, *own.get().unwrap()));
         at.set(port).unwrap();
         Stub { port, state }
     }
@@ -227,6 +244,22 @@ impl Stub {
     /// Every request asked so far, in order.
     pub(crate) fn asked(&self) -> Vec<Asked> {
         self.state.lock().unwrap().asked.clone()
+    }
+
+    /// Every request that sent bytes to an upload or closed one so far, in
+    /// order.
+    pub(crate) fn uploaded(&self) -> Vec<Uploaded> {
+        self.state.lock().unwrap().uploaded.clone()
+    }
+
+    /// `bytes` held as a blob of `repository`, as another tool or an earlier
+    /// timber would have put it; answers its digest.
+    pub(crate) fn blob(&self, repository: &str, bytes: &[u8]) -> Digest {
+        let digest = Digest::of(bytes);
+        let mut state = self.state.lock().unwrap();
+        let held = state.repositories.entry(repository.into()).or_default();
+        held.blobs.insert(digest.clone(), bytes.to_vec());
+        digest
     }
 
     /// What `repository` holds; none where the stub holds no such
@@ -350,8 +383,14 @@ impl Reply {
     }
 }
 
-/// The bytes the stub answers `request` with, closing its connection.
-fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u16) -> Vec<u8> {
+/// The bytes the stub answers `request` with, closing its connection; none
+/// where it closes that without an answer.
+fn answer(
+    request: &Request,
+    state: &Mutex<State>,
+    behaviour: Behaviour,
+    port: u16,
+) -> Option<Vec<u8>> {
     let (method, path) = (request.method(), request.path());
     let reply = {
         let mut state = state.lock().unwrap();
@@ -359,9 +398,21 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
         state.asked.push(Asked {
             method: method.to_string(),
             path: path.to_string(),
-            range: header(&headers, "content-range").map(str::to_string),
             authorization: header(&headers, "authorization").map(str::to_string),
         });
+        if path.contains("/blobs/uploads/") && matches!(method, "PATCH" | "PUT") {
+            state.uploaded.push(Uploaded {
+                method: method.to_string(),
+                path: path.to_string(),
+                range: header(&headers, "content-range").map(str::to_string),
+                length: body.len(),
+            });
+            let parts = state.uploaded.iter().filter(|u| u.method == "PATCH");
+            if method == "PATCH" && parts.count() == 2 && behaviour.second_part == Some(Fault::Cuts)
+            {
+                return None;
+            }
+        }
         handle(&mut state, behaviour, port, method, path, &headers, body)
     };
     let head = method == "HEAD";
@@ -377,7 +428,7 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
     if !head {
         bytes.extend_from_slice(&reply.body);
     }
-    bytes
+    Some(bytes)
 }
 
 /// The header `name`'s value, its name lowercased.
@@ -386,15 +437,6 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .iter()
         .find(|(n, _)| n == name)
         .map(|(_, v)| v.as_str())
-}
-
-/// The first and the last byte a `content-range` of `<start>-<end>`
-/// names, the end inclusive.
-fn range(text: &str) -> Option<(usize, usize)> {
-    let text = text.trim();
-    let text = text.strip_prefix("bytes ").unwrap_or(text);
-    let (start, end) = text.split_once('-')?;
-    Some((start.trim().parse().ok()?, end.trim().parse().ok()?))
 }
 
 /// The query's value of `key`, percent-decoded.
@@ -509,7 +551,6 @@ fn handle(
     let asked = Asked {
         method: method.into(),
         path: path.into(),
-        range: None,
         authorization: None,
     };
     if let Some(challenge) = challenged(behaviour, port, method, &asked, headers) {
@@ -573,56 +614,67 @@ fn handle(
             }
         }
         state.uploads += 1;
-        return Reply::new(202).header(
+        state.open.insert(state.uploads.to_string(), Vec::new());
+        let mut opened = Reply::new(202).header(
             "location",
             format!(
                 "http://127.0.0.1:{port}/v2/{repository}/blobs/uploads/{}",
                 state.uploads
             ),
         );
-    }
-    if let (Some(upload), "PATCH") = (bare.strip_prefix("/blobs/uploads/"), method) {
-        if behaviour.refuses_parts {
-            return Reply::new(416)
-                .header("content-type", "application/json")
-                .body(PART_REFUSED);
+        for (name, length) in [
+            ("OCI-Chunk-Max-Length", behaviour.largest_part),
+            ("OCI-Chunk-Min-Length", behaviour.least_part),
+        ] {
+            if let Some(length) = length {
+                opened = opened.header(name, length);
+            }
         }
-        let held = state.parts.get(upload).map_or(0, Vec::len);
-        let named = header(headers, "content-range").and_then(range);
-        let Some((start, end)) = named.filter(|(start, end)| {
-            *start == held && !body.is_empty() && *end == start + body.len() - 1
-        }) else {
-            return Reply::error(
-                416,
-                "BLOB_UPLOAD_INVALID",
-                &format!("the part's range is not the {held} bytes held and its own"),
-            )
-            .header("range", format!("0-{}", held.saturating_sub(1)));
-        };
-        state
-            .parts
-            .entry(upload.to_string())
-            .or_default()
-            .extend_from_slice(&body);
-        state.patches += 1;
+        return opened;
+    }
+    if let Some(upload) = bare
+        .strip_prefix("/blobs/uploads/")
+        .filter(|_| matches!(method, "PATCH" | "PUT"))
+    {
+        let largest = behaviour.largest_part.and_then(|l| l.parse().ok());
+        if largest.is_some_and(|largest: usize| largest > 0 && body.len() > largest) {
+            return Reply::error(413, "SIZE_INVALID", "the request is too large");
+        }
+        // Each answer to a part gives an address of its own, which the next
+        // request is sent to.
+        let at = query(path, "at").unwrap_or_else(|| "0".into());
+        if state.open.get(upload).map(|sent| sent.len().to_string()) != Some(at) {
+            return Reply::error(404, "BLOB_UPLOAD_UNKNOWN", "no upload is open there");
+        }
+    }
+    if let Some(upload) = bare
+        .strip_prefix("/blobs/uploads/")
+        .filter(|_| method == "PATCH")
+    {
+        let parts = state.uploaded.iter().filter(|u| u.method == "PATCH");
+        let refused = parts.count() == 2 && behaviour.second_part == Some(Fault::Refuses);
+        let sent = state.open.get_mut(upload).unwrap();
+        let end = sent.len() + body.len();
+        let range = format!("{}-{}", sent.len(), end.saturating_sub(1));
+        if refused || header(headers, "content-range") != Some(range.as_str()) {
+            return Reply::error(416, "BLOB_UPLOAD_INVALID", "the part is not the next one");
+        }
+        sent.extend_from_slice(&body);
         if behaviour.loses_part_locations {
-            return Reply::new(202).header("range", format!("{start}-{end}"));
+            return Reply::new(202).header("range", format!("0-{}", end - 1));
         }
         return Reply::new(202)
             .header(
                 "location",
-                format!(
-                    "/v2/{repository}/blobs/uploads/{upload}?part={}",
-                    state.patches
-                ),
+                format!("/v2/{repository}/blobs/uploads/{upload}?at={end}"),
             )
-            .header("range", format!("{start}-{end}"));
+            .header("range", format!("0-{}", end - 1));
     }
     if let (Some(upload), "PUT") = (bare.strip_prefix("/blobs/uploads/"), method) {
         let Some(digest) = query(path, "digest").and_then(|d| Digest::parse(&d).ok()) else {
             return Reply::error(400, "DIGEST_INVALID", "no digest");
         };
-        let mut whole = state.parts.remove(upload).unwrap_or_default();
+        let mut whole = state.open.remove(upload).unwrap_or_default();
         whole.extend_from_slice(&body);
         if Digest::of(&whole) != digest {
             return Reply::error(400, "DIGEST_INVALID", "the bytes are not the digest's");

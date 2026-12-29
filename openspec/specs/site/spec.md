@@ -41,17 +41,12 @@ No workflow and no setting of GitHub's Pages SHALL deploy the site.
 
 ### Requirement: Every page links to the cloud's pricing and sign-up
 
-The header of every page SHALL link `Pricing` to `https://app.timber.dev/pricing`, then `Sign up` to `https://app.timber.dev/auth/sign-in`. The start page's hero SHALL hold among its actions a link `Get started` to the sign-up address and a link `See pricing` to the pricing address. The site's source SHALL name each address in one place. A page that only sends its reader on at once to another page of the site, as each address that a claim gives does, needs no header.
+The header of every page that a reader stays on SHALL hold a link with the words `Pricing` to `https://app.timber.dev/pricing` and a link with the words `Sign up` to `https://app.timber.dev/auth/sign-in`, in that order. The start page's hero SHALL hold among its actions a link with the words `Get started` to the sign-up address and a link with the words `See pricing` to the pricing address. The site SHALL name each of the two addresses in one place of its source.
 
 #### Scenario: Every page's header
 
 - **WHEN** `site:test` reads every page that `site:build` wrote
 - **THEN** the header of each page that a reader stays on holds a link `Pricing` to `https://app.timber.dev/pricing`, followed by a link `Sign up` to `https://app.timber.dev/auth/sign-in`
-
-#### Scenario: A page that only sends its reader on
-
-- **WHEN** `site:test` reads the page at `/claim/promotion/v1`, which sends its reader on at once to `/claims/#promotion`
-- **THEN** the check finds no fault of the kind `header`, and the section that it leads to is on the page `/claims/`
 
 #### Scenario: The start page's hero
 
@@ -62,6 +57,15 @@ The header of every page SHALL link `Pricing` to `https://app.timber.dev/pricing
 
 - **WHEN** `site:test` runs its check on a start page whose hero's actions hold `Pricing` and `Sign up` at the cloud's addresses, and neither `Get started` nor `See pricing`
 - **THEN** the check finds a fault of the kind `hero`, naming the page
+
+### Requirement: A page that only sends its reader on needs no header
+
+The check of the built pages SHALL ask no header of a page that only sends its reader on at once to another page of the site, as each address that a claim gives does.
+
+#### Scenario: A page that only sends its reader on
+
+- **WHEN** `site:test` reads the page at `/claim/promotion/v1`, which sends its reader on at once to `/claims/#promotion`
+- **THEN** the check finds no fault of the kind `header`, and the section that it leads to is on the page `/claims/`
 
 ### Requirement: The site holds no price, plan or limit
 

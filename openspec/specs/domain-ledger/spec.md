@@ -12,14 +12,14 @@ leaf.
 
 The ledger SHALL take the `ledger` schema that Boomdrive Cloud defines
 and publishes, `stores/ledger/` of the commit of `boomdrivedev/schemas`
-that the shell pins for it and names in `TIMBER_LEDGER_SCHEMAS`, and
+that the shell pins and names in `TIMBER_PUBLISHED_SCHEMAS`, and
 timber's repository SHALL hold no schema of the ledger
 (`each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published`,
 `timbers-ledger-is-one-object-for-each-account`).
 
 #### Scenario: The schema's one copy
 
-- **WHEN** the repository's tree and the shell's `TIMBER_LEDGER_SCHEMAS` are read
+- **WHEN** the repository's tree and the shell's `TIMBER_PUBLISHED_SCHEMAS` are read
 - **THEN** the variable names the pinned commit's folder, whose `stores/ledger/` holds the schema, and the tree holds no schema of the ledger
 
 ### Requirement: The owner's entries hold a security key or a plain SSH key
@@ -74,8 +74,8 @@ tree (`each-stores-events-have-one-schema-and-one-generator`).
 
 #### Scenario: No pinned set
 
-- **WHEN** the check runs with `TIMBER_LEDGER_SCHEMAS` unset
-- **THEN** the task fails naming `TIMBER_LEDGER_SCHEMAS`
+- **WHEN** the check runs with `TIMBER_PUBLISHED_SCHEMAS` unset
+- **THEN** the task fails naming `TIMBER_PUBLISHED_SCHEMAS`
 
 ### Requirement: The local domain's ledger is the store ledger_local
 

@@ -588,11 +588,11 @@ fn the_check_names_the_generated_file_that_a_moved_pin_differs_from() {
 }
 
 #[test]
-fn the_check_with_no_pinned_set_names_timber_ledger_schemas() {
+fn the_check_with_no_pinned_set_names_timber_published_schemas() {
     for set in [None, Some(std::ffi::OsString::new())] {
         let why = check::schema_in(set).unwrap_err();
         assert!(why.contains(check::PUBLISHED), "{why}");
-        assert_eq!(check::PUBLISHED, "TIMBER_LEDGER_SCHEMAS");
+        assert_eq!(check::PUBLISHED, "TIMBER_PUBLISHED_SCHEMAS");
     }
 }
 
