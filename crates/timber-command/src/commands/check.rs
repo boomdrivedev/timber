@@ -512,6 +512,7 @@ kinds = [\"provenance\", \"promotion\"]
 [signers.sluice]
 ssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv sluice@laptop\"
 kinds = [\"verdict\"]
+checks = [\"web:dist\"]
 
 [acceptance]
 require = [

@@ -262,14 +262,14 @@ unreadable naming the landing's remote.
 
 ### Requirement: The store holds records and digests alone
 
-The store SHALL hold no artifact's bytes, no notes' text and no
-credential. The artifacts and the claims beside them SHALL stay in the
+The store SHALL hold no artifact's bytes but a version's notes' text, and
+no credential. The artifacts and the claims beside them SHALL stay in the
 store the host binds.
 
 #### Scenario: The events of a publish and a promotion
 
 - **WHEN** a version with two artifacts is published and promoted
-- **THEN** no event names an artifact's digest or holds its bytes, and each claim beside each artifact is still in the bound store
+- **THEN** the `Published` event names each artifact's digest, no event holds an artifact's bytes, and each claim beside each artifact is still in the bound store
 
 ### Requirement: No event of the store is removed or rewritten
 

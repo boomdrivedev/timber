@@ -212,15 +212,16 @@ answer SHALL stand (58, 60, 132, 134, core.19).
 ### Requirement: An entry keeps nothing the store or git holds besides
 
 An entry SHALL keep nothing the store or git holds besides what it
-names: no artifact, no claim but its link, no notes' text and no
-credential (61, 64, core.20, core.21). Its link is the publish's record
-of its landing, carried whole as every event of timber's store carries
-its claim (`timbers-records-are-events-of-its-store-for-each-drive`).
+names: no artifact's bytes, no claim but its link and no credential
+(61, 64, core.20, core.21). It names each output and its digest as the
+index does, and keeps the notes' text as far as the event takes it. Its
+link is the publish's record of its landing, carried whole as every event
+of timber's store carries its claim (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: An entry of a version with notes and claims
 
 - **WHEN** a version whose index names two artifacts, each with claims attached, and notes is published
-- **THEN** its entry holds no artifact's bytes or digest, no envelope but its link, no notes' text and no credential
+- **THEN** its entry names the two artifacts by their digests and holds the notes' text, and holds no artifact's bytes, no envelope but its link and no credential
 
 ### Requirement: A rebuilt entry's notes are derived again at the tag's revision
 

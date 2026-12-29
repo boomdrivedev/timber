@@ -1238,13 +1238,20 @@ pub(super) mod tests {
             assert_eq!(policies[0]["seq"], 7);
             assert_eq!(policies[0]["repository"], "acme/app");
             assert_eq!(policies[0]["branch"], "main");
-            let declared = example_of("Declared", 0);
+            // A list that an example writes empty and the event may leave out is
+            // left out of the row, as the store writes the event.
+            let written = |n| {
+                let event: v1::Declared =
+                    serde_json::from_value(example_of("Declared", n)).unwrap();
+                serde_json::to_value(event).unwrap()
+            };
+            let declared = written(0);
             assert_eq!(
                 json_of(&policies[0]["installations"]),
                 declared["installations"]
             );
             assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
-            let gated = example_of("Declared", 1);
+            let gated = written(1);
             assert_eq!(policies[1]["seq"], 9);
             assert_eq!(json_of(&policies[1]["channels"]), gated["channels"]);
             let refusals = rows(&store, "refusals");
