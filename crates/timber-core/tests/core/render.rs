@@ -587,7 +587,7 @@ fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
         Revision::new("p1b11s4"),
         build,
     );
-    signed_by(HOST, claim.payload())
+    claim_on(&FakeSigner::new(), &claim, HOST)
 }
 
 /// The version `pkg 1.1.0` published to a fresh world's store, and the
