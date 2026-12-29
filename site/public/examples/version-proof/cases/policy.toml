@@ -1,5 +1,6 @@
 # The policy of whoever reads the proofs of these cases. Each key is made for
-# these files alone, and anyone can make its private half.
+# these files alone, and anyone can make its private half. The workflow `ci`
+# signed under the root in sigstore.json, and under no public one.
 
 [[component]]
 name = "shop"
@@ -11,9 +12,13 @@ prefix = "v"
 ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c"
 kinds = ["provenance", "promotion"]
 
+[signers.ci]
+workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+
 [signers.ada]
 ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO1JKMYo0cLG6ukDOJBZlWEpWSc6XGP5NjbBRhSshzfR"
 kinds = ["promotion"]
 
 [acceptance]
-require = [{ kind = "provenance", signers = ["host"] }]
+require = [{ kind = "provenance", signers = ["host", "ci"] }]

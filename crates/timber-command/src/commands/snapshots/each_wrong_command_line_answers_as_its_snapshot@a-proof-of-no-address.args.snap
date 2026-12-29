@@ -1,0 +1,9 @@
+---
+source: crates/timber-command/src/commands/command_line.rs
+expression: parsed(&case)
+input_file: crates/timber-command/src/commands/wrong/a-proof-of-no-address.args
+---
+timber verify --proof /srv/proof.json --policy-file /srv/policy.toml --policy channel:beta --component shop --repository acme/shop: exit 2
+error: invalid value 'acme/shop' for '--repository <ADDRESS>': acme/shop is no repository's address, which is written https://<host>/<path>
+
+For more information, try '--help'.

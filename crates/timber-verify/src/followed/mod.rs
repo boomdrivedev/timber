@@ -41,13 +41,13 @@ use crate::landed;
 use crate::profiles::signer::{following, workflow::Root};
 
 mod judged;
-mod order;
+pub(crate) mod order;
 mod policy;
 mod reader;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod world;
+pub(crate) mod world;
 
 /// What the check of a channel is given: the reader's own anchors, and the
 /// records they are to be held against, in any order.
@@ -198,7 +198,7 @@ fn channels(records: &Records, policy: &policy::Newest) -> SeamResult<Vec<Declar
 /// The bytes `held` gives for `digest`, which `what` names in an answer:
 /// absent naming it where none are given, and refused
 /// [`Why::OtherBytes`] naming both digests where they have another.
-fn bytes_of<'a>(
+pub(crate) fn bytes_of<'a>(
     held: &'a BTreeMap<Digest, Bytes>,
     digest: &Digest,
     source: &Source,

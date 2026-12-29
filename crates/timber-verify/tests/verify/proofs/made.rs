@@ -173,15 +173,17 @@ struct Published {
 /// What a version of the repository at `address` holds: `files` alone, or, as
 /// timber publishes one, their check's result in each build record, a test
 /// of the last file, the version's notes and its link too.
-struct Holds {
+struct Holds<'a> {
     address: &'static str,
+    /// Who publishes it.
+    by: By<'a>,
     files: &'static [&'static str],
     whole: bool,
 }
 
 /// The `nth` version of `shop`, 1.0.0 the first, published with what `holds`
 /// says.
-fn published(nth: usize, holds: &Holds) -> Published {
+fn published(nth: usize, holds: &Holds<'_>) -> Published {
     let version = &format!("1.{nth}.0");
     let revision = Revision::new(COMMITS[nth]);
     let build = BuildId::new(Digest::of(format!("the inputs of {version}").as_bytes()).hex());
@@ -190,8 +192,11 @@ fn published(nth: usize, holds: &Holds) -> Published {
         build.as_str(),
         &[("shop:test", Outcome::Pass)],
     ));
-    let executor = Executor::open(&SignerId::new(HOST.signer));
-    let sealed = |claim: Claim| HOST.signs(named(holds.address, &claim));
+    let executor = Executor::open(&SignerId::new(holds.by.signer()));
+    let sealed = |claim: Claim| {
+        let statement = named(holds.address, &claim);
+        holds.by.signs(&revision, statement)
+    };
 
     let mut manifests = Vec::new();
     let mut records = Vec::new();
@@ -323,19 +328,48 @@ fn described(
     artifact
 }
 
-/// Who makes a move of `beta`.
+/// What signs a statement as a run of a workflow at a revision of main.
+pub type Workflow<'a> = &'a dyn Fn(&Revision, Vec<u8>) -> Envelope;
+
+/// Who publishes a version, or makes a move of `beta`.
 #[derive(Clone, Copy)]
-enum By {
+enum By<'a> {
     /// The version's publish, on the host that ran it.
     Publish,
     /// The version's publish, as signed by a stranger in the host's name.
     Stranger,
     /// A person.
     Ada,
+    /// The version's publish, in a run of the workflow [`CI`].
+    Workflow(Workflow<'a>),
+}
+
+/// The signer that the reader's policy lists by a workflow's identity.
+pub const CI: &str = "ci";
+
+impl By<'_> {
+    /// The name that its signatures give.
+    fn signer(&self) -> &'static str {
+        match self {
+            By::Publish | By::Stranger => HOST.signer,
+            By::Ada => ADA.signer,
+            By::Workflow(_) => CI,
+        }
+    }
+
+    /// `statement` signed, at `revision` where a run signs it.
+    fn signs(&self, revision: &Revision, statement: Vec<u8>) -> Envelope {
+        match self {
+            By::Publish => HOST.signs(statement),
+            By::Stranger => STRANGER.signs(statement),
+            By::Ada => ADA.signs(statement),
+            By::Workflow(signs) => signs(revision, statement),
+        }
+    }
 }
 
 /// The chain of `beta` that moved to each of `moves` in turn.
-fn chain(moves: &[(&Published, By)]) -> Vec<Envelope> {
+fn chain(moves: &[(&Published, By<'_>)]) -> Vec<Envelope> {
     let mut chain: Vec<Envelope> = Vec::new();
     let mut from = None;
     let mut at = FIRST;
@@ -353,20 +387,15 @@ fn chain(moves: &[(&Published, By)]) -> Vec<Envelope> {
                 revision: to.revision.clone(),
                 index: to.to.index.clone(),
             }),
-            executor: (!person).then(|| Executor::open(&SignerId::new(HOST.signer))),
+            executor: (!person).then(|| Executor::open(&SignerId::new(by.signer()))),
             policy: Satisfied {
                 revision: to.revision.clone(),
                 claims: to.counted.clone(),
             },
             at,
         };
-        let key = match by {
-            By::Publish => &HOST,
-            By::Stranger => &STRANGER,
-            By::Ada => &ADA,
-        };
         let statement = named(to.address, &promotion.claim(to.revision.clone()));
-        chain.push(key.signs(statement));
+        chain.push(by.signs(&to.revision, statement));
         at += TWO_DAYS;
     }
     chain
@@ -435,7 +464,8 @@ fn pretty(value: &Value) -> Vec<u8> {
 fn policy() -> String {
     format!(
         r#"# The policy of whoever reads the proofs of these cases. Each key is made for
-# these files alone, and anyone can make its private half.
+# these files alone, and anyone can make its private half. The workflow `ci`
+# signed under the root in sigstore.json, and under no public one.
 
 [[component]]
 name = "shop"
@@ -447,12 +477,16 @@ prefix = "v"
 ssh = "{}"
 kinds = ["provenance", "promotion"]
 
+[signers.ci]
+workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main"
+kinds = ["provenance", "promotion"]
+
 [signers.ada]
 ssh = "{}"
 kinds = ["promotion"]
 
 [acceptance]
-require = [{{ kind = "provenance", signers = ["host"] }}]
+require = [{{ kind = "provenance", signers = ["host", "ci"] }}]
 "#,
         HOST.public(),
         ADA.public()
@@ -465,6 +499,7 @@ require = [{{ kind = "provenance", signers = ["host"] }}]
 fn cases() -> Vec<(String, Vec<u8>)> {
     let of = |address| Holds {
         address,
+        by: By::Publish,
         files: ONE,
         whole: false,
     };
@@ -500,14 +535,19 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ("a-gap-in-the-moves.json", proof(&third, gap)),
         ("a-changed-index.json", changed),
     ];
+    // What is right is not checked by timber where a key signed it, since no
+    // file shows that what a key signed landed on the governed branch.
     let case = |name: &str, file: &str, runs: Option<&Published>, wrong: Option<&str>| {
         json!({
             "case": name,
             "proof": file,
+            "sigstore": null,
             "from": runs.map(|runs| &runs.to.index),
             "wrong": wrong,
+            "timber": if wrong.is_some() { "refused" } else { "not_checked" },
         })
     };
+    let [by_workflow, sigstore] = BY_WORKFLOW.map(|file| file.trim_start_matches("cases/"));
     let listed = json!({
         "reader": {
             "policy": "policy.toml",
@@ -548,6 +588,14 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 Some(&second),
                 Some("the proof of 1.0.0 is given again where 1.1.0 runs, and no move goes back"),
             ),
+            {
+                "case": "signed-by-a-workflow",
+                "proof": by_workflow,
+                "sigstore": sigstore,
+                "from": null,
+                "wrong": null,
+                "timber": "counts",
+            },
         ],
     });
 
@@ -560,12 +608,36 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     kept
 }
 
-/// Each kept file by its path in [`KEPT`], with its bytes: the proof as a
+/// The files of the case that a run of a workflow signed: its proof, and the
+/// trusted root that it is told under. A certificate's key is made anew for
+/// each signature, so these two are other bytes each time that they are made,
+/// and `cargo run -p timber-command --example workflow_proof` writes them.
+pub const BY_WORKFLOW: [&str; 2] = ["cases/signed-by-a-workflow.json", "cases/sigstore.json"];
+
+/// The proof of the case that a run of a workflow signed, each record by
+/// `signs`: 1.0.0 with one file, and the first move of `beta`.
+#[allow(dead_code)]
+pub fn by_workflow(signs: Workflow<'_>) -> Vec<u8> {
+    let by = By::Workflow(signs);
+    let version = published(
+        0,
+        &Holds {
+            address: SHOP,
+            by,
+            files: ONE,
+            whole: false,
+        },
+    );
+    canonical(&proof(&version, chain(&[(&version, by)])))
+}
+
+/// Each kept file but those of [`BY_WORKFLOW`] by its path in [`KEPT`], with its bytes: the proof as a
 /// deploy tool gets it, the same opened for a person to read, the public keys
 /// that its signatures verify under, and the cases' files.
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let whole = Holds {
         address: SHOP,
+        by: By::Publish,
         files: TWO,
         whole: true,
     };

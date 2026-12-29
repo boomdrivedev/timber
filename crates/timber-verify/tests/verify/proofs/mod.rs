@@ -38,7 +38,7 @@ fn proof_example_is_the_one_made_here() {
     // No kept file outlives the one that was made.
     let in_folder = |folder: PathBuf| std::fs::read_dir(folder).unwrap().count();
     let held = in_folder(folder()) - 1 + in_folder(folder().join("cases"));
-    assert_eq!(held, files.len());
+    assert_eq!(held, files.len() + made::BY_WORKFLOW.len());
 }
 
 /// The public key that `allowed_signers` gives `signer` in `namespace`.
@@ -131,7 +131,8 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
     faults
 }
 
-/// Each case is right, or wrong in the one thing that `cases.json` says.
+/// Each case that keys signed is right, or wrong in the one thing that
+/// `cases.json` says.
 #[test]
 fn proof_cases_are_wrong_in_one_thing_each() {
     let cases: Value = serde_json::from_slice(&kept("cases/cases.json")).unwrap();
@@ -141,6 +142,7 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         .as_array()
         .unwrap()
         .iter()
+        .filter(|case| case["sigstore"].is_null())
         .map(|case| {
             let file = format!("cases/{}", case["proof"].as_str().unwrap());
             let proof: Proof = serde_json::from_slice(&kept(&file)).unwrap();
@@ -162,7 +164,7 @@ fn proof_cases_are_wrong_in_one_thing_each() {
 }
 
 /// The policy of the cases' reader is one that this timber reads, and `beta`
-/// is moved by the two keys that it lists.
+/// is moved by the two keys and the workflow that it lists.
 #[test]
 fn proof_cases_policy_reads() {
     let revision = Revision::new("4f2a9c1d5e6b7a8f9012345678901234567890ab");
@@ -175,12 +177,13 @@ fn proof_cases_policy_reads() {
     .unwrap();
     let beta = ChannelId::new(Some(ComponentName::new("shop")), ChannelName::new("beta"));
     let required = policy.policy_for(&Audience::Channel(beta)).unwrap();
-    let movers: Vec<&str> = required
+    let mut movers: Vec<&str> = required
         .promoted_by()
         .iter()
         .map(|signer| signer.id.as_str())
         .collect();
-    assert_eq!(movers, ["host", "ada"]);
+    movers.sort_unstable();
+    assert_eq!(movers, ["ada", "ci", "host"]);
 }
 
 /// Every statement of the example is in the form that stays, whose types a

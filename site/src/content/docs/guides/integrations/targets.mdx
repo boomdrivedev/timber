@@ -572,6 +572,67 @@ write:
 - the repository, the component and the channel that it deploys;
 - the version that it was last told to run, to compare the moves' start with.
 
+#### Checking it with timber
+
+A deploy tool that can run timber leaves the check to it. The host needs the
+program and the reader's own policy file, and nothing else of timber's: no
+drive, store, checkout or bindings file, and no network.
+
+```sh
+timber verify --proof "$TIMBER_PROOF" \
+  --policy-file /etc/deploy/policy.toml --policy channel:beta \
+  --repository https://github.com/acme/shop --component shop \
+  --from sha256:8b335c68…
+```
+
+| argument | what its reader gives |
+|---|---|
+| `--policy-file` | a policy file of their own, in the form of `.config/timber.toml`: the component, the signers that they trust, what a version must have, and the channel's own lines where it has any. Each root file that it names is read from the folder that it is in |
+| `--policy` | the channel that they follow |
+| `--repository` | the repository's address, in any way that git writes it |
+| `--component` | the component that they deploy |
+| `--from` | the index that runs now. Without it the answer says `start not compared` |
+| `--branch` | the governed branch, `main` where it is not given |
+| `--json` | the same answer as one JSON document |
+
+Take none of these from the proof, nor from whoever handed it over. It answers
+for the case `signed-by-a-workflow` [below](#proofs-to-test-a-tool-with):
+
+```text
+proof of 1.0.0, index sha256:fc34a96c…, for shop of https://github.com/acme/shop
+  starts at the channel's first move to 1.0.0, start not compared
+  web.tar.gz  provenance by ci  counts
+  move to 1.0.0 by ci           counts; no person's signature
+as of 2026-12-22T00:00:00Z
+```
+
+Each claim and the last move is answered with one of three words, which
+`--json` gives as `answer`, with the reason of the last two at `why`:
+
+| text | `answer` | what |
+|---|---|---|
+| `counts` | `counts` | it holds under the policy given |
+| `refused` | `refused` | it does not: another signer, repository or component, or a claim that the policy asks for lacks |
+| `not checked` | `not_checked` | no file can show it, so timber says neither yes nor no |
+
+| exit | when |
+|---|---|
+| 0 | the last move counts, and nothing is not checked |
+| 1 | the proof or its last move is refused, or something is not checked |
+| 2 | the arguments are wrong, and no file is read |
+| 3 | the proof or the policy file cannot be read |
+| 4 | the proof or the policy file is not there |
+
+Deploy on 0 alone. A claim that is refused and that the policy does not ask for
+is told, and stops nothing.
+
+Two steps are left to the deploy tool, since timber sees only the proof:
+
+1. compare `TIMBER_INDEX` with the index in the answer's first line, `index` in
+   the JSON;
+2. compare the SHA-256 of each file that it installs with the one that the
+   file's build record names.
+
 #### Reading it in another language
 
 - **The payload type** is `application/vnd.in-toto+json`, and a reader refuses an
@@ -649,19 +710,35 @@ These proofs are right, or wrong in one thing alone. timber's own tests make
 them and read the same files, and each version of this site gives them.
 <a href="/examples/version-proof/cases/cases.json" download>`cases.json`</a>
 lists them: each case's `proof`; `from`, the index that the reader knows to run,
-`null` where nothing does; and `wrong`, `null` where nothing is. The reader is
+`null` where nothing does; `wrong`, `null` where nothing is; `timber`, what
+`timber verify --proof` answers; and `sigstore`, the trusted root that a
+workflow's signature is told under, `null` where keys signed. The reader is
 the same in each, `reader`, and its policy is
 <a href="/examples/version-proof/cases/policy.toml" download>`policy.toml`</a>.
 
-| case | the file | what a tool finds |
-|---|---|---|
-| `one-file` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the channel's first move |
-| `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: `1.1.0` runs, and a person moved the channel back to `1.0.0` |
-| `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it |
-| `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` |
-| `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file |
-| `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under |
-| `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and `1.1.0` runs, where the moves do not begin |
+| case | the file | what a tool finds | `timber` |
+|---|---|---|---|
+| `one-file` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the channel's first move | `not_checked` |
+| `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: `1.1.0` runs, and a person moved the channel back to `1.0.0` | `not_checked` |
+| `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it | `refused` |
+| `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` | `refused` |
+| `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file | `refused` |
+| `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under | `refused` |
+| `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and `1.1.0` runs, where the moves do not begin | `refused` |
+| `signed-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the first move, and each record signed by a run of `timber.yml` on `main` | `counts` |
+
+`one-file` and `going-back` are right, and timber says `not_checked` of them. A
+key signed their build records, and no file shows that what a key signed landed
+on `main`. A workflow's certificate names the branch that its run was on, so
+`signed-by-a-workflow` counts. In `going-back` nothing shows either that ada's
+key is a person's.
+
+The certificates of `signed-by-a-workflow` are of an instance made for that
+case, whose root is
+<a href="/examples/version-proof/cases/sigstore.json" download>`sigstore.json`</a>.
+Trust it in no place but a test. The timber program tells every workflow under
+Sigstore's public root and takes no other, so it says `refused` of this case;
+`timber` gives what it answers under the root beside it, as its own tests ask.
 
 #### Names, and records without them
 
@@ -689,7 +766,28 @@ reader decides whether a record with no repository is enough.
 
 #### What a proof cannot show
 
-The file cannot show that nothing was left out of it. An apply whose version's
+The file cannot show that nothing was left out of it, so a newer move is not
+seen. `timber verify --proof` says `as of` with the time of the last move, and
+never that the version is the newest.
+
+Some of what a policy can ask for is in no file. Where the policy given asks for
+one of these, the answer names it `not checked`, the last move does not count,
+and the exit is 1:
+
+- a soak, since reports are in the drive;
+- a check that the channel requires, `kind = "check"`;
+- that the channel it is bound to, `bound_to`, held the version;
+- that what a listed key signed landed on the governed branch;
+- a signature by a key of a key service whose public half is not at hand;
+- whether a key is a person's, which the ledger of the trust domain says;
+- a record that names no repository, since only the store knows that it is from
+  before the names.
+
+A publisher's own policy often asks for some of them, so a copy of it never
+exits 0. Leave them out of the reader's: list what the proof can show, the
+signers and the claims, each build signed by a workflow's identity.
+
+An apply whose version's
 proof cannot be read answers unreadable, naming the proof, and runs no program.
 No run of the read sees `TIMBER_PROOF`, nor does the installer of a program's
 packages.

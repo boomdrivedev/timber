@@ -1,0 +1,2 @@
+# A proof with no repository, which verify holds each record to.
+verify --proof /srv/proof.json --policy-file /srv/policy.toml --policy channel:beta --component shop

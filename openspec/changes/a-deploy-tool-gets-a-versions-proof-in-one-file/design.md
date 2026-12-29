@@ -217,6 +217,11 @@ a landing that a key's record rests on, a key service's key, a person's key
 that the file does not hold, and a claim that names no repository. Those become
 "not checked" too, each with its words. A move with any note never counts.
 
+A policy lists a person by their principal's id, and the ledger of the trust
+domain holds their keys. So a person's move never counts from a file alone.
+Where a key that the policy lists for a move signed it, the answer names that
+signer and notes that nothing shows the key to be a person's.
+
 The JSON has `counts`, `refused` and `not_checked` as values of `answer`. A
 `SeamError` gains no fourth kind: the three values are this check's own type.
 
@@ -257,9 +262,11 @@ and the example adds the names at their places. The guide says beside it what th
 released timber writes instead.
 
 `cases.json` says of each case what its reader gives and what is wrong. The
-answer of `timber verify --proof` joins it with the command. With keys alone it
-is never `counts`, since a build record by a key rests on the landing (decision
-9), so one case more is signed by a workflow's identity.
+answer of `timber verify --proof` stands at `timber`. With keys alone it is never
+`counts`, since a build record by a key rests on the landing (decision 9), so
+one case more is signed by a workflow's identity, under the root of a stand-in
+that the case names at `sigstore`. The command takes no root from its caller, so
+the tests of `timber-command` alone give it that one.
 
 - Not taken: an asset of timber's GitHub release. It needs an output of its own
   in main's gate and in the policy, and the guide that explains the files is the

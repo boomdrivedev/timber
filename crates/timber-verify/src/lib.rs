@@ -47,6 +47,7 @@ pub mod module;
 pub mod names;
 pub mod policy;
 pub mod profiles;
+pub mod proof;
 pub mod provenance;
 pub mod reports;
 pub mod run;
