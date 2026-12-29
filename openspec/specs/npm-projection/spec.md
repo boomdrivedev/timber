@@ -37,6 +37,14 @@ projection SHALL answer that it cannot promise the same bytes again (87).
 - **WHEN** npm refuses to set or pack the version given
 - **THEN** the pack is refused carrying npm's own words verbatim (59)
 
+#### Scenario: npm refuses and writes nothing on its standard error
+- **WHEN** npm exits other than 0 with its standard error blank
+- **THEN** the pack is refused carrying what npm wrote on its standard output, and, where that is blank too, the command run and its exit, saying that npm gave no reason
+
+#### Scenario: npm ended by a signal
+- **WHEN** a signal ends npm before it exits
+- **THEN** the pack is unreadable naming the command run and the signal, and no refusal is told
+
 #### Scenario: npm not on the host
 - **WHEN** the npm projection packs where no `npm` can be run
 - **THEN** the pack is unreadable naming `npm` with the system's own words
