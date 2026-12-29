@@ -44,7 +44,7 @@ pub mod signing;
 #[cfg(test)]
 mod conformance;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use local::{LocalLedger, WAIT};
 

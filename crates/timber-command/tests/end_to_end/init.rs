@@ -100,6 +100,28 @@ fn made_key(folder: &Path, name: &str) -> PathBuf {
     file
 }
 
+/// This computer's own key, a file that the home's `[signing]` names, signing
+/// as `delta`. Each test here names one: with none, the binary would keep a key
+/// in the key store of the computer that runs the test.
+fn computers_key(home: &Path) -> PathBuf {
+    let key = home.join("keys/delta");
+    fs::create_dir_all(key.parent().unwrap()).unwrap();
+    let made = Command::new(crate::scratch::ssh_keygen())
+        .args(["-q", "-t", "ed25519", "-N", "", "-C", "delta", "-f"])
+        .arg(&key)
+        .output()
+        .expect("ssh-keygen runs");
+    assert!(made.status.success(), "{}", said(&made));
+    let settings = home.join("config/timber/config.toml");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(
+        settings,
+        format!("[signing]\nsigner = \"delta\"\nkey = {key:?}\n"),
+    )
+    .unwrap();
+    key
+}
+
 /// Every file under `folder`, by its path below it, with its bytes.
 fn snapshot(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
@@ -148,11 +170,23 @@ fn init_makes_a_domain_in_a_checkout_prints_its_pin_and_leaves_the_checkout_as_i
     crate::scratch::git(&checkout, &["commit", "-q", "-m", "chore: the policy"]);
     let before = snapshot(&checkout);
     let key = made_key(scratch.path(), "id_ed25519");
+    let own = computers_key(&home);
+    let own_bytes = fs::read(&own).unwrap();
 
     let out = timber(&home, &checkout, &["init", "--key", key.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     let held = ledger(&home).entries().unwrap();
-    assert_eq!(held.len(), 1);
+    assert_eq!(held.len(), 2);
+    let KeyEvent::MachineRegistered {
+        machine, key: line, ..
+    } = &held[1].event
+    else {
+        panic!("the second entry is {:?}", held[1].event);
+    };
+    let public = fs::read_to_string(weir_sign::public_key_path(&own)).unwrap();
+    assert_eq!(public, format!("{line} {machine}\n"));
+    assert_eq!(machine, "delta");
+    assert_eq!(fs::read(&own).unwrap(), own_bytes, "init replaced the key");
     let KeyEvent::First { key: held_key, .. } = &held[0].event else {
         panic!("the first entry is {:?}", held[0].event);
     };
@@ -191,6 +225,7 @@ fn init_with_two_plain_keys_makes_a_domain_whose_owner_holds_both() {
         made_key(scratch.path(), "two"),
     );
     let (one, two) = (one.to_str().unwrap(), two.to_str().unwrap());
+    computers_key(&home);
     let out = timber(&home, &dir, &["init", "--key", one, "--second-key", two]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     assert!(!said(&out).contains("warning"), "{}", said(&out));
@@ -207,7 +242,7 @@ fn init_with_two_plain_keys_makes_a_domain_whose_owner_holds_both() {
         .iter()
         .map(|key| key["registered"].as_u64())
         .collect();
-    assert_eq!(registered, [Some(1), Some(2)], "{listed}");
+    assert_eq!(registered, [Some(1), Some(3)], "{listed}");
 }
 
 // Requirement: The local domain's ledger is the store ledger_local
@@ -221,6 +256,7 @@ fn init_run_again_reads_the_first_entry_of_ledger_local_and_makes_no_store_of_ti
     );
     fs::create_dir_all(&dir).unwrap();
     let key = made_key(scratch.path(), "id_ed25519");
+    computers_key(&home);
 
     let out = timber(
         &home,
@@ -241,12 +277,36 @@ fn init_run_again_reads_the_first_entry_of_ledger_local_and_makes_no_store_of_ti
     let again: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(again["value"]["domain"]["digest"], digest, "{again}");
     assert_eq!(again["value"]["written"], serde_json::json!([]), "{again}");
-    assert_eq!(entries(&home), 1);
+    assert_eq!(entries(&home), 2);
     assert_eq!(
         stores(&home),
         ["ledger_local"],
         "init made a store of the drive TIMBER_DRIVE names"
     );
+}
+
+// Requirement: timber init makes no second ledger
+
+#[test]
+fn init_where_the_ledger_is_gone_makes_no_second_one() {
+    let scratch = TempDir::new().unwrap();
+    let (home, dir) = (
+        scratch.path().join("home"),
+        scratch.path().join("elsewhere"),
+    );
+    fs::create_dir_all(&dir).unwrap();
+    let key = made_key(scratch.path(), "id_ed25519");
+    computers_key(&home);
+    let init = ["init", "--key", key.to_str().unwrap()];
+    let out = timber(&home, &dir, &init);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let store = ledger(&home).folder().unwrap();
+    fs::remove_dir_all(&store).unwrap();
+    let out = timber(&home, &dir, &init);
+    assert_eq!(out.status.code(), Some(3), "{}", said(&out));
+    assert!(said(&out).contains("ledger/host"), "{}", said(&out));
+    assert!(!said(&out).contains("no touch"), "{}", said(&out));
+    assert!(!store.exists(), "init made a second ledger");
 }
 
 // Requirement: A command opens the ledger alone and waits its turn
@@ -261,7 +321,10 @@ fn init_against_a_ledger_held_past_the_wait_is_unreadable_naming_ledger_local() 
     );
     fs::create_dir_all(&dir).unwrap();
     let key = made_key(scratch.path(), "id_ed25519");
+    computers_key(&home);
     let holder = ledger(&home);
+    // A store that is not there is not held by a read of it.
+    fs::create_dir_all(holder.folder().unwrap()).unwrap();
     assert_eq!(holder.entries().unwrap(), []);
 
     let started = Instant::now();
@@ -285,6 +348,7 @@ fn init_with_the_second_key_alone_outside_any_repository_is_refused_naming_key()
     );
     fs::create_dir_all(&dir).unwrap();
     let key = made_key(scratch.path(), "id_ed25519");
+    computers_key(&home);
     let out = timber(
         &home,
         &dir,
@@ -316,6 +380,7 @@ fn init_with_a_key_of_another_type_is_refused_naming_its_type_and_writes_no_entr
     fs::create_dir_all(&dir).unwrap();
     let key = scratch.path().join("id_ecdsa");
     fs::write(weir_sign::public_key_path(&key), P256).unwrap();
+    computers_key(&home);
     let out = timber(
         &home,
         &dir,

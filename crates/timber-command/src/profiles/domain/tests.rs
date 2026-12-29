@@ -1120,7 +1120,7 @@ fn a_read_of_a_ledger_that_is_not_there_answers_none_and_makes_none() {
 
 /// An account's `host.toml` in the accounts folder `accounts`, as flume
 /// writes it at the host's attach.
-fn attach(accounts: &Path) -> PathBuf {
+pub(crate) fn attach(accounts: &Path) -> PathBuf {
     let folder = accounts.join("acc-a");
     std::fs::create_dir_all(&folder).unwrap();
     let attachment = weir_attach::Attachment {

@@ -7,13 +7,19 @@
 timber SHALL read each entry of `ledger_local` that holds a store's head:
 the store, its drive, the size and the entry's number. Such an entry SHALL
 count as no key event and change no key. The head of `ledger_local` that
-holds an act SHALL be the first of the act's store and drive whose size
-is at least the act's number.
+holds an act SHALL be the first of the act's store and drive that counts
+(`store-heads`), whose size is at least the act's number, and which is of
+the store's own tree (`act-standing`).
 
 #### Scenario: A head beside key events
 
-- **WHEN** `ledger_local` holds the owner's key at entry 1, a head of `timber` in `local` at size 5 at entry 3, and the revocation of that key at entry 4
+- **WHEN** `ledger_local` holds the owner's key at entry 1, a machine's at entry 2, a head of `timber` in `local` at size 5 that the machine's key signed at entry 3, and the revocation of that key at entry 4
 - **THEN** an act numbered 5 that the key signed counts for good at entry 3, and one numbered 6 counts for nothing, naming entry 4
+
+#### Scenario: Only a counted head
+
+- **WHEN** `ledger_local` holds a head of `timber` in `local` at size 5 whose checkpoint no machine's standing key signed, and no other head
+- **THEN** an act numbered 5 waits, and counts for nothing once its key is revoked
 
 #### Scenario: Keys unchanged
 

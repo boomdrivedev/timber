@@ -8,8 +8,9 @@ A gate that moves a channel's name or applies an installation SHALL count
 a person's move only once the move counts for good (`act-standing`,
 `a-release-moves-only-on-a-yes-that-counts-for-good`). A move that waits
 SHALL be refused there, naming the store whose head it waits for, and one
-that counts for nothing SHALL be refused naming why. The policy's own
-move SHALL ask no ledger.
+that counts for nothing SHALL be refused naming why. The signed policy that
+brought the move's signer SHALL count for good too. A policy's move that a
+workflow signed SHALL ask no ledger.
 
 #### Scenario: A move that waits
 
@@ -25,6 +26,11 @@ move SHALL ask no ledger.
 
 - **WHEN** the head of `beta`'s chain is the policy's move `main` signed in a run, on a host with no ledger
 - **THEN** the move is counted, and the keys' seam is asked nothing
+
+#### Scenario: A signer whom a waiting change brought
+
+- **WHEN** `timber verify` or `timber status` reads `alice`'s move of `stable`, and the signed policy that added `alice` waits for its store's head
+- **THEN** the move does not count there, as an apply does not count it
 
 ## MODIFIED Requirements
 

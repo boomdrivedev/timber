@@ -1365,11 +1365,12 @@ mod tests {
         );
         assert_eq!(code, 0, "{printed}");
         assert_eq!(domain_of(&ledger).keys.len(), 2);
+        let (owner, spare) = (fingerprint(&owner()), fingerprint(&spare()));
         assert_eq!(
             keys.told(),
             [
-                "your key is asked to register the owner's new key; this key signs with no touch: each act it signs says so\n",
-                "your new key is asked to sign that the owner holds it; this key signs with no touch: each act it signs says so\n",
+                format!("your key owner ({owner}) signs to add your new key, {spare}, to this computer's ledger; it signs with no touch, and each act it signs says so\n"),
+                format!("your new key spare ({spare}) signs to show that it is yours; it signs with no touch, and each act it signs says so\n"),
             ]
         );
     }

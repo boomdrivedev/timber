@@ -388,9 +388,13 @@ fn a_named_version_read_as_last_fetched_is_unreadable_and_asked_for_nothing() {
 /// landing can be asked.
 #[test]
 fn a_named_version_that_the_channels_move_counted_answers_as_last_fetched() {
-    let world = shop(&[LOAD]);
+    let world = declaring(&["shop"]);
+    published(&world, &[LOAD]);
     let pass = passed(&world, LOAD);
-    moved_by(&world, &live(), world::CHUCK, None, &moved("2.4.0"), &pass);
+    // A move of `beta` that counts took it to the version first.
+    for channel in [beta(), live()] {
+        moved_by(&world, &channel, world::CHUCK, None, &moved("2.4.0"), &pass);
+    }
     out_of_reach(&world);
     let answer = named(&world).unwrap();
     assert_eq!(each(&answer), [(words(LOAD, "passed by ci"), None)]);
@@ -572,7 +576,6 @@ fn only_qualify_asks_the_landing_for_a_check() {
     use timber_core::{follow_publish, promote, FollowPublish, PromoteAsk, To};
 
     let (world, _) = grown(0);
-    requires(&world, &of("lib", "beta"), None, &[]);
     stable_on(&world, vec![from_ci(LOAD)], true);
     let revision = world.next("feat: lib grows again");
     let publish = timber_core::Ask {

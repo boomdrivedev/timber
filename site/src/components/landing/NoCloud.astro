@@ -51,13 +51,16 @@ const cloud = new URL(signUp).host;
         <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>terminal</span>
       </div>
       <pre><code><span class="t-p">$</span> <span class="t-c">timber init --key ~/.ssh/id_ed25519_sk --second-key ~/.ssh/id_ecdsa_sk</span>
-<span class="t-ac">touch your security key to sign the domain's first entry</span>
-<span class="t-ac">touch your security key to register the owner's second key</span>
-<span class="t-ac">touch your second security key to sign that the owner holds it</span>
+<span class="t-ac">touch your security key &hellip;/id_ed25519_sk (SHA256:Ab1&hellip;) to make it your key on this computer, delta, and begin the computer's ledger</span>
+<span class="t-ac">touch your security key &hellip;/id_ed25519_sk (SHA256:Ab1&hellip;) to add this computer's own key, delta's, SHA256:Ef3&hellip;, to its ledger</span>
+<span class="t-ac">touch your security key &hellip;/id_ed25519_sk (SHA256:Ab1&hellip;) to add your second key, SHA256:Cd2&hellip;, to this computer's ledger</span>
+<span class="t-ac">touch your second security key &hellip;/id_ecdsa_sk (SHA256:Cd2&hellip;) to show that it is yours</span>
 domain local sha256:4c1f&hellip;
 owner sha256:4c1f&hellip;
   sk-ssh-ed25519@openssh.com  SHA256:Ab1&hellip;  entry 1
-  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2&hellip;  entry 2
+  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2&hellip;  entry 3
+machine delta
+  ssh-ed25519  SHA256:Ef3&hellip;  entry 2
 pin it in .config/timber.toml:
   [roots.local]
   domain = <span class="t-m">"sha256:4c1f&hellip;"</span>

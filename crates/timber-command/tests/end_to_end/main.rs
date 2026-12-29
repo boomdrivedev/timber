@@ -6,7 +6,7 @@
 //! (logic-is-tested-as-units-and-few-tests-run-the-binary). Without the
 //! `tools` feature it compiles to nothing, so the crate's unit and seam
 //! tests run alone in `command:test`; `command:tools` runs it, skipping `live`,
-//! by hand, in no gate.
+//! in main's gate.
 //!
 //! A test that sets a variable of the process sets one that no test of
 //! another module reads, or a path ahead of the ones they read, and puts

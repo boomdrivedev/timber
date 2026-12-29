@@ -398,7 +398,7 @@ fn upstreams_and_no_signer_bind_no_key() {
     );
     assert_eq!(sync.signer, None);
     assert!(
-        !host.data().join(profiles::signer::HOST_KEY).exists(),
+        !host.data().join("timber/host").exists(),
         "sync made the given host key"
     );
     assert!(!host.data().exists(), "sync wrote under the data directory");
@@ -1626,7 +1626,7 @@ fn no_file_and_an_empty_file_bind_the_given_profiles() {
         }
         assert_eq!(host.file().exists(), text.is_some(), "a file was written");
         assert!(
-            !host.data().join(profiles::signer::HOST_KEY).exists(),
+            !host.data().join("timber/host").exists(),
             "binding made a key"
         );
     }
@@ -1689,14 +1689,20 @@ fn the_given_layout_and_key_are_under_the_data_directory_or_the_home() {
     assert_eq!(binding.store, given_store(&host));
     binding.seams.store.put_bytes(b"abc").unwrap();
     assert!(host.given_layout().join("oci-layout").is_file());
-    let key = host.data().join(profiles::signer::HOST_KEY);
-    assert!(!key.exists(), "binding made {}", key.display());
+    let public = host
+        .data()
+        .join(format!("{}.pub", profiles::signer::HOST_KEY));
+    assert!(!public.exists(), "binding made {}", public.display());
     let signer = binding.signer.clone().expect("a publish signs");
     binding.seams.signers[0].sign(&claim(), &signer).unwrap();
     assert!(
-        key.is_file(),
-        "the first sign made no key at {}",
-        key.display()
+        public.is_file(),
+        "the first sign wrote no public half at {}",
+        public.display()
+    );
+    assert!(
+        !host.data().join(profiles::signer::HOST_KEY).exists(),
+        "the first sign wrote the key to a file"
     );
     assert!(
         !host.home().join(".local/share").exists(),

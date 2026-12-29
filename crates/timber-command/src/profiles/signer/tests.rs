@@ -295,7 +295,7 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The given host key's path under the data directory `data`.
+/// The path beside which the given host key's public half lies, under the data directory `data`.
 fn given_key(data: &Path) -> PathBuf {
     data.join("timber/host/signing.key")
 }
@@ -308,7 +308,7 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
     let data = dir.path().join("data");
     let key = given_key(&data);
     fs::create_dir_all(key.parent().unwrap()).unwrap();
-    // A key file no read could open, so a bind that read it would say so.
+    // An earlier timber's file, which a sign refuses: a bind reads none.
     fs::write(&key, "not a key").unwrap();
     fs::set_permissions(&key, fs::Permissions::from_mode(0o000)).unwrap();
     fs::write(public_half(&key), public_line("laptop")).unwrap();
@@ -405,6 +405,35 @@ fn with_neither_the_data_directory_nor_the_home_a_publish_naming_no_signer_is_ab
             "a publish with no data directory answered {:?}",
             other.err()
         ),
+    }
+}
+
+// Requirement: timber init says where no yes counts for good
+
+#[test]
+fn a_signer_that_signs_no_head_is_said_in_one_line_and_a_host_key_is_not() {
+    let signer = SignerId::new("laptop");
+    let path = PathBuf::from("/key");
+    for signs in [
+        Signing::HostKey {
+            signer: signer.clone(),
+            key: path.clone(),
+        },
+        Signing::Given {
+            signer: signer.clone(),
+            key: path,
+        },
+    ] {
+        assert_eq!(signs_no_head(&signs), None);
+    }
+    for (signing, with) in [
+        (Signing::Kms(key()), "a key in a key service"),
+        (Signing::Workflow { signer }, "a workflow identity"),
+    ] {
+        let said = signs_no_head(&signing).unwrap();
+        assert!(said.contains(with), "{said}");
+        assert!(said.contains("counts, but not for good"), "{said}");
+        assert_eq!(said.lines().count(), 1);
     }
 }
 

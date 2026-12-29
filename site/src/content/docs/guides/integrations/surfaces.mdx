@@ -208,7 +208,7 @@ one JSON object on each line. Its first line, before anything is asked,
 names the protocol:
 
 ```json
-{"hello":"timber","protocol":12,"version":"0.51.0","managed":false}
+{"hello":"timber","protocol":13,"version":"0.51.0","managed":false}
 ```
 
 `version` is the timber that runs, empty where its installer named none,
@@ -418,7 +418,12 @@ The key that signs:
 ```
 
 `file` is what `ssh-keygen -Y sign -f` takes, and `touch` says whether the
-key asks for one. timber reads the public half beside the file. It looks
+key asks for one. Where the person set a program that gives the key's
+passphrase, with `timber init --key <file> --askpass <program>`, the value
+has `askpass` too, the program's path. Run `ssh-keygen` with it as
+`SSH_ASKPASS` and with `SSH_ASKPASS_REQUIRE=force`, and never read the
+passphrase yourself. With no `askpass`, let `ssh-keygen` ask at the
+terminal. timber reads the public half beside the file. It looks
 whether the file is there, and never opens it, so it cannot say whether the
 two halves are of one key. After signing, check that the signature is by
 `key`.
@@ -428,6 +433,80 @@ two halves are of one key. After signing, check that the signature is by
 | `ok` | the value is there | 0 |
 | `absent` | this computer has no ledger, or no key that signs; the words name `timber init --key <file>` | 4 |
 | `unreadable` | timber could not read it, a key entry of the ledger fails a check, or the ledger's folder is there and holds no entry, so there may be one, or one was lost; ask again, and show the person the words | 3 |
+
+### Your store's head in this computer's ledger
+
+An act that a person signs in your store counts for good once the ledger
+holds your store's head over it. If their key is revoked before that, the
+act does not count. So give timber your store's head after each write to a
+store that stays on this computer. From protocol 13 on, write one line on
+the socket:
+
+```json
+{"store_head":{"store":"rollway","drive":"d1","size":15,"root":"8KC60f…","before":["0a4f…","77b1…"],"events":[{"number":13,"parent":12,"name":"v1.…","args":{},"client":"…","session":"…"},…]}}
+```
+
+Where nothing answers on the socket, or its `hello` names an earlier
+protocol, give the object of `store_head` to the command on its standard
+input:
+
+```sh
+timber ledger head --json < head.json
+```
+
+- `size` is the number of events in your store's log, and `root` the RFC
+  9162 root of its tree, in base64.
+- `before` and `events` show that your store goes on from its last head in
+  the ledger, here at size 12: the root of each perfect subtree of the
+  events up to that head, the largest first, in lowercase hexadecimal, and
+  each event after it as your log holds it. Keep the edge of your tree as
+  it was at the last head that timber took: it is what weir's `RightEdge`
+  gives. You can leave both out of your first head, which timber then takes
+  as you give it. Give every event with it where you can: timber checks the
+  head by them, and each later head has to go on from it.
+
+You sign nothing, and you never need this computer's machine key. timber
+checks the head, makes its checkpoint from these fields, signs it with that
+key and writes it. A request with a `checkpoint`, or with any other field, is
+`unreadable`. timber keeps none of the events. It answers with the entry that
+holds the head:
+
+```json
+{"version":1,"answer":"ok","value":{"entry":9,"store":"rollway","drive":"d1","size":15,"root":"8KC60f…","written":true}}
+```
+
+`written` is false where the ledger held that head already. Any other
+answer means that the head is not in the ledger:
+
+```json
+{
+  "version": 1,
+  "answer": "refused",
+  "refused": { "source": { "seam": "domain", "profile": "ledger_local" }, "why": "said", "said": "it carries no event after the store's last head in the ledger, entry 7, at size 12; …" },
+  "warning": "the head of rollway_d1 is not in the ledger: it carries no event …",
+  "last": { "entry": 7, "size": 12, "root": "bQwYhL…" }
+}
+```
+
+| `answer` | what to do | the command's exit |
+|---|---|---|
+| `ok` | nothing | 0 |
+| `absent` | nothing: this computer has no ledger | 4 |
+| `refused` | show `warning`; where `last` is there and your tree goes on from it, give the head again with the subtrees at its size and the events after it | 1 |
+| `unreadable` | show `warning`, or where there is none, the words of `unreadable`; the next head covers this one | 3 |
+
+Never fail your own write for a head. The next head that timber takes
+covers every event before it. timber can wait up to 30 seconds for the
+ledger while another process holds it, so do not make the person wait for
+this answer.
+
+Each head that timber takes is one entry of the ledger, for good, and
+every reader checks each of them. So a store that writes 500 times a day
+adds up to 500 entries a day, as timber's own store does. Give no head
+after a write that added no event, give no head by the clock, and where
+several writes wait, give the newest head alone. A store that you begin
+anew under the same name and drive does not go on from its last head, and
+timber takes no head of it.
 
 ## The herdr pane
 

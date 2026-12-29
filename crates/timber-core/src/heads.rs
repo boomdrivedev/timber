@@ -12,7 +12,7 @@
 //! ledger's newest head among them, since a head of another tree holds no
 //! act of this one; the key the host's signer signs a note with,
 //! and the machine whose standing key it is, where none is a warning that
-//! names the key and `timber keys add --machine`
+//! names the key and `timber init --key`, which registers it
 //! (only-an-owner-adds-or-revokes-a-machines-key); the host's id from the
 //! key's 32 bytes, `hst-` and the first 32 hexadecimal digits of their
 //! SHA-256, the form in which the cloud names a host by its key; the
@@ -26,7 +26,7 @@ use std::fmt;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use timber_seams::domain::{head_of, Entry, KeyEvent, KeyLine, StoreHead, Tree};
+use timber_seams::domain::{head_of, Entry, KeyEvent, KeyLine, Root, StoreHead, Tree};
 use timber_seams::{utc, Digest, SeamError, Seams, Signer, SignerId, Why};
 use timber_verify::export::{checkpoint_text, note_key, TreeHash};
 
@@ -210,38 +210,8 @@ fn once(
         store: store_id(&tree),
         why,
     };
-    let kind = signer.key_kind();
-    let key = match signer.note_key(identity) {
-        Ok(key) => key,
-        Err(_) if kind != HEAD_KEY => {
-            return Err(warn(format!(
-                "only an {HEAD_KEY} host key signs a store's head, and the host's signer's key is {kind}"
-            )))
-        }
-        Err(not) => return Err(warn(format!("the host's signer has no key to sign it: {not}"))),
-    };
-    if domain.machine_standing(&key).is_none() {
-        return Err(warn(format!(
-            "the host's key {} stands for no machine of the domain; an owner adds it with timber keys add --machine <name> --ssh-key <public half> --key <owner key>",
-            domain::fingerprint(&key)
-        )));
-    }
-    let host = host_id(&key).map_err(|why| warn(format!("the host's key {key} is none: {why}")))?;
-    let origin = domain::origin(&tree.store, &tree.drive, &host);
-    let root = root_of(&tree).map_err(warn)?;
-    let text = checkpoint_text(&origin, tree.size, root);
-    let checkpoint = signer
-        .sign_note(identity, &text)
-        .map_err(|not| warn(format!("the host's signer signed no checkpoint: {not}")))?;
-    let event = KeyEvent::Head(StoreHead {
-        store: tree.store.clone(),
-        drive: tree.drive.clone(),
-        host,
-        size: tree.size,
-        root: tree.root.clone(),
-        checkpoint,
-        at: utc(at),
-    });
+    let key = standing_key(domain, signer, identity).map_err(warn)?;
+    let event = KeyEvent::Head(signed(signer, identity, &key, &tree, at).map_err(warn)?);
     match seams.domain.append(head_of(entries).as_ref(), &event) {
         Ok(entry) => Ok(Written::Entry(entry)),
         Err(SeamError::Refused(refusal)) if matches!(refusal.why, Why::NotLedgersHead { .. }) => {
@@ -251,15 +221,73 @@ fn once(
     }
 }
 
-/// The tree's root as the 32 bytes its base64 writes; the words why it is
+/// The public half of the key that `signer`, the host's, signs a head with as
+/// `identity`, where it stands for a machine of `domain`; the words why it
+/// signs none otherwise.
+pub(crate) fn standing_key(
+    domain: &Domain,
+    signer: &dyn Signer,
+    identity: &SignerId,
+) -> Result<KeyLine, String> {
+    let kind = signer.key_kind();
+    let key = signer.note_key(identity).map_err(|not| {
+        if kind == HEAD_KEY {
+            format!("the host's signer has no key to sign it: {not}; an owner makes it and adds it with timber init --key <owner key>")
+        } else {
+            format!("only an {HEAD_KEY} host key signs a store's head, and the host's signer's key is {kind}")
+        }
+    })?;
+    if domain.machine_standing(&key).is_some() {
+        return Ok(key);
+    }
+    let fingerprint = domain::fingerprint(&key);
+    let revoked = domain.held(&key).and_then(|(_, held)| held.revoked);
+    Err(match revoked {
+        Some(entry) => format!(
+            "the host's key {fingerprint} was revoked by entry {entry}; an owner adds another with timber keys add --machine <name> --ssh-key <public half> --key <owner key>"
+        ),
+        None => format!(
+            "the host's key {fingerprint} stands for no machine of the domain; an owner adds it with timber init --key <owner key>"
+        ),
+    })
+}
+
+/// The head of `tree` as the ledger's event at `at`: its checkpoint, whose
+/// text is made here from the tree alone, signed by `signer` as `identity`,
+/// the host whose machine's key is `key`; or the words why it is not signed.
+pub(crate) fn signed(
+    signer: &dyn Signer,
+    identity: &SignerId,
+    key: &KeyLine,
+    tree: &Tree,
+    at: u64,
+) -> Result<StoreHead, String> {
+    let host = host_id(key).map_err(|why| format!("the host's key {key} is none: {why}"))?;
+    let origin = domain::origin(&tree.store, &tree.drive, &host);
+    let text = checkpoint_text(&origin, tree.size, root(&tree.root)?);
+    let checkpoint = signer
+        .sign_note(identity, &text)
+        .map_err(|not| format!("the host's signer signed no checkpoint: {not}"))?;
+    Ok(StoreHead {
+        store: tree.store.clone(),
+        drive: tree.drive.clone(),
+        host,
+        size: tree.size,
+        root: tree.root.clone(),
+        checkpoint,
+        at: utc(at),
+    })
+}
+
+/// `root`, a store's, as the 32 bytes its base64 writes; the words why it is
 /// none.
-fn root_of(tree: &Tree) -> Result<TreeHash, String> {
+pub(crate) fn root(root: &Root) -> Result<TreeHash, String> {
     let bytes = STANDARD
-        .decode(tree.root.as_str())
-        .map_err(|e| format!("the store's root {} is no base64: {e}", tree.root))?;
+        .decode(root.as_str())
+        .map_err(|e| format!("the store's root {root} is no base64: {e}"))?;
     let bytes: [u8; 32] = bytes
         .as_slice()
         .try_into()
-        .map_err(|_| format!("the store's root {} is not 32 bytes", tree.root))?;
+        .map_err(|_| format!("the store's root {root} is not 32 bytes"))?;
     Ok(TreeHash(bytes))
 }

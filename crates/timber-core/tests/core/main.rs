@@ -20,6 +20,7 @@ mod declared;
 mod domain;
 mod follow;
 mod followed;
+mod given;
 mod heads;
 mod history;
 mod in_force;

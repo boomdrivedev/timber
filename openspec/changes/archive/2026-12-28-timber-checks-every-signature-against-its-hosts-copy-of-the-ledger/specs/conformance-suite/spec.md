@@ -60,7 +60,7 @@ of a person's key plays, and SHALL be in no register (rule core.33).
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 142 and 143 are cited by the signer's group and neither is in the register, and the check passes
 
 ## REMOVED Requirements

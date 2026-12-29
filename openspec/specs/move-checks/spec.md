@@ -626,6 +626,78 @@ as last read SHALL serve, since a chain only grows.
 - **WHEN** `stable` is bound to `beta`, and the host signing as one of `stable`'s approvers runs `timber promote 0.3.0 --to stable` for a version `beta` was never promoted to
 - **THEN** the move is refused naming `stable` and `beta`, before it is signed, and nothing is appended
 
+### Requirement: Only the bound channel's moves that count open a channel
+
+A move of a channel that is bound to another SHALL count only by a move of
+the bound channel that counts itself: by its signer, its run, its key and the
+version it moved from, and a person's move only once it counts for good
+(`act-standing`). A bound channel's move whose standing the host cannot read
+SHALL make the check unreadable. `timber verify`, `timber status`, an apply and the move itself
+SHALL count the bound channel's moves alike, and SHALL ask no build record of
+them.
+
+#### Scenario: A move of beta that does not count
+
+- **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` was signed by no promoter of `beta`
+- **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and why it does not count, and `timber status` counts it for nothing
+
+#### Scenario: A person's move of beta that waits
+
+- **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` is `chuck`'s, which no head in the ledger holds
+- **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and that it waits, and it counts once a head that holds `chuck`'s move is in the ledger
+
+### Requirement: A follower holds each move of a bound channel to the whole check
+
+A follower SHALL hold each move of the bound channel to the whole check of a
+move, the build record of a policy's move among it
+(`a-policys-move-counts-only-for-a-version-that-landed-on-its-branch`).
+
+#### Scenario: A move of beta to a version that no promoter built
+
+- **WHEN** a follower checks a policy's move of `stable`, bound to `beta`, to `0.3.0`, and no promoter of `beta` made the build record of `0.3.0`
+- **THEN** the move of `beta` counts for nothing, and `stable`'s is refused naming it and why
+
+### Requirement: A recorded head reads the bound channel's policy at the revision it names
+
+An apply of a channel that is bound to another, and `timber status`, SHALL
+read the bound channel's policy, its promoters among it, at the revision that
+the channel's head names, so a change of the bound channel's promoters stops
+no apply of what the channel holds. A new move, a move back among them, SHALL
+read it at the landed head
+(`each-check-of-a-move-works-out-the-acceptance`,
+`each-apply-checks-the-whole-move-it-runs`).
+
+#### Scenario: A promoter of beta is renamed
+
+- **WHEN** `stable` is bound to `beta` and is at `0.2.0`, `studio` moved `beta` to it, and the policy at the landed head lists `studio-2` in `studio`'s place
+- **THEN** an apply of an installation on `stable` hands the target `0.2.0`
+
+#### Scenario: A move back to what a dropped promoter moved
+
+- **WHEN** `stable` is bound to `beta`, `studio` moved `beta` to `0.1.0`, the landed head lists no `studio`, and `chuck` moves `stable` back to `0.1.0`
+- **THEN** the move is refused naming `studio` and the lines that list it again under `[signers.studio]`, and nothing is appended
+
+#### Scenario: A move back to what a dropped person moved
+
+- **WHEN** `stable` is bound to `beta`, `alice`, a person listed under `acme`, moved `beta` to `0.1.0`, `alice` is no counted approver at the landed head, which does not list `alice`, and `chuck` moves `stable` back to `0.1.0`
+- **THEN** the move is refused naming `alice` and `key = "<principal id>@acme"`, the line that lists `alice` again, and nothing is appended
+
+#### Scenario: A move back to what a dropped promoter built
+
+- **WHEN** `beta` is bound to no other, `runner` built `0.1.0`, `beta` held it, the landed head lists no `runner`, and `chuck` moves `beta` back to `0.1.0`
+- **THEN** the move is refused naming the artifact, `runner` and the lines that list it again, and nothing is appended
+
+### Requirement: A listing that has ended signs no new move
+
+A new move by a signer whose listing has ended, as an `ssh` line past its
+`valid-before` has, SHALL be refused naming the signer. A move that it signed
+before SHALL count still (`a-lapsed-signers-signature-is-made-and-expired`).
+
+#### Scenario: A line past its end
+
+- **WHEN** `laptop`'s `ssh` line names a `valid-before` that has passed, and `laptop` runs `timber follow 0.2.0`
+- **THEN** `beta` is refused naming `laptop`, and nothing is appended
+
 ### Requirement: Every check refuses a move that names no asker's kind
 
 Each check of a move SHALL refuse a promotion whose body names no
@@ -670,8 +742,8 @@ whatever list the signer is on (`only-the-gate-accepts-or-promotes`,
 
 Each check of a `person` move of a channel bound to no other SHALL ask the
 version's build record as a move the policy makes does, through the channel's
-promoters. A bound channel's SHALL ask none, since its bound channel's move
-asked it.
+promoters. A bound channel's SHALL ask none: it rests on the person's
+signature and on the version that the bound channel held.
 
 #### Scenario: A version built on a laptop moved by a person
 
