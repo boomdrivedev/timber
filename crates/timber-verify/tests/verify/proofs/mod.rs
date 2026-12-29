@@ -6,11 +6,14 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-use ssh_key::{PublicKey, SshSig};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use serde_json::{json, Value};
+use sigstore_types::DsseEnvelope;
+use ssh_key::{HashAlg, PublicKey, SshSig};
 use timber_seams::{
     Audience, ChannelId, ChannelName, Claim, ComponentName, Digest, Envelope, Proof, Revision,
-    IN_TOTO,
+    Sealed, IN_TOTO,
 };
 use timber_verify::index;
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
@@ -85,6 +88,66 @@ fn proof_example_verifies_under_the_keys_beside_it() {
         }
     }
     assert_eq!(results, 2);
+}
+
+/// The bytes of each entry of `member` in `proof`, read as a tool in any
+/// language reads them.
+fn entries(proof: &Value, member: &str) -> Vec<Vec<u8>> {
+    let entries = proof[member].as_array().unwrap().iter();
+    entries
+        .map(|entry| STANDARD.decode(entry.as_str().unwrap()).unwrap())
+        .collect()
+}
+
+/// sigstore-types, the public library of Sigstore's own types, opens each
+/// entry from its bytes as it is, and passes over the members that it does
+/// not know: it gives the payload that timber reads, the key's fingerprint,
+/// and the encoding that the key signed.
+#[test]
+fn proof_example_opens_in_a_public_library() {
+    let written: Value = serde_json::from_slice(&kept("proof.json")).unwrap();
+    let proof: Proof = serde_json::from_value(written.clone()).unwrap();
+    let host = allowed("host", NAMESPACE);
+    for (member, held) in [("claims", &proof.claims), ("moves", &proof.moves)] {
+        let entries = entries(&written, member);
+        assert_eq!(entries.len(), held.len());
+        for (bytes, envelope) in entries.iter().zip(held) {
+            let opened: DsseEnvelope = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(opened.payload_type, IN_TOTO);
+            assert_eq!(opened.payload.as_bytes(), envelope.payload);
+            let keyid = host.fingerprint(HashAlg::Sha256).to_string();
+            assert_eq!(opened.signature.keyid.as_str(), keyid);
+            let sig = SshSig::from_pem(opened.signature.sig.as_bytes()).unwrap();
+            host.verify(NAMESPACE, &opened.pae(), &sig).unwrap();
+            assert_eq!(envelope.digest(), Digest::of(bytes));
+        }
+    }
+}
+
+/// The first claim in the form that timber wrote before DSSE's own, beside
+/// the others as they are: it is read as the same record, its digest is of its
+/// own bytes, and the file is written with the same bytes again.
+#[test]
+fn proof_with_an_entry_of_before_is_read_beside_the_others() {
+    let mut written: Value = serde_json::from_slice(&kept("proof.json")).unwrap();
+    let now: Proof = serde_json::from_value(written.clone()).unwrap();
+    let before = Envelope::before(Sealed::clone(&now.claims[0]));
+    let bytes = before.written();
+    assert!(serde_json::from_slice::<DsseEnvelope>(bytes).is_err());
+    written["claims"][0] = json!(STANDARD.encode(bytes));
+
+    let read: Proof = serde_json::from_value(written.clone()).unwrap();
+    assert_eq!(read.claims[0].payload, now.claims[0].payload);
+    assert!(verifies(
+        &read.claims[0],
+        &allowed("host", NAMESPACE),
+        NAMESPACE
+    ));
+    assert_eq!(read.claims[0].digest(), Digest::of(bytes));
+    assert_ne!(read.claims[0].digest(), now.claims[0].digest());
+    assert_eq!(read.claims[1..], now.claims[1..]);
+    assert_eq!(read.moves, now.moves);
+    assert_eq!(json!(read), written);
 }
 
 /// What of a case does not hold, read as the guide tells a reader in any

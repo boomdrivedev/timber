@@ -35,6 +35,12 @@ tasks:
     command: 'cargo build -p timber-command --features tools --example timber'
     env: {CARGO_TARGET_DIR: 'target/test-files'}
     options: {cache: false, runInCI: false, runFromWorkspaceRoot: true}
+  # Writes the example of a version's proof that the site shows and its cases
+  # again, the one that a workflow signed with new keys each time. By hand, and
+  # in no layer.
+  proof-example:
+    script: 'cargo run -p timber-verify --example version_proof && cargo run -p timber-command --example workflow_proof'
+    options: {cache: false, runInCI: false, runFromWorkspaceRoot: true}
   # What each task that runs the program `tests/end_to_end` reads, which it
   # extends with what its own tests read. It runs nothing. A task whose tests
   # run a program the shell pins adds devenv.nix and devenv.lock, never a

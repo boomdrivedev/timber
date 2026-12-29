@@ -532,8 +532,8 @@ It is one JSON object with four members:
 {
   "format":  "timber-proof/1",
   "indexes": { "sha256:4c1f…": "eyJzY2hlbWFWZXJzaW9uIjoy…" },
-  "claims":  ["eyJwYXlsb2FkX3R5cGUi…", "eyJwYXlsb2FkX3R5cGUi…"],
-  "moves":   ["eyJwYXlsb2FkX3R5cGUi…"]
+  "claims":  ["eyJwYXlsb2FkIjoi…", "eyJwYXlsb2FkIjoi…"],
+  "moves":   ["eyJwYXlsb2FkIjoi…"]
 }
 ```
 
@@ -546,14 +546,33 @@ It is one JSON object with four members:
 
 Each entry of `claims` and `moves` is one envelope, as its signer made it: its
 JSON in base64. timber signs neither the file nor anything for it. A person's
-yes is the move that they signed, with their own signature in it. An envelope
-has these members:
+yes is the move that they signed, with their own signature in it. Any DSSE or
+in-toto library opens an entry once its base64 is decoded, since the envelope is
+in [DSSE's own JSON form](/claims/#the-envelope). This is one opened, its long
+values cut short:
+
+```json
+{
+  "payload": "eyJfdHlwZSI6…",
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+      "sig": "LS0tLS1CRUdJ…",
+      "signer": "host"
+    }
+  ]
+}
+```
 
 | member | what |
 |---|---|
-| `payload_type` | `application/vnd.in-toto+json` |
-| `payload` | the bytes that were signed, an in-toto statement, as a JSON list of numbers from 0 to 255 |
-| `signatures` | each signature: `sig`, its bytes as such a list; `signer`; and `keyid` and `material`, each only where the signer's kind has it |
+| `payload` | the bytes that were signed, an in-toto statement, in base64 |
+| `payloadType` | `application/vnd.in-toto+json` |
+| `signatures` | each signature: `sig`, its bytes in base64, and `keyid`, left out where the signer's kind has none. timber adds `signer`, and `material` where the key alone does not verify the signature |
+
+A reader passes over a member of an envelope that it does not know, as DSSE
+asks, and so a library passes over `signer` and `material`.
 
 `moves` begins with the channel's latest move to the version that the
 installation runs. Where `site/production` runs `1.0.0`, and its channel moved
@@ -641,15 +660,16 @@ Two steps are left to the deploy tool, since timber sees only the proof:
   envelope of any other. It is signed with the payload.
 - **What is signed** is the envelope's DSSE pre-authentication encoding, PAE, and
   never the payload alone: the ASCII text `DSSEv1`, the length of
-  `payload_type`, `payload_type`, the length of `payload`, and `payload`, with
-  one space between each two. Each length is the number of bytes, in decimal.
+  `payloadType`, `payloadType`, the length of the payload, and the payload, with
+  one space between each two. The payload is `payload` once its base64 is
+  decoded, and each length is the number of bytes, in decimal.
   Verify the bytes as they stand, and parse them only then.
 - **A host's key or a person's plain SSH key** signs the PAE as `ssh-keygen -Y
-  sign` does, in the namespace `timber-claim`. `sig` holds the armored text that
+  sign` does, in the namespace `timber-claim`. `sig` decodes to the armored text that
   begins `-----BEGIN SSH SIGNATURE-----`. sluice signs a check's result so, in
   the namespace `sluice-run`.
 - **A key in AWS KMS** signs with ECDSA on P-256 over the SHA-256 of the PAE.
-  `sig` holds the signature's DER bytes, with no text around them. KMS does not
+  `sig` decodes to the signature's DER bytes, with no text around them. KMS does not
   promise a low `S`, so a library that takes only a low one needs it made low
   first. The public half is in no part of the file: get it once with `aws kms
   get-public-key`, and keep it with your policy.
@@ -678,9 +698,9 @@ and each signature stands as what it holds. A program reads
 <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a>,
 and verifies a signature over the payload's bytes, never over this form.
 
-The released timber writes no record of this form yet, and no index: it writes
-each as the last column [below](#names-and-records-without-them) says, and only
-the merge queue's result, which sluice signs, stands here as it is signed today.
+timber signs each record in this form. The index is the one part that timber
+does not write so yet: it writes one with the names of before, which stand
+[below](#names-and-records-without-them).
 
 <Code code={oneFile} lang="json" title="one-file.json, opened" />
 
@@ -754,6 +774,12 @@ counts for nothing here. Each path is in the statement's `predicate`:
 | a build record, and the notes', `https://slsa.dev/provenance/v1` | `buildDefinition.resolvedDependencies`, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` | `https://agentplot.github.io/timber/claim/provenance/v1`, with `revision`, `build` and a `body` that names no repository, the results at `body.carried`, and a component for the notes alone, at `body.notes.component` |
 | the link, `https://in-toto.io/attestation/link/v0.3` | `materials`, at `uri` of the entry named `source` | `annotations.component` of that entry | `https://agentplot.github.io/timber/claim/link/v1`, whose `body` holds `landing` alone |
 | a test, `https://in-toto.io/attestation/test-result/v0.1` | none: the type has no place for it | none | `https://agentplot.github.io/timber/claim/test/v1`, with the result at `body.result` |
+
+An envelope that timber wrote before this form has `payload_type` in place of
+`payloadType`, and its `payload` and each `sig` are JSON lists of numbers from 0
+to 255. No DSSE library opens that form. An entry keeps the bytes that it was
+written in, so one file can hold both, and `predecessor` names either by the
+SHA-256 of its own bytes.
 
 The index has its own names, `dev.timber.…` and `application/vnd.timber.…`, which
 timber writes before this form as `io.github.agentplot.timber.…` and

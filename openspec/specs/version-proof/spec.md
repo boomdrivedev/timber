@@ -11,13 +11,38 @@ can check the version by itself, offline, with a policy of its own.
 The proof SHALL be one JSON object with four members and no other: `format`,
 which is `timber-proof/1`, `indexes`, `claims` and `moves`. `indexes` SHALL
 hold an index's bytes in base64 by their digest. `claims` and `moves` SHALL
-each be a list of envelopes, each envelope its canonical JSON in base64, as
+each be a list of envelopes, each envelope its own bytes in base64, as
 the check of a followed channel reads them (`followed-moves`).
 
 #### Scenario: A proof read back
 
 - **WHEN** a proof is written to its JSON and read back
 - **THEN** it holds the same index and the same envelopes in the same order, and writes the same bytes again
+
+### Requirement: Any DSSE library opens an entry of the proof
+
+An envelope that timber signs SHALL stand in the proof in DSSE's own JSON form:
+`payload` in base64, `payloadType`, and `signatures`, each with `sig` in base64
+and with `keyid` where its signer's kind has one. `signer` and `material` SHALL
+stand beside them in a signature. timber's reader SHALL pass over a member of an
+envelope that it does not know, and SHALL read an envelope of the form of
+before beside those in DSSE's own. An envelope's digest SHALL be the SHA-256 of
+the bytes that its entry holds, and neither the proof's writer nor its reader
+SHALL write an envelope again to compute one.
+
+The guide SHALL show one entry opened, and SHALL say that any DSSE or in-toto
+library opens an entry and that a reader passes over a member that it does not
+know.
+
+#### Scenario: A public library
+
+- **WHEN** a public DSSE library that is not timber's reads the decoded bytes of an entry of the guide's example
+- **THEN** it opens the envelope, and gives the payload that timber reads and the bytes that the key signed
+
+#### Scenario: An entry of before
+
+- **WHEN** one entry of `claims` is an envelope in the form of before, and the others are in DSSE's own
+- **THEN** each is read, and the digest of each is the SHA-256 of its own entry's bytes
 
 ### Requirement: A form that a reader does not know is refused
 
