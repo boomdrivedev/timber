@@ -3332,7 +3332,20 @@ fn at_app() -> timber_seams::NamedRepository {
 fn names_of_the_policys_move_hold_the_address() {
     let Two { world, .. } = two();
     world.fakes.policy.auto(&stable(), false);
-    moved_anew(&follows_the_second(&world, GATE));
+    let gate = SignerId::new(GATE);
+    world.fakes.signer.hold(&gate);
+    follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &FollowPublish {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            version: Version::new("0.2.0"),
+            signer: gate,
+            at: AT,
+        },
+    )
+    .unwrap();
     let (_, claim) = head_of_stable(&world);
     assert_eq!(claim.names(), at_app());
     assert_eq!(claim.names_component(), Some(ComponentName::new("lib")));

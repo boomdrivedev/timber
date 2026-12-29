@@ -1437,7 +1437,9 @@ fn names_missing_from_a_signed_policy_count_only_from_before_them() {
     line.holds_as(&head, line.signed_on(&before, &head, CHUCK));
     assert_eq!(ids(line.counted(&head).approvers.signers()), [ALICE, CHUCK]);
 
-    let (line, _) = Line::alice_added();
+    let line = Line::new();
+    line.first(&[chuck()]);
+    line.holds(&line.at(&[chuck(), alice()]), CHUCK);
     let late = line.at(&[chuck(), alice(), dana()]);
     line.holds_as(&late, line.signed_on(&before, &late, CHUCK));
     let counted = line.counted(&late);

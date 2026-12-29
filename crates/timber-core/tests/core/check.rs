@@ -5074,13 +5074,11 @@ fn names_of_another_repository_pass_over_an_installations_newest_report() {
     world.is_at(Some(SITE));
     staging_reported(&world, index, MONDAY + HOUR);
     world.is_at(Some(APP));
-    let newest = timber_core::newest(
+    let (newest, _) = crate::after::newest_by(
         &world.fakes.seams(),
-        &InstallationName::new("staging"),
-        &ComponentName::new("lib"),
+        ("lib", "staging"),
         &[named("deployer", &[ClaimKind::Report], &[])],
-        None,
     )
     .unwrap();
-    assert_eq!(newest.newest.claim, ours);
+    assert_eq!(newest.claim, ours);
 }

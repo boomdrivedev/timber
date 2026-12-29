@@ -371,7 +371,7 @@ fn running(
 
 /// The newest report of `installation` of `component` through `reporters`,
 /// with the signer that counted it.
-fn newest_by(
+pub(crate) fn newest_by(
     seams: &timber_seams::Seams,
     (component, installation): (&str, &str),
     reporters: &[NamedSigner],

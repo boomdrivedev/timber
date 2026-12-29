@@ -568,7 +568,8 @@ policy that is a file, by its name and path, with the file's digest:
 }
 ```
 
-It names the repository, but no channel and no moment, so one head gives one statement,
+It names the repository, but no channel and no moment, so one
+head gives one statement,
 and one signature counts for each channel whose counted approvers
 include its signer. `timber policy` shows each change that waits,
 beneath the channels: the head's revision, the policy's digest, what
@@ -600,7 +601,8 @@ first, when the change waits again. A person's move counts for good only
 where each signed policy that it rests on does too.
 
 A signed policy by a person who is no counted approver, one by a
-revoked key, one that names another repository or none, one over other bytes, one where nothing waits, and a signed
+revoked key, one that names another repository or none, one
+over other bytes, one where nothing waits, and a signed
 move given in its place are refused, each recorded as a refusal of the
 act `policy`. So is one over a revision before a later landed revision
 that names again the counted approvers of any channel it would move,

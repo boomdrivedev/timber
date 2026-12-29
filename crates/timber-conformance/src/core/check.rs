@@ -2474,6 +2474,16 @@ pub(crate) fn staging_reported(
     index: &Digest,
     converged: u64,
 ) -> Envelope {
+    staging_reported_by(world, "deployer", (version, index), converged)
+}
+
+/// The same report, signed by `signer`.
+fn staging_reported_by(
+    world: &FakeWorld,
+    signer: &str,
+    (version, index): (&str, &Digest),
+    converged: u64,
+) -> Envelope {
     let report = timber_core::Reported {
         installation: InstallationName::new("staging"),
         component: timber_seams::ComponentName::new("repository"),
@@ -2485,7 +2495,7 @@ pub(crate) fn staging_reported(
         at: converged - 300,
         credentials: Default::default(),
     };
-    let deployer = SignerId::new("deployer");
+    let deployer = SignerId::new(signer);
     let theirs = FakeSigner::new();
     let address = timber_seams::Roots::address(&world.fakes.roots);
     theirs.at(ok(address, "the repository's address"));
@@ -2950,21 +2960,16 @@ fn a_claim_of_another_project_by_a_listed_key(world: &FakeWorld) {
 
     // An installation's newest report, the other project's converged later.
     let (version, index) = version_of(&published);
-    let report = staging_reported(world, version.as_str(), index, crate::world::WHEN);
+    let to = (version.as_str(), index);
+    let report = staging_reported_by(world, HOST, to, crate::world::WHEN);
     world.is_at(&site);
-    staging_reported(world, version.as_str(), index, crate::world::WHEN + 3_600);
+    staging_reported_by(world, HOST, to, crate::world::WHEN + 3_600);
     world.is_at(&ours);
     let newest = ok(
-        timber_core::newest(
-            &world.seams(),
-            &InstallationName::new("staging"),
-            &timber_seams::ComponentName::new("repository"),
-            &[named("deployer", &[ClaimKind::Report], &[])],
-            None,
-        ),
+        super::after::newest_of(world, "staging", &beta()),
         "staging's newest report",
     );
-    assert_eq!(newest.newest.claim, report.digest());
+    assert_eq!(newest.claim, report.digest());
 
     // Verify, of a version that was built for the other project.
     let other = FakeWorld::new();
