@@ -258,6 +258,39 @@ The fakes' signer names a claim that a test leaves unnamed, with the fakes'
 address and a component that the test can set, so the tests of either base
 that say nothing of names keep their meaning.
 
+### What counts where a name is missing or partial
+
+- A claim that says that its repository has no address counts for a
+  repository that has none now. Its build records still move no channel.
+- A provenance of timber's, a link, a layout policy, a move, a report, a
+  signed policy and a policy's landing are held to both names. A review, a
+  test, a rebuild, an acceptance and a carried claim count for nothing only
+  where they name another repository. A fetch, a verdict and another
+  builder's build record are never held.
+- A claim that names the repository and no component names no other one, so
+  it counts.
+- The bound repository's name, by which the store is asked for `Taken`,
+  comes from its present address. With no address, nothing was taken.
+- A held claim whose address does not end in its root does not end the time
+  before the names.
+- The order of `Taken` across roots is the store's own sequence. `PROTOCOL`
+  of the drive store's process keeps its number for the new ask.
+- A head that does not count, for whatever refusal, is moved from anew by
+  the policy's move.
+- A signed policy of another repository is refused at its record, and passed
+  over where a channel's policy is counted.
+- A layout's one address is that of the first claim that counts. An index
+  that names no repository holds its claims to one address alone, refuses
+  those with no names, and takes those that say none.
+- A repeat publish signs a build record again unless one of ours counts.
+  Where ours is not there and another host's counts, it signs none.
+- A follower answers an earlier address, and an old claim that no old move
+  reached, as a version with no signed head.
+- An export's step fails where it names another repository, says none, or
+  names none after a step of its kind and repository that has them. Steps
+  are ordered by their event's number, and owners and names are compared
+  without case, on any host.
+
 ## Risks / Trade-offs
 
 - [An older timber on one host can't read a chain once a newer one moved it]
