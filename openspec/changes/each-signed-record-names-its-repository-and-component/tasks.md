@@ -46,14 +46,14 @@ stand on both bases"). New tests stand in new files where they can.
 - [x] 4.7 Test a renamed repository: its channel keeps its version, an apply of it counts, its next move names the new address, and an address that the store never took counts for nothing. Check: `sluice exec main -- moon run core:test-files -- --test core moves::names_renamed_`
 - [x] 4.8 Test the binary: a publish, a move and an apply in `acme/shop`, their claims read back with the address, and that move given to `acme/site`, which lists the same key, refused with both names. Check: `sluice exec main -- moon run command:test-files -- --features tools --test end_to_end names_`
 - [x] 4.9 In the group of the conformance suite that checks each move, give each reader a claim of another project by a listed key: a move, an apply, a report, a layout and verify each count it for nothing. Check: `sluice exec main -- moon run conformance:test-files -- --test suite the_core_checks_each_move_over_the_fakes`
-- [ ] 4.10 Say in the signers guide what each claim names, with a build record's and a signed policy's statement as they now are; and in the self-hosting guide that the remote names the forge's own host, that every host takes the release before a channel moves under it, what a renamed repository keeps, that a version with no address moves no channel, and what to do for each new refusal. Check: `sluice exec main -- moon run site:build`
+- [x] 4.10 Say in the signers guide what each claim names, with a build record's and a signed policy's statement as they now are; and in the self-hosting guide that the remote names the forge's own host, that every host takes the release before a channel moves under it, what a renamed repository keeps, that a version with no address moves no channel, and what to do for each new refusal. Check: `sluice exec main -- moon run site:build`
 
 ## 5. Each part is linted
 
-- [ ] 5.1 Lint `timber-seams` and `timber-fakes`. Check: `sluice exec main -- moon run seams:lint fakes:lint`
-- [ ] 5.2 Lint `timber-verify`, for its WebAssembly target too. Check: `sluice exec main -- moon run verify:lint`
-- [ ] 5.3 Lint `timber-core` and `timber-conformance`. Check: `sluice exec main -- moon run core:lint conformance:lint`
-- [ ] 5.4 Lint `timber-command`. Check: `sluice exec main -- moon run command:lint`
+- [x] 5.1 Lint `timber-seams` and `timber-fakes`. Check: `sluice exec main -- moon run seams:lint fakes:lint`
+- [x] 5.2 Lint `timber-verify`, for its WebAssembly target too. Check: `sluice exec main -- moon run verify:lint`
+- [x] 5.3 Lint `timber-core` and `timber-conformance`. Check: `sluice exec main -- moon run core:lint conformance:lint`
+- [x] 5.4 Lint `timber-command`. Check: `sluice exec main -- moon run command:lint`
 
 ## 6. The same commits stand without the ledger
 

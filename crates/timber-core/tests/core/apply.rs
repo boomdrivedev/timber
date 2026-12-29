@@ -5255,7 +5255,7 @@ fn names_of_another_repositorys_build_record_show_no_builder() {
         built
     };
     let host = SignerId::new(crate::world::HOST);
-    assert_eq!(built_at(crate::world::SITE), [host.clone()]);
+    assert_eq!(built_at(crate::world::SITE), std::slice::from_ref(&host));
     let mut both = [host, studio.clone()];
     both.sort_unstable();
     assert_eq!(built_at(crate::world::APP), both);
