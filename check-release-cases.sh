@@ -140,16 +140,18 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not cli:dist-aarch64-darwin and pool-macos-arm64: $out" \
   says "$out" "release: main: runs cli:dist-aarch64-darwin on macos-arm64, where it runs on pool-macos-arm64"
 
-named="Main's gate that builds no macOS archive"
-fresh
-edit .config/sluice.toml '
-  /^\[/ { table = $0 }
-  !(table == "[branches.main]" && $0 == "  \"cli:dist-aarch64-darwin\",") { print }
-'
-check
-expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
-expect "$named" "it names not main and cli:dist-aarch64-darwin: $out" \
-  says "$out" "release: main: requires no cli:dist-aarch64-darwin, so a merge into it builds no timber-aarch64-darwin.tar.gz"
+# Off since 28 December 2026, as the tasks are in .config/sluice.toml, and
+# back with them.
+# named="Main's gate that builds no macOS archive"
+# fresh
+# edit .config/sluice.toml '
+#   /^\[/ { table = $0 }
+#   !(table == "[branches.main]" && $0 == "  \"cli:dist-aarch64-darwin\",") { print }
+# '
+# check
+# expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+# expect "$named" "it names not main and cli:dist-aarch64-darwin: $out" \
+#   says "$out" "release: main: requires no cli:dist-aarch64-darwin, so a merge into it builds no timber-aarch64-darwin.tar.gz"
 
 named="A bolt's archive on another system than main's"
 fresh

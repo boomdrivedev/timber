@@ -1,6 +1,7 @@
 #!/bin/sh
 # The archive of timber for <system>, the binary tier that main's gate runs
-# for each landing on timber's pool
+# for each landing on timber's pool (off since 28 December 2026, as
+# .config/sluice.toml says)
 # (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for`),
 # copied from boomdrivedev/sluice's crates/sluice/dist.sh at 024439c75, for
 # timber's two binaries and its three systems: `timber` and

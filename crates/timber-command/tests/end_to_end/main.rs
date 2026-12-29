@@ -55,6 +55,7 @@ mod laptop;
 mod ledger;
 mod machine;
 mod merges;
+mod newer_sluice;
 mod nix_cache;
 mod nix_cache_script;
 mod npm_projection;

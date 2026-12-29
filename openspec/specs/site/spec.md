@@ -289,7 +289,7 @@ No workflow SHALL build or deploy the site by steps of its own.
 
 #### Scenario: The release task
 
-- **WHEN** `moon run site:release` runs after `site:build`
+- **WHEN** `moon run site:release` runs after `site:build`, by hand while main's gate has it off (since 28 December 2026)
 - **THEN** `site/timber-site.tar.gz` holds `index.html` at its root and every file `site:build` wrote to `dist/`
 
 #### Scenario: The installation

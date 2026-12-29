@@ -161,7 +161,7 @@ impl Machine {
         let event: v1::HeadWritten = serde_json::from_value(serde_json::json!({
             "store": store,
             "drive": drive,
-            "host": HOST,
+            "writtenBy": { "is": "host", "host": HOST },
             "size": size,
             "root": root,
             "checkpoint": format!(

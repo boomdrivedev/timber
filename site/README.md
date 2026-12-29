@@ -3,7 +3,8 @@
 timber's site at https://timber.dev, an
 [Astro](https://astro.build) site with [Starlight](https://starlight.astro.build).
 It is the component `site` of timber's policy: `site:release` packs the
-pages into `timber-site.tar.gz`, which main's gate builds on the pool, and
+pages into `timber-site.tar.gz`, which main's gate builds on the pool (off
+since 28 December 2026, until GitHub's jobs run again), and
 timber's apply of the installation `live`, in `.github/workflows/timber.yml`,
 deploys each version that `beta` takes to the Worker `timber-site`
 through timber's `cloudflare_workers`. `wrangler.jsonc` names the Worker

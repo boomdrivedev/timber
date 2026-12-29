@@ -52,12 +52,13 @@ tasks:
   end-to-end:
     inputs: ['@group(sources)', 'examples/**/*', 'tests/**/*', '!tests/profiles/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml']
     options: {runFromWorkspaceRoot: true}
-  # The binary tier, its `live` runs left out. moon and cargo are pinned by
+  # The binary tier, its `live` runs left out, and by name each test that
+  # waits for a newer sluice than it is given (tests/end_to_end/tools.sh). moon and cargo are pinned by
   # .prototools, and the other programs by devenv.nix and devenv.lock. The
   # host's Nix is pinned by no file of the tree.
   tools:
     extends: 'end-to-end'
-    script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end -- --skip live::'
+    script: 'cargo build -p timber-command --features tools --example timber && sh crates/timber-command/tests/end_to_end/tools.sh'
     inputs: ['project://plugin-herdr?group=documents', '/.prototools', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: 'target/tools'}
     tags: [check-tools]

@@ -319,6 +319,7 @@ fn published(json: &Value) -> &Value {
 }
 
 #[test]
+#[ignore = "needs a sluice that holds b1af29aaf, whose landing names its signed results"]
 fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() {
     let laptop = Laptop::new();
     // The run's push wrote the file of each task and then the run's signed
