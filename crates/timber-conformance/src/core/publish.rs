@@ -62,7 +62,7 @@ use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROF
 use timber_seams::{
     AgentRules, AppliedBy, Check, ComponentName, Declarations, DeclaredInstallation,
     DeclaredPolicy, InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation,
-    PromotionPolicy, SignerId, Team, REPOSITORY_COMPONENT,
+    PromotionPolicy, SignerId, Team, VersionOutput, REPOSITORY_COMPONENT,
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
@@ -755,31 +755,25 @@ fn a_landed_revision_published(world: &FakeWorld) {
         notes.claims[0].envelope.as_str()
     );
 
-    // The host keeps the index and nothing it names.
-    for (path, bytes, _) in world.record() {
-        let text = String::from_utf8_lossy(&bytes);
-        assert!(
-            text.contains(index.as_str()),
-            "{} names no index",
-            path.display()
-        );
-        for digest in artifacts
-            .iter()
-            .map(|a| &a.digest)
-            .chain([&notes.digest, &notes.bytes])
-        {
-            assert!(
-                !text.contains(digest.as_str()),
-                "{} keeps an artifact apart from the index",
-                path.display()
-            );
-        }
-        assert!(
-            !text.contains("the server answers"),
-            "{} keeps the notes' text",
-            path.display()
-        );
-    }
+    // The record names the index, and each output and the notes as the index
+    // names them, with the notes' text
+    // (timbers-records-are-events-of-its-store-for-each-drive).
+    let recorded = world.fakes.drive_store.publishes_recorded();
+    let [recorded] = recorded.as_slice() else {
+        panic!("one publish was recorded as {recorded:?}")
+    };
+    assert_eq!(&recorded.index, index, "the record names another index");
+    assert_eq!(
+        recorded.outputs,
+        VersionOutput::all_of(&meta),
+        "the record names other outputs than the index"
+    );
+    let kept = recorded.notes.as_ref().expect("the record keeps no notes");
+    assert_eq!(
+        (&kept.digest, &kept.text, kept.cut),
+        (&notes.digest, &notes.text, false),
+        "the record keeps other notes"
+    );
 
     // Nothing else moved
     // (publish-offers-only-what-the-verdicts-name-and-moves-nothing).
