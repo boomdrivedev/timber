@@ -195,8 +195,9 @@ the registry in one request, whatever its size. Where the registry names
 a largest part as it opens the upload, in `OCI-Chunk-Max-Length`, a
 larger file goes in parts that it takes, each a request of its own that
 names its byte range, and a last request names the file's digest. The
-cloud's own registry names one. A registry with a limit that it
-doesn't name refuses a larger file.
+cloud's own registry names one. timber refuses a larger file where the
+largest part named is under 1 MiB, and a registry with a limit that it
+doesn't name refuses one itself.
 
 zot and the reference distribution are proven in the gate, each started
 for the test. ECR needs a person's live AWS session, which the gate does

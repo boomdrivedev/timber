@@ -729,7 +729,8 @@ impl Registry {
     /// upload that the registry `opened` at `location`: in one request, or,
     /// where that answer names a largest part that they exceed, in parts and
     /// then a request with no bytes that names the digest of the whole
-    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
+    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts). A largest
+    /// part that no file is sent in is refused with nothing sent.
     fn upload_to(
         &self,
         repository: &str,
@@ -738,7 +739,9 @@ impl Registry {
         digest: &Digest,
         bytes: &[u8],
     ) -> SeamResult<()> {
-        let (location, bytes) = match parts::length(bytes.len(), opened) {
+        let part = parts::length(bytes.len(), opened)
+            .map_err(|said| SeamError::refused(&self.source, Why::Said, Some(said)))?;
+        let (location, bytes) = match part {
             Some(part) => (
                 self.send_parts(repository, location, bytes, part)?,
                 &[] as &[u8],
@@ -2464,6 +2467,8 @@ impl Store for Registry {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use timber_seams::{
         artifact_name, Artifact, ArtifactMeta, ComponentName, IndexMeta, Signature, SignerId,
         IN_TOTO,
@@ -5478,8 +5483,13 @@ mod tests {
         }
     }
 
-    /// The file that the tests of an upload in parts put, 10 bytes long.
-    const FILE: &[u8] = b"0123456789";
+    /// The unit of the tests of an upload in parts, a quarter of the smallest
+    /// largest part that timber takes: 4 of them are 1 MiB.
+    const UNIT: usize = 256 * 1024;
+
+    /// The file that those tests put, 10 units long, no two units alike.
+    static FILE: LazyLock<Vec<u8>> =
+        LazyLock::new(|| (0..10 * UNIT).map(|at| (at % 251) as u8).collect());
 
     /// A stub that names `largest` and `least` as it opens an upload.
     fn naming(largest: Option<&'static str>, least: Option<&'static str>) -> Behaviour {
@@ -5498,11 +5508,14 @@ mod tests {
     }
 
     /// The requests of [`sent`] for an upload of [`FILE`] in parts of
-    /// `ranges`, closed by one with no bytes.
+    /// `ranges`, each its first and its last unit, closed by one with no
+    /// bytes.
     fn in_parts(ranges: &[(usize, usize)]) -> Vec<(String, Option<String>, usize)> {
-        let parts = ranges
-            .iter()
-            .map(|(from, to)| ("PATCH".into(), Some(format!("{from}-{to}")), to - from + 1));
+        let parts = ranges.iter().map(|(from, to)| {
+            let (start, end) = (from * UNIT, (to + 1) * UNIT);
+            let range = format!("{start}-{}", end - 1);
+            ("PATCH".into(), Some(range), end - start)
+        });
         parts.chain([("PUT".into(), None, 0)]).collect()
     }
 
@@ -5511,8 +5524,8 @@ mod tests {
         for (largest, least) in [
             (None, None),
             (None, Some("2")),
-            (Some("10"), None),
-            (Some("4096"), Some("2")),
+            (Some("2621440"), None),
+            (Some("4194304"), Some("2")),
             // No bound that can be read.
             (Some(""), None),
             (Some("0"), None),
@@ -5522,34 +5535,51 @@ mod tests {
         ] {
             let of = format!("{largest:?}, {least:?}");
             let stub = Stub::start(naming(largest, least), &[]);
-            let put = store(&stub).put_bytes(FILE).unwrap();
-            assert_eq!(sent(&stub), vec![("PUT".into(), None, 10)], "{of}");
+            let put = store(&stub).put_bytes(&FILE).unwrap();
+            assert_eq!(sent(&stub), vec![("PUT".into(), None, FILE.len())], "{of}");
             let held = stub.held(OWN).unwrap();
-            assert_eq!(held.blobs[&put.digest], FILE, "{of}");
+            assert_eq!(held.blobs[&put.digest], *FILE, "{of}");
         }
     }
 
     #[test]
     fn a_file_over_the_largest_part_named_goes_in_parts_and_is_closed_by_its_digest() {
         for (largest, least, ranges) in [
-            ("4", None, vec![(0, 3), (4, 7), (8, 9)]),
-            ("4", Some("4"), vec![(0, 3), (4, 7), (8, 9)]),
-            ("5", Some("2"), vec![(0, 4), (5, 9)]),
-            ("9", None, vec![(0, 8), (9, 9)]),
+            ("1048576", None, vec![(0, 3), (4, 7), (8, 9)]),
+            ("1048576", Some("1048576"), vec![(0, 3), (4, 7), (8, 9)]),
+            ("1310720", Some("524288"), vec![(0, 4), (5, 9)]),
+            ("2359296", None, vec![(0, 8), (9, 9)]),
             // A least part that cannot be read is none.
-            ("5", Some("few"), vec![(0, 4), (5, 9)]),
+            ("1310720", Some("few"), vec![(0, 4), (5, 9)]),
         ] {
             let of = format!("{largest}, {least:?}");
             let stub = Stub::start(naming(Some(largest), least), &[]);
             let store = store(&stub);
-            let put = store.put_bytes(FILE).unwrap();
-            assert_eq!(put.digest, Digest::of(FILE), "{of}");
+            let put = store.put_bytes(&FILE).unwrap();
+            assert_eq!(put.digest, Digest::of(&FILE), "{of}");
             assert_eq!(sent(&stub), in_parts(&ranges), "{of}");
-            assert_eq!(stub.held(OWN).unwrap().blobs[&put.digest], FILE, "{of}");
+            assert_eq!(stub.held(OWN).unwrap().blobs[&put.digest], *FILE, "{of}");
             let closed = stub.asked().pop().unwrap().path;
             let digest = format!("digest={}", encoded(put.digest.as_str()));
             assert!(closed.ends_with(&digest), "{of}: {closed}");
-            assert_eq!(store.read(&put.digest), Ok(Held::Bytes(FILE.to_vec())));
+            assert_eq!(store.read(&put.digest), Ok(Held::Bytes(FILE.clone())));
+        }
+    }
+
+    /// A largest part under 1 MiB is refused for a file that exceeds it, with
+    /// nothing of the file sent.
+    #[test]
+    fn a_largest_part_under_1_mib_is_refused_naming_it_and_nothing_is_sent() {
+        for largest in ["1", "1048575"] {
+            let stub = Stub::start(naming(Some(largest), None), &[]);
+            match store(&stub).put_bytes(&FILE) {
+                Err(SeamError::Refused(not)) => {
+                    let said = not.said.unwrap();
+                    assert!(said.contains(&format!("than {largest} bytes")), "{said}");
+                }
+                other => panic!("a largest part of {largest} answered {other:?}"),
+            }
+            assert!(sent(&stub).is_empty(), "{largest}");
         }
     }
 
@@ -5561,14 +5591,14 @@ mod tests {
         let stub = Stub::start(
             Behaviour {
                 declines_mounts: true,
-                ..naming(Some("4"), None)
+                ..naming(Some("1048576"), None)
             },
             &[],
         );
-        let digest = stub.blob(FROM, FILE);
+        let digest = stub.blob(FROM, &FILE);
         store(&stub).mount(OWN, &digest, FROM).unwrap();
         assert_eq!(sent(&stub), in_parts(&[(0, 3), (4, 7), (8, 9)]));
-        assert_eq!(stub.held(OWN).unwrap().blobs[&digest], FILE);
+        assert_eq!(stub.held(OWN).unwrap().blobs[&digest], *FILE);
     }
 
     /// A part that the registry refuses, and one whose connection is cut,
@@ -5580,12 +5610,12 @@ mod tests {
             let stub = Stub::start(
                 Behaviour {
                     second_part: Some(fault),
-                    ..naming(Some("4"), None)
+                    ..naming(Some("1048576"), None)
                 },
                 &[],
             );
             let store = store(&stub);
-            match (fault, store.put_bytes(FILE)) {
+            match (fault, store.put_bytes(&FILE)) {
                 (Fault::Refuses, Err(SeamError::Refused(not))) => {
                     let said = not.said.unwrap();
                     assert!(said.contains("BLOB_UPLOAD_INVALID"), "{said}");
@@ -5601,14 +5631,14 @@ mod tests {
             assert_eq!(sent(&stub), whole[..2], "{fault:?}");
             assert!(stub.held(OWN).unwrap().blobs.is_empty(), "{fault:?}");
 
-            let again = store.put_bytes(FILE).unwrap();
+            let again = store.put_bytes(&FILE).unwrap();
             assert!(!again.held_already, "{fault:?}");
             assert_eq!(sent(&stub)[2..], whole, "{fault:?}");
             let next = stub.uploaded().split_off(2);
             let upload = format!("/v2/{OWN}/blobs/uploads/2");
             let own = |u: &Uploaded| u.path.split('?').next() == Some(upload.as_str());
             assert!(next.iter().all(own), "{fault:?}: {next:#?}");
-            assert_eq!(stub.held(OWN).unwrap().blobs[&again.digest], FILE);
+            assert_eq!(stub.held(OWN).unwrap().blobs[&again.digest], *FILE);
         }
     }
 
@@ -5618,11 +5648,11 @@ mod tests {
         let stub = Stub::start(
             Behaviour {
                 loses_part_locations: true,
-                ..naming(Some("4"), None)
+                ..naming(Some("1048576"), None)
             },
             &[],
         );
-        match store(&stub).put_bytes(FILE) {
+        match store(&stub).put_bytes(&FILE) {
             Err(SeamError::Unreadable(not)) => {
                 assert!(not.what.ends_with("/blobs/uploads/1"), "{}", not.what);
                 let said = not.said.unwrap();
@@ -5639,7 +5669,7 @@ mod tests {
     /// an upload of its own.
     #[test]
     fn a_release_that_an_earlier_timber_began_is_gone_on_with() {
-        let stub = Stub::start(naming(Some("4"), None), &[]);
+        let stub = Stub::start(naming(Some("1048576"), None), &[]);
         let store = store(&stub);
         let taken = stub.blob(OWN, b"taken whole");
         let url = store.url_in(OWN, "blobs/uploads/");
@@ -5650,10 +5680,10 @@ mod tests {
         assert_eq!((put.digest, put.held_already), (taken, true));
         assert!(sent(&stub).is_empty());
 
-        let put = store.put_bytes(FILE).unwrap();
+        let put = store.put_bytes(&FILE).unwrap();
         assert!(!put.held_already);
         assert_eq!(sent(&stub), in_parts(&[(0, 3), (4, 7), (8, 9)]));
-        assert_eq!(stub.held(OWN).unwrap().blobs[&put.digest], FILE);
+        assert_eq!(stub.held(OWN).unwrap().blobs[&put.digest], *FILE);
     }
 
     #[test]
