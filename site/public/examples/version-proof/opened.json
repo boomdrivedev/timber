@@ -50,15 +50,14 @@
   },
   "claims": [
     {
-      "payload_type": "application/vnd.in-toto+json",
       "payload": {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [
           {
+            "name": "index",
             "digest": {
               "sha256": "bcaa94c807ac2628d4eca363dbee6c9ed3f24dbdf2eecfb21c107fdf9c3837e2"
-            },
-            "name": "index"
+            }
           }
         ],
         "predicateType": "https://in-toto.io/attestation/link/v0.3",
@@ -78,21 +77,22 @@
             {
               "name": "verdict-1",
               "digest": {
-                "sha256": "ad0a3236610e8c140d0bb5504e89d15492f9f950ebbb2cb362339b7dda8f679e"
+                "sha256": "49f549f3a83ad8fd4d98156c712359a4161337042be829b6426a94b3389e4c46"
               }
             }
           ]
         }
       },
+      "payloadType": "application/vnd.in-toto+json",
       "signatures": [
         {
-          "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQAC6CN/pM8Va1B2LLJdzBCKDErElSdPIknnESfofYfU6YIYDnqVagN\nezwl7VvPgEwk7P6wUBpbHlJqEKZkw1GA8=\n-----END SSH SIGNATURE-----\n"
+          "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQNRu4l/YR2V82+6QS8TiMZuTirn486CmhpEdBGSvuOHgBQYhNeGi/7\nMgMW6WO7TIQTWU3f2u/iY6jOITAPIAFwM=\n-----END SSH SIGNATURE-----\n",
+          "signer": "host"
         }
       ]
     },
     {
-      "payload_type": "application/vnd.in-toto+json",
       "payload": {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [
@@ -143,10 +143,9 @@
               {
                 "name": "shop:test",
                 "digest": {
-                  "sha256": "ad0a3236610e8c140d0bb5504e89d15492f9f950ebbb2cb362339b7dda8f679e"
+                  "sha256": "49f549f3a83ad8fd4d98156c712359a4161337042be829b6426a94b3389e4c46"
                 },
                 "content": {
-                  "payload_type": "application/vnd.in-toto+json",
                   "payload": {
                     "_type": "https://in-toto.io/Statement/v1",
                     "subject": [
@@ -176,10 +175,12 @@
                       "at": "2026-10-19T12:00:00Z"
                     }
                   },
+                  "payloadType": "application/vnd.in-toto+json",
                   "signatures": [
                     {
-                      "signer": "queue",
-                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAECyMUxjIEY/ZI+gpKZgKeFTSOxlE9VSc4mfEirliBooIpJIZs9oMGamyP\nTeqt0E65mvCGkh+HE0gXZX4utlccsM\n-----END SSH SIGNATURE-----\n"
+                      "keyid": "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
+                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAECyMUxjIEY/ZI+gpKZgKeFTSOxlE9VSc4mfEirliBooIpJIZs9oMGamyP\nTeqt0E65mvCGkh+HE0gXZX4utlccsM\n-----END SSH SIGNATURE-----\n",
+                      "signer": "queue"
                     }
                   ]
                 },
@@ -196,15 +197,16 @@
           }
         }
       },
+      "payloadType": "application/vnd.in-toto+json",
       "signatures": [
         {
-          "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQAOYiYOm5jVQHD7EfffEyM1Wtkw4Q8yrqCpo16Z2BTwVtrjzgnPkAV\njzH5c5c2Q189Got0MLwmw+UqxMvl/1vAk=\n-----END SSH SIGNATURE-----\n"
+          "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQPeDDauQKeWCu/hOdkX3hhxsIAfGR3cXUzSXBI7VwhAxTD++uyiTz9\nz69ONYyGgtlEROX+kEq0zqfCVD0H0Xhwk=\n-----END SSH SIGNATURE-----\n",
+          "signer": "host"
         }
       ]
     },
     {
-      "payload_type": "application/vnd.in-toto+json",
       "payload": {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [
@@ -255,10 +257,9 @@
               {
                 "name": "shop:test",
                 "digest": {
-                  "sha256": "ad0a3236610e8c140d0bb5504e89d15492f9f950ebbb2cb362339b7dda8f679e"
+                  "sha256": "49f549f3a83ad8fd4d98156c712359a4161337042be829b6426a94b3389e4c46"
                 },
                 "content": {
-                  "payload_type": "application/vnd.in-toto+json",
                   "payload": {
                     "_type": "https://in-toto.io/Statement/v1",
                     "subject": [
@@ -288,10 +289,12 @@
                       "at": "2026-10-19T12:00:00Z"
                     }
                   },
+                  "payloadType": "application/vnd.in-toto+json",
                   "signatures": [
                     {
-                      "signer": "queue",
-                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAECyMUxjIEY/ZI+gpKZgKeFTSOxlE9VSc4mfEirliBooIpJIZs9oMGamyP\nTeqt0E65mvCGkh+HE0gXZX4utlccsM\n-----END SSH SIGNATURE-----\n"
+                      "keyid": "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
+                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAECyMUxjIEY/ZI+gpKZgKeFTSOxlE9VSc4mfEirliBooIpJIZs9oMGamyP\nTeqt0E65mvCGkh+HE0gXZX4utlccsM\n-----END SSH SIGNATURE-----\n",
+                      "signer": "queue"
                     }
                   ]
                 },
@@ -308,15 +311,16 @@
           }
         }
       },
+      "payloadType": "application/vnd.in-toto+json",
       "signatures": [
         {
-          "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQNghfxPmwhrlm/FGSMu5a+yz2LaaryFSVTRBYpPqSoS0CUQ2gadU86\nUF0T7CS477RKeokTYZNDrh2rnrVNQ+vAs=\n-----END SSH SIGNATURE-----\n"
+          "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQEE/bjHo6EhbBkbtEmwnm07QTrE7GnPx9gFPJBj2vby3xsFlDgKlq6\nCNaTZRPSnZAdWhm4LF2gZum7pdtcl9JQQ=\n-----END SSH SIGNATURE-----\n",
+          "signer": "host"
         }
       ]
     },
     {
-      "payload_type": "application/vnd.in-toto+json",
       "payload": {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [
@@ -343,15 +347,16 @@
           ]
         }
       },
+      "payloadType": "application/vnd.in-toto+json",
       "signatures": [
         {
-          "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQF0DVGC8Nd0mQUqgsu48kXg7PLYr32GJjfCcBX931H/SmOGUR8yvDM\nS6Gvxy7FtJQES7d5cGZqf7WDpog8malwI=\n-----END SSH SIGNATURE-----\n"
+          "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQF0DVGC8Nd0mQUqgsu48kXg7PLYr32GJjfCcBX931H/SmOGUR8yvDM\nS6Gvxy7FtJQES7d5cGZqf7WDpog8malwI=\n-----END SSH SIGNATURE-----\n",
+          "signer": "host"
         }
       ]
     },
     {
-      "payload_type": "application/vnd.in-toto+json",
       "payload": {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [
@@ -396,17 +401,18 @@
           }
         }
       },
+      "payloadType": "application/vnd.in-toto+json",
       "signatures": [
         {
-          "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQFlCXnlJpF8lrGnbXzPP9TzzNG00QM6R+FPM+sRGUkhI+LXPZK1uIO\njiWUReBXDyAThpj7WCg62A0buznlFNIgk=\n-----END SSH SIGNATURE-----\n"
+          "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQFlCXnlJpF8lrGnbXzPP9TzzNG00QM6R+FPM+sRGUkhI+LXPZK1uIO\njiWUReBXDyAThpj7WCg62A0buznlFNIgk=\n-----END SSH SIGNATURE-----\n",
+          "signer": "host"
         }
       ]
     }
   ],
   "moves": [
     {
-      "payload_type": "application/vnd.in-toto+json",
       "payload": {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [
@@ -442,9 +448,9 @@
             "policy": {
               "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
               "claims": [
-                "sha256:c5da07eff8d0f0884d87d5e40b08355bbb06a80b44d2d582b5266e15db5aebb5",
-                "sha256:c77a507dfc109751567eec455e0be2f3f45c274dbe7fd5e08a566d0df005e19b",
-                "sha256:47ecc3d10eca0eae2d4e3f628b0fc8a00ba9b71c4ecf4ec1655ed104e9131cd7"
+                "sha256:0ca11f93e331d39c343bc833de53e07338e43def39a4994ca5cd39b863183b56",
+                "sha256:bf23c7aa0500c3f19c3bf011ab589287e4f2d1ec2617379096c482ea26b26756",
+                "sha256:36e948320a6371a7dbfdd8ff12c6335a12cedb8a898806f674f82f624806ffea"
               ]
             },
             "at": "2026-12-22T00:00:00Z",
@@ -452,15 +458,16 @@
           }
         }
       },
+      "payloadType": "application/vnd.in-toto+json",
       "signatures": [
         {
-          "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQJtx/ZafZEXMV68Tb1zQ/zCvWDIlb4N0QBGGhFYk0QPd3gTDhrGCCb\nHwalb90BGSEI7jkS9pmm6iVy50QEcPmw4=\n-----END SSH SIGNATURE-----\n"
+          "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQACnY1J9uTe3oLXWX+12nkRD9o5sFKQd1S6WI7giwRy2lN/km9F3sr\nsjetlKJjGWOQ4R8aFOL1kNjjmYiMpfcAA=\n-----END SSH SIGNATURE-----\n",
+          "signer": "host"
         }
       ]
     },
     {
-      "payload_type": "application/vnd.in-toto+json",
       "payload": {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [
@@ -484,7 +491,7 @@
               "version": "1.0.0",
               "index": "sha256:faf5f12596e9500fec4a8ca6e0a78589024f119dbee4f4433d8ba1ce9b540807"
             },
-            "predecessor": "sha256:0a5300431b3d83e7deb27ec4ef6e73926745de9c9eed9e188732a6d083338538",
+            "predecessor": "sha256:2073ff754dda989dbd9454bd859a5e20d7083606eba52f9927f39d4ec455ed5d",
             "asker": "ci",
             "cause": {
               "publish": {
@@ -499,9 +506,9 @@
             "policy": {
               "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
               "claims": [
-                "sha256:ea9c380faf2b3f92fdd93001f37a2a29aa64b21c0e964e9af8db70f67a3e9863",
-                "sha256:9b6d3bf9ea1159b02eceb2a2098b02850561099a2ebfc2e53e85e0744493620d",
-                "sha256:ad0a3236610e8c140d0bb5504e89d15492f9f950ebbb2cb362339b7dda8f679e"
+                "sha256:7a13440e18cd21ebde096ccef77d81c0baa30c4355d3419210a59a939ec710d9",
+                "sha256:353f7f63609640a7efad48913805f355fe2f965adb47c7ffb4b85699c8719c60",
+                "sha256:49f549f3a83ad8fd4d98156c712359a4161337042be829b6426a94b3389e4c46"
               ]
             },
             "at": "2026-12-24T00:00:00Z",
@@ -509,10 +516,12 @@
           }
         }
       },
+      "payloadType": "application/vnd.in-toto+json",
       "signatures": [
         {
-          "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQDBcMDM9KQrFZgBPoOeeQqpP6RsaR0zguHj4of9dXls+lujBcquHlh\nSUr2t+4zubh7KX/oGhf0bX4V3RSOWLhQA=\n-----END SSH SIGNATURE-----\n"
+          "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQGmPPxw0DdS8KGdNiMlWGeowI06rtCLFlprisV2QdSq/fYwzJ2FedS\nw8VfNVv1N3hT9uMHH12ucUpg8es7RQRQU=\n-----END SSH SIGNATURE-----\n",
+          "signer": "host"
         }
       ]
     }
