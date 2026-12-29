@@ -2762,6 +2762,44 @@ fn the_policy_recorded_is_the_landings_own_and_not_its_judging_revisions() {
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
 }
 
+// Requirement: A version needs only the tables that it uses
+
+/// `stable` of `lib` is in force at the judging revision alone, where its
+/// policy cannot be read however often it is asked.
+#[test]
+fn a_landing_that_mends_a_channels_table_is_published() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    let stable = Audience::Channel(lib("stable"));
+    let required = Required::Channel {
+        claims: vec![required(ClaimKind::Review, "qa")],
+        promotes_from: None,
+        promoted_by: vec![],
+        approvers: Approvers::NoneNamed(vec![]),
+    };
+    let policy = &world.fakes.policy;
+    policy.require_at(&world.start, stable.clone(), required);
+    policy.cannot_read(stable, "bad table");
+    let publish = world.publish(&world.ask()).unwrap();
+    assert!(!outputs_of(&publish).is_empty());
+    assert_eq!(publish.policy.unwrap().revision, world.head);
+}
+
+#[test]
+fn what_each_version_requires_that_cannot_be_read_is_the_components_answer() {
+    let world = World::new();
+    world
+        .fakes
+        .policy
+        .cannot_read(Audience::Acceptance, "bad table");
+    let before = world.repo.tags(None);
+    let Err(SeamError::Unreadable(not)) = world.publish_one(&world.ask_for("lib")) else {
+        panic!("a version was published")
+    };
+    assert_eq!(not.said.as_deref(), Some("bad table"));
+    assert_eq!(world.repo.tags(None), before);
+}
+
 #[test]
 fn a_bolts_opening_landing_is_published_under_the_revision_of_main_it_was_cut_from() {
     let world = World::new();

@@ -105,10 +105,10 @@ use crate::notes::{self, Rendered};
 use crate::results;
 use crate::stored;
 use crate::{
-    also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
-    noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt,
-    Derived, FromResult, History, Judging, Landed, MadeBy, Provenance, Refusing, Requirement, Tag,
-    Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
+    also, answer_json, channels_at, claim, declared_judged, derive, layout_policy_body,
+    layout_policy_claims, noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At,
+    Carried, DeclaredAt, Derived, FromResult, History, Judging, Landed, MadeBy, Provenance,
+    Refusing, Requirement, Tag, Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -753,29 +753,41 @@ impl<'a> Run<'a> {
     /// each of its outputs, and each check whose verdict the policy at the
     /// judging revision requires of a version, of one that a channel of the
     /// component takes, or of a layout. A policy that names no such claims
-    /// requires none, and one that cannot be read is the answer.
+    /// requires none. What the version itself needs, the claims required of
+    /// each version and of a layout, is the answer where it cannot be read. A
+    /// channel's table is needed by its moves alone, so the channels that
+    /// cannot be read, all or one, ask nothing here and stop no version; the
+    /// publish answers the landing's own policy apart
+    /// (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
     fn checks_of(&self, component: &Component) -> SeamResult<BTreeSet<Check>> {
         let outputs = component.outputs.iter();
         let mut checks: BTreeSet<Check> = outputs
             .filter_map(|output| self.declared.task_of(output).task)
             .map(|task| Check::new(task.as_str()))
             .collect();
-        let channels = self.policy.channels(self.judging.revision())?.in_force;
-        let channels = channels.into_iter().map(|declared| declared.channel);
-        let of_it = channels.filter(|channel| match &channel.component {
+        let verdicts = |required: &Required| -> Vec<Check> {
+            let claims = required.claims().iter();
+            let of_checks = claims.filter(|claim| claim.kind == ClaimKind::Verdict);
+            of_checks.filter_map(|claim| claim.check.clone()).collect()
+        };
+        for audience in [Audience::Acceptance, Audience::Layout] {
+            match policy_at(self.policy, self.judging, &audience) {
+                Ok(required) => checks.extend(verdicts(&required)),
+                Err(SeamError::Absent(_)) => {}
+                Err(not) => return Err(not),
+            }
+        }
+        let channels = channels_at(self.policy, self.judging).unwrap_or_default();
+        let of_it = channels.into_iter().map(|declared| declared.channel);
+        let of_it = of_it.filter(|channel| match &channel.component {
             Some(name) => *name == component.name,
             None => true,
         });
-        let audiences = [Audience::Acceptance, Audience::Layout];
-        for audience in audiences.into_iter().chain(of_it.map(Audience::Channel)) {
-            let required = match policy_at(self.policy, self.judging, &audience) {
-                Ok(required) => required,
-                Err(SeamError::Absent(_)) => continue,
-                Err(not) => return Err(not),
-            };
-            let verdicts = required.claims().iter();
-            let verdicts = verdicts.filter(|claim| claim.kind == ClaimKind::Verdict);
-            checks.extend(verdicts.filter_map(|claim| claim.check.clone()));
+        for channel in of_it {
+            let audience = Audience::Channel(channel);
+            if let Ok(required) = policy_at(self.policy, self.judging, &audience) {
+                checks.extend(verdicts(&required));
+            }
         }
         Ok(checks)
     }

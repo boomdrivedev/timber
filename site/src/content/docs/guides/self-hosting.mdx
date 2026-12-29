@@ -1843,15 +1843,35 @@ sluice puts the files that the run's passed checks made in a folder, with
 the run's signed result, and runs the command with the folder's path in
 place of `{folder}`. timber writes each file as a cache entry and the
 signed result last. The command exits 0 only once the store holds each
-one, and a pass is signed only after that. A push that is repeated writes
-only what is missing. The command is the same on a machine of your own and
-in a pool.
+one, and no pass counts before that. A push that is repeated writes only
+what is missing. The command is the same on a machine of your own and in a
+pool.
+
+### Which sluice timber needs
+
+timber needs a sluice later than 0.150.1, whose landing commits name their
+signed results. To see whether yours is, read the newest commit of the
+branch after a landing:
+
+```sh
+git fetch origin main
+git log -1 origin/main
+```
+
+Its message has a line that starts with `Sluice-Signed-Result:`. Where it
+has none, an older sluice made the landing, and timber can read no result
+of it: `timber push <revision>` refuses it, and `timber sync` renders no
+cache entry of it. Update sluice, and land again.
+
+### Two pushes by hand
 
 Two other forms are for you to run by hand, in the checkout that ran the
 checks. `timber push <revision>` writes the archives of each task that
 both the landing's passing verdicts and that checkout's own run name, and
 answers every other absent, naming the checkout. `timber push --left`
 writes what the checkout's own run left, and asks no landing.
+
+### The publish
 
 Which of two ways to publish is yours depends on where your checks run.
 
