@@ -16,6 +16,7 @@ use timber_seams::{
 };
 
 mod listed;
+pub(super) use listed::seconds;
 #[cfg(test)]
 mod tests;
 

@@ -588,6 +588,9 @@ on to `1.1.0` and then to `1.2.0`, it holds those three moves. It holds every
 move of the channel where nothing runs, where what runs cannot be read, as with
 an adapter that has no `read`, and where the channel never moved to what runs. Where the adapter's `read` names
 the move that the tool last took, and that one is older, it begins with that one.
+A version that is applied again has its last move alone, which names one that the
+file does not hold. After the repository got a new address, `moves` begins with the
+first move under that one, whatever runs.
 
 The last move alone can be judged, since the file holds the index and the claims
 of its version and of no other. The moves before it show where the channel came
@@ -646,21 +649,23 @@ The next proof then goes back to that move. It holds every move of the channel
 where the channel lacks the one named, or where the read fails. What a tool names
 there makes the file longer, and nothing is judged by it.
 
-**A first use is said.** A tool that never took a move of this channel has none to
-give, and says so with `--first-use`. A memory that was lost is not a first use:
+**A first is said.** A tool that never took a move of this channel has none to
+give, and says so with `--first`. With neither `--from` nor `--first` nothing is
+checked. A memory that was lost is not a first:
 an old proof would pass, and take the installation back. Find the last move
 again where the deploy's own log keeps the answers. Where nothing keeps it, a
-person may say `--first-use` once, after they compared the proof's last move with
+person may say `--first` once, after they compared the proof's last move with
 the channel's head, which `timber status` gives on a computer of the
 publisher's. Never let a script fall back to it.
 
 **A repository with a new address.** Its earlier moves name the address that it had
-when they were signed. Only the reader can say that both are one repository, so
-they give the earlier address too, `--earlier-repository`, once for each. It
-counts for the moves before the first one that names the present address, and for
-nothing else: not for the last move, nor for a build record or a result
-(`a-new-address`, `a-new-address-not-given`). So a version that was published
-under the earlier address is published again before a tool takes a move to it.
+when they were signed, and nothing in the file shows that both are one
+repository. So the file begins with the first move under the new address
+(`a-new-address`), and one that holds a move of the earlier address is refused
+(`a-move-of-the-earlier-address`). The tool's owner gives the new address, and says
+`--first` once, after they compared that move with the channel's head. A version
+that was published under the earlier address is published again before a tool
+takes a move to it.
 
 #### Checking it with timber
 
@@ -681,9 +686,8 @@ timber verify --proof "$TIMBER_PROOF" \
 | `--policy` | the channel that they follow |
 | `--repository` | the repository's address, in any way that git writes it |
 | `--component` | the component that they deploy |
-| `--earlier-repository` | an address that the repository had before, once for each; see [a repository with a new address](#the-move-that-a-tool-remembers) |
 | `--from` | the move that they last took. A proof that does not hold it is refused |
-| `--first-use` | in place of `--from`: they never took a move of this channel. With neither, the command reads no file and exits 2 |
+| `--first` | in place of `--from`: they take their first move of this channel, or their first since the repository got [a new address](#the-move-that-a-tool-remembers). With neither, the command reads no file and exits 2 |
 | `--branch` | the governed branch, `main` where it is not given |
 | `--json` | the same answer as one JSON document |
 
@@ -692,12 +696,12 @@ for the case `signed-by-a-workflow` [below](#proofs-to-test-a-tool-with):
 
 ```text
 proof of 1.0.0, index sha256:229dd142…, for shop of https://github.com/acme/shop
-  starts at the channel's first move to 1.0.0, first use, compared with no move
+  starts at the channel's first move to 1.0.0, your first, compared with no move
   file web.tar.gz  sha256:949d285e…
   web.tar.gz  provenance by ci            counts
   web.tar.gz  verdict shop:test by queue  counts
-  move to 1.0.0 by ci                     counts; no person's signature
-last move sha256:ef982175…
+  move to 1.0.0 by ci                     counts; landed by its run on main; no person's signature
+last move sha256:3f13c6ba…
 as of 2026-12-22T00:00:00Z
 ```
 
@@ -734,6 +738,70 @@ Two steps are left to the deploy tool, since timber sees only the proof:
 2. compare the SHA-256 of each file in `TIMBER_FILES` with the one that the
    answer gives for it, `files` in the JSON.
 
+#### A version that a key signed
+
+A workflow's certificate names the branch that its run was on, so its signature
+shows that the version was built from a merged commit, and the answer says `landed
+by its run on main`. A key's signature names no branch. A pool's release machine on
+AWS signs by a key, and so does a computer. For these the reader says in their
+own policy that they take the key's word for the merge:
+
+```toml
+[signers.acme-versions]
+public_key = "acme-versions.pem"
+kinds = ["provenance", "promotion"]
+vouches_for_landing = true
+
+[signers.acme-checks]
+public_key = "acme-checks.pem"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["acme-versions"] },
+  { kind = "verdict", check = "shop:test", signers = ["acme-checks"] },
+]
+```
+
+| key | what its reader gives |
+|---|---|
+| `public_key` | a file beside the policy with a P-256 public key in PEM. It stands in the place of `kms`, and no ARN beside it |
+| `vouches_for_landing` | `true` where they take this key's word that a version was built from a merged commit. It is `false` where it is not given, and then the landing is `not checked` |
+| `ends` | a time, such as `"20270301Z"`, from which a `public_key` counts no more. An `ssh` key's is its `valid-before` |
+
+Two commands write the file, once, by someone who may read the key:
+
+```sh
+aws kms get-public-key --key-id <arn> --query PublicKey --output text | base64 --decode > acme-versions.der
+openssl pkey -pubin -inform DER -in acme-versions.der -out acme-versions.pem
+```
+
+The check asks no service, so the answer says of the key that nobody was asked
+whether it was disabled. Take a key that was off your list, or give it an end. The last
+move then reads:
+
+```text
+  move to 1.0.0 by acme-versions                  counts; landed by the word of acme-versions; no person's signature
+```
+
+In the JSON `last.landing` is `key` here and `run` for a workflow, and
+`last.vouched_by` names each signer whose word it is.
+
+**What this yes means.** This key signed that the version was built from a merged
+commit of that branch. It does not mean that somebody else saw the merge.
+
+So the two signers are two keys. `vouches_for_landing` is for a signer listed by
+`public_key` or `ssh` whose kinds are `provenance` and `promotion` alone, and any
+other use is refused: whoever holds one key for both could sign a version and its
+checks. With two, a commit whose checks never passed is refused. One thing is left: a
+commit that passed its checks and was never merged. For that one the reader relies on
+the release machine, which takes only a merged commit from the forge, and whose
+key no other role can use.
+
+A repository's own policy that names `vouches_for_landing` or `public_key` is
+refused: there timber reads each landing from the history.
+
 #### Reading it in another language
 
 A proof counts where each of these holds, and one that fails is a refusal. The
@@ -744,52 +812,84 @@ name after a rule is [a case](#proofs-to-test-a-tool-with) that breaks it.
    `one-file`, or add a member. A record that has to stop a reader, such as one
    that takes a version back, never comes as a new type within `claims`, which this
    reader passes over: it comes with a new `format`, which this reader refuses.
-2. **The signatures.** Each entry of `claims` and `moves` that the reader counts
+2. **One reading.** No member stands twice in one object: in the file
+   (`a-member-twice-in-the-file`), in an envelope (`a-member-twice-in-an-envelope`)
+   or in what was signed (`a-member-twice-in-a-payload`), nor in an index, a manifest
+   or a result that a build record carries. Most JSON readers keep one of the two in
+   silence, and not all the same one, so ask yours to refuse it.
+3. **The signatures.** Each entry of `claims` and `moves` that the reader counts
    has the payload type below, and a signature by a key of the reader's own
-   list (`wrong-key`), which says what that key may sign: a build, a result or a
+   list (`wrong-key`, `signed-by-another-key-service`), which says what that key may
+   sign: a build, a result of a named check, a test or a
    move (`a-build-key-that-moves`). The last move's key is not past its time today,
    whatever time the move gives itself: that time is the signer's own word
-   (`an-ended-key`).
-3. **The index.** Its bytes have the digest that they stand under
+   (`an-ended-key`). An entry of `claims` with another payload type, or of a type
+   that the reader does not know, is passed over and named
+   (`an-entry-of-another-type` is right).
+4. **The index.** Its bytes have the digest that they stand under
    (`a-changed-index`), and that digest is the one in `TIMBER_INDEX`.
-4. **The manifests.** `manifests` holds each one that the index names and no
+5. **The manifests.** `manifests` holds each one that the index names and no
    other (`a-missing-manifest`), and the bytes of each have the digest that they
    stand under (`a-changed-manifest`). Each entry of the index is of the kind
    `file` at `annotations`, `dev.timber.ecosystem`, or `notes`, the version's notes,
-   which no tool installs. To break it, name another kind there. The SHA-256 of each file in
-   `TIMBER_FILES` is the `digest` of its manifest's one layer.
-5. **The last move.** Its `predicateType` is
+   which no tool installs. To break it, name another kind there.
+6. **The files.** A file's name, `dev.timber.name`, and its manifest belong together:
+   both stand in one entry of the index (`two-files-with-their-names-swapped`). The
+   SHA-256 of a file is the `digest` of its manifest's one layer. Compare the
+   name and the SHA-256 of each file in `TIMBER_FILES` with that pair, never the
+   SHA-256 alone.
+7. **The last move.** Its `predicateType` is
    `https://timber.dev/claim/promotion/v1`. Its `repository`
    (`another-repository`), its `component` and its `channel`
-   (`a-move-of-another-channel`) are the reader's, and its `to.index` is the
-   index's digest (`a-last-move-to-another-index`).
-6. **The chain.** Each move after the first names the one before it as its
+   (`a-move-of-another-channel`) are the reader's, its `to.index` is the
+   index's digest (`a-last-move-to-another-index`), and its `revision` is the
+   index's, `org.opencontainers.image.revision` (`a-move-of-another-commit`).
+8. **The chain.** Each move after the first names the one before it as its
    `predecessor` (`a-gap-in-the-moves`), and the move that the reader last took
-   is one of them (`an-old-file-again`, `an-old-file-after-going-back`). A reader
-   that remembers none is told that this is a first use, and never supposes it.
-   Each move before the last names the reader's repository, or an earlier address
-   that the reader gives, before any that names the present one
-   (`a-new-address-not-given`).
-7. **Who moved the channel.** Where the reader wants a person's yes, a key that
+   is one of them (`an-old-file-again`, `an-old-file-after-going-back`), the last one
+   too (`applied-again` and `a-deploy-that-failed-after-its-move-was-saved` are right).
+   A reader that remembers none is told that this is their first, and never supposes
+   it. Each move names the reader's repository (`a-move-of-the-earlier-address`).
+9. **Who moved the channel.** Where the reader wants a person's yes, a key that
    the reader lists as a person's signed the last move. What `asker` says is not
    enough. For such a reader `one-file` breaks this rule, since `host` signed
    its move.
-8. **The build records.** Each file has one, whose subject is the digest of the
-   file's manifest in the index, and whose repository and component are the
-   reader's (`another-repository`). One that another tool made
-   [names none](#the-names-in-a-record).
-9. **The tests.** A test that the reader asks for counts only where `result` is
-   `PASSED` and the check's name stands in `passedTests` (`a-failed-test`), where
-   a run writes the system after it, `shop:test@x86_64-linux`. `timber verify`
-   takes a check in `passedTests` where another check of the run failed too. A
-   result that a build record carries is of that record's own build: the digest of
-   the check in the result's `subject` is the record's
-   `runDetails.metadata.invocationId` (`a-result-of-another-build`). Without this
-   rule an old pass would stand beside a new build. For a
-   result that a build record carries, that is what the envelope in `content`
-   says, with a signature of its own and for the reader's repository
-   (`another-repositorys-result`). The words beside it in `byproducts` are no
-   proof.
+10. **The build records.** Each file has one, whose subject is the digest of the
+    file's manifest in the index (`a-record-of-another-file`), whose repository and
+    component are the reader's (`another-repository`), and whose commit,
+    `gitCommit` of the entry `source`, is the index's revision
+    (`a-build-of-another-commit`).
+11. **The landing.** Where a workflow signed the build record, its certificate names a
+    run on the governed branch (`a-run-on-another-branch`), at the index's
+    revision (`a-run-at-another-commit`), and its issuer is the one that the reader
+    names, for GitHub Actions `https://token.actions.githubusercontent.com`
+    (`a-run-of-another-issuer`). Where a key signed it, no file shows the
+    merge, and the reader [takes the key's word or doesn't](#a-version-that-a-key-signed)
+    (`a-key-whose-word-is-not-taken`).
+12. **The results of checks.** A result counts only where the file's own build record
+    carries it, at `runDetails.byproducts`: `content` is an envelope with a signature
+    of its own. One that somebody added to `claims` counts for nothing
+    (`an-old-pass-beside-a-new-build`), and the words beside `content` are no proof.
+    - Its signer is one that the reader trusts for results
+      (`a-result-by-the-builds-key`), and for this check
+      (`a-result-by-another-checks-key`).
+    - The check's name stands in `passedTests`, with the system after it,
+      `shop:test@x86_64-linux` (`a-failed-test`). `result` is of the whole run and does
+      not decide, since another check of it may have failed
+      (`a-pass-beside-another-checks-failure` is right).
+    - It is of that record's own build: the digest of the check in its `subject` is the
+      record's `runDetails.metadata.invocationId` (`a-result-of-another-build`).
+    - It names the reader's repository (`another-repositorys-result`).
+    - A key past its end signs no result that counts, as it signs no move
+      (`a-result-by-an-ended-key`), but where the last move, by a key that stands, names
+      that result in `policy.claims`: it counted when the channel moved.
+13. **A test beside the version.** A record of a test can stand in `claims` by itself. A
+    carried result says that a check of the merge queue passed on the build that made the
+    file. Such a test is signed after the build, by whoever tried the file, and its subject is
+    the file's manifest. A reader that asks for one takes it by a signer of theirs
+    for tests, where `result` is `PASSED` and the repository is theirs. One whose
+    repository is `null` counts for no reader of a proof (`a-test-of-no-repository`,
+    beside `a-test`, which is right).
 
 This is how each part is read:
 
@@ -812,8 +912,8 @@ This is how each part is read:
 - **A key in AWS KMS** signs with ECDSA on P-256 over the SHA-256 of the PAE.
   `sig` decodes to the signature's DER bytes, with no text around them. KMS does not
   promise a low `S`, so a library that takes only a low one needs it made low
-  first. The public half is in no part of the file: get it once with `aws kms
-  get-public-key`, and keep it with your policy.
+  first. The public half is in no part of the file: [two
+  commands](#a-version-that-a-key-signed) write it once, and it stays with your policy.
 - **A workflow identity's** `material` holds two members of a Sigstore bundle:
   `mediaType`, which is `application/vnd.dev.sigstore.bundle.v0.3+json`, and
   `verificationMaterial`, its certificate and its entry in the log. Add the
@@ -825,7 +925,7 @@ This is how each part is read:
   it, over the bytes that the entry in `moves` holds once its base64 is decoded.
   Hash those bytes, never JSON written again. It is `null` in a channel's first
   move alone. In every other proof the first entry of `moves` names a move that
-  the file does not hold.
+  the file does not hold, also where that entry is the last one too.
 - **Going back is a new move.** A channel that returns to an earlier version gets
   a move of its own at the end of the chain, which names the move before it. So
   an old proof given again is no way back: it lacks the move that the reader last
@@ -873,8 +973,8 @@ the merge queue's in base64, with a signature of its own. `moves` holds the move
 <a href="/examples/version-proof/allowed_signers" download>`allowed_signers`</a>
 holds the public keys of every example here, as `ssh-keygen -Y verify` reads
 them: `host`, which publishes and moves the channel, `queue`, the merge queue,
-`ada`, a person, `builder`, which signs builds alone, and `former`, whose time is
-over. Each key is made for these files, and anyone can make its
+`ada`, a person, `builder`, which signs builds alone, `linter`, which signs the results
+of another check, and `former` and `old-queue`, whose time is over. Each key is made for these files, and anyone can make its
 private half, so trust none of them outside a test.
 
 #### Proofs to test a tool with
@@ -882,51 +982,87 @@ private half, so trust none of them outside a test.
 These proofs are right, or wrong in one thing alone. timber's own tests make
 them and read the same files, and each version of this site gives them.
 <a href="/examples/version-proof/cases/cases.json" download>`cases.json`</a>
-lists them: each case's `proof`; `from`, the move that the reader last took,
-`null` where this is a first use; `earlier`, the addresses that the repository had
-before, as the reader gives them; `move`, what the reader remembers after it,
-`null` where the case is wrong; `wrong`, `null` where nothing is; `timber`, what
-`timber verify --proof` answers; and `sigstore`, the trusted root that a
-workflow's signature is told under, `null` where keys signed. The reader is
-the same in each, `reader`, and its policy is
-<a href="/examples/version-proof/cases/policy.toml" download>`policy.toml`</a>.
+lists them. `reader` holds the repository, the component and the channel, the same in
+each. A case has its `proof`; `policy`, its reader's policy file; `branch`, the governed
+branch that they give; `from`, the move that the reader last took, `null` where they
+take their first; `move`, what the reader remembers after it, `null` where the case is
+wrong; `wrong`, `null` where nothing is; `timber`, what `timber verify --proof`
+answers; and `sigstore`, the trusted root that a workflow's signature is told under,
+`null` where keys signed.
+
+The policy is
+<a href="/examples/version-proof/cases/policy.toml" download>`policy.toml`</a>, and in
+three groups of cases another:
+<a href="/examples/version-proof/cases/asks-for-a-test.toml" download>`asks-for-a-test.toml`</a>
+for the two of a test,
+<a href="/examples/version-proof/cases/key-service.toml" download>`key-service.toml`</a>
+for those of a key service, and
+<a href="/examples/version-proof/cases/key-service-with-no-word.toml" download>`key-service-with-no-word.toml`</a>
+for the one whose reader takes no word. The two public keys that those name are
+<a href="/examples/version-proof/cases/acme-versions.pem" download>`acme-versions.pem`</a>
+and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-checks.pem`</a>.
 
 | case | the file | what a tool finds | `timber` |
 |---|---|---|---|
 | `one-file` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the channel's first move | `not_checked` |
+| `applied-again` | <a href="/examples/version-proof/cases/applied-again.json" download>`applied-again.json`</a> | right: a version that was applied again. Its one move names the one before it, which the file does not hold, and it is the move that the reader last took | `not_checked` |
+| `a-deploy-that-failed-after-its-move-was-saved` | <a href="/examples/version-proof/cases/an-old-file-after-going-back.json" download>`an-old-file-after-going-back.json`</a> | right: the reader saved the last move, their deploy failed, and they check the same file again | `not_checked` |
 | `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: the reader last took the move to `1.1.0`, and a person moved the channel back to `1.0.0` | `not_checked` |
 | `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it | `refused` |
 | `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` | `refused` |
 | `another-repositorys-result` | <a href="/examples/version-proof/cases/another-repositorys-result.json" download>`another-repositorys-result.json`</a> | the right key signed the result that the build record carries, for `acme/site` | `refused` |
 | `a-failed-test` | <a href="/examples/version-proof/cases/a-failed-test.json" download>`a-failed-test.json`</a> | the result that the build record carries says that the check failed, and the words beside it say that it passed | `refused` |
-| `a-move-of-another-channel` | <a href="/examples/version-proof/cases/a-move-of-another-channel.json" download>`a-move-of-another-channel.json`</a> | the right key signed the move, and it moves `stable` | `refused` |
+| `a-pass-beside-another-checks-failure` | <a href="/examples/version-proof/cases/a-pass-beside-another-checks-failure.json" download>`a-pass-beside-another-checks-failure.json`</a> | right: `shop:lint` failed in the same run, so its `result` is `FAILED`, and `shop:test` passed | `not_checked` |
+| `a-move-of-another-channel` | <a href="/examples/version-proof/cases/a-move-of-another-channel.json" download>`a-move-of-another-channel.json`</a> | `host` signed the move, and it moves `stable` | `refused` |
 | `a-last-move-to-another-index` | <a href="/examples/version-proof/cases/a-last-move-to-another-index.json" download>`a-last-move-to-another-index.json`</a> | the last move is to `1.1.0`, and the index and its files are of `1.0.0` | `refused` |
-| `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file | `refused` |
-| `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under | `refused` |
-| `a-changed-manifest` | <a href="/examples/version-proof/cases/a-changed-manifest.json" download>`a-changed-manifest.json`</a> | the file's manifest names other bytes, so its SHA-256 is not the digest that it stands under | `refused` |
-| `a-missing-manifest` | <a href="/examples/version-proof/cases/a-missing-manifest.json" download>`a-missing-manifest.json`</a> | the index names a manifest that the file does not hold | `refused` |
+| `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the move to `1.1.0` was taken out, and the move to `1.2.0` names it | `refused` |
+| `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | one byte of the index was changed, so its digest is another | `refused` |
+| `two-files-with-their-names-swapped` | <a href="/examples/version-proof/cases/two-files-with-their-names-swapped.json" download>`two-files-with-their-names-swapped.json`</a> | the names of the index's two files were swapped, so its digest is another | `refused` |
+| `a-changed-manifest` | <a href="/examples/version-proof/cases/a-changed-manifest.json" download>`a-changed-manifest.json`</a> | the file's manifest names other bytes, so its digest is another | `refused` |
+| `a-missing-manifest` | <a href="/examples/version-proof/cases/a-missing-manifest.json" download>`a-missing-manifest.json`</a> | the index names the file's manifest, and the proof does not hold it | `refused` |
 | `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and it lacks the move to `1.1.0`, which the reader last took | `refused` |
 | `an-old-file-after-going-back` | <a href="/examples/version-proof/cases/an-old-file-after-going-back.json" download>`an-old-file-after-going-back.json`</a> | nothing is wrong in the file, the proof of `1.1.0`. The channel has gone back to `1.0.0` since, and the file lacks that move, which the reader last took | `refused` |
 | `an-ended-key` | <a href="/examples/version-proof/cases/an-ended-key.json" download>`an-ended-key.json`</a> | the reader lists `former` until 1 December, and it signed the move | `refused` |
 | `a-build-key-that-moves` | <a href="/examples/version-proof/cases/a-build-key-that-moves.json" download>`a-build-key-that-moves.json`</a> | `builder` signed the move, and the reader trusts it for builds alone | `refused` |
-| `a-result-of-another-build` | <a href="/examples/version-proof/cases/a-result-of-another-build.json" download>`a-result-of-another-build.json`</a> | the right key signed a pass, of another build, and the words beside it name this one | `refused` |
-| `a-new-address` | <a href="/examples/version-proof/cases/a-new-address.json" download>`a-new-address.json`</a> | right: the first move names `acme/store`, the address that the repository had before, and the reader gives it | `not_checked` |
-| `a-new-address-not-given` | <a href="/examples/version-proof/cases/a-new-address.json" download>`a-new-address.json`</a> | the same file, and the reader gives no earlier address | `refused` |
+| `a-result-of-another-build` | <a href="/examples/version-proof/cases/a-result-of-another-build.json" download>`a-result-of-another-build.json`</a> | `queue` signed a pass of another build, and the words beside it name this one | `refused` |
+| `an-old-pass-beside-a-new-build` | <a href="/examples/version-proof/cases/an-old-pass-beside-a-new-build.json" download>`an-old-pass-beside-a-new-build.json`</a> | the build record carries no result, and a pass of an earlier build stands among the claims | `refused` |
+| `a-result-by-the-builds-key` | <a href="/examples/version-proof/cases/a-result-by-the-builds-key.json" download>`a-result-by-the-builds-key.json`</a> | `host` signed the check's result, and the reader trusts it for none | `refused` |
+| `a-result-by-another-checks-key` | <a href="/examples/version-proof/cases/a-result-by-another-checks-key.json" download>`a-result-by-another-checks-key.json`</a> | `linter` signed the result of `shop:test`, and the reader trusts it for `shop:lint` alone | `refused` |
+| `a-result-by-an-ended-key` | <a href="/examples/version-proof/cases/a-result-by-an-ended-key.json" download>`a-result-by-an-ended-key.json`</a> | the reader lists `old-queue` until 1 December, and it signed the check's result, which the move does not name | `refused` |
+| `a-build-of-another-commit` | <a href="/examples/version-proof/cases/a-build-of-another-commit.json" download>`a-build-of-another-commit.json`</a> | the build record names another commit than the index | `refused` |
+| `a-move-of-another-commit` | <a href="/examples/version-proof/cases/a-move-of-another-commit.json" download>`a-move-of-another-commit.json`</a> | the move names another commit than the index | `refused` |
+| `another-tools-record` | <a href="/examples/version-proof/cases/another-tools-record.json" download>`another-tools-record.json`</a> | right: another builder's record of the file stands beside timber's, and names no repository | `not_checked` |
+| `a-record-of-another-file` | <a href="/examples/version-proof/cases/a-record-of-another-file.json" download>`a-record-of-another-file.json`</a> | the one build record is of another file than the index's | `refused` |
+| `an-entry-of-another-type` | <a href="/examples/version-proof/cases/an-entry-of-another-type.json" download>`an-entry-of-another-type.json`</a> | right: an entry of `claims` has the payload type `text/plain` | `not_checked` |
+| `a-test` | <a href="/examples/version-proof/cases/a-test.json" download>`a-test.json`</a> | right: the reader asks for a test, and the file has one | `not_checked` |
+| `a-test-of-no-repository` | <a href="/examples/version-proof/cases/a-test-of-no-repository.json" download>`a-test-of-no-repository.json`</a> | the reader asks for a test, and the one here says that its repository has no address | `refused` |
+| `a-member-twice-in-the-file` | <a href="/examples/version-proof/cases/a-member-twice-in-the-file.json" download>`a-member-twice-in-the-file.json`</a> | `moves` stands twice in the file, and the first one is empty | `unreadable` |
+| `a-member-twice-in-an-envelope` | <a href="/examples/version-proof/cases/a-member-twice-in-an-envelope.json" download>`a-member-twice-in-an-envelope.json`</a> | `payload` stands twice in the move's envelope, and the first one is of `1.1.0` | `unreadable` |
+| `a-member-twice-in-a-payload` | <a href="/examples/version-proof/cases/a-member-twice-in-a-payload.json" download>`a-member-twice-in-a-payload.json`</a> | `host` signed a move whose payload gives `to` twice, the first one `1.1.0` | `refused` |
+| `a-new-address` | <a href="/examples/version-proof/cases/a-new-address.json" download>`a-new-address.json`</a> | right: the repository had another address before, and the file begins with the first move under the present one | `not_checked` |
+| `a-move-of-the-earlier-address` | <a href="/examples/version-proof/cases/a-move-of-the-earlier-address.json" download>`a-move-of-the-earlier-address.json`</a> | the first move names `https://github.com/acme/store`, the address before the present one | `refused` |
 | `an-altered-last-envelope` | <a href="/examples/version-proof/cases/an-altered-last-envelope.json" download>`an-altered-last-envelope.json`</a> | right: someone added a space to the last envelope, outside what was signed. `move` is the one that `going-back` gives as `from` | `not_checked` |
+| `signed-by-a-key-service` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | right: a key of a key service signed the build record and the move, another one the check's result, and the reader takes the first one's word for the merge | `counts` |
+| `a-key-whose-word-is-not-taken` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | right: the same file, and its reader's policy does not name `vouches_for_landing` | `not_checked` |
+| `signed-by-another-key-service` | <a href="/examples/version-proof/cases/signed-by-another-key-service.json" download>`signed-by-another-key-service.json`</a> | another key signed the build record and the move under the name of the reader's key | `refused` |
+| `a-key-service-and-a-computer` | <a href="/examples/version-proof/cases/a-key-service-and-a-computer.json" download>`a-key-service-and-a-computer.json`</a> | right: a key of a key service signed the version, and the merge queue on a computer its check, with an SSH key | `counts` |
 | `signed-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the first move, and each record signed by a run of `timber.yml` on `main` | `counts` |
+| `a-run-on-another-branch` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | the certificates name `main`, and the reader governs `release` | `refused` |
+| `a-run-at-another-commit` | <a href="/examples/version-proof/cases/a-run-at-another-commit.json" download>`a-run-at-another-commit.json`</a> | the certificates name another commit than the index | `refused` |
+| `a-run-of-another-issuer` | <a href="/examples/version-proof/cases/a-run-of-another-issuer.json" download>`a-run-of-another-issuer.json`</a> | another issuer than GitHub's says whose run signed | `refused` |
+timber says `not_checked` of each case that is right and that a key signed under
+`policy.toml`: no file shows that what a key signed landed on `main`, and that
+policy takes no key's word for it. A workflow's certificate names the branch that its
+run was on, so `signed-by-a-workflow` counts, and `signed-by-a-key-service` counts
+since its reader takes the key's word. In `going-back` nothing shows either that
+ada's key is a person's. `unreadable` is for a file that timber reads no proof from,
+which exits 3.
 
-`one-file`, `going-back`, `a-new-address` and `an-altered-last-envelope` are right,
-and timber says `not_checked` of them. A
-key signed their build records, and no file shows that what a key signed landed
-on `main`. A workflow's certificate names the branch that its run was on, so
-`signed-by-a-workflow` counts. In `going-back` nothing shows either that ada's
-key is a person's.
-
-The certificates of `signed-by-a-workflow` are of an instance made for that
-case, whose root is
+The certificates of the four cases of a workflow are of an instance made for
+them, whose root is
 <a href="/examples/version-proof/cases/sigstore.json" download>`sigstore.json`</a>.
 Trust it in no place but a test. The timber program tells every workflow under
-Sigstore's public root and takes no other, so it says `refused` of this case;
+Sigstore's public root and takes no other, so it says `refused` of each of them;
 `timber` gives what it answers under the root beside it, as its own tests ask.
 
 #### The names in a record
@@ -958,7 +1094,7 @@ record, a link or a carried result that names no repository counts for nothing.
 
 A build record that another tool made, with a `buildType` that is not timber's,
 has no such place, so no repository is asked of it. It speaks for its subject's
-digest alone, by a signer that the reader named for it.
+digest alone, by a signer that the reader named for it (`another-tools-record`).
 
 #### What a proof cannot show
 
@@ -974,8 +1110,10 @@ and the exit is 1:
 - a soak, since reports are in the drive;
 - a check that the channel requires, `kind = "check"`;
 - that the channel it is bound to, `promotes_from`, held the version;
-- that what a listed key signed landed on the governed branch;
-- a signature by a key of a key service whose public half is not at hand;
+- that what a listed key signed landed on the governed branch, where the policy does
+  not take [that key's word](#a-version-that-a-key-signed);
+- a signature by a key of a key service that the policy lists by its ARN, `kms`, and
+  not by its public half, `public_key`;
 - whether a key is a person's, which the ledger of the trust domain says.
 
 Nor can it show that a key was revoked, and here no answer says so: a signature
@@ -984,7 +1122,8 @@ list.
 
 A publisher's own policy often asks for some of them, so a copy of it never
 exits 0. Leave them out of the reader's: list what the proof can show, the
-signers and the claims, each build signed by a workflow's identity.
+signers and the claims, each build signed by a workflow's identity or by a key whose
+word you take.
 
 An apply whose version's
 proof cannot be read answers unreadable, naming the proof, and runs no program.

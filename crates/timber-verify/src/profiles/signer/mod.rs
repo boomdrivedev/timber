@@ -8,6 +8,7 @@
 pub mod host_key;
 pub mod kms;
 pub mod person;
+pub mod public_key;
 pub mod workflow;
 
 use timber_seams::Signer;

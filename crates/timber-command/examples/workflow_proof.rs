@@ -1,6 +1,6 @@
-//! Writes the case of the site's proofs that a run of a workflow signed, and
-//! the trusted root that it is told under, then prints what `timber verify
-//! --proof` answers for it. The instance that signs is the tests' stand-in,
+//! Writes the cases of the site's proofs that a run of a workflow signed, and
+//! the trusted root that they are told under, then prints what `timber verify
+//! --proof` answers for the first. The instance that signs is the tests' stand-in,
 //! in this process: no key of it is kept, and nothing trusts its root
 //! (no-credential-in-the-repository).
 
@@ -21,17 +21,24 @@ mod made;
 fn main() {
     let stand_in = keyless::StandIn::start();
     let ci = SignerId::new(made::CI);
-    let signs = |revision: &Revision, statement: Vec<u8>| {
-        stand_in.runs("timber.yml");
-        stand_in.run_on("refs/heads/main", revision.as_str());
-        Workflow::new(ci.clone(), stand_in.instance())
-            .asking(stand_in.job())
-            .sign_statement(statement, &ci)
-            .unwrap()
+    // Each record signed by a run at its version's commit, or at `commit`.
+    let made = |commit: Option<&str>| {
+        made::by_workflow(&|revision: &Revision, statement: Vec<u8>| {
+            stand_in.runs("timber.yml");
+            stand_in.run_on("refs/heads/main", commit.unwrap_or(revision.as_str()));
+            Workflow::new(ci.clone(), stand_in.instance())
+                .asking(stand_in.job())
+                .sign_statement(statement, &ci)
+                .unwrap()
+        })
     };
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(made::KEPT);
-    let [proof, root] = made::BY_WORKFLOW.map(|file| folder.join(file));
-    std::fs::write(&proof, made::by_workflow(&signs)).unwrap();
+    let [proof, at_another_commit, of_another_issuer, root] =
+        made::BY_WORKFLOW.map(|file| folder.join(file));
+    std::fs::write(&proof, made(None)).unwrap();
+    std::fs::write(at_another_commit, made(Some(made::ANOTHER_COMMIT))).unwrap();
+    stand_in.issuing_for("https://token.actions.example.com");
+    std::fs::write(of_another_issuer, made(None)).unwrap();
     std::fs::write(root, stand_in.root_bytes()).unwrap();
 
     let cli = Cli::parse_from([
@@ -47,6 +54,7 @@ fn main() {
         "https://github.com/acme/shop",
         "--component",
         "shop",
+        "--first",
     ]);
     let Command::Verify(args) = &cli.command else {
         unreachable!("a verify was parsed");

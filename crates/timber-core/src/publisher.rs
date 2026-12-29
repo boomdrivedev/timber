@@ -12,7 +12,7 @@ use std::cell::{OnceCell, RefCell};
 
 use timber_seams::{
     Address, ComponentName, Digest, Envelope, Held, Manifest, RepositoryName, Seam, SeamError,
-    SeamResult, Seams, Source, BOUND,
+    SeamResult, Seams, SignedAs, Source, BOUND,
 };
 
 use crate::names::{self, ReadFor, Repository};
@@ -154,7 +154,7 @@ impl Repository for Publisher<'_> {
         })
     }
 
-    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
-        names::signed_here(self.seams, result)
+    fn signed_here(&self, result: &Envelope, signed_as: SignedAs) -> SeamResult<bool> {
+        names::signed_here(self.seams, result, signed_as)
     }
 }

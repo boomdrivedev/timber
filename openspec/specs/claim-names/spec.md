@@ -343,12 +343,13 @@ address that the record names, which may be an earlier one.
 
 A person's statement of a move that names an earlier address of the repository
 SHALL be refused where it is given to be recorded, since its move would be made
-now. The refusal SHALL name both addresses.
+now. The refusal SHALL name both addresses, and SHALL say to ask for the
+statement again and to sign that one.
 
 #### Scenario: A statement signed before the rename
 
 - **WHEN** a person signed a move's statement that names `https://github.com/acme/shop`, and it is given to be recorded in `acme/store`
-- **THEN** it is refused, naming both addresses, and the person asks for the statement again
+- **THEN** it is refused, naming both addresses, and it says to ask for the statement again
 
 ### Requirement: A claim that names no repository counts for nothing
 
@@ -436,6 +437,18 @@ read for.
 
 - **WHEN** a result names `https://github.com/Acme/Shop` and is read for `https://github.com/acme/shop`
 - **THEN** it counts
+
+### Requirement: A test with no address counts by this computer's own key alone
+
+A test that timber signs and that says that its repository has no address SHALL
+count only in a repository with no address, and only where the key by which this
+computer's own Sluice signs made it, as a result of the merge queue does
+(`a-result-with-no-address-counts-by-the-computers-own-key-alone@75fa635e071e`).
+
+#### Scenario: Another computer's test
+
+- **WHEN** a repository with no remote reads a test that says so, signed by the key of another computer that its policy lists
+- **THEN** the test counts for nothing
 
 ### Requirement: This computer's own key is the one that sluice signs by
 

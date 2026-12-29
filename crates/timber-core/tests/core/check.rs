@@ -2676,6 +2676,7 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
         branch: &world.main,
         revision: &revision,
         results: None,
+        vouched: &[],
     };
     let Err(SeamError::Refused(not)) = check::build_record(
         &world.fakes.seams().signers,
@@ -2766,6 +2767,7 @@ impl Executors {
             branch: &Branch::new("main"),
             revision: &Revision::new(BUILT),
             results,
+            vouched: &[],
         };
         why(check::build_record(
             &bound,

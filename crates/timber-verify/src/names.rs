@@ -15,7 +15,8 @@ use std::cell::OnceCell;
 use timber_seams::catalogue::{NOTES_BUILD, OUTPUT_BUILD};
 use timber_seams::{
     Address, Claim, ClaimKind, ComponentName, Digest, Envelope, Made, Misnamed, MisnamedClaim,
-    NamedRepository, NamedSigner, Seam, SeamError, SeamResult, Signer, Source, Taken, Why, BOUND,
+    NamedRepository, NamedSigner, Seam, SeamError, SeamResult, SignedAs, Signer, Source, Taken,
+    Why, BOUND,
 };
 
 use crate::run::Run;
@@ -45,7 +46,9 @@ pub trait Repository {
     /// `result`, a signed result that says its repository has no address. Two
     /// repositories with no address have no name that tells them apart, so
     /// only what this computer signed is known to be of one that it holds.
-    fn signed_here(&self, result: &Envelope) -> SeamResult<bool>;
+    /// `signed_as` says which of the two forms of a result it is, the merge
+    /// queue's or timber's own record of a test.
+    fn signed_here(&self, result: &Envelope, signed_as: SignedAs) -> SeamResult<bool>;
 }
 
 /// `repository`, as the test results beside one claim of it are read for it: a
@@ -98,8 +101,8 @@ impl Repository for Beside<'_> {
         self.repository.has_none()
     }
 
-    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
-        self.repository.signed_here(result)
+    fn signed_here(&self, result: &Envelope, signed_as: SignedAs) -> SeamResult<bool> {
+        self.repository.signed_here(result, signed_as)
     }
 }
 
@@ -123,7 +126,7 @@ pub trait Asked {
     /// Whether the key by which this computer's own merge queue signs made
     /// `result` ([`Repository::signed_here`]); by none where it isn't taught
     /// one.
-    fn signed_here(&self, _result: &Envelope) -> SeamResult<bool> {
+    fn signed_here(&self, _result: &Envelope, _signed_as: SignedAs) -> SeamResult<bool> {
         Ok(false)
     }
 }
@@ -201,8 +204,8 @@ impl<A: Asked> Repository for Own<A> {
         Ok(self.present()?.is_none())
     }
 
-    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
-        self.asked.signed_here(result)
+    fn signed_here(&self, result: &Envelope, signed_as: SignedAs) -> SeamResult<bool> {
+        self.asked.signed_here(result, signed_as)
     }
 }
 
@@ -229,7 +232,7 @@ pub fn hold(mut told: Told, envelope: &Envelope, read_for: &ReadFor<'_>) -> Seam
         return Ok(told);
     }
     if let Some(claim) = Claim::from_envelope(envelope) {
-        told.misnamed = misnamed(&claim, read_for)?;
+        told.misnamed = misnamed(&claim, envelope, read_for)?;
         told.counts = told.misnamed.is_none();
     }
     Ok(told)
@@ -243,7 +246,7 @@ pub fn held(envelope: &Envelope, read_for: &ReadFor<'_>) -> SeamResult<()> {
         return Ok(());
     };
     let digest = envelope.digest();
-    match misnamed(&claim, read_for)? {
+    match misnamed(&claim, envelope, read_for)? {
         None => Ok(()),
         Some(why) => Err(refused(MisnamedClaim {
             claim: digest,
@@ -278,7 +281,7 @@ pub fn of_result(
     let mut why = of_another(&run.repository, repository, Says::Result)?;
     if why.is_none()
         && run.repository == NamedRepository::NoAddress
-        && !repository.signed_here(envelope)?
+        && !repository.signed_here(envelope, SignedAs::Result)?
     {
         why = Some(Misnamed::NotSignedHere);
     }
@@ -344,6 +347,7 @@ fn asks(claim: &Claim) -> Asks {
         ClaimKind::Fetch => Asks::Nothing,
         ClaimKind::Provenance
         | ClaimKind::Rebuild
+        | ClaimKind::Test
         | ClaimKind::Link
         | ClaimKind::LayoutPolicy
         | ClaimKind::Promotion
@@ -363,7 +367,13 @@ pub(crate) fn is_timbers(claim: &Claim) -> bool {
 
 /// Why `claim` is not for what `read_for` says; none where it is. Its repository is asked first, and then
 /// its component: one that names none names no other.
-fn misnamed(claim: &Claim, read_for: &ReadFor<'_>) -> SeamResult<Option<Misnamed>> {
+/// A test that says there is no repository's address counts by this computer's
+/// own key alone, as the merge queue's result does ([`of_result`]).
+fn misnamed(
+    claim: &Claim,
+    envelope: &Envelope,
+    read_for: &ReadFor<'_>,
+) -> SeamResult<Option<Misnamed>> {
     let asks = asks(claim);
     if matches!(asks, Asks::Nothing) {
         return Ok(None);
@@ -378,6 +388,12 @@ fn misnamed(claim: &Claim, read_for: &ReadFor<'_>) -> SeamResult<Option<Misnamed
     };
     if let Some(why) = of_another(&names, read_for.repository, says)? {
         return Ok(Some(why));
+    }
+    if says == Says::Result
+        && names == NamedRepository::NoAddress
+        && !read_for.repository.signed_here(envelope, SignedAs::Claim)?
+    {
+        return Ok(Some(Misnamed::NotSignedHere));
     }
     let (Some(component), true) = (read_for.component, has_a_component(claim.kind)) else {
         return Ok(None);

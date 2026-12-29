@@ -18,12 +18,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::Value;
+use timber_seams::once::twice;
 use timber_seams::{
     utc, ActRefused, Address, Asker, Audience, Branch, Chain, ChannelId, ChannelName, Check, Claim,
     ClaimKind, ComponentName, DeclaredChannel, Digest, EcosystemName, Envelope, HeldReports,
-    IndexMeta, InstallationName, Made, NamedSigner, Outcome, Proof, Read, Required, RequiredClaim,
-    Revision, SeamError, SeamResult, Signer, SignerId, Source, Unbuilt, Verdicts, Version, Why,
-    FILE, NOTES,
+    IndexMeta, InstallationName, Made, NamedSigner, Outcome, Promotion, Proof, Read, Required,
+    RequiredClaim, Revision, SeamError, SeamResult, SignedAs, Signer, SignerId, Source, Unbuilt,
+    Verdicts, Version, Why, FILE, NOTES,
 };
 
 use crate::check::{self, Found, Head, Judging, Placing, Reading};
@@ -35,7 +36,7 @@ use crate::landed::{self, policy_at, Landed};
 use crate::names::{self, tell_for, ReadFor, Repository};
 use crate::policy::{Blob, Givens, Parsed, ReadFrom};
 use crate::profiles::signer::kms::{Kms, NO_SERVICE};
-use crate::profiles::signer::{following, workflow::Root};
+use crate::profiles::signer::{following, public_key::PublicKey, workflow::Root};
 use crate::provenance::Provenance;
 use crate::told::{tell_carried, tell_run, Recorded, Told, Vouching};
 
@@ -61,17 +62,8 @@ impl Given {
     /// names read through `blob`; unreadable as the policy's reader answers.
     pub fn read(file: &str, text: Vec<u8>, blob: Blob) -> SeamResult<Given> {
         let named = Revision::new(file);
-        let from = ReadFrom::Revision(named.clone());
-        let own = from.file();
-        let policy =
-            Parsed::new(from, Givens::shipped()?, Some(text), blob).map_err(|not| match not {
-                // The reader's file is where they say, and no revision's.
-                SeamError::Unreadable(mut u) => {
-                    u.what = u.what.replace(&own, file);
-                    SeamError::Unreadable(u)
-                }
-                not => not,
-            })?;
+        let from = ReadFrom::Reader(file.to_string());
+        let policy = Parsed::new(from, Givens::shipped()?, Some(text), blob)?;
         Ok(Given { policy, named })
     }
 }
@@ -83,10 +75,6 @@ impl Given {
 pub struct Anchors<'a> {
     pub policy: &'a Given,
     pub repository: &'a Address,
-    /// Each address that the repository had before. One counts for a move
-    /// before the last that comes before every move of the present address,
-    /// and for nothing else.
-    pub earlier: &'a [Address],
     pub component: &'a ComponentName,
     pub channel: &'a ChannelName,
     pub branch: &'a Branch,
@@ -99,15 +87,16 @@ pub struct Anchors<'a> {
 pub enum Taken<'a> {
     /// The move by its signed payload's digest ([`Checked::last_move`]).
     Move(&'a Digest),
-    /// The reader says that they never took one.
-    FirstUse,
+    /// The reader says that they take their first, or their first since the
+    /// repository has a new address.
+    First,
 }
 
 impl<'a> Taken<'a> {
     fn given(self) -> Option<&'a Digest> {
         match self {
             Taken::Move(digest) => Some(digest),
-            Taken::FirstUse => None,
+            Taken::First => None,
         }
     }
 }
@@ -119,6 +108,8 @@ pub struct Checked {
     pub repository: Address,
     pub component: ComponentName,
     pub channel: ChannelName,
+    /// The governed branch.
+    pub branch: Branch,
     pub version: Version,
     pub index: Digest,
     /// The digest of the last move's signed payload, which the reader gives as
@@ -143,6 +134,10 @@ pub struct Checked {
     pub last: Last,
     /// Each thing that the policy asks for and that no file can show.
     pub not_checked: Vec<String>,
+    /// Each signer of a record here whose key the policy reads from a file:
+    /// no service was asked whether the key was disabled.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disabled_not_asked: Vec<SignerId>,
     /// The time that the last move names: a newer one cannot be seen.
     pub as_of: String,
 }
@@ -234,9 +229,6 @@ pub struct Earlier {
     pub version: Version,
     pub index: Digest,
     pub signer: Option<SignerId>,
-    /// The earlier address that it names, none where it names the present one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repository: Option<Address>,
 }
 
 /// The last move, judged.
@@ -250,15 +242,36 @@ pub struct Last {
     pub person: Option<SignerId>,
     /// The claims that met the policy.
     pub met: Vec<Digest>,
+    /// What shows that the version was built from a merged commit, where the
+    /// move counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub landing: Option<LandingBy>,
+    /// The signers whose word that is, none where it is a run's certificate.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub vouched_by: Vec<SignerId>,
     #[serde(flatten)]
     pub answer: Answer,
+}
+
+/// What shows that a version was built from a commit merged into the governed
+/// branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandingBy {
+    /// Each signature's certificate names a run on that branch.
+    Run,
+    /// The word of a key, which the reader's own policy takes
+    /// (what-a-proofs-reader-says-for-itself).
+    Key,
 }
 
 /// `proof` checked with what `reader` gives under Sigstore's trusted root
 /// `root`, as of `at`, in seconds since the Unix epoch, by which a host key's
 /// listing is told expired.
 pub fn check(proof: &Proof, reader: &Anchors<'_>, root: &Root, at: i64) -> SeamResult<Checked> {
-    told_by(proof, reader, &following(root, at))
+    let mut signers = following(root, at);
+    signers.insert(0, Box::new(PublicKey { at }));
+    told_by(proof, reader, &signers)
 }
 
 /// [`check`], each signature told by `signers`, in order.
@@ -274,7 +287,9 @@ pub fn told_by(
     signers: &[Box<dyn Signer>],
 ) -> SeamResult<Checked> {
     let Given { policy, named } = reader.policy;
-    let landed = Landed::recorded(reader.branch, named);
+    let word = policy.word();
+    let landed = Landed::recorded(reader.branch, named).by_the_word_of(word.vouching);
+    read_one_way(proof)?;
     let listed = landed::listed(policy, &landed, reader.channel, reader.component)?;
     let mut given = order::given(&proof.moves, std::slice::from_ref(&listed))?;
     if let Some(stranger) = given.strangers.drain(..).find_map(|told| told.answer.err()) {
@@ -302,14 +317,37 @@ pub fn told_by(
         claims: by_subject(proof),
         repository: Own(reader.repository),
     };
-    let (claims, unknown) = checker.claims(proof)?;
+    let (mut claims, unknown) = checker.claims(proof)?;
+    for told in &mut claims {
+        let counted = last.promotion.policy.claims.contains(&told.claim);
+        if told.expired && told.answer == Answer::Counts && !counted {
+            told.answer = Answer::Refused {
+                why: "the listing of its signer has ended, and the last move does not name it \
+                      among the claims that it counted"
+                    .into(),
+            };
+        }
+    }
     let earlier = checker.earlier(before)?;
-    let (last_told, not_checked) = checker.judged(last, &claims)?;
+    let (mut last_told, not_checked) = checker.judged(last, &claims)?;
+    if last_told.answer == Answer::Counts {
+        last_told.vouched_by = checker.vouched_by(&last_told, &claims);
+        last_told.landing = Some(match last_told.vouched_by.is_empty() {
+            true => LandingBy::Run,
+            false => LandingBy::Key,
+        });
+    }
+    let made = claims.iter().map(|told| &told.signer);
+    let made = made.chain(earlier.iter().map(|told| &told.signer));
+    let made: BTreeSet<&SignerId> = made.chain([&last_told.signer]).flatten().collect();
+    let mut disabled_not_asked = word.unasked;
+    disabled_not_asked.retain(|signer| made.contains(signer));
     let unchecked = |told: &ClaimTold| matches!(told.answer, Answer::NotChecked { .. });
     Ok(Checked {
         repository: reader.repository.clone(),
         component: reader.component.clone(),
         channel: reader.channel.clone(),
+        branch: reader.branch.clone(),
         version: to.version.clone(),
         index: to.index.clone(),
         last_move: last.envelope.payload_digest(),
@@ -322,6 +360,7 @@ pub fn told_by(
         earlier,
         last: last_told,
         not_checked,
+        disabled_not_asked,
         as_of: utc(last.promotion.at),
     })
 }
@@ -331,9 +370,9 @@ pub fn told_by(
 /// [`Why::NoPredecessor`] naming both otherwise. Only the first may name one
 /// that lacks. Where two or more do, `from`, the signed payload of the move
 /// that the reader last took, says which part the proof begins with; without it the moves cannot
-/// say, and the others are named beside the refusal. A proof of one move that
-/// names a move before it is refused too, since the last move is judged by its
-/// place after that one, which an apply puts in the file.
+/// say, and the others are named beside the refusal. A proof of one move is
+/// whole too, though that one names a move before it: a version that is
+/// applied again, and the first move under a new address, are such.
 fn whole(links: &[order::Link<'_>], from: Option<&Digest>) -> SeamResult<()> {
     let mut lacking: Vec<(usize, &order::Link<'_>, &Digest)> = links
         .iter()
@@ -343,7 +382,7 @@ fn whole(links: &[order::Link<'_>], from: Option<&Digest>) -> SeamResult<()> {
     let rooted = links
         .first()
         .is_some_and(|link| matches!(link.before, Ok(None)));
-    if !rooted && links.len() > 1 {
+    if !rooted {
         let given = from.and_then(|from| {
             links
                 .iter()
@@ -371,6 +410,36 @@ fn whole(links: &[order::Link<'_>], from: Option<&Digest>) -> SeamResult<()> {
         },
         (!others.is_empty()).then(|| others.join("; ")),
     ))
+}
+
+/// Refused where a payload, an index or a manifest of `proof`, or the payload
+/// of a result that a build record carries, gives one member twice: two
+/// readers would read two records of it, both under one good signature. The
+/// proof and its envelopes were held to the same as they were read.
+fn read_one_way(proof: &Proof) -> SeamResult<()> {
+    let one_way = |what: &dyn Fn() -> String, bytes: &[u8]| match twice(bytes) {
+        Some(said) => Err(refused(format!("{} is read in two ways: {said}", what()))),
+        None => Ok(()),
+    };
+    for (digest, bytes) in proof.indexes.iter().chain(&proof.manifests) {
+        one_way(&|| digest.to_string(), &bytes.0)?;
+    }
+    for envelope in proof.claims.iter().chain(&proof.moves) {
+        one_way(
+            &|| format!("the payload of {}", envelope.digest()),
+            &envelope.payload,
+        )?;
+        let claim = Claim::from_envelope(envelope);
+        let record = claim.as_ref().and_then(Provenance::of);
+        for result in record.iter().flat_map(|record| &record.carried) {
+            let result = &result.envelope;
+            one_way(
+                &|| format!("the payload of the result {}", result.digest()),
+                &result.payload,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Where the moves begin, at the first of `links`. Refused where `from`, the
@@ -515,7 +584,7 @@ impl Repository for Own<'_> {
     }
 
     /// A reader of files is on no computer that signs results.
-    fn signed_here(&self, _: &Envelope) -> SeamResult<bool> {
+    fn signed_here(&self, _: &Envelope, _: SignedAs) -> SeamResult<bool> {
         Ok(false)
     }
 }
@@ -863,46 +932,41 @@ impl Checker<'_> {
 
     /// `before`, the moves before the last, oldest first, each with who signed
     /// it. Refused where one names another repository or another component than
-    /// the reader's. An earlier address that the reader gives is the
-    /// repository's own up to the first move that names the present one.
+    /// the reader's.
     fn earlier(&self, before: &[order::Link<'_>]) -> SeamResult<Vec<Earlier>> {
-        let mut renamed = false;
         let mut told = Vec::new();
         for link in before {
-            let repository = match names::held(link.envelope, &self.read_for()) {
-                Ok(()) => {
-                    renamed = true;
-                    None
-                }
-                Err(not) if renamed => return Err(not),
-                Err(not) => Some(self.earlier_address(link)?.ok_or(not)?),
-            };
+            names::held(link.envelope, &self.read_for())?;
             told.push(Earlier {
                 claim: link.digest.clone(),
                 version: link.promotion.to.version.clone(),
                 index: link.promotion.to.index.clone(),
                 signer: self.maker(link)?.map(|made| made.signer),
-                repository,
             });
         }
         Ok(told)
     }
 
-    /// Which of the repository's earlier addresses `link` names, as a move of
-    /// the reader's component; none where it names none of them.
-    fn earlier_address(&self, link: &order::Link<'_>) -> SeamResult<Option<Address>> {
-        for address in self.reader.earlier {
-            let read_for = ReadFor {
-                repository: &Own(address),
-                component: Some(self.reader.component),
-            };
-            match names::held(link.envelope, &read_for) {
-                Ok(()) => return Ok(Some(address.clone())),
-                Err(SeamError::Refused(_)) => {}
-                Err(not) => return Err(not),
+    /// The signers by whose word alone `last`, which counts, is of a version
+    /// built from a merged commit: the move's own, and each one's of a build
+    /// record of an artifact that no workflow's run signed another for.
+    fn vouched_by(&self, last: &Last, claims: &[ClaimTold]) -> Vec<SignerId> {
+        let vouches = |signer: &&SignerId| self.landed.vouched().contains(*signer);
+        let mut by: BTreeSet<&SignerId> = last.signer.iter().filter(vouches).collect();
+        let listed = self.policy().signers();
+        for artifact in self.index.artifacts() {
+            let records = claims.iter().filter(|told| {
+                told.on == artifact.digest
+                    && told.kind == ClaimKind::Provenance
+                    && told.answer == Answer::Counts
+            });
+            let signers: Vec<&SignerId> = records.filter_map(|told| told.signer.as_ref()).collect();
+            let by_key = |signer: &&SignerId| check::by_key(self.signers, &listed, signer);
+            if signers.iter().all(by_key) {
+                by.extend(signers.into_iter().filter(vouches));
             }
         }
-        Ok(None)
+        by.into_iter().cloned().collect()
     }
 
     /// Which signer of the policy made `link`, whatever it may sign; none
@@ -975,6 +1039,8 @@ impl Checker<'_> {
                 .filter(|_| link.promotion.asker == Asker::Person),
             signer,
             met,
+            landing: None,
+            vouched_by: Vec::new(),
             answer,
         };
         Ok((last, notes.0))
@@ -1099,7 +1165,16 @@ impl Checker<'_> {
             signers: self.signers,
         };
         let promotion = &link.promotion;
-        let before = link.before.as_ref().ok().and_then(Option::as_ref);
+        // Where the proof begins with the last move, the move before it is not
+        // held, and where that one went is what the last one says itself.
+        let stands_in = || Promotion {
+            to: promotion.from.clone().unwrap_or(promotion.to.clone()),
+            ..promotion.clone()
+        };
+        let lacks = link.before.is_err() && promotion.from.is_some();
+        let stands_in = lacks.then(stands_in);
+        let held = link.before.as_ref().ok().and_then(Option::as_ref);
+        let before = held.or(stands_in.as_ref());
         let found = || {
             Ok(Found {
                 revision: self.revision.clone(),

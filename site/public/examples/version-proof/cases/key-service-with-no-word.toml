@@ -1,0 +1,30 @@
+# The policy of a reader of a version that keys of AWS KMS signed. Each .pem
+# file beside it holds a public key, made for these files alone, and anyone can
+# make its private half.
+
+[[component]]
+name = "shop"
+outputs = ["web.tar.gz"]
+paths = ["**"]
+prefix = "v"
+
+[signers.acme-versions]
+public_key = "acme-versions.pem"
+kinds = ["provenance", "promotion"]
+
+[signers.acme-checks]
+public_key = "acme-checks.pem"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+# The merge queue on a computer, which signs the checks with an SSH key.
+[signers.queue]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D1uPybOU"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["acme-versions"] },
+  { kind = "verdict", check = "shop:test", signers = ["acme-checks", "queue"] },
+]

@@ -33,8 +33,18 @@ ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D
 kinds = ["verdict"]
 checks = ["shop:test"]
 
+[signers.old-queue]
+ssh = 'valid-before="20261201Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs'
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[signers.linter]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqHX/8es4RRV3rNWv7kBUVlaN18ieCQhjoFV7x69J8X"
+kinds = ["verdict"]
+checks = ["shop:lint"]
+
 [acceptance]
 require = [
   { kind = "provenance", signers = ["host", "ci"] },
-  { kind = "verdict", check = "shop:test", signers = ["queue"] },
+  { kind = "verdict", check = "shop:test", signers = ["queue", "old-queue"] },
 ]

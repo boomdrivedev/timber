@@ -706,7 +706,8 @@ fn recording(
             repository: &own,
             component: Some(&channel.component_name()),
         },
-    )?;
+    )
+    .map_err(names::asked_again)?;
     let governed = (&ask.branch, check::Reads::Landings);
     check::ran(
         &seams.signers,
@@ -751,14 +752,14 @@ fn recording(
     // has now, which each test result beside it names.
     if let Some(NamedRepository::At(named)) = Claim::from_envelope(envelope).map(|c| c.names()) {
         if own.present()? != Some(&named) {
-            return Err(names::refused(MisnamedClaim {
+            return Err(names::asked_again(names::refused(MisnamedClaim {
                 claim: digest,
                 kind: ClaimKind::Promotion,
                 why: Misnamed::Repository {
                     named,
                     read_for: names::Repository::called(&own)?,
                 },
-            }));
+            })));
         }
     }
 

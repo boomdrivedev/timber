@@ -75,7 +75,7 @@ jiff = "1"
 proptest = "1"
 libc = "0.2"
 nodejs-semver = "4.2"
-p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+p256 = { version = "0.13", features = ["ecdsa", "pem", "pkcs8"] }
 # Verifies an ECDSA P-384 signature for sigstore-rust in the WebAssembly
 # module, where aws-lc does not build, at p256's release.
 p384 = { version = "0.13", features = ["ecdsa"] }

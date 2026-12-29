@@ -1586,18 +1586,17 @@ SHALL exit as a refusal.
 
 `timber verify --proof <file>` SHALL take `--policy-file`, `--policy
 channel:<name>`, `--repository` and `--component`, and SHALL not start without
-each of them, nor without one of `--from` and `--first-use`. It MAY take
-`--earlier-repository`, any number of times, `--branch` and `--json`. It SHALL take no
-version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
+each of them, nor without one of `--from` and `--first`. It MAY take `--branch`
+and `--json`. It SHALL take no version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
 
 #### Scenario: No repository
 
 - **WHEN** `timber verify --proof <file>` is run with no `--repository`
 - **THEN** it exits 2 naming `--repository`, and the file is not read
 
-#### Scenario: Neither a move nor a first use
+#### Scenario: Neither a move nor a first
 
-- **WHEN** it is run with neither `--from` nor `--first-use`
+- **WHEN** it is run with neither `--from` nor `--first`
 - **THEN** it exits 2, its words name both, and no file is read
 
 #### Scenario: An audience that is no channel

@@ -60,6 +60,7 @@ fn remedy(kind: ClaimKind) -> &'static str {
         }
         ClaimKind::PolicyLanding => "land the policy again",
         ClaimKind::Report => "apply the version again",
+        ClaimKind::Test => "run the test again",
         ClaimKind::Verdict => "run its checks again with the merge queue's newest version",
         _ => "publish the version again",
     }

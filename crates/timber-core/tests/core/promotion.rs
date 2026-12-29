@@ -3239,13 +3239,14 @@ fn names_of_a_statement_signed_before_a_new_address_are_refused() {
     });
     world.fakes.drive_store.across(&roots);
     world.is_at(Some(world::SITE));
-    let refused = world::misnamed(record(&world, &signed));
+    let not = record(&world, &signed);
+    let words = not.as_ref().unwrap_err().to_string();
+    let refused = world::misnamed(not);
     let why = timber_seams::Misnamed::Repository {
         named: timber_seams::Address::parse(world::APP).unwrap(),
         read_for: world::SITE.into(),
     };
     assert_eq!(refused.why, why);
-    let words = refused.to_string();
     assert!(words.contains("ask for the statement again"), "{words}");
     assert_eq!(appended(&world), 0, "a refused move was appended");
 }

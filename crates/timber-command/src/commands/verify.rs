@@ -76,7 +76,7 @@ pub struct VerifyArgs {
     /// The proof of a version to check in place of one in the store: the
     /// file that TIMBER_PROOF names for a deploy tool. It is checked with
     /// --policy-file, --policy channel:<name>, --repository, --component, and
-    /// --from or --first-use alone, each yours and never from whoever gave you the proof. No
+    /// --from or --first alone, each yours and never from whoever gave you the proof. No
     /// store, checkout, bindings file or service is read.
     #[arg(
         long,
@@ -93,19 +93,15 @@ pub struct VerifyArgs {
     /// https://<host>/<path>.
     #[arg(long, value_name = "ADDRESS", requires = "proof", value_parser = address)]
     pub repository: Option<Address>,
-    /// An address that the repository had before, given once for each. It
-    /// counts for the moves before the first one of --repository, and for
-    /// nothing else.
-    #[arg(long, value_name = "ADDRESS", requires = "proof", value_parser = address)]
-    pub earlier_repository: Vec<Address>,
     /// The digest of the move that you last took, which the proof has to
     /// hold: `move` in the answer to the proof before it.
     #[arg(long, value_name = "MOVE", requires = "proof", value_parser = digest)]
     pub from: Option<Digest>,
-    /// Say, in place of --from, that you never took a move of this channel.
-    /// An old proof passes then, so never give it for a memory that was lost.
+    /// Say, in place of --from, that you take your first move of this channel,
+    /// or your first since the repository got a new address. An old proof
+    /// passes then, so never give it for a memory that was lost.
     #[arg(long, requires = "proof", conflicts_with = "from")]
-    pub first_use: bool,
+    pub first: bool,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
@@ -558,7 +554,7 @@ signing = "~/sigstore/signing_config.json"
     fn case(proof: &str, more: &[&str]) -> (i32, String) {
         let mut args = [&["--proof", proof], READER, more].concat();
         if !more.contains(&"--from") {
-            args.push("--first-use");
+            args.push("--first");
         }
         proved(&cases(), &args)
     }
@@ -592,7 +588,7 @@ signing = "~/sigstore/signing_config.json"
     /// An old proof is true too, so the command takes none without a word on
     /// the move last taken, and reads no file.
     #[test]
-    fn proof_asked_with_neither_a_move_nor_a_first_use_reads_no_file() {
+    fn proof_asked_with_neither_a_move_nor_a_first_reads_no_file() {
         let args = [&["--proof", "none.json"], READER].concat();
         assert_eq!(proved(&cases(), &args), (render::ARGUMENTS, String::new()));
         let cli = parsed(&args).unwrap();
@@ -600,11 +596,11 @@ signing = "~/sigstore/signing_config.json"
             unreachable!("a verify was parsed");
         };
         let said = proof::last_taken(given).unwrap_err();
-        assert!(said.contains("--from <move>") && said.contains("--first-use"));
+        assert!(said.contains("--from <move>") && said.contains("--first"));
 
         let digest = format!("sha256:{}", "a".repeat(64));
-        let both = [&args[..], &["--from", &digest, "--first-use"]].concat();
-        assert!(parsed(&both).unwrap_err().contains("--first-use"));
+        let both = [&args[..], &["--from", &digest, "--first"]].concat();
+        assert!(parsed(&both).unwrap_err().contains("--first"));
     }
 
     #[test]
@@ -633,7 +629,7 @@ signing = "~/sigstore/signing_config.json"
                 "signed-by-a-workflow.json",
                 "--repository",
                 address,
-                "--first-use",
+                "--first",
             ]);
             assert_eq!(
                 counts(&proved(&cases(), &args)),
@@ -695,11 +691,11 @@ signing = "~/sigstore/signing_config.json"
     fn proof_answer_that_counts_exits_0() {
         let (code, text) = case("signed-by-a-workflow.json", &[]);
         let start =
-            "  starts at the channel's first move to 1.0.0, first use, compared with no move
+            "  starts at the channel's first move to 1.0.0, your first, compared with no move
 ";
         let rest = "  web.tar.gz  provenance by ci            counts
   web.tar.gz  verdict shop:test by queue  counts
-  move to 1.0.0 by ci                     counts; no person's signature
+  move to 1.0.0 by ci                     counts; landed by its run on main; no person's signature
 ";
         let last = last_of("signed-by-a-workflow.json", "2026-12-22");
         assert_eq!(
@@ -738,7 +734,7 @@ landed on main
     fn proof_answer_that_is_refused_exits_1_with_the_reason() {
         let (code, text) = case("wrong-key.json", &[]);
         let start =
-            "  starts at the channel's first move to 1.0.0, first use, compared with no move
+            "  starts at the channel's first move to 1.0.0, your first, compared with no move
 ";
         let rest = "  web.tar.gz  provenance by host                    counts
   web.tar.gz  verdict shop:test by queue            counts
@@ -784,23 +780,6 @@ signer that the policy lists made it; no person's signature
         }
     }
 
-    #[test]
-    fn proof_answer_names_the_earlier_address_that_a_move_is_of() {
-        let listed = fs::read(cases().join("cases.json")).unwrap();
-        let listed: serde_json::Value = serde_json::from_slice(&listed).unwrap();
-        let mut listed = listed["cases"].as_array().unwrap().iter();
-        let renamed = listed.find(|case| case["case"] == "a-new-address").unwrap();
-        let earlier = renamed["earlier"][0].as_str().unwrap();
-        let from = ["--from", renamed["from"].as_str().unwrap()];
-        let more = [&from[..], &["--earlier-repository", earlier]].concat();
-        let (_, text) = case("a-new-address.json", &more);
-        let told = format!("before the last, not judged, of the earlier address {earlier}");
-        assert!(text.contains(&told), "{text}");
-        let (code, text) = case("a-new-address.json", &from);
-        assert_eq!(code, render::REFUSED);
-        assert!(text.contains(earlier), "{text}");
-    }
-
     /// The notes of a version and a record of a type that this timber does not
     /// know are named, and the exit is as without them.
     #[test]
@@ -812,7 +791,7 @@ signer that the policy lists made it; no person's signature
         fs::copy(cases().join("policy.toml"), dir.path().join("policy.toml")).unwrap();
         let answered = |proof: &serde_json::Value| {
             fs::write(dir.path().join("proof.json"), proof.to_string()).unwrap();
-            let args = [&["--proof", "proof.json", "--first-use"], READER].concat();
+            let args = [&["--proof", "proof.json", "--first"], READER].concat();
             proved(dir.path(), &args)
         };
         let before = answered(&proof);
@@ -846,7 +825,7 @@ signer that the policy lists made it; no person's signature
             "one-file.json",
             "--policy-file",
             "one-file.json",
-            "--first-use",
+            "--first",
         ]);
         let (code, text) = proved(&cases(), &args);
         assert_eq!(code, render::UNREADABLE);
@@ -864,7 +843,7 @@ signer that the policy lists made it; no person's signature
             "one-file.json",
             "--policy-file",
             "none.toml",
-            "--first-use",
+            "--first",
         ]);
         let (code, text) = proved(&cases(), &args);
         assert_eq!(code, render::ABSENT);
@@ -892,7 +871,7 @@ signer that the policy lists made it; no person's signature
             "proof.json",
             "--policy-file",
             "mine/policy.toml",
-            "--first-use",
+            "--first",
         ]);
 
         let (code, text) = proved(dir.path(), &args);

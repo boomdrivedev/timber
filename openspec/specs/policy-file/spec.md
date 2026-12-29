@@ -49,6 +49,18 @@ reports count for. A signer is bound by no output and no ecosystem.
 - **WHEN** the file holds `[signers.main]` with `workflow = "https://github.com/acme/shop/.github/workflows/ci.yml@refs/heads/main"` and `kinds = ["provenance", "promotion"]`
 - **THEN** `beta`'s promoters name a signer whose id is `main`, verified by that identity, who may claim provenance and a promotion and no check
 
+### Requirement: A repository's policy takes no key's word for a landing
+
+A repository's own policy file SHALL be unreadable where a signer names
+`vouches_for_landing`, `public_key` or `ends`, naming the table, the key and why:
+timber reads each landing from the history, and lists a key of AWS KMS by its ARN.
+The policy file of a proof's reader alone gives them (`proof-verification`).
+
+#### Scenario: A word in a repository
+
+- **WHEN** `.config/timber.toml` holds `[signers.host]` with `vouches_for_landing = true`
+- **THEN** the answer is unreadable naming `[signers.host]` and `vouches_for_landing`, and says that the landing is read from the repository's own history
+
 ### Requirement: Each audience lists the claims it requires, in order
 
 `[acceptance]` and `[layout]` SHALL each hold `require`, a list of

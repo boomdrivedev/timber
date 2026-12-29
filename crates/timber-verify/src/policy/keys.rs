@@ -20,7 +20,7 @@ use std::fmt;
 use timber_seams::{ComponentName, Revision, UnknownKey};
 use toml::{Table, Value};
 
-use super::{table_name, DOMAIN, MACHINES, TRUSTED_ROOT};
+use super::{table_name, DOMAIN, ENDS, MACHINES, PUBLIC_KEY, TRUSTED_ROOT, VOUCHES};
 use crate::trust::KEY;
 
 /// The keys of one table: those that timber reads, in the order that an
@@ -136,7 +136,7 @@ const TOP: Keys = Keys {
 };
 
 /// The keys by which a signer's profile verifies it.
-const VERIFIERS: [&str; 5] = ["ssh", "workflow", "key", "machines", "kms"];
+const VERIFIERS: [&str; 6] = ["ssh", "workflow", "key", "machines", "kms", PUBLIC_KEY];
 
 const SIGNER: Keys = Keys {
     read: &[
@@ -145,6 +145,9 @@ const SIGNER: Keys = Keys {
         KEY,
         MACHINES,
         "kms",
+        PUBLIC_KEY,
+        ENDS,
+        VOUCHES,
         "kinds",
         "checks",
         "installations",

@@ -1,7 +1,7 @@
 //! The site's cases of a version's proof, `cases.json`, each checked by
 //! `timber verify --proof` as its reader gives it: what `timber` says of a
 //! case is what the command answers, so whoever tests a deploy tool by them
-//! can trust it. The case that a workflow signed is told under the root kept
+//! can trust it. A case that a workflow signed is told under the root kept
 //! beside it, which the command itself takes from nobody.
 
 use std::path::{Path, PathBuf};
@@ -30,20 +30,19 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
         "--proof",
         text(&case["proof"]),
         "--policy-file",
-        text(&reader["policy"]),
+        text(&case["policy"]),
         "--policy",
         &channel,
         "--repository",
         text(&reader["repository"]),
         "--component",
         text(&reader["component"]),
+        "--branch",
+        text(&case["branch"]),
     ];
     match case["from"].as_str() {
         Some(from) => args.extend(["--from", from]),
-        None => args.push("--first-use"),
-    }
-    for earlier in case["earlier"].as_array().unwrap() {
-        args.extend(["--earlier-repository", text(earlier)]);
+        None => args.push("--first"),
     }
     let cli = Cli::try_parse_from(args).unwrap();
     let Command::Verify(args) = &cli.command else {
@@ -78,14 +77,18 @@ fn proof_cases_are_answered_as_they_say() {
     let mut told: Vec<&str> = Vec::new();
     for case in cases["cases"].as_array().unwrap() {
         let says = text(&case["timber"]);
-        let exit = i32::from(says != "counts");
+        let exit = match says {
+            "counts" => 0,
+            "unreadable" => 3,
+            _ => 1,
+        };
         let answer = answered(&cases["reader"], case);
         assert_eq!(answer, (says.to_string(), exit), "{}", case["case"]);
         told.push(says);
     }
     told.sort_unstable();
     told.dedup();
-    assert_eq!(told, ["counts", "not_checked", "refused"]);
+    assert_eq!(told, ["counts", "not_checked", "refused", "unreadable"]);
 }
 
 /// The kept root is a stand-in's, so under the public one the same proof does
@@ -96,7 +99,9 @@ fn proof_cases_root_is_trusted_by_nobody_else() {
     let mut cases: Value = serde_json::from_slice(&cases).unwrap();
     let reader = cases["reader"].clone();
     let signed = cases["cases"].as_array_mut().unwrap();
-    let signed = signed.iter_mut().find(|case| !case["sigstore"].is_null());
+    let signed = signed
+        .iter_mut()
+        .find(|case| case["case"] == "signed-by-a-workflow");
     let case = signed.unwrap();
     case["sigstore"] = Value::Null;
     assert_eq!(answered(&reader, case), ("refused".into(), 1));

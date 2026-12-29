@@ -416,7 +416,7 @@ impl Asked for Trial {
         Ok(Taken::default())
     }
 
-    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
+    fn signed_here(&self, result: &Envelope, _: timber_seams::SignedAs) -> SeamResult<bool> {
         Ok(result.sole().is_some_and(|s| s.signer.as_str() == self.0))
     }
 }

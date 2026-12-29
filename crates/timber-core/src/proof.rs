@@ -19,7 +19,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::proof::Bytes;
-use timber_seams::{ChannelId, Digest, Envelope, IndexMeta, Proof, SeamError, SeamResult, Store};
+use timber_seams::{
+    ChannelId, Claim, Digest, Envelope, IndexMeta, Proof, SeamError, SeamResult, Store,
+};
 use timber_verify::check::promotion_of;
 
 /// How far back the moves of a proof go.
@@ -72,8 +74,14 @@ fn manifests(store: &dyn Store, meta: &IndexMeta) -> SeamResult<BTreeMap<Digest,
 /// version whose first move came after the one that it remembers, so the
 /// moves begin with the one that it names where that is older, and are every
 /// one where the chain lacks it or the tool could not be asked. What it names
-/// makes the proof longer and never shorter. Unreadable naming the claim
-/// where one holds no promotion of timber's form, since it could be the one
+/// makes the proof longer and never shorter.
+///
+/// None goes before the first move under the address that the last one names:
+/// whoever reads a proof can't tell that an earlier address was the same
+/// repository's, so after a rename they begin anew
+/// (a-test-result-counts-only-for-a-move-that-names-the-same-address).
+///
+/// Unreadable naming the claim where one holds no promotion of timber's form, since it could be the one
 /// to begin with.
 fn moves(channel: &ChannelId, chain: &[Envelope], since: Since<'_>) -> SeamResult<Vec<Envelope>> {
     let mut start = 0;
@@ -95,7 +103,12 @@ fn moves(channel: &ChannelId, chain: &[Envelope], since: Since<'_>) -> SeamResul
         }
         Err(_) => 0,
     };
-    let start = start.min(taken);
+    let at = |envelope: &Envelope| Claim::from_envelope(envelope).map(|claim| claim.names());
+    let last = chain.last().and_then(at);
+    let of_another = chain
+        .iter()
+        .rposition(|envelope| at(envelope).is_some_and(|named| Some(named) != last));
+    let start = start.min(taken).max(of_another.map_or(0, |of| of + 1));
     Ok(chain[start..].to_vec())
 }
 
@@ -181,6 +194,11 @@ mod tests {
 
     /// A chain that moved to each of `versions` in turn.
     fn chain(versions: &[&str]) -> Vec<Envelope> {
+        chain_in(versions, |_| &Origin::NONE)
+    }
+
+    /// [`chain`], whose `nth` move names the repository that `origin` gives.
+    fn chain_in<'a>(versions: &[&str], origin: impl Fn(usize) -> &'a Origin) -> Vec<Envelope> {
         let mut chain: Vec<Envelope> = Vec::new();
         let mut from = None;
         for (nth, version) in versions.iter().enumerate() {
@@ -203,10 +221,39 @@ mod tests {
                 },
                 at: 1_767_225_600 + nth as u64,
             };
-            let claim = promotion.claim(revision()).naming(&Origin::NONE, None);
+            let claim = promotion.claim(revision()).naming(origin(nth), None);
             chain.push(signed(claim.payload(), "ci"));
         }
         chain
+    }
+
+    // Requirement: The moves begin anew under a new address
+
+    /// The channel moved two times in `acme/store`, which then became
+    /// `acme/shop`. The moves go back to the first one there and no further,
+    /// whatever runs and whatever the tool remembers.
+    #[test]
+    fn moves_begin_with_the_first_one_under_the_address_of_the_last() {
+        let at = |address: &str| Origin {
+            address: timber_seams::Address::parse(address),
+            branch: None,
+        };
+        // An address is one whatever its letters' case.
+        let [store, shop, again] =
+            ["store", "shop", "Shop"].map(|name| at(&format!("https://github.com/acme/{name}")));
+        let versions = ["1.0.0", "1.1.0", "1.2.0", "1.3.0"];
+        let chain = chain_in(&versions, |nth| match nth {
+            0 | 1 => &store,
+            2 => &shop,
+            _ => &again,
+        });
+        let runs = index_of("1.1.0");
+        for since in [NOTHING, running(&runs)] {
+            assert_eq!(moves(&stable(), &chain, since).unwrap(), chain[2..]);
+        }
+        // Up to the last move before the rename, they are the earlier one's.
+        let before = &chain[..2];
+        assert_eq!(moves(&stable(), before, NOTHING).unwrap(), *before);
     }
 
     #[test]

@@ -8,7 +8,7 @@
 
 use timber_seams::{
     Address, Claim, DeclaredChannel, Envelope, Misnamed, MisnamedClaim, NamedRepository, SeamError,
-    SeamResult, Source, Unbuilt, Why,
+    SeamResult, SignedAs, Source, Unbuilt, Why,
 };
 
 use super::order::Given;
@@ -128,7 +128,7 @@ impl Repository for Reader {
     }
 
     /// A reader of files is on no computer that signs results.
-    fn signed_here(&self, _: &Envelope) -> SeamResult<bool> {
+    fn signed_here(&self, _: &Envelope, _: SignedAs) -> SeamResult<bool> {
         Ok(false)
     }
 }

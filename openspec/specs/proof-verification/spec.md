@@ -179,9 +179,9 @@ whether that move is the channel's first.
 ### Requirement: A proof holds the move that the reader last took
 
 The reader SHALL give the move that they last took, by the SHA-256 of its signed
-payload, or SHALL say that this is their first use. The check SHALL refuse a
+payload, or SHALL say that they take their first. The check SHALL refuse a
 proof that does not hold that move, naming it and the moves held, and SHALL take
-it at any place of the proof. Where it is a first use, the answer SHALL say so.
+it at any place of the proof. Where they take their first, the answer SHALL say so.
 
 #### Scenario: The move as given
 
@@ -198,28 +198,136 @@ it at any place of the proof. Where it is a first use, the answer SHALL say so.
 - **WHEN** the reader gives the proof's last move
 - **THEN** the proof is judged as any other
 
-#### Scenario: A first use
+#### Scenario: The reader's first
 
-- **WHEN** the reader says that it is their first use, and every other check holds
-- **THEN** the answer says `first use, compared with no move`, and the exit is 0
+- **WHEN** the reader says that they take their first, and every other check holds
+- **THEN** the answer says `your first, compared with no move`, and the exit is 0
 
-### Requirement: An earlier address counts for the moves before the new one
+### Requirement: A proof of one move that names another counts
 
-The reader MAY give each address that the repository had before. A move before the
-last that names one SHALL count as the repository's own where no move before it
-names the present address, and the answer SHALL say which address it names. An
-earlier address SHALL count for nothing else: not for the last move, a claim or
-a result.
+The check SHALL take a proof that holds one move alone, though that move names
+one before it. It SHALL judge that move as any last one, and SHALL refuse the
+proof where the reader last took another.
+
+#### Scenario: A version that is applied again
+
+- **WHEN** a channel moved to `1.0.0` and then to `1.1.0`, an installation that runs `1.1.0` applies it once more, and the reader gives the move that they took at the first apply
+- **THEN** the proof holds the move to `1.1.0` alone, and it counts
+
+#### Scenario: A deploy that failed after its move was saved
+
+- **WHEN** the reader saved the proof's last move, their deploy failed, and they check the same proof with that move
+- **THEN** it counts as before
+
+### Requirement: No earlier address counts in a proof
+
+The check SHALL refuse a proof with a move that names another address than the
+reader gave, naming both, since nothing in the file shows that an earlier address
+was the same repository's
+(`a-test-result-counts-only-for-a-move-that-names-the-same-address@227fe95574e3`).
 
 #### Scenario: A renamed repository
 
-- **WHEN** the first of two moves names `https://github.com/acme/store`, the last names `https://github.com/acme/shop`, and the reader gives the first as an earlier address
-- **THEN** the proof is judged as any other, and the answer names the earlier address beside the first move
+- **WHEN** the file begins with the first move that names `https://github.com/acme/shop`, that move names one before it, and the reader says that they take their first
+- **THEN** the proof counts as any other
 
-#### Scenario: The earlier address again
+#### Scenario: A move of the earlier address
 
-- **WHEN** a move of `https://github.com/acme/store` follows one of `https://github.com/acme/shop`
-- **THEN** it is refused naming both addresses
+- **WHEN** the first of two moves names `https://github.com/acme/store`, and the last names `https://github.com/acme/shop`
+- **THEN** the proof is refused naming both addresses
+
+### Requirement: A reader's policy lists a key by its file
+
+A signer of the policy file of a proof's reader MAY name `public_key`, a file
+beside the policy with a P-256 public key in PEM, and `ends`, the time from which
+that key counts no more. The check SHALL tell its signatures with no service
+asked, and the answer SHALL say of each such signer of a record that nobody was
+asked whether its key was disabled
+(`what-a-proofs-reader-says-for-itself@862979a190e2`).
+
+#### Scenario: A key of a key service
+
+- **WHEN** the reader's `[signers.acme-versions]` names `public_key = "acme-versions.pem"`, and the key in AWS KMS with that public half signed the build record
+- **THEN** the record is told as made by `acme-versions`, and the answer says that nobody was asked whether its key was disabled
+
+#### Scenario: A file that holds no key
+
+- **WHEN** `acme-versions.pem` is not beside the policy, or holds no P-256 public key
+- **THEN** the policy file is unreadable, naming the table, the file and why
+
+### Requirement: A reader can take a key's word for a landing
+
+Where a signer of the reader's policy names `vouches_for_landing = true`, a move
+or a build record that it signed SHALL count as one of a commit merged into the
+governed branch. Every other check SHALL be made as without it. Where the policy
+doesn't name it, the landing SHALL be not checked. A key past its end SHALL vouch
+for nothing.
+
+#### Scenario: A key's word
+
+- **WHEN** the reader takes the word of `acme-versions`, which signed the build record and the move, and everything else counts
+- **THEN** the last move counts, the text says `landed by the word of acme-versions`, `landing` in the JSON is `key`, and the exit is 0
+
+#### Scenario: No word taken
+
+- **WHEN** the same proof is checked by a policy without `vouches_for_landing`
+- **THEN** the landing is named as not checked, and the exit is 1
+
+#### Scenario: A workflow
+
+- **WHEN** a run on `main` signed the build record and the move
+- **THEN** the text says `landed by its run on main`, and `landing` is `run`
+
+### Requirement: Only a key for versions alone vouches
+
+The policy file SHALL be unreadable where a signer names `vouches_for_landing`
+and is listed by neither `public_key` nor `ssh`, or its `kinds` hold another than
+`provenance` and `promotion`, since one key is not trusted for a version and for
+its checks.
+
+#### Scenario: One key for both
+
+- **WHEN** a signer that vouches has the kinds `provenance` and `verdict`
+- **THEN** the policy file is unreadable, naming the table and why
+
+### Requirement: No member stands twice
+
+The check SHALL refuse a proof where one object gives one member twice, naming the
+member: in the file or in an envelope, which then can't be read, or in an index, a
+manifest or a payload, that of a carried result among them. Two readers would read
+two records of it.
+
+#### Scenario: Two versions in one signed move
+
+- **WHEN** a listed key signed a move whose payload gives `to` twice
+- **THEN** the proof is refused naming `to`
+
+#### Scenario: Two lists of moves
+
+- **WHEN** the file gives `moves` twice
+- **THEN** it cannot be read, its words name `moves`, and the exit is 3
+
+### Requirement: A result by a listing that has ended is refused
+
+The check SHALL refuse a claim by a signer whose listing has ended, unless the last
+move, by a signer whose listing stands, names it among the claims that it counted
+(`a-lapsed-signers-signature-is-made-and-expired@80543c133002`).
+
+#### Scenario: A result by an old key
+
+- **WHEN** `old-queue`, whose line has ended, signed the only pass of `shop:test`, and the last move does not name it
+- **THEN** the result and the last move are refused
+
+### Requirement: A test with no address never counts in a proof
+
+The check SHALL refuse a test that says that its repository has no address, whoever
+signed it, since its reader is on another computer than its signer
+(`a-result-with-no-address-counts-by-the-computers-own-key-alone@75fa635e071e`).
+
+#### Scenario: A test that says it has none
+
+- **WHEN** the policy asks for a test, and the only one in the proof says that its repository has no address
+- **THEN** the test and the last move are refused
 
 ### Requirement: The answer gives the last move by what was signed
 

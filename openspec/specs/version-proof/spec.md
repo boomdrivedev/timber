@@ -168,11 +168,23 @@ it is, `moves` SHALL hold every move. What is named SHALL cut no move off.
 - **WHEN** the tool took `1.1.0`, deployed `1.2.0` and stopped before it saved that move, and the channel moves to `1.3.0`
 - **THEN** `moves` holds the moves to `1.1.0`, `1.2.0` and `1.3.0`
 
+### Requirement: The moves begin anew under a new address
+
+`moves` SHALL hold no move before the first one of those at its end that name the
+address of the last one. Nothing that runs, or that the deploy tool names, SHALL
+lengthen it past that move, since a reader can't tell that an earlier address was
+the same repository's.
+
+#### Scenario: A rename between two moves
+
+- **WHEN** `beta` moved to `1.0.0` in `acme/store`, the repository was renamed `acme/shop`, `beta` moved to `1.1.0`, and `site/production` runs `1.0.0`
+- **THEN** `moves` holds the move to `1.1.0` alone
+
 ### Requirement: The guide says when a tool saves the move
 
 The guide SHALL say that a tool saves the move after the check and before the
 deploy, what a tool that saves later gives the adapter's `read`, and when a memory
-that was lost may be treated as a first use.
+that was lost may be treated as a first.
 
 #### Scenario: A crash at any step
 

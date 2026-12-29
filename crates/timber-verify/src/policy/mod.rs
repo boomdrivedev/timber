@@ -469,6 +469,7 @@ use toml::Spanned;
 use weir_cadence::Schedule;
 use weir_duration::{parse_duration, DurationOptions};
 
+use crate::profiles::signer::public_key;
 use crate::trust::Roots;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
@@ -496,6 +497,10 @@ pub const POLICY_FILE: &str = ".config/timber.toml";
 /// The key of a `[roots.<name>]` table that names a trusted root: the
 /// path, in the repository, of its file (143).
 const TRUSTED_ROOT: &str = "trusted_root";
+/// The keys of a signer that the policy file of a proof's reader alone gives.
+const PUBLIC_KEY: &str = "public_key";
+const ENDS: &str = "ends";
+const VOUCHES: &str = "vouches_for_landing";
 
 /// The key of a `[roots.<name>]` table that pins a trust domain: the
 /// domain's digest, the leaf of its first entry
@@ -675,10 +680,21 @@ struct InstallationTable {
 /// trust domains its roots pin, in order by the root's name.
 struct Read {
     file: File,
+    word: Word,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
     domains: Vec<PinnedDomain>,
     roots: Vec<RootFile>,
+}
+
+/// What the reader of a proof says of the keys that their policy file lists
+/// (what-a-proofs-reader-says-for-itself): whose word they take that a version
+/// was built from a merged commit, and which are read from a file, so that no
+/// service was asked whether they were disabled.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Word {
+    pub vouching: Vec<SignerId>,
+    pub unasked: Vec<SignerId>,
 }
 
 /// What `[signers]` and `[roots]` hold: the signers in the file's order,
@@ -687,6 +703,7 @@ struct Read {
 #[derive(Clone, Default)]
 struct Signed {
     written: Vec<NamedSigner>,
+    word: Word,
     domains: Vec<PinnedDomain>,
     roots: Vec<RootFile>,
 }
@@ -869,6 +886,9 @@ pub enum ReadFrom {
     Revision(Revision),
     Checkout,
     Checked,
+    /// The file of a proof's reader, by the name that they gave it, which no
+    /// repository holds as its policy.
+    Reader(String),
 }
 
 impl ReadFrom {
@@ -877,6 +897,7 @@ impl ReadFrom {
         match self {
             ReadFrom::Revision(_) | ReadFrom::Checked => "the revision",
             ReadFrom::Checkout => "the checkout",
+            ReadFrom::Reader(_) => "the policy file's folder",
         }
     }
 
@@ -886,6 +907,7 @@ impl ReadFrom {
             ReadFrom::Revision(revision) => format!("{POLICY_FILE} at {revision}"),
             ReadFrom::Checkout => in_the_checkout(POLICY_FILE),
             ReadFrom::Checked => POLICY_FILE.to_string(),
+            ReadFrom::Reader(file) => file.clone(),
         }
     }
 }
@@ -1010,12 +1032,14 @@ impl Parsed {
         at.text = Some(text);
         let signed = at.signers_of(&file, blob);
         let Signed {
+            word,
             written,
             domains,
             roots,
         } = signed.clone().unwrap_or_default();
         at.read = Some(Read {
             file,
+            word,
             signers: by_name(&written),
             written,
             domains,
@@ -1053,7 +1077,11 @@ impl Parsed {
             }
         }
         let mut written = Vec::new();
+        let mut word = Word::default();
         for (name, table) in &file.signers {
+            let kept = self.of_a_reader(name.as_ref(), table, &mut word, blob)?;
+            let kept = kept.map_err(unreadable)?;
+            let table = kept.as_ref().unwrap_or(table);
             let named = match table.get(MACHINES) {
                 Some(value) => every_machine(name.as_ref(), table, value, &roots),
                 None => crate::trust::signer(name.as_ref(), table, &roots),
@@ -1065,10 +1093,117 @@ impl Parsed {
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
         reporters_installations(file, &written).map_err(unreadable)?;
         Ok(Signed {
+            word,
             written,
             domains,
             roots: files,
         })
+    }
+
+    /// `table`, `[signers.<name>]`, as every reader of one takes it, where it
+    /// holds a key that a proof's reader alone gives, and none where it holds
+    /// none: `public_key`, a file beside the policy, read through `blob`, with
+    /// `ends`; and `vouches_for_landing`, which `word` keeps. The words why it
+    /// cannot be read otherwise, and in a repository's own policy, whose
+    /// landings are read from its history
+    /// (what-a-proofs-reader-says-for-itself).
+    fn of_a_reader(
+        &self,
+        name: &str,
+        table: &toml::Table,
+        word: &mut Word,
+        blob: Blob,
+    ) -> SeamResult<Result<Option<toml::Table>, String>> {
+        let header = format!("[signers.{name}]");
+        let Some(key) = [VOUCHES, PUBLIC_KEY, ENDS]
+            .into_iter()
+            .find(|key| table.contains_key(*key))
+        else {
+            return Ok(Ok(None));
+        };
+        if !matches!(self.from, ReadFrom::Reader(_)) {
+            let why = match key {
+                VOUCHES => {
+                    "timber reads each landing from the repository's own history, and takes no \
+                     key's word for one"
+                }
+                _ => {
+                    "a repository's policy lists a key of AWS KMS by its ARN, as kms, and an SSH \
+                     key's end as its valid-before"
+                }
+            };
+            return Ok(Err(format!(
+                "{header} names {key}, which the policy file of a proof's reader alone gives: \
+                 {why}; remove it"
+            )));
+        }
+        let mut kept = table.clone();
+        let ends = match kept.remove(ENDS) {
+            None => None,
+            Some(toml::Value::String(ends)) if kept.contains_key(PUBLIC_KEY) => Some(ends),
+            Some(_) => {
+                return Ok(Err(format!(
+                    "{header} {ENDS} is the time from which a {PUBLIC_KEY} counts no more, such \
+                     as \"20270301Z\", and an ssh key's is its valid-before"
+                )))
+            }
+        };
+        if let Some(named) = kept.get(PUBLIC_KEY) {
+            let Some(path) = named.as_str().and_then(inside) else {
+                return Ok(Err(format!(
+                    "{header} {PUBLIC_KEY} = {named} is no path of a file beside the policy"
+                )));
+            };
+            let Some(pem) = blob(&path)? else {
+                let holder = self.from.holder();
+                return Ok(Err(format!(
+                    "{header} names {PUBLIC_KEY} = {named}, and {holder} holds no file {path}"
+                )));
+            };
+            let listing = match public_key::listing(&pem, ends.as_deref()) {
+                Ok(listing) => listing,
+                Err(said) => return Ok(Err(format!("{header} {PUBLIC_KEY} = {named}: {said}"))),
+            };
+            word.unasked.push(SignerId::new(name));
+            kept.insert(PUBLIC_KEY.into(), listing.into());
+        }
+        match kept.remove(VOUCHES) {
+            None | Some(toml::Value::Boolean(false)) => {}
+            Some(toml::Value::Boolean(true)) => {
+                let by_a_key = [PUBLIC_KEY, "ssh"]
+                    .iter()
+                    .any(|key| kept.contains_key(*key));
+                let kinds = kept.get("kinds").and_then(toml::Value::as_array);
+                let only = kinds.is_some_and(|kinds| {
+                    let may = |kind: &toml::Value| {
+                        matches!(kind.as_str(), Some("provenance" | "promotion"))
+                    };
+                    !kinds.is_empty() && kinds.iter().all(may)
+                });
+                if !by_a_key || !only {
+                    return Ok(Err(format!(
+                        "{header} names {VOUCHES}, which is for a signer listed by {PUBLIC_KEY} \
+                         or ssh, and whose kinds are provenance and promotion alone: a workflow's \
+                         certificate names its branch, and one key is not trusted for a version \
+                         and for its checks"
+                    )));
+                }
+                word.vouching.push(SignerId::new(name));
+            }
+            Some(other) => {
+                return Ok(Err(format!(
+                    "{header} {VOUCHES} = {other} is no true or false"
+                )))
+            }
+        }
+        Ok(Ok(Some(kept)))
+    }
+
+    /// What the reader of a proof says of the keys that their file lists.
+    pub(crate) fn word(&self) -> Word {
+        self.read
+            .as_ref()
+            .map_or_else(Word::default, |read| read.word.clone())
     }
 
     /// Each trust domain the file pins, in order by the root's name; none
@@ -3689,19 +3824,23 @@ impl Policy for Parsed {
     fn workflow(&self) -> SeamResult<WorkflowPolicy> {
         match self.from {
             ReadFrom::Checkout => Parsed::workflow(self),
-            ReadFrom::Revision(_) | ReadFrom::Checked => Err(SeamError::absent(
-                &self.source,
-                in_the_checkout(POLICY_FILE),
-            )),
+            ReadFrom::Revision(_) | ReadFrom::Checked | ReadFrom::Reader(_) => Err(
+                SeamError::absent(&self.source, in_the_checkout(POLICY_FILE)),
+            ),
         }
     }
 }
 
 impl Parsed {
-    /// This policy where `revision` is its own, and absent naming the
-    /// revision otherwise.
+    /// This policy where `revision` is its own, a reader's file being asked by
+    /// its name, and absent naming the revision otherwise.
     fn held(&self, revision: &Revision) -> SeamResult<&Parsed> {
-        if matches!(&self.from, ReadFrom::Revision(own) if own == revision) {
+        let own = match &self.from {
+            ReadFrom::Revision(own) => own == revision,
+            ReadFrom::Reader(file) => file == revision.as_str(),
+            ReadFrom::Checkout | ReadFrom::Checked => false,
+        };
+        if own {
             return Ok(self);
         }
         Err(SeamError::absent(

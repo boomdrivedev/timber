@@ -16,7 +16,7 @@ use timber_seams::{
     SeamResult, SignerId, Source,
 };
 use timber_verify::profiles::signer::workflow::Root;
-use timber_verify::proof::{check, Anchors, Answer, Checked, ClaimTold, Given, Taken};
+use timber_verify::proof::{check, Anchors, Answer, Checked, ClaimTold, Given, LandingBy, Taken};
 
 use super::VerifyArgs;
 use crate::{clock, render};
@@ -26,7 +26,7 @@ use crate::{clock, render};
 /// written to `out`. Answers the exit code: 0 where the last move counts and
 /// nothing is not checked, 1 where a check is refused or something is not
 /// checked, 2 where `--policy` names no channel or neither the move last taken
-/// nor a first use is given, and then no file is read, 3
+/// nor `--first` is given, and then no file is read, 3
 /// where the proof or the policy file does not read, and 4 where either is
 /// absent.
 pub fn run(args: &VerifyArgs, at: &Path, root: &Root, out: &mut dyn Write) -> i32 {
@@ -45,7 +45,6 @@ pub fn run(args: &VerifyArgs, at: &Path, root: &Root, out: &mut dyn Write) -> i3
         let anchors = Anchors {
             policy: &policy,
             repository: args.repository.as_ref().expect(taken),
-            earlier: &args.earlier_repository,
             component: &ComponentName::new(args.component.as_ref().expect(taken)),
             channel,
             branch: &Branch::new(&args.branch),
@@ -76,16 +75,16 @@ fn channel(args: &VerifyArgs) -> Result<&ChannelName, &'static str> {
     }
 }
 
-/// The move that the reader last took, or that this is their first use; why
+/// The move that the reader last took, or that they take their first; why
 /// the arguments are wrong where they say neither.
 pub(super) fn last_taken(args: &VerifyArgs) -> Result<Taken<'_>, &'static str> {
     match &args.from {
         Some(last) => Ok(Taken::Move(last)),
-        None if args.first_use => Ok(Taken::FirstUse),
+        None if args.first => Ok(Taken::First),
         None => Err(
             "an old proof is true too, so say which move you last took: give it with --from \
-             <move>, `move` in the answer to the proof before this one, or give --first-use where \
-             you never took one",
+             <move>, `move` in the answer to the proof before this one, or give --first where you \
+             take your first",
         ),
     }
 }
@@ -128,6 +127,23 @@ fn answered(answer: &Answer) -> String {
         Answer::Counts => "counts".into(),
         Answer::Refused { why } => format!("refused: {}", printable(why)),
         Answer::NotChecked { why } => format!("not checked: {}", printable(why)),
+    }
+}
+
+/// What shows that the version of a last move that counts was built from a
+/// merged commit.
+fn landed(checked: &Checked) -> String {
+    let named = checked.last.vouched_by.iter().map(SignerId::as_str);
+    let named = named.collect::<Vec<_>>().join(" and ");
+    match checked.last.landing {
+        Some(LandingBy::Run) => {
+            format!(
+                "; landed by its run on {}",
+                printable(checked.branch.as_str())
+            )
+        }
+        Some(LandingBy::Key) => format!("; landed by the word of {}", printable(&named)),
+        None => String::new(),
     }
 }
 
@@ -180,7 +196,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         if checked.start.compared {
             "holds the move given"
         } else {
-            "first use, compared with no move"
+            "your first, compared with no move"
         }
     )?;
     for file in &checked.files {
@@ -199,13 +215,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         .collect();
     for told in &checked.earlier {
         let version = printable(told.version.as_str());
-        let of = match &told.repository {
-            Some(earlier) => format!(", of the earlier address {earlier}"),
-            None => String::new(),
-        };
         lines.push((
             format!("move to {version} {}", by(told.signer.as_ref())),
-            format!("before the last, not judged{of}"),
+            "before the last, not judged".into(),
         ));
     }
     let last = &checked.last;
@@ -222,7 +234,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         match &last.answer {
             // Each thing not checked has a line of its own.
             Answer::NotChecked { .. } => format!("not checked; {person}"),
-            told => format!("{}; {person}", answered(told)),
+            told => format!("{}{}; {person}", answered(told), landed(checked)),
         },
     ));
     let wide = lines.iter().map(|(what, _)| what.chars().count()).max();
@@ -232,6 +244,13 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
     }
     for what in &checked.not_checked {
         writeln!(out, "  not checked: {}", printable(what))?;
+    }
+    for signer in &checked.disabled_not_asked {
+        let signer = printable(signer.as_str());
+        writeln!(
+            out,
+            "  the key of {signer} is the one in your file: nobody was asked whether it was disabled"
+        )?;
     }
     for told in &checked.unknown {
         let named = printable(&told.named);

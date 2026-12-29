@@ -34,9 +34,10 @@ struct Case {
     component: &'static str,
     /// The move last taken, by its signed payload's digest.
     from: Option<Digest>,
-    earlier: Vec<Address>,
     /// The signer asked after the fake, none where the fake is all.
     then: Option<fn() -> Box<dyn Signer>>,
+    /// The files beside the policy.
+    beside: BTreeMap<String, Vec<u8>>,
 }
 
 impl Case {
@@ -48,8 +49,8 @@ impl Case {
             repository: SHOP,
             component: "shop",
             from: None,
-            earlier: Vec::new(),
             then: None,
+            beside: BTreeMap::new(),
         }
     }
 
@@ -90,7 +91,9 @@ impl Case {
 
     fn checks(&self, proof: &Proof) -> SeamResult<Checked> {
         let text = self.policy.clone().into_bytes();
-        let policy = Given::read("policy.toml", text, &|_| Ok(None))?;
+        let policy = Given::read("policy.toml", text, &|path| {
+            Ok(self.beside.get(path.trim_start_matches("./")).cloned())
+        })?;
         let mut signers: Vec<Box<dyn Signer>> = vec![Box::new(self.world.signer.clone())];
         signers.extend(self.then.map(|then| then()));
         let anchors = Anchors {
@@ -99,8 +102,7 @@ impl Case {
             component: &ComponentName::new(self.component),
             channel: &ChannelName::new(self.channel),
             branch: &Branch::new("main"),
-            earlier: &self.earlier,
-            taken: self.from.as_ref().map_or(Taken::FirstUse, Taken::Move),
+            taken: self.from.as_ref().map_or(Taken::First, Taken::Move),
         };
         told_by(proof, &anchors, &signers)
     }
@@ -288,15 +290,46 @@ fn moves_with_a_gap_after_a_cut_start_are_refused_naming_the_gap() {
     assert_eq!(why(case.checked(&four)), lacks);
 }
 
+/// A channel that has moved before is applied two times at the same move. The
+/// proof of the first apply holds the way from the move that the reader last
+/// took, and the one of the second holds the last move alone, which is the one
+/// that the reader took by then.
 #[test]
-fn moves_of_one_alone_that_names_another_are_refused() {
-    let (mut case, [_, two], [first, second]) = Case::moved();
+fn moves_of_a_version_applied_again_are_the_last_one_alone_and_count() {
+    let (mut case, [_, two], [first, _]) = Case::moved();
+    case.from = Some(case.remembered(&first));
+    let once = case.checked(&two).unwrap();
+    assert!(once.holds && once.start.compared, "{once:?}");
+
     case.world.records.moves.remove(0);
-    let lacks = Why::NoPredecessor {
-        of: second,
-        missing: first,
-    };
-    assert_eq!(why(case.checked(&two)), lacks);
+    case.from = Some(once.last_move.clone());
+    let again = case.checked(&two).unwrap();
+    assert!(again.holds && again.start.compared, "{again:?}");
+    assert!(!again.start.first && again.earlier.is_empty());
+    assert_eq!(again.last_move, once.last_move);
+
+    // It is no proof for one who took another move.
+    case.from = Some(Digest::of(b"another"));
+    assert!(said(case.checked(&two)).contains(once.last_move.as_str()));
+}
+
+/// The reader saved the move and their deploy failed after: the same proof is
+/// read again from the move that is its last, whatever it holds before.
+#[test]
+fn moves_that_end_with_the_one_last_taken_count() {
+    let (mut case, [_, two], [_, second]) = Case::moved();
+    case.from = Some(case.remembered(&second));
+    assert!(case.checked(&two).unwrap().holds);
+}
+
+/// Nothing that the last move is judged by goes unasked for want of the move
+/// before it.
+#[test]
+fn moves_of_one_alone_are_judged_as_any() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.world.records.moves.remove(0);
+    case.world.records.claims.clear();
+    assert!(refusal(&case.checked(&two).unwrap().last.answer).contains("provenance"));
 }
 
 #[test]
@@ -348,59 +381,32 @@ fn moves_before_the_last_of_another_repository_are_refused_naming_both() {
     assert_eq!((named.as_str(), read_for.as_str()), (SITE, SHOP));
 }
 
-/// `beta` moved to 1.0.0 and 1.1.0 of the repository at [`SITE`], which then
-/// had the address [`SHOP`], and to 1.2.0 there.
-fn renamed() -> (Case, Published, [Digest; 3]) {
+/// `beta` moved to 1.0.0 of the repository at [`SITE`], which then had the
+/// address [`SHOP`], and to 1.1.0 there.
+fn renamed() -> (Case, Published, [Digest; 2]) {
     let mut case = Case::new();
     case.world.signer.at(Address::parse(SITE));
     let one = case.world.accepted("1.0.0", 1);
     let first = case.world.moved("beta", &one, None);
+    case.world.signer.at(Address::parse(SHOP));
     let two = case.world.accepted("1.1.0", 2);
     let second = case.world.moved("beta", &two, Some((&first, &one)));
-    case.world.signer.at(Address::parse(SHOP));
-    let three = case.world.accepted("1.2.0", 3);
-    let third = case.world.moved("beta", &three, Some((&second, &two)));
-    case.earlier = vec![Address::parse(SITE).unwrap()];
-    (case, three, [first, second, third])
+    (case, two, [first, second])
 }
 
+/// The proof begins with the first move under the new address, and its reader
+/// takes it as their first. One that holds a move of the earlier address is
+/// refused, since nothing shows that it was the same repository's.
 #[test]
-fn moves_before_a_new_address_count_where_the_reader_gives_the_earlier_one() {
-    let (mut case, three, [_, second, third]) = renamed();
-    case.from = Some(case.remembered(&second));
-    let checked = case.checked(&three).unwrap();
-    assert!(checked.holds && checked.start.compared, "{checked:?}");
-    let earlier = checked.earlier.iter().map(|told| told.repository.clone());
-    assert!(earlier.eq([Address::parse(SITE), Address::parse(SITE)]));
-
-    let four = case.world.accepted("1.3.0", 4);
-    case.world.moved("beta", &four, Some((&third, &three)));
-    let checked = case.checked(&four).unwrap();
-    assert_eq!(checked.earlier[2].repository, None);
-
-    case.earlier = vec![Address::parse("https://github.com/acme/other").unwrap()];
-    assert!(matches!(why(case.checked(&four)), Why::Misnamed(_)));
-}
-
-/// The earlier address counts for no move after one of the present address,
-/// not for the last move, and for no claim of the version.
-#[test]
-fn moves_of_the_earlier_address_after_the_present_one_are_refused() {
-    let (mut case, three, [_, _, third]) = renamed();
-    case.world.signer.at(Address::parse(SITE));
-    let four = case.world.accepted("1.3.0", 4);
-    let fourth = case.world.moved("beta", &four, Some((&third, &three)));
-    let checked = case.checked(&four).unwrap();
-    assert!(refusal(&checked.last.answer).contains(SITE));
-    refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
-
-    case.world.signer.at(Address::parse(SHOP));
-    let five = case.world.accepted("1.4.0", 5);
-    case.world.moved("beta", &five, Some((&fourth, &four)));
-    let Why::Misnamed(misnamed) = why(case.checked(&five)) else {
-        panic!("not refused for its names");
-    };
-    assert_eq!(misnamed.claim, fourth);
+fn moves_after_a_new_address_begin_there() {
+    let (mut case, two, [first, _]) = renamed();
+    assert!(matches!(why(case.checked(&two)), Why::Misnamed(_)));
+    let old = case.world.records.moves.remove(0);
+    let checked = case.checked(&two).unwrap();
+    assert!(checked.holds && !checked.start.compared, "{checked:?}");
+    case.from = Some(old.payload_digest());
+    assert!(said(case.checked(&two)).contains(case.from.as_ref().unwrap().as_str()));
+    assert_eq!(old.digest(), first);
 }
 
 #[test]
@@ -1012,4 +1018,246 @@ fn told_as_three_values_of_answer() {
     );
     assert_eq!(json["last"]["answer"], "counts");
     assert_eq!(json["holds"], false, "a claim is not checked");
+}
+
+// A key's word for the merge.
+
+/// The policy where main's records are signed with the P-256 key of the
+/// file `main.pem`, `more` lines beside it.
+fn by_a_file(more: &str) -> String {
+    POLICY.replacen(
+        "workflow = \"https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main\"",
+        &format!("public_key = \"main.pem\"\n{more}"),
+        1,
+    )
+}
+
+const VOUCHES: &str = "vouches_for_landing = true";
+
+fn p256(seed: u8) -> p256::ecdsa::SigningKey {
+    p256::ecdsa::SigningKey::from_slice(&[seed; 32]).unwrap()
+}
+
+/// `envelope` signed with the key of `seed` in place of its own signature.
+fn with_p256(envelope: &Envelope, seed: u8) -> Envelope {
+    let signed = pae(IN_TOTO, &envelope.payload);
+    let sig: p256::ecdsa::Signature = p256(seed).sign(&signed);
+    envelope.changed(|held| {
+        held.signatures[0].sig = sig.to_der().as_bytes().to_vec();
+        held.signatures[0].material = None;
+    })
+}
+
+/// `beta` moved to 1.0.0 with every claim, its build record and its move
+/// signed with the key of `seed`, and read by `policy`, which lists key 7.
+fn vouched(policy: String, seed: u8) -> (Case, Published) {
+    use p256::pkcs8::EncodePublicKey as _;
+
+    let mut case = Case::new();
+    let pem = p256(7)
+        .verifying_key()
+        .to_public_key_pem(Default::default());
+    case.beside
+        .insert("main.pem".into(), pem.unwrap().into_bytes());
+    case.policy = policy;
+    case.then = Some(|| Box::new(PublicKey { at: NOW }));
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    let records = &mut case.world.records;
+    records.claims[0] = with_p256(&records.claims[0], seed);
+    records.moves[0] = with_p256(&records.moves[0], seed);
+    (case, one)
+}
+
+#[test]
+fn landed_by_the_word_of_a_key_that_the_reader_takes() {
+    let (case, one) = vouched(by_a_file(VOUCHES), 7);
+    let checked = case.checked(&one).unwrap();
+    assert!(checked.holds, "{checked:?}");
+    assert_eq!(checked.last.landing, Some(LandingBy::Key));
+    assert_eq!(checked.last.vouched_by, [SignerId::new("main")]);
+    assert_eq!(checked.disabled_not_asked, [SignerId::new("main")]);
+    let json = serde_json::json!(checked);
+    assert_eq!(json["last"]["landing"], "key");
+}
+
+#[test]
+fn landed_by_a_run_where_the_certificates_name_the_branch() {
+    let (case, [_, two], _) = Case::moved();
+    let checked = case.checked(&two).unwrap();
+    assert_eq!(checked.last.landing, Some(LandingBy::Run));
+    assert!(checked.last.vouched_by.is_empty() && checked.disabled_not_asked.is_empty());
+}
+
+#[test]
+fn landed_is_not_checked_where_the_reader_takes_no_word() {
+    for more in ["", "vouches_for_landing = false"] {
+        let (case, one) = vouched(by_a_file(more), 7);
+        let checked = case.checked(&one).unwrap();
+        assert!(unchecked(&checked.last.answer).contains("main signs by a key"));
+        assert_eq!(checked.last.landing, None);
+    }
+}
+
+#[test]
+fn landed_by_no_word_of_another_key() {
+    let (case, one) = vouched(by_a_file(VOUCHES), 8);
+    let checked = case.checked(&one).unwrap();
+    refusal(&checked.last.answer);
+    refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
+}
+
+/// The word is for the merge alone: a check that failed, or a claim that the
+/// policy asks for and that lacks, refuses the move as ever.
+#[test]
+fn landed_by_a_word_hides_no_refusal() {
+    let (mut case, one) = vouched(format!("{}{REVIEW}", by_a_file(VOUCHES)), 7);
+    assert!(refusal(&case.checked(&one).unwrap().last.answer).contains("review"));
+    case.policy = by_a_file(VOUCHES).replace("\"cli:test\"", "\"cli:lint\"");
+    assert!(refusal(&case.checked(&one).unwrap().last.answer).contains("cli:lint"));
+}
+
+/// An end is a time, from which the key signs no move and its word is none.
+#[test]
+fn landed_by_the_word_of_a_key_until_it_ends() {
+    let (case, one) = vouched(by_a_file(&format!("{VOUCHES}\nends = \"20270301Z\"")), 7);
+    assert!(case.checked(&one).unwrap().holds);
+    let (case, one) = vouched(by_a_file(&format!("{VOUCHES}\nends = \"20261201Z\"")), 7);
+    let checked = case.checked(&one).unwrap();
+    assert!(refusal(&checked.last.answer).contains("[signers.main] has ended"));
+    refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
+}
+
+/// Each way in which the reader's file can't be read, by its words.
+#[test]
+fn landed_by_a_word_that_the_policy_cannot_give_is_unreadable() {
+    let ssh = "ssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\"";
+    let workflow =
+        "workflow = \"https://github.com/acme/shop/.github/workflows/v.yml@refs/heads/main\"";
+    let made = "kinds = [\"provenance\"]";
+    let file = "public_key = \"main.pem\"";
+    for (table, says) in [
+        (format!("{workflow}\n{made}\n{VOUCHES}"), "names its branch"),
+        (
+            format!("{file}\nkinds = [\"provenance\", \"verdict\"]\n{VOUCHES}"),
+            "alone",
+        ),
+        (
+            format!("{file}\n{made}\nvouches_for_landing = \"yes\""),
+            "no true or false",
+        ),
+        (
+            format!("{ssh}\n{made}\nends = \"20270301Z\""),
+            "valid-before",
+        ),
+        (format!("{file}\n{made}\nends = \"soon\""), "public_key"),
+        (format!("public_key = \"none.pem\"\n{made}"), "none.pem"),
+        (format!("public_key = \"../main.pem\"\n{made}"), "no path"),
+        (
+            format!("public_key = \"words.pem\"\n{made}"),
+            "no P-256 public key",
+        ),
+    ] {
+        let (mut case, one) = vouched(format!("{POLICY}\n[signers.more]\n{table}\n"), 7);
+        case.beside.insert("words.pem".into(), b"words".to_vec());
+        let not = case.checked(&one).unwrap_err();
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        let words = not.to_string();
+        assert!(words.contains("[signers.more]"), "{words}");
+        assert!(words.contains(says), "{table}: {words}");
+    }
+    // An SSH key's word is taken too.
+    let table = format!("[signers.more]\n{ssh}\n{made}\n{VOUCHES}\n");
+    let (case, one) = vouched(format!("{POLICY}\n{table}"), 7);
+    case.checked(&one).unwrap();
+}
+
+/// A repository reads its landings from its own history.
+#[test]
+fn landed_by_a_word_is_refused_in_a_repositorys_own_policy() {
+    let ssh = "ssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\"";
+    let table = format!("[signers.more]\n{ssh}\nkinds = [\"provenance\"]\n");
+    let read = |more: &str| {
+        let text = format!("{POLICY}\n{table}{more}\n").into_bytes();
+        let from = ReadFrom::Revision(Revision::new("4f2a9c1"));
+        Parsed::new(from, Givens::shipped().unwrap(), Some(text), &|_| Ok(None))
+    };
+    read("").unwrap_or_else(|not| panic!("{not}"));
+    let not = read(VOUCHES).err().unwrap().to_string();
+    assert!(
+        not.contains("[signers.more] names vouches_for_landing"),
+        "{not}"
+    );
+    assert!(not.contains("from the repository's own history"), "{not}");
+}
+
+// Two readers read one proof alike.
+
+#[test]
+fn twice_given_members_refuse_the_proof_by_name() {
+    let (case, [_, two], _) = Case::moved();
+    let twice = |bytes: &[u8]| {
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        text.replacen('{', "{\"later\":1,\"later\":2,", 1)
+            .into_bytes()
+    };
+    let mut claims = case.proof(&two);
+    claims.claims[0] = claims.claims[0].changed(|held| held.payload = twice(&held.payload));
+    let mut moves = case.proof(&two);
+    moves.moves[0] = moves.moves[0].changed(|held| held.payload = twice(&held.payload));
+    let mut indexes = case.proof(&two);
+    let index = indexes.indexes.get_mut(&two.to.index).unwrap();
+    index.0 = twice(&index.0);
+    let mut manifests = case.proof(&two);
+    let manifest = manifests.manifests.get_mut(&two.artifact).unwrap();
+    manifest.0 = twice(&manifest.0);
+    for proof in [claims, moves, indexes, manifests] {
+        let said = said(case.checks(&proof));
+        assert!(said.contains("it gives `later` twice"), "{said}");
+    }
+}
+
+// A test names its repository, or that it has none.
+
+#[test]
+fn claims_of_a_test_with_no_address_never_count() {
+    let mut case = Case::new();
+    case.policy = format!(
+        "{POLICY}\n[signers.tester]\nworkflow = \
+         \"https://github.com/acme/shop/.github/workflows/test.yml@refs/heads/main\"\n\
+         kinds = [\"test\"]\n"
+    );
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    case.tested(&one, "tester");
+    let checked = case.checked(&one).unwrap();
+    assert_eq!(*of_kind(&checked, ClaimKind::Test)[0], Answer::Counts);
+    case.world.records.claims.pop();
+    case.world.signer.at(None);
+    case.tested(&one, "tester");
+    let checked = case.checked(&one).unwrap();
+    assert!(refusal(of_kind(&checked, ClaimKind::Test)[0]).contains(SHOP));
+}
+
+/// A result by a listing that has ended counts where the last move, by a key
+/// that stands, names it among those that it counted, and nowhere else.
+#[test]
+fn claims_by_a_listing_that_has_ended_count_where_the_move_counted_them() {
+    let mut case = Case::new();
+    case.world.signer.expire(&SignerId::new("forge"));
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    let checked = case.checked(&one).unwrap();
+    refusal(&checked.last.answer);
+    assert!(refusal(of_kind(&checked, ClaimKind::Verdict)[0]).contains("has ended"));
+
+    let record = Claim::from_envelope(&case.world.records.claims[0]).unwrap();
+    let result = Provenance::of(&record).unwrap().carried[0]
+        .envelope
+        .digest();
+    let mut promotion = case.world.promotion("beta", &one, None);
+    promotion.policy.claims = vec![result];
+    case.world.records.moves.clear();
+    case.world.moves(&promotion, &one.revision, "main");
+    assert!(case.checked(&one).unwrap().holds);
 }

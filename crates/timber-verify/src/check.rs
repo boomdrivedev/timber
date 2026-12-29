@@ -930,6 +930,8 @@ pub struct Judging {
     on_index: Vec<Envelope>,
     artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
     counted: Vec<Digest>,
+    /// The signers by a key whose word is taken for the version's landing.
+    vouched: Vec<SignerId>,
     entries: SignerEntries,
     /// Who may vouch for a result, once a verdict asked for them
     /// ([`Judging::vouchers`]).
@@ -1060,7 +1062,11 @@ pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
     };
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
     let promoters = head.required.promoted_by();
-    let governed = (branch, Reads::at(head.at_head));
+    let reads = match head.at_head.vouched().contains(&head.made.signer) {
+        true if !head.made.expired => Reads::Landings,
+        _ => Reads::at(head.at_head),
+    };
+    let governed = (branch, reads);
     ran(checking.signers, promoters, governed, head.asker, head.made)?;
     let moved = Placing {
         listed: head.listed,
@@ -1236,6 +1242,7 @@ impl Judging {
             on_index,
             artifacts,
             counted,
+            vouched: at_head.vouched().to_vec(),
             entries,
             vouchers: OnceLock::new(),
             unknown_keys,
@@ -1330,6 +1337,7 @@ impl Judging {
             branch,
             revision: &self.revision,
             results: self.results.as_deref(),
+            vouched: &self.vouched,
         };
         let read_for = self.read_for(repository);
         build_record(bound, &read_for, &landed, promoters, &artifacts)
@@ -2187,12 +2195,14 @@ pub fn build_record(
 /// The landing that a version's build record is held to ([`build_record`]):
 /// the governed branch, the version's revision there, and the signed results
 /// that its landing commit names, none where the check read no landing
-/// ([`Reads`]).
+/// ([`Reads`]); and the signers by a key whose word a proof's reader takes in
+/// place of a landing.
 #[derive(Clone, Copy, Debug)]
 pub struct Landing<'a> {
     pub branch: &'a Branch,
     pub revision: &'a Revision,
     pub results: Option<&'a [LandedResult]>,
+    pub vouched: &'a [SignerId],
 }
 
 /// Why `artifact`, carrying `own`, has no build record of the landing
@@ -2220,15 +2230,17 @@ fn unbuilt(
         if let Some(misnamed) = told.is_misnamed() {
             near.get_or_insert(Unbuilt::Misnamed(misnamed));
         }
+        let expired = told.expired;
         let (true, Some(signer)) = (told.counts, told.made_by) else {
             continue;
         };
         let ran = made.and_then(|m| m.ran);
+        let vouched = !expired && landed.vouched.contains(&signer);
         let why = match ran {
             None if !by_key(bound, promoters, &signer) => Unbuilt::NoRun { signer },
             // Told before a nearer one, since a check that can read the
             // landing asks it and judges again ([`wants_the_landing`]).
-            None if Reads::of(landed.results) == Reads::SignaturesAlone => {
+            None if !vouched && Reads::of(landed.results) == Reads::SignaturesAlone => {
                 near = Some(Unbuilt::LandingUnread { signer });
                 continue;
             }
