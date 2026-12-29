@@ -25,6 +25,7 @@ use timber_seams::{
 };
 use timber_verify::checking::{Chains, Checking, Versions};
 
+use crate::names;
 use crate::standing::{placed as place_of, stands, OwnTrees, Stands};
 use crate::stored::{self, Stored};
 use crate::{landed, History, Landed, BOUND, LOCAL};
@@ -338,6 +339,8 @@ pub struct Gathered<'a> {
     history: &'a History,
     asked: Asked<'a>,
     chains: Chained<'a>,
+    /// The repository that each claim is read for.
+    own: names::Own<'a>,
     located: OnceCell<Located<'a>>,
 }
 
@@ -348,6 +351,7 @@ impl<'a> Gathered<'a> {
             history,
             asked: *asked,
             chains: Chained(seams.drive_store.as_ref()),
+            own: names::own(seams),
             located: OnceCell::new(),
         }
     }
@@ -357,6 +361,7 @@ impl<'a> Gathered<'a> {
         Checking {
             versions: self,
             chains: &self.chains,
+            repository: &self.own,
             policy: self.seams.policy.as_ref(),
             signers: &self.seams.signers,
         }

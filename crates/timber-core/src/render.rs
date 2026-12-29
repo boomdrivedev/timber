@@ -114,12 +114,14 @@ use serde_json::{json, Value};
 use timber_seams::{
     no_serving, upstream_name, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId,
     Check, Claim, ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, FetchBody, Held,
-    Layout, Manifest, Name, NamedResult, NamedSigner, Outcome, Pin, Pinned, Policy, Projection,
-    Promotion, Request, Required, RequiredClaim, Requirement, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
+    Layout, Manifest, Name, NamedResult, NamedSigner, Origin, Outcome, Pin, Pinned, Policy,
+    Projection, Promotion, Request, Required, RequiredClaim, Requirement, Revision, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
 use crate::check::{self, channel_of, Signed};
+use crate::names;
+use crate::publisher::Publisher;
 use crate::standing::stands;
 use crate::{
     also, answer_json, layout_address, origin, policy_at, sync, AskedPolicy, Filled, History,
@@ -405,13 +407,11 @@ fn fetched(
         fetched_at: ask.when,
     }
     .claim(artifact.clone());
-    let Some(signer) = seams.signers.first() else {
-        return Ok(Err(SeamError::absent(
-            &Source::new(Seam::Signer, BOUND),
-            "signer bound",
-        )));
-    };
-    let envelope = match signer.sign(&claim, fetcher) {
+    // It names no repository: every repository of the registry reads the one
+    // kept package, and naming the checkout that asked first would tell the
+    // others who uses what
+    // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    let envelope = match names::sign(seams, claim, &Origin::NONE, None, fetcher) {
         Ok(envelope) => envelope,
         Err(not) => return Ok(Err(not)),
     };
@@ -771,6 +771,7 @@ pub fn policy_for(
     trusted: &[NamedSigner],
     index: &Digest,
     on_index: &[Envelope],
+    publisher: &Publisher<'_>,
 ) -> Pinning<(PolicyOf, Vec<RequiredClaim>)> {
     if let Some(written) = own.filter(|own| !own.given) {
         let policy = PolicyOf::Own {
@@ -795,9 +796,14 @@ pub fn policy_for(
             envelope,
             Some(claim.kind),
         )?;
+        // One of another repository or component is no policy of this version
+        // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+        publisher.next();
+        let told = names::hold(told, envelope, &publisher.read_for()?)?;
         if !told.counts {
             continue;
         }
+        publisher.counted();
         if !found
             .iter()
             .any(|(_, held)| same_layout_policy(held, &claim))
@@ -887,7 +893,9 @@ fn satisfies(told: &Told, wanted: &RequiredClaim) -> bool {
 /// member, its run, its key, its revision or its build record, in the words
 /// the check of a move refuses it with. A claim by an expired signer counts,
 /// and the answer names the expired signers whose claims counted
-/// (a-lapsed-signers-signature-is-made-and-expired). A signer or a ledger
+/// (a-lapsed-signers-signature-is-made-and-expired). Each claim counts only
+/// as one of `publisher`, the version's own repository and component
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component). A signer or a ledger
 /// that cannot say, or a store that cannot answer, is the outer answer; a
 /// claim list the store does not hold is the pin's own, unreadable naming
 /// its digest.
@@ -898,6 +906,7 @@ pub fn judge(
     located: &Located,
     on_index: &[Envelope],
     on_artifact: &[Envelope],
+    publisher: &Publisher<'_>,
 ) -> Pinning<Vec<SignerId>> {
     let attached = [
         (&located.index, on_index),
@@ -911,6 +920,7 @@ pub fn judge(
         let mut uncounted: Vec<String> = Vec::new();
         'attached: for (on, envelopes) in attached {
             for envelope in envelopes {
+                publisher.next();
                 let claim = Claim::from_envelope(envelope);
                 let kind = claim.as_ref().map(|c| c.kind);
                 if kind == Some(ClaimKind::Promotion) && wanted.kind == ClaimKind::Promotion {
@@ -930,6 +940,8 @@ pub fn judge(
                     };
                     let (told, made) =
                         tell_run(&seams.signers, &wanted.signers, on, envelope, kind)?;
+                    let told = names::hold(told, envelope, &publisher.read_for()?)?;
+                    uncounted.extend(told.is_misnamed().map(|not| not.to_string()));
                     let (true, Some(made)) = (satisfies(&told, wanted), made) else {
                         continue;
                     };
@@ -1002,6 +1014,7 @@ pub fn judge(
                             };
                             check::build_record(
                                 &seams.signers,
+                                &publisher.read_for()?,
                                 &landed,
                                 &wanted.signers,
                                 &artifacts,
@@ -1019,6 +1032,8 @@ pub fn judge(
                 // tells it.
                 if kind == Some(wanted.kind) && wanted.kind != ClaimKind::Verdict {
                     let told = tell(&seams.signers, &wanted.signers, on, envelope, kind)?;
+                    let told = names::hold(told, envelope, &publisher.read_for()?)?;
+                    uncounted.extend(told.is_misnamed().map(|not| not.to_string()));
                     if satisfies(&told, wanted) {
                         counted = Some(told);
                         break 'attached;
@@ -1044,7 +1059,9 @@ pub fn judge(
                     Some(publishers).filter(|listed| !listed.is_empty()),
                     (on, located.revision.as_ref()),
                     (envelope, claim),
+                    &publisher.read_for()?,
                 )?;
+                uncounted.extend(carrier.misnamed.as_ref().map(ToString::to_string));
                 for carried in of_it {
                     if !carrier.vouches(carried) {
                         continue;
@@ -1065,6 +1082,7 @@ pub fn judge(
         }
         match counted {
             Some(told) => {
+                publisher.counted();
                 for signer in told
                     .made_by
                     .filter(|_| told.expired)
@@ -1571,8 +1589,15 @@ fn judged(
         Err(not) => return answered(None, not),
     };
     let own = ask.own.as_ref();
-    let (policy, required) = match policy_for(seams, own, &ask.trusted, &located.index, &on_index)?
-    {
+    let publisher = Publisher::of(seams, &located.index);
+    let (policy, required) = match policy_for(
+        seams,
+        own,
+        &ask.trusted,
+        &located.index,
+        &on_index,
+        &publisher,
+    )? {
         Ok(found) => found,
         Err(not) => return answered(None, not),
     };
@@ -1584,6 +1609,7 @@ fn judged(
         &located,
         &on_index,
         &on_artifact,
+        &publisher,
     )? {
         Ok(expired) => {
             let held = HeldPin {
@@ -1680,6 +1706,7 @@ fn judged_public(
         &located,
         &[],
         &on_artifact,
+        &Publisher::of_no_one(seams, &artifact.digest),
     )? {
         Ok(expired) => {
             let held = HeldPin {

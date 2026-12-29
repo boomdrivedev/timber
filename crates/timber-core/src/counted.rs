@@ -27,7 +27,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use timber_seams::{
     Act, Approvers, Asker, Audience, Branch, ChannelId, Claim, ClaimKind, DeclaredChannel, Digest,
-    Envelope, HeldSignedPolicies, Made, NamedSigner, Policy, PolicyChange, PolicyDigests,
+    Envelope, HeldSignedPolicies, Made, NamedSigner, Origin, Policy, PolicyChange, PolicyDigests,
     Promotion, Read, Record, Required, Revision, Seam, SeamError, SeamResult, Seams, SignedOver,
     SignedPolicy, SignerId, Source, UnknownKey, Waiting, Why, IN_TOTO,
 };
@@ -35,6 +35,7 @@ use timber_seams::{
 use crate::check::{self, Signed};
 use crate::heads;
 use crate::moves::Moves;
+use crate::names;
 use crate::promotion::Statement;
 use crate::standing::{stands, Stands};
 use crate::tell_run;
@@ -234,9 +235,10 @@ pub fn counted_from(
     let mut revision = first.revision().clone();
     let mut approvers = approvers_at(at(seams, at_head, &revision).as_ref(), &revision, channel)?;
     let mut rests_on = Vec::new();
+    let own = names::own(seams);
     for policy in &signed()? {
         if let Some((moved, stands)) = counts(
-            seams, history, at_head, channel, &revision, &approvers, policy,
+            seams, &own, history, at_head, channel, &revision, &approvers, policy,
         )? {
             let before: BTreeSet<Key> = approvers.signers().iter().map(key).collect();
             rests_on.push(Rest {
@@ -284,8 +286,13 @@ fn at<'a>(seams: &'a Seams, at_head: &Landed, revision: &Revision) -> Box<dyn Po
 /// policy over a revision after `counted` that the head reaches, counts
 /// for the channel, its signer a member among `approvers`, the counted
 /// ones, with how its act stands; none where it is passed over.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is read once by the caller, for every signed policy"
+)]
 fn counts(
     seams: &Seams,
+    own: &names::Own<'_>,
     history: &History,
     at_head: &Landed,
     channel: &ChannelId,
@@ -311,8 +318,13 @@ fn counts(
         return Ok(None);
     }
     let over = there.signed_over(revision)?;
-    if !is_over(&policy.envelope, revision, &over) || policy.policy != over.policy {
+    if policy.policy != over.policy {
         return Ok(None);
+    }
+    match is_over(own, &policy.envelope, revision, &over) {
+        Ok(true) => {}
+        Ok(false) | Err(SeamError::Refused(_)) => return Ok(None),
+        Err(not) => return Err(not),
     }
     let made = signed_by(
         seams,
@@ -373,15 +385,32 @@ fn reaches(history: &History, later: &Revision, earlier: &Revision) -> SeamResul
 
 /// Whether `envelope` holds a claim of the kind `policy_change` about the
 /// policy's digest at `revision`, naming `revision` and each of its roots
-/// with its digest, as `over` answers them.
-pub fn is_over(envelope: &Envelope, revision: &Revision, over: &SignedOver) -> bool {
+/// with its digest, as `over` answers them. One that does and that is not of
+/// `own`, the repository whose policy is counted, is refused naming both: a
+/// policy file of two repositories can have one digest
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+pub fn is_over(
+    own: &names::Own<'_>,
+    envelope: &Envelope,
+    revision: &Revision,
+    over: &SignedOver,
+) -> SeamResult<bool> {
     let Some(claim) = Claim::from_envelope(envelope) else {
-        return false;
+        return Ok(false);
     };
-    claim.kind == ClaimKind::PolicyChange
+    let is_over = claim.kind == ClaimKind::PolicyChange
         && claim.subject == over.policy
         && claim.revision == *revision
-        && PolicyChange::of(&claim).is_some_and(|change| change.roots == over.roots)
+        && PolicyChange::of(&claim).is_some_and(|change| change.roots == over.roots);
+    if is_over {
+        let read_for = names::ReadFor {
+            repository: own,
+            component: None,
+            version: None,
+        };
+        names::held(envelope, &read_for)?;
+    }
+    Ok(is_over)
 }
 
 /// How the act in `envelope`, about `policy`, stands where the signer seam
@@ -512,6 +541,11 @@ fn waits(
         .filter(|(name, k)| find(&was, name).is_some_and(|before| before != *k))
         .map(|(name, _)| name.clone())
         .collect();
+    let origin = Origin {
+        address: seams.roots.address()?,
+        branch: None,
+    };
+    let statement = |head: &Revision, over: &SignedOver| statement(head, over, &origin);
     let over = seams.policy.signed_over(head)?;
     let statement = statement(head, &over);
     Ok(Waits {
@@ -529,12 +563,14 @@ fn waits(
 /// The statement a member signs to count the policy at `head`: the claim
 /// of the kind `policy_change` about the policy file's digest there,
 /// naming `head` and each root file, with no moment and no channel, so one
-/// head gives one statement.
-pub fn statement(head: &Revision, over: &SignedOver) -> Statement {
+/// head gives one statement; it names `origin`, the repository that `head` is
+/// of.
+pub fn statement(head: &Revision, over: &SignedOver, origin: &Origin) -> Statement {
     let payload = PolicyChange {
         roots: over.roots.clone(),
     }
     .claim(over.policy.clone(), head.clone())
+    .naming(origin, None)
     .payload();
     Statement {
         payload_type: IN_TOTO.into(),
@@ -752,7 +788,7 @@ fn recording(
         policy: claim.subject.clone(),
         roots: PolicyChange::of(&claim).map_or_else(Vec::new, |change| change.roots),
     };
-    if names != over.digests() || !is_over(&ask.envelope, &revision, &over) {
+    if names != over.digests() || !is_over(&names::own(seams), &ask.envelope, &revision, &over)? {
         return Err(SeamError::refused(
             &policy_source,
             Why::SignedOther {

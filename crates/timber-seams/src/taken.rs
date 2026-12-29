@@ -32,12 +32,14 @@ pub struct HeldAddress {
 /// What a drive store took of a repository before the names: each address
 /// that a held link or move names; for each kind, each claim taken before the
 /// first of that kind that names its repository or says that it has none; and
-/// the index of each version whose publish, or a move to which, was taken so.
+/// the index of each version whose publish, or a move to which, was taken so;
+/// and each kind of which it holds a claim that has the names.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Taken {
     pub addresses: Vec<HeldAddress>,
     pub unnamed: BTreeMap<ClaimKind, BTreeSet<Digest>>,
     pub versions: BTreeSet<Digest>,
+    pub named: BTreeSet<ClaimKind>,
 }
 
 impl Taken {
@@ -45,11 +47,10 @@ impl Taken {
     /// that holds no claim of its record's kind says nothing.
     pub fn of<'a>(records: impl IntoIterator<Item = Took<'a>>) -> Taken {
         let mut taken = Taken::default();
-        let mut named: BTreeSet<ClaimKind> = BTreeSet::new();
         for record in records {
             let Some(envelope) = record.envelope else {
                 // A publish recorded before links names nothing.
-                if !named.contains(&record.kind) {
+                if !taken.named.contains(&record.kind) {
                     taken.versions.extend(record.publishes.cloned());
                 }
                 continue;
@@ -59,7 +60,7 @@ impl Taken {
                 continue;
             };
             match claim.names() {
-                NamedRepository::NotSaid if !named.contains(&record.kind) => {
+                NamedRepository::NotSaid if !taken.named.contains(&record.kind) => {
                     let moved = Promotion::of(&claim).map(|promotion| promotion.to.index);
                     taken.versions.extend(record.publishes.cloned().or(moved));
                     let unnamed = taken.unnamed.entry(record.kind).or_default();
@@ -67,11 +68,11 @@ impl Taken {
                 }
                 NamedRepository::NotSaid => {}
                 NamedRepository::NoAddress => {
-                    named.insert(record.kind);
+                    taken.named.insert(record.kind);
                 }
                 NamedRepository::At(address) => {
                     if address.ends_in(record.root) {
-                        named.insert(record.kind);
+                        taken.named.insert(record.kind);
                     }
                     taken.hold(record.kind, address, record.root);
                 }
@@ -301,6 +302,7 @@ mod tests {
         assert_eq!(taken.addresses, []);
         assert_eq!(taken.versions, [index("1.0.0")].into_iter().collect());
         assert!(!taken.claim(ClaimKind::Promotion, &moves[2].digest()));
+        assert_eq!(taken.named, [ClaimKind::Promotion].into_iter().collect());
     }
 
     #[test]

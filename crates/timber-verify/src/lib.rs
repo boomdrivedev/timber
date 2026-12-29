@@ -44,6 +44,7 @@ pub mod followed;
 pub mod index;
 pub mod landed;
 pub mod module;
+pub mod names;
 pub mod policy;
 pub mod profiles;
 pub mod provenance;

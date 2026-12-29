@@ -16,9 +16,9 @@ pub enum Misnamed {
     /// It names another repository. `read_for` is an address, or the owner
     /// and name where the check knows no host.
     Repository { named: Address, read_for: String },
-    /// It names another component, or none.
+    /// It names another component.
     Component {
-        named: Option<ComponentName>,
+        named: ComponentName,
         read_for: ComponentName,
     },
     /// It says that its repository has no address.
@@ -72,11 +72,10 @@ impl fmt::Display for MisnamedClaim {
                 )
             }
             Misnamed::Component { named, read_for } => {
-                match named {
-                    Some(named) => write!(f, "names the component {named}")?,
-                    None => write!(f, "names no component")?,
-                }
-                write!(f, ", and it was read for {read_for}")
+                write!(
+                    f,
+                    "names the component {named}, and it was read for {read_for}"
+                )
             }
             Misnamed::NoAddress { read_for } => write!(
                 f,
@@ -131,23 +130,13 @@ mod tests {
                 misnamed(
                     ClaimKind::Provenance,
                     Misnamed::Component {
-                        named: Some(ComponentName::new("lib")),
+                        named: ComponentName::new("lib"),
                         read_for: ComponentName::new("web"),
                     },
                 ),
                 format!(
                     "the build record {claim} names the component lib, and it was read for web"
                 ),
-            ),
-            (
-                misnamed(
-                    ClaimKind::Link,
-                    Misnamed::Component {
-                        named: None,
-                        read_for: ComponentName::new("web"),
-                    },
-                ),
-                format!("the link {claim} names no component, and it was read for web"),
             ),
         ] {
             assert_eq!(refused.to_string(), words);

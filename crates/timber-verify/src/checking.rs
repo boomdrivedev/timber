@@ -73,6 +73,8 @@ pub trait Chains {
 pub struct Checking<'a> {
     pub versions: &'a dyn Versions,
     pub chains: &'a dyn Chains,
+    /// The repository that each claim is read for.
+    pub repository: &'a dyn crate::names::Repository,
     pub policy: &'a dyn Policy,
     pub signers: &'a [Box<dyn Signer>],
 }

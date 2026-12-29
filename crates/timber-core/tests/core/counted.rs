@@ -1368,7 +1368,12 @@ fn claim_form_counts_a_signed_policy_in_each_form() {
         assert!(line.counted(&head).waits.is_some());
         let envelope = signed_in(form, || line.signed(&head, CHUCK));
         let over = line.seams.policy.signed_over(&head).unwrap();
-        assert!(counted::is_over(&envelope, &head, &over), "{form:?}");
+        let own = timber_core::names::own(&line.seams);
+        assert_eq!(
+            counted::is_over(&own, &envelope, &head, &over),
+            Ok(true),
+            "{form:?}"
+        );
 
         let answer = line.record(envelope);
         assert!(answer.is_ok(), "{form:?}: {answer:?}");

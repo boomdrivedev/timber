@@ -5,8 +5,8 @@
 
 use crate::computer::{self, Computer, STUDIO};
 use crate::world::{
-    build_of, chuck, required_check, seams_keyed, verdict_at, version_of, World, CHUCK, E2E, FORGE,
-    HOST, LANDING, MAKER, MEMBER, TOOLS,
+    at_home, build_of, chuck, read_for, required_check, seams_keyed, verdict_at, version_of, World,
+    CHUCK, E2E, FORGE, HOST, LANDING, MAKER, MEMBER, TOOLS,
 };
 use proptest::prelude::*;
 use serde_json::json;
@@ -2283,6 +2283,7 @@ fn a_persons_move_of_a_channel_bound_to_no_other_asks_the_build_record() {
     let before = counts(&world);
     let Err(SeamError::Refused(r)) = judging.built_for(
         &world.fakes.seams().signers,
+        &at_home(),
         &world.main,
         &edge,
         &channel(vec![]),
@@ -2312,6 +2313,7 @@ fn a_persons_move_of_a_channel_bound_to_no_other_asks_the_build_record() {
         judging
             .built_for(
                 &world.fakes.seams().signers,
+                &at_home(),
                 &world.main,
                 &edge,
                 &channel(vec![]),
@@ -2331,6 +2333,7 @@ fn a_bound_channels_person_move_asks_no_build_record() {
     assert_eq!(
         judging.built_for(
             &world.fakes.seams().signers,
+            &at_home(),
             &world.main,
             &stable,
             &channel(vec![]),
@@ -2729,6 +2732,7 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
     };
     let Err(SeamError::Refused(not)) = check::build_record(
         &world.fakes.seams().signers,
+        &read_for(&at_home()),
         &landed,
         &promoters,
         &artifacts,
@@ -2758,6 +2762,7 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
     assert_eq!(
         check::build_record(
             &world.fakes.seams().signers,
+            &read_for(&at_home()),
             &landed,
             &promoters,
             &artifacts[..1],
@@ -2826,6 +2831,7 @@ impl Executors {
         };
         why(check::build_record(
             &bound,
+            &read_for(&at_home()),
             &landed,
             &promoters,
             &[(artifact, own)],
@@ -3270,7 +3276,14 @@ fn named_result_is_read_from_the_versions_landing() {
     let asked = || {
         let (judging, _) = judged(&world, &named_version("0.2.0"), &by_host).unwrap();
         let signers = world.fakes.seams().signers;
-        why(judging.built_for(&signers, &world.main, &beta, &by_host, Asker::Ci))
+        why(judging.built_for(
+            &signers,
+            &at_home(),
+            &world.main,
+            &beta,
+            &by_host,
+            Asker::Ci,
+        ))
     };
     assert_eq!(asked(), Ok(()));
     let result = names(RELEASE, &made(RELEASE, &Digest::of(b"the archive")));
