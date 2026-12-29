@@ -335,7 +335,7 @@ pub mod utc_text {
 
     /// The same of a moment that may be none, which is null.
     pub mod option {
-        use serde::Serializer;
+        use serde::{Deserialize, Deserializer, Serializer};
 
         pub fn serialize<S: Serializer>(
             seconds: &Option<u64>,
@@ -345,6 +345,16 @@ pub mod utc_text {
                 Some(seconds) => super::serialize(seconds, serializer),
                 None => serializer.serialize_none(),
             }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<u64>, D::Error> {
+            let text = Option::<String>::deserialize(deserializer)?;
+            text.map(|text| {
+                super::deserialize(serde::de::IntoDeserializer::into_deserializer(text))
+            })
+            .transpose()
         }
     }
 }
@@ -1762,6 +1772,17 @@ mod tests {
         assert_eq!(
             words(None),
             "the entry was pushed again and now has no push moment"
+        );
+        let whys = [Some(1_800_000_000), None].map(|at| Why::PushedAgain { at });
+        let written = whys.clone().map(|why| serde_json::to_value(why).unwrap());
+        assert_eq!(
+            written,
+            [json!("2027-01-15T08:00:00Z"), json!(null)]
+                .map(|at| json!({ "pushed_again": { "pushed_at": at } }))
+        );
+        assert_eq!(
+            written.map(|why| serde_json::from_value::<Why>(why).unwrap()),
+            whys
         );
     }
 
