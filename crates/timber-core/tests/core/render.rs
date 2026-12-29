@@ -28,9 +28,9 @@ use timber_core::{
     render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, PolicyOf,
     Provenance, PublicPolicy, Publisher, Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
-use timber_fakes::form::{ran, signed_by, signed_in};
+use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{
-    FakeProjection, FakeSigner, Fakes, Fault, Form, PolicyOp, ProjectionOp, StoreOp, Times,
+    FakeProjection, FakeSigner, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times,
 };
 use timber_seams::keys::Standing;
 use timber_seams::{
@@ -492,27 +492,22 @@ fn layout_asks(index: &Digest, policies: &[Envelope]) -> Vec<RequiredClaim> {
     claims
 }
 
-/// One layout policy signed in both forms, and one signed again with a
-/// member that timber does not know, at its top or in a claim, are each one
-/// policy.
+/// One layout policy signed twice, the second with a member that timber does
+/// not know at its top and in a claim, is one policy.
 #[test]
 fn claim_form_reads_one_layout_policy_signed_twice_as_one() {
     let index = bare_index(&Fakes::new());
-    let policy = || publishers(&index, &[promotion()], HOST);
-    let (before, stays) = (policy(), signed_in(Form::Stays, policy));
-    assert_ne!(before, stays);
+    let policy = publishers(&index, &[promotion()], HOST);
     let mut body = layout_policy_body(&[promotion()]);
     body["added_later"] = json!({ "says": "more" });
     body["claims"][0]["added_later"] = json!(true);
     let later = signed(&index, ClaimKind::LayoutPolicy, body, CI);
 
-    let alone = layout_asks(&index, std::slice::from_ref(&before));
+    let alone = layout_asks(&index, std::slice::from_ref(&policy));
     for policies in [
-        vec![stays.clone()],
         vec![later.clone()],
-        vec![before.clone(), stays.clone()],
-        vec![later.clone(), before.clone()],
-        vec![before, stays, later],
+        vec![policy.clone(), later.clone()],
+        vec![later, policy],
     ] {
         assert_eq!(layout_asks(&index, &policies), alone);
     }
@@ -3432,29 +3427,4 @@ fn names_fetch_of_no_repository_and_two_repositories_hold_it() {
     assert_eq!(first(&refreshed).answer, Ok(held.clone()));
     let claims = checkout.fakes.store.claims_of(&held.artifact).unwrap();
     assert_eq!(claims, [fetch]);
-}
-
-// Requirement: The names are read in one release and signed in the next
-
-/// A layout on a host that does not name its claims yet holds a version whose
-/// claims name nothing, as before, with nothing asked of the drive; one for
-/// another repository is refused.
-#[test]
-fn names_read_first_leave_a_layout_as_it_was() {
-    let reading = || {
-        let fakes = Fakes::new();
-        fakes.roots.names_no_claims();
-        fakes.drive_store.fault(
-            timber_fakes::DriveStoreOp::Taken,
-            Fault::Unreadable("no drive is bound".into()),
-            Times::UntilHealed,
-        );
-        fakes
-    };
-    let before = signs_at(crate::world::APP);
-    before.unnamed();
-    assert_eq!(answers(&reading(), (&before, &before)), Ok(vec![]));
-    let site = signs_at(crate::world::SITE);
-    let said = uncounted(answers(&reading(), (&site, &site)), &["main"]);
-    assert!(said.contains(crate::world::SITE), "{said}");
 }

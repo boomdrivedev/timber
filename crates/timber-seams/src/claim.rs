@@ -146,8 +146,9 @@ impl ClaimKind {
         }
     }
 
-    /// The in-toto predicate type a claim of this kind is written under.
-    /// It is read under the type that stays too ([`catalogue`]).
+    /// The predicate type that a claim of this kind had before, which each
+    /// such claim is still read under. timber signs under the type that stays
+    /// ([`Claim::predicate_type`]).
     pub fn predicate_type(self) -> String {
         format!("{PREDICATES}{}/v1", self.name())
     }
@@ -173,14 +174,23 @@ pub struct Claim {
     pub body: Value,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Statement {
+#[derive(Serialize)]
+struct Statement<'a> {
     #[serde(rename = "_type")]
     statement: String,
     subject: Vec<Subject>,
     #[serde(rename = "predicateType")]
     predicate_type: String,
-    predicate: Predicate,
+    predicate: Signed<'a>,
+}
+
+/// The predicate of a claim as it is signed: the catalogue's whole, which is
+/// the claim's body, or timber's own around the body.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Signed<'a> {
+    Catalogued(&'a Value),
+    Own(Predicate),
 }
 
 /// A statement without its predicate, whose type says how to read it.
@@ -201,6 +211,9 @@ struct Holding<P> {
 
 #[derive(Serialize, Deserialize)]
 struct Subject {
+    /// What in-toto calls a link's subject by, and none for another kind's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<Value>,
     digest: BTreeMap<String, String>,
 }
 
@@ -244,11 +257,16 @@ impl Claim {
         ))
     }
 
-    /// The predicate type that the claim is signed under: the second version
-    /// of its type at `timber.dev` for a kind of timber's own whose body
-    /// names its repository, or says that it has none, and else the type of
-    /// before.
+    /// The predicate type that the claim is signed under: the catalogue's for
+    /// a body in the catalogue's layout, the second version of its type at
+    /// `timber.dev` for a kind of timber's own whose body names its
+    /// repository, or says that it has none, and else the type of before,
+    /// which a claim of before keeps
+    /// (every-claim-takes-the-catalogued-kind-for-what-it-says).
     pub fn predicate_type(&self) -> String {
+        if let Some(catalogued) = catalogue::laid_out(self.kind, &self.body) {
+            return catalogued.into();
+        }
         if naming::is_own(self.kind) && self.body.get(naming::REPOSITORY).is_some() {
             return catalogue::named_type(self.kind);
         }
@@ -256,24 +274,32 @@ impl Claim {
     }
 
     /// The bytes a signer signs: the claim as an in-toto statement whose
-    /// subject is the digest, whose predicate type is
-    /// [`Claim::predicate_type`], and whose
-    /// predicate is the revision, the build and the body, so every signer
-    /// signs the same bytes for the same claim.
+    /// subject is the digest and whose predicate type is
+    /// [`Claim::predicate_type`], so every signer signs the same bytes for the
+    /// same claim. The predicate is the body where that is in the catalogue's
+    /// layout, and else the revision, the build and the body. A link's
+    /// subject is named `index`, as in-toto asks a name of one
+    /// (a-publishs-link-is-in-totos-link).
     pub fn payload(&self) -> Vec<u8> {
+        let catalogued = catalogue::laid_out(self.kind, &self.body).is_some();
         canonical(&Statement {
             statement: STATEMENT.into(),
             subject: vec![Subject {
+                name: (catalogued && self.kind == ClaimKind::Link).then(|| "index".into()),
                 digest: BTreeMap::from([(
                     self.subject.algorithm().to_string(),
                     self.subject.hex().to_string(),
                 )]),
             }],
             predicate_type: self.predicate_type(),
-            predicate: Predicate {
-                revision: self.revision.clone(),
-                build: self.build.clone(),
-                body: self.body.clone(),
+            predicate: if catalogued {
+                Signed::Catalogued(&self.body)
+            } else {
+                Signed::Own(Predicate {
+                    revision: self.revision.clone(),
+                    build: self.build.clone(),
+                    body: self.body.clone(),
+                })
             },
         })
     }
@@ -356,34 +382,30 @@ pub struct Link {
     pub verdicts: Vec<Digest>,
 }
 
-/// A link's body: `{ "landing": { "verdicts": [...] } }`.
-#[derive(Serialize, Deserialize)]
+/// A link's body of before: `{ "landing": { "verdicts": [...] } }`.
+#[derive(Deserialize)]
 struct LinkBody {
     landing: LinkLanding,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct LinkLanding {
     verdicts: Vec<Digest>,
 }
 
 impl Link {
     /// The claim about the index, of the kind `link`, made for the
-    /// landed revision with no build identity, whose body names each
-    /// verdict's digest in order
-    /// (every-claim-names-its-revision-and-its-build).
+    /// landed revision with no build identity, whose body is in-toto's Link:
+    /// the revision and each verdict's digest in order as its materials
+    /// (every-claim-names-its-revision-and-its-build,
+    /// a-publishs-link-is-in-totos-link).
     pub fn claim(&self) -> Claim {
         Claim {
             subject: self.index.clone(),
             kind: ClaimKind::Link,
             revision: self.revision.clone(),
             build: None,
-            body: serde_json::to_value(LinkBody {
-                landing: LinkLanding {
-                    verdicts: self.verdicts.clone(),
-                },
-            })
-            .expect("a link is plain data"),
+            body: catalogue::link(self),
         }
     }
 
@@ -430,14 +452,15 @@ pub struct FetchBody {
 impl FetchBody {
     /// The claim about `artifact`, the kept artifact's digest, of the kind
     /// `fetch`, naming no revision and no build identity, whose body is
-    /// this one.
+    /// this one, its moment as RFC 3339 text in UTC
+    /// (a-recorded-time-is-rfc-3339-in-a-field-named-at).
     pub fn claim(&self, artifact: Digest) -> Claim {
         Claim {
             subject: artifact,
             kind: ClaimKind::Fetch,
             revision: no_revision(),
             build: None,
-            body: serde_json::to_value(self).expect("a fetch is plain data"),
+            body: crate::moment::timed(self, "fetched_at", self.fetched_at),
         }
     }
 
@@ -461,9 +484,8 @@ pub enum TestOutcome {
     Failed,
 }
 
-/// A test claim's body, in timber's own form with in-toto Test Result's
-/// words for its result, until timber's claims move to the catalogued
-/// kinds (timbers-claims-move-to-the-catalogued-kinds): what the test
+/// What a test claim says, which is signed as in-toto's Test Result
+/// (timbers-claims-move-to-the-catalogued-kinds): what the test
 /// came to, the suite it ran where it names one, and the installation it
 /// ran on where it names one, each left out where none
 /// (stable-moves-once-every-requirement-of-its-policy-holds). A test
@@ -479,15 +501,17 @@ pub struct TestResult {
 
 impl TestResult {
     /// The claim about `subject`, of the kind `test`, made for `revision`
-    /// and for `build` where it has one, whose body is this result
+    /// and for `build` where it has one, whose body is this result as
+    /// in-toto's Test Result
     /// (every-claim-names-its-revision-and-its-build).
     pub fn claim(&self, subject: Digest, revision: Revision, build: Option<BuildId>) -> Claim {
+        let body = catalogue::test(self, &revision, build.as_ref());
         Claim {
             subject,
             kind: ClaimKind::Test,
             revision,
             build,
-            body: serde_json::to_value(self).expect("a test's result is plain data"),
+            body,
         }
     }
 
@@ -907,9 +931,10 @@ mod tests {
         ) {
             let made = result.claim(subject, revision, build);
             prop_assert_eq!(made.kind, ClaimKind::Test);
-            prop_assert_eq!(made.body.get("suite").is_none(), result.suite.is_none());
+            let named = &made.body["configuration"][0]["annotations"];
+            prop_assert_eq!(named.get("suite").is_none(), result.suite.is_none());
             prop_assert_eq!(
-                made.body.get("installation").is_none(),
+                named.get("installation").is_none(),
                 result.installation.is_none()
             );
             let back = Claim::from_envelope(&sealed(&made, "runner")).unwrap();

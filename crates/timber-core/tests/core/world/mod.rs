@@ -417,8 +417,8 @@ impl World {
     /// held: the first policy at `start`, landed, whose policy for the
     /// channel is the one every revision answers, and at the head
     /// `required` naming `chuck` and `alice`, a member the fake signer
-    /// tells; a signature over the head is about its own digest and
-    /// `acme`'s file
+    /// tells; a signature over the head is about the digest that a version
+    /// published at it names
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(
         &self,
@@ -442,7 +442,7 @@ impl World {
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
-                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
+                policy: timber_seams::SignedOver::nothing().policy,
                 roots: vec![],
                 members: vec![chuck(), alice()],
             },
@@ -1046,12 +1046,6 @@ impl World {
         let address = address.map(|at| timber_seams::Address::parse(at).unwrap());
         self.fakes.roots.set_address(address.clone());
         self.fakes.signer.at(address);
-    }
-
-    /// The host reads the names and signs each claim as before them, from now.
-    pub fn reads_the_names_alone(&self) {
-        self.fakes.roots.names_no_claims();
-        self.fakes.signer.unnamed();
     }
 
     /// What `act` signs is as a timber of before the names signs it.

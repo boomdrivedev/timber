@@ -2597,6 +2597,66 @@ fn names_signed_with_no_address_say_that_there_is_none() {
     }
 }
 
+// Requirement: Each provenance names the policy that judged the version
+
+/// The policy file at `revision` holds `text`; its digest.
+fn policy_file(world: &World, revision: &Revision, text: &str) -> Digest {
+    let policy = Digest::of(text.as_bytes());
+    let over = timber_seams::SignedOver {
+        policy: policy.clone(),
+        ..timber_seams::SignedOver::nothing()
+    };
+    world.fakes.policy.signs_over(revision, over);
+    policy
+}
+
+/// A landing that names its judging revision, or names none: every build
+/// record of the version, the notes' among them, is in SLSA's layout and names
+/// one policy, the file at the revision that the publish read its declarations
+/// at, asked for once.
+#[test]
+fn names_lasting_policy_that_judged_the_version_is_in_every_build_record() {
+    for judged in [true, false] {
+        let world = World::new();
+        let start = policy_file(&world, &world.start, "the judging revision's policy");
+        let head = policy_file(&world, &world.head, "the version's own policy");
+        if judged {
+            judged_at_the_start(&world);
+        }
+        let published = world.publish_one(&world.ask_for("lib")).unwrap();
+        let policy = if judged { start } else { head };
+        let held = claims_held(&world, &published);
+        let records = held.iter().filter(|(_, c)| c.kind == ClaimKind::Provenance);
+        let mut read = 0;
+        for (_, claim) in records {
+            assert_eq!(claim.predicate_type(), "https://slsa.dev/provenance/v1");
+            assert_eq!(claim.revision, world.head);
+            let named = timber_verify::provenance::policies(claim);
+            assert_eq!(named, [Some(policy.clone())], "judged elsewhere: {judged}");
+            read += 1;
+        }
+        assert_eq!(read, 3, "the two outputs' and the notes'");
+        let asked = world.fakes.policy.calls();
+        let asked = asked.iter().filter(|c| c.op == PolicyOp::SignedOver);
+        assert_eq!(asked.count(), 1);
+    }
+}
+
+/// A policy whose digest cannot be read stops the version before its name
+/// is claimed and before anything is offered.
+#[test]
+fn names_lasting_policy_that_cannot_be_read_claims_no_version() {
+    let world = World::new();
+    world.fakes.policy.fault(
+        PolicyOp::SignedOver,
+        Fault::Unreadable("the file is locked".into()),
+        Times::Once,
+    );
+    let not = world.publish_one(&world.ask_for("lib")).unwrap_err();
+    assert!(not.to_string().contains("the file is locked"), "{not}");
+    nothing_offered(&world);
+}
+
 // Requirement: A repeat publish signs again what does not count
 
 /// A version published before the names is published already: nothing is
@@ -2644,27 +2704,4 @@ fn names_repeat_with_a_remote_signs_each_claim_again_once() {
     let third = world.publish_one(&world.ask_for("lib")).unwrap();
     assert_eq!(signs(&world), before, "a third publish signed again");
     assert_eq!(answered_link(&third), answered_link(&again));
-}
-
-// Requirement: The names are read in one release and signed in the next
-
-/// A host that does not name its claims yet signs each as before, and a
-/// repeat takes each as made.
-#[test]
-fn names_read_first_leave_what_a_publish_signs_as_it_was() {
-    let world = World::new();
-    world.reads_the_names_alone();
-    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
-    let first = world.publish_one(&world.ask_for("lib")).unwrap();
-    let held = claims_held(&world, &first);
-    assert!(!held.is_empty());
-    for (_, claim) in &held {
-        let unsaid = timber_seams::NamedRepository::NotSaid;
-        assert_eq!(claim.names(), unsaid, "{claim:?}");
-        assert!(claim.predicate_type().starts_with(timber_seams::PREDICATES));
-    }
-    let before = signs(&world);
-    let again = world.publish_one(&world.ask_for("lib")).unwrap();
-    assert_eq!(signs(&world), before);
-    assert_eq!(claims_held(&world, &again), held);
 }

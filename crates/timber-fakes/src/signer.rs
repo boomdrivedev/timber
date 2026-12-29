@@ -24,7 +24,7 @@ use timber_seams::{
 use timber_seams::domain::KeyLine;
 use timber_seams::{Address, ClaimKind, ComponentName, Origin};
 
-use crate::form;
+use crate::form::{self, Form};
 use crate::script::InText;
 use crate::{Fake, SoftKey, SoftType};
 
@@ -145,8 +145,12 @@ fn unnamed(claim: &Claim) -> Claim {
     match claim.kind {
         ClaimKind::Provenance => {
             let definition = &mut claim.body["buildDefinition"];
+            // The notes' record said its component before the names did.
+            let notes = definition["buildType"] == timber_seams::catalogue::NOTES_BUILD;
             if let Some(external) = definition["externalParameters"].as_object_mut() {
-                external.remove("component");
+                if !notes {
+                    external.remove("component");
+                }
             }
             without(&mut definition["resolvedDependencies"]);
         }
@@ -335,7 +339,14 @@ impl Signer for FakeSigner {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
                 claim.signable(source)?;
-                let payload = form::payload(&s.names.name(claim), form::in_force());
+                let named = s.names.name(claim);
+                // A timber of before the names signed the form of before.
+                let before = (s.names.given == Naming::Before).then_some(Form::Before);
+                let form = form::in_force().or(before);
+                let payload = match form {
+                    Some(form) => form::payload(&named, form),
+                    None => named.payload(),
+                };
                 let key = if s.stray.contains(identity) {
                     SignerId::new(format!("{identity}'s stray key"))
                 } else {
@@ -352,11 +363,7 @@ impl Signer for FakeSigner {
                     sig,
                     material: ran.as_ref().map(material),
                 };
-                Ok(InText(form::enveloped(
-                    payload,
-                    signature,
-                    form::in_force(),
-                )))
+                Ok(InText(form::enveloped(payload, signature, form)))
             },
         )
         .map(|InText(envelope)| envelope)

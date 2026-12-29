@@ -714,7 +714,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
     );
     assert_eq!(Provenance::of(&claim), None, "the notes carry a verdict");
     assert_eq!(
-        claim.body["notes"]["commits"],
+        claim.body["buildDefinition"]["internalParameters"]["commits"],
         serde_json::json!([world.head.as_str()]),
         "the notes' claim names other commits"
     );
@@ -2588,7 +2588,8 @@ fn a_landing_that_names_none_publishes_as_before(world: &FakeWorld) {
     for artifact in artifacts {
         let (provenance, body) = provenance_on(world, &artifact.digest);
         assert_eq!(provenance.made_by, None);
-        assert_eq!(body.get("made_by"), None, "{body}");
+        let internal = &body["buildDefinition"]["internalParameters"];
+        assert_eq!(internal.get("made_by"), None, "{body}");
     }
 }
 
@@ -2623,7 +2624,7 @@ fn each_provenance_states_the_signer_and_an_open_executor(world: &FakeWorld) {
             for claim in claims.iter().filter_map(Claim::from_envelope) {
                 assert_eq!(claim.kind, ClaimKind::Provenance);
                 assert_eq!(
-                    claim.body["executor"],
+                    claim.body["runDetails"]["builder"]["timber_executor"],
                     serde_json::json!({ "name": signer, "confined": false }),
                     "{artifact}"
                 );

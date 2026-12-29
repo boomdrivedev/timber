@@ -861,7 +861,7 @@ fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
     let statement: serde_json::Value = serde_json::from_str(&once.payload).unwrap();
     assert_eq!(
         statement["predicateType"],
-        ClaimKind::PolicyChange.predicate_type()
+        "https://timber.dev/claim/policy_change/v2"
     );
     assert_eq!(statement["predicate"]["revision"], head.as_str());
     assert_eq!(

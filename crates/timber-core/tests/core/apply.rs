@@ -3229,6 +3229,46 @@ fn lacking_output_leaves_a_converged_installation_converged() {
     assert_eq!(answer.current, Ok(second));
 }
 
+// Requirement: A report is signed only with a time of convergence
+
+/// The target's time is signed in UTC, whatever zone the target writes it
+/// in, and the report's own moment as text beside it.
+#[test]
+fn names_lasting_converged_at_is_signed_in_utc() {
+    let at = applying();
+    at.target.at("2026-11-06T20:04:11+02:00");
+    let answer = applied(&at.world).unwrap();
+    let [envelope] = <[Envelope; 1]>::try_from(reports_on(&at.world, &at.second)).unwrap();
+    assert_eq!(answer.report, Ok(envelope.digest()));
+    let statement: Value = serde_json::from_slice(&envelope.payload).unwrap();
+    assert_eq!(
+        statement["predicateType"],
+        "https://timber.dev/claim/report/v2"
+    );
+    let body = &statement["predicate"]["body"];
+    assert_eq!(body["converged_at"], "2026-11-06T18:04:11Z");
+    assert_eq!(body["at"], timber_seams::utc(APPLIED_AT));
+}
+
+/// A target whose time is no time has its version applied and no report
+/// signed, and the report's answer says which installation, what the target
+/// said and how a time is written.
+#[test]
+fn names_lasting_converged_at_that_is_no_time_signs_no_report() {
+    let at = applying();
+    at.target.at("yesterday");
+    let answer = applied(&at.world).unwrap();
+    assert!(answer.applied, "{answer:?}");
+    let not = answer.report.unwrap_err();
+    assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+    let words = not.to_string();
+    for said in ["cache", "yesterday", "2026-11-06T18:04:11Z"] {
+        assert!(words.contains(said), "{words}");
+    }
+    assert!(reports_on(&at.world, &at.second).is_empty());
+    assert!(signed(&at.world).is_empty());
+}
+
 // Requirement: A claim counts alike in either form
 
 /// A version whose every claim is in `signed`, applied by a timber that
@@ -5018,7 +5058,8 @@ fn a_build_that_says_it_was_confined_is_shown_as_not_sealed() {
             if claim.kind != ClaimKind::Provenance {
                 continue;
             }
-            claim.body["executor"] = json!({ "name": "studio", "confined": true });
+            claim.body["runDetails"]["builder"]["timber_executor"] =
+                json!({ "name": "studio", "confined": true });
             let signed = theirs.sign(&claim, &host).unwrap();
             store.attach(&artifact.digest, &signed).unwrap();
             stated += 1;

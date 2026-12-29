@@ -768,8 +768,10 @@ fn a_changed_attestation(world: &FakeWorld) {
     let store = &world.fakes.store;
     let subject = &artifacts[0].digest;
     let held = ok(store.claims_of(subject), "claims-of")[0].clone();
-    let mut claim = Claim::from_envelope(&held).expect("a claim of timber's form");
-    claim.revision = Revision::new("0".repeat(40));
+    let claim = timber_fakes::form::at_revision(
+        Claim::from_envelope(&held).expect("a claim of timber's form"),
+        Revision::new("0".repeat(40)),
+    );
     let changed = held.changed(|held| held.payload = claim.payload());
     ok(store.attach(subject, &changed), "attach");
 

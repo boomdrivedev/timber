@@ -37,10 +37,18 @@ use std::io::{Read as _, Write as _};
 use std::net::SocketAddr;
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::process::Stdio;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use timber_command::commands::serve::{serve_on, Served, Started};
+use timber_command::profiles::drive_store::drive::client::Client;
+use timber_command::profiles::drive_store::drive::open;
+use timber_command::profiles::store::layout::Layout;
+use timber_seams::{
+    ChannelId, ChannelName, Claim, ClaimKind, Digest, DriveStore as _, Held, Manifest,
+    NamedRepository, Store as _,
+};
 
 use crate::keyless::StandIn;
 use crate::scratch;
@@ -96,7 +104,7 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
 /// and `production`'s place, in the test's own folder.
 struct Host {
     scratch: Scratch,
-    stand_in: StandIn,
+    stand_in: Rc<StandIn>,
     home: PathBuf,
     config: PathBuf,
     drive: PathBuf,
@@ -105,8 +113,14 @@ struct Host {
 
 impl Host {
     fn new() -> Host {
+        Host::of("agentplot/adapter", Rc::new(StandIn::start()))
+    }
+
+    /// The host of the repository `owner_name`, whose policy lists the
+    /// workflow identity that `stand_in` issues for.
+    fn of(owner_name: &str, stand_in: Rc<StandIn>) -> Host {
         let scratch = Scratch::new();
-        scratch.named("agentplot/adapter");
+        scratch.named(owner_name);
         let repo = &scratch.repo;
         // The shared history the version's name is claimed in
         // (the-version-is-derived-and-claimed-before-anything-is-packed).
@@ -119,7 +133,6 @@ impl Host {
         let state = scratch.path().join("production.state");
         let place = scratch.path().join("repository-production.env");
         fs::write(&place, format!("DEPLOY={CREDENTIAL}\n")).unwrap();
-        let stand_in = StandIn::start();
 
         moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
         repo.write("deploy.sh", DEPLOY);
@@ -536,4 +549,96 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains("report: sha256:"), "{shown}");
     assert_eq!(host.runs(&host.state_of("asked")), ["asked"], "{shown}");
+}
+
+// Requirement: Each claim that timber signs names its repository
+// Requirement: A claim for another repository counts for nothing
+
+impl Host {
+    /// The drive store of the repository's records, as the binary's binding
+    /// keeps them; it holds the store until it is dropped.
+    fn drive_store(&self) -> Client {
+        Client::of(
+            &self.drive.join("timber"),
+            &open::local(),
+            timber_command::bindings::repository_named(&self.repo().path, Some("origin")),
+            &[],
+            None,
+            None,
+            Arc::new(|| panic!("a test's read started a serving process")),
+        )
+    }
+
+    /// Each claim held on the version at `index`, on it and on each artifact
+    /// that it names.
+    fn claims_of(&self, index: &str) -> Vec<Claim> {
+        let layout = Layout::open(self.home.join(".local/share/timber/layout")).unwrap();
+        let index = Digest::parse(index).unwrap();
+        let Ok(Held::Manifest(Manifest::Index(meta))) = layout.read(&index) else {
+            panic!("the layout holds no index {index}")
+        };
+        let artifacts = meta.artifacts().iter().map(|a| a.digest.clone());
+        artifacts
+            .chain([index.clone()])
+            .flat_map(|digest| layout.claims_of(&digest).unwrap())
+            .filter_map(|envelope| Claim::from_envelope(&envelope))
+            .collect()
+    }
+}
+
+/// Two repositories whose policies list one key, `acme/shop` and `acme/site`:
+/// what the first signs names its address under the type of its kind that
+/// lasts, and its move given to the second one's channel is refused there with
+/// both.
+#[test]
+fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
+    let shop = Host::of("acme/shop", Rc::new(StandIn::start()));
+    let (index, _) = shop.offered();
+    let (code, applied) = shop.timber(&["apply", "unasked", "--json"]);
+    assert_eq!(code, Some(0), "{applied}");
+    assert_eq!(applied["value"]["report"]["answer"], "ok", "{applied}");
+
+    let address = "https://example.com/acme/shop";
+    let at = NamedRepository::At(timber_seams::Address::parse(address).unwrap());
+    let claims = shop.claims_of(&index);
+    for kind in [ClaimKind::Provenance, ClaimKind::Link, ClaimKind::Report] {
+        assert!(claims.iter().any(|c| c.kind == kind), "no {kind:?}");
+    }
+    for claim in &claims {
+        assert_eq!(claim.names(), at, "{claim:?}");
+        let signed_under = match claim.kind {
+            ClaimKind::Provenance => "https://slsa.dev/provenance/v1",
+            ClaimKind::Link => "https://in-toto.io/attestation/link/v0.3",
+            ClaimKind::LayoutPolicy => "https://timber.dev/claim/layout_policy/v2",
+            ClaimKind::Report => "https://timber.dev/claim/report/v2",
+            ClaimKind::Promotion => "https://timber.dev/claim/promotion/v2",
+            other => panic!("a claim of {other:?} on the version"),
+        };
+        assert_eq!(claim.predicate_type(), signed_under);
+    }
+    let beta = ChannelId::new(None, ChannelName::new("beta"));
+    let chain = shop.drive_store().chain(&beta).unwrap().claims;
+    let [moved] = chain.as_slice() else {
+        panic!("beta's chain holds other than one move: {chain:?}")
+    };
+    let of_beta = Claim::from_envelope(moved).unwrap();
+    assert_eq!(of_beta.names(), at);
+    assert_eq!(
+        of_beta.predicate_type(),
+        "https://timber.dev/claim/promotion/v2"
+    );
+
+    let site = Host::of("acme/site", Rc::clone(&shop.stand_in));
+    site.repo().commit("feat: the site and its adapter");
+    site.repo().push();
+    site.drive_store().append(&beta, moved, None).unwrap();
+    let (code, refused) = site.timber(&["apply", "unasked", "--json"]);
+    assert_ne!(code, Some(0), "{refused}");
+    assert_eq!(refused["answer"], "refused", "{refused}");
+    let words = refused.to_string();
+    for named in [address, "https://example.com/acme/site"] {
+        assert!(words.contains(named), "{words}");
+    }
+    let state = site.state_of("unasked");
+    assert!(site.runs(&state).is_empty(), "another's move deployed");
 }

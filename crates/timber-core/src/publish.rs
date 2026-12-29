@@ -63,6 +63,7 @@
 //! outputs are offered. A publish offers and does nothing more: it never
 //! accepts, promotes, moves a channel or reaches a target.
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
@@ -72,11 +73,13 @@ use timber_seams::{
     artifact_name, printable, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
     BuildTask, Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName,
     Declarations, DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Executor, Held,
-    IndexMeta, Link, Manifest, Mark, Name, NamedResult, Outcome, Output, OutputName, OutputTask,
-    PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision, Seam,
-    SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
+    IndexMeta, Link, Manifest, Mark, Name, NamedResult, Origin, Outcome, Output, OutputName,
+    OutputTask, PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
     Verdicts, Version, Why,
 };
+
+use timber_verify::provenance::{self, Notes};
 
 use crate::cache::{at_one_of, fill, find, two_tasks, Listed};
 use crate::carry::{self, Rooted};
@@ -443,6 +446,7 @@ fn components(
         repository: None,
         takers: Takers::new(seams.stores.as_ref()),
         own: names::own(seams),
+        judged_by: OnceCell::new(),
     };
     Ok(versions
         .into_iter()
@@ -602,6 +606,9 @@ struct Run<'a> {
     /// The repository that each claim is signed for, and that one already
     /// made is read for.
     own: names::Own<'a>,
+    /// The policy file that judged each version, which each of its
+    /// provenances names.
+    judged_by: OnceCell<SeamResult<Digest>>,
 }
 
 /// The build that an output came from, the task that made it, whose passes
@@ -1078,6 +1085,16 @@ impl<'a> Run<'a> {
             .clone()
     }
 
+    /// The digest of the policy file that this publish read its declarations
+    /// from, the judging revision's, by the read that a check of a move holds
+    /// each provenance to, and read once
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    fn judged_by(&self) -> SeamResult<Digest> {
+        self.judged_by
+            .get_or_init(|| Ok(self.policy.signed_over(self.judging.revision())?.policy))
+            .clone()
+    }
+
     /// The layout line the repository's file writes at the judging
     /// revision (the-policy-is-read-from-a-landed-revision), signed as the
     /// party running the publish about `index`,
@@ -1141,7 +1158,10 @@ impl<'a> Run<'a> {
     /// `claim`, about a version of `component`, signed as the party running
     /// the publish, for this repository on the landed branch.
     fn sign(&self, claim: Claim, component: &ComponentName) -> SeamResult<Envelope> {
-        let origin = names::origin(self.seams, self.landed.branch())?;
+        let origin = Origin {
+            address: self.own.present()?.cloned(),
+            branch: Some(self.landed.branch().clone()),
+        };
         names::sign(
             self.seams,
             claim,
@@ -1271,6 +1291,8 @@ impl<'a> Run<'a> {
         let repository = self.repository()?;
         // And the address that each claim names, for the same reason.
         self.own.present()?;
+        // And the policy file that each provenance names.
+        self.judged_by()?;
 
         // The name claimed after judging and before any pack
         // (the-version-is-derived-and-claimed-before-anything-is-packed),
@@ -1723,7 +1745,10 @@ impl<'a> Run<'a> {
             revision.clone(),
             output.report.build.clone(),
         );
-        self.attached(claim, &versioned.component)
+        self.attached(
+            provenance::judged_by(claim, &self.judged_by()?),
+            &versioned.component,
+        )
     }
 
     /// The notes' claim, the publisher's own, naming the revision and
@@ -1738,14 +1763,11 @@ impl<'a> Run<'a> {
         notes: &Digest,
         revision: &Revision,
     ) -> SeamResult<Attached> {
-        let claim = Claim {
-            subject: notes.clone(),
-            kind: ClaimKind::Provenance,
-            revision: revision.clone(),
-            build: None,
-            body: notes_body(versioned, &self.ask.signer),
-        };
-        self.attached(claim, &versioned.component)
+        let claim = notes_said(versioned, &self.ask.signer).claim(notes.clone(), revision.clone());
+        self.attached(
+            provenance::judged_by(claim, &self.judged_by()?),
+            &versioned.component,
+        )
     }
 
     /// `bytes` put and checked against their own digest, then an artifact
@@ -1962,21 +1984,19 @@ fn notes_meta(versioned: &Versioned) -> SeamResult<ArtifactMeta> {
     .map_err(|bad| SeamError::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string())))
 }
 
-/// The body of the notes' claim: the component, the version, the last
+/// What the notes' provenance says: the component, the version, the last
 /// release tag and every commit the notes were rendered from, by its full
 /// revision; and the executor that made the claim, `signer`'s, as each
 /// output's provenance states it
 /// (a-channels-policy-says-which-executors-it-trusts).
-fn notes_body(versioned: &Versioned, signer: &SignerId) -> Value {
-    json!({
-        "executor": Executor::open(signer),
-        "notes": {
-            "component": versioned.component,
-            "version": versioned.version,
-            "last": versioned.last.as_ref().map(|t| &t.name),
-            "commits": versioned.since.iter().map(|c| &c.revision).collect::<Vec<_>>(),
-        }
-    })
+fn notes_said(versioned: &Versioned, signer: &SignerId) -> Notes {
+    Notes {
+        component: versioned.component.clone(),
+        version: versioned.version.clone(),
+        last: versioned.last.as_ref().map(|t| t.name.clone()),
+        commits: versioned.since.iter().map(|c| c.revision.clone()).collect(),
+        executor: Some(Executor::open(signer)),
+    }
 }
 
 fn answered(

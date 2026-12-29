@@ -143,14 +143,15 @@ impl Promotion {
     /// The claim about the index moved to, made for `revision`, the
     /// revision that version's tag names, with no build identity, which
     /// a promotion has none of
-    /// (every-claim-names-its-revision-and-its-build).
+    /// (every-claim-names-its-revision-and-its-build), its moment as RFC 3339
+    /// text in UTC (a-recorded-time-is-rfc-3339-in-a-field-named-at).
     pub fn claim(&self, revision: Revision) -> Claim {
         Claim {
             subject: self.to.index.clone(),
             kind: ClaimKind::Promotion,
             revision,
             build: None,
-            body: serde_json::to_value(self).expect("a promotion is plain data"),
+            body: crate::moment::timed(self, "at", self.at),
         }
     }
 }
@@ -903,8 +904,10 @@ mod tests {
         let fields = before.as_object_mut().unwrap();
         fields.remove("asker");
         fields.remove("cause");
+        let mut signed = before.clone();
+        signed["at"] = json!(crate::utc(promotion().at));
         let claim = Claim {
-            body: before.clone(),
+            body: signed,
             ..promotion().claim(Revision::new("77b0e3d"))
         };
         let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap())

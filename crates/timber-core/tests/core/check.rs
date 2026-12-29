@@ -691,10 +691,10 @@ fn a_provenance_naming_another_revision_does_not_count() {
         .chain([notes(&published).0])
     {
         let held = world.fakes.store.claims_of(&artifact).unwrap();
-        let claim = Claim {
-            revision: Revision::new("0".repeat(40)),
-            ..Claim::from_envelope(&held[0]).unwrap()
-        };
+        let claim = form::at_revision(
+            Claim::from_envelope(&held[0]).unwrap(),
+            Revision::new("0".repeat(40)),
+        );
         let other = builder.sign(&claim, &SignerId::new("builder")).unwrap();
         world.fakes.store.attach(&artifact, &other).unwrap();
     }
@@ -1429,26 +1429,20 @@ fn policy_file_at(world: &World, revision: &Revision, text: &str) -> Digest {
     policy
 }
 
-/// A second provenance of each artifact by the publisher, each naming the
-/// policy by `digest`, as SLSA's `resolvedDependencies` names it.
+/// A second provenance of each artifact by the publisher, each naming
+/// another policy, by `digest`, as SLSA's `resolvedDependencies` names it.
 fn provenances_naming(world: &World, published: &Published, digest: &serde_json::Value) {
     let signer = FakeSigner::new();
     signer.hold(&SignerId::new(HOST));
     for artifact in every_artifact(published) {
         let held = world.fakes.store.claims_of(&artifact).unwrap();
-        let mut claim = Claim::from_envelope(&held[0]).unwrap();
-        claim.body["buildDefinition"] = json!({
-            "resolvedDependencies": [
-                { "name": "source", "digest": { "gitCommit": claim.revision } },
-                { "name": "policy", "digest": digest },
-            ]
-        });
+        let claim = form::judged_by(Claim::from_envelope(&held[0]).unwrap(), digest);
         let naming = signer.sign(&claim, &SignerId::new(HOST)).unwrap();
         world.fakes.store.attach(&artifact, &naming).unwrap();
     }
 }
 
-/// `0.2.0` judged at the start, its judging revision, whose policy file and
+/// The head judged at the start, its judging revision, whose policy file and
 /// the head's differ; the digest of each.
 fn judged_at_the_start(world: &World) -> (Digest, Digest) {
     world
@@ -1462,9 +1456,16 @@ fn judged_at_the_start(world: &World) -> (Digest, Digest) {
 
 #[test]
 fn a_provenance_that_names_the_judging_revisions_policy_counts() {
-    let (world, published) = published(vec![provenance()]);
-    let (judging, _) = judged_at_the_start(&world);
-    provenances_naming(&world, &published, &json!({ "sha256": judging.hex() }));
+    let mut judging = None;
+    let (world, published) = published_after(vec![provenance()], |world| {
+        judging = Some(judged_at_the_start(world).0);
+    });
+    for artifact in every_artifact(&published) {
+        let held = world.fakes.store.claims_of(&artifact).unwrap();
+        let claim = Claim::from_envelope(&held[0]).unwrap();
+        let named = timber_verify::provenance::policies(&claim);
+        assert_eq!(named, std::slice::from_ref(&judging));
+    }
     let count = count(&world, &channel(vec![]));
     assert!(matches!(count, Count::Counted { .. }), "{count:?}");
 }
@@ -1474,9 +1475,9 @@ fn a_provenance_that_names_the_judging_revisions_policy_counts() {
 /// and the version read for judging names it.
 #[test]
 fn unknown_key_at_the_judging_revision_is_left_out_of_a_check() {
-    let (world, published) = published(vec![provenance(), tested()]);
-    let (digest, _) = judged_at_the_start(&world);
-    provenances_naming(&world, &published, &json!({ "sha256": digest.hex() }));
+    let (world, _) = published_after(vec![provenance(), tested()], |world| {
+        judged_at_the_start(world);
+    });
     let keys = crate::world::misspelled(&world.fakes.policy, &world.start);
     let (judging, count) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
     assert!(matches!(count, Count::Counted { .. }), "{count:?}");
@@ -1485,7 +1486,7 @@ fn unknown_key_at_the_judging_revision_is_left_out_of_a_check() {
 
 /// The policy named is the head's, not the judging revision's, or is named
 /// by no SHA-256 digest: the version is refused, though its publisher's
-/// first provenance names none and counts, saying both digests, before a
+/// first provenance names the right one and counts, saying both digests, before a
 /// claim it lacks and before a check it does not meet.
 #[test]
 fn a_provenance_that_names_another_policy_refuses_the_version() {
@@ -1495,8 +1496,11 @@ fn a_provenance_that_names_another_policy_refuses_the_version() {
         AskedOf::Every,
     );
     for by_digest in [true, false] {
-        let (world, published) = published(vec![provenance()]);
-        let (judging, head) = judged_at_the_start(&world);
+        let mut policies = None;
+        let (world, published) = published_after(vec![provenance()], |world| {
+            policies = Some(judged_at_the_start(world));
+        });
+        let (judging, head) = policies.unwrap();
         let digest = if by_digest {
             json!({ "sha256": head.hex() })
         } else {
@@ -1525,22 +1529,20 @@ fn a_provenance_that_names_another_policy_refuses_the_version() {
     }
 }
 
-/// No provenance that counts names a policy, one by a signer that no
-/// requirement names among them: the version counts, and the policy file's
-/// digest is not asked.
+/// No provenance that counts names a policy, as a timber of before signed
+/// none, though one by a signer that no requirement names does: the version
+/// counts, and the policy file's digest is not asked.
 #[test]
 fn a_version_whose_provenance_names_no_policy_passes() {
-    let (world, published) = published(vec![provenance()]);
+    let (world, published) = signed_in(Form::Before, || published(vec![provenance()]));
     judged_at_the_start(&world);
     let stranger = FakeSigner::new();
     let laptop = SignerId::new("laptop");
     stranger.hold(&laptop);
     let artifact = &artifacts(&published)[0];
     let held = world.fakes.store.claims_of(artifact).unwrap();
-    let mut claim = Claim::from_envelope(&held[0]).unwrap();
-    claim.body["buildDefinition"] = json!({
-        "resolvedDependencies": [{ "name": "policy", "digest": { "sha256": "00" } }]
-    });
+    let claim = Claim::from_envelope(&held[0]).unwrap();
+    let claim = form::judged_by(claim, &json!({ "sha256": "00" }));
     let envelope = stranger.sign(&claim, &laptop).unwrap();
     world.fakes.store.attach(artifact, &envelope).unwrap();
     let before = world.fakes.policy.calls().len();

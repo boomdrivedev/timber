@@ -1738,13 +1738,6 @@ impl Roots for HostRoots {
     fn address(&self) -> SeamResult<Option<timber_seams::Address>> {
         self.address.clone()
     }
-
-    /// Not yet: every timber of a drive, and its workflow's, reads the names
-    /// in one release before any signs them in the next, since an older one
-    /// finds no claim in what has them.
-    fn names_claims(&self) -> bool {
-        false
-    }
 }
 
 /// The store an account's drive in a job binds, once its store is reached

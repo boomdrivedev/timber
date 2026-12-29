@@ -34,7 +34,6 @@ pub fn address() -> Address {
 pub struct RootsState {
     bound: Option<RepositoryName>,
     address: Option<Address>,
-    names_claims: bool,
     left: BTreeMap<RepositoryName, (FakeStore, FakeDriveStore)>,
 }
 
@@ -43,7 +42,6 @@ impl Default for RootsState {
         RootsState {
             bound: None,
             address: Some(address()),
-            names_claims: true,
             left: BTreeMap::new(),
         }
     }
@@ -76,11 +74,6 @@ impl FakeRoots {
         self.state().address = address;
     }
 
-    /// The host signs each claim without the names from now, and reads them.
-    pub fn names_no_claims(&self) {
-        self.state().names_claims = false;
-    }
-
     /// `from`, a root the repository left, bound with `store` and
     /// `drive_store`, whose clones the core is handed.
     pub fn leave(&self, from: &RepositoryName, store: &FakeStore, drive_store: &FakeDriveStore) {
@@ -108,10 +101,6 @@ impl Roots for FakeRoots {
         self.ask(RootsOp::Address, json!({}), what, |s, _| {
             Ok(s.address.clone())
         })
-    }
-
-    fn names_claims(&self) -> bool {
-        self.state().names_claims
     }
 
     fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {

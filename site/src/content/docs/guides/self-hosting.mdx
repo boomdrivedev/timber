@@ -483,6 +483,52 @@ address, and every checkout following it binds a new root (C.1; record
   next run pushes to the new root, and the publish after it goes on
   (54, 135).
 
+- **What the old address signed counts still.** A claim that names the
+  earlier address counts where timber's store for the drive holds a link or
+  a move that names it, under the root that the address ends in. So each
+  channel keeps its version, an apply of it counts, and the next move names
+  the new address. A channel's follower, and a layout on another drive,
+  can't see that store: publish the version again under the new address, and
+  move the channel to it, for them to take it.
+
+#### The repository that each claim names
+
+Each claim that timber signs names its repository's address and its
+component ([signers](/guides/integrations/signers/#what-each-claim-names)),
+so what one key signs for one project counts for nothing in another.
+
+- **Write the forge's own host in the remote.** The address is the landing's
+  remote as the checkout's git configuration writes it, and each checkout of
+  the repository signs the same one: `https://github.com/acme/shop.git` or
+  `git@github.com:acme/shop.git`. An SSH alias, as in
+  `git@work:acme/shop.git`, names the host `work`, so its claims are another
+  repository's. A mirror that git's `insteadOf` puts in the address's place
+  changes nothing.
+- **Update in order.** A timber from before the names reads no move that has
+  them. It refuses to apply, and moves nothing. So give the workflow, and
+  then each host, the release that reads the names before any host signs them
+  ([update timber](#update-timber)).
+- **A version with no address moves no channel.** A repository with no
+  remote still publishes, for a trial on one computer. Give the repository
+  its remote and publish the version again at the same revision: timber
+  signs each claim again beside the one there, and channels take it.
+
+A refusal over the names gives the claim's digest and kind, what it names
+and what it was read for:
+
+| The claim | What to do |
+| --- | --- |
+| names the repository `<address>`, and it was read for another | It was made for the other project, or in a checkout whose remote is written another way. Correct the remote with `git remote set-url origin <address>`. Then publish the version again, ask for the move again or apply again. |
+| names the component `<name>`, and it was read for another | It is about another component's version. Name the right one with `--component`, or publish the version of this one. |
+| says that its repository has no address | Give the repository a remote, and publish the version again. |
+| names no repository: a build record, a link or a layout policy | Publish the version again. A layout asks it of the version's publisher. |
+| names no repository: a person's move or a signed policy | The statement was asked of a timber from before the names. Ask for it again and sign that one. |
+| names no repository: a report | Apply the version again. |
+| names no repository: a policy's landing | Land the policy again, so its workflow records it. |
+
+Where timber's store can't be read, a check that needs it is unreadable, and
+nothing is refused. Run it again once the store answers.
+
 #### On GitHub's registry
 
 GitHub's registry is bound as any registry, `[store] registry =
@@ -610,6 +656,50 @@ and builds nothing again:
 services.timber.package =
   timber.packages.${pkgs.stdenv.hostPlatform.system}.default.withVersion "<version>";
 ```
+
+### Update timber
+
+Most updates need no order. The one that makes each signed record name its
+repository does. It comes as two releases, and each repository takes the first
+one everywhere before the second one anywhere:
+
+- **The first release reads** the new form of timber's records, and signs the
+  form of before.
+- **The second release signs** the new form. A timber older than the first
+  release can't read it.
+
+Take the first release in this order:
+
+1. **The repository's release workflow.** Each release run reads the
+   repository's earlier records, so timber's action has to run a timber that
+   reads the new form. A workflow at `boomdrivedev/timber-action@v1` gets it once
+   `v1` is at that release. Where the policy's `[workflow] action` names a
+   commit, name one of that release, run `timber init actions --force`, and land
+   both files.
+2. **The computers that move its channels.** Install the release on each
+   computer where someone runs `timber promote`, `timber follow` or
+   `timber apply` for the repository. `timber --version` says what a computer
+   has.
+
+Then take the second release on all of them together, the workflow and each
+computer. The first record that one of them signs is in the new form: a publish,
+a move of a channel or an apply. Nothing else turns the new form on.
+
+:::caution
+One record in the new form before the workflow reads it stops the repository's
+next release. So publish, move and apply nothing for it from a computer that has
+the second release until its workflow has the first.
+:::
+
+A computer that you missed refuses to move or apply, and changes nothing, until
+you update it. One left on the first release still signs the form of before,
+which names no repository. Once a record of the same kind names its repository,
+such a record counts for nothing: update that computer, then publish, move or
+apply again.
+
+Once a repository has a record in the new form, don't go back to an older
+timber for it. [What each claim names](#the-repository-that-each-claim-names)
+says what the names are for, and [Claims](/claims/) gives the new form whole.
 
 ## The host's serving process
 

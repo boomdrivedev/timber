@@ -1684,7 +1684,7 @@ impl FakeWorld {
     /// person; and at the head the same policy naming no approvers and
     /// letting [`CHUCK`] and [`ALICE`], a member the fake signer tells,
     /// claim a promotion. A signature over the
-    /// head is about its own digest, which holds [`ACME`]'s domain
+    /// head is about the digest that a version published at it names
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(&self, channel: &str) {
         let channel = ChannelId::new(None, ChannelName::new(channel));
@@ -1721,7 +1721,7 @@ impl FakeWorld {
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
-                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
+                policy: timber_seams::SignedOver::nothing().policy,
                 roots: vec![],
                 members: vec![chuck(), alice()],
             },

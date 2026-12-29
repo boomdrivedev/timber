@@ -124,12 +124,6 @@ pub trait Roots {
             Some("this binding does not answer it".into()),
         ))
     }
-    /// Whether the binding's host names its repository in each claim that it
-    /// signs. One that does not yet signs each claim as before, reads the
-    /// names of those that have them, and counts one without them as before.
-    fn names_claims(&self) -> bool {
-        true
-    }
 }
 
 /// A root the repository left, bound: its store, which reads past the mark
