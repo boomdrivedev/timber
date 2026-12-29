@@ -109,10 +109,9 @@ the same repository is no difference. Sluice compares the two in the same way.
 ### Requirement: An SSH address is named by the host that ssh says
 
 The host of an SSH remote, and of an SSH address that a command is given, SHALL
-be the `hostname` that `ssh -G` prints for it. That connects to nothing, and is
-asked of the ssh that git itself runs, and only where git goes to the remote
-over SSH or the host as written is not the one that git goes to. The `port` SHALL stand in the address
-where it is neither 22 nor 443, which an `https://` address leaves out. The text
+be the `hostname` that `ssh -G` prints for it, asked of the ssh that git runs,
+and only where git goes there over SSH or to another host than the one written.
+The `port` SHALL stand in the address where it is neither 22 nor 443. The text
 of a host SHALL never be read as an option of ssh
 (`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
 
