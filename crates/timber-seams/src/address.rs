@@ -23,7 +23,9 @@ pub enum Remote {
 impl Remote {
     /// Where `remote`, as git's configuration writes it, says a repository
     /// is. An SSH address is at the same host and path over HTTPS, on
-    /// HTTPS's own port, and an address of the web is at itself.
+    /// HTTPS's own port, its host as it is written: which host that is by a
+    /// computer's SSH settings is asked before this. An address of the web is
+    /// at itself.
     pub fn read(remote: &str) -> Remote {
         // A helper's remote is `<helper>::<address>`.
         if remote.split_once("::").is_some_and(|(helper, _)| {

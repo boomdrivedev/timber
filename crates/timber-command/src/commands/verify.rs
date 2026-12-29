@@ -39,6 +39,7 @@ use timber_seams::{
 use timber_verify::profiles::signer::workflow::Root;
 
 use crate::bindings::unreadable;
+use crate::profiles::repository_address;
 use crate::profiles::signer::{instance, unreaching};
 use crate::{render, Binding};
 
@@ -103,9 +104,9 @@ pub struct VerifyArgs {
 }
 
 /// A repository's address as `--repository` gives it, in each way that git
-/// writes one.
+/// writes one, an SSH address's host being the one that ssh says.
 fn address(text: &str) -> Result<Address, String> {
-    Address::of_remote(text).ok_or_else(|| {
+    repository_address::of_text(text)?.ok_or_else(|| {
         format!("{text} is no repository's address, which is written https://<host>/<path>")
     })
 }
@@ -412,6 +413,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::profiles::repository_address::tests::ssh_with;
 
     /// The trusted root `text`, written in a folder of its own, which is
     /// also the home its `~/` paths are under.
@@ -585,6 +587,7 @@ signing = "~/sigstore/signing_config.json"
 
     #[test]
     fn proof_asked_with_each_way_to_write_the_address_answers_the_same() {
+        let _ssh = ssh_with(&[("gh-work", "github.com", 22)]);
         let expected = case("signed-by-a-workflow.json", &[]);
         assert_eq!(expected.0, render::OK);
         let counts = |answer: &(i32, String)| (answer.0, answer.1.lines().skip(1).count());
@@ -592,6 +595,7 @@ signing = "~/sigstore/signing_config.json"
             "https://github.com/acme/shop.git",
             "https://github.com/Acme/Shop",
             "git@github.com:acme/shop.git",
+            "git@gh-work:acme/shop.git",
         ] {
             let mut args = without("--repository");
             args.extend([

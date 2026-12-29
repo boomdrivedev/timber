@@ -15,6 +15,7 @@ pub mod landing;
 pub(crate) mod loopback;
 pub mod policy;
 pub mod projection;
+pub mod repository_address;
 pub(crate) mod run;
 pub(crate) mod sent;
 pub mod setup;

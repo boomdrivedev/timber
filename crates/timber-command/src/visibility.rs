@@ -10,6 +10,8 @@ use std::time::Duration;
 use timber_core::{History, Visibility};
 use timber_seams::{Branch, Remote, SeamError, SeamResult, Source};
 
+use crate::profiles::repository_address;
+
 /// How long the remote has to answer.
 const WITHIN: Duration = Duration::from_secs(10);
 
@@ -26,20 +28,25 @@ pub fn read(history: &History, branch: &Branch) -> SeamResult<Visibility> {
         return Ok(Visibility::Private);
     };
     match history.remote_url(&remote)? {
-        Some(address) => of(&remote, &address),
+        Some(address) => match repository_address::web(history, &address)? {
+            Ok(at) => of(&remote, at),
+            Err(said) => Err(unknown(&remote, said)),
+        },
         None => Ok(Visibility::Private),
     }
 }
 
-/// Whether anyone can read the repository of the remote `remote` at
-/// `address`, as git's configuration writes it.
-fn of(remote: &str, address: &str) -> SeamResult<Visibility> {
-    let source = Source::history(remote);
-    let unknown = |said: String| {
-        let what = "whether anyone can read its repository";
-        Err(SeamError::unreadable(&source, what, Some(said)))
-    };
-    let web = match Remote::read(address) {
+/// Unreadable for `said`: whether anyone can read the repository of `remote`.
+fn unknown(remote: &str, said: String) -> SeamError {
+    let what = "whether anyone can read its repository";
+    SeamError::unreadable(&Source::history(remote), what, Some(said))
+}
+
+/// Whether anyone can read the repository of the remote `remote`, which is
+/// `at`.
+fn of(remote: &str, at: Remote) -> SeamResult<Visibility> {
+    let unknown = |said: String| Err(unknown(remote, said));
+    let web = match at {
         Remote::Path => return Ok(Visibility::Private),
         Remote::Web(web) => web,
         Remote::Neither => return unknown("its address names no page of the web to ask".into()),
@@ -89,6 +96,13 @@ fn lists_refs(start: &[u8]) -> bool {
 mod tests {
     use super::*;
     use crate::profiles::loopback::Loopback;
+    use crate::profiles::repository_address::tests::ssh_with;
+
+    /// Whether anyone can read the repository at `address`, as git's
+    /// configuration writes it.
+    fn of(remote: &str, address: &str) -> SeamResult<Visibility> {
+        super::of(remote, Remote::read(address))
+    }
 
     /// The first lines of git's own answer.
     const REFS: &str = "001e# service=git-upload-pack\n0000015b4f2a9c1 HEAD\0multi_ack\n";
@@ -147,15 +161,20 @@ mod tests {
 
     #[test]
     fn an_ssh_address_is_asked_at_its_https_one() {
+        let _ssh = ssh_with(&[("work", "forge.example", 2222)]);
+        let folder = tempfile::tempdir().unwrap();
+        git2::Repository::init(folder.path()).unwrap();
+        let history = History::open(folder.path()).unwrap();
         for address in [
             "git@forge.example:acme/site.git",
             "forge.example:/acme/site.git",
+            "git@work:acme/site.git",
             "ssh://git@forge.example/acme/site.git",
             "ssh://git@forge.example:2222/acme/site.git/",
         ] {
-            let web = Remote::read(address);
+            let web = repository_address::web(&history, address).unwrap();
             let expected = Remote::Web("https://forge.example/acme/site.git".into());
-            assert_eq!(web, expected, "{address}");
+            assert_eq!(web, Ok(expected), "{address}");
         }
         let kept = "https://forge.example:8443/acme/site";
         assert_eq!(Remote::read(kept), Remote::Web(kept.into()));

@@ -66,8 +66,9 @@ annotation `component`.
 ### Requirement: The signing host reads the address itself
 
 The address SHALL be the one that the landing's remote has in the git
-configuration of the checkout that the host signs in, as written there. No
-command, request, policy or environment variable SHALL give it
+configuration of the checkout that the host signs in, as written there, with
+the host of an SSH address named as "An SSH address is named by the host that
+ssh says" has it. No command, request or policy SHALL give it
 (`timber-signs-only-what-its-own-party-observed`).
 
 #### Scenario: A host that rewrites the address
@@ -75,11 +76,55 @@ command, request, policy or environment variable SHALL give it
 - **WHEN** the remote is `https://github.com/acme/shop.git`, and the host's git rewrites that address to a mirror's
 - **THEN** each claim names `https://github.com/acme/shop`
 
+#### Scenario: SSH turned into HTTPS
+
+- **WHEN** the remote is `git@github.com:acme/shop.git` or `ssh://git@github.com/acme/shop.git`, and the host's git turns `git@github.com:` and `ssh://git@github.com/` into `https://github.com/`
+- **THEN** each claim names `https://github.com/acme/shop`, and the claims of that repository count
+
+### Requirement: An SSH address is named by the host that ssh says
+
+The host of an SSH remote SHALL be the `hostname` that `ssh -G` prints for it,
+asked of the ssh that git itself runs for a connection, which connects to
+nothing, and so SHALL be the host of an SSH address that a command is given.
+Its `port` SHALL stand in the address where that is not 22. A forge's own host
+for SSH on HTTPS's port SHALL be the forge, by one list of pairs that Sluice
+holds too: `ssh.github.com` is `github.com`, `altssh.gitlab.com` is
+`gitlab.com` and `altssh.bitbucket.org` is `bitbucket.org`, each with port 443
+alone and for exactly that host. The text of a host SHALL never be read as an
+option of ssh. Where ssh is not there, says no host or takes too long, the
+address SHALL be unreadable with the host as the remote writes it, and no claim
+is signed or counted.
+
+#### Scenario: A name of the SSH settings
+
+- **WHEN** the remote is `git@gh-work:acme/shop`, and the SSH settings give `gh-work` the `HostName` `github.com`
+- **THEN** each claim names `https://github.com/acme/shop`, and none holds `gh-work`
+
+#### Scenario: A name that is another host
+
+- **WHEN** the SSH settings give `gh-work` the `HostName` `forge.example`
+- **THEN** the address is `https://forge.example/acme/shop`, another repository's
+
+#### Scenario: The forge at HTTPS's port
+
+- **WHEN** the remote is `git@github.com:acme/shop`, and the SSH settings give `github.com` the `HostName` `ssh.github.com` and the `Port` 443
+- **THEN** the address is `https://github.com/acme/shop`
+
+#### Scenario: A port of its own
+
+- **WHEN** the remote is `ssh://git@forge.example:7999/acme/shop`
+- **THEN** the address is `https://forge.example:7999/acme/shop`, another than the one at `forge.example`
+
+#### Scenario: No ssh
+
+- **WHEN** the remote is `git@gh-work:acme/shop` on a computer with no ssh
+- **THEN** a publish signs nothing, and its answer names `gh-work`
+
 ### Requirement: One repository has one address
 
 An address SHALL be written `https://<host>/<path>`, with the host in
 lowercase and with no user, password, query, end `/` or end `.git`. An SSH
-remote SHALL give the address at the same host and path, with no port. Two
+remote and an HTTPS one at the same host and path SHALL give one address. Two
 addresses SHALL be one where they are the same without the case of the letters
 A to Z, whatever branch stands beside either.
 

@@ -481,13 +481,20 @@ Each claim that timber signs names its repository's address and its
 component ([signers](/guides/integrations/signers/#what-each-claim-names)),
 so what one key signs for one project counts for nothing in another.
 
-- **Write the forge's own host in the remote.** The address is the landing's
-  remote as the checkout's git configuration writes it, and each checkout of
-  the repository signs the same one: `https://github.com/acme/shop.git` or
-  `git@github.com:acme/shop.git`. An SSH alias, as in
-  `git@work:acme/shop.git`, names the host `work`, so its claims are another
-  repository's. A mirror that git's `insteadOf` puts in the address's place
-  changes nothing.
+- **Each checkout signs the same address.** The address is the landing's
+  remote as the checkout's git configuration writes it:
+  `https://github.com/acme/shop.git` and `git@github.com:acme/shop.git` are
+  one. What git's `insteadOf` puts in the address's place changes nothing.
+- **An SSH alias is the host that ssh says.** With `git@gh-work:acme/shop.git`
+  as the remote, timber asks `ssh -G` which host `gh-work` is, which connects
+  to nothing. Where your SSH settings give it the `HostName` `github.com`, the
+  address is `https://github.com/acme/shop`. An SSH port other than 22 stands in
+  the address, since another server can answer there. The hosts that GitHub,
+  GitLab and Bitbucket have for SSH on port 443, such as `ssh.github.com`, are
+  the forges themselves. Where ssh says no host, timber signs nothing and names
+  the alias: write the forge's own host in the remote, and give the repository
+  its key with `git config core.sshCommand "ssh -i <key> -o
+  IdentitiesOnly=yes"`.
 - **A version with no address moves no channel.** A repository with no
   remote still publishes, for a trial on one computer. Give the repository
   its remote and publish the version again at the same revision: timber

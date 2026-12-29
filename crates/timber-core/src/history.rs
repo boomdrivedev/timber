@@ -569,6 +569,18 @@ impl History {
         }
     }
 
+    /// The command that git runs in the repository to connect over SSH, as
+    /// `core.sshCommand` names it; none where it names none.
+    pub fn ssh_command(&self) -> SeamResult<Option<String>> {
+        let key = "core.sshCommand";
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), key, words(&e));
+        match self.git.config().map_err(unreadable)?.get_string(key) {
+            Ok(command) => Ok(Some(command)),
+            Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
+            Err(e) => Err(unreadable(e)),
+        }
+    }
+
     /// The tags `remote` holds matching `pattern`, each peeled to the
     /// revision it names.
     fn remote_tags(&self, remote: &str, pattern: &str) -> SeamResult<Vec<(String, Oid)>> {

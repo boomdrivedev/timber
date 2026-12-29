@@ -291,7 +291,9 @@ The host that signs reads the address from its own checkout: the landing's
 remote, as the checkout's git configuration writes it. timber writes it
 `https://<host>/<path>`, with no user, password or `.git`, so
 `git@github.com:acme/shop.git` and `https://github.com/acme/shop` are one
-address. A checkout with no remote, or with one at a path on the disk, has
+address. An SSH alias is
+[the host that ssh says](/guides/self-hosting/#the-repository-that-each-claim-names).
+A checkout with no remote, or with one at a path on the disk, has
 no address. Its claims say so: `repository` is null.
 
 The build record of an output of the component `web`, published from `main`
