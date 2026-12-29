@@ -872,12 +872,16 @@ fn converge(
         // What was signed for the version, gathered once for the target and
         // each tool, whole in memory before the drive store is let go. A
         // part that cannot be read stops no apply: each of them judges it.
+        let taken = target.last_taken(installation, &given);
         let proof = proof::gathered(
             stored.store(),
             (index, &held),
             &installation.channel,
             judged.chain,
-            current.as_ref().ok(),
+            proof::Since {
+                runs: current.as_ref().ok(),
+                taken: taken.as_ref().map(Option::as_ref),
+            },
         );
         let verified = verified.clone().with_proof(proof);
         told.carries(&verified);

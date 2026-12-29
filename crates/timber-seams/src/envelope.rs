@@ -265,6 +265,14 @@ impl Envelope {
     pub fn digest(&self) -> Digest {
         Digest::of(&self.written)
     }
+
+    /// The digest of the signed payload alone, by which a reader remembers a
+    /// move that it took. What stands around the payload is not signed, so
+    /// whoever hands the envelope on can write it another way, and this digest
+    /// stays.
+    pub fn payload_digest(&self) -> Digest {
+        Digest::of(&self.payload)
+    }
 }
 
 impl Dsse {

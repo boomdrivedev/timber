@@ -943,7 +943,7 @@ asked anything, and record the refusal
 
 ### Requirement: An apply hands over the version's proof
 
-Once it knows what the installation runs, and before it asks a person or tells
+Once it knows what the installation runs and which move its deploy tool last took, and before it asks a person or tells
 a tool that the deploy starts, an apply SHALL gather the version's proof
 (`version-proof`) from the version's store and from the chain whose head it
 judged. The verified version that it hands its target and each tool SHALL carry

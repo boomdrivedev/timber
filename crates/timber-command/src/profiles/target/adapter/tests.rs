@@ -247,6 +247,28 @@ mod reads {
         assert_eq!(call.dir.as_deref(), Some(Path::new(CHECKOUT)));
     }
 
+    /// The tool names the move that it last took, or none, and what is no
+    /// digest is unread. A definition that names no `move` runs nothing.
+    #[test]
+    fn last_taken_reads_the_move_at_its_pointer() {
+        let moves = format!("{READS}move = \"/timber/move\"\n");
+        let taken = |read: &str, held: Value| {
+            let answer = json!({ "timber": { "index": index(2), "at": "now", "move": held } });
+            let tool = reading(answer.to_string());
+            let world = World::new(read);
+            let taken = world.target.last_taken(&production(), &Given::none());
+            (taken, tool.calls().len())
+        };
+        assert_eq!(taken(&moves, json!(index(1))), (Ok(Some(index(1))), 1));
+        assert_eq!(taken(&moves, Value::Null), (Ok(None), 1));
+        assert_eq!(taken(READS, json!(index(1))), (Ok(None), 0));
+        let (_, said) = unread(taken(&moves, json!("m1")).0);
+        assert_eq!(
+            said,
+            "the read's answer holds \"m1\" at /timber/move, which is no digest"
+        );
+    }
+
     #[test]
     fn an_answer_that_is_no_json_is_unread() {
         let _tool = reading("Error: no stage\n");

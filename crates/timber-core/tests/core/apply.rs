@@ -4444,6 +4444,21 @@ fn proof_reaches_the_target_and_each_tool_with_the_version() {
     assert_eq!(gathered(&it.world), 1, "gathered more than once");
 }
 
+/// The tool remembers a move from before what runs, as one that stopped
+/// between its deploy and its record does: the proof goes back to it.
+#[test]
+fn proof_goes_back_to_the_move_that_the_deploy_tool_last_took() {
+    let it = applying_told();
+    for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
+        let to = To::Version(Version::new(version));
+        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    }
+    let chain = stables_chain(&it.world);
+    it.target.took(&cache(), chain[0].payload_digest());
+    applied_after(&it, 180).unwrap();
+    assert_eq!(one_proof(&versions_handed(&it)).moves, chain);
+}
+
 /// Where the target cannot say what runs, no move is known to begin with.
 #[test]
 fn proof_holds_every_move_where_what_runs_cannot_be_read() {

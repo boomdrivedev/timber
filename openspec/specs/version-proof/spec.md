@@ -71,8 +71,9 @@ that keys signed.
 
 timber's reader of a proof SHALL refuse a `format` or a member at the top that
 it does not know, naming it. A form with another member SHALL have a greater
-number. A
-claim of a kind that the reader does not know SHALL be passed over.
+number. A claim of a kind that the reader does not know SHALL refuse nothing, so
+a record that has to stop a reader SHALL come with a new `format`, and never as a
+new kind of claim alone.
 
 #### Scenario: A later form
 
@@ -154,6 +155,29 @@ that a deploy tool last took, whichever of the moves to that version that was.
 
 - **WHEN** a member moved the channel to `1.2.0` with a passkey
 - **THEN** `moves` holds the envelope that the member signed, with that signature, and no word of timber's that they approved
+
+### Requirement: The moves go back to the one that the deploy tool names
+
+Where the installation's target names the move that the deploy tool last took, and
+that one is before the first move to the index that runs, `moves` SHALL begin with
+it. Where the channel's chain lacks the move named, or the target cannot say which
+it is, `moves` SHALL hold every move. What is named SHALL cut no move off.
+
+#### Scenario: A tool that stopped before it saved
+
+- **WHEN** the tool took `1.1.0`, deployed `1.2.0` and stopped before it saved that move, and the channel moves to `1.3.0`
+- **THEN** `moves` holds the moves to `1.1.0`, `1.2.0` and `1.3.0`
+
+### Requirement: The guide says when a tool saves the move
+
+The guide SHALL say that a tool saves the move after the check and before the
+deploy, what a tool that saves later gives the adapter's `read`, and when a memory
+that was lost may be treated as a first use.
+
+#### Scenario: A crash at any step
+
+- **WHEN** a tool that follows the guide's order stops after any step
+- **THEN** the next proof holds the move that it remembers
 
 ### Requirement: The proof holds every move where no start is known
 

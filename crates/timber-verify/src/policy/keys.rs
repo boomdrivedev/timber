@@ -314,7 +314,7 @@ pub const DEFINITION_KEYS: [&str; 13] = [
 ];
 
 /// The keys a definition's `read` holds.
-pub const DEFINITION_READ_KEYS: [&str; 3] = ["run", "index", "at"];
+pub const DEFINITION_READ_KEYS: [&str; 4] = ["run", "index", "at", "move"];
 
 /// The keys a definition's `asking` holds.
 pub const DEFINITION_ASKING_KEYS: [&str; 2] = ["terminal", "job"];
