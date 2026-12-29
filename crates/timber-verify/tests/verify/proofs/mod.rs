@@ -44,6 +44,26 @@ fn proof_example_is_the_one_made_here() {
     assert_eq!(held, files.len() + made::BY_WORKFLOW.len());
 }
 
+/// One record of each kind and one error, each kept as it is made here; and
+/// each record of a type of its own, but a run of checks and a test, which are
+/// of one.
+#[test]
+fn forms_are_the_ones_made_here() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(made::FORMS);
+    let files = made::forms();
+    let mut types = std::collections::BTreeSet::new();
+    for (file, bytes) in &files {
+        let held = std::fs::read(folder.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert!(held == *bytes, "{file} is not as it is made");
+        let form: Value = serde_json::from_slice(bytes).unwrap();
+        if let Some(named) = form["payload"]["predicateType"].as_str() {
+            types.insert(named.to_string());
+        }
+    }
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), files.len());
+    assert_eq!(types.len(), 10, "{types:?}");
+}
+
 /// The public key that `allowed_signers` gives `signer` in `namespace`.
 fn allowed(signer: &str, namespace: &str) -> PublicKey {
     let lines = String::from_utf8(kept("allowed_signers")).unwrap();

@@ -17,20 +17,29 @@ use serde_json::{json, Value};
 use ssh_key::private::Ed25519Keypair;
 use ssh_key::{HashAlg, LineEnding, PrivateKey};
 use timber_fakes::form::ran;
+use timber_seams::catalogue::{self, Rebuild};
 use timber_seams::proof::Bytes;
 use timber_seams::{
-    canonical, Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName,
-    Digest, Ecosystem, EcosystemName, Envelope, Executor, Link, Moved, Origin, Outcome, OutputName,
-    Promotion, Proof, Revision, Satisfied, Seam, Signature, SignerId, Suite, TestOutcome,
-    TestResult, Version, IN_TOTO, NOTES,
+    canonical, Address, AskedOf, Asker, Branch, BuildId, Cause, ChannelId, ChannelName, Check,
+    Checksum, Claim, ClaimKind, ComponentName, CredentialName, Digest, Ecosystem, EcosystemName,
+    Envelope, Executor, FetchBody, Fingerprint, InstallationName, Link, Moved, NamedSigner, Origin,
+    Outcome, OutputName, PolicyChange, PolicyLanding, Promotion, Proof, RequiredClaim, Revision,
+    RootFile, Satisfied, Seam, SeamError, Signature, SignerId, Source, Suite, TestOutcome,
+    TestResult, Upstream, Version, Why, IN_TOTO, NOTES,
 };
 use timber_verify::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
 use timber_verify::provenance::{Carried, Found, MadeBy, Notes, Provenance};
+use timber_verify::reports::Reported;
 
 /// The folder that holds the example, in the site's public files, seen from
 /// this crate's.
 pub const KEPT: &str = "../../site/public/examples/version-proof";
+
+/// The folder of one record of each kind that timber reads, and of one error,
+/// seen from this crate's.
+#[allow(dead_code)]
+pub const FORMS: &str = "../../site/public/examples/forms";
 
 /// Whose key signs a record, the name that its signature gives, and in which
 /// SSH namespace.
@@ -627,5 +636,153 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
         ("allowed_signers".to_string(), allowed.into_bytes()),
     ];
     files.extend(cases());
+    files
+}
+
+/// Each file of [`FORMS`] with its bytes: a record of each kind by the name of
+/// its kind, its envelope opened for a person to read, and an error as every
+/// command answers it. Each is of `acme/shop`, made by the code that timber
+/// makes one with.
+#[allow(dead_code)]
+pub fn forms() -> Vec<(String, Vec<u8>)> {
+    let whole = Holds {
+        address: SHOP,
+        by: By::Publish,
+        files: ONE,
+        whole: true,
+    };
+    let [first, second] = [0, 1].map(|nth| published(nth, &whole));
+    let moves = chain(&[(&first, By::Publish), (&second, By::Publish)]);
+    let revision = &second.revision;
+    let shop = ComponentName::new("shop");
+    let signed = |claim: Claim| HOST.signs(claim.naming(&of(SHOP), Some(&shop)).payload());
+    // The claims beside an index: its link, its file's build record, the
+    // test of that file, and the build record of its notes.
+    let [link, provenance, test, _] = &second.claims[..] else {
+        panic!("one file's version has four claims");
+    };
+    let file = Claim::from_envelope(provenance).unwrap().subject;
+
+    let run = QUEUE.signs(ran(
+        revision.as_str(),
+        "the inputs of 1.1.0",
+        &[("shop:test", Outcome::Pass), ("shop:lint", Outcome::Fail)],
+    ));
+    let rebuild = signed(Claim {
+        subject: file,
+        kind: ClaimKind::Rebuild,
+        revision: revision.clone(),
+        build: None,
+        body: catalogue::rebuild(&Rebuild {
+            revision: revision.clone(),
+            build: None,
+            matched: true,
+            at: FIRST,
+            artifact: "pkg:generic/web.tar.gz@1.1.0".into(),
+            provenances: vec![provenance.digest()],
+        }),
+    });
+    let report = Reported {
+        installation: InstallationName::new("production"),
+        component: shop.clone(),
+        channel: ChannelName::new("beta"),
+        version: second.to.version.clone(),
+        index: second.to.index.clone(),
+        runs: second.to.index.clone(),
+        converged_at: timber_seams::utc(FIRST),
+        at: FIRST,
+        credentials: BTreeMap::from([(
+            CredentialName::of("DEPLOY_TOKEN").unwrap(),
+            Fingerprint::new("hmac-sha256:9d1a0a2585dc7406"),
+        )]),
+    };
+    let file_of_policy = Digest::of(b"the policy file");
+    let roots = vec![RootFile {
+        name: "acme".into(),
+        path: ".config/acme.json".into(),
+        digest: Digest::of(b"the root file"),
+    }];
+    let change = PolicyChange {
+        roots: roots.clone(),
+    };
+    let change = change.claim(file_of_policy.clone(), revision.clone());
+    let landing = PolicyLanding {
+        roots,
+        predecessor: Some(Digest::of(b"the record before")),
+    };
+    let layout = Claim {
+        subject: second.to.index.clone(),
+        kind: ClaimKind::LayoutPolicy,
+        revision: revision.clone(),
+        build: None,
+        body: json!({ "claims": [RequiredClaim {
+            kind: ClaimKind::Provenance,
+            check: None,
+            installation: None,
+            suite: None,
+            soak_time: None,
+            signers: vec![NamedSigner {
+                id: SignerId::new(HOST.signer),
+                verified_by: HOST.public(),
+                kinds: vec![ClaimKind::Provenance],
+                checks: vec![],
+                root: None,
+                installations: None,
+                machines: None,
+            }],
+            asked_of: AskedOf::Every,
+        }] }),
+    };
+    let fetch = FetchBody {
+        ecosystem: Ecosystem::new("npm"),
+        name: EcosystemName::new("left-pad"),
+        version: Version::new("1.3.0"),
+        upstream: Upstream::new("https://registry.npmjs.org"),
+        address: "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz".into(),
+        checksum: Checksum::Sha512(Digest::of(b"left-pad").hex().repeat(2)),
+        fetched_at: FIRST,
+    };
+    // A public package is of no repository of the reader's.
+    let fetch = fetch.claim(Digest::of(b"left-pad 1.3.0"));
+    let fetch = HOST.signs(fetch.naming(&Origin::NONE, None).payload());
+
+    let refused = SeamError::refused(
+        &Source::new(Seam::Policy, "file"),
+        Why::NotApprover {
+            channel: ChannelId::new(Some(shop.clone()), ChannelName::new("stable")),
+            asker: SignerId::new("eve"),
+            approvers: vec![SignerId::new(ADA.signer)],
+            waits: None,
+        },
+        None,
+    );
+    let records = [
+        ("provenance", provenance.clone()),
+        ("rebuild", rebuild),
+        ("test", test.clone()),
+        ("run", run),
+        ("link", link.clone()),
+        ("promotion", moves[1].clone()),
+        ("report", signed(report.claim(revision.clone()))),
+        (
+            "policy_change",
+            ADA.signs(change.naming(&of(SHOP), None).payload()),
+        ),
+        (
+            "policy_landing",
+            signed(landing.claim(file_of_policy, revision.clone())),
+        ),
+        ("layout_policy", signed(layout)),
+        ("fetch", fetch),
+    ];
+    let mut files: Vec<(String, Vec<u8>)> = records
+        .iter()
+        .map(|(kind, envelope)| {
+            let read = entries(std::slice::from_ref(envelope));
+            (format!("{kind}.json"), pretty(&read[0]))
+        })
+        .collect();
+    let error = timber_seams::error::answer_json::<()>(&Err(refused));
+    files.push(("error.json".into(), pretty(&error)));
     files
 }

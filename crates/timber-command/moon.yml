@@ -35,11 +35,14 @@ tasks:
     command: 'cargo build -p timber-command --features tools --example timber'
     env: {CARGO_TARGET_DIR: 'target/test-files'}
     options: {cache: false, runInCI: false, runFromWorkspaceRoot: true}
-  # Writes the example of a version's proof that the site shows and its cases
-  # again, the one that a workflow signed with new keys each time. By hand, and
-  # in no layer.
-  proof-example:
-    script: 'cargo run -p timber-verify --example version_proof && cargo run -p timber-command --example workflow_proof'
+  # Writes every example file that timber makes: the version's proof that the
+  # site shows and its cases, one record of each kind and one error, the
+  # exports and the followed channels that timber-verify's tests replay, and
+  # the documents of herdr's plugin. Most are signed with new keys each time.
+  # By hand, and in no layer.
+  examples:
+    script: 'cargo run -p timber-verify --example version_proof && cargo run -p timber-command --example workflow_proof && cargo test -p timber-verify --test verify each_example_answers_as_written && cargo test -p timber-command --test profiles each_example_channel_is_one_written_here && cargo test -p timber-command --features tools --test end_to_end renders_are_the_binarys_own'
+    env: {TIMBER_VERIFY_EXPORTS: 'write', TIMBER_VERIFY_CHANNELS: 'write', TIMBER_HERDR_DOCS: 'write'}
     options: {cache: false, runInCI: false, runFromWorkspaceRoot: true}
   # What each task that runs the program `tests/end_to_end` reads, which it
   # extends with what its own tests read. It runs nothing. A task whose tests
