@@ -7,6 +7,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::sync::Barrier;
 use std::time::Duration;
 
@@ -23,7 +25,7 @@ use timber_seams::{
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
-const SUBJECT: &str = "io.github.agentplot.timber.subject";
+const SUBJECT: &str = "dev.timber.subject";
 
 /// The moment every layout's clock answers in these scenarios.
 const AT: u64 = 1_793_000_000;
@@ -118,12 +120,19 @@ fn refused(answer: SeamResult<impl std::fmt::Debug>) -> Why {
 struct LayoutRig {
     dir: TempDir,
     layout: Layout,
+    clock: Arc<AtomicU64>,
 }
 
 impl LayoutRig {
     fn new() -> Self {
         let (dir, layout) = fresh();
-        LayoutRig { dir, layout }
+        let clock = Arc::new(AtomicU64::new(AT));
+        let read = clock.clone();
+        LayoutRig {
+            dir,
+            layout: layout.with_clock(move || read.load(Ordering::Relaxed)),
+            clock,
+        }
     }
 }
 
@@ -162,9 +171,13 @@ impl StoreRig for LayoutRig {
         true
     }
 
-    /// The layout's clock, fixed at [`AT`].
+    /// The layout's clock, from [`AT`].
     fn now(&self) -> u64 {
-        AT
+        self.clock.load(Ordering::Relaxed)
+    }
+
+    fn later(&self) {
+        self.clock.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -309,7 +322,7 @@ fn an_artifact_a_registry_can_read() {
     assert_eq!(json["mediaType"], IMAGE_MANIFEST);
     assert_eq!(
         json["artifactType"],
-        "application/vnd.agentplot.timber.artifact.npm"
+        "application/vnd.timber.artifact.npm.v1"
     );
     let named: Vec<&Value> = std::iter::once(&json["config"])
         .chain(json["layers"].as_array().unwrap())
@@ -323,7 +336,7 @@ fn an_artifact_a_registry_can_read() {
     }
     assert_eq!(
         json["config"]["mediaType"],
-        "application/vnd.agentplot.timber.meta.v1+json"
+        "application/vnd.timber.meta.v1+json"
     );
     assert_eq!(json["layers"][0]["digest"], Digest::of(b"site").as_str());
     assert_eq!(
@@ -332,7 +345,7 @@ fn an_artifact_a_registry_can_read() {
             "mediaType": IMAGE_MANIFEST,
             "digest": put.digest,
             "size": bytes.len(),
-            "artifactType": "application/vnd.agentplot.timber.artifact.npm",
+            "artifactType": "application/vnd.timber.artifact.npm.v1",
         })]
     );
 }

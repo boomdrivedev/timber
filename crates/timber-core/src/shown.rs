@@ -14,6 +14,7 @@ use timber_verify::checking::Versions;
 use timber_verify::run::Run;
 
 use crate::check::{self, Gathered, Subject};
+use crate::names;
 use crate::promotion::{head_move, held};
 use crate::{is_of_notes, newest, reporters, tell, History, Landed, Newest, Provenance, LOCAL};
 
@@ -169,6 +170,7 @@ impl Checked<'_, '_> {
             self.installation,
             &self.component.name,
             &reporters,
+            None,
         ) {
             Ok(counted) => Ok(Some(counted.newest)),
             Err(SeamError::Absent(_)) => Ok(None),
@@ -218,6 +220,10 @@ impl Checked<'_, '_> {
         let revision = self.gathered.located()?.landed.revision();
         let signers = self.seams.policy.signers(self.at_head.revision())?;
         let mut built: Vec<BuiltBy> = Vec::new();
+        let read_for = names::ReadFor {
+            repository: self.gathered.checking().repository,
+            component: Some(&self.component.name),
+        };
         for artifact in self.gathered.index(self.index)?.artifacts() {
             for envelope in self.gathered.claims_of(&artifact.digest)? {
                 let Some(claim) = Claim::from_envelope(&envelope) else {
@@ -236,6 +242,7 @@ impl Checked<'_, '_> {
                     &envelope,
                     Some(claim.kind),
                 )?;
+                let told = names::hold(told, &envelope, &read_for)?;
                 let (true, Some(signer)) = (told.counts, told.made_by) else {
                     continue;
                 };

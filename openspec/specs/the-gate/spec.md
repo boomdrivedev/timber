@@ -30,6 +30,8 @@ one other, whose tests start no process
 `timber-command`, whose tree id is fixed, so a commit builds no test of
 the command line again
 (`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree`).
+A test SHALL refuse an example that is not built, or that is older than
+a file it was built from, naming the command that builds it.
 The program's own crate, `timber`, SHALL hold one test, which runs its
 binary once.
 
@@ -37,6 +39,11 @@ binary once.
 
 - **WHEN** `moon run command:tools` runs with no example built
 - **THEN** it builds the example `timber` first, and each test that starts timber starts that example
+
+#### Scenario: An example of older code
+
+- **WHEN** a source of `timber-command` changes and `cargo test -p timber-command --features tools --test end_to_end` runs with the example built before
+- **THEN** each test that starts timber fails, naming the file that changed and the command that builds the example
 
 ### Requirement: A live run is a module of end_to_end, run by hand alone
 
@@ -222,7 +229,7 @@ lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `#check-tools`, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast` and `#check-tools`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
 
 #### Scenario: The static checks
 

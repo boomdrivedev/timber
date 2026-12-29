@@ -1,0 +1,66 @@
+{
+  "answer": "ok",
+  "value": {
+    "stores": [
+      {
+        "answer": "ok",
+        "value": {
+          "file": "timber_d1.json",
+          "store": "timber_d1",
+          "class": "TimberStore",
+          "chain": {
+            "before": 0,
+            "last": 5,
+            "answer": "holds"
+          },
+          "heads": [
+            {
+              "size": 5,
+              "root": "8b11c5398c91330da41c7c0a3c4a3bca7c9eef8b6f389b996686dcd0f67f6037",
+              "answer": "holds"
+            }
+          ],
+          "included": [],
+          "steps": {
+            "checked": [
+              {
+                "event": 2,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:dff46d01e3e9f362212b9b71617dbc117ea3e821c84b8e6345fb9173deb7e7fc",
+                "made_by": "ops",
+                "answer": "holds"
+              },
+              {
+                "event": 3,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:56f04df33702825421af46bbc11ff799bbffbb87d59bfef3d8cbc025da725e7d",
+                "answer": "fails",
+                "why": "its claim names the repository https://github.com/acme/site, and its event is of acme/shop"
+              },
+              {
+                "event": 4,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:7e20477b56f4a524e00cf3bb55bf08a3f8a922da2e602eb21f72b0aa491e4f4c",
+                "answer": "fails",
+                "why": "its claim says that its repository has no address, and its event is of acme/shop"
+              },
+              {
+                "event": 5,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:6e298f535613a5b25e47cb7ee3a2df9f696d7e27d3a07d93e18e6d44702cd3d4",
+                "made_by": "ops",
+                "answer": "holds"
+              }
+            ]
+          },
+          "holds": false
+        }
+      }
+    ],
+    "holds": false
+  }
+}

@@ -8,8 +8,7 @@ use std::io::Read as _;
 use std::time::Duration;
 
 use timber_core::{History, Visibility};
-use timber_seams::{Branch, SeamError, SeamResult, Source};
-use url::Url;
+use timber_seams::{Branch, Remote, SeamError, SeamResult, Source};
 
 /// How long the remote has to answer.
 const WITHIN: Duration = Duration::from_secs(10);
@@ -40,10 +39,10 @@ fn of(remote: &str, address: &str) -> SeamResult<Visibility> {
         let what = "whether anyone can read its repository";
         Err(SeamError::unreadable(&source, what, Some(said)))
     };
-    let web = match web(address) {
-        At::Path => return Ok(Visibility::Private),
-        At::Web(web) => web,
-        At::Neither => return unknown("its address names no page of the web to ask".into()),
+    let web = match Remote::read(address) {
+        Remote::Path => return Ok(Visibility::Private),
+        Remote::Web(web) => web,
+        Remote::Neither => return unknown("its address names no page of the web to ask".into()),
     };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(WITHIN))
@@ -84,64 +83,6 @@ fn lists_refs(start: &[u8]) -> bool {
     }
     let id = start.iter().take_while(|b| b.is_ascii_hexdigit()).count();
     matches!(id, 40 | 64) && start[id..].starts_with(b"\trefs/")
-}
-
-/// Where a remote's address says its repository is.
-#[derive(Debug, PartialEq, Eq)]
-enum At {
-    /// On this computer's own disks.
-    Path,
-    /// At an address of the web, with no user, query or end `/`.
-    Web(String),
-    /// Behind a helper of git's own, which names no address.
-    Neither,
-}
-
-/// Where `address` says a repository is. An SSH address is at the same
-/// host and path over HTTPS, on HTTPS's own port, and an address of the
-/// web is at itself.
-fn web(address: &str) -> At {
-    if address.contains("::") && !address.contains("://[") {
-        return At::Neither;
-    }
-    let Some((scheme, rest)) = address.split_once("://") else {
-        // `[user@]host:path`, where nothing before the colon is a folder.
-        return match address.split_once(':') {
-            Some((host, path)) if !host.is_empty() && !host.contains('/') => {
-                let host = host.rsplit('@').next().unwrap_or(host);
-                parsed(&format!("https://{host}/{}", path.trim_start_matches('/')))
-            }
-            _ => At::Path,
-        };
-    };
-    match scheme.to_ascii_lowercase().as_str() {
-        "file" => At::Path,
-        "http" | "https" => parsed(address),
-        "ssh" | "git" | "git+ssh" | "ssh+git" => match parsed(&format!("https://{rest}")) {
-            At::Web(web) => match Url::parse(&web) {
-                Ok(mut url) => {
-                    let _ = url.set_port(None);
-                    At::Web(url.as_str().trim_end_matches('/').to_string())
-                }
-                Err(_) => At::Neither,
-            },
-            at => at,
-        },
-        _ => At::Neither,
-    }
-}
-
-/// `address` with no user, token, query or end `/`.
-fn parsed(address: &str) -> At {
-    let Ok(mut url) = Url::parse(address) else {
-        return At::Neither;
-    };
-    if url.set_username("").is_err() || url.set_password(None).is_err() {
-        return At::Neither;
-    }
-    url.set_query(None);
-    url.set_fragment(None);
-    At::Web(url.as_str().trim_end_matches('/').to_string())
 }
 
 #[cfg(test)]
@@ -212,12 +153,12 @@ mod tests {
             "ssh://git@forge.example/acme/site.git",
             "ssh://git@forge.example:2222/acme/site.git/",
         ] {
-            let web = web(address);
-            let expected = At::Web("https://forge.example/acme/site.git".into());
+            let web = Remote::read(address);
+            let expected = Remote::Web("https://forge.example/acme/site.git".into());
             assert_eq!(web, expected, "{address}");
         }
         let kept = "https://forge.example:8443/acme/site";
-        assert_eq!(web(kept), At::Web(kept.into()));
+        assert_eq!(Remote::read(kept), Remote::Web(kept.into()));
     }
 
     #[test]
@@ -242,7 +183,7 @@ mod tests {
             "./a:b",
             "file:///srv/git/site",
         ] {
-            assert_eq!(web(address), At::Path, "{address}");
+            assert_eq!(Remote::read(address), Remote::Path, "{address}");
             assert_eq!(of("origin", address), Ok(Visibility::Private));
         }
     }

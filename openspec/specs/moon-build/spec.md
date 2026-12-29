@@ -77,6 +77,17 @@ core.10).
 - **WHEN** the archive of an output's task hash, made on another host, is placed in the outputs directory of the checkout the build is bound over, and ensure is asked for that output at the revision in a repository where the task has never run
 - **THEN** moon answers the task from its cache without running its command, and the output's declared files hold the bytes the other host's build wrote
 
+### Requirement: moon runs with no setting of the host's environment
+
+Ensure SHALL run moon with no `MOON_*` variable of timber's own
+environment but `MOON_BUILTIN_REGISTRY_NAMESPACE`, which says where
+moon's own plugins come from and sets nothing of the repository's.
+
+#### Scenario: A computer that holds none of moon's plugins
+
+- **WHEN** ensure runs moon where timber's environment sets `MOON_BUILTIN_REGISTRY_NAMESPACE`, `MOON_HOME` and `MOON_CACHE`
+- **THEN** moon's environment holds `MOON_BUILTIN_REGISTRY_NAMESPACE` with its value, and neither of the other two
+
 ### Requirement: Report reads moon's own record
 
 Report SHALL answer, for an output at a revision, the hash moon gave its
@@ -210,8 +221,8 @@ checkout and restores an output
 
 ### Requirement: Restore takes an output from its rendered archive
 
-Restore SHALL answer, for an output at a revision and a build identity,
-that build identity, a pass, and the files that the archive of that hash
+Restore SHALL answer, for an output at a revision and a cache entry, the
+entry's build identity, a pass, and the files that the archive of that hash
 in moon's outputs directory holds outside `.moon/`, each written from the
 archive into the revision's checkout over what is there, with no run of
 moon. Where the directory holds no archive of the hash, or the archive
@@ -232,6 +243,17 @@ output.
 
 - **WHEN** the archive of the hash holds moon's logs and no other file
 - **THEN** the answer is absent naming the output
+
+### Requirement: Restore writes the files of its entry's bytes alone
+
+Restore SHALL refuse an archive whose bytes are not those of the entry it is
+given, naming both digests, before a file is written, and SHALL write each
+file from the bytes that it compared.
+
+#### Scenario: An archive of other bytes than the entry's
+
+- **WHEN** the archive of the hash is written again with other files after its entry was rendered, and restore is asked with that entry
+- **THEN** restore is refused naming the archive's digest and the entry's, and nothing is written in the checkout
 
 ### Requirement: Restore writes nothing outside the checkout
 

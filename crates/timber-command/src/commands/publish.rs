@@ -18,7 +18,11 @@
 //!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
-//! core's answer carries it; then the policy it handed the drive store, by its
+//! core's answer carries it; then, where the store moved, the store left,
+//! the store bound and how many cache entries it carried and found held
+//! already, with a line for each the store left did not hold
+//! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store);
+//! then the policy it handed the drive store, by its
 //! revision and how many installations and channels it declares, or why
 //! it handed none (timbers-records-are-events-of-its-store-for-each-drive);
 //! then, where the landing named the revision whose gate judged it, that
@@ -39,11 +43,12 @@ use clap::Args;
 use ssh_key::rand_core::{OsRng, RngCore as _};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
 use timber_core::{
-    answer_json, publish, Ask, DeclaredAt, Declares, Publish, Published, Said, Unsaid, LOCAL,
+    answer_json, publish, Ask, DeclaredAt, Declares, Moved, MovedEntry, Publish, Published, Said,
+    Unsaid, LOCAL,
 };
 use timber_seams::{printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, Source};
 
-use crate::commands::now;
+use crate::commands::{asked, now};
 use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
@@ -74,12 +79,32 @@ pub fn run(
 ) -> i32 {
     let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
-    let _ = if args.json {
-        json(out, &answer, drive)
-    } else {
-        text(out, &answer).and_then(|()| render::drive_line(out, drive))
-    };
+    let _ = rendered(
+        out,
+        args.json,
+        &answer,
+        drive,
+        &render::warnings_of(binding),
+    );
     exit(&answer)
+}
+
+/// The answer as text or as one JSON document, with the words of each
+/// store's head its writes left out of the ledger.
+fn rendered(
+    out: &mut dyn Write,
+    json_wanted: bool,
+    answer: &SeamResult<Publish>,
+    drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
+) -> io::Result<()> {
+    if json_wanted {
+        json(out, answer, drive, warnings)
+    } else {
+        text(out, answer)
+            .and_then(|()| render::warning_lines(out, warnings))
+            .and_then(|()| render::drive_line(out, drive))
+    }
 }
 
 /// The exit of a publish: the worst of its components' answers, its
@@ -114,13 +139,16 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         )
     })?;
     let branch = Branch::new(&args.branch);
+    let revision = history.resolve(&args.revision)?;
+    let component = args.component.as_ref().map(ComponentName::new);
+    asked::publish(binding, &history, &branch, &revision, component.as_ref())?;
     let ask = Ask {
         visibility: visibility::read(&history, &branch),
         drive: args.drive.clone(),
         fresh_mark: fresh_mark()?,
         branch,
-        revision: history.resolve(&args.revision)?,
-        component: args.component.as_ref().map(ComponentName::new),
+        revision,
+        component,
         signer,
         store: binding.store.clone(),
         tree: tree.display().to_string(),
@@ -149,9 +177,11 @@ fn json(
     out: &mut dyn Write,
     answer: &SeamResult<Publish>,
     drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
 ) -> io::Result<()> {
     let mut value = answer_json(answer);
     render::in_drive(&mut value, drive);
+    render::with_warnings(&mut value, warnings);
     render::document(out, &value)
 }
 
@@ -191,6 +221,24 @@ fn root(out: &mut dyn Write, rooted: &Rooted) -> io::Result<()> {
                 "  {} made at {}, its head {}",
                 channel.channel, channel.index, channel.head
             )?;
+        }
+    }
+    Ok(())
+}
+
+/// The move of the store a publish read: the store left, the store
+/// bound and how many entries were carried and held already, then a line
+/// per entry the store left did not hold.
+fn moved(out: &mut dyn Write, moved: &Moved) -> io::Result<()> {
+    let (carried, held) = moved.counts();
+    writeln!(
+        out,
+        "carried the cache from {} to {}: {carried} carried, {held} held already",
+        moved.from.profile, moved.to.profile
+    )?;
+    for (build, entry) in &moved.entries {
+        if *entry == MovedEntry::NotHeld {
+            writeln!(out, "  {build} not held in {}", moved.from.profile)?;
         }
     }
     Ok(())
@@ -271,6 +319,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
     };
     if let Some(rooted) = &publish.rooted {
         root(out, rooted)?;
+    }
+    if let Some(carried) = &publish.moved {
+        moved(out, carried)?;
     }
     match &publish.policy {
         Ok(policy) => writeln!(
@@ -385,6 +436,7 @@ mod tests {
             revision: Revision::new("4f2a9c1"),
             installations: vec![],
             channels: vec![],
+            waits: vec![],
         }
     }
 
@@ -409,6 +461,7 @@ mod tests {
         );
         Publish {
             rooted: None,
+            moved: None,
             policy: Ok(nothing()),
             components: if declared { vec![unchanged()] } else { vec![] },
             declarations,
@@ -425,6 +478,7 @@ mod tests {
     fn printed(rooted: Rooted) -> String {
         written(Publish {
             rooted: Some(rooted),
+            moved: None,
             policy: Ok(nothing()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -441,6 +495,51 @@ mod tests {
                 last: Some("lib-v0.1.0".into()),
             }),
         )
+    }
+
+    /// A publish whose head was left out of the ledger warns of it after
+    /// its answer and before its drive's line as text, and as JSON names
+    /// it among the document's `warnings`; one whose writes left none out
+    /// names no warning in either (store-heads: The host's machine key
+    /// signs each head).
+    #[test]
+    fn a_heads_warning_is_written_after_the_answer_as_text_and_as_json() {
+        let publish = Publish {
+            rooted: None,
+            moved: None,
+            policy: Ok(nothing()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
+            components: vec![unchanged()],
+        };
+        let warning = "the head of timber_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber init --key <owner key>";
+        let drive = weir_resident::store::DriveId::new("local").unwrap();
+        let shown = |json_wanted: bool, warnings: &[String]| {
+            let mut out = Vec::new();
+            rendered(
+                &mut out,
+                json_wanted,
+                &Ok(publish.clone()),
+                Some(&drive),
+                warnings,
+            )
+            .unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let warned = [warning.to_string()];
+        let text = shown(false, &warned);
+        assert!(
+            text.ends_with(&format!("warning: {warning}\ndrive local\n")),
+            "{text}"
+        );
+        assert!(text.starts_with(&written(publish.clone())), "{text}");
+        let value: serde_json::Value = serde_json::from_str(&shown(true, &warned)).unwrap();
+        assert_eq!(value["warnings"], serde_json::json!([warning]));
+        assert_eq!(value["drive"], "local");
+
+        assert!(!shown(false, &[]).contains("warning:"));
+        let quiet: serde_json::Value = serde_json::from_str(&shown(true, &[])).unwrap();
+        assert_eq!(quiet.get("warnings"), None, "{quiet}");
     }
 
     #[test]
@@ -486,6 +585,7 @@ mod tests {
         };
         let publish = Publish {
             rooted: None,
+            moved: None,
             policy: Ok(nothing()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -613,16 +713,19 @@ mod tests {
             installation: InstallationName::new(name),
             channel: ChannelName::new("beta"),
             applied_by: None,
+            machine: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         };
         let channel = |name: &str| PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new(name),
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             policy: None,
             require: vec![],
             approvers: vec![],
+            followers_see: vec![],
         };
         let policy = DeclaredPolicy {
             installations: vec![installation("srv"), installation("web")],
@@ -633,6 +736,7 @@ mod tests {
             rooted: Some(Rooted::Recorded {
                 root: root("acme", "site"),
             }),
+            moved: None,
             policy: Ok(policy.clone()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -698,6 +802,7 @@ mod tests {
         );
         let publish = Publish {
             rooted: None,
+            moved: None,
             policy: Err(unreadable.clone()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -717,23 +822,19 @@ mod tests {
         assert_eq!(exit(&Ok(publish)), render::code(&unreadable));
     }
 
-    /// A policy the drive store refuses for a check it requires prints the
-    /// channel, the check and the reason in text and in JSON, and exits 1
-    /// though each component was published
+    /// A policy the drive store refuses prints the store's reason in text and
+    /// in JSON, and exits 1 though each component was published
     /// (absent-refused-and-unreadable-are-three-answers).
     #[test]
-    fn a_policy_refused_for_a_check_prints_its_reason_and_exits_1() {
+    fn a_policy_refused_prints_its_reason_and_exits_1() {
         let refused = SeamError::refused(
             &Source::new(Seam::DriveStore, "drive"),
-            timber_seams::Why::CheckNotKept {
-                component: ComponentName::new("lib"),
-                channel: ChannelName::new("stable"),
-                check: timber_seams::Check::new("cli:test-tools"),
-            },
-            None,
+            timber_seams::Why::Said,
+            Some("the store takes no policy now".into()),
         );
         let publish = Publish {
             rooted: None,
+            moved: None,
             policy: Err(refused),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -741,19 +842,15 @@ mod tests {
         };
         let text = written(publish.clone());
         for named in [
-            "stable of lib requires the check cli:test-tools",
-            "timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can",
+            "the store takes no policy now",
             "\nlib unchanged since lib-v0.1.0\n",
         ] {
             assert!(text.contains(named), "{named} is not in {text}");
         }
         let json = answer_json(&Ok(publish.clone()));
         let policy = &json["value"]["policy"];
-        assert_eq!(policy["answer"], "refused", "{json}");
-        assert_eq!(
-            policy["refused"]["why"]["check_not_kept"]["check"], "cli:test-tools",
-            "{json}"
-        );
+        assert_eq!(policy["error"]["kind"], "refused", "{json}");
+        assert_eq!(policy["error"]["why"], "said", "{json}");
         assert_eq!(exit(&Ok(publish)), 1);
     }
 
@@ -804,6 +901,58 @@ mod tests {
                  policy at 4f2a9c1: 0 installations, 0 channels\n\
                  no component was touched since its last release\n"
             )
+        );
+    }
+
+    /// A publish carries two entries, and one is not held in the store
+    /// left: the text names both stores, two entries carried, and the
+    /// build identity the store left did not hold, before the policy; and
+    /// the JSON carries the move as `moved`.
+    #[test]
+    fn publish_text_names_the_cache_it_carried() {
+        let from = Source::new(Seam::Store, "registry ghcr.io/acme");
+        let to = Source::new(Seam::Store, "registry registry.timber.dev/acme");
+        let carried = |what: &[u8]| MovedEntry::Carried {
+            digest: Digest::of(what),
+        };
+        let publish = Publish {
+            rooted: None,
+            moved: Some(Moved {
+                from,
+                to,
+                entries: vec![
+                    (
+                        timber_seams::BuildId::new("lib-docs@4f2a9c1"),
+                        carried(b"docs"),
+                    ),
+                    (
+                        timber_seams::BuildId::new("lib-pack@4f2a9c1"),
+                        carried(b"pack"),
+                    ),
+                    (
+                        timber_seams::BuildId::new("site@4f2a9c1"),
+                        MovedEntry::NotHeld,
+                    ),
+                ],
+            }),
+            policy: Ok(nothing()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
+            components: vec![unchanged()],
+        };
+        assert_eq!(
+            written(publish.clone()),
+            "carried the cache from registry ghcr.io/acme to registry registry.timber.dev/acme: \
+             2 carried, 0 held already\n\
+             \x20 site@4f2a9c1 not held in registry ghcr.io/acme\n\
+             policy at 4f2a9c1: 0 installations, 0 channels\n\
+             lib unchanged since lib-v0.1.0\n"
+        );
+        let json = answer_json(&Ok(publish));
+        assert_eq!(
+            json["value"]["moved"]["entries"][2],
+            serde_json::json!({ "build": "site@4f2a9c1", "entry": "not_held" }),
+            "{json}"
         );
     }
 

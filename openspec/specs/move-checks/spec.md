@@ -143,24 +143,18 @@ required claim names, within its reach (9, 13, 80, 116, core.7).
 A check SHALL judge an artifact as rendered when provenance attached to
 it, naming the version's revision, counts through a signer the claims
 each version requires name for a provenance (core.7), and each that so
-counts is of timber's build type for notes or, in the form of before,
-names no build identity (13, 134). Every other artifact SHALL be judged
+counts is of timber's build type for notes (13, 134). Every other artifact SHALL be judged
 as built. A check SHALL tell each artifact's making once, before any
 claim is counted, from the claims attached and the policy alone (29).
 
 #### Scenario: The notes judged as rendered
 
-- **WHEN** a version's notes carry `host`'s provenance naming no build, and the claims each version requires are provenance from `host`
+- **WHEN** a version's notes carry `host`'s provenance of the build type `https://timber.dev/build/notes/v1`, and the claims each version requires are provenance from `host`
 - **THEN** the notes are judged against the claims asked of every artifact alone
 
-#### Scenario: The notes in SLSA's layout
+#### Scenario: A notes' provenance from a signer the policy does not name
 
-- **WHEN** a version's notes carry `host`'s provenance of the build type `https://timber.dev/build/notes/v1`
-- **THEN** they are judged as rendered, as in the form of before
-
-#### Scenario: A build-less provenance from a signer the policy does not name
-
-- **WHEN** the only provenance an artifact carries that names no build was made by a signer the claims each version requires name for no provenance
+- **WHEN** the only provenance of the notes' build type that an artifact carries was made by a signer the claims each version requires name for no provenance
 - **THEN** the artifact is judged as built, and the move is refused naming the artifact and the first required claim it lacks
 
 #### Scenario: An output's provenance names its build
@@ -188,7 +182,7 @@ in the form any artifact's refusal takes (58).
 
 #### Scenario: The outputs' verdict wanting
 
-- **WHEN** the claims each version requires are a verdict of `test` of built artifacts alone, the notes carry `host`'s provenance naming no build, and the second output carries no `test` verdict
+- **WHEN** the claims each version requires are a verdict of `test` of built artifacts alone, the notes carry `host`'s provenance of the notes' build type, and the second output carries no `test` verdict
 - **THEN** the move is refused naming the second output and the required verdict, never the notes
 
 ### Requirement: An expired signer's claim does not count
@@ -240,7 +234,7 @@ never as a refusal (58, 59).
 
 A required rebuild claim SHALL count only where its maker is a signer
 other than the one whose provenance the artifact carries and the claim
-says the digests matched, in either form; no check SHALL make a rebuild
+says the digests matched; no check SHALL make a rebuild
 (30).
 
 #### Scenario: A rebuild by the offering host
@@ -267,26 +261,19 @@ artifact's provenance, for the check and build required (9, 13).
 
 A check SHALL sign, attach, put and move nothing: a move writes only its
 own promotion once its check counts the version, and a refused move only
-the refusal's record. No act SHALL sign an acceptance claim, and nothing
-SHALL record that a version carries every claim the policy requires
-(`timber-signs-under-the-public-catalogue-of-claim-kinds`). An
-acceptance already attached SHALL stay readable as made, and SHALL count
-for no claim and no check.
+the refusal's record. Nothing SHALL record that a version carries every
+claim the policy requires
+(`timber-signs-under-the-public-catalogue-of-claim-kinds`).
 
 #### Scenario: S3, the bytes the ones offered
 
 - **WHEN** `timber follow 0.2.0` moves `beta`
-- **THEN** the index holds one more claim, `beta`'s promotion, and no acceptance; every artifact's claims are as they were; the index and every artifact resolve to the digests the publish answered; and the store was asked for no put
+- **THEN** the index holds one more claim, `beta`'s promotion; every artifact's claims are as they were; the index and every artifact resolve to the digests the publish answered; and the store was asked for no put
 
 #### Scenario: S5, a refused version stays offered
 
 - **WHEN** the check of `beta`'s move refuses `0.2.0`
 - **THEN** the store was asked for no write, and `0.2.0` still reads by its digest with exactly the claims it was offered with
-
-#### Scenario: An acceptance already attached counts for nothing
-
-- **WHEN** `0.1.0`'s index carries an acceptance that the gate's signer made before this change, the claims each version requires are a verdict of `test` from `landing`, and `0.1.0` carries none
-- **THEN** a promotion of `stable` to `0.1.0` is refused naming the required verdict, and the acceptance stays attached as made
 
 ### Requirement: A move's signer is one the channel's policy names for its kind
 
@@ -296,8 +283,7 @@ channel's policy names for its kind, else refuse it naming both (9,
 channel's promoters, its cause a publish, reports where an `after`
 makes it, or requirements where it moves on them; for `person`, the
 members that may claim a promotion, none where it names teams, never of
-a channel an `after` makes. A move naming no asker's kind counts
-through none.
+a channel an `after` makes.
 
 #### Scenario: The policy's move by a signer that is no promoter
 
@@ -339,21 +325,6 @@ through none.
 - **WHEN** `second` is made by an installation's `after`, and the head of its chain is a move naming `person`
 - **THEN** an apply of an installation on `second` is refused naming the move's signer and `second`, and the target is asked to apply nothing
 
-#### Scenario: A host's move from before
-
-- **WHEN** the head of `stable`'s chain is a promotion `gate` signed before this change, naming no asker's kind, and the policy still lets `gate` claim a promotion
-- **THEN** an apply of an installation on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
-
-#### Scenario: A host's move whose signer the policy no longer names
-
-- **WHEN** the head of `stable`'s chain is a promotion `gate` signed before this change, naming no asker's kind, and the policy no longer lets `gate` claim a promotion
-- **THEN** an apply of an installation on `stable` is refused naming the head's claim, `gate` and that it names no asker's kind, and the target is asked to apply nothing
-
-#### Scenario: A promoter's move that names no kind, of a channel that waits on a person
-
-- **WHEN** `stable` is manual, names no approvers, lets `desk` alone among members sign a person's move of it and `main` as its promoter, and the head of its chain names no asker's kind and is signed by `main` in a run on the governed branch
-- **THEN** an apply of an installation on `stable` is refused naming the head's claim, `main` and that it names no asker's kind, and the target is asked to apply nothing
-
 #### Scenario: The policy's move on requirements of an auto channel bound to another
 
 - **WHEN** `stable` is auto and bound to `beta`, and the head of its chain is a move naming `ci` with requirements as its cause, signed by one of `stable`'s promoters
@@ -371,8 +342,7 @@ policy's move, with its cause, the publish by the version's revision and
 the index its name resolved to, or the reports by their digests;
 `person` for a person's move, which its ask writes and its member signs,
 with no cause (`a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
-A claim naming no asker's kind SHALL still be read, and SHALL count for
-no move.
+A statement naming no asker's kind SHALL read as no promotion.
 
 #### Scenario: The policy's move on a publish
 
@@ -387,12 +357,7 @@ no move.
 #### Scenario: A person's move
 
 - **WHEN** `timber promote 0.2.0 --to stable` asks a move of `stable`, `chuck` signs it, and `timber promote --signed` records it
-- **THEN** `stable`'s promotion names `person` as its asker's kind, no cause and no one who asked
-
-#### Scenario: A claim from before
-
-- **WHEN** `stable`'s chain holds a promotion the gate's signer made, which names no asker's kind
-- **THEN** the channel is read at the version that promotion moved it to and is not unreadable, and a check of that move refuses it
+- **THEN** `stable`'s promotion names `person` as its asker's kind and no cause
 
 ### Requirement: A move moves from where its predecessor moved to
 
@@ -433,9 +398,9 @@ attributable to the signer that made its provenance (9, S9,
 - **WHEN** a build host's key, which the policy lets claim provenance alone, signs a promotion of `beta` naming `ci`, and that promotion is the head of `beta`'s chain
 - **THEN** an apply of an installation on `beta` is refused naming the build host's signer and `beta`'s promoters, and the target is asked to apply nothing
 
-#### Scenario: A thief's acceptance on the index
+#### Scenario: A thief's promotion on the index
 
-- **WHEN** a build host's key signs an acceptance claim and attaches it to an offered index
+- **WHEN** a build host's key signs a promotion claim and attaches it to an offered index
 - **THEN** no check counts it, and the index's claims name the build host as the maker of its provenance and of the forged claim
 
 #### Scenario: A publish moves no channel
@@ -629,8 +594,10 @@ as last read SHALL serve, since a chain only grows.
 ### Requirement: Only the bound channel's moves that count open a channel
 
 A move of a channel that is bound to another SHALL count only by a move of
-the bound channel that counts itself: by its signer, its run and the version
-it moved from. `timber verify`, `timber status`, an apply and the move itself
+the bound channel that counts itself: by its signer, its run, its key and the
+version it moved from, and a person's move only once it counts for good
+(`act-standing`). A bound channel's move whose standing the host cannot read
+SHALL make the check unreadable. `timber verify`, `timber status`, an apply and the move itself
 SHALL count the bound channel's moves alike, and SHALL ask no build record of
 them.
 
@@ -638,6 +605,11 @@ them.
 
 - **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` was signed by no promoter of `beta`
 - **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and why it does not count, and `timber status` counts it for nothing
+
+#### Scenario: A person's move of beta that waits
+
+- **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` is `chuck`'s, which no head in the ledger holds
+- **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and that it waits, and it counts once a head that holds `chuck`'s move is in the ledger
 
 ### Requirement: A follower holds each move of a bound channel to the whole check
 
@@ -670,6 +642,11 @@ read it at the landed head
 - **WHEN** `stable` is bound to `beta`, `studio` moved `beta` to `0.1.0`, the landed head lists no `studio`, and `chuck` moves `stable` back to `0.1.0`
 - **THEN** the move is refused naming `studio` and the lines that list it again under `[signers.studio]`, and nothing is appended
 
+#### Scenario: A move back to what a dropped person moved
+
+- **WHEN** `stable` is bound to `beta`, `alice`, a person listed under `acme`, moved `beta` to `0.1.0`, `alice` is no counted approver at the landed head, which does not list `alice`, and `chuck` moves `stable` back to `0.1.0`
+- **THEN** the move is refused naming `alice` and `key = "<principal id>@acme"`, the line that lists `alice` again, and nothing is appended
+
 #### Scenario: A move back to what a dropped promoter built
 
 - **WHEN** `beta` is bound to no other, `runner` built `0.1.0`, `beta` held it, the landed head lists no `runner`, and `chuck` moves `beta` back to `0.1.0`
@@ -686,44 +663,38 @@ before SHALL count still (`a-lapsed-signers-signature-is-made-and-expired`).
 - **WHEN** `laptop`'s `ssh` line names a `valid-before` that has passed, and `laptop` runs `timber follow 0.2.0`
 - **THEN** `beta` is refused naming `laptop`, and nothing is appended
 
-### Requirement: Every check refuses a move that names no asker's kind
+### Requirement: Every check reads a move as a whole promotion
 
-Each check of a move SHALL refuse a promotion whose body names no
-asker's kind, naming the claim, the signer its envelope names and that
-it names no kind, before it tells the signature: an apply of a
-channel's head, the walk of a chain the drive store lacks by `timber follow`
-or `timber promote`, and a layout's admission of a version by a
-promotion (`offering-is-never-trusting`,
-`a-channel-move-is-signed-by-whoever-makes-it`). No check SHALL read it
-as a host's move.
+Each check of a move SHALL be unreadable, naming the claim, where the
+claim that it reads as a move holds no promotion of timber's form, one that
+names no asker's kind among them: an apply of a channel's head, and the walk
+of a chain the drive store lacks by `timber follow` or `timber promote`. A
+layout SHALL admit no version by such a claim
+(`offering-is-never-trusting`, `a-channel-move-is-signed-by-whoever-makes-it`).
+No check SHALL ask the signer seam to verify it.
 
-#### Scenario: One refusal for every check
+#### Scenario: A head that is no promotion
 
-- **WHEN** a promotion of `stable` names no asker's kind, signed by `gate`, which the policy lets claim a promotion, and it is met in turn as the head of the drive store's chain of `stable` that an apply checks, as the claim attached in the store that `timber promote` walks where the drive store holds none of `stable`, and as the one promotion on the index by which a layout admits its version
-- **THEN** the apply and the move are each refused naming that claim, `gate` and that it names no asker's kind, the layout refuses the version naming the promotion as the claim found wanting with words naming that claim, and nothing is signed, appended, applied or held
-
-#### Scenario: A kindless move refused before its signature is told
-
-- **WHEN** the head of `stable`'s chain names no asker's kind
-- **THEN** an apply of an installation on `stable` is refused naming that it names no asker's kind, and the signer seam was asked to verify nothing of it
+- **WHEN** the head of `stable`'s chain is a statement of the promotion's type that names no asker's kind
+- **THEN** an apply of an installation on `stable` is unreadable, naming that claim, and the signer seam was asked to verify nothing of it
 
 ### Requirement: A person's move counts only through a member's signature
 
 Each check SHALL count a `person` move only where the signer seam tells
-its signature as made by a member under a root the policy names, and
-SHALL refuse one made by a host key, a key service's key or a workflow
-identity, naming its signer and the channel, whatever list the signer
-is on (`only-the-gate-accepts-or-promotes`,
+its signature as made by a member whose key the ledger of a domain that
+the policy pins holds, and SHALL refuse one made by a host key, a key
+service's key or a workflow identity, naming its signer and the channel,
+whatever list the signer is on (`only-the-gate-accepts-or-promotes`,
 `a-yes-that-moves-a-channel-is-the-members-signed-ask`).
 
 #### Scenario: A member's move of stable
 
-- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member under `acme` that may sign a person's move of `stable`, signed, and every other check counts
-- **THEN** an apply of an installation on `stable` hands the target the head's version, and names `chuck` and the member `mbr_7Q2` as who asked
+- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member under `acme` that may sign a person's move of `stable`, signed and which counts for good, and every other check counts
+- **THEN** an apply of an installation on `stable` hands the target the head's version, and names `chuck` and the member `sha256:7c2f…` as who asked
 
-#### Scenario: A person's move a host key signed before
+#### Scenario: A person's move that a host key signed
 
-- **WHEN** the head of `stable`'s chain is a `person` move made before this change by `desk`, a signer the policy lists by a host key
+- **WHEN** the head of `stable`'s chain is a `person` move made by `desk`, a signer the policy lists by a host key
 - **THEN** an apply of an installation on `stable` is refused naming `desk` and `stable`, saying a person's move is signed by a member, and the target is asked nothing
 
 ### Requirement: A person's move of a channel bound to no other asks the build record
@@ -751,19 +722,18 @@ signature and on the version that the bound channel held.
 ### Requirement: A signed move recorded is a person's
 
 A signed move given to be recorded SHALL name `person` as its asker's
-kind. One naming another kind, or none, SHALL be refused naming the kind
-it names and saying a signed move recorded is a person's, and nothing
-SHALL be appended.
+kind. One naming another kind SHALL be refused naming the kind it names and
+saying a signed move recorded is a person's, and nothing SHALL be appended.
 
 #### Scenario: A signed move of the policy's kind
 
 - **WHEN** `timber promote --signed` is given a move naming `ci` as its asker's kind, which `chuck` signed
 - **THEN** it is refused naming `ci`, saying a signed move recorded is a person's, and nothing is appended
 
-#### Scenario: A signed move that names no kind
+#### Scenario: A signed statement that names no kind
 
-- **WHEN** `timber promote --signed` is given a move naming no asker's kind, which `chuck` signed
-- **THEN** it is refused saying it names no asker's kind and a signed move recorded is a person's, and nothing is appended
+- **WHEN** `timber promote --signed` is given a statement of the promotion's type naming no asker's kind, which `chuck` signed
+- **THEN** it is unreadable, saying that it holds no promotion claim of timber's form, and nothing is appended
 
 ### Requirement: A layout's admission counts a promotion through the checks of a move
 
@@ -887,7 +857,7 @@ it names (`a-soak-counts-the-versions-after-it`).
 
 #### Scenario: A refusal the check gave
 
-- **WHEN** an apply of `staging` is refused because the head of `beta`'s chain names no asker's kind, and its target is asked nothing
+- **WHEN** an apply of `staging` is refused because the policy names no signer of the head of `beta`'s chain, and its target is asked nothing
 - **THEN** no soak on `staging` ends
 
 ### Requirement: Each check judges a test and a soak as of the move's moment
@@ -1545,6 +1515,36 @@ TOML writes it.
 - **WHEN** the result was recorded under the signer `mac studio`
 - **THEN** its table is written `[signers."mac studio"]`
 
+### Requirement: A gate counts a person's move only once it counts for good
+
+A gate that moves a channel's name or applies an installation SHALL count
+a person's move only once the move counts for good (`act-standing`,
+`a-release-moves-only-on-a-yes-that-counts-for-good`). A move that waits
+SHALL be refused there, naming the store whose head it waits for, and one
+that counts for nothing SHALL be refused naming why. The signed policy that
+brought the move's signer SHALL count for good too. A policy's move that a
+workflow signed SHALL ask no ledger.
+
+#### Scenario: A move that waits
+
+- **WHEN** the head of `stable`'s chain is `chuck`'s move, which no head in the ledger holds, and an installation on `stable` is applied
+- **THEN** the apply is refused naming `chuck`'s move and the store's head it waits for, and the target is asked nothing
+
+#### Scenario: A move whose key was revoked first
+
+- **WHEN** the head of `stable`'s chain is `chuck`'s move, whose key's revocation is in the ledger before any head that holds it
+- **THEN** the apply is refused naming `chuck`, the key's fingerprint and the revocation's entry
+
+#### Scenario: The policy's move
+
+- **WHEN** the head of `beta`'s chain is the policy's move `main` signed in a run, on a host with no ledger
+- **THEN** the move is counted, and the keys' seam is asked nothing
+
+#### Scenario: A signer whom a waiting change brought
+
+- **WHEN** `timber verify` or `timber status` reads `alice`'s move of `stable`, and the signed policy that added `alice` waits for its store's head
+- **THEN** the move does not count there, as an apply does not count it
+
 ### Requirement: A file is the one that its landing's signed result names
 
 Where the landing commit of a version's revision names a signed result, a
@@ -1622,6 +1622,87 @@ none there.
 - **WHEN** the provenance of `main`, a workflow, names no signed result
 - **THEN** the promotion counts by its signer and the build record alone
 
+### Requirement: A person's key signs no move of the policy
+
+Where the policy lists the signer of a policy's move by a key, an SSH key or
+a key in a key service, and a trust domain that the policy at the landed
+head pins holds that key for an owner or a member, every check of the move
+SHALL refuse it, naming the signer, the key's fingerprint and the person,
+before a target is asked anything and before the move is appended
+(`who-signed-is-read-from-the-key`).
+
+#### Scenario: A key that the ledger holds for a person
+
+- **WHEN** `[signers.laptop]` lists by `ssh` the key that `acme`'s domain holds for the member `chuck`, and `laptop` signed the move at `beta`'s head
+- **THEN** an apply is refused naming `laptop`, the key and `chuck`'s principal, and the target is asked nothing
+
+#### Scenario: A machine's key listed
+
+- **WHEN** the domain holds the listed key for a machine
+- **THEN** the move counts as the policy says
+
+### Requirement: The policy's move is signed by a key that still stands
+
+The policy says whom a channel trusts, and the ledger whether that key still
+stands (`who-signed-is-read-from-the-key`). A new move of the policy SHALL be
+refused naming its signer, with nothing appended, where a trust domain that
+the policy at the landed head pins holds the signer's key as revoked, or
+where the key is past the `valid-before` of its line or disabled in its key
+service. An SSH key and a key in a key service SHALL be told alike.
+
+#### Scenario: A new move by a revoked key
+
+- **WHEN** `[signers.studio]` lists by `ssh` a key that `acme`'s domain holds as revoked at entry 28, and `timber follow 0.2.0` runs on the host that signs as `studio`
+- **THEN** `beta`'s answer is refused naming `studio`, the key and entry 28, and nothing is appended
+
+#### Scenario: A new move by a revoked key in KMS
+
+- **WHEN** `[signers.release]` lists a KMS key by its ARN, whose public half the domain holds as revoked, and `release` signs a move
+- **THEN** the move is refused as `studio`'s is
+
+#### Scenario: A new move by a key past its valid-before
+
+- **WHEN** `studio`'s line names a `valid-before` that has passed, and `studio` signs a move
+- **THEN** the move is refused saying that the listing `[signers.studio]` has ended, and nothing is appended
+
+### Requirement: An earlier move of the policy counts by a head before its key's revocation
+
+A move of the policy whose key was revoked since SHALL count where a head
+that holds it, of the store's own tree, is in the ledger before the
+revocation (`act-standing`), and SHALL be refused otherwise, naming the
+signer, the key's fingerprint and the revocation's entry. An earlier move by
+a key that is now past its `valid-before` SHALL count.
+
+#### Scenario: An earlier move held before the revocation
+
+- **WHEN** `studio`'s move of `beta` is held by a head at entry 20, and its key was revoked at entry 28
+- **THEN** an apply of `beta`'s head counts the move
+
+#### Scenario: An earlier move that no head holds
+
+- **WHEN** no head in the ledger before entry 28 holds `studio`'s move
+- **THEN** an apply of it is refused naming `studio`, the key and entry 28, and the target is asked nothing
+
+### Requirement: The policy alone says who signs its moves where no ledger holds the key
+
+A key that no pinned domain holds SHALL count by the policy alone. So SHALL
+one on a host that holds no copy of a pinned domain's ledger, as a CI job
+holds none of an account's, and there the act's answer SHALL warn that a
+revocation of the key can't be seen, naming the signer and the domain. A
+ledger that the host holds and can't read SHALL make the check unreadable.
+A person's move, and a policy's move that a workflow signed, SHALL ask no
+ledger for this.
+
+#### Scenario: A CI job's apply
+
+- **WHEN** a CI job, which holds no copy of an account's ledger, applies a move of `beta` that a listed `ssh` key signed
+- **THEN** the move counts as the policy says, and the answer warns that a revocation of the key can't be seen there
+
+#### Scenario: A ledger that can't be read
+
+- **WHEN** the host holds the pinned domain's ledger, and its read fails
+- **THEN** the check is unreadable naming the ledger, and the target is asked nothing
+
 ### Requirement: A policy that lists no key to promote reads as before
 
 Where no promoter of a channel is listed by a key, each refusal of a move's
@@ -1674,7 +1755,7 @@ naming its signer by another name than the reader's policy does
 - **WHEN** a promoter's `ci` move or provenance states a confined executor
 - **THEN** it counts just where the same claim stating an open executor counts
 
-#### Scenario: Claims made before the statement
+#### Scenario: Claims that state no executor
 
 - **WHEN** a version and its move by a promoter state no executor
-- **THEN** they count as they did
+- **THEN** they count just where the same claims stating an open executor count

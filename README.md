@@ -40,9 +40,12 @@ your account.
   offers the cache entries they name.
 - **verify.** Says which signer the policy names made each claim on a
   version, and whether each counts.
-- **push.** Writes the cache entries a landing's build left on this
-  host to the store after the landing; with `--left`, those a check
-  job's run left, before it.
+- **push.** Writes cache entries to the store. The merge queue ends each
+  run with it, by `[cache] push = "timber push {folder}"` in
+  `.config/sluice.toml`, and hands it the files that the run's passed
+  checks made. By hand, `timber push <revision>` writes those a landing's
+  build left in this checkout, and `--left` those its run left before a
+  landing.
 - **sync.** Renders into a checkout the cache entries a landed
   revision's verdicts name, where moon reads them, and each layout of
   the versions its lockfiles pin that the policy admits, refusing the
@@ -74,6 +77,27 @@ your account.
 - **status.** Where each channel is and the chain that put it there,
   and what each installation runs and should run, read on any machine.
 - **policy.** The policy in force at the branch's landed head.
+- **init.** With no cloud, makes the host's local trust domain: its
+  first entry registers the owner's key, a security key or a plain SSH
+  key, signed by that key, and it registers the owner's second key,
+  signed by the first and by itself. It prints the `[roots]` table that
+  pins the domain in the policy, which the owner lands through the merge
+  gate, and warns while one key signs as an owner.
+- **keys.** Lists every key of every principal of the host's local trust
+  domain, the owner's and each machine's, and beneath each key its
+  registration and any revocation, each change with its entry, its time
+  and the key that signed it, each entry counted only with the domain's
+  proof. `keys add --me` registers the owner's next key, signed by a
+  standing owner key and by itself, and `keys add --machine` a machine's
+  SSH key or key in AWS KMS, signed by an owner's key; one of the two
+  flags is always given. `keys revoke` revokes a key by its
+  fingerprint. It warns while fewer than two keys sign as an owner.
+- **ledger stores.** Lists each store whose signed head the host's
+  trust domain's ledger holds: after each write to its store for a
+  drive, timber writes the store's head there, signed by the host's
+  machine key, and the command shows each store's newest head, its size,
+  root, entry, time and the machine that signed it, and each head that
+  counts for nothing with why. It binds nothing and writes nothing.
 - **rebuild.** Makes the host's record of what it published again from
   the store and git.
 
@@ -128,7 +152,9 @@ files it was built from, by git's id of their tree, and no commit, so two
 commits of the same files give the same binary. Main's gate builds the three archives, the
 Linux ones `timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`
 and the macOS one `timber-aarch64-darwin.tar.gz`, each on its own system
-on timber's pool of GitHub runners, and the site's archive. The one job of `.github/workflows/timber.yml` publishes each
+on timber's pool of GitHub runners, and the site's archive. These builds are off in main's gate since 28 December
+2026, until a Sluice that gives the new address of moon's plugins runs in
+GitHub's jobs. The one job of `.github/workflows/timber.yml` publishes each
 landing of `main` from those builds and follows the version, which moves
 `beta`, and deploys the site to its Worker. timber's GitHub release
 follows `beta`, so each beta version has its GitHub release, with the three

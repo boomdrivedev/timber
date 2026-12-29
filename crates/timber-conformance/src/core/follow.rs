@@ -168,7 +168,7 @@ pub(crate) fn follows(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims,
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },
@@ -322,7 +322,7 @@ fn an_auto_channel_bound_to_another(world: &FakeWorld) {
             Audience::Channel(channel(name)),
             Required::Channel {
                 claims: vec![],
-                bound_to: Some(ChannelName::new(BETA)),
+                promotes_from: Some(ChannelName::new(BETA)),
                 promoted_by: vec![host()],
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
@@ -405,7 +405,7 @@ fn beta_promoted_by_ci(world: &FakeWorld) {
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
@@ -435,15 +435,6 @@ fn held(world: &FakeWorld, published: &Published) -> Vec<Vec<Envelope>> {
         .collect()
 }
 
-/// Whether any claim of `published`'s digests is an acceptance.
-fn holds_an_acceptance(world: &FakeWorld, published: &Published) -> bool {
-    held(world, published)
-        .iter()
-        .flatten()
-        .filter_map(Claim::from_envelope)
-        .any(|c| c.kind == ClaimKind::Acceptance)
-}
-
 fn beta_unmoved(world: &FakeWorld) {
     assert!(
         world.fakes.store.resolve(&channel_name(&beta())).is_err(),
@@ -456,12 +447,8 @@ fn beta_unmoved(world: &FakeWorld) {
 }
 
 fn nothing_moves_before_the_policys_move(world: &FakeWorld) {
-    let published = offered_under(world, each_version());
+    offered_under(world, each_version());
     beta_unmoved(world);
-    assert!(
-        !holds_an_acceptance(world, &published),
-        "the publish attached an acceptance"
-    );
     let promotions = world
         .writes()
         .into_iter()
@@ -504,7 +491,7 @@ fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
     );
     let promotion =
         Promotion::of(&Claim::from_envelope(&chain[0]).expect("a claim")).expect("a promotion");
-    assert_eq!(promotion.asker, Some(Asker::Ci));
+    assert_eq!(promotion.asker, Asker::Ci);
     assert_eq!(
         promotion.cause,
         Some(Cause::Publish {
@@ -523,10 +510,6 @@ fn a_version_a_publish_offered_moves_beta(world: &FakeWorld) {
         "the promotion is not attached to the index"
     );
     assert_eq!(now[1..], before[1..], "an artifact's claims changed");
-    assert!(
-        !holds_an_acceptance(world, &published),
-        "an acceptance was attached"
-    );
     let appended = world
         .drive_store_calls()
         .iter()
@@ -635,7 +618,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
         Audience::Channel(stable),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![
                 named(CI, &[ClaimKind::Promotion], &[]),
                 crate::world::builder(),
@@ -767,7 +750,7 @@ fn stable_soaking(world: &FakeWorld, held: &[(String, Digest)]) -> Vec<Envelope>
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![crate::core::check::soak_of_staging("48h")],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },
@@ -814,11 +797,7 @@ fn stable_one_soak_behind_beta(world: &FakeWorld) {
         .and_then(Claim::from_envelope)
         .and_then(|c| Promotion::of(&c))
         .expect("stable's move is its chain's");
-    assert_eq!(
-        made.asker,
-        Some(Asker::Ci),
-        "stable's move names another kind"
-    );
+    assert_eq!(made.asker, Asker::Ci, "stable's move names another kind");
     assert_eq!(
         made.cause,
         Some(Cause::Requirements(vec![
@@ -912,7 +891,7 @@ fn eu_after_uss_soak(world: &FakeWorld) {
         &[reporter],
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new("stable")),
+            promotes_from: Some(ChannelName::new("stable")),
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },
@@ -1008,8 +987,7 @@ fn a_version_older_than_stables_head(world: &FakeWorld) {
         },
         from: Some(at),
         predecessor: Some(head.digest()),
-        asked_by: Some(SignerId::new(HOST)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: None,
         executor: None,
         policy: timber_seams::Satisfied {
@@ -1072,7 +1050,7 @@ fn a_channel_waits_on_its_checks(world: &FakeWorld) {
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![crate::core::check::required_check(TOOLS)],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },
@@ -1119,7 +1097,7 @@ fn a_channel_waits_on_its_checks(world: &FakeWorld) {
         .and_then(Claim::from_envelope)
         .and_then(|c| Promotion::of(&c))
         .expect("stable's move is its chain's");
-    assert_eq!(made.asker, Some(Asker::Ci), "a person moved stable");
+    assert_eq!(made.asker, Asker::Ci, "a person moved stable");
     assert_eq!(
         made.cause,
         Some(Cause::Requirements(vec![

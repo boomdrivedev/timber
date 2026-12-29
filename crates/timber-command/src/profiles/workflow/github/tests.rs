@@ -517,7 +517,7 @@ fn releasing(fakes: &mut Fakes, name: &str, names: &[&str]) {
 /// names `TIMBER_RELEASES`.
 fn github_release() -> Fakes {
     let mut fakes = Fakes::new();
-    let settings = json!({ "credential": "TIMBER_RELEASES", "assets": [] });
+    let settings = json!({ "credential": "TIMBER_RELEASES", "files": [] });
     installed(
         &fakes,
         installation(Some("timber"), "github", GITHUB_RELEASE, settings, in_ci()),
@@ -817,7 +817,7 @@ fn tells_jira_with_a_key_of_each_place_and_no_token_of_the_job() {
 /// sign-in and a GitHub release's credential.
 fn every_part() -> Fakes {
     let mut fakes = cache_darwin();
-    let settings = json!({ "credential": "FLAKE_RELEASES", "assets": [] });
+    let settings = json!({ "credential": "FLAKE_RELEASES", "files": [] });
     installed(
         &fakes,
         installation(Some("flake"), "github", GITHUB_RELEASE, settings, in_ci()),

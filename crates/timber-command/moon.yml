@@ -13,14 +13,15 @@ dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'develop
 tasks:
   lint:
     command: 'cargo clippy -p timber-command --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber-command/**/*', 'project://^?group=sources', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber-command/**/*', '/crates/timber-verify/tests/verify/proofs/made.rs', 'project://^?group=sources', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Added to what .moon/tasks/rust.yml gives: the drive profile's test reads
-  # the published schema set the shell pins, and the policy file profile's
-  # reads timber's own policy.
+  # the published schema set the shell pins, the policy file profile's reads
+  # timber's own policy, and those of a proof the cases that the site shows,
+  # one of which the example `workflow_proof` writes.
   test:
-    inputs: ['examples/**/*', '/.config/timber.toml', '/devenv.nix', '/devenv.lock']
+    inputs: ['examples/**/*', '/crates/timber-verify/tests/verify/proofs/made.rs', '/site/public/examples/version-proof/**/*', '/.config/timber.toml', '/devenv.nix', '/devenv.lock']
   # `moon run command:test-files -- --features tools --test end_to_end <filter>`
   # narrows the binary tier, whose tests start the example `timber`.
   # conformance:test-files shares the folder.
@@ -34,6 +35,15 @@ tasks:
     command: 'cargo build -p timber-command --features tools --example timber'
     env: {CARGO_TARGET_DIR: 'target/test-files'}
     options: {cache: false, runInCI: false, runFromWorkspaceRoot: true}
+  # Writes every example file that timber makes: the version's proof that the
+  # site shows and its cases, one record of each kind and one error, the
+  # exports and the followed channels that timber-verify's tests replay, and
+  # the documents of herdr's plugin. Most are signed with new keys each time.
+  # By hand, and in no layer.
+  examples:
+    script: 'cargo run -p timber-verify --example version_proof && cargo run -p timber-command --example workflow_proof && cargo test -p timber-verify --test verify each_example_answers_as_written && cargo test -p timber-command --test profiles each_example_channel_is_one_written_here && cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end renders_are_the_binarys_own'
+    env: {TIMBER_VERIFY_EXPORTS: 'write', TIMBER_VERIFY_CHANNELS: 'write', TIMBER_HERDR_DOCS: 'write'}
+    options: {cache: false, runInCI: false, runFromWorkspaceRoot: true}
   # What each task that runs the program `tests/end_to_end` reads, which it
   # extends with what its own tests read. It runs nothing. A task whose tests
   # run a program the shell pins adds devenv.nix and devenv.lock, never a
@@ -42,12 +52,13 @@ tasks:
   end-to-end:
     inputs: ['@group(sources)', 'examples/**/*', 'tests/**/*', '!tests/profiles/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml']
     options: {runFromWorkspaceRoot: true}
-  # The binary tier, its `live` runs left out. moon and cargo are pinned by
+  # The binary tier, its `live` runs left out, and by name each test that
+  # waits for a newer sluice than it is given (tests/end_to_end/tools.sh). moon and cargo are pinned by
   # .prototools, and the other programs by devenv.nix and devenv.lock. The
   # host's Nix is pinned by no file of the tree.
   tools:
     extends: 'end-to-end'
-    script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end -- --skip live::'
+    script: 'cargo build -p timber-command --features tools --example timber && sh crates/timber-command/tests/end_to_end/tools.sh'
     inputs: ['project://plugin-herdr?group=documents', '/.prototools', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: 'target/tools'}
     tags: [check-tools]
@@ -146,6 +157,17 @@ tasks:
     env: {CARGO_TARGET_DIR: 'target/sign-in-registry'}
     options: {cache: false}
     tags: [check-sign-in-registry]
+  # A job's publish to the cloud's own registry, which staging's sign-in marks
+  # hosted, run on GitHub on a push of a repository registered with a staging
+  # drive whose account keeps that registry. Uncached, so each run reaches
+  # GitHub. It needs a released timber-action that carries the hosted sign-in.
+  sign-in-hosted-registry:
+    extends: 'end-to-end'
+    script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end live::hosted_registry:: -- --nocapture'
+    inputs: ['$TIMBER_TOOLS_HOSTED_REPOSITORY', '$TIMBER_TOOLS_HOSTED_REGISTRY', '$TIMBER_TOOLS_HOSTED_TOKEN', '/devenv.nix', '/devenv.lock']
+    env: {CARGO_TARGET_DIR: 'target/sign-in-hosted-registry'}
+    options: {cache: false}
+    tags: [check-sign-in-hosted-registry]
   # Against a throwaway public cache, `<cache>#<token file>`.
   cachix:
     extends: 'end-to-end'

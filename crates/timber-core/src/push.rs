@@ -1,33 +1,32 @@
-//! `timber push`: the step after a landing, run in the checkout that ran
-//! its checks, that writes to the store the cache entry of each build
-//! identity that both the landing's passing verdicts and the build's
-//! `left` of that checkout name, packed with the files `left` names, so any
-//! host whose build identity matches replays it
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks;
-//! `a-host-pushes-only-the-cache-entries-of-its-own-tasks`). On a sluice host
-//! that checkout is the candidate's place, and the branch's `[tests] release`
-//! command runs the push there once the landing is made. The landing is asked
-//! first, and a revision its branch has not landed is refused before anything
-//! else is read. Each build identity is answered on its own: one the
-//! checkout's run did not leave with a pass is absent naming the checkout, an
-//! entry whose name the store holds already is answered held at the digest it
-//! names, unmoved and with nothing retried
+//! `timber push`, which writes builds' archives to the store as cache
+//! entries. It has three forms.
+//!
+//! `timber push <folder>` is the push that ends each run of the merge queue,
+//! the command that `[cache] push` names in `.config/sluice.toml`, as
+//! `timber push {folder}`: it writes each file of the folder, the copy of
+//! one build's archive, to an entry named by the build's identity and the
+//! file's digest (a-run-ends-with-the-push-of-its-cache-entries), and last
+//! of all the run's signed result, the file [`SIGNED_RESULT`], under the
+//! digest of its bytes. It stops at the first file that is not held, so a
+//! result in the store never stands without the files that it names. It asks
+//! the store alone: no landing, no build and no projection.
+//!
+//! The other two are run by hand, in the checkout that ran the checks
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). `timber push
+//! <revision>`, after the landing, writes the cache entry of each build
+//! identity that both the landing's passing verdicts and the build's `left`
+//! of that checkout name, packed with the files `left` names, so any host
+//! whose build identity matches replays it. The landing is asked first, and
+//! a revision its branch has not landed is refused before anything else is
+//! read. Each build identity is answered on its own: one the checkout's run
+//! did not leave with a pass is absent naming the checkout, an entry whose
+//! name the store holds already is answered held at the digest it names,
+//! unmoved and with nothing retried
 //! (a-name-moves-only-from-the-digest-it-is-expected-at), and one whose
 //! archive is not on this host is absent; an absent one refuses nothing.
-//!
-//! `timber push --left` is the push before a landing, run in the
-//! checkout a check job's run left, as a pool's run job does on a runner
-//! that keeps nothing: it asks the build what that checkout's run left
-//! and writes the cache entry of each build identity that passed, asking
-//! nothing of the landing, which has decided nothing yet
-//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Each build
-//! identity is answered on its own, as after a landing.
-//!
-//! `timber push <folder>` is the push that ends a run of the merge queue:
-//! it writes each file of the folder, the copy of one build's archive, to
-//! an entry named by the build's identity and the file's digest
-//! (a-run-ends-with-the-push-of-its-cache-entries). It asks the store
-//! alone: no landing, no build and no projection.
+//! `timber push --left` needs no landing: it asks the build what that
+//! checkout's run left and writes the cache entry of each build identity
+//! that passed, each answered on its own, as after a landing.
 //!
 //! No push offers anything: it puts no manifest, attaches no claim,
 //! signs nothing, asks no policy and moves no name but each entry's own
@@ -42,11 +41,11 @@ use std::{fs, io};
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Branch, BuildId, Check, Digest, Held, Outcome, Output, OutputName, Revision, Seam, SeamError,
-    SeamResult, Seams, Source, Store, Why,
+    result_name, Branch, BuildId, Check, Digest, Held, LandedResults, Name, Outcome, Output,
+    OutputName, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
 };
 
-use crate::{answer_json, cache, Landed, BOUND};
+use crate::{answer_json, cache, results, Landed, BOUND};
 
 /// What a push is asked: the landed revision whose archives it writes,
 /// the branch that landed it, and the checkout it runs in, whose run
@@ -121,13 +120,20 @@ impl Serialize for PushedLeft {
     }
 }
 
+/// The file of a run's folder that is the run's signed result; no build
+/// identity has a name like it.
+pub const SIGNED_RESULT: &str = "signed-result.json";
+
 /// What a push of a run's folder answers, per file of the folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PushedFolder {
     pub folder: String,
     /// The build identity of each file, in the order of the files' names,
-    /// with what its write answered.
+    /// with what its write answered; none after the first that is not held.
     pub entries: Vec<(BuildId, SeamResult<Stored>)>,
+    /// What the write of the signed result answered; none where the folder
+    /// has no result, or where a file before it is not held.
+    pub result: Option<SeamResult<Stored>>,
 }
 
 /// An entry that the store holds, and whether it did before the push.
@@ -139,65 +145,93 @@ pub struct Stored {
 
 impl Serialize for PushedFolder {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        json!({
+        let mut value = json!({
             "folder": self.folder,
             "entries": entries_json(&self.entries),
-        })
-        .serialize(serializer)
+        });
+        if let Some(result) = &self.result {
+            value["result"] = answer_json(result);
+        }
+        value.serialize(serializer)
     }
 }
 
 /// Each file of `folder` written to `store` as the cache entry of the
-/// build that `identity` reads in the file's name. A link, a folder or a
-/// name that is no build identity is refused, naming it, before anything
-/// is written; one file's answer never stops the next.
+/// build that `identity` reads in the file's name, and then its signed
+/// result, where it has one, under the digest of the result's bytes. A link,
+/// a folder, a name that is no build identity, or a result with no file
+/// beside it is refused, naming it, before anything is written. The push
+/// stops at the first file that is not held.
 pub fn push_folder(
     store: &dyn Store,
     folder: &Path,
     identity: impl Fn(&str) -> Option<BuildId>,
 ) -> SeamResult<PushedFolder> {
-    let entries = files(folder, identity)?
-        .into_iter()
-        .map(|(build, file)| {
-            let stored = fs::read(&file)
-                .map_err(|e| unreadable(&file, &e))
-                .and_then(|bytes| keep(store, &build, &bytes));
-            (build, stored)
-        })
-        .collect();
-    Ok(PushedFolder {
+    let files = files(folder, identity)?;
+    let mut pushed = PushedFolder {
         folder: folder.display().to_string(),
-        entries,
-    })
+        entries: Vec::new(),
+        result: None,
+    };
+    for (build, file) in files.builds {
+        let name = |digest: &Digest| cache::cache_name_at(&build, digest);
+        let stored = keep(store, &file, name);
+        let held = stored.is_ok();
+        pushed.entries.push((build, stored));
+        if !held {
+            return Ok(pushed);
+        }
+    }
+    pushed.result = files.result.map(|file| keep(store, &file, result_name));
+    Ok(pushed)
+}
+
+/// The files of a run's folder.
+struct Files {
+    /// Each build's archive, in the order of the files' names.
+    builds: Vec<(BuildId, PathBuf)>,
+    /// The signed result.
+    result: Option<PathBuf>,
 }
 
 /// The files of `folder` in the order of their names, each with the build
-/// identity its name bears; refused naming the first that is no regular
-/// file or bears none.
-fn files(
-    folder: &Path,
-    identity: impl Fn(&str) -> Option<BuildId>,
-) -> SeamResult<Vec<(BuildId, PathBuf)>> {
+/// identity its name bears, and the signed result apart; refused naming the
+/// first that is no regular file or bears none, or the result where it is
+/// alone.
+fn files(folder: &Path, identity: impl Fn(&str) -> Option<BuildId>) -> SeamResult<Files> {
     let mut entries = fs::read_dir(folder)
         .and_then(|entries| entries.collect::<io::Result<Vec<_>>>())
         .map_err(|e| unreadable(folder, &e))?;
     entries.sort_by_key(fs::DirEntry::file_name);
-    let mut files = Vec::new();
+    let refused = |why: String| {
+        let said = format!("{why}, so nothing of the folder was pushed");
+        SeamError::refused(&Source::host(folder), Why::Said, Some(said))
+    };
+    let mut files = Files {
+        builds: Vec::new(),
+        result: None,
+    };
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         // The entry's own type: a link is not followed.
         let kind = entry
             .file_type()
             .map_err(|e| unreadable(&entry.path(), &e))?;
-        let refused = |why: &str| {
-            let said = format!("{name} {why}, so nothing of the folder was pushed");
-            SeamError::refused(&Source::host(folder), Why::Said, Some(said))
-        };
         if !kind.is_file() {
-            return Err(refused("is no regular file"));
+            return Err(refused(format!("{name} is no regular file")));
         }
-        let build = identity(&name).ok_or_else(|| refused("is named by no build identity"))?;
-        files.push((build, entry.path()));
+        if name == SIGNED_RESULT {
+            files.result = Some(entry.path());
+            continue;
+        }
+        let build = identity(&name)
+            .ok_or_else(|| refused(format!("{name} is named by no build identity")))?;
+        files.builds.push((build, entry.path()));
+    }
+    if files.result.is_some() && files.builds.is_empty() {
+        return Err(refused(format!(
+            "{SIGNED_RESULT} is there with no file that its run made"
+        )));
     }
     Ok(files)
 }
@@ -207,13 +241,15 @@ fn unreadable(path: &Path, e: &io::Error) -> SeamError {
     SeamError::unreadable(&Source::host(path), what, Some(e.to_string()))
 }
 
-/// `bytes` held as the cache entry of `build` at their digest, an entry
-/// there already left as it is, and answered only once the entry's name
-/// gives those bytes back.
-fn keep(store: &dyn Store, build: &BuildId, bytes: &[u8]) -> SeamResult<Stored> {
-    let digest = Digest::of(bytes);
-    let name = cache::cache_name_at(build, &digest);
-    store.put_bytes(bytes)?;
+/// The bytes of `file` held under the name that `name` gives their digest,
+/// and answered only once that name gives those bytes back. A name that is
+/// at them already is made there again, so its keeping time starts again
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+fn keep(store: &dyn Store, file: &Path, name: impl Fn(&Digest) -> Name) -> SeamResult<Stored> {
+    let bytes = fs::read(file).map_err(|e| unreadable(file, &e))?;
+    let digest = Digest::of(&bytes);
+    let name = name(&digest);
+    store.put_bytes(&bytes)?;
     let held_already = match store.name(&name, &digest, None) {
         Ok(()) => false,
         Err(SeamError::Refused(r))
@@ -222,6 +258,7 @@ fn keep(store: &dyn Store, build: &BuildId, bytes: &[u8]) -> SeamResult<Stored> 
                     at: Some(digest.clone()),
                 }) =>
         {
+            store.name(&name, &digest, Some(&digest))?;
             true
         }
         Err(not) => return Err(not),
@@ -242,7 +279,9 @@ fn keep(store: &dyn Store, build: &BuildId, bytes: &[u8]) -> SeamResult<Stored> 
 /// The cache entry of each build identity `ask.revision`'s passing
 /// verdicts name that the checkout at `ask.at` left with a pass, written
 /// by [`cache::write`] once each in the verdicts' order
-/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). The landing's
+/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Where the
+/// landing names signed results, they are the builds that those give, read
+/// from the store. The landing's
 /// verdicts name checks, not the outputs the policy declares, so each
 /// entry is packed as an output named for the first passing verdict's
 /// check, carrying the files the build says the checkout's run left. A
@@ -251,13 +290,42 @@ fn keep(store: &dyn Store, build: &BuildId, bytes: &[u8]) -> SeamResult<Stored> 
 /// (`a-host-pushes-only-the-cache-entries-of-its-own-tasks`). A build
 /// identity named only by verdicts that did not pass is not written: an
 /// entry carries no outcome. One build identity's answer never stops the
-/// next; a `left` that cannot be read is the whole answer.
+/// next; a `left` that cannot be read is the whole answer. So is a landing
+/// whose merge queue is too old for its results to be read: an answer with no
+/// entry would read as a push that is done
+/// (absent-refused-and-unreadable-are-three-answers).
 pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<(BuildId, Check)> = Vec::new();
-    for verdict in seams.landing.verdicts_of(landed.revision())?.verdicts {
-        if verdict.outcome == Outcome::Pass && !builds.iter().any(|(b, _)| *b == verdict.build) {
-            builds.push((verdict.build, verdict.check));
+    let at = (landed.branch(), landed.revision());
+    let passed: Vec<(BuildId, Check)> = match seams.landing.results_of(at.1, None)? {
+        LandedResults::Named(named) => {
+            let said = results::all(seams.landing.as_ref(), seams.store.as_ref(), at, &named)?;
+            let checks = named.into_iter().map(|one| one.check);
+            said.into_iter()
+                .map(|said| said.build)
+                .zip(checks)
+                .collect()
+        }
+        LandedResults::Before => {
+            let recorded = seams.landing.verdicts_of(at.1)?;
+            if let Some(lacking) = recorded.lacking {
+                return Err(lacking);
+            }
+            let verdicts = recorded.verdicts.into_iter();
+            verdicts
+                .filter(|verdict| verdict.outcome == Outcome::Pass)
+                .map(|verdict| (verdict.build, verdict.check))
+                .collect()
+        }
+        LandedResults::Silent { earlier } => return Err(results::silent(at.1, earlier)),
+        LandedResults::LaterEntry { later } => return Err(results::before_the_last(at.1, later)),
+        LandedResults::OfOthers => Vec::new(),
+        LandedResults::Unread { why, .. } => return Err(why),
+    };
+    for (build, check) in passed {
+        if !builds.iter().any(|(b, _)| *b == build) {
+            builds.push((build, check));
         }
     }
     let left = seams.build.left(&ask.at)?;

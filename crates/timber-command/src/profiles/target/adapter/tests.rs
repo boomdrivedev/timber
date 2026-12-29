@@ -16,6 +16,7 @@ use timber_seams::{
 
 use super::code::{Applied, Code, Handed};
 use super::definition::Typed;
+use super::proof::proven;
 use super::runs::Fill;
 use super::*;
 use crate::credentials::file::stand_in::given as handing;
@@ -160,12 +161,12 @@ pub(super) fn publish_noted(
         .unwrap()
         .with(revision.map(Revision::new), None);
     let digest = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
-    Verified::new(
+    proven(Verified::new(
         digest,
         version,
         "web-v1.2.0",
         timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
-    )
+    ))
 }
 
 /// The reason an unreadable answer gives, and what it names.
@@ -488,6 +489,10 @@ mod group {
             let to = self.aliases.borrow().get(digest).cloned();
             self.store.read(to.as_ref().unwrap_or(digest))
         }
+        fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+            let to = self.aliases.borrow().get(digest).cloned();
+            self.store.bytes_of(to.as_ref().unwrap_or(digest))
+        }
         fn versions(
             &self,
             ecosystem: &Ecosystem,
@@ -498,8 +503,8 @@ mod group {
         fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
             self.store.cache_entries()
         }
-        fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-            self.store.remove_cache_entry(build, at)
+        fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+            self.store.remove_cache_entry(build, listed)
         }
     }
 
@@ -511,12 +516,12 @@ mod group {
             self.aliases
                 .borrow_mut()
                 .insert(digest.clone(), published.index().clone());
-            Verified::new(
+            proven(Verified::new(
                 digest.clone(),
                 published.version().clone(),
                 published.tag(),
                 timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
-            )
+            ))
         }
     }
 
@@ -882,6 +887,7 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         version: &version,
         files: Path::new("/tmp/the-files"),
         notes: None,
+        proof: Path::new("/tmp/the-proof/proof.json"),
     };
     let each = |items: &[&str]| Fill::Each(items.iter().map(|i| i.to_string()).collect());
 
@@ -937,6 +943,9 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         "one moment for each run of an apply"
     );
     assert_eq!(calls[2].var("TIMBER_AT"), None);
+    let proofs = calls.iter().map(|call| call.var("TIMBER_PROOF"));
+    let proof = Some(std::ffi::OsStr::new("/tmp/the-proof/proof.json"));
+    assert_eq!(proofs.collect::<Vec<_>>(), [proof, proof, None]);
     assert_eq!(
         operation.handed("TOOL_TOKEN"),
         Some(std::ffi::OsStr::new("a-token"))
@@ -1358,4 +1367,101 @@ fn unread_repository() -> SeamError {
         "the repository of this checkout",
         Some("it has no remote origin".into()),
     )
+}
+
+// Requirement: An apply hands its runs the version's proof
+// Requirement: An operation's folders are removed after it
+
+/// What a run of `tool` saw: the file that `TIMBER_PROOF` names and what it
+/// held, and the names in the folder that `TIMBER_FILES` names.
+type Seen = Rc<RefCell<Vec<(PathBuf, Vec<u8>, Vec<String>)>>>;
+
+/// A stand-in for `tool` that keeps what each run saw and exits `code`.
+fn seeing(code: i32) -> (StandIn, Seen) {
+    let seen: Seen = Rc::default();
+    let kept = seen.clone();
+    let tool = StandIn::new("tool", move |call| {
+        let file = PathBuf::from(call.var("TIMBER_PROOF").unwrap());
+        let files = fs::read_dir(call.var("TIMBER_FILES").unwrap()).unwrap();
+        let names = files.map(|f| f.unwrap().file_name().to_string_lossy().into_owned());
+        let held = fs::read(&file).unwrap();
+        kept.borrow_mut().push((file, held, names.collect()));
+        Ok(Ran::exited(code, "", ""))
+    });
+    (tool, seen)
+}
+
+/// A proof of `version`'s index as its bytes hash to it.
+fn proof_of(store: &FakeStore, version: &Verified) -> timber_seams::Proof {
+    let bytes = timber_seams::proof::Bytes(store.bytes_of(version.index()).unwrap());
+    let indexes = BTreeMap::from([(version.index().clone(), bytes)]);
+    timber_seams::Proof::new(indexes, vec![], vec![])
+}
+
+const TWO_RUNS: &str = "apply = [[\"tool\", \"plan\"], [\"tool\", \"deploy\"]]\n";
+
+#[test]
+fn proof_is_one_file_for_each_run_apart_from_the_files_and_removed_after() {
+    let (_tool, seen) = seeing(0);
+    let world = World::new(TWO_RUNS);
+    let version = world.publish(None, &[("worker", "the worker")], &[]);
+    let proof = proof_of(&world.store, &version);
+    let version = version.with_proof(Ok(proof.clone()));
+    let applied = world
+        .target
+        .apply(&installation(json!({})), &version, &Given::none());
+    applied.unwrap();
+    let seen = seen.take();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0], seen[1], "the runs saw two proofs");
+    let (file, held, files) = &seen[0];
+    assert!(file.is_absolute() && file.ends_with("proof.json"));
+    let read: timber_seams::Proof = serde_json::from_slice(held).unwrap();
+    assert_eq!(read, proof);
+    assert_eq!(files, &["worker"], "the files' folder holds another file");
+    assert!(!file.parent().unwrap().exists(), "the folder outlived it");
+}
+
+#[test]
+fn proof_is_removed_after_an_apply_that_fails() {
+    let (_tool, seen) = seeing(1);
+    let world = World::new(TWO_RUNS);
+    let version = world.publish(None, &[], &[]);
+    let applied = world
+        .target
+        .apply(&installation(json!({})), &version, &Given::none());
+    unread(applied);
+    let seen = seen.take();
+    assert_eq!(seen.len(), 1, "a run ran after the one that failed");
+    assert!(!seen[0].0.parent().unwrap().exists());
+}
+
+// Requirement: An apply with no proof runs no program
+
+#[test]
+fn proof_not_read_or_not_there_runs_no_program() {
+    let (tool, git) = (StandIn::quiet("tool"), git_at("r2", ""));
+    let world = World::new("at_revision = true\napply = [[\"tool\", \"deploy\"]]\n");
+    let proven = world.publish(Some("r2"), &[], &[]);
+    let source = || Source::new(Seam::Store, "fake");
+    let without = Verified::new(
+        proven.index().clone(),
+        proven.version().clone(),
+        proven.tag(),
+        source(),
+    );
+    let not = SeamError::unreadable(&source(), "the claims of worker", Some("503".into()));
+    let unread_one = without.clone().with_proof(Err(not.clone()));
+    for (version, words) in [
+        (unread_one, not.to_string()),
+        (without, "handed over with none".into()),
+    ] {
+        let applied = world
+            .target
+            .apply(&installation(json!({})), &version, &Given::none());
+        let (what, said) = unread(applied);
+        assert_eq!(what, "the proof of version 1.2.0");
+        assert!(said.contains(&words), "{said}");
+    }
+    assert!(tool.calls().is_empty() && git.calls().is_empty());
 }

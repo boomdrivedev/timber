@@ -27,15 +27,16 @@ the name SHALL not move (105, 121).
 
 ### Requirement: A channel's name moves only on a head that counts
 
-A channel's name SHALL move only on a head whose signature and run count as
-an apply of it counts them, whatever the head's body says of its asker
-(`offering-is-never-trusting`). Where the head does not count, the store
-SHALL not be written, and the answer SHALL say why.
+A channel's name SHALL move only on a head whose signature, run, key and
+standing in the ledger count as an apply of it counts them, whatever the
+head's body says of its asker (`offering-is-never-trusting`). Where the head
+does not count, the store SHALL not be written, and the answer SHALL name the
+head and say why.
 
 #### Scenario: A head that no listed signer signed
 
 - **WHEN** the head of `beta`'s chain says that the policy asked it, and no promoter of `beta` signed it
-- **THEN** `beta`'s name stays where it was, and the answer names the signer and why the head does not count
+- **THEN** `beta`'s name stays where it was, and the answer names the head, its signer and why it does not count
 
 ### Requirement: A lost race is reported and repaired from the promotion chain
 
@@ -67,17 +68,34 @@ store's refusal SHALL be the answer.
 - **WHEN** the repair's move is refused in turn, the name having moved again
 - **THEN** the answer is that refusal, naming where the name is now, and nothing is retried
 
+### Requirement: A lost race moves no name on a head that does not count
+
+Where the head read anew after a lost race does not count, the name SHALL
+stay where the store has it, and the answer SHALL name that head and say why.
+
+#### Scenario: The head read anew waits for the ledger
+
+- **WHEN** the store refuses the move naming another index, and the chain's head is by then a person's move that no head in the ledger holds
+- **THEN** the name stays where the store has it, and the answer names that head and that it waits
+
 ### Requirement: A move recorded while the name moved is followed
 
 Once a channel's name is moved, the chain's head SHALL be read again. Where
 it is a later promotion, the head SHALL be checked and the name SHALL be
 moved on to its index in the same store, so an earlier move's name never
-stands over a later move on a store whose names take no condition (109).
+stands over a later move on a store whose names take no condition (109). A
+later promotion that does not count SHALL move no name, and the answer SHALL
+name it and say why.
 
 #### Scenario: Two moves of one channel at once
 
 - **WHEN** a second promotion is appended after the first, while the first's name is being moved
 - **THEN** the name ends at the second promotion's index, whichever of the two wrote the name last
+
+#### Scenario: A later move that waits for the ledger
+
+- **WHEN** a person's move that no head in the ledger holds is appended while the name of the move before it is being moved
+- **THEN** the name ends at the earlier move's index, and the answer says that the store holds the later one back
 
 ### Requirement: A race lost on a registry is repaired
 

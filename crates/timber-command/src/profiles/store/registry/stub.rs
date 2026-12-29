@@ -2,11 +2,16 @@
 //! its own (see [`super::served`]), for the registry store's unit tests:
 //! repositories of blobs, manifests and tags spoken to over the
 //! distribution protocol as far as the store speaks it, every request
-//! kept, a mount it may decline, repositories it may make on push or hold
-//! only where made, a tag list it pages, a blob it may serve only beside a
+//! kept, a file it may take only in parts, a mount it may decline,
+//! repositories it may make on push or hold only where made, a tag list it pages, a blob it may serve only beside a
 //! manifest, and a manifest deleted by its digest with every tag at it, or
 //! a delete it refuses, and a subject's referrers, which it may answer
-//! filtered by the type a request names. Where a test asks, it plays GitHub's REST API for
+//! filtered by the type a request names. An upload takes its bytes in one
+//! `PUT`, or in parts, each a `PATCH` naming its byte range, which it
+//! appends where the range starts at the length held, before a closing
+//! `PUT`. Where a test asks, it challenges each request for a credential,
+//! `Basic`, or a `Bearer` token of a realm the test serves, a write's token
+//! naming `push`. Where a test asks, it plays GitHub's REST API for
 //! a namespace: the namespace's type, each repository under it a package
 //! whose versions are its manifests, named by their digests, read page by
 //! page and deleted by their ids with every tag at them, each request kept
@@ -20,11 +25,13 @@ use timber_seams::Digest;
 
 use super::served::{self, Request};
 
-/// One request the stub was asked: its method and its path with query.
+/// One request the stub was asked: its method, its path with query, and
+/// its `authorization`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Asked {
     pub method: String,
     pub path: String,
+    pub authorization: Option<String>,
 }
 
 impl Asked {
@@ -44,6 +51,17 @@ impl Asked {
     }
 }
 
+/// One request that sent bytes to an upload, or closed one: its method and
+/// its path with query, the `Content-Range` it names, and how many bytes it
+/// holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Uploaded {
+    pub method: String,
+    pub path: String,
+    pub range: Option<String>,
+    pub length: usize,
+}
+
 /// One repository the stub holds.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Held {
@@ -57,6 +75,9 @@ struct State {
     repositories: BTreeMap<String, Held>,
     asked: Vec<Asked>,
     uploads: u64,
+    /// The bytes that each open upload was sent, by its number.
+    open: BTreeMap<String, Vec<u8>>,
+    uploaded: Vec<Uploaded>,
     /// The namespaces GitHub's API answers, each with its type.
     namespaces: BTreeMap<String, String>,
     /// Every request to GitHub's API, with its headers.
@@ -86,9 +107,32 @@ impl ApiAsked {
     }
 }
 
+/// The credential the stub challenges each request for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asks {
+    /// `Basic`, any credential taken.
+    Basic,
+    /// A `Bearer` token of the realm `/token` of the host served at this
+    /// port of `127.0.0.1`, any token taken for a read and a token that
+    /// names `push` for a write.
+    TokenOf(u16),
+}
+
+/// How the stub does not take a part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// It answers 416.
+    Refuses,
+    /// It closes the connection without an answer.
+    Cuts,
+}
+
 /// What the stub does beside holding what it is given.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Behaviour {
+    /// The credential it challenges each request for; none where it asks
+    /// none.
+    pub asks: Option<Asks>,
     /// It makes a repository at its first write, as zot does; otherwise
     /// a write to one it does not hold is `NAME_UNKNOWN`, as ECR answers
     /// where no creation template applies.
@@ -117,11 +161,22 @@ pub(crate) struct Behaviour {
     /// It answers a package version's delete through GitHub's API 403,
     /// in [`GITHUB_FORBIDDEN`]'s words.
     pub github_refuses_deletes: bool,
+    /// It takes each part of an upload and answers 202 with no
+    /// `Location`.
+    pub loses_part_locations: bool,
+    /// The `OCI-Chunk-Max-Length` it names as it opens an upload. Where that
+    /// is a length, it answers 413 to a request of an upload that holds more.
+    pub largest_part: Option<&'static str>,
+    /// The `OCI-Chunk-Min-Length` it names as it opens an upload.
+    pub least_part: Option<&'static str>,
+    /// How it does not take the second part that it is sent, of all uploads.
+    pub second_part: Option<Fault>,
 }
 
 impl Default for Behaviour {
     fn default() -> Self {
         Behaviour {
+            asks: None,
             makes_on_push: true,
             declines_mounts: false,
             page: 100,
@@ -130,6 +185,10 @@ impl Default for Behaviour {
             serves_referrers: false,
             refuses_deletes: false,
             github_refuses_deletes: false,
+            loses_part_locations: false,
+            largest_part: None,
+            least_part: None,
+            second_part: None,
         }
     }
 }
@@ -171,9 +230,8 @@ impl Stub {
         let state = Arc::new(Mutex::new(state));
         let (held, at) = (state.clone(), Arc::new(OnceLock::new()));
         let own = at.clone();
-        let port = served::serve(move |request| {
-            Some(answer(request, &held, behaviour, *own.get().unwrap()))
-        });
+        let port =
+            served::serve(move |request| answer(request, &held, behaviour, *own.get().unwrap()));
         at.set(port).unwrap();
         Stub { port, state }
     }
@@ -186,6 +244,22 @@ impl Stub {
     /// Every request asked so far, in order.
     pub(crate) fn asked(&self) -> Vec<Asked> {
         self.state.lock().unwrap().asked.clone()
+    }
+
+    /// Every request that sent bytes to an upload or closed one so far, in
+    /// order.
+    pub(crate) fn uploaded(&self) -> Vec<Uploaded> {
+        self.state.lock().unwrap().uploaded.clone()
+    }
+
+    /// `bytes` held as a blob of `repository`, as another tool or an earlier
+    /// timber would have put it; answers its digest.
+    pub(crate) fn blob(&self, repository: &str, bytes: &[u8]) -> Digest {
+        let digest = Digest::of(bytes);
+        let mut state = self.state.lock().unwrap();
+        let held = state.repositories.entry(repository.into()).or_default();
+        held.blobs.insert(digest.clone(), bytes.to_vec());
+        digest
     }
 
     /// What `repository` holds; none where the stub holds no such
@@ -309,16 +383,36 @@ impl Reply {
     }
 }
 
-/// The bytes the stub answers `request` with, closing its connection.
-fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u16) -> Vec<u8> {
+/// The bytes the stub answers `request` with, closing its connection; none
+/// where it closes that without an answer.
+fn answer(
+    request: &Request,
+    state: &Mutex<State>,
+    behaviour: Behaviour,
+    port: u16,
+) -> Option<Vec<u8>> {
     let (method, path) = (request.method(), request.path());
     let reply = {
         let mut state = state.lock().unwrap();
+        let (headers, body) = (request.headers(), request.body.clone());
         state.asked.push(Asked {
             method: method.to_string(),
             path: path.to_string(),
+            authorization: header(&headers, "authorization").map(str::to_string),
         });
-        let (headers, body) = (request.headers(), request.body.clone());
+        if path.contains("/blobs/uploads/") && matches!(method, "PATCH" | "PUT") {
+            state.uploaded.push(Uploaded {
+                method: method.to_string(),
+                path: path.to_string(),
+                range: header(&headers, "content-range").map(str::to_string),
+                length: body.len(),
+            });
+            let parts = state.uploaded.iter().filter(|u| u.method == "PATCH");
+            if method == "PATCH" && parts.count() == 2 && behaviour.second_part == Some(Fault::Cuts)
+            {
+                return None;
+            }
+        }
         handle(&mut state, behaviour, port, method, path, &headers, body)
     };
     let head = method == "HEAD";
@@ -334,7 +428,15 @@ fn answer(request: &Request, state: &Mutex<State>, behaviour: Behaviour, port: u
     if !head {
         bytes.extend_from_slice(&reply.body);
     }
-    bytes
+    Some(bytes)
+}
+
+/// The header `name`'s value, its name lowercased.
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, v)| v.as_str())
 }
 
 /// The query's value of `key`, percent-decoded.
@@ -390,6 +492,42 @@ fn named(bytes: &[u8]) -> Vec<(bool, Digest)> {
     blobs
 }
 
+/// The challenge `asked` is answered with where the stub asks a
+/// credential and the request carries none it takes: `Basic`, or a
+/// `Bearer` naming the realm, the stub's host as the service, and the
+/// repository's scope, `pull` for a read and `pull,push` for a write.
+fn challenged(
+    behaviour: Behaviour,
+    port: u16,
+    method: &str,
+    asked: &Asked,
+    headers: &[(String, String)],
+) -> Option<Reply> {
+    let given = header(headers, "authorization").unwrap_or_default();
+    let write = !matches!(method, "GET" | "HEAD");
+    let header = match behaviour.asks? {
+        Asks::Basic if given.starts_with("Basic ") => return None,
+        Asks::Basic => "Basic realm=\"stub\"".to_string(),
+        Asks::TokenOf(_) if given.starts_with("Bearer ") && (!write || given.contains("push")) => {
+            return None
+        }
+        Asks::TokenOf(realm) => {
+            let actions = if write { "pull,push" } else { "pull" };
+            let scope = asked
+                .repository()
+                .map(|r| format!(",scope=\"repository:{r}:{actions}\""))
+                .unwrap_or_default();
+            format!(
+                "Bearer realm=\"http://127.0.0.1:{realm}/token\",service=\"127.0.0.1:{port}\"{scope}"
+            )
+        }
+    };
+    Some(
+        Reply::error(401, "UNAUTHORIZED", "authentication required")
+            .header("www-authenticate", header),
+    )
+}
+
 fn handle(
     state: &mut State,
     behaviour: Behaviour,
@@ -413,13 +551,17 @@ fn handle(
     let asked = Asked {
         method: method.into(),
         path: path.into(),
+        authorization: None,
     };
+    if let Some(challenge) = challenged(behaviour, port, method, &asked, headers) {
+        return challenge;
+    }
     let Some(repository) = asked.repository().map(str::to_string) else {
         return Reply::error(404, "NOT_FOUND", "no such route");
     };
     let rest = &path["/v2/".len() + repository.len()..];
     let bare = rest.split('?').next().unwrap_or(rest);
-    let write = matches!(method, "PUT" | "POST");
+    let write = matches!(method, "PUT" | "POST" | "PATCH");
     if !state.repositories.contains_key(&repository) {
         if write && behaviour.makes_on_push {
             state
@@ -472,19 +614,69 @@ fn handle(
             }
         }
         state.uploads += 1;
-        return Reply::new(202).header(
+        state.open.insert(state.uploads.to_string(), Vec::new());
+        let mut opened = Reply::new(202).header(
             "location",
             format!(
                 "http://127.0.0.1:{port}/v2/{repository}/blobs/uploads/{}",
                 state.uploads
             ),
         );
+        for (name, length) in [
+            ("OCI-Chunk-Max-Length", behaviour.largest_part),
+            ("OCI-Chunk-Min-Length", behaviour.least_part),
+        ] {
+            if let Some(length) = length {
+                opened = opened.header(name, length);
+            }
+        }
+        return opened;
     }
-    if bare.starts_with("/blobs/uploads/") && method == "PUT" {
+    if let Some(upload) = bare
+        .strip_prefix("/blobs/uploads/")
+        .filter(|_| matches!(method, "PATCH" | "PUT"))
+    {
+        let largest = behaviour.largest_part.and_then(|l| l.parse().ok());
+        if largest.is_some_and(|largest: usize| largest > 0 && body.len() > largest) {
+            return Reply::error(413, "SIZE_INVALID", "the request is too large");
+        }
+        // Each answer to a part gives an address of its own, which the next
+        // request is sent to.
+        let at = query(path, "at").unwrap_or_else(|| "0".into());
+        if state.open.get(upload).map(|sent| sent.len().to_string()) != Some(at) {
+            return Reply::error(404, "BLOB_UPLOAD_UNKNOWN", "no upload is open there");
+        }
+    }
+    if let Some(upload) = bare
+        .strip_prefix("/blobs/uploads/")
+        .filter(|_| method == "PATCH")
+    {
+        let parts = state.uploaded.iter().filter(|u| u.method == "PATCH");
+        let refused = parts.count() == 2 && behaviour.second_part == Some(Fault::Refuses);
+        let sent = state.open.get_mut(upload).unwrap();
+        let end = sent.len() + body.len();
+        let range = format!("{}-{}", sent.len(), end.saturating_sub(1));
+        if refused || header(headers, "content-range") != Some(range.as_str()) {
+            return Reply::error(416, "BLOB_UPLOAD_INVALID", "the part is not the next one");
+        }
+        sent.extend_from_slice(&body);
+        if behaviour.loses_part_locations {
+            return Reply::new(202).header("range", format!("0-{}", end - 1));
+        }
+        return Reply::new(202)
+            .header(
+                "location",
+                format!("/v2/{repository}/blobs/uploads/{upload}?at={end}"),
+            )
+            .header("range", format!("0-{}", end - 1));
+    }
+    if let (Some(upload), "PUT") = (bare.strip_prefix("/blobs/uploads/"), method) {
         let Some(digest) = query(path, "digest").and_then(|d| Digest::parse(&d).ok()) else {
             return Reply::error(400, "DIGEST_INVALID", "no digest");
         };
-        if Digest::of(&body) != digest {
+        let mut whole = state.open.remove(upload).unwrap_or_default();
+        whole.extend_from_slice(&body);
+        if Digest::of(&whole) != digest {
             return Reply::error(400, "DIGEST_INVALID", "the bytes are not the digest's");
         }
         state
@@ -492,7 +684,7 @@ fn handle(
             .get_mut(&repository)
             .unwrap()
             .blobs
-            .insert(digest.clone(), body);
+            .insert(digest.clone(), whole);
         return Reply::new(201).header("docker-content-digest", digest.as_str());
     }
     if let Some(reference) = bare.strip_prefix("/manifests/") {

@@ -11,12 +11,6 @@
 //! sigstore-rust's clients ask, and checks nothing a real instance would
 //! refuse but the job's bearer.
 //!
-//! The instance also certifies a member's device, [`member::Device`]: a
-//! passkey in software, whose assertion over a short-lived key the
-//! instance's certificate authority certifies with timber's passkey
-//! extension, and whose signature the instance's log holds, under the same
-//! trusted root, which can end its authority and name a newer one.
-//!
 //! Beside it, [`public_good`] reads an envelope that a GitHub Actions job
 //! signed under Sigstore's public-good instance:
 //! `public_good_attestation.sigstore.json`, sigstore-verify 0.18's own test
@@ -26,8 +20,6 @@
 //! in the public log for good.
 
 #![allow(dead_code)]
-
-pub mod member;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -137,17 +129,6 @@ struct Keys {
     log: SigningKey,
 }
 
-/// A certificate authority the trusted root names: its key, its own
-/// certificate, when it began, none for the stand-in's first, which
-/// began in 2020, and when it ended, none while it stands.
-#[derive(Clone)]
-struct Authority {
-    key: SigningKey,
-    der: Vec<u8>,
-    since: Option<Duration>,
-    ended: Option<Duration>,
-}
-
 /// A Sigstore instance in this process, its folder holding its trusted
 /// root and signing configuration.
 pub struct StandIn {
@@ -155,11 +136,6 @@ pub struct StandIn {
     pub root: PathBuf,
     pub signing: PathBuf,
     pub address: String,
-    keys: Arc<Keys>,
-    /// The certificate authorities the trusted root names, the first the
-    /// one a CI job's certificate is issued by, the last the one a
-    /// member's is.
-    authorities: Mutex<Vec<Authority>>,
     state: Arc<Mutex<State>>,
     done: Arc<AtomicBool>,
     serving: Option<JoinHandle<()>>,
@@ -437,23 +413,13 @@ impl StandIn {
             ca_der: ca_certificate(&keys.ca),
             ..keys
         });
-        let authorities = vec![Authority {
-            key: keys.ca.clone(),
-            der: keys.ca_der.clone(),
-            since: None,
-            ended: None,
-        }];
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let folder = TempDir::new().unwrap();
         let root = folder.path().join("trusted_root.json");
         let signing = folder.path().join("signing_config.json");
-        std::fs::write(
-            &root,
-            trusted_root(&keys, &authorities, &address).to_string(),
-        )
-        .unwrap();
+        std::fs::write(&root, trusted_root(&keys, &address).to_string()).unwrap();
         std::fs::write(&signing, signing_config(&address, &address).to_string()).unwrap();
         let state = Arc::new(Mutex::new(State {
             run: Run {
@@ -483,12 +449,15 @@ impl StandIn {
             root,
             signing,
             address,
-            keys,
-            authorities: Mutex::new(authorities),
             state,
             done,
             serving: Some(serving),
         }
+    }
+
+    /// The bytes of the instance's trusted root.
+    pub fn root_bytes(&self) -> Vec<u8> {
+        std::fs::read(&self.root).unwrap()
     }
 
     /// The instance as the profile is bound to it.
@@ -554,6 +523,34 @@ impl StandIn {
             (TOKEN_URL, format!("{}/token?api-version=2.0", self.address)),
             (TOKEN_BEARER, BEARER.to_string()),
         ]
+    }
+
+    /// `statement` signed by the job's run as `signer`, as sluice signs a
+    /// pool's run: the envelope's bytes, its signature's material the
+    /// certificate and the log's entry.
+    pub fn signs(&self, statement: &[u8], signer: &str) -> Vec<u8> {
+        let token = self.job().identity_token("sigstore").unwrap();
+        let token = sigstore_sign::oidc::IdentityToken::from_jwt(&token).unwrap();
+        let services = sigstore_sign::SigningServices::new(&*self.address, &*self.address);
+        let context = sigstore_sign::SigningContext::new(services);
+        let bundle = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(context.signer(token).sign_raw_statement(statement))
+            .unwrap();
+        let bundle: Value = serde_json::from_str(&bundle.to_json().unwrap()).unwrap();
+        let envelope = &bundle["dsseEnvelope"];
+        serde_json::to_vec(&json!({
+            "payload": envelope["payload"],
+            "payloadType": envelope["payloadType"],
+            "signatures": [{
+                "material": bundle["verificationMaterial"],
+                "sig": envelope["signatures"][0]["sig"],
+                "signer": signer,
+            }],
+        }))
+        .unwrap()
     }
 
     /// The identity a run of the job on `reference` signs as.
@@ -627,27 +624,9 @@ impl StandIn {
     }
 }
 
-/// A moment as Sigstore's JSON writes one.
-fn rfc3339(at: Duration) -> String {
-    let Time::UtcTime(utc) = time(at) else {
-        unreachable!("a stand-in's moment is a UTC time")
-    };
-    let date = utc.to_date_time();
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        date.year(),
-        date.month(),
-        date.day(),
-        date.hour(),
-        date.minutes(),
-        date.seconds()
-    )
-}
-
-/// The trusted root naming the stand-in's certificate authorities, each
-/// with when it began and, where it ended, when, its certificate log and
-/// its log, in Sigstore's JSON.
-fn trusted_root(keys: &Keys, authorities: &[Authority], address: &str) -> Value {
+/// The trusted root naming the stand-in's certificate authority, its
+/// certificate log and its log, in Sigstore's JSON.
+fn trusted_root(keys: &Keys, address: &str) -> Value {
     let log = |key: &SigningKey| {
         let der = spki_der(key);
         json!({
@@ -664,20 +643,12 @@ fn trusted_root(keys: &Keys, authorities: &[Authority], address: &str) -> Value 
     json!({
         "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
         "tlogs": [log(&keys.log)],
-        "certificateAuthorities": authorities.iter().map(|authority| {
-            let mut valid = json!({
-                "start": authority.since.map_or_else(|| SINCE.to_string(), rfc3339),
-            });
-            if let Some(ended) = authority.ended {
-                valid["end"] = json!(rfc3339(ended));
-            }
-            json!({
-                "subject": { "organization": "timber's tests", "commonName": "stand-in" },
-                "uri": address,
-                "certChain": { "certificates": [{ "rawBytes": STANDARD.encode(&authority.der) }] },
-                "validFor": valid,
-            })
-        }).collect::<Vec<_>>(),
+        "certificateAuthorities": [{
+            "subject": { "organization": "timber's tests", "commonName": "stand-in" },
+            "uri": address,
+            "certChain": { "certificates": [{ "rawBytes": STANDARD.encode(&keys.ca_der) }] },
+            "validFor": { "start": SINCE },
+        }],
         "ctlogs": [log(&keys.ct)],
         "timestampAuthorities": [],
     })

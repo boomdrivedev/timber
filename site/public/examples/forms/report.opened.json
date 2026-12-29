@@ -1,0 +1,36 @@
+{
+  "payload": {
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+      {
+        "digest": {
+          "sha256": "f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30"
+        }
+      }
+    ],
+    "predicateType": "https://timber.dev/claim/report/v1",
+    "predicate": {
+      "installation": "production",
+      "component": "shop",
+      "channel": "beta",
+      "version": "1.1.0",
+      "index": "sha256:f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30",
+      "runs": "sha256:f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30",
+      "converged_at": "2026-12-22T00:00:00Z",
+      "at": "2026-12-22T00:00:00Z",
+      "credentials": {
+        "DEPLOY_TOKEN": "hmac-sha256:9d1a0a2585dc7406"
+      },
+      "repository": "https://github.com/acme/shop",
+      "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819"
+    }
+  },
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQOFnJtyRIcOM5XK2JOyd5Yi84M/V6LyQC58+qtpymgRz9X8KV/JecC\nBOHeiOwVichTlHT3Mv5LcKxkFOO2EWxwc=\n-----END SSH SIGNATURE-----\n",
+      "signer": "host"
+    }
+  ]
+}

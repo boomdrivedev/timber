@@ -25,6 +25,7 @@
 //! (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity).
 
 use std::cell::RefCell;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +33,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReports, InstallationName, Publish, Read, Record, RepositoryName, Seam, SeamError,
@@ -44,7 +46,7 @@ use super::alone::Alone;
 use super::job::{self, JobSync, Wait};
 use super::live::{Keeping, Reading};
 use super::open::{self, Accounts, SyncBy};
-use super::protocol::{Ask, Asked};
+use super::protocol::{statement_for, Ask, Asked};
 use super::reach::{Asking, Put, Reaching, Say};
 
 /// How long a command waits for a store another command holds alone.
@@ -67,7 +69,10 @@ pub type Starter = Arc<dyn Fn() -> SeamResult<()> + Send + Sync>;
 /// `timber serve` started from this binary, detached from the asker's
 /// terminal and its signals, its working directory timber's state folder
 /// `state`, never a checkout, and not waited for
-/// (the-first-asker-starts-the-hosts-serving-process).
+/// (the-first-asker-starts-the-hosts-serving-process). It serves every later
+/// command of the host, so it takes no cloud from the one that starts it:
+/// `TIMBER_CLOUD` is not handed on, and only a `timber serve` that a person
+/// starts with it serves another cloud.
 pub fn detached(state: PathBuf) -> Starter {
     Arc::new(move || {
         let unstarted = |said: String| {
@@ -78,20 +83,26 @@ pub fn detached(state: PathBuf) -> Starter {
             )
         };
         let binary = std::env::current_exe().map_err(|e| unstarted(e.to_string()))?;
-        let mut command = Command::new(binary);
-        command
-            .arg("serve")
-            .current_dir(&state)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         // The process runs on alone; the asker ends without waiting.
-        command
+        serving(&binary, &state)
             .spawn()
             .map(drop)
             .map_err(|e| unstarted(e.to_string()))
     })
+}
+
+/// What [`detached`] runs: `binary`'s `serve` in the state folder `state`.
+fn serving(binary: &Path, state: &Path) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .arg("serve")
+        .env_remove(job::TIMBER_CLOUD)
+        .current_dir(state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
 }
 
 /// A command's drive store of one repository's records in one drive's store.
@@ -120,7 +131,11 @@ pub struct Client {
     reached: Arc<AtomicBool>,
     /// Whether each act lets the way go at its end.
     each_act: bool,
+    also: Option<LetGo>,
 }
+
+/// What a command lets go of beside its store, run at each let go.
+pub type LetGo = Arc<dyn Fn() + Send + Sync>;
 
 impl Clone for Client {
     fn clone(&self) -> Client {
@@ -141,7 +156,27 @@ impl Clone for Client {
             way: self.way.clone(),
             reached: self.reached.clone(),
             each_act: self.each_act,
+            also: self.also.clone(),
         }
+    }
+}
+
+/// A host's registry statement, which signs the host in to the cloud's
+/// registry for 300 seconds: a credential, so its debug text holds none of
+/// it (no-tool-repeats-a-secret-or-a-private-name).
+#[derive(Clone, PartialEq, Eq)]
+pub struct HostStatement(String);
+
+impl HostStatement {
+    /// The statement's text, the credential itself.
+    pub fn into_text(self) -> String {
+        self.0
+    }
+}
+
+impl fmt::Debug for HostStatement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HostStatement(not shown)")
     }
 }
 
@@ -193,7 +228,7 @@ impl Client {
         start: Starter,
     ) -> Client {
         let synced = job.is_none()
-            && accounts.is_some_and(|folder| Accounts::at(folder, state).naming(drive).is_some());
+            && accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
         Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
@@ -211,6 +246,7 @@ impl Client {
             way: Arc::new(Mutex::new(None)),
             reached: Arc::new(AtomicBool::new(false)),
             each_act: false,
+            also: None,
         }
     }
 
@@ -261,6 +297,14 @@ impl Client {
         self
     }
 
+    /// The client that lets go with `also` whenever it lets its store go,
+    /// as the command's reads of the ledgers go, so an act after a wait on
+    /// a person reads them again.
+    pub fn letting_go(mut self, also: LetGo) -> Client {
+        self.also = Some(also);
+        self
+    }
+
     /// The client waiting `wait` in a job for its store's source and for
     /// each write's push, in place of [`job::WAIT`].
     pub fn syncing(mut self, wait: Duration) -> Client {
@@ -287,6 +331,49 @@ impl Client {
             .as_ref()
             .filter(|_| self.reached.load(Ordering::SeqCst))
             .map(JobSync::registry)
+    }
+
+    /// The registry that the cloud names for the drive to this attached
+    /// host, asked of the serving process, which holds the store's sync and
+    /// is started where none answers
+    /// (timber-binds-the-registry-of-the-checkouts-drive).
+    pub fn attached_registry(&self) -> SeamResult<job::JobRegistry> {
+        let answered: serde_json::Value = self.ask(true, Ask::Registry)?;
+        Ok(job::JobRegistry::of(Some(&answered)))
+    }
+
+    /// The statement that signs this attached host in to the cloud's
+    /// registry at `origin`, asked of the serving process, which reads the
+    /// host's key and signs through weir, and is started where none answers;
+    /// each ask is over by `within`, where it is given. The statement is
+    /// kept nowhere
+    /// (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token,
+    /// a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
+    pub fn registry_statement(
+        &self,
+        origin: &str,
+        within: Option<Duration>,
+    ) -> SeamResult<HostStatement> {
+        let mut asking = self.clone();
+        asking.answered = within.or(self.answered);
+        if let Some(within) = within {
+            asking = asking.waiting(self.wait.min(within));
+        }
+        let origin = origin.to_string();
+        let answered: serde_json::Value = asking.ask(
+            true,
+            Ask::RegistryStatement {
+                origin: origin.clone(),
+            },
+        )?;
+        match answered {
+            serde_json::Value::String(text) if !text.is_empty() => Ok(HostStatement(text)),
+            _ => Err(SeamError::unreadable(
+                &self.source(),
+                statement_for(&origin),
+                Some("the serving process answered none".into()),
+            )),
+        }
     }
 
     /// The store reached: its way taken, and in a job the store held alone
@@ -434,12 +521,20 @@ impl Client {
         Ok(way)
     }
 
+    /// The way to the store let go, but in a job, whose command keeps its
+    /// store for its own length.
+    fn let_way_go(&self) {
+        if self.job.is_none() {
+            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
     /// `ask` answered ([`Client::answer`]), and the way to the store let go
     /// then where the client holds it for each act alone.
     fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
         let answer = self.answer(writes, ask);
         if self.each_act {
-            self.let_go();
+            self.let_way_go();
         }
         answer
     }
@@ -488,6 +583,15 @@ impl Client {
                 Put::Lost(said) => {
                     *way = None;
                     return Err(self.reaching.unread(said));
+                }
+                Put::Unread { why, line } => {
+                    *way = None;
+                    return Err(self.reaching.unread(if ask.answers_a_credential() {
+                        "its line is no answer, and is not shown, since it may hold a credential"
+                            .into()
+                    } else {
+                        format!("{why}: {line}")
+                    }));
                 }
                 Put::NotTaken => {}
             }
@@ -604,6 +708,15 @@ impl DriveStore for Client {
         self.ask(false, Ask::Refusals)
     }
 
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.ask(
+            false,
+            Ask::Taken {
+                of: repository.clone(),
+            },
+        )
+    }
+
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.ask(false, Ask::Policies)
     }
@@ -616,8 +729,30 @@ impl DriveStore for Client {
         self.ask(false, Ask::Sync)
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.ask(
+            false,
+            Ask::Place {
+                envelope: envelope.clone(),
+            },
+        )
+    }
+
     fn read(&self) -> SeamResult<Read> {
         self.ask(false, Ask::Read)
+    }
+
+    fn tree(&self) -> SeamResult<Tree> {
+        self.ask(false, Ask::Tree)
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.ask(
+            false,
+            Ask::Roots {
+                sizes: sizes.to_vec(),
+            },
+        )
     }
 
     fn across(&self, roots: &[RepositoryName]) {
@@ -631,8 +766,9 @@ impl DriveStore for Client {
     /// its store alone with the job's sync for its own length, and no one
     /// in a job is waited on, so in a job nothing is let go.
     fn let_go(&self) {
-        if self.job.is_none() {
-            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.let_way_go();
+        if let Some(also) = self.also.as_ref().filter(|_| self.job.is_none()) {
+            also();
         }
     }
 }
@@ -685,6 +821,7 @@ mod tests {
             store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
+            outputs: vec![],
         }
     }
 
@@ -703,17 +840,21 @@ mod tests {
                 installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                machine: None,
                 address: None,
+                agents: timber_seams::AgentRules::default(),
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
                 channel: ChannelName::new("beta"),
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 policy: None,
                 require: vec![],
                 approvers: vec![],
+                followers_see: vec![],
             }],
+            waits: vec![],
         }
     }
 
@@ -734,6 +875,8 @@ mod tests {
                     material: None,
                 },
             ),
+            channels: vec![beta()],
+            installations: vec![],
         }
     }
 
@@ -832,6 +975,64 @@ mod tests {
         (start, starts)
     }
 
+    // Requirement: A process that a command starts takes no cloud
+
+    #[test]
+    fn a_serving_process_that_a_command_starts_is_handed_no_timber_cloud() {
+        let state = TempDir::new().unwrap();
+        let command = super::serving(Path::new("timber"), state.path());
+        let settings: Vec<_> = command.get_envs().collect();
+        assert_eq!(settings, [(std::ffi::OsStr::new(job::TIMBER_CLOUD), None)]);
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["serve"]);
+    }
+
+    // Requirement: The host's statement goes only to the cloud's realm
+
+    #[test]
+    fn a_registry_statement_is_never_printed() {
+        const STATEMENT: &str = "host.a-key.1796000000.a-signature";
+        const CLOUD: &str = "https://app.timber.dev";
+        let within = Some(Duration::from_secs(20));
+        let state = TempDir::new().unwrap();
+        let first = process(state.path(), false, |_| ok(json!(STATEMENT)));
+        let (client, _) = asking(state.path());
+        let statement = client.registry_statement(CLOUD, within).unwrap();
+        assert_eq!(format!("{statement:?}"), "HostStatement(not shown)");
+        assert_eq!(statement.into_text(), STATEMENT);
+        let heard = first.heard();
+        let ask: serde_json::Value = serde_json::from_str(&heard[0]).unwrap();
+        assert_eq!(
+            ask["ask"],
+            json!({ "op": "registry_statement", "origin": CLOUD })
+        );
+        first.end();
+
+        // A line cut off within the statement, and an answer of another form.
+        let cut = format!(r#"{{"answer":{{"Ok":"{STATEMENT}"#);
+        let other = json!({ "answer": { "Ok": { "statement": STATEMENT } } }).to_string();
+        for line in [cut, other] {
+            let state = TempDir::new().unwrap();
+            let _process = process(state.path(), false, move |_| Does::Says(line.clone()));
+            let (client, _) = asking(state.path());
+            let not = client.registry_statement(CLOUD, within).unwrap_err();
+            for told in [format!("{not}"), format!("{not:?}")] {
+                assert!(!told.contains("a-signature"), "{told}");
+                assert!(!told.contains("a-key"), "{told}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_store_held_alone_gives_no_registry_statement() {
+        let state = TempDir::new().unwrap();
+        let (client, _) = asking(state.path());
+        let not = client.registry_statement("https://app.timber.dev", None);
+        let (what, said) = unreadable(not.map(drop));
+        assert!(what.contains("https://app.timber.dev"), "{what}");
+        assert!(said.contains("the serving process alone"), "{said}");
+    }
+
     #[test]
     fn a_command_asks_the_serving_process_where_one_answers() {
         let state = TempDir::new().unwrap();
@@ -864,6 +1065,12 @@ mod tests {
         };
         client.record(&Record::Refusal(refused.clone())).unwrap();
         assert_eq!(client.refusals().unwrap(), [refused]);
+        let tree = client.tree().unwrap();
+        assert_eq!(
+            (tree.store.as_str(), tree.drive.as_str(), tree.size),
+            ("timber", "local", 4),
+            "the serving process answered another tree"
+        );
         assert!(matches!(
             client.signed_policies(),
             Err(SeamError::Absent(_))
@@ -929,9 +1136,16 @@ mod tests {
         client.record(&Record::SignedPolicy(signed())).unwrap();
         assert!(client.holds_alone());
         assert_eq!(starts.load(Ordering::SeqCst), 0);
+        let tree = client.tree().unwrap();
+        assert_eq!(tree.size, 3, "the store held alone answered {tree:?}");
         drop(client);
         let (start, _) = counting();
         let again = Client::new(state.path(), &local(), &app(), &[], None, None, start);
+        assert_eq!(
+            again.tree().unwrap(),
+            tree,
+            "the store opened again answered another tree"
+        );
         assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
         assert_eq!(again.policies().unwrap(), [policy()]);
         assert_eq!(again.signed_policies().unwrap().signed, [signed()]);

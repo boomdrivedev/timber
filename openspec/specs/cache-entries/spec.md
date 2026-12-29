@@ -77,6 +77,18 @@ projection that packs none SHALL be passed over (52, C.3).
 - **WHEN** sync is asked for a revision its branch has not landed
 - **THEN** it is refused naming the branch and the revision, and the store is asked nothing
 
+### Requirement: Sync says that an older sluice's landing gives no result
+
+Where a landing has no verdict because an older sluice made it, a sync SHALL
+answer no entry and, beside that, name the landing and the sluice that timber
+needs. It SHALL still render the checkout's layouts, and that answer alone
+SHALL leave the exit 0.
+
+#### Scenario: An older sluice's landing with no result
+
+- **WHEN** the landing commit has no `Sluice-Signed-Result` line, no verdict of it can be read, and sync is asked for it
+- **THEN** the answer has no entry and says that timber needs a sluice later than 0.150.1, in its text and as `lacking` in its JSON, and each layout is rendered
+
 ### Requirement: A pushed file is read only at the digest its pass names
 
 Where a trusted pass of a build names the files that its run pushed, a
@@ -158,3 +170,23 @@ name.
 #### Scenario: Layouts read no cache name
 - **WHEN** a revision is synced in a checkout whose lockfile pins a version
 - **THEN** the policy was asked only for layouts, and no name the layouts resolved begins `cache/`
+
+### Requirement: Sync takes the passes that a landing names
+
+Where the landing names signed results, a sync SHALL take the build
+identities and the files of the results that a publish would take, each
+by the same check. A result that it does not take SHALL be answered on its
+own, naming its check and why, and SHALL stop no other. One that the store
+lacks SHALL refuse nothing, as an entry that is gone does. A landing that a
+publish refuses for saying nothing of its results, or as an entry before the
+last of its push, SHALL be refused.
+
+#### Scenario: One result of two gone
+
+- **WHEN** a landing names two results, and the store holds one with its file
+- **THEN** sync renders that file, answers the other result's check with its refusal, and exits 0
+
+#### Scenario: A result of a stranger's
+
+- **WHEN** the signer of a named result is none that the policy names for its check
+- **THEN** sync renders none of its files, answers its check refused, and exits 1

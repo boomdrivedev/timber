@@ -10,6 +10,7 @@
 // store writes it with. A test below checks it byte for byte.
 pub use timber_verify::events;
 pub mod alone;
+
 pub mod client;
 #[cfg(test)]
 mod cloud;
@@ -18,6 +19,7 @@ pub(crate) mod conformance;
 pub mod job;
 pub mod live;
 pub mod open;
+pub mod peer;
 pub mod protocol;
 pub mod reach;
 #[cfg(test)]

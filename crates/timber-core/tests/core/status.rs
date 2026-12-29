@@ -8,14 +8,13 @@ use std::fs;
 
 use crate::world::World;
 use timber_core::{
-    overview, row, status, Ask, Channel, ChannelStatus, Head, HeadAt, History, InstallationCounts,
-    Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, RunsOn, Shown, StatusAsk,
-    LOCAL, NOTES,
+    overview, row, status, Ask, AskedMove, Channel, ChannelStatus, Head, HeadAt, History,
+    InstallationCounts, Logged, Noted, Overview, OverviewAsk, Published, RepositoryName, RunsOn,
+    Shown, StatusAsk, LOCAL, NOTES,
 };
-use timber_fakes::form::signed_in;
-use timber_fakes::{DriveStoreOp, FakeSigner, Fault, Form, LandingOp, StoreOp, Times, NOW};
+use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
+    utc, AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
     DriveStore, Envelope, Held, Manifest, Moved, Outcome, Promotion, PromotionPolicy, Publish,
     Read, Record, Required, Revision, Satisfied, Seam, SeamError, SeamResult, SetupName, Signer,
     SignerId, Source, Store, TargetProfile, Version, Why,
@@ -32,6 +31,7 @@ pub(crate) fn entry(component: &str, version: &str, revision: &str) -> Publish {
         store: world::store(),
         notes: None,
         link: None,
+        outputs: vec![],
     }
 }
 
@@ -114,9 +114,14 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
     kept(&world, entry("lib", "0.1.0", world.start.as_str()));
     let gone = Revision::new("4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c");
     let lost = Publish {
-        notes: Some(Noted {
-            last: Some("web-v0.1.0".into()),
-            commits: vec![world.start.clone(), gone.clone()],
+        notes: Some(timber_seams::VersionNotes {
+            from: Noted {
+                last: Some("web-v0.1.0".into()),
+                commits: vec![world.start.clone(), gone.clone()],
+            },
+            text: "notes\n".into(),
+            cut: false,
+            digest: Digest::of(b"notes"),
         }),
         ..entry("web", "0.2.0", world.start.as_str())
     };
@@ -154,7 +159,10 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
         .flat_map(|c| c["versions"].as_array().unwrap())
         .collect();
     assert!(versions[0].get("notes").is_none(), "{json}");
-    assert_eq!(versions[1]["notes"]["answer"], "unreadable", "{json}");
+    assert_eq!(
+        versions[1]["notes"]["error"]["kind"], "unreadable",
+        "{json}"
+    );
     assert_eq!(versions[1]["revision"], world.start.as_str());
 }
 
@@ -232,18 +240,18 @@ fn beta() -> ChannelId {
     of("lib", "beta")
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
-/// `channel` declared at every revision, bound to `bound_to` where it
+/// `channel` declared at every revision, bound to `promotes_from` where it
 /// names one.
-fn declare(world: &World, channel: &ChannelId, bound_to: Option<&str>) {
+fn declare(world: &World, channel: &ChannelId, promotes_from: Option<&str>) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -274,13 +282,12 @@ fn sealed_to(
         to: to.clone(),
         from: from.cloned(),
         predecessor: predecessor.cloned(),
-        asked_by: Some(SignerId::new("gate")),
-        asker: None,
+        asker: timber_seams::Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {
             revision: world.head.clone(),
-            claims: vec![Digest::of(b"acceptance")],
+            claims: vec![Digest::of(b"a test")],
         },
         at,
     };
@@ -301,7 +308,7 @@ pub(crate) fn promoted(
     world: &World,
     channel: &ChannelId,
     versions: &[&str],
-) -> Vec<(Digest, Promotion)> {
+) -> Vec<(Digest, AskedMove)> {
     let moves: Vec<Moved> = versions.iter().map(|v| moved(v)).collect();
     promoted_to(world, channel, &moves)
 }
@@ -309,8 +316,8 @@ pub(crate) fn promoted(
 /// `channel` promoted in the fake drive store to each version and index in
 /// turn, each from the one before: every promotion with its envelope's
 /// digest.
-fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Digest, Promotion)> {
-    let mut chain: Vec<(Digest, Promotion)> = Vec::new();
+fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Digest, AskedMove)> {
+    let mut chain: Vec<(Digest, AskedMove)> = Vec::new();
     for (i, to) in moves.iter().enumerate() {
         let from = i.checked_sub(1).map(|j| &moves[j]);
         let predecessor = chain.last().map(|(d, _)| d.clone());
@@ -327,7 +334,14 @@ fn promoted_to(world: &World, channel: &ChannelId, moves: &[Moved]) -> Vec<(Dige
             .drive_store
             .append(channel, &envelope, predecessor.as_ref())
             .unwrap();
-        chain.push((digest, promotion));
+        let asked_by = Some(SignerId::new("gate"));
+        chain.push((
+            digest,
+            AskedMove {
+                promotion,
+                asked_by,
+            },
+        ));
     }
     chain
 }
@@ -375,7 +389,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
         ComponentName::new("lib")
     );
     assert_eq!(channels[0].declared.policy, PromotionPolicy::Manual);
-    assert_eq!(channels[0].declared.bound_to, None);
+    assert_eq!(channels[0].declared.promotes_from, None);
     assert_eq!(channels[0].at, Ok(Channel::Empty { read: Read::Source }));
     assert_eq!(channels[1].declared.policy, PromotionPolicy::Manual);
     assert_eq!(channels[1].declared.bound_channel(), Some(beta()));
@@ -397,64 +411,69 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
 
     // Each inner answer is in the one form every surface renders.
     let json = serde_json::to_value(&answer).unwrap();
-    assert_eq!(json["asked_at"], AT + 100);
+    assert_eq!(json["asked_at"], utc(AT + 100));
     assert_eq!(json["channels"]["answer"], "ok", "{json}");
     let listed = &json["channels"]["value"]["channels"];
     assert_eq!(listed[0]["channel"]["name"], "beta", "{json}");
     assert_eq!(listed[0]["channel"]["component"], "lib", "{json}");
     assert_eq!(listed[0]["policy"], "manual", "{json}");
-    assert!(listed[0].get("bound_to").is_none(), "{json}");
+    assert!(listed[0].get("promotes_from").is_none(), "{json}");
     assert_eq!(listed[0]["at"]["answer"], "ok", "{json}");
     assert_eq!(listed[0]["at"]["value"]["state"], "empty", "{json}");
     assert_eq!(listed[1]["policy"], "manual", "{json}");
-    assert_eq!(listed[1]["bound_to"], "beta", "{json}");
+    assert_eq!(listed[1]["promotes_from"], "beta", "{json}");
     assert_eq!(listed[1]["at"]["value"]["state"], "at", "{json}");
     assert_eq!(listed[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
-    assert_eq!(json["published"]["answer"], "absent", "{json}");
+    assert_eq!(json["published"]["error"]["kind"], "absent", "{json}");
 }
 
-/// A member's move: a person's move whose body names no one who asked,
-/// signed by `mbr_7Q2`, the member its bundle's certificate named.
+/// A person's move, which names no one who asked: shown by the
+/// fingerprint of the key that its signature carries, whatever its envelope
+/// calls its signer, and by that name where the signature carries no key;
+/// neither a signer nor the keys' seam is asked anything.
 #[test]
-fn a_members_move_is_shown_asked_by_its_signatures_signer_and_no_signer_is_reached() {
-    let world = World::new();
-    declare(&world, &stable(), None);
-    let promotion = Promotion {
-        asked_by: None,
-        asker: Some(timber_seams::Asker::Person),
-        ..sealed_to(&world, &stable(), &moved("0.1.0"), None, None, AT).0
-    };
-    let member = FakeSigner::new();
-    member.hold(&SignerId::new("mbr_7Q2"));
-    let envelope = member
-        .sign(
-            &promotion.claim(world.start.clone()),
-            &SignerId::new("mbr_7Q2"),
-        )
-        .unwrap();
-    world
-        .fakes
-        .drive_store
-        .append(&stable(), &envelope, None)
-        .unwrap();
-    let before = world.fakes.signer.calls().len();
+fn a_persons_move_is_shown_by_the_key_its_signature_carries_and_no_ledger_is_reached() {
+    let key = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 7);
+    let sig = key.sign("timber-key", b"a move").unwrap();
+    let fingerprint = weir_sign::fingerprint(&weir_sign::signing_key(&sig).unwrap());
+    for (sig, shown) in [
+        (sig.into_bytes(), fingerprint.as_str()),
+        (b"no SSH signature".to_vec(), "the envelope's name"),
+    ] {
+        let world = World::new();
+        declare(&world, &stable(), None);
+        let promotion = Promotion {
+            asker: timber_seams::Asker::Person,
+            ..sealed_to(&world, &stable(), &moved("0.1.0"), None, None, AT).0
+        };
+        let device = FakeSigner::new();
+        let name = SignerId::new("the envelope's name");
+        device.hold(&name);
+        let envelope = device
+            .sign(&promotion.claim(world.start.clone()), &name)
+            .unwrap()
+            .changed(|held| held.signatures[0].sig = sig);
+        world
+            .fakes
+            .drive_store
+            .append(&stable(), &envelope, None)
+            .unwrap();
+        let before = world.fakes.signer.calls().len();
 
-    let answer = asked(&world, &ask(&world));
-    let Ok(Channel::At { head, chain, .. }) = &channels_of(&answer)[0].at else {
-        panic!("stable answered {:?}", channels_of(&answer)[0].at)
-    };
-    assert_eq!(head.asked_by, Some(SignerId::new("mbr_7Q2")));
-    assert_eq!(chain[0].1.asked_by, Some(SignerId::new("mbr_7Q2")));
-    let json = serde_json::to_value(&answer).unwrap();
-    assert_eq!(
-        json["channels"]["value"]["channels"][0]["at"]["value"]["head"]["asked_by"], "mbr_7Q2",
-        "{json}"
-    );
-    assert_eq!(
-        world.fakes.signer.calls().len(),
-        before,
-        "status reached a signer"
-    );
+        let answer = asked(&world, &ask(&world));
+        let Ok(Channel::At { head, chain, .. }) = &channels_of(&answer)[0].at else {
+            panic!("stable answered {:?}", channels_of(&answer)[0].at)
+        };
+        assert_eq!(head.asked_by, Some(SignerId::new(shown)));
+        assert_eq!(chain[0].1.asked_by, Some(SignerId::new(shown)));
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(
+            json["channels"]["value"]["channels"][0]["at"]["value"]["head"]["asked_by"], shown,
+            "{json}"
+        );
+        assert_eq!(world.fakes.signer.calls().len(), before);
+        assert_eq!(world.fakes.keys.calls(), vec![], "status asked a ledger");
+    }
 }
 
 #[test]
@@ -530,7 +549,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         "a chain or a report was asked with the landing unread"
     );
     let json = serde_json::to_value(&answer).unwrap();
-    assert_eq!(json["channels"]["answer"], "unreadable", "{json}");
+    assert_eq!(json["channels"]["error"]["kind"], "unreadable", "{json}");
 }
 
 // Requirement: Status says when the landing was fetched
@@ -698,7 +717,7 @@ fn a_tag_the_history_does_not_hold_leaves_that_versions_notes_unreadable_and_the
     assert!(stable.notes[1].notes.is_ok(), "{:?}", stable.notes[1]);
     let json = serde_json::to_value(&answer).unwrap();
     let notes = &json["channels"]["value"]["channels"][0]["notes"];
-    assert_eq!(notes[0]["notes"]["answer"], "unreadable", "{json}");
+    assert_eq!(notes[0]["notes"]["error"]["kind"], "unreadable", "{json}");
     assert_eq!(notes[1]["notes"]["answer"], "ok", "{json}");
 }
 
@@ -713,6 +732,7 @@ fn deployer() -> timber_seams::NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -773,7 +793,7 @@ fn declares_applied_by(world: &World, name: &str, channel: &ChannelId, applied_b
 
 /// `channel` promoted to each version in turn, each version's index held
 /// in the fake store: every promotion with its envelope's digest.
-fn held_chain(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, Promotion)> {
+fn held_chain(world: &World, channel: &ChannelId, versions: &[&str]) -> Vec<(Digest, AskedMove)> {
     for version in versions {
         held_index(world, &format!("{version}'s index"));
     }
@@ -985,7 +1005,7 @@ fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_
     assert_eq!(
         desk_status.moves_on,
         Some(timber_core::MovesOn::Asking {
-            bound_to: ChannelName::new("stable"),
+            promotes_from: ChannelName::new("stable"),
             at: Ok(at("0.2.0")),
         })
     );
@@ -1542,7 +1562,7 @@ fn reported_by(
 
 /// A report as [`reported_by`] makes one, its target saying it converged
 /// at `converged_at`.
-fn reported_converged(
+pub(crate) fn reported_converged(
     world: &World,
     signer: &str,
     (installation, channel): (&str, &ChannelId),
@@ -1565,7 +1585,7 @@ fn reported_converged(
         index,
         signer,
         timber_seams::ClaimKind::Report,
-        serde_json::to_value(&report).unwrap(),
+        report.claim(world.head.clone()).body,
     );
     world
         .fakes
@@ -1581,61 +1601,6 @@ fn reported_converged(
     envelope
 }
 
-// Requirement: A report signed under the key of before reads as made
-
-#[test]
-fn a_report_of_before_counts_in_status() {
-    let world = World::new();
-    lets_report(&world);
-    declare(&world, &stable(), None);
-    declares(&world, "srv", &stable(), false, &[]);
-    let chain = held_chain(&world, &stable(), &["0.1.0"]);
-    let index = &chain[0].1.to.index;
-    let report = timber_core::Reported {
-        installation: inst("srv"),
-        component: stable().component_name(),
-        channel: stable().name.clone(),
-        version: Version::new("0.1.0"),
-        index: index.clone(),
-        runs: index.clone(),
-        converged_at: "2026-10-31T09:00:00Z".into(),
-        at: AT,
-        credentials: Default::default(),
-    };
-    let mut body = serde_json::to_value(&report).unwrap();
-    let srv = body
-        .as_object_mut()
-        .unwrap()
-        .remove("installation")
-        .unwrap();
-    body["environment"] = srv; // boom: allow environment
-    let envelope = attach_claim(
-        &world,
-        index,
-        DEPLOYER,
-        timber_seams::ClaimKind::Report,
-        body,
-    );
-    world
-        .fakes
-        .drive_store
-        .record(&Record::Report(timber_seams::InstallationReport {
-            installation: inst("srv"),
-            component: report.component.clone(),
-            channel: report.channel.clone(),
-            index: index.clone(),
-            envelope: envelope.clone(),
-        }))
-        .unwrap();
-
-    let answer = asked(&world, &ask(&world));
-    let srv = one(&answer, "srv");
-    let runs = srv.runs.as_ref().expect("srv's report of before counts");
-    assert_eq!(&runs.index, index);
-    assert_eq!(runs.claim, envelope.digest());
-    assert_eq!(srv.state, Ok(timber_core::State::Converged));
-}
-
 // Requirement: Each version status shows names each installation that
 // runs it; Where a version runs is read as the installations part reads it
 
@@ -1647,7 +1612,7 @@ const ELEVEN: u64 = 1_796_468_400;
 /// promoted to 0.3.0 and then 0.4.0, each published from the landed
 /// head, and each of `installations` following `stable`: each version
 /// with its index.
-fn running(world: &World, installations: &[&str]) -> [(Version, Digest); 2] {
+pub(crate) fn running(world: &World, installations: &[&str]) -> [(Version, Digest); 2] {
     lets_report(world);
     declare(world, &stable(), None);
     for name in installations {
@@ -1729,8 +1694,8 @@ fn where_a_version_runs_names_each_installation_its_newest_counted_report_names(
     assert_eq!(
         versions[1]["runs"],
         serde_json::json!({ "answer": "ok", "value": [
-            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": ELEVEN },
-            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": TEN },
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "reported_at": utc(ELEVEN) },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "reported_at": utc(TEN) },
         ] }),
         "{json}"
     );
@@ -1832,6 +1797,17 @@ impl DriveStore for ReportsUnreadable {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.drive_store.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.drive_store.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.drive_store.roots(sizes)
+    }
+
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.drive_store.place(envelope)
+    }
     fn read(&self) -> SeamResult<Read> {
         self.drive_store.read()
     }
@@ -1917,12 +1893,17 @@ const PERF: &str = "cli:test-perf";
 
 /// `channel` declared at every revision, moved by `chuck`, requiring each of
 /// `checks` from `forge`.
-fn requires_checks(world: &World, channel: &ChannelId, bound_to: Option<&str>, checks: &[&str]) {
+fn requires_checks(
+    world: &World,
+    channel: &ChannelId,
+    promotes_from: Option<&str>,
+    checks: &[&str],
+) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: checks.iter().map(|c| world::required_check(c)).collect(),
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -1980,7 +1961,7 @@ fn beta_follows(world: &World, versions: &[&str]) {
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![timber_seams::NamedSigner {
                 id: host.clone(),
                 verified_by: "the host's key".into(),
@@ -1988,6 +1969,7 @@ fn beta_follows(world: &World, versions: &[&str]) {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -2001,8 +1983,7 @@ fn beta_follows(world: &World, versions: &[&str]) {
         let to = moved(version);
         let (mut promotion, _) =
             sealed_to(world, &beta(), &to, from.as_ref(), predecessor.as_ref(), AT);
-        promotion.asked_by = Some(host.clone());
-        promotion.asker = Some(timber_seams::Asker::Ci);
+        promotion.asker = timber_seams::Asker::Ci;
         promotion.cause = Some(timber_seams::Cause::Publish {
             revision: world.head.clone(),
             index: to.index.clone(),
@@ -2164,8 +2145,7 @@ fn a_missing_checks_command_is_not_given_where_none_is_missing() {
     }
 }
 
-/// A move of `channel` to `to` from `from`, in the form a person's move
-/// takes, naming the world's head and the result `pass`, signed by
+/// A person's move of `channel` to `to` from `from`, naming the world's head and the result `pass`, signed by
 /// `signer` on a device of its own, and appended at the chain's end however
 /// it was made, as a drive store holds any envelope it is given.
 pub(crate) fn moved_by(
@@ -2177,8 +2157,7 @@ pub(crate) fn moved_by(
     pass: &Digest,
 ) {
     let (mut promotion, _) = sealed_to(world, channel, to, from, None, AT);
-    promotion.asked_by = None;
-    promotion.asker = Some(timber_seams::Asker::Person);
+    promotion.asker = timber_seams::Asker::Person;
     promotion.policy.claims = vec![pass.clone()];
     let device = FakeSigner::new();
     device.hold(&SignerId::new(signer));
@@ -2256,6 +2235,44 @@ fn a_channels_checks_keep_what_its_heads_move_counted() {
     assert_eq!(checks, ["check cli:test-tools passed by forge"]);
 }
 
+/// A head signed by an approver whom a signed policy brought keeps what it
+/// counted only once that signed policy counts for good, as an apply counts
+/// it (a-release-moves-only-on-a-yes-that-counts-for-good).
+#[test]
+fn a_channels_checks_keep_what_a_new_approvers_move_counted_once_their_policy_is_settled() {
+    for settled in [false, true] {
+        let world = World::new();
+        let pass = stable_with_a_pass(&world);
+        let required = Required::Channel {
+            claims: vec![world::required_check(world::TOOLS)],
+            promotes_from: Some(ChannelName::new("beta")),
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        };
+        world.approvers_change(&stable(), &required);
+        let policy = world.policy_signed(&world.head, world::CHUCK);
+        let act = policy.envelope.digest();
+        let store = &world.fakes.drive_store;
+        store.record(&Record::SignedPolicy(policy)).unwrap();
+        let standing = match settled {
+            true => timber_seams::keys::Standing::ForGood { entry: 30 },
+            false => timber_seams::keys::Standing::Waits,
+        };
+        world.fakes.keys.stands(&act, standing);
+        let to = moved("0.2.0");
+        moved_by(&world, &stable(), world::ALICE, None, &to, &pass);
+        fails_later(&world);
+        let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
+        if settled {
+            assert_eq!(checks, ["check cli:test-tools passed by forge"]);
+            continue;
+        }
+        assert_eq!(checks, ["check cli:test-tools failed by forge"]);
+        let why = an_apply_refuses(world);
+        assert!(matches!(&why, Why::ActWaits { .. }), "{why:?}");
+    }
+}
+
 /// `beta`'s move to 0.2.0 by no promoter of it: `stable`'s head, made to that
 /// version, counts no result, and an apply refuses it.
 #[test]
@@ -2264,7 +2281,7 @@ fn a_channels_checks_count_no_move_to_what_an_uncounted_move_took_beta_to() {
     let pass = stable_with_a_pass(&world);
     let beta_by_no_one = Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![],
         approvers: Approvers::NoneNamed(vec![]),
     };
@@ -2553,55 +2570,37 @@ fn unknown_key_version_at_the_head_leaves_the_channels_unreadable() {
     assert_eq!(answer.unknown_keys, []);
 }
 
-// Requirement: A time in a claim reads as text or as seconds
+// Requirement: A time in a claim is RFC 3339 text
 
-/// The JSON answers that print a claim's moment, status's whole and an
-/// installation's newest report, over a chain and a report signed in
-/// `form`. Each envelope's digest, which its form changes, is replaced by
-/// the envelope's place.
-fn printed_over(form: Form) -> (serde_json::Value, serde_json::Value) {
-    signed_in(form, || {
-        let world = World::new();
-        let [_, (newer, index)] = running(&world, &["srv"]);
-        let report = reported_converged(
-            &world,
-            DEPLOYER,
-            ("srv", &stable()),
-            (newer.as_str(), &index),
-            ("2026-12-05T14:02:11Z", ELEVEN),
-        );
-        let chain = world.fakes.drive_store.chain(&stable()).unwrap();
-        let envelopes: Vec<Envelope> = chain.claims.into_iter().chain([report]).collect();
-        let placed = |answer: serde_json::Value| -> serde_json::Value {
-            let mut text = answer.to_string();
-            for (at, envelope) in envelopes.iter().enumerate() {
-                text = text.replace(envelope.digest().as_str(), &format!("envelope {at}"));
-            }
-            serde_json::from_str(&text).unwrap()
-        };
-        let newest = timber_core::newest(
-            &world.fakes.seams(),
-            &inst("srv"),
-            &ComponentName::new("lib"),
-            &[deployer()],
-        );
-        (
-            placed(serde_json::to_value(asked(&world, &ask(&world))).unwrap()),
-            placed(timber_core::answer_json(&newest)),
-        )
-    })
-}
-
+/// status's whole answer and an installation's newest report print the moment
+/// that a claim signs as text in seconds.
 #[test]
-fn claim_form_changes_no_json_answer_that_prints_a_claims_moment() {
-    let (status, newest) = printed_over(Form::Before);
+fn claim_form_prints_a_claims_moment_in_seconds() {
+    let world = World::new();
+    let [_, (newer, index)] = running(&world, &["srv"]);
+    reported_converged(
+        &world,
+        DEPLOYER,
+        ("srv", &stable()),
+        (newer.as_str(), &index),
+        ("2026-12-05T14:02:11Z", ELEVEN),
+    );
+    let first = world.fakes.drive_store.chain(&stable()).unwrap().claims[0].digest();
+    let newest = timber_core::newest(
+        &world.fakes.seams(),
+        &inst("srv"),
+        &ComponentName::new("lib"),
+        &[deployer()],
+        None,
+    );
+    let newest = timber_core::answer_json(&newest);
+    let status = serde_json::to_value(asked(&world, &ask(&world))).unwrap();
     let head = &status["channels"]["value"]["channels"][0]["at"]["value"]["head"];
-    assert_eq!(head["at"], AT + 1, "{status}");
-    assert_eq!(head["predecessor"], "envelope 0", "{status}");
+    assert_eq!(head["moved_at"], utc(AT + 1), "{status}");
+    assert_eq!(head["predecessor"], first.as_str(), "{status}");
     assert_eq!(
-        newest["value"]["newest"]["report"]["at"], ELEVEN,
+        newest["value"]["newest"]["report"]["reported_at"],
+        timber_seams::utc(ELEVEN),
         "{newest}"
     );
-
-    assert_eq!(printed_over(Form::Stays), (status, newest));
 }

@@ -41,13 +41,12 @@ set, neither absent nor unreadable (78; sluice ADR 0032).
 
 ### Requirement: A replayed result is carried as the pass that ran
 
-For a passing result its record marks replayed, verdicts-of SHALL answer
-every signed pass of the same check, key and system by a run that was not a
-replay, from the combination that ran it, under whichever signer's ref it was
-found, each as made and naming where it was found (C.5; sluice 108). Each
-SHALL carry the signed replays that it answers. Which of those count is the
-policy's, never the landing's (9, 104, core.7). A replay with no such pass
-SHALL give no verdict.
+For a result its record marks replayed, which gives no outcome of its own,
+verdicts-of SHALL answer every signed pass of the same check, key and system,
+from the run that ran it, under whichever signer's ref it was found, each as
+made and naming where it was found (C.5; sluice 108). Each SHALL carry the
+signed replays that it answers. Which count is the policy's, never the
+landing's (9, 104, core.7). A replay with no such pass SHALL give no verdict.
 
 #### Scenario: A replay of an earlier landing's pass
 
@@ -67,22 +66,21 @@ SHALL give no verdict.
 ### Requirement: Every envelope is carried whole
 
 Each verdict SHALL carry the record it was found in whole, as sluice
-wrote it: a host's envelope, its payload type, payload and every
-signature with its key id; a pool's bundle, every byte, its verification
-material among them, never its envelope alone. Each verdict SHALL say
+wrote it: the envelope, every byte, its payload type, payload and every
+signature with its signer, its key id and its material. Each verdict SHALL say
 where it was found: the remote, the signer's ref and the record's path
 (12, C.5, core.8). The landing SHALL verify no signature and sign
 nothing.
 
 #### Scenario: The envelope as sluice wrote it
 
-- **WHEN** a verdict's envelope from a host's record is written back in DSSE's own form
-- **THEN** it holds the same payload type, payload, key ids and signatures as the record sluice wrote
+- **WHEN** a verdict's envelope from a host's record is written back
+- **THEN** its bytes are those of the record sluice wrote
 
-#### Scenario: A pool's bundle kept whole
+#### Scenario: A pool's record kept whole
 
-- **WHEN** a verdict's envelope from a pool's record is written back as sluice wrote it
-- **THEN** its bytes are the bundle's, byte for byte, the verification material and the newline after the JSON among them
+- **WHEN** a verdict's envelope from a pool's record is written back
+- **THEN** its bytes are the record's, byte for byte, the verification material and the newline after the JSON among them
 
 ### Requirement: A landing that cannot be reached is unreadable
 
@@ -114,45 +112,110 @@ fetched among them (93, core.33).
 
 #### Scenario: A real landing
 
-- **WHEN** sluice itself lands a revision of a scratch repository whose gate requires one moon task, signing as `box`
-- **THEN** landed answers landed, and verdicts-of answers that task's verdict by `box` with moon's hash, carrying the envelope sluice wrote under `refs/sluice/runs/box`
+- **WHEN** sluice itself lands a revision of a scratch repository whose gate requires one moon task that declares an output and whose `[cache]` names a push, signing as `box`
+- **THEN** landed answers landed, the landing names one signed result, of that task, whose digest is that of the `signed-result.json` which the run's push got, and that result reads as signed by `box`, with the task passed at moon's hash and the digest of its file
 
-### Requirement: A run record is read in either of sluice's forms
+### Requirement: A run record is a Test Result in a DSSE envelope
 
-The landing SHALL read a run record in either form sluice writes: a
-host's bare DSSE envelope, and a pool's Sigstore bundle of
-`application/vnd.dev.sigstore.bundle.v0.3+json`, whose `dsseEnvelope`
-holds the statement and its one signature. Both forms of one statement
-SHALL read to the same run and envelope
-(`a-run-record-is-an-in-toto-statement-in-a-dsse-envelope@bdfb16bfbf00`).
+A run record SHALL be an envelope in DSSE's own form, a host's and a pool's
+alike, each signature naming the signer whose ref holds it under `signer`, and
+a pool's carrying Sigstore's verification material under `material`. Its
+payload SHALL be an in-toto statement of the type
+`https://in-toto.io/attestation/test-result/v0.1`
+(`every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue`,
+`a-run-record-is-an-in-toto-statement-in-a-dsse-envelope@bdfb16bfbf00`).
 
-#### Scenario: Both forms of one statement
+#### Scenario: A host's record and a pool's
 
-- **WHEN** a pool's bundle, and a bare envelope that holds the bundle's own `dsseEnvelope`, are read
-- **THEN** both read to the same run and the same envelope, but for the bundle that the pool's signature carries
+- **WHEN** a host's record and a pool's hold one statement
+- **THEN** both read to the same run
 
-### Requirement: A bundle sluice does not write is unreadable
+#### Scenario: A signature that names another signer
 
-A bundle of another media type, a bundle with no DSSE envelope, and a
-bundle whose envelope holds other than one signature SHALL each be
-unreadable, naming the remote, the signer's ref and the record's path,
-and saying what the bundle lacks
+- **WHEN** a record in the ref of `box` has a signature whose `signer` is `forge`
+- **THEN** it is unreadable, naming the record, `forge` and `box`
+
+### Requirement: A run lists each check that ran and names its commit
+
+`passedTests` and `failedTests` of a run's statement SHALL list each check that
+ran by its subject's name. `configuration` SHALL hold the entry `combination`,
+whose `digest.gitCommit` is the commit that the run is for, and the entry
+`executor`, whose `annotations` say when the run ended.
+
+#### Scenario: A run of two checks
+
+- **WHEN** `test@linux-x64` is in `passedTests` and `lint@linux-x64` in `failedTests`
+- **THEN** the run reads to a pass of `test` and a fail of `lint` for the commit of `combination`
+
+### Requirement: A record that is no run is unreadable
+
+A record that is no DSSE envelope, a Sigstore bundle among them, and one whose
+statement is of another type, whose lists and subjects disagree, or whose
+`configuration` lacks an entry SHALL each be unreadable, naming the remote,
+the signer's ref and the record's path, and saying what is wrong with it
 (`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
 
-#### Scenario: A bundle of another media type
+#### Scenario: A Sigstore bundle
 
-- **WHEN** a record is a bundle of `application/vnd.dev.sigstore.bundle.v0.2+json`
-- **THEN** it is unreadable, naming the remote, the signer's ref and the record's path, and saying that the bundle is of v0.2 and not of v0.3
+- **WHEN** a record is a bundle of `application/vnd.dev.sigstore.bundle.v0.3+json`
+- **THEN** it is unreadable, naming the remote, the signer's ref and the record's path, and saying that the record is not a DSSE envelope
 
-#### Scenario: A bundle without its envelope
+#### Scenario: A check with no outcome
 
-- **WHEN** a record is a bundle that holds a `messageSignature` and no `dsseEnvelope`
-- **THEN** it is unreadable, naming the record, and saying that the bundle holds no DSSE envelope
+- **WHEN** a subject is a check that neither list names and that is not marked replayed
+- **THEN** the record is unreadable, naming the record and the check
 
-#### Scenario: A bundle of two signatures
+#### Scenario: A replayed check with an outcome
 
-- **WHEN** a record is a bundle whose envelope holds two signatures
-- **THEN** it is unreadable, naming the record, and saying that the envelope holds 2 signatures and not one
+- **WHEN** a subject marked replayed is in `passedTests`
+- **THEN** the record is unreadable, naming the record and the check
+
+### Requirement: Newest is the newest landing commit on each branch's line
+
+The sluice landing SHALL answer newest with each branch the remote
+holds, or the repository where no remote is bound, at the newest landing
+commit on the first-parent line of the branch's head, as landed reads a
+landing (77, C.5,
+`timber-reads-each-landing-from-its-landing-commit-alone`). A branch
+whose line holds no landing commit SHALL not be answered.
+
+#### Scenario: A branch landed twice
+
+- **WHEN** sluice lands two revisions on `main` one after the other, and newest is asked
+- **THEN** it answers `main` at the second landing's commit
+
+#### Scenario: A push outside sluice after a landing
+
+- **WHEN** an owner pushes a commit of one parent onto `main` above its last landing commit, and newest is asked
+- **THEN** it answers `main` at the landing commit below the push
+
+#### Scenario: A bolt with no landing of its own
+
+- **WHEN** `bolt/x` is cut from `main` at one of `main`'s landing commits, nothing has landed on it, and newest is asked
+- **THEN** it answers `bolt/x` at that landing commit, since the commit is on the bolt's first-parent line
+
+#### Scenario: A bolt deleted
+
+- **WHEN** sluice landed on `bolt/x`, the remote no longer holds the branch, and newest is asked
+- **THEN** newest does not answer `bolt/x`
+
+### Requirement: Newest as last fetched holds every branch
+
+Each answer of newest from the remote SHALL be kept whole in the host's
+copy. Where the remote does not answer, newest SHALL answer every branch
+of the copy's last whole answer, saying when it was fetched, with git's
+words; and it SHALL be unreadable where the copy holds none, never an
+answer that leaves a branch out unsaid (78, C.5).
+
+#### Scenario: Newest from the copy
+
+- **WHEN** newest was answered from the remote, the remote then does not answer, and newest is asked again
+- **THEN** it answers the same branches at the same revisions, saying it was read from the copy with the time it was fetched and git's words
+
+#### Scenario: Newest never answered
+
+- **WHEN** only landed was ever answered from the remote, the remote then does not answer, and newest is asked
+- **THEN** it is unreadable, with git's words
 
 ### Requirement: The results at a revision are the signed records under it
 
@@ -375,27 +438,21 @@ and SHALL then answer as where the remote does not answer
 
 ### Requirement: A signed run that names its files is read
 
-The landing SHALL read a signed run whose results name in `files` the
-files that their checks made, each by its name with the SHA-256 of its
-bytes, and which says in `pushed` whether the run pushed them, in either
-of sluice's forms
-(`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). A
-run with neither SHALL read as it does without this requirement.
+The landing SHALL read a signed run whose checks made files: each file a
+subject after its check's, by its name with the SHA-256 of its bytes
+(`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). A run MAY
+name none. It SHALL ask no word of the push of them, which comes after the run
+is signed (`a-run-ends-with-the-push-of-its-cache-entries@f90f88c1f612`).
 
-#### Scenario: A host's run that names a file
+#### Scenario: A run that names a file
 
-- **WHEN** a record is sluice's example, an envelope over a run whose `cli:build` passed and names one file, whose `cli:lint` passed, whose `cli:test` failed, whose `site:archive` was replayed, and whose `pushed` is true
-- **THEN** it reads, with those four results, that file and its digest on `cli:build`, and `pushed` true
+- **WHEN** a record holds a run whose `cli:build` passed and made one file, whose `cli:lint` passed, whose `cli:test` failed and whose `site:archive` was replayed
+- **THEN** it reads, with those four results, that file and its digest on `cli:build`, and no outcome for `site:archive`
 
-#### Scenario: A pool's run that names a file
+#### Scenario: A run with no file
 
-- **WHEN** a record is a Sigstore bundle whose `dsseEnvelope` is that example
-- **THEN** it reads to the same run as the bare envelope, and its signature carries the bundle whole
-
-#### Scenario: A run with neither
-
-- **WHEN** a record holds a run with no `files` and no `pushed`
-- **THEN** it reads to the same results, and is refused on the same subjects, as before
+- **WHEN** a record holds a run with no file's subject
+- **THEN** it reads to its results alone
 
 ### Requirement: Each file is named by its check's key
 
@@ -408,22 +465,22 @@ path, the check and the file
 
 #### Scenario: A file named for another check's key
 
-- **WHEN** `cli:build`'s result names a file whose name starts with the key of `cli:lint`, and the subjects agree
+- **WHEN** `cli:build`'s result names a file whose name starts with the key of `cli:lint`
 - **THEN** the record is unreadable, naming `cli:build` and the file
 
 #### Scenario: A name in another form
 
-- **WHEN** a result names `<its key>/web.js`, `<its key>.`, `<its key>-web` or `<its key>.tar gz`, and the subjects agree
+- **WHEN** a result names `<its key>/web.js`, `<its key>.`, `<its key>-web` or `<its key>.tar gz`
 - **THEN** the record is unreadable, naming the check and the file
 
 #### Scenario: A digest in another form
 
-- **WHEN** a result gives a file a digest of 63 hex digits, or one with an uppercase digit, and the subjects agree
+- **WHEN** a result gives a file a digest of 63 hex digits, or one with an uppercase digit
 - **THEN** the record is unreadable, naming the check and the file
 
 ### Requirement: Only a check that ran and passed names files
 
-A result that failed, or that its record marks replayed, SHALL name no
+A check that failed, or that its record marks replayed, SHALL have no
 file, and a run SHALL name one file once
 (`a-run-ends-with-the-push-of-its-cache-entries@ee8b1cb91132`, point 3).
 A record that breaks either SHALL be unreadable, naming the record and
@@ -431,79 +488,211 @@ the file or the check.
 
 #### Scenario: A failed check that names a file
 
-- **WHEN** a run's `cli:test` failed and names a file under its key, and the subjects agree
+- **WHEN** a run's `cli:test` failed and names a file under its key
 - **THEN** the record is unreadable, naming `cli:test`
 
 #### Scenario: A replayed check that names a file
 
-- **WHEN** a run's `site:archive` was replayed and names a file under its key, and the subjects agree
+- **WHEN** a run's `site:archive` was replayed and names a file under its key
 - **THEN** the record is unreadable, naming `site:archive`
 
 #### Scenario: One file named by two results
 
-- **WHEN** two results of a run hold one key and both name `<key>.tar.gz`, and the subjects agree
+- **WHEN** two results of a run hold one key and both name `<key>.tar.gz`
 - **THEN** the record is unreadable, naming the file
-
-### Requirement: A run says whether it pushed its files
-
-A run in which a result names a file SHALL say in `pushed` whether it
-pushed them, true or false, and a run whose results name none SHALL have
-no `pushed`
-(`a-run-ends-with-the-push-of-its-cache-entries@ee8b1cb91132`, point 4).
-A record that breaks either SHALL be unreadable, naming the record and
-saying which.
-
-#### Scenario: Files with no word of the push
-
-- **WHEN** a run names a file and has no `pushed`
-- **THEN** the record is unreadable, saying that the run names files and does not say whether it pushed them
-
-#### Scenario: A push of no file
-
-- **WHEN** a run names no file and has `pushed`, true or false
-- **THEN** the record is unreadable, saying that the run names no file and says whether it pushed them
 
 ### Requirement: A run's subjects are its results and their files
 
-A signed run's subjects SHALL be, for each result in order, its check's
-and then one for each file it names, in the byte order of the names, each
-named as the file is and holding the file's digest. A record with any
-other subjects SHALL be unreadable, naming the record.
+A signed run's subjects SHALL be each check, named `<check>@<system>` with its
+key as the digest, and after a check each file that it made, named as the file
+is with the file's digest. Every check of a run SHALL name one system. A
+record with any other subjects SHALL be unreadable, naming the record.
 
 #### Scenario: Two files of one check
 
-- **WHEN** a result names two files, and their subjects follow its check's in the byte order of their names
-- **THEN** the record reads
+- **WHEN** a check made two files, and their subjects follow its own
+- **THEN** the record reads, with both files on that check
 
-#### Scenario: Subjects that say other than the results
+#### Scenario: A file before any check
 
-- **WHEN** a statement has a subject that no result names, a file's subject with another digest, no subject for a named file, a file's subject before its check's, or two files' subjects out of the byte order of their names
-- **THEN** the record is unreadable, saying that the statement's subjects are not its results and their files
+- **WHEN** a statement's first subject is a file
+- **THEN** the record is unreadable, saying that the file comes before any check
+
+#### Scenario: One check twice
+
+- **WHEN** two subjects have one check's name
+- **THEN** the record is unreadable, naming it
 
 ### Requirement: Naming files changes no verdict and no publish
 
 Verdicts-of SHALL answer for a run that names its files the verdicts that
-it answers for the same run with no `files` and no `pushed`, whatever
-`pushed` says, each carrying its own record's envelope; where `pushed` is
-true, each SHALL also give the digests of its result's files. A publish
+it answers for the same run with no file, each carrying its own record's
+envelope and the digests of its result's files. A publish
 over such a landing, whose signer the policy lists for each check, SHALL
-give the same version, taking the output of a run that pushed its files
+give the same version, taking the output of a run that names its files
 by those digests, and of any other by its build identity.
 
 #### Scenario: The same verdicts
 
-- **WHEN** verdicts-of is answered from sluice's example, from its bundle, from the same run with `pushed` false, and from the same run with no `files` and no `pushed`
+- **WHEN** verdicts-of is answered from a host's record that names its files, from a pool's of the same run, and from the same run with no file
 - **THEN** each answers the same check, build identity, outcome and signer for each verdict, and none for the replay with no pass that ran
 
 #### Scenario: The same version
 
-- **WHEN** a landed revision is published over each of those four landings, its output made by `cli:build`
+- **WHEN** a landed revision is published over each of those three landings, its output made by `cli:build`
 - **THEN** each publish gives the same version, with the same index and the same artifact
 
 #### Scenario: A file whose digest is not its entry's
 
 - **WHEN** the run names for `cli:build`'s file a digest that the store's cache entry under that build identity does not have, and the store holds no entry at that digest
-- **THEN** the publish is refused naming the output where the run pushed its files, and takes the entry under the build identity where it did not
+- **THEN** the publish is refused naming the output
+
+### Requirement: A landing commit names a signed result in its line
+
+The landing SHALL read each `Sluice-Signed-Result` trailer of a landing
+commit, by git's trailer rules, as `<check>@<system> sha256:<64 lowercase
+hex digits>`, split at the last `@`, and answer them in the commit's order. The one
+value `none` SHALL be an empty set: no required check makes files. It SHALL
+read no ref, no remote and no record of sluice's for them.
+
+#### Scenario: Two systems of one check
+
+- **WHEN** a landing commit has the line `cli:build@linux-x64 sha256:` with one hash and `cli:build@darwin-arm64 sha256:` with another
+- **THEN** the landing answers two results of `cli:build`, each with its system and hash
+
+#### Scenario: No check that makes files
+
+- **WHEN** a landing commit has the line `Sluice-Signed-Result: none`
+- **THEN** the landing answers that it names no result, and not that it says nothing of them
+
+#### Scenario: No answer from the remote
+
+- **WHEN** the remote does not answer, and the repository holds a landing commit with one line
+- **THEN** the landing answers that result
+
+### Requirement: Only the lines of the checks asked about are read
+
+Asked about some checks, the landing SHALL read the
+`Sluice-Signed-Result` lines of those checks alone. A line of another
+check, in any form, SHALL be no part of the answer and SHALL stop nothing.
+Where the commit has lines, and none of a check asked about, the landing
+SHALL answer that, never that the commit names no result. A line is of the
+check that its first word names, with or without a system.
+
+#### Scenario: Another check's line in another form
+
+- **WHEN** a landing commit has a line of `cli:build@linux-x64` with its hash and the line `site:build@linux-x64 sha256:c0ffee`, and is asked about `cli:build`
+- **THEN** the landing answers the one result of `cli:build`
+
+#### Scenario: No line of the check
+
+- **WHEN** the same commit is asked about `web:docs`
+- **THEN** the landing answers that it names results and none of `web:docs`
+
+### Requirement: An entry before the last of its push says so
+
+Where a landing commit's one line is `Sluice-Signed-Result: later-entry`,
+the landing SHALL answer, whichever checks it is asked about, that a later
+landing of the same push names the results. It SHALL name that landing
+where the repository holds it: on the first-parent line of a branch, above
+an unbroken row of landing commits that each say `later-entry`, the first
+that says another value.
+
+#### Scenario: Two entries before the last
+
+- **WHEN** two landing commits in a row say `later-entry`, and the next names a result of `cli:build` or says `none`
+- **THEN** the landing answers for each of the two that a later landing names the results, and names the third
+
+#### Scenario: The last is not held
+
+- **WHEN** the repository holds no landing commit above one that says `later-entry`, or holds one above it only by another parent than the first
+- **THEN** the landing answers that a later landing names the results, and names none
+
+### Requirement: A line in another form is unreadable
+
+A landing commit with a `Sluice-Signed-Result` line in another form or two
+lines of one check on one system, of a check asked about, or with `none` or
+`later-entry` beside another line, SHALL be answered as one whose results
+are unreadable, naming the commit and the line, never as one that names no
+result, and apart from a repository that cannot be read
+(`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: A line that names no hash
+
+- **WHEN** a landing commit's line is `cli:build@linux-x64`, `cli:build sha256:` and a hash, or has a hash of 63 digits or with an uppercase one
+- **THEN** the answer is unreadable, naming the commit and that line
+
+#### Scenario: One check twice
+
+- **WHEN** two lines of a landing commit name `cli:build@linux-x64`
+- **THEN** the answer is unreadable, naming the commit and `cli:build@linux-x64`
+
+#### Scenario: None beside a result
+
+- **WHEN** a landing commit has the line `none` or `later-entry`, and a line of `cli:build@linux-x64`
+- **THEN** the answer is unreadable, naming the commit, whichever checks it is asked about
+
+### Requirement: A landing with no line after one with a line is told apart
+
+Where a landing commit has no `Sluice-Signed-Result` line, the landing
+SHALL answer the newest landing commit before it, on its first-parent
+line, that has one of any value, or that none has. Only landing commits
+SHALL count.
+
+#### Scenario: An older sluice lands
+
+- **WHEN** a landing has a line, `none` or a result's, and the next landing has none
+- **THEN** the landing answers for the second that it says nothing of its results, naming the first
+
+#### Scenario: An owner's commit with a line
+
+- **WHEN** a commit that is no landing commit carries a line, and the landing after it has none
+- **THEN** the landing answers that no landing says anything of results
+
+### Requirement: A stored result is read in sluice's one form
+
+The landing SHALL read the bytes of a signed result as one DSSE envelope
+over the in-toto statement of one run, and SHALL keep those bytes. It SHALL
+answer each result that ran in it with the digests of the files that it
+names, and leave out each that was replayed.
+
+#### Scenario: A run that names a file
+
+- **WHEN** a stored run's `cli:build` passed and names one file
+- **THEN** the answer gives `cli:build` with its key, its pass, that file's digest and the run's system, and the envelope's digest is that of the bytes read
+
+#### Scenario: A replayed result
+
+- **WHEN** the run's `site:archive` was replayed
+- **THEN** the answer has no `site:archive`
+
+#### Scenario: A statement that is no run's
+
+- **WHEN** the envelope holds a statement of another predicate type
+- **THEN** the answer is unreadable, naming that type
+
+### Requirement: The command that makes a result again is sluice's
+
+The landing SHALL give the command as `sluice check <commit> --check
+<check> --again`, with the commit's full id, and with `--branch <branch>`
+unless the repository's copy of the remote names that branch its default
+one. Where the repository does not know the default branch, the command
+SHALL name the branch, which is right for any.
+
+#### Scenario: The default branch
+
+- **WHEN** `refs/remotes/origin/HEAD` names `main`, and the command is asked for `cli:build` at a landing of `main`
+- **THEN** it is `sluice check <commit> --check cli:build --again`
+
+#### Scenario: A bolt
+
+- **WHEN** the command is asked for `cli:build` at a landing of `bolt/x`
+- **THEN** it ends with `--again --branch bolt/x`
+
+#### Scenario: A clone that names no default branch
+
+- **WHEN** the repository has no `refs/remotes/origin/HEAD`, and the command is asked at a landing of `main`
+- **THEN** it ends with `--again --branch main`
 
 ### Requirement: sluice's landing asks by sluice check
 
@@ -596,6 +785,24 @@ SHALL print each, once, beside its answer and never within an answer in JSON.
 - **WHEN** a result was replayed, and a file that is no record is under another commit
 - **THEN** verdicts-of answers the pass that ran and nothing unread, and the command names the file
 
+### Requirement: A landing with no line and no verdict is an older sluice's
+
+A sluice that signs results in timber's form writes a `Sluice-Signed-Result`
+line on each landing commit, `none` among them. Where a landing commit has no
+such line and verdicts-of finds no verdict, it SHALL say beside the empty
+answer that an older sluice made the landing, naming it and the sluice that
+timber needs. It SHALL say so of no other commit.
+
+#### Scenario: No line and no verdict
+
+- **WHEN** a landing commit has no `Sluice-Signed-Result` line, and no record of its combination can be read
+- **THEN** verdicts-of answers no verdict, and that timber needs a sluice later than 0.150.1
+
+#### Scenario: A landing that says none
+
+- **WHEN** a landing commit says `none`, or has no line and a signed record that can be read, or an owner pushed the commit
+- **THEN** verdicts-of says nothing of an older sluice
+
 ### Requirement: A signer's ref that points at no commit is a record that cannot be read
 
 A signer's ref that points at a file, a folder or a tag of one holds no commit
@@ -615,56 +822,121 @@ points at a tag of a commit SHALL be read as that commit's.
 - **WHEN** a file that is no record is under the tested commit, in `forge`'s ref
 - **THEN** verdicts-of answers it as unreadable and found under the revision asked for
 
-### Requirement: A landed commit names its signed results
-
-With a yes, landed SHALL answer each result that the landing commit's
-`Sluice-Signed-Result` trailers name, read by git's trailer rules in the form
-`<check>@<system> sha256:<64 lowercase hex digits>`, and none where the commit
-carries no such trailer or the one value `none` or `later-entry`
-(`timber-reads-each-landing-from-its-landing-commit-alone`).
-
-#### Scenario: Two results named
-
-- **WHEN** a landing commit carries one trailer for `site:release@darwin-arm64` and one for `cli:dist@linux-x64`, each with a digest
-- **THEN** landed answers both, each with its check, its system and its digest
-
-#### Scenario: A commit that names none
-
-- **WHEN** a landing commit carries no such trailer, or `Sluice-Signed-Result: none`, or `Sluice-Signed-Result: later-entry`
-- **THEN** landed answers landed, naming no signed result
-
-### Requirement: A signed-result trailer that cannot be read is unreadable
-
-Where a landing commit's `Sluice-Signed-Result` value is of no form that sluice
-writes, where `none` or `later-entry` stands beside another value, or where two
-values name one check and system with different digests, landed SHALL answer
-unreadable, naming the commit and the trailer and saying which, never landed
-with no result in its place
-(`absent-refused-and-unreadable-are-three-answers`).
-
-#### Scenario: A digest cut short
-
-- **WHEN** a landing commit carries `Sluice-Signed-Result: site:release@darwin-arm64 sha256:4be1`
-- **THEN** landed answers unreadable, naming the commit, `Sluice-Signed-Result` and the value
-
-#### Scenario: Two digests for one check and system
-
-- **WHEN** two trailers name `site:release@darwin-arm64` with different digests
-- **THEN** landed answers unreadable, naming the commit and both digests
-
 ### Requirement: A signed result is known by the digest of its bytes as sluice wrote it
 
 A signed result SHALL be told as the one that a landing commit names only by
-the SHA-256 of its whole bytes as sluice wrote them, the signature included:
-the envelope's own form for a host's, and the bundle for a pool's. The digest
-SHALL come out the same from a provenance that carries the result.
+the SHA-256 of the whole bytes of its envelope as sluice wrote them, the
+signature included. The digest SHALL come out the same from a provenance that
+carries the result.
 
 #### Scenario: A host's result and a pool's
 
-- **WHEN** a bare envelope and a bundle that sluice wrote are each read, carried in a provenance and read back
+- **WHEN** a host's record and a pool's are each read, carried in a provenance and read back
 - **THEN** the digest of each is that of the bytes that sluice wrote
 
 #### Scenario: Another signature over the same statement
 
 - **WHEN** the same statement is signed by another key
 - **THEN** its digest is another, and the commit's digest does not name it
+
+### Requirement: A recent landing is read from every branch and tag
+
+The landing SHALL answer the recent landings from the commits that any
+branch or tag of the remote reaches, or of the repository's own where no
+remote is bound, by every parent and not the first alone. A landing's date
+SHALL be its commit's committer date. A tag that names no commit SHALL be
+passed over. The branch asked about landed those on its head's first-parent
+line.
+
+#### Scenario: A landed bolt whose branch is gone
+
+- **WHEN** `bolt/x` landed work, then landed on `main`, and its branch was deleted
+- **THEN** the landing of the work on `bolt/x` is answered beside `main`'s
+
+#### Scenario: A landing that only a tag reaches
+
+- **WHEN** a branch is deleted whose last landing a tag names
+- **THEN** that landing is answered
+
+#### Scenario: An older commit in between
+
+- **WHEN** a landing after the moment lies below a commit that is dated before it
+- **THEN** the landing is answered
+
+#### Scenario: A landing that nothing reaches
+
+- **WHEN** `bolt/y` is deleted, and no branch and no tag reaches its landing
+- **THEN** it is not answered
+
+### Requirement: Each line of a landing is read on its own
+
+A `Sluice-Signed-Result` line that cannot be read SHALL be answered as it is
+written, and each other line of its commit SHALL name its result. The line is
+plainly broken where it is empty, where it is `none` or `later-entry` beside
+another line, where it is a `<check>@<system>` with no hash, and where it is a
+name and a `sha256:` hash of which one is not whole. Any other SHALL be
+answered as in a form that is not known.
+
+#### Scenario: A line in another form
+
+- **WHEN** a landing on `bolt/x` has the line `another` and one that names a result
+- **THEN** the landing is answered with the one result, and with the line `another` in a form that is not known
+
+#### Scenario: A hash that is cut short
+
+- **WHEN** a landing has the line `cli:build@linux-x64 sha256:c0ffee`
+- **THEN** the line is answered as plainly broken
+
+#### Scenario: Another hash
+
+- **WHEN** a landing has a line that names a result by a `sha512:` hash
+- **THEN** the line is answered as in a form that is not known
+
+#### Scenario: What a newest landing says
+
+- **WHEN** the landing is asked what a commit with both lines says of its results
+- **THEN** it answers that a line cannot be read, naming it, with the one result beside it
+
+### Requirement: A shallow or a partial clone has no answer for the recent landings
+
+Asked for the recent landings, the landing SHALL refuse in a shallow clone
+and in a partial one, saying which it is and to fetch the whole history.
+
+#### Scenario: A shallow clone
+
+- **WHEN** the clone was made with a depth of one
+- **THEN** the answer is refused, saying that the clone is shallow
+
+#### Scenario: A partial clone
+
+- **WHEN** the clone was made with the filter `blob:none`
+- **THEN** the answer is refused, saying that the clone is partial
+
+### Requirement: Every branch of the remote is there before the answer
+
+With a remote bound, the landing SHALL bring each branch and tag that the
+remote lists into the clone before it answers the recent landings, and be
+unreadable where one cannot be brought. With none bound, it SHALL list the
+branches of each remote that the repository has, and refuse where its own
+branch of that name is missing or does not hold the remote's head, naming
+the branch and the remote.
+
+#### Scenario: A clone of one branch, its remote bound
+
+- **WHEN** the clone was made of `main` alone, the landing binds its remote, and `bolt/x` there names a result
+- **THEN** the landing of `bolt/x` is answered
+
+#### Scenario: A clone of one branch, no remote bound
+
+- **WHEN** the clone was made of `main` alone, and the landing binds no remote
+- **THEN** the answer is refused naming `bolt/x` and the remote
+
+#### Scenario: A branch that is behind
+
+- **WHEN** the landing binds no remote, and the remote's `bolt/x` has a commit that the repository's own `bolt/x` does not hold
+- **THEN** the answer is refused naming `bolt/x` and the remote
+
+#### Scenario: A repository with no remote
+
+- **WHEN** the repository has no remote
+- **THEN** its own branches and tags are read

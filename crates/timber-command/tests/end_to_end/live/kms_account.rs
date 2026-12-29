@@ -19,7 +19,7 @@ use serde_json::json;
 use timber_command::profiles::signer::kms::{https, KeyArn, Kms, Reach};
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{run, Rig};
-use timber_seams::{Claim, ClaimKind, Digest, NamedSigner, Revision, Signer, SignerId};
+use timber_seams::{Claim, ClaimKind, Digest, Envelope, NamedSigner, Revision, Signer, SignerId};
 
 /// The settings a host names its two keys by.
 const KEY: &str = "TIMBER_TOOLS_KMS_KEY";
@@ -229,8 +229,12 @@ impl SignerRig for AccountRig {
         timber_conformance::not_applicable(kms::OFFLINE)
     }
 
-    fn rotate(&self) {
-        timber_conformance::not_applicable(kms::NO_ROOT)
+    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
+        timber_conformance::not_applicable(kms::NO_DOMAIN)
+    }
+
+    fn revoke(&self) {
+        timber_conformance::not_applicable(kms::NO_DOMAIN)
     }
 }
 
@@ -257,7 +261,8 @@ fn a_kms_key_in_the_test_account_keeps_the_signers_contract() {
         not_applicable,
         [
             ("verified with no service reached", kms::OFFLINE),
-            ("a root that rotated", kms::NO_ROOT),
+            ("a domain the policy does not pin", kms::NO_DOMAIN),
+            ("a key revoked since it signed", kms::NO_DOMAIN),
         ],
         "{report}"
     );

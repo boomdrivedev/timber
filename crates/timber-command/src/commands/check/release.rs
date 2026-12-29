@@ -5,19 +5,25 @@
 //! The rules of the workflows are [`super::workflows`]'. Each break is one
 //! [`Broken`], and hides no other.
 //!
-//! These rules are the check's alone. An apply reads the same policy at a
-//! landed revision and judges none of them: a gate's list is a finding for
-//! its author, and no reason to stop a deploy.
+//! These rules are the check's alone, but for the verdicts that no landing
+//! can give ([`not_given`]), which a publish and a move of a channel refuse
+//! before they write ([`super::super::asked`]). An apply reads the same policy
+//! at a landed revision and judges none of them: a gate's list is a finding
+//! for its author, and no reason to stop a deploy.
 
 use std::fmt;
 
-use timber_seams::{ClaimKind, Declarations, NamedSigner, OutputName, RequiredClaim};
+use timber_seams::{
+    ChannelId, ClaimKind, Declarations, Keeping, NamedSigner, OutputName, RequiredClaim,
+};
 use timber_verify::profiles::signer::workflow::means_workflow;
 use timber_verify::written::key;
 
 use super::gates::{Gate, Gates, SLUICE_FILE};
+use super::tasks::Makes;
 use crate::profiles::policy::file::POLICY_FILE;
 use crate::profiles::workflow::github;
+use crate::render::length_of_time;
 
 /// The ecosystem an output is packed in as its own bytes.
 const FILE: &str = "file";
@@ -31,7 +37,14 @@ const MAIN_REF: &str = "refs/heads/main";
 const OUTPUTS_CLAIM: &str = "a-publish-with-verdicts-asks-the-build-seam-for-nothing";
 const GATES_CLAIM: &str = "a-bolts-merge-builds-the-same-files-as-a-merge-into-main";
 const ACCEPTANCE_CLAIM: &str = "the-policy-names-the-artifacts-each-claim-is-asked-of";
+const RESULTS_CLAIM: &str = "timber-carries-sluices-signed-results-into-its-store";
+const KEEPING_CLAIM: &str = "prune-removes-each-cache-entry-once-its-keeping-time-has-passed";
 const SIGNERS_CLAIM: &str = "timber-signs-in-a-ci-job-by-its-workflow-identity";
+
+/// The fewest days that a policy keeps cache entries: an earlier pass
+/// answers a check for 7 days, and the files that it made have to outlive
+/// it, up to the release of the landing that it let in.
+const FEWEST_DAYS: u64 = 14;
 
 /// A rule of a release that a checkout breaks: the file and the entry of it
 /// to change, why, and the rule's claim in Boom.
@@ -55,20 +68,23 @@ impl fmt::Display for Broken {
 
 /// The parts of a checkout the rules rest on, each none where it could not
 /// be read, whose own refusal then stands. `claims` are those acceptance
-/// requires, empty where the policy writes no `[acceptance]`; `gates` is
+/// requires, empty where the policy writes no `[acceptance]`; `kept` the
+/// time that cache entries are kept; `gates` is
 /// none too where the checkout holds no policy of sluice's, and has no gate
 /// and no verdict.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Parts<'a> {
     pub declarations: Option<&'a Declarations>,
     pub claims: Option<&'a [RequiredClaim]>,
+    pub kept: Option<Keeping>,
     pub signers: Option<&'a [NamedSigner]>,
     pub gates: Option<&'a Gates>,
 }
 
-/// Each rule of the outputs, the gates, the acceptance and the signers that
-/// `parts` breaks, in that order, a rule passed over where a part it rests
-/// on is none.
+/// Each rule of the outputs, the gates, the acceptance, the keeping time and
+/// the signers that `parts` breaks, in that order, a rule passed over where a
+/// part it rests on is none. The verdicts that no landing gives are
+/// [`not_given`]'s.
 pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
     let mut found = Vec::new();
     if let Some(declarations) = parts.declarations {
@@ -80,6 +96,7 @@ pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
             }
         }
     }
+    found.extend(parts.kept.and_then(keeping));
     if let Some(signers) = parts.signers {
         found.extend(signers_of(signers, parts.gates));
     }
@@ -220,9 +237,6 @@ fn gates_of(declarations: &Declarations, gates: &Gates) -> Vec<Broken> {
 /// Each output's task whose verdict acceptance does not require, and
 /// acceptance that requires no provenance.
 fn acceptance(declarations: &Declarations, claims: &[RequiredClaim]) -> Vec<Broken> {
-    if named_outputs(declarations).is_empty() {
-        return Vec::new();
-    }
     let broken = |words: String| Broken {
         file: POLICY_FILE.into(),
         entry: "[acceptance]".into(),
@@ -235,6 +249,9 @@ fn acceptance(declarations: &Declarations, claims: &[RequiredClaim]) -> Vec<Brok
                 && claim.check.as_ref().is_some_and(|c| c.as_str() == task)
         })
     };
+    if named_outputs(declarations).is_empty() {
+        return Vec::new();
+    }
     let mut found: Vec<Broken> = tasks(declarations)
         .into_iter()
         .filter(|(task, _)| !asks(task))
@@ -251,6 +268,137 @@ fn acceptance(declarations: &Declarations, claims: &[RequiredClaim]) -> Vec<Brok
         ));
     }
     found
+}
+
+/// What a part of the policy requires: the claims of `[acceptance]`, of
+/// `[layout]` and of each channel in force, each empty where it writes none or
+/// could not be read, whose own refusal then stands.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Requires<'a> {
+    pub acceptance: &'a [RequiredClaim],
+    pub layout: &'a [RequiredClaim],
+    pub channels: &'a [(ChannelId, Vec<RequiredClaim>)],
+}
+
+/// A verdict that the policy requires and that no landing can give: the entry
+/// that requires it, the check, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotGiven {
+    pub entry: String,
+    pub check: String,
+    pub of_channels: bool,
+    /// Why timber cannot read whether the check makes files; none where it
+    /// makes none.
+    pub unread: Option<String>,
+}
+
+impl NotGiven {
+    /// The refusal of the line, and the way on.
+    pub fn words(&self) -> String {
+        let check = &self.check;
+        let line = format!("{{ kind = \"verdict\", check = \"{check}\" }}");
+        let later = if self.of_channels {
+            "; a check that runs after the release is required with kind = \"check\""
+        } else {
+            ""
+        };
+        match &self.unread {
+            None => format!(
+                "requires {line}, and {check} makes no file, so no landing names a signed result \
+                 of it and no release carries one: take that line out, since the merge queue has \
+                 judged {check} already, before the landing{later}"
+            ),
+            Some(why) => format!(
+                "requires {line}, and timber cannot read whether {check} makes files, without \
+                 which no landing names a signed result of it: {why}; take that line out, since \
+                 the merge queue judges each check of its gate before the landing{later}"
+            ),
+        }
+    }
+
+    /// The refusal as a rule of a release, where the check makes no file.
+    pub fn broken(&self) -> Broken {
+        Broken {
+            file: POLICY_FILE.into(),
+            entry: self.entry.clone(),
+            words: self.words(),
+            claim: RESULTS_CLAIM,
+        }
+    }
+}
+
+/// Each verdict that `requires` asks of a check that makes no file, or of one
+/// that timber cannot read, once for `[acceptance]`, once for `[layout]` and
+/// once for the channels together, in that order. `makes` says what a check
+/// makes, and is not asked of the task of an output, which makes that output.
+pub fn not_given(
+    declarations: &Declarations,
+    requires: Requires<'_>,
+    makes: &dyn Fn(&str) -> Makes,
+) -> Vec<NotGiven> {
+    let checks = |claims: &[RequiredClaim]| -> Vec<String> {
+        let mut checks: Vec<String> = Vec::new();
+        for claim in claims.iter().filter(|c| c.kind == ClaimKind::Verdict) {
+            let Some(check) = claim.check.as_ref().map(|check| check.as_str()) else {
+                continue;
+            };
+            let makes_an_output = declarations.tasks.values().any(|t| t.as_str() == check);
+            if !makes_an_output && !checks.iter().any(|held| held == check) {
+                checks.push(check.to_string());
+            }
+        }
+        checks
+    };
+    let mut asked: Vec<(String, String, bool)> = Vec::new();
+    for (table, claims) in [
+        ("[acceptance]", requires.acceptance),
+        ("[layout]", requires.layout),
+    ] {
+        asked.extend(checks(claims).into_iter().map(|c| (table.into(), c, false)));
+    }
+    let mut by_check: Vec<(String, Vec<String>)> = Vec::new();
+    for (channel, claims) in requires.channels {
+        for check in checks(claims) {
+            match by_check.iter_mut().find(|(named, _)| *named == check) {
+                Some((_, by)) => by.push(channel.to_string()),
+                None => by_check.push((check, vec![channel.to_string()])),
+            }
+        }
+    }
+    asked.extend(by_check.into_iter().map(|(check, by)| {
+        let by: Vec<&str> = by.iter().map(String::as_str).collect();
+        (format!("channel {}", listed(&by)), check, true)
+    }));
+    asked
+        .into_iter()
+        .filter_map(|(entry, check, of_channels)| {
+            let unread = match makes(&check) {
+                Makes::Files => return None,
+                Makes::NoFile => None,
+                Makes::Unread(why) => Some(why),
+            };
+            Some(NotGiven {
+                entry,
+                check,
+                of_channels,
+                unread,
+            })
+        })
+        .collect()
+}
+
+/// A keeping time of fewer than [`FEWEST_DAYS`] days.
+fn keeping(kept: Keeping) -> Option<Broken> {
+    (kept.seconds < FEWEST_DAYS * 86_400).then(|| Broken {
+        file: POLICY_FILE.into(),
+        entry: "[cache]".into(),
+        words: format!(
+            "expire_after = \"{}\" removes a check's files while a release can still name them: \
+             write \"{FEWEST_DAYS}d\" or more, or leave expire_after out for the given time",
+            length_of_time(kept.seconds)
+        ),
+        claim: KEEPING_CLAIM,
+    })
 }
 
 /// A signer's listing that is a workflow of GitHub Actions, taken apart:
@@ -368,7 +516,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use timber_seams::{
-        AskedOf, BuildTask, Check, Component, ComponentName, Ecosystem, Root, SignerId,
+        AskedOf, BuildTask, ChannelName, Check, Component, ComponentName, Ecosystem, Root, SignerId,
     };
 
     use super::super::gates::PoolWorkflow;
@@ -428,6 +576,7 @@ mod tests {
                 workflow: ".github/workflows/sluice.yml".into(),
                 at: MAIN_REF.into(),
             }],
+            runner: Some("moon".into()),
             command: None,
         }
     }
@@ -459,6 +608,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
@@ -527,6 +677,7 @@ mod tests {
             claims: Some(&[]),
             signers: Some(&[]),
             gates: Some(&Gates::default()),
+            ..Parts::default()
         };
         assert_eq!(broken(parts), []);
     }
@@ -599,12 +750,84 @@ mod tests {
 
     #[test]
     fn another_tasks_verdict_is_refused_naming_the_outputs_own() {
-        one(
-            acceptance(&web(), &accepts("web:check")),
-            POLICY_FILE,
-            "[acceptance]",
-            &["web:dist", ARCHIVE],
+        let found = acceptance(&web(), &accepts("web:check"));
+        one(found, POLICY_FILE, "[acceptance]", &["web:dist", ARCHIVE]);
+    }
+
+    // Requirement: The policy asks no verdict of a check that makes no file
+
+    /// The channel `name` of `web`, which requires the verdict of `check`.
+    fn requires(name: &str, check: &str) -> (ChannelId, Vec<RequiredClaim>) {
+        let web = Some(ComponentName::new("web"));
+        let channel = ChannelId::new(web, ChannelName::new(name));
+        (channel, vec![claim(ClaimKind::Verdict, Some(check))])
+    }
+
+    /// `web:docs` makes a file, `api:lint` is not read, and any other check
+    /// makes none.
+    fn makes(check: &str) -> Makes {
+        match check {
+            "web:docs" => Makes::Files,
+            "api:lint" => Makes::Unread("no folder of api".into()),
+            "web:dist" => panic!("an output's own task is asked about"),
+            _ => Makes::NoFile,
+        }
+    }
+
+    #[test]
+    fn each_part_that_asks_for_a_check_that_makes_no_file_is_named_once() {
+        let mut claims = accepts("web:dist");
+        for check in ["web:docs", "web:lint", "web:lint"] {
+            claims.push(claim(ClaimKind::Verdict, Some(check)));
+        }
+        let later = claim(ClaimKind::Check, Some("web:browser-suite"));
+        let channels = [
+            requires("stable", "web:lint"),
+            requires("lts", "web:lint"),
+            requires("live", "web:dist"),
+            (requires("next", "").0, vec![later]),
+        ];
+        let found = not_given(
+            &web(),
+            Requires {
+                acceptance: &claims,
+                layout: &claims,
+                channels: &channels,
+            },
+            &makes,
         );
+        let entries: Vec<&str> = found.iter().map(|f| f.entry.as_str()).collect();
+        let channels = "channel web/stable and web/lts";
+        assert_eq!(entries, ["[acceptance]", "[layout]", channels]);
+        for one in &found {
+            assert_eq!((one.check.as_str(), &one.unread), ("web:lint", &None));
+            assert_eq!(one.words().contains("kind = \"check\""), one.of_channels);
+        }
+    }
+
+    #[test]
+    fn a_check_that_cannot_be_read_is_said_as_such() {
+        let claims = [claim(ClaimKind::Verdict, Some("api:lint"))];
+        let requires = Requires {
+            acceptance: &claims,
+            ..Requires::default()
+        };
+        let found = not_given(&with_outputs(&[]), requires, &makes);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let words = found[0].words();
+        assert!(
+            words.contains("cannot read whether api:lint makes files"),
+            "{words}"
+        );
+        assert!(words.contains("no folder of api"), "{words}");
+        assert!(!words.contains("makes no file"), "{words}");
+    }
+
+    fn kept(days: u64) -> Keeping {
+        Keeping {
+            seconds: days * 86_400,
+            given: false,
+        }
     }
 
     #[test]
@@ -694,9 +917,13 @@ mod tests {
         let member = NamedSigner {
             root: Some(Root {
                 name: "acme".into(),
-                bytes: vec![],
+                domain: timber_seams::Digest::of(b"the first entry"),
             }),
-            ..signer("chuck", "mbr_7Q2@acme", &[ClaimKind::Promotion])
+            ..signer(
+                "chuck",
+                &format!("{}@acme", timber_seams::Digest::of(b"chuck")),
+                &[ClaimKind::Promotion],
+            )
         };
         assert_eq!(judged(member), []);
     }
@@ -711,7 +938,7 @@ mod tests {
             declarations: Some(&web()),
             claims: Some(&[]),
             signers: Some(&verdicts),
-            gates: None,
+            ..Parts::default()
         };
         assert_eq!(broken(parts), []);
     }
@@ -734,6 +961,7 @@ mod tests {
             claims: Some(&claims),
             signers: Some(&signers),
             gates: Some(&gates),
+            kept: Some(kept(13)),
         };
         let entries =
             |parts| -> Vec<String> { broken(parts).into_iter().map(|b| b.entry).collect() };
@@ -744,6 +972,7 @@ mod tests {
                 "[build.outputs.\"a.tar.gz\"]",
                 "[branches.\"bolt/*\"]",
                 "[acceptance]",
+                "[cache]",
                 "[signers.main]",
             ]
         );
@@ -752,10 +981,11 @@ mod tests {
             declarations: None,
             ..all
         };
-        assert_eq!(entries(unread), ["[signers.main]"]);
+        assert_eq!(entries(unread), ["[cache]", "[signers.main]"]);
         let unread = Parts {
             claims: None,
             signers: None,
+            kept: None,
             ..all
         };
         assert_eq!(entries(unread).len(), 3);
@@ -786,6 +1016,7 @@ mod tests {
                 claims: Some(&claims),
                 signers: Some(&signers),
                 gates: Some(&gates),
+                kept: Some(kept(14)),
             };
             assert_eq!(broken(parts), [], "{system}");
         }

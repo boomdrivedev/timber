@@ -19,7 +19,7 @@ into a registry you own: ECR, GHCR, Harbor, zot, or a file-based OCI layout
 on disk. To each artifact's digest it attaches attestations as OCI
 referrers: the build's provenance, sluice's signed check verdicts for the
 landed commit, and the test results. A computer or a
-workflow that the policy trusts moves `beta` by `timber follow`, a member's passkey signs the move of `stable` that
+workflow that the policy trusts moves `beta` by `timber follow`, a person's own key signs the move of `stable` that
 `timber promote` asks, and every apply checks the move it runs: the
 bytes each move was checked against are the bytes that run. Your
 artifacts, in your account.

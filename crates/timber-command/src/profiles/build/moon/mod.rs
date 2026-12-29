@@ -37,12 +37,15 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
-    Build, BuildId, BuildTask, Left, Outcome, OutputName, OutputTask, Report, Revision, Seam,
-    SeamError, SeamResult, Source, Why,
+    Build, BuildId, BuildTask, CacheEntry, Left, Outcome, OutputName, OutputTask, Report, Revision,
+    Seam, SeamError, SeamResult, Source, Why,
 };
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use report::{Declared, RunReport, RUN_REPORT};
+
+/// The variable that says where moon fetches its own plugins from.
+const PLUGINS_FROM: &str = "MOON_BUILTIN_REGISTRY_NAMESPACE";
 
 /// The build seam bound to moon over the repository at a path.
 #[derive(Clone, Debug)]
@@ -143,11 +146,19 @@ impl Moon {
 
     /// moon run in `checkout` with `args`, with no variable of
     /// timber's own environment that names moon's settings or points
-    /// git elsewhere, whatever it exits with.
+    /// git elsewhere, whatever it exits with. Of the `MOON_*` variables
+    /// it keeps `MOON_BUILTIN_REGISTRY_NAMESPACE` alone, which says where
+    /// moon's own plugins come from and sets nothing of the repository's:
+    /// a computer that holds no plugin yet cannot fetch one without it.
     fn moon<S: AsRef<OsStr>>(&self, checkout: &Path, args: &[S]) -> SeamResult<Ran> {
         let mut env_drop = vec!["MOON_*"];
         env_drop.extend(GIT_REPOSITORY_ENV);
-        self.moon.ran(Some(checkout), args, &env_drop, &[])
+        let plugins_from = std::env::var_os(PLUGINS_FROM);
+        let kept: Vec<(&str, &OsStr)> = plugins_from
+            .iter()
+            .map(|value| (PLUGINS_FROM, value.as_os_str()))
+            .collect();
+        self.moon.ran(Some(checkout), args, &env_drop, &kept)
     }
 
     /// Where `target` says its outputs are, from `moon task <target>
@@ -326,30 +337,32 @@ impl Build for Moon {
         Ok(left)
     }
 
-    /// `build`, a pass, and the files moon's archive of `build` holds
+    /// The build of `entry`, a pass, and the files moon's archive of it holds
     /// outside `.moon/`, each written from the archive into the revision's
     /// checkout over what is there, as its path in the checkout; the
     /// checkout made and its outputs shared where it is missing, as ensure
     /// makes it, so the archive a projection rendered in the bound
     /// repository's outputs directory is the one read. Absent naming the
-    /// output where the directory holds no archive of `build` or the
+    /// output where the directory holds no archive of the build or the
     /// archive holds no file; refused, before the checkout is made, where
-    /// `build` is not a task hash. No moon runs
+    /// the build is not a task hash, and before a file is written, where the
+    /// archive's bytes are not the entry's. No moon runs
     /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing,
     /// the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout).
     fn restore(
         &self,
         revision: &Revision,
         output: &OutputTask,
-        build: &BuildId,
+        entry: &CacheEntry,
     ) -> SeamResult<Report> {
+        let build = &entry.build;
         let common = self.common()?;
         archive::checked(build)?;
         let commit = self.commit(revision)?;
         let checkout = self.checkout(&common, &commit)?;
         let name = &output.output;
         let absent = || SeamError::absent(self.source(), format!("output {name} at {commit}"));
-        let files = match archive::restore(&checkout, build)? {
+        let files = match archive::restore(&checkout, entry)? {
             Some(files) if !files.is_empty() => files,
             _ => return Err(absent()),
         };
@@ -386,10 +399,11 @@ pub(super) mod tests {
     use tempfile::TempDir;
     use timber_seams::Outcome;
 
-    use super::archive::tests::archived;
+    use super::archive::tests::{archived, entry};
     use super::report::tests::{APP_TEST, RAN, WEB_BUILD};
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::under_env;
 
     /// A git repository in a temporary directory, made and committed to
     /// in the test's own process under a fixed author and date.
@@ -787,7 +801,8 @@ pub(super) mod tests {
             report.build
         );
         assert_eq!(
-            moon.restore(&landed, &site, &report.build).map(|r| r.files),
+            moon.restore(&landed, &site, &entry(repo.path(), WEB_BUILD))
+                .map(|r| r.files),
             Ok(report.files)
         );
         assert_eq!(stub.asked(), ensured, "a read ran moon");
@@ -898,7 +913,7 @@ pub(super) mod tests {
             moon.ensure(&revision, std::slice::from_ref(&site)),
             moon.report(&revision, &site).map(|_| ()),
             moon.left(gone.to_str().unwrap()).map(|_| ()),
-            moon.restore(&revision, &site, &BuildId::new(WEB_BUILD))
+            moon.restore(&revision, &site, &entry(&gone, WEB_BUILD))
                 .map(|_| ()),
         ] {
             match answer {
@@ -945,7 +960,7 @@ pub(super) mod tests {
             moon.restore(
                 &landed,
                 &handed("site", Some("web:build")),
-                &BuildId::new(WEB_BUILD)
+                &entry(repo.path(), WEB_BUILD)
             ),
             Ok(Report {
                 build: BuildId::new(WEB_BUILD),
@@ -974,7 +989,7 @@ pub(super) mod tests {
             moon.restore(
                 &landed,
                 &handed("site", Some("web:build")),
-                &BuildId::new(WEB_BUILD)
+                &entry(repo.path(), WEB_BUILD)
             ),
             Err(SeamError::absent(
                 &source(),
@@ -1003,7 +1018,7 @@ pub(super) mod tests {
             moon.restore(
                 &landed,
                 &handed("site", Some("web:lint")),
-                &BuildId::new(WEB_BUILD)
+                &entry(repo.path(), WEB_BUILD)
             ),
             Err(SeamError::absent(
                 &source(),
@@ -1030,7 +1045,7 @@ pub(super) mod tests {
         match moon.restore(
             &landed,
             &handed("site", Some("web:build")),
-            &BuildId::new("../escape"),
+            &entry(repo.path(), "../escape"),
         ) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.said.as_deref(),
@@ -1059,7 +1074,7 @@ pub(super) mod tests {
         match moon.restore(
             &landed,
             &handed("site", Some("web:build")),
-            &BuildId::new(WEB_BUILD),
+            &entry(repo.path(), WEB_BUILD),
         ) {
             Err(SeamError::Refused(r)) => assert!(
                 r.said
@@ -1113,6 +1128,37 @@ pub(super) mod tests {
             !asked.iter().any(|a| a.contains("web:lint")),
             "moon ran the file's task: {asked:?}"
         );
+    }
+
+    #[test]
+    fn moon_is_told_where_its_plugins_come_from_and_no_other_setting() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = repo.commit("one commit");
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        let hosts = [
+            ("MOON_BUILTIN_REGISTRY_NAMESPACE", "a-maker"),
+            ("MOON_HOME", "/a/host/s/moon"),
+            ("MOON_CACHE", "off"),
+        ];
+        under_env(&hosts, || {
+            let _ = moon.ensure(&Revision::new(landed), &[handed("site", Some("web:build"))]);
+        });
+        let asked = stub.asked();
+        assert!(
+            asked.iter().any(|a| a.starts_with("exec web:build ")),
+            "moon ran no web:build: {asked:?}"
+        );
+        for call in stub.moon.calls() {
+            let named: Vec<_> = call
+                .env
+                .iter()
+                .filter(|(name, _)| name.to_string_lossy().starts_with("MOON_"))
+                .map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap()))
+                .collect();
+            assert_eq!(named, [hosts[0]], "{:?}", call.args_text());
+        }
     }
 
     #[test]

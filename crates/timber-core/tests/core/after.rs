@@ -48,6 +48,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -146,10 +147,12 @@ fn recorded(fakes: &Fakes, report: Reported, signer: &str) -> Newest {
         .sign(&report.claim(Revision::new("4f2a9c1")), &id)
         .unwrap();
     if signer == KMS {
-        for signature in &mut envelope.signatures {
-            signature.keyid = KEY.into();
-            signature.sig = b"a P-256 signature".to_vec();
-        }
+        envelope = envelope.changed(|held| {
+            for signature in &mut held.signatures {
+                signature.keyid = KEY.into();
+                signature.sig = b"a P-256 signature".to_vec();
+            }
+        });
     }
     fakes
         .drive_store
@@ -254,7 +257,7 @@ proptest! {
         let mut seams = fakes.seams();
         seams.signers.push(Box::new(KeyService { asked: asked.clone() }));
 
-        let answer = newest(&seams, &srv(), &lib(), &reporters).map(|counted| counted.newest);
+        let answer = newest(&seams, &srv(), &lib(), &reporters, None).map(|counted| counted.newest);
 
         let mut own: Vec<(usize, &(Applied, Newest))> = held
             .iter()
@@ -298,7 +301,7 @@ proptest! {
         prop_assert!(fakes.store.calls().is_empty(), "the store was asked");
 
         if !own.iter().any(|(_, (m, _))| m.by == By::Kms) {
-            let none = newest(&seams, &srv(), &lib(), &[]);
+            let none = newest(&seams, &srv(), &lib(), &[], None);
             let Err(SeamError::Absent(a)) = &none else {
                 panic!("a policy letting no signer report answered {none:?}")
             };
@@ -322,9 +325,9 @@ fn reports_the_drive_store_answers_as_last_read_are_unreadable_naming_the_store_
         },
     );
     let reporters = [named(DEPLOYER, &[ClaimKind::Report])];
-    assert!(newest(&fakes.seams(), &srv(), &lib(), &reporters).is_ok());
+    assert!(newest(&fakes.seams(), &srv(), &lib(), &reporters, None).is_ok());
     fakes.drive_store.unreachable(WORDS);
-    match newest(&fakes.seams(), &srv(), &lib(), &reporters) {
+    match newest(&fakes.seams(), &srv(), &lib(), &reporters, None) {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source.seam, Seam::DriveStore);
             assert!(u.what.contains("as last read"), "{}", u.what);
@@ -370,7 +373,7 @@ fn running(
 
 /// The newest report of `installation` of `component` through `reporters`,
 /// with the signer that counted it.
-fn newest_by(
+pub(crate) fn newest_by(
     seams: &timber_seams::Seams,
     (component, installation): (&str, &str),
     reporters: &[NamedSigner],
@@ -380,6 +383,7 @@ fn newest_by(
         &InstallationName::new(installation),
         &ComponentName::new(component),
         reporters,
+        None,
     )
     .map(|counted| (counted.newest, counted.signer.to_string()))
 }
@@ -567,7 +571,7 @@ mod on_checks {
             ]))
         );
         let made = chain_of(&world, &of("stable")).pop().unwrap();
-        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert_eq!(made.asker, timber_seams::Asker::Ci);
         assert_eq!(made.policy.claims[..2], [tools, e2e]);
     }
 

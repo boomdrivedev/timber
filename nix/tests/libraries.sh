@@ -66,8 +66,9 @@ mkdir -p "$target/release/.fingerprint/timber-core-0a" "$target/release/build/ti
 touch "$target/release/deps/libtimber_core-0a.rlib" "$target/release/deps/timber-0a" \
   "$target/release/deps/timber_core-0a.d" "$target/release/deps/timber_audit_data.o" "$target/release/libtimber.rlib" \
   "$target/release/timber" "$target/release/timber.d" \
-  "$target/release/build/timber-0a/output" "$target/release/deps/libserde-0a.rlib"
-run sh nix/packages/drop-own-crates.sh "$target" timber timber-core
+  "$target/release/build/timber-0a/output" "$target/release/deps/libserde-0a.rlib" \
+  "$target/release/docker-credential-timber" "$target/release/deps/docker_credential_timber-0a.d"
+run sh nix/packages/drop-own-crates.sh "$target" timber docker-credential-timber timber-core
 left=$(cd "$target" && find . -type f | paste -s -d ' ' -)
 expect "timber's own crates in the target folder" "it fails: $said" test "$status" = 0
 expect "timber's own crates in the target folder" "it leaves $left" \

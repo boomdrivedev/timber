@@ -1,33 +1,33 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:1719b62d04d0d2d8bd8484cfa486257a0fbbeead5617085e8be09662b318d6d8",
+    "record": "sha256:4c45079f8d9fc064806924cbf52b33f980dce715c38a94499e7da05c168c472e",
     "revision": "0000000000000000000000000000000000000001",
-    "policy": "sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
+    "policy": "sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
     "moves": [
       {
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:626c6e0c59452057e66427e7fd8e81d1d7d07c51c13aa0253a9d059146a2a5e3",
-            "sha256:f86a00b6ec228b932aad019d36f13c3c9a98a437acdeaf4c2479ca727326a804"
+            "sha256:c08c54d34f927d2d79b682341baa28fe10dd45c56cce8ad59ddc4d9faceada1c",
+            "sha256:359a51fa6ec6b8151c028b910ce7aeca4512ad2c18d08d7f0f1c5f54d6b59b57"
           ]
         },
-        "claim": "sha256:31d7117386095beb050ba569ea4d4fe6730c54bcc67e35713dfec6f2b11ff59b",
+        "claim": "sha256:79671ea92c5a5ae547dc9f6e554ee34aff7aa4f843fbe0fcb699fe2f450c9177",
         "version": "0.1.0",
-        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
+        "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       },
       {
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:e0417ecccfe9bba97721a7355f204b88f0dd7e4cba1b445ece86e037a06da19b",
-            "sha256:4329cddea930b5ac755e083294cb54dd7d1ace11bf8ec9d0f482d937a075068d"
+            "sha256:8c39d66cba57c9c54aab00bb9d1200d7f2258f73f4c1c3007856a84abd6d1dc7",
+            "sha256:b73ef9673ed3c12eb21ebb85aa4cb65a8ee31540e1aecd1525cc9b61e962a9b7"
           ]
         },
-        "claim": "sha256:2e59ec0b78682cef24a3371c49afa571a678b1f1c9f67e6b5094414ba9536363",
+        "claim": "sha256:3c0b00a54b2a75e19997accfe6432aeec2d11c538c7892e6394de6dd62364667",
         "version": "0.2.0",
-        "index": "sha256:4b9bac0ef357200840d4a39069ae3daae2b9da5063a454c13e7e20cc8851ec68"
+        "index": "sha256:5491e9177d4bb64fac7bff796fde767aee9f8fc1f62f030642236d44cba0bf77"
       }
     ]
   }

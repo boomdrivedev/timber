@@ -31,15 +31,23 @@
 //! (a-stores-gate-records-use-the-gates-words); and each member's signed
 //! policy: one recorded twice held once, two answered in the order
 //! recorded, and both as last read once the source is cut off
-//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+//! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it); and the store's tree: a
+//! store of two writes answers its size and a root, a third write another
+//! size and another root, and a write that holds nothing new neither, and
+//! an empty store answers absent naming the store
+//! (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments,
+//! each-store-writes-its-signed-head-into-the-ledger).
 
 use timber_seams::{
-    canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
-    ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldReport, InstallationAddress,
-    InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel, PolicyClaim,
-    PolicyInstallation, PromotionPolicy, Publish, Read, Record, Revision, Seam, SeamError,
-    Signature, SignedPolicy, SignerId, Source, Team, Version, Why, IN_TOTO,
+    Act, ActRefused, AgentRules, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check,
+    ClaimKind, ComponentName, DeclaredPolicy, Digest, DriveStore, Ecosystem, EcosystemName,
+    Envelope, HeldAddress, HeldReport, InstallationAddress, InstallationName, InstallationReport,
+    Link, NotesFrom, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Publish,
+    Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signature, SignedPolicy,
+    SignerId, Source, Team, Version, VersionNotes, VersionOutput, Why, IN_TOTO,
 };
+
+use timber_seams::{Address, Claim, Moved, Origin, Promotion, Satisfied};
 
 use crate::seams::{absent, unreadable};
 use crate::{ok, Rig, Scenario};
@@ -65,12 +73,24 @@ pub trait DriveStoreRig: Rig {
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn unreachable(&self) -> String;
 
+    /// The repository whose records the drive store keeps.
+    fn repository(&self) -> RepositoryName;
+
+    /// `record` recorded under `repository`, another one of the same drive.
+    fn record_beside(&self, repository: &RepositoryName, record: &Record) -> SeamResult<()>;
+
     /// The moment by the profile's clock, in seconds since the Unix
     /// epoch: the host's, where the profile keeps no clock of its own. A
     /// fake keeps its own, so a unit test reads no real clock
     /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
     fn now(&self) -> u64 {
         super::host_now()
+    }
+
+    /// The drive of the store the ledger keeps, as its tree names it:
+    /// `local`, where the rig names no other.
+    fn drive(&self) -> String {
+        "local".into()
     }
 }
 
@@ -234,10 +254,40 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             run: two_signed_policies_in_order,
         },
         Scenario {
+            name: "a store with claims that name an address and none",
+            plays: None,
+            cites: &[61],
+            run: a_store_with_claims_that_name_an_address_and_none,
+        },
+        Scenario {
+            name: "a store with none that names one",
+            plays: None,
+            cites: &[61],
+            run: a_store_with_none_that_names_one,
+        },
+        Scenario {
+            name: "another repository of the drive",
+            plays: None,
+            cites: &[61],
+            run: another_repository_of_the_drive,
+        },
+        Scenario {
             name: "signed policies as last read",
             plays: None,
             cites: &[60, 61, 63],
             run: signed_policies_as_last_read,
+        },
+        Scenario {
+            name: "a store's tree of two writes",
+            plays: None,
+            cites: &[61],
+            run: a_stores_tree_of_two_writes,
+        },
+        Scenario {
+            name: "an empty store's tree",
+            plays: None,
+            cites: &[61],
+            run: an_empty_stores_tree,
         },
     ]
 }
@@ -497,7 +547,7 @@ fn two_components_channels_of_one_name(rig: &dyn DriveStoreRig) {
 }
 
 /// A publish of `version` of `component`, from revision `4f2a9c1` on
-/// `main`, its notes rendered from one commit.
+/// `main`, with one output and its notes rendered from one commit.
 fn publish(component: &str, version: &str) -> Publish {
     Publish {
         component: ComponentName::new(component),
@@ -507,9 +557,19 @@ fn publish(component: &str, version: &str) -> Publish {
         branch: Branch::new("main"),
         index: Digest::of(format!("{component} {version}'s index").as_bytes()),
         store: Source::new(Seam::Store, "registry, ghcr.io/acme/app"),
-        notes: Some(NotesFrom {
-            last: None,
-            commits: vec![Revision::new("4f2a9c1")],
+        outputs: vec![VersionOutput {
+            name: EcosystemName::new(component),
+            digest: Digest::of(format!("{component} {version}").as_bytes()),
+            projection: Ecosystem::new("npm"),
+        }],
+        notes: Some(VersionNotes {
+            from: NotesFrom {
+                last: None,
+                commits: vec![Revision::new("4f2a9c1")],
+            },
+            text: format!("## {version}\n"),
+            cut: false,
+            digest: Digest::of(format!("{component} {version}'s notes").as_bytes()),
         }),
         link: None,
     }
@@ -804,11 +864,12 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
     let mut declared = vec![PolicyChannel {
         component: lib.clone(),
         channel: ChannelName::new("beta"),
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         policy: None,
         require: vec![],
         approvers: vec![],
+        followers_see: vec![],
     }];
     declared.extend_from_slice(channels);
     DeclaredPolicy {
@@ -819,9 +880,12 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
             installation: InstallationName::new("srv"),
             channel: ChannelName::new("beta"),
             applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+            machine: None,
             address: None,
+            agents: AgentRules::default(),
         }],
         channels: declared,
+        waits: vec![],
     }
 }
 
@@ -830,11 +894,12 @@ fn eu() -> PolicyChannel {
     PolicyChannel {
         component: ComponentName::new("lib"),
         channel: ChannelName::new("eu"),
-        bound_to: Some(ChannelName::new("us")),
+        promotes_from: Some(ChannelName::new("us")),
         after: vec![InstallationName::new("us")],
         policy: None,
         require: vec![],
         approvers: vec![],
+        followers_see: vec![],
     }
 }
 
@@ -967,17 +1032,20 @@ fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> 
         check: Some(Check::new("test")),
         installation: None,
         signers: vec![SignerId::new("landing")],
+        suite: None,
+        soak_time: None,
     };
     let mut gated = policy(
         revision,
         &[PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new("stable"),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             after: vec![],
             policy: Some(stable_policy),
             require: vec![verdict.clone()],
             approvers: approvers.iter().map(|a| Team::new(*a)).collect(),
+            followers_see: vec![],
         }],
     );
     gated.channels[0].policy = Some(PromotionPolicy::Auto);
@@ -1092,6 +1160,121 @@ fn linked(publish: Publish, link: Envelope) -> Publish {
     }
 }
 
+/// `claim` naming `repository`'s address on `forge.example`, or saying that
+/// its repository has none, in an envelope.
+fn naming(claim: Claim, repository: Option<&RepositoryName>) -> Envelope {
+    let origin = Origin {
+        address: repository.map(address),
+        branch: None,
+    };
+    let claim = claim.naming(&origin, Some(&ComponentName::new("lib")));
+    Envelope::signed(
+        IN_TOTO,
+        claim.payload(),
+        Signature {
+            signer: SignerId::new("main"),
+            keyid: String::new(),
+            sig: b"main".to_vec(),
+            material: None,
+        },
+    )
+}
+
+fn address(repository: &RepositoryName) -> Address {
+    let remote = format!("https://forge.example/{}", repository.lowercased());
+    Address::parse(&remote).expect("a repository's address")
+}
+
+/// A publish of `version` whose link names `repository`, or no address.
+fn publish_naming(version: &str, repository: Option<&RepositoryName>) -> Publish {
+    let made = publish("lib", version);
+    let link = Link {
+        index: made.index.clone(),
+        revision: made.revision.clone(),
+        verdicts: vec![],
+    };
+    let link = naming(link.claim(), repository);
+    linked(made, link)
+}
+
+fn a_store_with_claims_that_name_an_address_and_none(rig: &dyn DriveStoreRig) {
+    let (drive_store, repository) = (rig.drive_store(), rig.repository());
+    let made = [
+        publish_naming("0.1.0", None),
+        publish_naming("0.2.0", Some(&repository)),
+        publish_naming("0.3.0", Some(&repository)),
+    ];
+    for publish in &made {
+        ok(
+            drive_store.record(&Record::Publish(publish.clone())),
+            &format!("the record of {}", publish.version),
+        );
+    }
+    let taken = ok(drive_store.taken(&repository), "what the store took");
+    let held = HeldAddress {
+        address: address(&repository),
+        root: repository.lowercased(),
+    };
+    assert_eq!(taken.addresses, [held], "the address that two links name");
+}
+
+fn a_store_with_none_that_names_one(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let mut head: Option<Digest> = None;
+    for version in ["0.1.0", "0.2.0"] {
+        let promotion = Promotion {
+            channel: stable().name,
+            component: stable().component_name(),
+            to: Moved {
+                version: Version::new(version),
+                index: Digest::of(version.as_bytes()),
+            },
+            from: None,
+            predecessor: head.clone(),
+            asker: timber_seams::Asker::Ci,
+            cause: None,
+            executor: None,
+            policy: Satisfied {
+                revision: Revision::new("4f2a9c1"),
+                claims: vec![],
+            },
+            at: 1_767_225_600,
+        };
+        let envelope = naming(promotion.claim(Revision::new("4f2a9c1")), None);
+        let held = ok(
+            drive_store.append(&stable(), &envelope, head.as_ref()),
+            "the append",
+        );
+        head = Some(held);
+    }
+    let taken = ok(drive_store.taken(&rig.repository()), "what the store took");
+    assert_eq!(taken.addresses, [], "an address that no claim names");
+}
+
+fn another_repository_of_the_drive(rig: &dyn DriveStoreRig) {
+    let (drive_store, repository) = (rig.drive_store(), rig.repository());
+    let site = RepositoryName {
+        owner: "acme".into(),
+        name: "site".into(),
+    };
+    let ours = publish_naming("0.1.0", Some(&repository));
+    let theirs = publish_naming("0.2.0", Some(&site));
+    ok(
+        drive_store.record(&Record::Publish(ours.clone())),
+        "this repository's publish",
+    );
+    ok(
+        rig.record_beside(&site, &Record::Publish(theirs.clone())),
+        "the other repository's publish",
+    );
+    let taken = ok(drive_store.taken(&site), "what the store took of the other");
+    assert!(taken.earlier(&address(&site)), "{taken:?}");
+    assert!(!taken.earlier(&address(&repository)), "{taken:?}");
+    let taken = ok(drive_store.taken(&repository), "what the store took");
+    assert!(taken.earlier(&address(&repository)), "{taken:?}");
+    assert!(!taken.earlier(&address(&site)), "{taken:?}");
+}
+
 fn a_publishs_link_read_back(rig: &dyn DriveStoreRig) {
     let drive_store = rig.drive_store();
     let second = publish("lib", "0.2.0");
@@ -1115,8 +1298,8 @@ fn a_publishs_link_read_back(rig: &dyn DriveStoreRig) {
         .as_ref()
         .expect("0.2.0 was answered with no link");
     assert_eq!(
-        canonical(back),
-        canonical(&its_link),
+        back.written(),
+        its_link.written(),
         "0.2.0's link was not answered byte for byte"
     );
     assert_eq!(
@@ -1153,6 +1336,8 @@ fn signed_policy(rig: &dyn DriveStoreRig, revision: &str, n: u32) -> SignedPolic
         revision: Revision::new(revision),
         policy: Digest::of(format!("the policy at {revision}").as_bytes()),
         envelope: rig.promotion(&stable(), n),
+        channels: vec![stable()],
+        installations: vec![],
     }
 }
 
@@ -1186,8 +1371,8 @@ fn a_signed_policy_recorded_twice(rig: &dyn DriveStoreRig) {
         "a signed policy recorded twice is not held once as made"
     );
     assert_eq!(
-        canonical(&held.signed[0].envelope),
-        canonical(&made.envelope),
+        held.signed[0].envelope.written(),
+        made.envelope.written(),
         "the signed policy's envelope is not held byte for byte"
     );
 }
@@ -1247,5 +1432,72 @@ fn signed_policies_as_last_read(rig: &dyn DriveStoreRig) {
         held.signed,
         [made],
         "the signed policies as last read lack the one held"
+    );
+}
+
+/// A publish and a refusal recorded: the tree is the store `timber` of the
+/// rig's drive at size 2 with a root; the publish recorded again holds
+/// nothing new and leaves the tree as it was; a third write, a refusal,
+/// moves it to size 3 and another root (seam-contracts: The drive store
+/// answers its tree).
+fn a_stores_tree_of_two_writes(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let made = publish("lib", "0.2.0");
+    ok(
+        drive_store.record(&Record::Publish(made.clone())),
+        "the record of a publish",
+    );
+    ok(
+        drive_store.record(&Record::Refusal(refusal(rig))),
+        "the record of a refusal",
+    );
+    let two = ok(drive_store.tree(), "the tree of two writes");
+    assert_eq!(two.store, "timber", "the tree names another store: {two:?}");
+    assert_eq!(
+        two.drive,
+        rig.drive(),
+        "the tree names another drive: {two:?}"
+    );
+    assert_eq!(
+        two.size, 2,
+        "the tree of two writes is of another size: {two:?}"
+    );
+    assert!(
+        !two.root.as_str().is_empty(),
+        "the tree has no root: {two:?}"
+    );
+    ok(
+        drive_store.record(&Record::Publish(made)),
+        "the record of the publish again",
+    );
+    assert_eq!(
+        ok(drive_store.tree(), "the tree after a record held already"),
+        two,
+        "a record held already moved the tree"
+    );
+    ok(
+        drive_store.record(&Record::Refusal(refusal(rig))),
+        "the record of a second refusal",
+    );
+    let three = ok(drive_store.tree(), "the tree of three writes");
+    assert_eq!(
+        three.size, 3,
+        "the tree of three writes is of another size: {three:?}"
+    );
+    assert_ne!(
+        three.root, two.root,
+        "a third write left the tree's root as it was"
+    );
+}
+
+/// A store that holds no event answers its tree absent, naming the store
+/// (seam-contracts: The drive store answers its tree).
+fn an_empty_stores_tree(rig: &dyn DriveStoreRig) {
+    let store = format!("timber_{}", rig.drive());
+    absent(
+        rig.drive_store().tree(),
+        Seam::DriveStore,
+        &store,
+        "the tree of an empty store",
     );
 }

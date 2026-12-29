@@ -31,9 +31,9 @@ use std::path::Path;
 use clap::Args;
 use serde_json::Value;
 use timber_core::{
-    overview, overview_kept, overview_unbound, Between, Channel, ChannelStatus, Channels,
-    Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations, Logged,
-    MovesOn, Overview, OverviewAsk, State, Status,
+    overview, overview_kept, overview_unbound, AskedMove, Between, Channel, ChannelStatus,
+    Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations,
+    Logged, MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
     printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
@@ -99,9 +99,16 @@ pub fn run(
     }
     let (answer, drive) = ask(args, binding, at);
     let drive = drive.as_ref();
+    let warnings = render::warnings_of(binding);
     let _ = match (&answer, args.json) {
-        (_, true) => render::document(out, &document(&answer, drive)),
-        (Ok(overview), false) => text(out, overview, drive),
+        (_, true) => {
+            let mut value = document(&answer, drive);
+            render::with_warnings(&mut value, &warnings);
+            render::document(out, &value)
+        }
+        (Ok(overview), false) => {
+            text(out, overview, drive).and_then(|()| render::warning_lines(out, &warnings))
+        }
         (Err(not), false) => render::not(out, "", not),
     };
     render::exit(&answer)
@@ -368,7 +375,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
     // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     let declared = &channel.declared;
     let mut bound = format!(", {}", declared.policy);
-    if let Some(to) = &declared.bound_to {
+    if let Some(to) = &declared.promotes_from {
         bound.push_str(&format!(", bound to {to}"));
     }
     if declared.prereleases {
@@ -466,7 +473,7 @@ fn promoted(
     out: &mut dyn Write,
     indent: &str,
     claim: &Digest,
-    promotion: &Promotion,
+    promotion: &AskedMove,
 ) -> io::Result<()> {
     let from = promotion.from.as_ref().map_or_else(
         || ", the first".to_string(),
@@ -576,7 +583,7 @@ fn counts(out: &mut dyn Write, counts: &InstallationCounts) -> io::Result<()> {
 /// One installation's line: its state and the channel it follows, what it
 /// runs with when it converged, what it should run, what its channel
 /// moves on, what runs its apply where it names one, `applied by` then
-/// `ci`, `kind` or `schedule` and the name
+/// `ci`, `kind`, `schedule` or `preview` and the name
 /// (an-apply-runs-wherever-the-operator-binds-it), its setup where it
 /// names one, `setup` then the names in the order of their install joined
 /// by `, `, and nothing of it where it names none
@@ -616,7 +623,7 @@ fn installation(
         Err(not) => reasons.push(not),
     }
     match &installation.moves_on {
-        Some(MovesOn::Asking { bound_to, at }) => {
+        Some(MovesOn::Asking { promotes_from, at }) => {
             let approvers: Vec<&str> = installation.approvers.iter().map(|a| a.as_str()).collect();
             let whom = if approvers.is_empty() {
                 "any member that may claim a promotion".to_string()
@@ -625,11 +632,11 @@ fn installation(
             };
             match at {
                 Ok(at) => parts.push(format!(
-                    "waits on {whom} for {bound_to} at {}",
-                    head(at, bound_to)
+                    "waits on {whom} for {promotes_from} at {}",
+                    head(at, promotes_from)
                 )),
                 Err(not) => {
-                    parts.push(format!("waits on {whom} for {bound_to}"));
+                    parts.push(format!("waits on {whom} for {promotes_from}"));
                     reasons.push(not);
                 }
             }
@@ -645,6 +652,7 @@ fn installation(
             AppliedBy::Ci(name) => format!("applied by ci {name}"),
             AppliedBy::Kind(name) => format!("applied by kind {name}"),
             AppliedBy::Schedule(name) => format!("applied by schedule {name}"),
+            AppliedBy::Preview(name) => format!("applied by preview {name}"),
         });
     }
     if !installation.setup.is_empty() {
@@ -822,14 +830,13 @@ mod versions_printed {
 
     /// `beta`'s lines, whose one promotion moved it to `to` from `from`.
     fn of_channel(to: &str, from: Option<&str>) -> Vec<String> {
-        let head = Promotion {
+        let promotion = Promotion {
             channel: ChannelName::new("beta"),
             component: ComponentName::new("cli"),
             to: moved(to),
             from: from.map(moved),
             predecessor: None,
-            asked_by: None,
-            asker: None,
+            asker: timber_seams::Asker::Ci,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -838,11 +845,15 @@ mod versions_printed {
             },
             at: 0,
         };
+        let head = timber_core::AskedMove {
+            promotion,
+            asked_by: Some(SignerId::new("host")),
+        };
         let status = ChannelStatus {
             declared: DeclaredChannel {
                 channel: ChannelId::new(None, ChannelName::new("beta")),
                 policy: PromotionPolicy::Auto,
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 soak_time: None,
                 prereleases: false,
@@ -882,6 +893,7 @@ mod versions_printed {
                 at: 0,
                 claim: Digest::of(b"report"),
                 signer: SignerId::new("deployer"),
+                machine: None,
                 read: Read::Source,
             }),
             state: Ok(State::Converged),
@@ -959,6 +971,7 @@ mod page_asked {
     use super::*;
     use crate::profiles::drive_store::drive::client::Starter;
     use crate::profiles::drive_store::drive::open::local;
+    use crate::profiles::drive_store::drive::protocol::PROTOCOL;
     use crate::profiles::drive_store::drive::reach::cannot_end;
     use crate::profiles::drive_store::drive::stand_in::{
         hearing, hello, refusal, waiting, StandIn,
@@ -1021,7 +1034,7 @@ mod page_asked {
             let state = self.host.state.clone();
             let start: Starter = Arc::new(move || {
                 starts.fetch_add(1, Ordering::SeqCst);
-                let next = StandIn::start(&state, hello(9, version, false), None, |_| {
+                let next = StandIn::start(&state, hello(PROTOCOL, version, false), None, |_| {
                     refusal("it is asked nothing")
                 });
                 started.lock().unwrap().push(next);
@@ -1049,9 +1062,12 @@ mod page_asked {
     #[test]
     fn by_a_newer_timber_is_answered_by_a_process_of_its_own() {
         let mut asked = Asked::new();
-        let old = StandIn::start(&asked.host.state, hello(9, "0.50.0", false), None, |_| {
-            waiting(&[])
-        });
+        let old = StandIn::start(
+            &asked.host.state,
+            hello(PROTOCOL, "0.50.0", false),
+            None,
+            |_| waiting(&[]),
+        );
         let address = asked.address();
         assert_eq!(asked.page("0.51.0", address), asked.answers());
         assert!(old.is_gone());
@@ -1061,9 +1077,12 @@ mod page_asked {
     #[test]
     fn by_an_older_timber_uses_the_process_as_it_is() {
         let mut asked = Asked::new();
-        let newer = StandIn::start(&asked.host.state, hello(9, "0.51.0", false), None, |_| {
-            refusal("it runs on")
-        });
+        let newer = StandIn::start(
+            &asked.host.state,
+            hello(PROTOCOL, "0.51.0", false),
+            None,
+            |_| refusal("it runs on"),
+        );
         let address = asked.address();
         assert_eq!(asked.page("0.50.0", address), asked.answers());
         assert_eq!(newer.heard(), Vec::<String>::new());

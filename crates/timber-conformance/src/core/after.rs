@@ -97,6 +97,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -106,19 +107,19 @@ fn reporter() -> NamedSigner {
     named(HOST, &[ClaimKind::Report])
 }
 
-/// A channel's policy: `claims`, bound to `bound_to`, promoted by
+/// A channel's policy: `claims`, bound to `promotes_from`, promoted by
 /// `promoters`, and naming no approvers, so a person's move of it is
 /// signed by `members`, the members that may claim a promotion, or by the
 /// promoters where none is given.
 fn bound(
     claims: Vec<RequiredClaim>,
-    bound_to: &str,
+    promotes_from: &str,
     promoters: &[&str],
     members: &[&str],
 ) -> Required {
     Required::Channel {
         claims,
-        bound_to: Some(ChannelName::new(bound_to)),
+        promotes_from: Some(ChannelName::new(promotes_from)),
         promoted_by: promoters
             .iter()
             .map(|p| named(p, &[ClaimKind::Promotion]))
@@ -237,12 +238,13 @@ fn applied(world: &FakeWorld, name: &str, at: u64) -> SeamResult<Applied> {
 
 /// `name`'s newest report, read across the chain of `channel`, counted
 /// through the host's signer, which the policy lets claim a report.
-fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<Newest> {
+pub(super) fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<Newest> {
     newest(
         &world.seams(),
         &installation(name),
         &component(),
         &[reporter()],
+        None,
     )
     .map(|counted| counted.newest)
 }
@@ -251,7 +253,7 @@ fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<
 fn head_of(world: &FakeWorld, name: &str) -> Option<Digest> {
     match chain(&world.fakes.drive_store, &channel(name)) {
         Ok(Channel::Empty { .. }) => None,
-        Ok(Channel::At { head, .. }) => Some(head.to.index),
+        Ok(Channel::At { head, .. }) => Some(head.promotion.to.index),
         Err(not) => panic!("the chain of {name} answered {not:?}"),
     }
 }
@@ -493,7 +495,7 @@ fn s16(world: &FakeWorld) {
     assert_eq!(
         (head.asker, head.cause.clone()),
         (
-            Some(timber_seams::Asker::Ci),
+            timber_seams::Asker::Ci,
             Some(timber_seams::Cause::Reports(vec![report.clone()]))
         ),
         "step 2: second's move names another kind or cause than the policy's on first's report"

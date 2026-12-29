@@ -6,10 +6,13 @@
 //! remote, its address naming `agentplot/site`; machine A, a clone bound
 //! by a file of its own to a plain branch landing, an OCI layout and a
 //! host key, which signs each version's provenance, and which asks each
-//! person's move through `timber_command::run`, the stand-in member's device
-//! signing the answered statement as `chuck` in the test and `timber
-//! promote --signed` recording it, the repository committing the
-//! stand-in's trusted root; and machine B, a second clone on a host with
+//! person's move through `timber_command::run`, `chuck`, the owner of the
+//! host's own trust domain, signing the answered statement with a
+//! plain key in the test and `timber promote --signed` recording it,
+//! the repository pinning that domain, whose ledger holds the host key as
+//! machine A's, so each move counts for good with its record and is
+//! attached in the layout, where a deleted store's chain is read back from
+//! (a-release-moves-only-on-a-yes-that-counts-for-good); and machine B, a second clone on a host with
 //! no bindings file, bound to the givens
 //! (a-host-with-no-bindings-file-is-bound-to-the-givens); both keeping
 //! their records in the one drive's store of a state directory between
@@ -18,15 +21,14 @@
 //! branch landing's copy's, and each installation's line the core's and
 //! the command line's unit tests'. Runs git, so it is in the binary tier.
 
-use std::cell::RefCell;
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::keyless::member::Device;
-use crate::keyless::StandIn;
+use crate::person::{host_ledger, Person};
 use crate::scratch;
 use crate::scratch::{free, Repo, Scratch, MAIN, POLICY_FILE};
 use clap::Parser;
@@ -36,23 +38,18 @@ use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use timber_command::bindings::{self, For};
 use timber_command::commands::serve::host::{find_or_start, name, Host};
 use timber_command::commands::serve::page::escape;
-use timber_command::commands::serve::{serve_on, Started};
+use timber_command::commands::serve::{serve_with, Started};
 use timber_command::profiles::store::layout::Layout;
 use timber_command::{run, Binding, Cli};
 use timber_core::{History, RepositoryName};
+use timber_seams::domain::KeyLine;
 use timber_seams::{
-    Claim, ClaimKind, ComponentName, Digest, IndexMeta, Manifest, Name, Revision, SeamResult,
-    SignerId, Version,
+    channel_name, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, IndexMeta,
+    Manifest, Name, Revision, SeamResult, SignerId, Store as _, Version,
 };
 
 /// The identity machine A signs as: a host key at the desk.
 const DESK: &str = "desk";
-
-/// The member id the stand-in's authority certifies `chuck`'s device as.
-const CHUCK: &str = "mbr_7Q2";
-
-/// Where the repository commits the stand-in's trusted root.
-const ROOT: &str = ".config/timber/roots/acme.json";
 
 /// `args` asked through `timber_command::run` in the repository at `at` over
 /// `binding`: the exit and what it printed.
@@ -117,11 +114,10 @@ fn files(dir: &Path, git: bool) -> Vec<(PathBuf, Vec<u8>)> {
 /// the second, each a person's move `chuck` signed, `beta` and `stable`
 /// left empty; and machine B, a clone of the remote with no bindings file
 /// and an empty home; the state directory whose drive's store both keep
-/// their records in; and the stand-in instance with `chuck`'s device.
+/// their records in; and `chuck`, the owner of its ledger's domain.
 struct Two {
     scratch: Scratch,
-    stand_in: StandIn,
-    device: RefCell<Device>,
+    person: Person,
     a: Repo,
     a_binding: PathBuf,
     a_home: PathBuf,
@@ -132,27 +128,28 @@ struct Two {
 }
 
 impl Two {
-    /// The desk's key the policy's for provenance and promotion, `chuck` a
-    /// member under the stand-in's root that may claim a promotion, and
+    /// The desk's key the policy's for provenance and promotion and a
+    /// machine's in the host's own domain, `chuck` a
+    /// member of the host's own domain that may claim a promotion, and
     /// each channel requiring the desk's provenance.
     fn new() -> Two {
         let scratch = Scratch::new();
         scratch.named("agentplot/site");
-        let stand_in = StandIn::start();
-        let device = RefCell::new(stand_in.device(CHUCK));
+        let state = scratch.path().join("state");
+        let person = Person::owning(&host_ledger(&state), 1);
         let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
+        let desk = KeyLine::new(key.public_key().to_openssh().unwrap());
+        person.adds_machine(&host_ledger(&state), DESK, &desk);
         let a = scratch.repo.clone();
-        a.write(ROOT, &String::from_utf8(stand_in.root_bytes()).unwrap());
         a.write(
             POLICY_FILE,
             &format!(
                 "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-                 [roots.acme]\ntrusted_root = \"{ROOT}\"\n\n\
-                 [signers.chuck]\npasskey = \"{CHUCK}@acme\"\nkinds = [\"promotion\"]\n\n\
-                 [signers.{DESK}]\nssh = \"{}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
+                 {}[signers.{DESK}]\nssh = \"{}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
                  [channels.beta]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.stable]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n",
+                person.listed("chuck"),
                 key.public_key().to_openssh().unwrap()
             ),
         );
@@ -186,12 +183,11 @@ impl Two {
         let b = scratch.clone_as("b");
         scratch::named_origin(&b, &scratch.remote, "agentplot/site");
         let two = Two {
-            stand_in,
-            device,
+            person,
             b,
             b_home: scratch.path().join("b-host/home"),
             nowhere: scratch.path().join("b-host/config/timber/config.toml"),
-            state: scratch.path().join("state"),
+            state,
             scratch,
             a,
             a_binding,
@@ -217,7 +213,10 @@ impl Two {
                 kind: ClaimKind::Provenance,
                 revision: revision.clone(),
                 build: None,
-                body: serde_json::json!({ "version": version }),
+                body: serde_json::json!({
+                 "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(revision)] },
+                 "version": version,
+                }),
             };
             let envelope = binding.seams.signers[0]
                 .sign(&provenance, &SignerId::new(DESK))
@@ -231,12 +230,13 @@ impl Two {
         ] {
             let (code, printed) = two.moves(args);
             assert_eq!(code, 0, "{args:?}: {printed}");
+            assert!(printed.contains("it counts for good"), "{printed}");
         }
         two
     }
 
-    /// The person's move `args` asks on machine A, signed on `chuck`'s
-    /// device in the test, and recorded with `timber promote --signed`:
+    /// The person's move `args` asks on machine A, signed with `chuck`'s
+    /// key in the test, and recorded with `timber promote --signed`:
     /// the record's exit and what it printed.
     fn moves(&self, args: &[&str]) -> (i32, String) {
         let binding = self.bind_a(For::Promote);
@@ -247,14 +247,11 @@ impl Two {
         let statement = answer["value"]["statement"]["payload"]
             .as_str()
             .unwrap_or_else(|| panic!("{args:?} asked no move to sign: {answer}"));
-        let bundle = self
-            .stand_in
-            .yes(&mut self.device.borrow_mut(), statement.as_bytes());
-        let text = bundle.to_string();
-        let path = self.scratch.path().join(format!(
-            "yes-{}.sigstore.json",
-            Digest::of(text.as_bytes()).hex()
-        ));
+        let text = self.person.signs(statement.as_bytes()).to_string();
+        let path = self
+            .scratch
+            .path()
+            .join(format!("yes-{}.json", Digest::of(text.as_bytes()).hex()));
         fs::write(&path, text).unwrap();
         ask(
             &binding,
@@ -271,6 +268,8 @@ impl Two {
             accounts: None,
             job: None,
             start: std::sync::Arc::new(|| panic!("a test started a serving process")),
+            cloud: None,
+            run_registry: None,
         }
     }
 
@@ -281,7 +280,7 @@ impl Two {
         bindings::bind_in(
             &self.a_binding,
             Some(&self.a_home),
-            None,
+            Some(self.state.as_os_str()),
             &self.a.path,
             command,
             &timber_command::profiles::drive_store::drive::open::local(),
@@ -352,7 +351,14 @@ fn serve_b(two: &Two) -> SocketAddr {
     .unwrap();
     let address = free();
     std::thread::spawn(move || {
-        serve_on(address, &host, Duration::from_secs(30), &Started::default())
+        let bound = host.clone();
+        serve_with(
+            address,
+            &host,
+            Duration::from_secs(30),
+            &Started::default(),
+            Arc::new(move |checkout: &Path, command| bound.bind_for(checkout, command)),
+        )
     });
     find_or_start(address, || Ok(())).expect("B's process answers");
     address
@@ -403,7 +409,10 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
         theirs["value"]["channels"]["value"]["revision"],
         ours["value"]["channels"]["value"]["revision"]
     );
-    assert_eq!(theirs["value"]["published"]["answer"], "absent", "{theirs}");
+    assert_eq!(
+        theirs["value"]["published"]["error"]["kind"], "absent",
+        "{theirs}"
+    );
     // The policy declares no installation: an empty list on both.
     assert_eq!(
         theirs["value"]["installations"]["value"]["installations"],
@@ -463,7 +472,7 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
     // chain with it.
     fs::remove_dir_all(two.state.join("timber/stores/timber_local")).unwrap();
     let unrebuilt = status(&two.bind_a(For::Status), &two.a.path);
-    assert_eq!(unrebuilt["value"]["published"]["answer"], "absent");
+    assert_eq!(unrebuilt["value"]["published"]["error"]["kind"], "absent");
     assert_eq!(
         channel(&unrebuilt, "rc")["at"]["value"]["state"],
         "empty",
@@ -478,10 +487,19 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
     assert_eq!(channel(&rebuilt, "rc")["at"]["value"]["state"], "empty");
 
     // The next move of rc, a person's move chuck signed, brings back its
-    // chain from the claims attached in the store, then appends after it.
+    // chain from the claims attached in the store, then appends after it. It
+    // counts for good under a head of the rebuilt store, though the ledger
+    // holds heads of the one deleted, so the layout's name moves.
     let (code, printed) = two.moves(&["promote", "0.1.0", "--to", "rc", "--from", "0.2.0"]);
     assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("it counts for good"), "{printed}");
     let after = status(&two.bind_b(), &two.b.path);
+    let head = &channel(&after, "rc")["at"]["value"]["head"]["to"];
+    assert_eq!(head["version"], "0.1.0", "{after}");
+    let rc = ChannelId::new(None, ChannelName::new("rc"));
+    let layout = Layout::open(two.scratch.path().join("a/layout")).unwrap();
+    let named = layout.resolve(&channel_name(&rc)).unwrap();
+    assert_eq!(head["index"], named.to_string(), "{after}");
     let chain = channel(&after, "rc")["at"]["value"]["chain"]
         .as_array()
         .cloned()

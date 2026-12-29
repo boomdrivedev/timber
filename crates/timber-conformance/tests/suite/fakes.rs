@@ -7,13 +7,15 @@ use timber_conformance::core::{
     verify, version, version_stores,
 };
 use timber_conformance::fakes::{
-    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDriveStoreRig, FakeLandingRig,
-    FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig, FakeTargetRig, WORDS,
+    named, FakeAdaptersRig, FakeBindingRig, FakeBuildRig, FakeDomainRig, FakeDriveStoreRig,
+    FakeKeysRig, FakeLandingRig, FakePolicyRig, FakeProjectionRig, FakeSignerRig, FakeStoreRig,
+    FakeTargetRig, WORDS,
 };
 use timber_conformance::seams::drive_store::DriveStoreRig;
 use timber_conformance::seams::store::{self, StoreRig, BYTES};
 use timber_conformance::seams::{
-    adapters, binding, build, drive_store, landing, policy, projection, signer, target,
+    adapters, binding, build, domain, drive_store, keys, landing, policy, projection, signer,
+    target,
 };
 use timber_conformance::world::FakeWorld;
 use timber_conformance::{run, Report, Rig, Scenario};
@@ -86,7 +88,32 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
                 "the judging revision as the landing named it",
                 [77].as_slice(),
                 "the landing names no judging revision"
-            )
+            ),
+            (
+                "the signed results a landing names",
+                [77, 78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "the recent landings that name results",
+                [59, 77].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "a landing that says nothing after one that names its results",
+                [77, 78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "a signed result read from its bytes",
+                [78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "the command that makes a result again",
+                [78].as_slice(),
+                "the landing names no signed result"
+            ),
         ],
         "{report}"
     );
@@ -115,7 +142,7 @@ fn the_fake_signer_keeps_the_signers_contract_as_a_scripted_member() {
 fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
     use timber_conformance::fakes::{member, root};
     use timber_fakes::FakeSigner;
-    use timber_seams::{Claim, ClaimKind, MemberId, Revision, Signer, SignerId};
+    use timber_seams::{Claim, ClaimKind, Revision, Signer, SignerId};
 
     let fake = FakeSigner::new();
     let promotion = Claim {
@@ -126,7 +153,12 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
         body: serde_json::json!({}),
     };
     let (chuck, desk) = (SignerId::new("chuck"), SignerId::new("desk"));
-    let (mbr, acme) = (MemberId::new("mbr_7Q2"), root("acme"));
+    let (mbr, acme) = (
+        timber_fakes::person(
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+        ),
+        root("acme"),
+    );
 
     fake.member(&chuck, &mbr, &acme);
     fake.hold(&chuck);
@@ -317,6 +349,18 @@ impl DriveStoreRig for KeptDriveStoreRig {
     fn unreachable(&self) -> String {
         self.0.drive_store.unreachable(WORDS);
         WORDS.into()
+    }
+
+    fn repository(&self) -> timber_seams::RepositoryName {
+        self.0.repository()
+    }
+
+    fn record_beside(
+        &self,
+        repository: &timber_seams::RepositoryName,
+        record: &timber_seams::Record,
+    ) -> timber_seams::SeamResult<()> {
+        self.0.record_beside(repository, record)
     }
 
     fn now(&self) -> u64 {
@@ -564,6 +608,187 @@ fn the_fake_maker_keeps_the_adapters_contract() {
     .assert();
 }
 
+#[test]
+fn the_fake_trust_domain_ledger_keeps_the_ledgers_contract() {
+    let report = run(domain::GROUP, &domain::scenarios(), &|| {
+        Box::new(FakeDomainRig::new())
+    });
+    assert_eq!(report.profile, "fake");
+    assert_eq!(report.not_applicable, [], "{report}");
+    report.assert();
+}
+
+#[test]
+fn the_keys_group_passes_over_the_fake() {
+    let report = run(keys::GROUP, &keys::scenarios(), &|| {
+        Box::new(FakeKeysRig::new())
+    });
+    assert_eq!(report.profile, "fake");
+    assert_eq!(report.not_applicable, [], "{report}");
+    report.assert();
+}
+
+/// The fake ledger of a trust domain records every call, each with what
+/// it was given and what it answered: two appends, each after the head it
+/// read, and two reads that answer the same two entries; and a read that
+/// a test scripts unreadable, which answers the test's words (seam-fakes:
+/// The fake ledger of a trust domain keeps its entries in memory).
+mod domain_ledger {
+    use serde_json::json;
+    use timber_fakes::{DomainOp, FakeDomainLedger, Fault, Times};
+    use timber_seams::domain::{KeyEvent, Ledger as _};
+    use timber_seams::SeamError;
+
+    fn event(name: &str) -> KeyEvent {
+        KeyEvent::Unmapped { name: name.into() }
+    }
+
+    #[test]
+    fn two_entries_appended_and_read_twice_are_each_a_call_recorded() {
+        let ledger = FakeDomainLedger::new();
+        let one = ledger.append(None, &event("v2.One")).unwrap();
+        let two = ledger.append(Some(&one.head()), &event("v2.Two")).unwrap();
+        let first = ledger.entries().unwrap();
+        let second = ledger.entries().unwrap();
+        assert_eq!(first, [one.clone(), two.clone()]);
+        assert_eq!(first, second, "the second read answered otherwise");
+        assert_eq!((one.number, two.number), (1, 2));
+        assert_ne!(one.leaf, two.leaf);
+
+        let calls = ledger.calls();
+        let ops: Vec<DomainOp> = calls.iter().map(|call| call.op).collect();
+        assert_eq!(
+            ops,
+            [
+                DomainOp::Append,
+                DomainOp::Append,
+                DomainOp::Entries,
+                DomainOp::Entries
+            ]
+        );
+        assert_eq!(
+            calls[0].given,
+            json!({ "after": null, "event": event("v2.One") })
+        );
+        assert_eq!(
+            calls[1].given,
+            json!({ "after": one.head(), "event": event("v2.Two") })
+        );
+        assert_eq!(calls[0].answer, Ok(json!(one)));
+        assert_eq!(calls[1].answer, Ok(json!(two)));
+        for read in &calls[2..] {
+            assert_eq!(read.given, json!({}));
+            assert_eq!(read.answer, Ok(json!(first)));
+        }
+    }
+
+    #[test]
+    fn entries_scripted_unreadable_answer_the_tests_words_and_are_recorded() {
+        let ledger = FakeDomainLedger::new();
+        ledger.fault(
+            DomainOp::Entries,
+            Fault::Unreadable("the disk is gone".into()),
+            Times::Once,
+        );
+        let answer = ledger.entries();
+        let Err(SeamError::Unreadable(unreadable)) = &answer else {
+            panic!("the scripted ledger answered {answer:?}");
+        };
+        assert_eq!(unreadable.said.as_deref(), Some("the disk is gone"));
+        let calls = ledger.calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].op, DomainOp::Entries);
+        assert_eq!(calls[0].answer, answer.map(|_| json!(null)));
+    }
+}
+
+/// The keys made in software, through weir-sign's signer of a person's
+/// act: a plain key gives a signature weir-sign's check takes and marks no
+/// touch, a security key that no one touches one it refuses for its
+/// user-presence flag, and a key made to give no signature refuses with
+/// the test's words and signs nothing (seam-fakes: The fakes make a
+/// person's key in software).
+mod software_keys {
+    use std::path::Path;
+
+    use timber_fakes::{SoftKey, SoftKeys, SoftType};
+    use weir_sign::{verify, Key, Keys, Refusal, SignError, Touch, TYPES};
+
+    const NAMESPACE: &str = "timber-key";
+    const ACT: &[u8] = b"timber-key/1\ndomain-made\n";
+
+    #[test]
+    fn a_plain_key_signs_with_no_touch_and_an_untouched_security_key_is_refused_for_its_flag() {
+        let keys = SoftKeys::new();
+        let plain = SoftKey::new(SoftType::Plain, 7);
+        keys.add("plain", plain.clone());
+        let signer = keys.signer(&Key::at("plain")).unwrap();
+        assert_eq!(signer.public_key(), &plain.public_key());
+        let signature = signer.sign(NAMESPACE, ACT).unwrap();
+        assert_eq!(
+            verify(NAMESPACE, &plain.public_key(), ACT, &signature),
+            Ok(Touch::No)
+        );
+        assert!(matches!(
+            verify("boom", &plain.public_key(), ACT, &signature),
+            Err(Refusal::Namespace { .. })
+        ));
+        for (made, kind) in [
+            (SoftType::Ed25519Sk, TYPES[0]),
+            (SoftType::EcdsaSk, TYPES[1]),
+        ] {
+            let untouched = SoftKey::new(made, 7);
+            keys.add(kind, untouched.clone());
+            assert_eq!(untouched.line().as_str().split(' ').next(), Some(kind));
+            let signer = keys.signer(&Key::at(kind)).unwrap();
+            let signature = signer.sign(NAMESPACE, ACT).unwrap();
+            assert_eq!(
+                verify(NAMESPACE, &untouched.public_key(), ACT, &signature),
+                Err(Refusal::NotPresent),
+                "{kind}"
+            );
+        }
+        let asked: Vec<String> = keys
+            .asked()
+            .iter()
+            .map(|a| a.key.display().to_string())
+            .collect();
+        assert_eq!(asked, ["plain", TYPES[0], TYPES[1]]);
+    }
+
+    #[test]
+    fn a_key_that_gives_no_signature_refuses_with_the_tests_words() {
+        let keys = SoftKeys::new();
+        keys.add(
+            "silent",
+            SoftKey::new(SoftType::Ed25519Sk, 9).silent("no touch came"),
+        );
+        let signer = keys.signer(&Key::at("silent")).unwrap();
+        match signer.sign(NAMESPACE, ACT) {
+            Err(SignError::NotSigned { why, .. }) => assert_eq!(why, "no touch came"),
+            other => panic!("the silent key answered {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_plain_keys_type_says_no_touch_and_a_key_with_no_public_half_is_refused() {
+        let keys = SoftKeys::new();
+        keys.add("plain", SoftKey::new(SoftType::Plain, 3));
+        let signer = keys.signer(&Key::at("plain")).unwrap();
+        assert_eq!(
+            weir_sign::check_key_type(signer.public_key()),
+            Ok(Touch::No)
+        );
+        drop(signer);
+        match keys.signer(&Key::at("nowhere")) {
+            Err(SignError::PublicKey { path, .. }) => assert_eq!(path, Path::new("nowhere.pub")),
+            Err(other) => panic!("a key with no public half was refused as {other:?}"),
+            Ok(_) => panic!("a key with no public half was given a signer"),
+        }
+        assert!(keys.asked().is_empty(), "a refused key was asked to sign");
+    }
+}
+
 /// An identity scripted as listed by a key is told as one, and what it signs
 /// as made by it in no run.
 #[test]
@@ -611,38 +836,36 @@ fn an_identity_not_scripted_is_no_key() {
 }
 
 /// A landing scripted with a signed result names it for the revision it is
-/// of, from the source and as last fetched, and for no other.
+/// of, and for no other, and gives the result back as it was signed.
 #[test]
 fn a_landing_scripted_with_a_result_names_it() {
+    use timber_fakes::form::{run, signed_by};
     use timber_fakes::FakeLanding;
-    use timber_seams::{Branch, Check, Landing, NamedResult, Read, Revision};
+    use timber_seams::{
+        Branch, Check, LandedResult, LandedResults, Landing, Revision, SignedResult,
+    };
 
     let landing = FakeLanding::new();
-    let (main, first, second) = (
-        Branch::new("main"),
-        Revision::new("4f2a9c1"),
-        Revision::new("7b0e3d9"),
-    );
-    let result = NamedResult {
-        check: Check::new("site:release"),
+    let main = Branch::new("main");
+    let [first, second] = ["4f2a9c1", "7b0e3d9"].map(Revision::new);
+    let statement = serde_json::to_vec(&run("c0ffee", "darwin-arm64", &[])).unwrap();
+    let signed = SignedResult {
+        envelope: signed_by("forge", statement),
         system: "darwin-arm64".into(),
-        digest: Digest::of(b"a signed result"),
+        checks: vec![],
+    };
+    let bytes = landing.signed(&signed);
+    assert_eq!(Digest::of(&bytes), signed.envelope.digest());
+    let result = LandedResult {
+        check: Check::new("site:release"),
+        system: signed.system.clone(),
+        digest: signed.envelope.digest(),
     };
     landing.land(&main, &first);
     landing.land(&main, &second);
-    landing.names_result(&main, &second, result.clone());
-    let answer = |revision: &Revision| landing.landed(&main, revision).unwrap();
-    assert_eq!(answer(&second).results, std::slice::from_ref(&result));
-    assert_eq!(answer(&first).results, []);
-
-    landing.unreachable("connection refused");
-    let kept = answer(&second);
-    assert!(matches!(kept.read, Read::Kept { .. }), "{kept:?}");
-    assert_eq!(kept.results, std::slice::from_ref(&result));
-
-    // A revision that the branch has not landed names none.
-    let unlanded = FakeLanding::new();
-    unlanded.names_result(&main, &second, result);
-    let no = unlanded.landed(&main, &second).unwrap();
-    assert_eq!((no.landed, no.results), (false, vec![]));
+    landing.names_result(&second, result.clone());
+    let answer = |revision: &Revision| landing.results_of(revision, None).unwrap();
+    assert_eq!(answer(&second), LandedResults::Named(vec![result]));
+    assert_eq!(answer(&first), LandedResults::Before);
+    assert_eq!(landing.read_result(&bytes), Ok(signed));
 }

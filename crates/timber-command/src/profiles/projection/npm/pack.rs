@@ -18,7 +18,7 @@ use timber_seams::{
 };
 
 use super::{NpmProjection, ECOSYSTEM};
-use crate::profiles::run::Tool;
+use crate::profiles::run::{Ran, Tool};
 
 /// What `npm pack --json` says of the one tarball it made.
 #[derive(Deserialize)]
@@ -29,10 +29,11 @@ struct PackedJson {
 }
 
 /// `npm` run in `at` with `args`, under `path` where given, its notices
-/// of updates and funding off: its standard output, refused with its
-/// standard error verbatim where it exits other than 0
-/// (absent-refused-and-unreadable-are-three-answers), and unreadable
-/// naming `npm` with the system's words where it cannot be run.
+/// of updates and funding off: its standard output, refused with its own
+/// words where it exits other than 0 ([`words`]), unreadable naming the
+/// command and the signal where one ended it, since npm then refused
+/// nothing, and unreadable naming `npm` with the system's words where it
+/// cannot be run (absent-refused-and-unreadable-are-three-answers).
 fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> SeamResult<Vec<u8>> {
     let source = NpmProjection::source();
     let off = OsStr::new("false");
@@ -44,20 +45,44 @@ fn npm(path: Option<&OsStr>, at: &Path, args: &[&OsStr]) -> SeamResult<Vec<u8>> 
     if let Some(path) = path {
         set.push(("PATH", path));
     }
-    let ran = Tool::new("npm", source.clone())
+    let tool = Tool::new("npm", source.clone());
+    let ran = tool
         .ran(Some(at), args, &[], &set)
         .map_err(|not| match not {
             SeamError::Unreadable(u) => SeamError::unreadable(&source, "npm", u.said),
             not => not,
         })?;
-    if ran.code != Some(0) {
-        return Err(SeamError::refused(
+    match ran.code {
+        Some(0) => Ok(ran.stdout),
+        Some(_) => Err(SeamError::refused(
             &source,
             Why::Said,
-            Some(String::from_utf8_lossy(&ran.stderr).into_owned()),
-        ));
+            Some(words(args, &ran)),
+        )),
+        None => Err(tool.failed(args, &ran)),
     }
-    Ok(ran.stdout)
+}
+
+/// Why npm refused the run `ran` of `args`: its standard error verbatim;
+/// where that is blank, as under a log level of `silent`, its standard
+/// output, where `--json` writes the error; and where both are, the command
+/// and its exit, saying that npm gave no reason.
+fn words(args: &[&OsStr], ran: &Ran) -> String {
+    [&ran.stderr, &ran.stdout]
+        .into_iter()
+        .map(|said| String::from_utf8_lossy(said))
+        .find(|said| !said.trim().is_empty())
+        .map_or_else(
+            || {
+                let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
+                format!(
+                    "npm {} ended with {} and gave no reason",
+                    args.join(" "),
+                    ran.status
+                )
+            },
+            |said| said.into_owned(),
+        )
 }
 
 /// The shallowest `package.json` among `output`'s files; refused naming
@@ -205,6 +230,58 @@ mod tests {
             other => panic!("an output with no package.json answered {other:?}"),
         }
         assert_eq!(npm.calls(), [], "npm ran");
+    }
+
+    /// What a pack answers where npm's first run answers `ran`.
+    fn refused_by(ran: Ran) -> SeamError {
+        let _npm = StandIn::new("npm", move |_| Ok(ran.clone()));
+        let dir = TempDir::new().unwrap();
+        let manifest = dir.path().join("package.json");
+        fs::write(&manifest, r#"{"name":"@family/widget","version":"0.0.0"}"#).unwrap();
+        let output = Output {
+            name: OutputName::new("widget"),
+            files: vec![manifest.display().to_string()],
+        };
+        let alone = Alone::new(&output, "1.4.0");
+        projection(&dir)
+            .pack(&output, &BuildId::new("b7e1"), Some(&alone.at()))
+            .expect_err("a run of npm that failed packed")
+    }
+
+    #[test]
+    fn a_refusal_of_npms_says_why_whichever_stream_it_wrote_or_none() {
+        let json = r#"{"error":{"code":"ENOENT","summary":"no such file"}}"#;
+        for (stdout, stderr, says) in [
+            (json, "npm error code ENOENT\n", "npm error code ENOENT\n"),
+            (json, "\n", json),
+            (
+                "",
+                "",
+                "npm pkg set version=1.4.0 ended with exit status: 1 and gave no reason",
+            ),
+        ] {
+            match refused_by(Ran::exited(1, stdout, stderr)) {
+                SeamError::Refused(r) => assert_eq!(r.said.as_deref(), Some(says)),
+                other => panic!("npm's refusal answered {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_npm_that_a_signal_ended_is_unreadable_naming_the_command_and_the_signal() {
+        let killed = Ran {
+            code: None,
+            status: "signal: 9 (SIGKILL)".into(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
+        match refused_by(killed) {
+            SeamError::Unreadable(u) => {
+                assert_eq!(u.what, "npm pkg set version=1.4.0");
+                assert_eq!(u.said.as_deref(), Some("signal: 9 (SIGKILL)"));
+            }
+            other => panic!("an npm that a signal ended answered {other:?}"),
+        }
     }
 
     #[test]

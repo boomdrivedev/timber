@@ -5,7 +5,6 @@
 //! a key service's signature made here with a P-256 key.
 
 use p256::ecdsa::signature::Signer as _;
-use serde_json::json;
 use timber_seams::{
     Branch, BuildId, Cause, ChannelName, Check, ClaimKind, Outcome, PromotionPolicy, Ran,
     Signature, SignerId, Unbuilt, IN_TOTO,
@@ -31,7 +30,7 @@ fn with(more: &str) -> String {
 
 /// [`POLICY`] whose `stable` moves by itself to what `beta` held.
 fn stable_auto() -> String {
-    with("[channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\n")
+    with("[channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\n")
 }
 
 /// `stable` followed under [`stable_auto`], moved to 0.2.0 once its
@@ -159,27 +158,13 @@ fn example(case: &str, change: impl FnOnce(&mut Records)) -> Followed {
     super::super::moves(&records, &root, 0).unwrap()
 }
 
-fn is_review(envelope: &Envelope) -> bool {
-    Claim::from_envelope(envelope).is_some_and(|claim| claim.kind == ClaimKind::Review)
-}
-
+/// Nothing in the records is a review that a signer made, so the move wants
+/// the one that its policy asks for.
 #[test]
-fn a_members_review_counts_under_the_root_file_that_the_record_names() {
-    let mut review = None;
-    let followed = example("a-members-review", |records| {
-        review = records.claims.iter().find(|e| is_review(e)).cloned();
-        let policy = &records.policies[0];
-        let landing = timber_seams::PolicyLanding::of(&Claim::from_envelope(policy).unwrap());
-        assert_eq!(landing.unwrap().roots[0].name, "acme");
-    });
-    let met = followed.moves[0].answer.clone().unwrap().claims;
-    assert!(met.contains(&review.unwrap().digest()), "{met:?}");
-
-    let without = example("a-members-review", |records| {
-        records.claims.retain(|envelope| !is_review(envelope));
-    });
+fn a_persons_review_is_wanting() {
+    let followed = example("a-members-review", |_| {});
     assert!(matches!(
-        why(without.moves[0].answer.clone()),
+        why(followed.moves[0].answer.clone()),
         Why::Wanting { kind: ClaimKind::Review, signers, .. } if signers == [SignerId::new("chuck")]
     ));
 }
@@ -190,7 +175,7 @@ fn a_persons_move_is_refused_and_the_policys_move_after_it_counts() {
     let one = world.accepted("0.1.0", 1);
     let two = world.accepted("0.2.0", 2);
     let mut promotion = world.promotion("beta", &one, None);
-    promotion.asker = Some(Asker::Person);
+    promotion.asker = Asker::Person;
     promotion.cause = None;
     let first = world.moves(&promotion, &one.revision, "chuck");
     let second = world.moved("beta", &two, Some((&first, &one)));
@@ -201,20 +186,6 @@ fn a_persons_move_is_refused_and_the_policys_move_after_it_counts() {
     assert!(world.answer(&second).is_ok());
 }
 
-#[test]
-fn a_move_that_names_no_askers_kind_is_refused_as_every_check_refuses_it() {
-    let mut world = World::under(POLICY);
-    let one = world.accepted("0.1.0", 1);
-    let mut promotion = world.promotion("beta", &one, None);
-    promotion.asker = None;
-    promotion.cause = None;
-    let claim = world.moves(&promotion, &one.revision, "main");
-    assert!(matches!(
-        why(world.answer(&claim)),
-        Why::NoAskersKind { .. }
-    ));
-}
-
 /// `stable` moves by itself once `production`, which follows `beta`, ran
 /// the version for a day.
 #[test]
@@ -222,7 +193,7 @@ fn a_soak_is_refused_naming_the_installation_and_the_signed_head() {
     let soaking = with(
         "[signers.deployer]\nssh = \"ssh-ed25519 DDDD\"\nkinds = [\"report\"]\n\n\
          [installations.shop.production]\nchannel = \"beta\"\n\n\
-         [channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\nrequire = [\n  \
+         [channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\nrequire = [\n  \
          { kind = \"report\", installation = \"production\", soak_time = \"24h\", signers = [\"deployer\"] },\n]\n",
     );
     let (mut world, claim, two) = stable_moved();
@@ -242,7 +213,7 @@ fn a_soak_is_refused_naming_the_installation_and_the_signed_head() {
 #[test]
 fn a_required_check_is_refused_naming_it_and_the_signed_head() {
     let checking = with(
-        "[channels.shop.stable]\npolicy = \"auto\"\nbound_to = \"beta\"\nrequire = [\n  \
+        "[channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\nrequire = [\n  \
          { kind = \"check\", check = \"cli:test\", signers = [\"forge\"] },\n]\n",
     );
     let (mut world, claim, two) = stable_moved();
@@ -278,7 +249,7 @@ fn a_bound_channels_move_that_is_not_given_is_named_with_the_index() {
         why(answer.clone()),
         Why::NeverHeld {
             channel: channel("stable"),
-            bound_to: channel("beta"),
+            promotes_from: channel("beta"),
         }
     );
     assert!(said(answer).contains(two.to.index.as_str()));
@@ -302,7 +273,7 @@ fn a_bound_channels_forged_move_is_named_with_its_signer() {
 fn a_bound_channels_move_by_a_person_holds_nothing_here() {
     let (mut world, claim, two) = stable_moved();
     let mut promotion = world.promotion("beta", &two, None);
-    promotion.asker = Some(Asker::Person);
+    promotion.asker = Asker::Person;
     promotion.cause = None;
     let persons = world.moves(&promotion, &two.revision, "chuck");
     let answer = world.answer(&claim);
@@ -399,14 +370,8 @@ fn a_verdict_under_a_key_services_key_is_unreadable_naming_the_key() {
     world.signer.not_read(GATE);
     let one = world.publishes("0.1.0", 1);
     let build = BuildId::new("build of 0.1.0");
-    let payload = Claim {
-        subject: Digest::of(build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: one.revision.clone(),
-        build: Some(build.clone()),
-        body: json!({ "check": "cli:test", "outcome": "pass" }),
-    }
-    .payload();
+    let passed = [("cli:test", Outcome::Pass)];
+    let payload = timber_fakes::form::ran(one.revision.as_str(), build.as_str(), &passed);
     let key = p256::ecdsa::SigningKey::from_bytes(&[7; 32].into()).unwrap();
     let sig: p256::ecdsa::Signature = key.sign(&pae(IN_TOTO, &payload));
     let envelope = Envelope::signed(
@@ -448,50 +413,18 @@ fn a_verdict_under_a_key_services_key_is_unreadable_naming_the_key() {
     }
 }
 
-// Requirement: A followed channel reads in either form
-
-/// A channel whose first policy record, move, index and claims are in one
-/// form and its second ones in the other: both moves count, oldest first.
-#[test]
-fn claim_form_a_channel_that_changes_form_counts_both_moves() {
-    use timber_fakes::Form::{Before, Stays};
-    for (first_as, second_as) in [(Before, Stays), (Stays, Before), (Stays, Stays)] {
-        let mut world = World::empty();
-        world.form = first_as;
-        let record = world.lands(POLICY, None);
-        let one = world.accepted("0.1.0", 1);
-        let first = world.moved("beta", &one, None);
-        world.form = second_as;
-        let later = world.lands(&stable_auto(), Some(&record));
-        let two = world.accepted("0.2.0", 2);
-        let second = world.moved("beta", &two, Some((&first, &one)));
-
-        let followed = world.followed().unwrap();
-        assert_eq!(followed.record, later);
-        let told: Vec<_> = followed.moves.iter().map(|told| &told.claim).collect();
-        assert_eq!(told, [&first, &second], "{first_as:?} then {second_as:?}");
-        for (told, provenance) in followed.moves.iter().zip(&world.records.claims) {
-            let met = told.answer.clone().unwrap().claims;
-            assert!(met.contains(&provenance.digest()), "{met:?}");
-            assert_eq!(met.len(), 2, "the provenance and the verdict it carries");
-        }
-    }
-}
-
-/// An index of the type that stays which names no component under the name
-/// that stays is unreadable, naming that annotation, though it names one
-/// under the name of before.
+/// An index which names no component is unreadable, naming the annotation,
+/// though it names one under a name that is none of timber's.
 #[test]
 fn claim_form_an_index_that_lacks_an_annotation_is_unreadable_naming_it() {
-    use crate::index::Names;
+    use crate::index::names;
     let mut world = World::under(POLICY);
-    world.form = timber_fakes::Form::Stays;
     let mut one = world.accepted("0.1.0", 1);
     let held = world.records.indexes.remove(&one.to.index).unwrap();
     let mut index: serde_json::Value = serde_json::from_slice(&held.0).unwrap();
     let annotations = index["annotations"].as_object_mut().unwrap();
-    let component = annotations.remove(Names::TIMBER.component).unwrap();
-    annotations.insert(Names::BEFORE.component.into(), component);
+    let component = annotations.remove(names::COMPONENT).unwrap();
+    annotations.insert("com.example.component".into(), component);
     let bytes = serde_json::to_vec(&index).unwrap();
     one.to.index = Digest::of(&bytes);
     world
@@ -502,7 +435,7 @@ fn claim_form_an_index_that_lacks_an_annotation_is_unreadable_naming_it() {
     match world.answer(&claim) {
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
-            assert!(said.contains(Names::TIMBER.component), "{said}");
+            assert!(said.contains(names::COMPONENT), "{said}");
         }
         other => panic!("an index with no component answered {other:?}"),
     }
@@ -585,5 +518,184 @@ fn a_computer_that_the_policy_record_does_not_name_is_refused() {
             signer: SignerId::new("studio"),
             promoters: vec![SignerId::new("main")],
         }
+    );
+}
+
+// Requirement: A followed channel's claims are held to its repository
+
+/// The address of another repository of the same owner, whose policy may list
+/// the same signers.
+const SITE: &str = "https://github.com/acme/site";
+
+/// What the world signs from here on names `address`.
+fn at(world: &World, address: &str) {
+    world.signer.at(timber_seams::Address::parse(address));
+}
+
+/// `beta` moved from `before` to `to`, a version it may have held already, by
+/// the same signer at a later moment.
+fn moved_later(
+    world: &mut World,
+    to: &super::super::world::Published,
+    before: (&Digest, &super::super::world::Published),
+) -> Digest {
+    let mut promotion = world.promotion("beta", to, Some(before));
+    promotion.at += 60;
+    world.moves(&promotion, &to.revision, "main")
+}
+
+/// Why each claim refused for its names is, with the kind.
+fn misnamed_as(why: Why) -> (ClaimKind, timber_seams::Misnamed) {
+    match why {
+        Why::Misnamed(misnamed)
+        | Why::BuildRecord {
+            why: Unbuilt::Misnamed(misnamed),
+            ..
+        } => (misnamed.kind, misnamed.why),
+        other => panic!("refused {other:?}, over no names"),
+    }
+}
+
+#[test]
+fn names_of_another_repository_refuse_a_move_and_a_build_record() {
+    let mut world = World::under(POLICY);
+    let one = world.accepted("0.1.0", 1);
+    at(&world, SITE);
+    let moved = world.moved("beta", &one, None);
+    let (kind, why) = misnamed_as(why(world.answer(&moved)));
+    assert_eq!(kind, ClaimKind::Promotion);
+    let words = serde_json::to_string(&why).unwrap();
+    for named in [SITE, super::super::world::SHOP] {
+        assert!(words.contains(named), "{words}");
+    }
+
+    let mut world = World::under(POLICY);
+    at(&world, SITE);
+    let one = world.accepted("0.1.0", 1);
+    at(&world, super::super::world::SHOP);
+    let moved = world.moved("beta", &one, None);
+    let refused = super::super::world::why(world.answer(&moved));
+    assert_eq!(misnamed_as(refused).0, ClaimKind::Provenance);
+}
+
+#[test]
+fn names_of_another_component_refuse_a_build_record() {
+    let mut world = World::under(POLICY);
+    world.signer.component("lib");
+    let one = world.accepted("0.1.0", 1);
+    world.signer.component("shop");
+    let moved = world.moved("beta", &one, None);
+    let (kind, why) = misnamed_as(why(world.answer(&moved)));
+    assert_eq!(kind, ClaimKind::Provenance);
+    assert_eq!(
+        why,
+        timber_seams::Misnamed::Component {
+            named: ComponentName::new("lib"),
+            read_for: ComponentName::new("shop"),
+        }
+    );
+}
+
+/// The publisher's own check would count the old name by its store, which no
+/// follower reads, so it is refused for want of a signed head. A move that
+/// names another address after the present one is another repository's.
+#[test]
+fn names_of_an_earlier_address_want_a_signed_head() {
+    let mut world = World::under(POLICY);
+    at(&world, "https://github.com/acme/store");
+    let one = world.accepted("0.1.0", 1);
+    let first = world.moved("beta", &one, None);
+    at(&world, super::super::world::SHOP);
+    let two = world.accepted("0.2.0", 2);
+    let second = world.moved("beta", &two, Some((&first, &one)));
+    match why(world.answer(&first)) {
+        Why::NoSignedHead { what } => assert!(what.contains("acme/store"), "{what}"),
+        other => panic!("refused {other:?}"),
+    }
+    assert!(world.answer(&second).is_ok());
+}
+
+/// The policy's records are held to the repository too: one of another
+/// project's landing ends the reading.
+#[test]
+fn names_of_a_policy_record_are_the_followed_repositorys() {
+    let mut world = World::empty();
+    at(&world, SITE);
+    world.lands(POLICY, None);
+    let (kind, _) = misnamed_as(why(world.followed()));
+    assert_eq!(kind, ClaimKind::PolicyLanding);
+}
+
+/// The publisher's own reading of a claim, by what its store holds,
+/// counts each move that the follower counts, and each that
+/// the follower refuses for want of a signed head.
+#[test]
+fn names_that_a_follower_counts_the_publishers_own_check_counts() {
+    use crate::names::{held, Own, ReadFor};
+    use timber_seams::{Address, RepositoryName, Taken, Took};
+
+    let mut world = World::under(POLICY);
+    at(&world, "https://github.com/acme/store");
+    let one = world.accepted("0.1.0", 1);
+    let first = world.moved("beta", &one, None);
+    at(&world, super::super::world::SHOP);
+    let two = world.accepted("0.2.0", 2);
+    let second = world.moved("beta", &two, Some((&first, &one)));
+    let third = moved_later(&mut world, &one, (&second, &two));
+    at(&world, SITE);
+    let fourth = moved_later(&mut world, &two, (&third, &one));
+
+    // The store holds the first move under the name of its day.
+    let [store, shop] = ["store", "shop"].map(|name| RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    });
+    let moves = &world.records.moves;
+    let own = Own::of((
+        || Ok(Address::parse(super::super::world::SHOP)),
+        || {
+            Ok(Taken::of(moves.iter().map(|envelope| Took {
+                root: if envelope.digest() == first {
+                    &store
+                } else {
+                    &shop
+                },
+                kind: ClaimKind::Promotion,
+                envelope,
+            })))
+        },
+    ));
+    let shop = ComponentName::new("shop");
+    let mut told = Vec::new();
+    for (claim, to) in [
+        (&first, &one),
+        (&second, &two),
+        (&third, &one),
+        (&fourth, &two),
+    ] {
+        let envelope = moves.iter().find(|e| e.digest() == *claim).unwrap();
+        let read_for = ReadFor {
+            repository: &own,
+            component: Some(&shop),
+        };
+        let mut claims = vec![envelope];
+        claims.extend(
+            world
+                .records
+                .claims
+                .iter()
+                .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.subject == to.artifact)),
+        );
+        let publishers = claims.iter().all(|e| held(e, &read_for).is_ok());
+        let followers = world.answer(claim).is_ok();
+        assert!(
+            publishers || !followers,
+            "{claim} counts for the follower alone"
+        );
+        told.push((publishers, followers));
+    }
+    assert_eq!(
+        told,
+        [(true, false), (true, true), (true, false), (false, false)]
     );
 }

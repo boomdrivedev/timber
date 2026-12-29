@@ -23,25 +23,26 @@ registry. Its answer is machine-readable: the digest, the version and
 each attestation's reference, so another system can take it as its
 input. Neither sluice nor moon knows timber exists.
 
-`timber push`, run after the landing in the checkout that ran its
-checks, puts that landing's archives in the store's cache: each task
-that both the landing passed and that checkout's own run left becomes a
-cache entry under its task hash, which any host whose build identity
-matches replays, and every other is answered absent, naming the
-checkout. On a sluice host that checkout is the candidate's place. The
-branch's `[tests] release` command, which sluice runs in the place once
-it has landed, runs the push there and names the landed revision. A
-branch with a hold, whose places sluice releases before the landing,
-names `timber push --left` there instead. A check job on a runner that
-keeps nothing runs `timber push --left` too, before the landing is
-decided, and pushes what its own run left.
-
-`timber push <folder>`, with an absolute path, pushes the files that a
-run of the merge queue hands over. The queue names each file by its task
+Each run of the merge queue ends with `timber push <folder>`, which puts
+the files that the run's passed checks made in the store's cache. The
+repository's `.config/sluice.toml` names it as
+`[cache] push = "timber push {folder}"`, and a pass is signed only after
+it exits 0. The queue names each file by its task
 hash, and timber writes each one under that hash and the digest of its
-bytes. The command exits 0 only once the store gives every file back. A
-publish or a sync of a run that pushed its files this way takes only the
-bytes whose digest the run's signed pass names.
+bytes. The file `signed-result.json` is the run's signed result. timber
+writes it last, under the hash of its bytes, once the store has given
+back every other file, so a result in the store never stands without the
+files that it names. The push stops at the first file that is not held,
+and the command exits 0 only once the store gives every file back; a
+second push writes what is missing. A publish or a sync of a run that
+pushed its files this way takes only the bytes whose digest the run's
+signed pass names.
+
+Two other forms are run by hand, in the checkout that ran the checks.
+`timber push <revision>` writes the archive of each task that both the
+landing passed and that checkout's own run left, under its task hash, and
+answers every other absent, naming the checkout. `timber push --left`
+writes what the checkout's own run left, and asks no landing.
 
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it
@@ -51,7 +52,8 @@ the version, naming the output and its task hash, when the store holds
 no entry for one. A publish never offers what its own host built in
 place of what the landing checked, so the push comes first. A branch no
 landing gate runs carries no verdicts, and its publish builds on the
-host it runs on.
+host it runs on, where the policy lists no signer of results. Where it
+lists one, the publish builds nothing and refuses each such output.
 
 What takes a version is a component: the outputs the repository's
 authors declare to version together, the paths whose changes version
@@ -194,18 +196,23 @@ its message. A program that moves pins can read the word and hold such a
 version back for a person, as it would a new major version.
 
 The word is only as good as the commits. A break that no commit names is
-not found, and that version says no. A version published before indexes
-said this says nothing, and timber never takes that for a no.
+not found, and that version says no. A version whose index
+does not say is no answer, and timber never takes that for a no.
 
 ### Verifying a drive's export
 
 `timber verify --export <folder> --trust <file>` checks an export of
 your drive by itself. The export is a folder of one JSON document for
-each of the drive's stores. Each document names its store and its
-object's class, and holds the store's events in their order, its signed
-tree heads, and the proofs that tie them. The command takes no version,
-reads no bindings file and no policy, and calls no service: it checks
-only what the folder and the trusted root give it.
+each of the drive's stores. Each document names its format, its store and
+its object's class, and holds the store's events in their order, its
+signed tree heads, and the proofs that tie them. The command takes no
+version, reads no bindings file and no policy, and calls no service: it
+checks only what the folder and the trusted root give it.
+
+A document's `format` is `boomdrive-export/1`, and `verify` reads it
+before the rest. It answers an export in a later format with that
+format's name, and says that a newer timber reads it. So a file that you
+kept for years tells you how to read it.
 
 For each store, it checks that:
 
@@ -289,6 +296,29 @@ const answer = JSON.parse(verify(
 ));
 ```
 
+### Verifying a version's proof
+
+`timber verify --proof <file>` checks the proof of one version, the file that
+timber hands a deploy tool in `TIMBER_PROOF`. Whoever installs the version runs
+it with a policy file of their own, on a host that needs nothing else of
+timber's:
+
+```sh
+timber verify --proof proof.json \
+  --policy-file policy.toml --policy channel:beta \
+  --repository https://github.com/acme/shop --component shop
+```
+
+It judges the channel's last move as an apply does, by the policy given, and
+says of each claim that it `counts`, is `refused` or is `not checked`. What no
+file can show, such as a soak, is `not checked` and never counts. It exits 0
+only where the last move counts and nothing is not checked. It says `as of` the
+time of the last move, and never that the version is the newest.
+
+[Checking it with timber](/guides/integrations/targets/#checking-it-with-timber)
+gives each argument, answer and exit, and the two steps that are left to the
+deploy tool.
+
 ### Checking the moves of a channel you follow
 
 The module's `moves(records, sigstore, at)` checks one channel of another
@@ -316,7 +346,7 @@ The other fields may come from anyone:
 - `indexes`, each version's index, by digest;
 - `claims`, the claims of the versions.
 
-Each envelope is its canonical JSON in base64, as an export writes one,
+Each envelope is its own bytes in base64, as an export writes one,
 and each file and index is its bytes in base64.
 
 The check takes the policy from the newest policy record. Each record
@@ -372,19 +402,21 @@ a workflow's signature must be made in a run on that branch.
 A person's move of `stable` to a version `beta` has held is asked, then
 signed by the person, then recorded. `timber promote <version> --to
 stable` asks it: it checks the move but for its signature and answers
-the move for a member to sign, signing and appending nothing. A member
-of your account signs it with their passkey on their own device, a
-short-lived key certified to their member id. `timber promote --signed
-<bundle>` records the Sigstore bundle they signed, as they made it.
-Each apply verifies that signature under the trusted root the policy
-names for the member, a member the policy lets claim a promotion, and
-reaches no service to do so. A channel's `approvers` names teams of the
+the move for a person to sign, signing and appending nothing. The
+person signs it with their own key, a passkey or a security key with a
+touch, or a plain SSH key with none. `timber promote --signed <file>` records the envelope they
+signed, as they made it. Each check asks the ledger of the trust domain
+the policy pins whose key made that signature, and counts it for a
+person the policy lets claim a promotion. The move counts for good once
+a signed head of the store that holds it is in that ledger before any
+revocation of the key; until then it is recorded and waits, the
+channel's name stays where it was, and no apply runs it. A channel's `approvers` names teams of the
 account, each `@<name>`, never a person; timber reads no team's members,
-so a channel that names teams counts no member's signature, and a
+so a channel that names teams counts no person's signature, and a
 person's move of it is refused naming its teams. Who signs is counted:
-the repository's first policy that lists a member counts as it lands,
+the repository's first policy that lists a person counts as it lands,
 and a later commit that changes who signs a person's move of a channel
-counts only once a member the counted policy already lists signs the
+counts only once a person the counted policy already lists signs the
 change, so a commit alone never widens who signs a person's move. Until then
 each check names the change that waits. Every other part of the policy
 counts as it lands. No host key, no key service and no CI job stands for
@@ -396,7 +428,7 @@ that the channel it is bound to held the version by a move that counts,
 for the policy's move
 the version's build record, and the claims its version carries. Each
 move is told so before it is appended: `timber follow` verifies its own
-signed move, and `timber promote --signed` the member's move it is
+signed move, and `timber promote --signed` the person's move it is
 given, as an apply would, and a move no apply would count is refused,
 with nothing appended. Every promotion is
 a signed record that names the

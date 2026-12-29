@@ -12,14 +12,14 @@ alone, reaching no store, signer or target and writing nothing.
 After a publish moves a version's name to its index, the drive store SHALL
 record one publish for that version naming its component, version, tag,
 revision, branch, the index's digest and the store it was offered to,
-as its binding names it, where the index names notes,
-the last release tag and the revisions of the commits its notes were
-rendered from, and its link whole (61, 118, 134, 144, core.20).
+as its binding names it, each output the index names, where the index names
+notes, their text and digest with the last release tag and the revisions of
+the commits they were rendered from, and its link whole (61, 118, 134, 144, core.20).
 
 #### Scenario: An entry after a publish
 
 - **WHEN** a version is published
-- **THEN** the drive store holds one publish for that component and version naming the revision, the branch, the index's digest, the store, the revisions its notes were rendered from and its link, and no other envelope, no artifact digest, no notes' text and no credential
+- **THEN** the drive store holds one publish for that component and version naming the revision, the branch, the index's digest, the store, each output with its digest, its notes with the revisions they were rendered from, and its link, and no other envelope and no credential
 
 #### Scenario: The store as the bindings name it
 
@@ -31,7 +31,7 @@ rendered from, and its link whole (61, 118, 134, 144, core.20).
 - **WHEN** a publish is refused or stops before its index
 - **THEN** the drive store holds no publish for that version
 
-#### Scenario: An entry written before notes
+#### Scenario: An entry of a version with no notes
 
 - **WHEN** a publish of a version whose index names no notes is recorded, and the same version is published again
 - **THEN** the publish reads back naming no notes, the drive store answers each record of it held, and it is held once
@@ -86,8 +86,9 @@ A rebuild SHALL record from what the bound store and git hold: for each
 component the policy file declares at a landed revision, each tag
 carrying its prefix that names a revision the branch landed, and whose
 name the store resolves to that component's index at that version, one
-publish, the same a publish of it records, its link the first the store
-holds beside that index made for the tag's revision, or none (61 to 63).
+publish, the same a publish of it records, its notes read from their
+artifact and its link the first the store holds beside that index made for
+the tag's revision, or none (61 to 63).
 
 #### Scenario: S12, everything kept is deleted and rebuilt
 
@@ -99,17 +100,22 @@ holds beside that index made for the tag's revision, or none (61 to 63).
 - **WHEN** a version's tag is claimed but the store names no index under it, and the record is rebuilt
 - **THEN** the drive store holds no publish for that version, as a publish that stopped before its index records none
 
+#### Scenario: A publish held already
+
+- **WHEN** the drive store holds a version's publish that differs from the rebuilt one in its link or its notes' text alone, which the notes' digest names
+- **THEN** the rebuild answers it held and writes nothing of it
+
 #### Scenario: A version another branch landed
 
 - **WHEN** a tag carrying a component's prefix names a revision the branch asked for did not land, and the record is rebuilt for that branch
 - **THEN** the drive store holds no publish for that tag
 
-#### Scenario: A version published before notes
+#### Scenario: A version with no notes
 
 - **WHEN** a tag's index names no notes and the record is rebuilt
 - **THEN** that version's publish names no notes' commits
 
-#### Scenario: A version published before links
+#### Scenario: A version with no link
 
 - **WHEN** a tag's index carries no link and the record is rebuilt
 - **THEN** that version's publish holds no link
@@ -157,7 +163,7 @@ nothing (63).
 
 #### Scenario: An entry held with no link
 
-- **WHEN** the drive store holds a publish of a version with no link, as one recorded before this change, its index now carries a link, and the record is rebuilt
+- **WHEN** the drive store holds a publish of a version with no link, its index now carries a link, and the record is rebuilt
 - **THEN** that publish is answered held, and it is unchanged
 
 ### Requirement: A rebuild that cannot read is unreadable, and writes nothing
@@ -206,15 +212,16 @@ answer SHALL stand (58, 60, 132, 134, core.19).
 ### Requirement: An entry keeps nothing the store or git holds besides
 
 An entry SHALL keep nothing the store or git holds besides what it
-names: no artifact, no claim but its link, no notes' text and no
-credential (61, 64, core.20, core.21). Its link is the publish's record
-of its landing, carried whole as every event of timber's store carries
-its claim (`timbers-records-are-events-of-its-store-for-each-drive`).
+names: no artifact's bytes, no claim but its link and no credential
+(61, 64, core.20, core.21). It names each output and its digest as the
+index does, and keeps the notes' text as far as the event takes it. Its
+link is the publish's record of its landing, carried whole as every event
+of timber's store carries its claim (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: An entry of a version with notes and claims
 
 - **WHEN** a version whose index names two artifacts, each with claims attached, and notes is published
-- **THEN** its entry holds no artifact's bytes or digest, no envelope but its link, no notes' text and no credential
+- **THEN** its entry names the two artifacts by their digests and holds the notes' text, and holds no artifact's bytes, no envelope but its link and no credential
 
 ### Requirement: A rebuilt entry's notes are derived again at the tag's revision
 

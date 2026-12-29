@@ -41,12 +41,12 @@ No workflow and no setting of GitHub's Pages SHALL deploy the site.
 
 ### Requirement: Every page links to the cloud's pricing and sign-up
 
-The header of every page SHALL hold a link with the words `Pricing` to `https://app.timber.dev/pricing` and a link with the words `Sign up` to `https://app.timber.dev/auth/sign-in`, in that order. The start page's hero SHALL hold among its actions a link with the words `Get started` to the sign-up address and a link with the words `See pricing` to the pricing address. The site SHALL name each of the two addresses in one place of its source.
+The header of every page that a reader stays on SHALL hold a link with the words `Pricing` to `https://app.timber.dev/pricing` and a link with the words `Sign up` to `https://app.timber.dev/auth/sign-in`, in that order. The start page's hero SHALL hold among its actions a link with the words `Get started` to the sign-up address and a link with the words `See pricing` to the pricing address. The site SHALL name each of the two addresses in one place of its source.
 
 #### Scenario: Every page's header
 
 - **WHEN** `site:test` reads every page that `site:build` wrote
-- **THEN** each page's header holds a link `Pricing` to `https://app.timber.dev/pricing`, followed by a link `Sign up` to `https://app.timber.dev/auth/sign-in`
+- **THEN** the header of each page that a reader stays on holds a link `Pricing` to `https://app.timber.dev/pricing`, followed by a link `Sign up` to `https://app.timber.dev/auth/sign-in`
 
 #### Scenario: The start page's hero
 
@@ -57,6 +57,15 @@ The header of every page SHALL hold a link with the words `Pricing` to `https://
 
 - **WHEN** `site:test` runs its check on a start page whose hero's actions hold `Pricing` and `Sign up` at the cloud's addresses, and neither `Get started` nor `See pricing`
 - **THEN** the check finds a fault of the kind `hero`, naming the page
+
+### Requirement: A page that only sends its reader on needs no header
+
+The check of the built pages SHALL ask no header of a page that only sends its reader on at once to another page of the site, as each address that a claim gives does.
+
+#### Scenario: A page that only sends its reader on
+
+- **WHEN** `site:test` reads the page at `/claim/promotion/v1`, which sends its reader on at once to `/claims/#promotion`
+- **THEN** the check finds no fault of the kind `header`, and the section that it leads to is on the page `/claims/`
 
 ### Requirement: The site holds no price, plan or limit
 
@@ -194,7 +203,7 @@ The page `/overview/` SHALL hold what timber is and does: the one store's three 
 
 ### Requirement: The start page shows three routes, each one click away
 
-The start page SHALL show, in its section `routes`, three routes in this order, each with what it gives and its first step as a link, whatever the reader answers (`timber-devs-sign-up-helps-a-team-choose-one-of-three-routes`): `boomdrive`, with `Sign up for Boomdrive` to Boomdrive's sign-up; `timber-cloud`, with `Sign up for timber` to timber's sign-up and `Download timber`; `open-source`, with `Download timber` and `timber init`. The site SHALL name each address in one place of its source.
+The start page SHALL show, in its section `routes`, three routes in this order, each with what it gives and its first step as a link, whatever the reader answers (`timber-devs-sign-up-helps-a-team-choose-one-of-three-routes`): `boomdrive`, with `Sign up for Boomdrive` to Boomdrive's sign-up; `timber-cloud`, with `Sign up for timber` to timber's sign-up and `Download timber`; `open-source`, with `Download timber` and `timber init --key`. The site's source SHALL name each address once.
 
 #### Scenario: The built start page holds the three routes
 
@@ -280,7 +289,7 @@ No workflow SHALL build or deploy the site by steps of its own.
 
 #### Scenario: The release task
 
-- **WHEN** `moon run site:release` runs after `site:build`
+- **WHEN** `moon run site:release` runs after `site:build`, by hand while main's gate has it off (since 28 December 2026)
 - **THEN** `site/timber-site.tar.gz` holds `index.html` at its root and every file `site:build` wrote to `dist/`
 
 #### Scenario: The installation
@@ -305,3 +314,59 @@ that bun, never under a Node.js the machine has
 
 - **WHEN** `site/moon.yml`'s `build` task is read
 - **THEN** it runs `bun --bun run build`
+
+### Requirement: Each address that a claim gives leads to what it means
+
+The site SHALL say, on one page, what each claim that timber signs holds,
+member by member, with an example of each, and that timber claims no SLSA
+level. Each address at `https://timber.dev/` that a signed claim gives, its
+type, its build type, its builder and a rebuild's policy, SHALL lead to its
+place on that page.
+
+#### Scenario: A move's type opened
+
+- **WHEN** a reader of a move opens `https://timber.dev/claim/promotion/v1`
+- **THEN** the site leads to what a promotion's claim holds
+
+#### Scenario: A build type opened
+
+- **WHEN** a reader of a build record opens `https://timber.dev/build/output/v1`
+- **THEN** the site leads to what an output's build record holds
+
+### Requirement: Each example of a record is given as it is signed and opened
+
+The site SHALL give, for each kind of record that timber reads, two files
+under `/examples/forms/`: `<kind>.json`, the envelope's own bytes as its
+signer wrote them, and `<kind>.opened.json`, the same envelope with its
+payload and its signatures decoded. The page that says what each claim holds
+SHALL link both, and SHALL say which one a DSSE library opens and which one
+is for reading alone.
+
+#### Scenario: A record copied from the site
+
+- **WHEN** a public DSSE library reads the bytes of `/examples/forms/promotion.json`
+- **THEN** it opens the envelope, and gives the payload that `/examples/forms/promotion.opened.json` shows
+
+#### Scenario: A run of the merge queue's checks
+
+- **WHEN** the subjects of `/examples/forms/run.opened.json` are read
+- **THEN** each check's digest is 64 hex digits, as sluice writes a check's key
+
+### Requirement: The reference page lists each kind of error and each exit code
+
+The site SHALL hold the page `/reference/errors/`, titled `Errors and exit
+codes`, which its sidebar lists. It SHALL show an error as `--json` prints
+it, say what each member holds, and list each word of `kind` with what it
+means and its exit code, then every exit code: 0, 1, 2, 3 and 4
+(`every-tool-prints-an-error-in-one-json-form`). It SHALL say that a reader
+passes over a member that it does not know.
+
+#### Scenario: The built page
+
+- **WHEN** `site:test` reads the page that `site:build` wrote at `/reference/errors/`
+- **THEN** its tables hold a row for each of `absent` with 4, `refused` with 1 and `unreadable` with 3, and a row for each of the codes 0, 1, 2, 3 and 4
+
+#### Scenario: A page that lacks a kind
+
+- **WHEN** `site:test` runs its check on a reference page whose tables hold no `unreadable`
+- **THEN** the check finds a fault of the kind `errors`, naming the page and `unreadable`

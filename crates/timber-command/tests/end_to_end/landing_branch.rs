@@ -11,10 +11,16 @@ use crate::scratch::{git_fails, Scratch, MAIN};
 use timber_command::profiles::landing::branch::PlainBranch;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
-use timber_seams::{AskedCheck, Branch, IsLanded, Landing, Read, Revision, SeamError};
+use timber_seams::{
+    AskedCheck, Branch, Check, IsLanded, LandedResult, LandedResults, Landing, RanCheck, Read,
+    Revision, SeamError,
+};
 
 /// Why the branch landing runs no scenario of a judging revision.
 const NAMES_NONE: &str = "a commit's author writes its message, so none names a judging revision";
+
+/// Why the branch landing runs no scenario of a signed result.
+const NAMES_NO_RESULT: &str = "a commit's author writes its message, so none names a signed result";
 
 /// A scratch repository and the plain branch landing over it, reading
 /// the repository's own branches or, bound to it, the remote's.
@@ -84,6 +90,40 @@ impl LandingRig for BranchRig {
         landed
     }
 
+    /// A commit on `branch`, made from `main`'s head where the repository
+    /// does not hold it, pushed where the landing reads a remote; `main`
+    /// checked out after.
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision {
+        assert!(verdicts.is_empty(), "a plain branch records no verdicts");
+        let repo = &self.scratch.repo;
+        let held = format!("refs/heads/{branch}");
+        if repo
+            .git(&["for-each-ref", "--format=%(refname)", &held])
+            .contains(&held)
+        {
+            repo.git(&["checkout", "-q", branch.as_str()]);
+        } else {
+            repo.git(&["checkout", "-q", "-b", branch.as_str()]);
+        }
+        repo.write("landed.txt", &repo.head());
+        let landed = Revision::new(repo.commit(&format!("feat: landed on {branch}")));
+        if self.remote {
+            repo.git(&["push", "-q", "origin", branch.as_str()]);
+        }
+        repo.git(&["checkout", "-q", MAIN]);
+        landed
+    }
+
+    /// `branch` deleted, from the remote where the landing reads one, and
+    /// from the repository.
+    fn delete(&self, branch: &Branch) {
+        let repo = &self.scratch.repo;
+        if self.remote {
+            repo.git(&["push", "-q", "origin", &format!(":refs/heads/{branch}")]);
+        }
+        repo.git(&["branch", "-q", "-D", branch.as_str()]);
+    }
+
     fn checked(&self, _: &Revision, results: &[Recorded]) {
         assert!(results.is_empty(), "a plain branch records no results");
     }
@@ -105,6 +145,27 @@ impl LandingRig for BranchRig {
     /// author writes its message.
     fn judged(&self) -> Result<(Revision, Revision), &'static str> {
         Err(NAMES_NONE)
+    }
+
+    fn landed_by(&self, _: &[LandedResult]) -> Result<Revision, &'static str> {
+        Err(NAMES_NO_RESULT)
+    }
+
+    fn landed_at(&self, _: &Branch, _: u64, _: &[LandedResult]) -> Result<Revision, &'static str> {
+        Err(NAMES_NO_RESULT)
+    }
+
+    /// `branch` merged into `main`.
+    fn lands(&self, branch: &Branch, _: &Revision) {
+        let repo = &self.scratch.repo;
+        repo.git(&["merge", "-q", "--no-ff", "--no-edit", branch.as_str()]);
+        if self.remote {
+            repo.push();
+        }
+    }
+
+    fn signed_result(&self, _: &str, _: &[RanCheck]) -> Result<Vec<u8>, &'static str> {
+        Err(NAMES_NO_RESULT)
     }
 
     /// A commit on another branch only.
@@ -170,6 +231,14 @@ fn the_landing_group_over_a_branch() {
                 "the landing reads no remote: the repository is the landing itself"
             ),
             ("the judging revision as the landing named it", NAMES_NONE),
+            ("the signed results a landing names", NAMES_NO_RESULT),
+            ("the recent landings that name results", NAMES_NO_RESULT),
+            (
+                "a landing that says nothing after one that names its results",
+                NAMES_NO_RESULT
+            ),
+            ("a signed result read from its bytes", NAMES_NO_RESULT),
+            ("the command that makes a result again", NAMES_NO_RESULT),
         ],
         "{report:?}"
     );
@@ -203,6 +272,14 @@ fn the_landing_group_over_a_branch_on_a_remote() {
                 "the landing records no verdicts"
             ),
             ("the judging revision as the landing named it", NAMES_NONE),
+            ("the signed results a landing names", NAMES_NO_RESULT),
+            ("the recent landings that name results", NAMES_NO_RESULT),
+            (
+                "a landing that says nothing after one that names its results",
+                NAMES_NO_RESULT
+            ),
+            ("a signed result read from its bytes", NAMES_NO_RESULT),
+            ("the command that makes a result again", NAMES_NO_RESULT),
         ],
         "{report:?}"
     );
@@ -295,7 +372,6 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         Ok(IsLanded {
             landed: true,
             judging: None,
-            results: Vec::new(),
             read: Read::Source
         })
     );
@@ -348,7 +424,6 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
         Ok(IsLanded {
             landed: false,
             judging: None,
-            results: Vec::new(),
             read: Read::Source
         })
     );
@@ -380,6 +455,68 @@ fn each_read_remakes_the_copy_from_the_remotes_listing_and_writes_no_other_ref()
     }
 }
 
+#[test]
+fn a_commit_that_carries_sluices_line_names_no_result() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    repo.write("landed.txt", "landed");
+    let line = format!(
+        "Sluice-Signed-Result: app:build@linux-x64 sha256:{}",
+        "a1".repeat(32)
+    );
+    let landed =
+        Revision::new(repo.commit(&format!("feat: landed\n\nSluice-Submission: 12\n{line}")));
+    let landing = PlainBranch::new(&repo.path, None);
+    assert_eq!(landing.results_of(&landed, None), Ok(LandedResults::Before));
+    assert!(matches!(
+        landing.read_result(b"any"),
+        Err(SeamError::Absent(_))
+    ));
+    assert!(matches!(
+        landing.again(&main_branch(), &landed, &Check::new("app:build")),
+        Err(SeamError::Absent(_))
+    ));
+}
+
+/// A merge that carries sluice's lines is no recent landing on a plain
+/// branch, and a clone with a depth of one is refused, a remote bound or not.
+#[test]
+fn a_plain_branch_has_no_recent_landing_and_refuses_a_shallow_clone() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    let before = repo.head();
+    let entry = repo.commit("feat: an entry");
+    let tree = repo.git(&["rev-parse", "HEAD^{tree}"]);
+    let line = format!(
+        "Sluice-Signed-Result: app:build@linux-x64 sha256:{}",
+        "a1".repeat(32)
+    );
+    let message = format!("feat: landed\n\nSluice-Submission: 12\n{line}");
+    let args = ["commit-tree", &tree, "-p", &before, "-p", &entry];
+    let merge = repo.git(&[&args[..], &["-m", &message]].concat());
+    repo.git(&["reset", "-q", "--hard", &merge]);
+    repo.push();
+    let shallow = scratch.clone_with("shallow", &["--depth=1"]);
+    for remote in [None, Some("origin".to_string())] {
+        let whole = PlainBranch::new(&repo.path, remote.clone());
+        assert_eq!(whole.naming_since(&Branch::new("main"), 0), Ok(vec![]));
+        match PlainBranch::new(&shallow.path, remote).naming_since(&Branch::new("main"), 0) {
+            Err(SeamError::Refused(r)) => {
+                let said = r.said.unwrap();
+                assert!(said.contains("the clone is shallow"), "{said}");
+            }
+            answer => panic!("a shallow clone answered {answer:?}"),
+        }
+    }
+    fs::remove_dir_all(&scratch.remote).unwrap();
+    let silent =
+        PlainBranch::new(&repo.path, Some("origin".into())).naming_since(&Branch::new("main"), 0);
+    assert!(
+        matches!(silent, Err(SeamError::Unreadable(_))),
+        "{silent:?}"
+    );
+}
+
 /// On a plain branch a commit's author writes its message, so sluice's
 /// trailers there name no judging revision.
 #[test]
@@ -398,7 +535,6 @@ fn a_commit_that_carries_sluices_trailer_names_no_judging_revision() {
             Ok(IsLanded {
                 landed: true,
                 judging: None,
-                results: Vec::new(),
                 read: Read::Source
             }),
             "{remote:?}"
@@ -421,7 +557,6 @@ fn next_unheld() -> (Scratch, scratch::Repo, Revision) {
 const LANDED: IsLanded = IsLanded {
     landed: true,
     judging: None,
-    results: Vec::new(),
     read: Read::Source,
 };
 

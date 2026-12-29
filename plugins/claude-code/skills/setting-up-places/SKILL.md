@@ -59,7 +59,7 @@ person makes both, once, and `timber init` does the rest.
 9. Run `timber init --json` again. It exits 0 once nothing is missing.
 10. Where a deploy runs in GitHub Actions, run `timber init actions --force`
     and land the workflow it writes: the job has one line for each name in
-    `sign_in`, so a workflow of before hands the deploy no sign-in.
+    `sign_in`, so a workflow without the line hands the deploy no sign-in.
 
 The person's own session opens the place in step 8, and must read and write
 it. The sign-in they give is the deploy's, and only reads it.

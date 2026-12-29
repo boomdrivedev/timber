@@ -12,7 +12,9 @@ use crate::{
 };
 
 /// Exactly one store written, one build asked, one landing read, one
-/// policy and one drive store appended to; the signers bound for the host; any
+/// policy and one drive store appended to; the host's copy of its trust
+/// domain's ledger, reached through that ledger's interface alone; the
+/// signers bound for the host; any
 /// number of projections, by ecosystem, and targets, by the adapter each
 /// is bound as, which an installation's target names
 /// (the-host-binds-its-seams-in-one-file); and one maker of targets from
@@ -26,6 +28,20 @@ pub struct Seams {
     pub landing: Box<dyn Landing>,
     pub policy: Box<dyn Policy>,
     pub drive_store: Box<dyn DriveStore>,
+    /// The host's copy of its trust domain's ledger, which the core reads
+    /// only to count a report of an installation that a roster gives a
+    /// machine (a-policy-signer-names-every-machine-of-its-domain-for-reports).
+    pub domain: Box<dyn crate::domain::Ledger>,
+    /// The keys of every ledger the host holds, its own and its copy of
+    /// each attached account's, by which the core learns how a person's act
+    /// stands
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    pub keys: Box<dyn crate::keys::LedgerKeys>,
+    /// The heads of the drive store the act's writes leave in the trust
+    /// domain's ledger: the identity they are signed as, the clock that
+    /// stamps them, and the words of each left out, which the act's answer
+    /// carries (each-store-writes-its-signed-head-into-the-ledger).
+    pub heads: crate::domain::Heads,
     pub signers: Vec<Box<dyn Signer>>,
     pub projections: BTreeMap<Ecosystem, Box<dyn Projection>>,
     pub targets: BTreeMap<TargetProfile, Box<dyn Target>>,
@@ -94,13 +110,24 @@ pub trait Roots {
     /// spaces; none where the store places no name by repository.
     fn bound(&self) -> SeamResult<Option<RepositoryName>>;
     /// The store and the drive store bound for `from`, a root the repository
-    /// left for the bound one, reading past the mark naming the bound
-    /// one.
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft>;
+    /// left for `to`, reading past the mark naming `to`: the bound one for
+    /// the root left last, and for an older one the root after it.
+    fn left(&self, from: &RepositoryName, to: &RepositoryName) -> SeamResult<RootLeft>;
+    /// The address of the repository of the binding's checkout, as its
+    /// landing's remote is written, or none where it has none. A binding that
+    /// is not taught it is unreadable, and never one with no address
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    fn address(&self) -> SeamResult<Option<crate::Address>> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::Host, "untaught"),
+            "the repository's address",
+            Some("this binding does not answer it".into()),
+        ))
+    }
 }
 
 /// A root the repository left, bound: its store, which reads past the mark
-/// naming the root bound, the drive store over it, and the store's source as a
+/// naming the root it was left for, the drive store over it, and the store's source as a
 /// copy's answers name it, as `copy::End` takes it. It is no build's
 /// `Left`, which names what a checkout's run left
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
@@ -120,7 +147,7 @@ impl Roots for NoRoots {
         Ok(None)
     }
 
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+    fn left(&self, from: &RepositoryName, _: &RepositoryName) -> SeamResult<RootLeft> {
         Err(SeamError::absent(
             &Source::new(Seam::Host, "no roots"),
             format!("root left {from}"),

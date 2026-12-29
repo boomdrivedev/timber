@@ -515,7 +515,7 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::rc::Rc;
 
     use serde_json::json;
@@ -730,6 +730,7 @@ mod tests {
                 version: &version,
                 files: &files,
                 notes: Some(&notes),
+                proof: Path::new("/tmp/the-proof/proof.json"),
             };
             let roles = Roles::new(&operation, apply.then_some(&applying));
             let at = At {

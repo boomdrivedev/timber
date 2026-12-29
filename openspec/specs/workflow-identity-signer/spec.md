@@ -297,22 +297,20 @@ hand in a GitHub Actions job against Sigstore's public-good instance
 - **WHEN** `moon run command:keyless` runs in a GitHub Actions job with the `id-token: write` permission
 - **THEN** the signer group passes against Sigstore's public-good instance, signing as the job's own workflow identity
 
-### Requirement: verify tells a bundle a signature carries whole
+### Requirement: verify tells a pool's record as it tells a claim
 
-Where a signature's material carries a Sigstore bundle under `bundle`,
-as a pool's verdict carries the record sluice wrote, verify SHALL tell
-that bundle, every byte of it, under the bound root and by the listing,
-as it tells a bundle it rebuilds (142,
-`a-carried-act-counts-only-by-its-makers-own-signature`). It SHALL
-refuse the signature, saying so, where the bundle's envelope holds
-another payload, payload type or signature than the envelope it signs.
+A pool's signed run record is an envelope in DSSE's own form, whose one
+signature carries Sigstore's verification material under `material`. verify
+SHALL tell it as it tells a claim of a workflow's: by the bundle that it
+rebuilds from the envelope and that material, under the bound root and by the
+listing (142, `a-carried-act-counts-only-by-its-makers-own-signature`).
 
-#### Scenario: A pool's record carried whole
+#### Scenario: A pool's record
 
-- **WHEN** sluice 0.135.0's pool record of `cli:dist-x86_64-linux`, read by the sluice landing, is verified against `forge` listed by `https://github.com/boomdrivedev/sluice/.github/workflows/sluice.yml@refs/heads/main` under the public-good root
-- **THEN** verify names `forge` and the run on `main` at `c158d1305a6a15e24221dcad57532bcf96f30869`, and nothing is reached
+- **WHEN** a pool's run record, read by the sluice landing, is verified against `forge` listed by its workflow on `main` under the root of its instance
+- **THEN** verify names `forge` and the run on `main` at its revision, and nothing is reached
 
-#### Scenario: A bundle beside another payload
+#### Scenario: A signature beside another payload
 
-- **WHEN** the same record's bundle is carried beside the payload of the `cli:dist-aarch64-linux` record
-- **THEN** verify is refused, saying that the bundle holds another envelope than the one it signs
+- **WHEN** the signature and the material of one record stand beside the payload of another
+- **THEN** verify is refused

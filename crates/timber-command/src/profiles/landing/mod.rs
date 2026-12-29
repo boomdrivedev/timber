@@ -7,6 +7,7 @@ pub(crate) mod checkout;
 mod copy;
 mod remote;
 pub mod sluice;
+mod whole;
 
 use std::path::Path;
 

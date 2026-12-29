@@ -1,39 +1,41 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:25391f2f64a8bde17bb06db82ca487361e86dad4feb51fd993e69c5af3c570a8",
+    "record": "sha256:cfc5cbac18508ab8491fbef59fcd62c8440ace4ae39fafac50cbd24a0256858b",
     "revision": "0000000000000000000000000000000000000001",
-    "policy": "sha256:4c8e5e8fede5c58cf4aa4063b882529aedb17621680c5598d951b3f67d9d7550",
+    "policy": "sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
     "moves": [
       {
-        "answer": "refused",
-        "refused": {
+        "error": {
+          "kind": "refused",
+          "message": "the policy (bound) refused: the person's move sha256:699c6060bdadf2df06aced9cd03f6c2c6297b767f458f1e9434a016b67cac80f counts only under a head of the publisher's store and ledger, signed by a machine that the publisher's policy names, and no such head is given",
+          "next": [],
           "source": {
             "seam": "policy",
             "profile": "bound"
           },
           "why": {
             "no_signed_head": {
-              "what": "the person's move sha256:3b4f4a26418cd33e229dc0b765794248edcea61044deec035ff9ee4b6d87a482"
+              "what": "the person's move sha256:699c6060bdadf2df06aced9cd03f6c2c6297b767f458f1e9434a016b67cac80f"
             }
           },
           "said": null
         },
-        "claim": "sha256:3b4f4a26418cd33e229dc0b765794248edcea61044deec035ff9ee4b6d87a482",
+        "claim": "sha256:699c6060bdadf2df06aced9cd03f6c2c6297b767f458f1e9434a016b67cac80f",
         "version": "0.1.0",
-        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
+        "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       },
       {
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:a02f2491a39289b87869ae68ef62353db1ec16dcb6ac5b706e26f485535ee06f",
-            "sha256:c1e01b438dd8bc8aea8ca883aa7d1887fc5fd7c2786aa70cc9bce835def7b465"
+            "sha256:270d11e4116a28084dfc72ddeeaf02d8f016b9880c6fcac9372be72967f8418c",
+            "sha256:f0234d203b4e143d5352b5493e24bcb536906765855d2fbba9aa0dc6dca80897"
           ]
         },
-        "claim": "sha256:350d10040778dea58d16833e4c4115613d27117a277af0213ba32f6604d6c15b",
+        "claim": "sha256:bd8069818a9ae3b452dac63617209587438daeccf2d084dfe6b8d109c4491ebf",
         "version": "0.2.0",
-        "index": "sha256:4b9bac0ef357200840d4a39069ae3daae2b9da5063a454c13e7e20cc8851ec68"
+        "index": "sha256:5491e9177d4bb64fac7bff796fde767aee9f8fc1f62f030642236d44cba0bf77"
       }
     ]
   }

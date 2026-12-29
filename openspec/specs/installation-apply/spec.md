@@ -93,7 +93,7 @@ apply path SHALL skip the judgment.
 
 #### Scenario: A head wanting a claim each version requires
 
-- **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries an acceptance the gate signed before and no provenance by `laptop`
+- **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries a promotion that `gate` signed and no provenance by `laptop`
 - **THEN** the apply is refused naming the provenance and `laptop`, and the target was asked to apply nothing
 
 ### Requirement: Apply hands the target the verified version
@@ -191,8 +191,9 @@ no build as sealed for what its provenance states of its executor.
 
 After a yes the core SHALL read the branch's head, the channel's chain and
 the newest report again, and SHALL check the head's move again as it did
-before the question, the channel's counted approvers included. A head that
-counts no more SHALL refuse the apply. Where one moved, it SHALL make the whole apply
+before the question, the channel's policy, its counted approvers and the
+standing of the move's key included. A head that counts no more SHALL refuse
+the apply. Where one moved, it SHALL make the whole apply
 again, and SHALL ask again unless the move, the policy, the report and what
 is shown are the same.
 
@@ -200,6 +201,11 @@ is shown are the same.
 
 - **WHEN** the head of `stable` moves from `0.2.0` to `0.1.0` between the question and the yes
 - **THEN** nothing is put live by that yes, and the person is asked of `0.1.0`
+
+#### Scenario: An approver taken off before the yes
+
+- **WHEN** the head of `stable` is `chuck`'s move, and a signed policy that takes `chuck` off `stable`'s approvers is recorded between the question and the yes
+- **THEN** nothing is put live, and the apply is refused naming `chuck` and who may sign
 
 #### Scenario: A head that counts no more
 
@@ -283,8 +289,7 @@ signer against those the channel's policy names for its kind of move
 promoters for the policy's move, whose cause fits how the channel
 moves; for a person's move the members the policy lets claim a
 promotion, none where the channel names teams. Any other SHALL refuse
-the apply naming the signer and who may sign; a head naming no kind,
-naming the head.
+the apply naming the signer and who may sign.
 
 #### Scenario: A policy's move by no promoter
 
@@ -301,10 +306,16 @@ naming the head.
 - **WHEN** `beta` follows each publish, and the head of its chain is a policy's move signed by one of its promoters whose cause is reports
 - **THEN** the apply is refused naming the cause and how `beta` moves, and the target is asked nothing
 
-#### Scenario: A move made before the asker's kind
+### Requirement: The refusal of a policy's move names how the channel is moved anew
 
-- **WHEN** the head of `stable`'s chain names no asker's kind and is signed by `gate`, which `[signers]` still lets claim a promotion, and every claim the policy requires is held
-- **THEN** the apply is refused naming the head's claim, `gate` and that it names no asker's kind, the target is asked nothing, and the drive store records one refusal of the act `apply` naming the installation and the version
+Where apply refuses the policy's move for who signed it, the refusal SHALL
+name the command by which another signer that the policy lists for promotions
+moves the channel anew, to the same version.
+
+#### Scenario: A policy's move whose key does not stand
+
+- **WHEN** the head of `beta`'s chain is `studio`'s move of `lib` to `0.2.0`, whose key was revoked with no head before the revocation that holds the move
+- **THEN** the apply is refused naming the revocation's entry and `timber follow 0.2.0 --component lib`, and the target is asked nothing
 
 ### Requirement: Apply checks the head moves from where its predecessor moved to
 
@@ -452,27 +463,26 @@ or a timer that applies one: what runs an installation's apply runs
 
 ### Requirement: Apply verifies a person's head under the root at the landed head
 
-Where the head of the installation's channel is a person's move, the
-core SHALL tell its signature through the members who may sign a
-person's move of the channel as the policy at the governed branch's
-landed head names them, each under the root that revision holds, before
-the target is asked
-anything, and SHALL refuse the apply where it is no member's, naming
-the signer (143, `a-reconciler-verifies-before-every-apply`).
+Where the head of the installation's channel is a person's move, the core
+SHALL tell its signature through the members who may sign a person's move
+of the channel, each under the domain that their root pins, before the
+target is asked anything, and SHALL refuse the apply where it is no
+member's, naming the signer (143,
+`a-reconciler-verifies-before-every-apply`).
 
 #### Scenario: A member's move applied
 
-- **WHEN** the head of `stable`'s chain is a move `chuck` signed under `acme`, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
+- **WHEN** the head of `stable`'s chain is a move `chuck` signed with a key of `acme`'s domain, which counts for good, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
 - **THEN** the target is handed the head's version
 
 #### Scenario: A root that no longer names the authority
 
-- **WHEN** the landed head's `acme` root names none of the authorities that issued the certificate of `chuck`'s move at the head of `stable`
-- **THEN** the apply is refused naming `chuck` and who may sign a person's move of `stable`, and the target is asked nothing
+- **WHEN** the ledger of the domain that `acme` pins never held the key of `chuck`'s move at the head of `stable`
+- **THEN** the apply is refused naming the key's fingerprint and who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A person's move by a key at the head
 
-- **WHEN** the head of `stable`'s chain is a person's move a host key signed before this change
+- **WHEN** the head of `stable`'s chain is a person's move that a host key signed
 - **THEN** the apply is refused naming its signer, saying a person's move is signed by a member, and the target is asked nothing
 
 ### Requirement: Apply's answer names who moved the channel
@@ -484,8 +494,8 @@ signer is, in the one form every surface renders
 
 #### Scenario: A member's move applied names who asked
 
-- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `mbr_7Q2` under `acme`, signed, and the apply hands the target its version
-- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `mbr_7Q2` as its member, in its text and its JSON
+- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `sha256:7c2f…` under `acme`, signed and which counts for good, and the apply hands the target its version
+- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `sha256:7c2f…` as its member, in its text and its JSON
 
 #### Scenario: The policy's move applied names its signer
 
@@ -912,3 +922,56 @@ the command line prints it.
 
 - **WHEN** a kind runs `web/live`, the policy gives it `vault://b/web-live`, and none is kept
 - **THEN** the apply says "the policy says that the keys of web/live are at vault://b/web-live, and this machine keeps none for it: check that address, and run timber init on this machine, which keeps it"
+
+### Requirement: Apply runs a person's move only once it counts for good
+
+Where the head of the installation's channel is a person's move, apply
+SHALL hand its target the version only once the move counts for good, and
+SHALL otherwise refuse naming the move and why, before the target is
+asked anything, and record the refusal
+(`a-release-moves-only-on-a-yes-that-counts-for-good`).
+
+#### Scenario: Applied once the head is in the ledger
+
+- **WHEN** `stable`'s head is `chuck`'s move, an apply was refused while it waited, a head that holds it then enters the ledger, and the installation is applied again
+- **THEN** the target is handed the head's version, and the answer names the ledger's entry
+
+#### Scenario: Refused while it waits
+
+- **WHEN** the same apply runs before that head is in the ledger
+- **THEN** it is refused naming the move and the store's head it waits for, the target is asked nothing, and the drive store holds the refusal
+
+### Requirement: An apply hands over the version's proof
+
+Once it knows what the installation runs, and before it asks a person or tells
+a tool that the deploy starts, an apply SHALL gather the version's proof
+(`version-proof`) from the version's store and from the chain whose head it
+judged. The verified version that it hands its target and each tool SHALL carry
+that proof. An apply that applies nothing SHALL gather none.
+
+#### Scenario: The proof handed over
+
+- **WHEN** `production` runs `1.1.0`, and an apply hands over `1.2.0`
+- **THEN** the target and each tool are handed the version with its index, its claims, and the moves to `1.1.0` and `1.2.0`
+
+#### Scenario: The version runs already
+
+- **WHEN** the installation runs the head's index already
+- **THEN** the store is asked for no bytes of the index, and nothing is handed over
+
+#### Scenario: A move appended while a person decides
+
+- **WHEN** the channel is moved again after the proof was gathered
+- **THEN** no version is handed over with a proof that lacks its own move or holds a later one
+
+### Requirement: A proof that cannot be read stops no apply by itself
+
+Where a part of the proof cannot be read, the verified version SHALL carry that
+answer in the proof's place, whole, and never a proof that lacks the part. The
+answer SHALL stop no apply by itself: each target and each tool that needs the
+proof judges it (`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A target that needs no proof
+
+- **WHEN** the index's bytes cannot be read a second time, and the installation's target is timber's own for Dash0
+- **THEN** the target is handed the version with that unread answer, and is asked to apply it

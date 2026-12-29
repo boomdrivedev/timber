@@ -145,10 +145,10 @@ policy asks of it.
 - **WHEN** the policy requires a verdict of `cli:test`, and the version's claims given hold none
 - **THEN** the move is refused naming the artifact's digest and the verdict
 
-#### Scenario: A member's review
+#### Scenario: A person's review
 
-- **WHEN** the policy requires a review by `chuck`, a member under the root `acme`, and the version carries the review that `chuck` signed
-- **THEN** the review counts, told under the root file that the policy record names
+- **WHEN** the policy requires a review by `chuck`, a person under a root that pins a trust domain, and the version carries the review that `chuck` signed
+- **THEN** the move is refused wanting that review, since the records hold no ledger that tells whose key signed it (`who-signed-is-read-from-the-key`)
 
 #### Scenario: A computer that the policy record does not name
 
@@ -161,8 +161,6 @@ A move that names `person` SHALL be refused, naming the move's digest and
 what it lacks: a head of the publisher's store and ledger signed by a
 machine that the publisher's policy names
 (`a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record`).
-A move that names no asker's kind SHALL be refused as every check refuses
-it.
 
 #### Scenario: A member's move of stable
 
@@ -311,17 +309,10 @@ refuses (`a-follower-counts-a-followed-move-only-where-the-publishers-check-woul
 - **WHEN** a `ci` move is checked by an apply in the publishing repository and from its records alone, once with every claim, and once with each check failing in turn
 - **THEN** both count it, or both refuse it for the same reason
 
-### Requirement: A followed channel reads in either form
+### Requirement: A followed channel's index names its component
 
-The check SHALL read each move, policy record, index and claim that it is
-given in the form of before and in the form that stays, and SHALL count
-the two alike
-(`verify-answers-a-claim-signed-under-timbers-old-type`).
-
-#### Scenario: A channel that changes form
-
-- **WHEN** a channel's first policy record, move, index and claims are in the form of before, and its second ones in the form that stays
-- **THEN** both moves count, oldest first
+The check SHALL read an index that it is given by the names that timber
+writes, and SHALL answer one that lacks a name unreadable.
 
 #### Scenario: An index with an annotation missing
 
@@ -344,3 +335,31 @@ refusal SHALL name its signer, the branch and that the landing cannot be read
 
 - **WHEN** the newest policy record lists `studio`, by a host key, and `main`, a workflow, among `beta`'s promoters, `main` signed the `ci` move in a run on `main`, and `studio` alone made the provenance of the first artifact
 - **THEN** the follower refuses the move naming that artifact, `studio` and that the landing cannot be read there
+
+### Requirement: A follower holds each claim to what its reader follows
+
+The check SHALL count a move, a policy record and a version's claim only
+where it names the address of the reader's own repository at the forge whose
+workflow it is told by, and the component followed. An earlier address SHALL
+be refused for want of a signed head, naming it, since no signature shows
+that the repository had it.
+
+#### Scenario: Another repository's move
+
+- **WHEN** the reader follows `acme/shop`, and a move given for `beta` names `https://github.com/acme/site`
+- **THEN** the move is refused, naming both repositories
+
+#### Scenario: A move from before a rename
+
+- **WHEN** the reader follows `acme/store`, and the chain's first move names `https://github.com/acme/shop`
+- **THEN** that move is refused for want of a signed head, naming that address
+
+### Requirement: A follower counts no record that names no repository
+
+The check SHALL refuse a move or a policy record that names no repository,
+and a version's claim of timber's own that names none.
+
+#### Scenario: A build record that names none
+
+- **WHEN** a move is to a version whose only build record, of timber's build type, names no repository
+- **THEN** the move is refused, saying that its build record names no repository

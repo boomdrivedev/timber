@@ -42,6 +42,9 @@
 //! the revision is then unreadable naming the first, and each answer as of
 //! an older revision is what the test set
 //! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! The trust domains it pins are what a test sets, for every revision or
+//! for one, and none otherwise
+//! (a-policy-pins-its-trust-domain-by-its-first-entry).
 
 use std::collections::BTreeMap;
 
@@ -50,15 +53,15 @@ use serde_json::{json, Value};
 use timber_seams::{
     given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
-    InstallationName, Keeping, NamedSigner, Policy, PolicyChannels, PromotionPolicy, Required,
-    RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets, SignedOver, SoakTime, Source,
-    ToolTold, UnknownKey, WorkflowPolicy,
+    InstallationName, Keeping, NamedSigner, PinnedDomain, Policy, PolicyChannels, PromotionPolicy,
+    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets, SignedOver, SoakTime,
+    Source, ToolTold, UnknownKey, WorkflowPolicy,
 };
 
-/// The givens' keeping time, which the fake answers where a test sets
-/// none
+/// The givens' keeping time, thirty days in seconds, which the fake answers
+/// where a test sets none
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-pub const GIVEN_KEEP_DAYS: u32 = 30;
+pub const GIVEN_KEEP_SECONDS: u64 = 30 * 86_400;
 
 use crate::Fake;
 
@@ -71,6 +74,7 @@ pub enum PolicyOp {
     CacheKept,
     Declarations,
     Signers,
+    Domains,
     SignedOver,
     FirstCounted,
     WorkflowAction,
@@ -90,7 +94,8 @@ pub enum PolicyOp {
 /// revision, the givens held off, each with how it would move and its
 /// line, the channel patterns, the installations each revision declares, by component and
 /// then name, the days cache entries are kept, at every revision and at
-/// one, the declarations, at every revision and at one, what a signature
+/// one, the declarations, at every revision and at one, the trust domains
+/// pinned, at every revision and at one, what a signature
 /// at each revision is about, the first policy, from every revision
 /// and from one, the commit of timber's action the policy names for its
 /// workflow at every revision, where the repository's keys are, at every
@@ -111,10 +116,12 @@ pub struct PolicyState {
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
     patterns: BTreeMap<(String, Option<ComponentName>), ChannelPattern>,
     installations: BTreeMap<Revision, Declared>,
-    keeps: Option<u32>,
-    keeps_at: BTreeMap<Revision, u32>,
+    keeps: Option<u64>,
+    keeps_at: BTreeMap<Revision, u64>,
     declares: Option<Declarations>,
     declares_at_revision: BTreeMap<Revision, Declarations>,
+    pins: BTreeMap<String, PinnedDomain>,
+    pins_at: BTreeMap<Revision, BTreeMap<String, PinnedDomain>>,
     over: BTreeMap<Revision, SignedOver>,
     first: Option<Revision>,
     first_from: BTreeMap<Revision, Option<Revision>>,
@@ -364,17 +371,17 @@ impl FakePolicy {
             .insert(key, installation);
     }
 
-    /// Cache entries kept `days` at every revision, answered written
+    /// Cache entries kept `seconds` at every revision, answered written
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    pub fn keeps(&self, days: u32) {
-        self.state().keeps = Some(days);
+    pub fn keeps(&self, seconds: u64) {
+        self.state().keeps = Some(seconds);
     }
 
-    /// Cache entries kept `days` at `revision`, over the time at every
+    /// Cache entries kept `seconds` at `revision`, over the time at every
     /// revision, answered written
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    pub fn keeps_at(&self, revision: &Revision, days: u32) {
-        self.state().keeps_at.insert(revision.clone(), days);
+    pub fn keeps_at(&self, revision: &Revision, seconds: u64) {
+        self.state().keeps_at.insert(revision.clone(), seconds);
     }
 
     /// The repository declares `declarations` at every revision
@@ -390,6 +397,33 @@ impl FakePolicy {
         self.state()
             .declares_at_revision
             .insert(revision.clone(), declarations);
+    }
+
+    /// The policy pins `domain` under the root `root` at every revision,
+    /// over a pin of that root set before
+    /// (a-policy-pins-its-trust-domain-by-its-first-entry).
+    pub fn pins(&self, root: impl Into<String>, domain: timber_seams::Digest) {
+        let root = root.into();
+        self.state()
+            .pins
+            .insert(root.clone(), PinnedDomain { root, domain });
+    }
+
+    /// The policy at `revision` pins `domain` under the root `root`; a
+    /// revision given a pin of its own answers its own pins alone, over
+    /// those at every revision.
+    pub fn pins_at(
+        &self,
+        revision: &Revision,
+        root: impl Into<String>,
+        domain: timber_seams::Digest,
+    ) {
+        let root = root.into();
+        self.state()
+            .pins_at
+            .entry(revision.clone())
+            .or_default()
+            .insert(root.clone(), PinnedDomain { root, domain });
     }
 
     /// A signature over the policy at `revision` is about `over`: its
@@ -604,6 +638,10 @@ impl Policy for FakePolicy {
         Policy::signers(&self.plain(), revision)
     }
 
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
+        self.plain().domains(revision)
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         self.plain().signed_over(revision)
     }
@@ -721,7 +759,7 @@ impl Policy for Asked<'_> {
                             .auto_at
                             .get(&(revision.clone(), channel.clone()))
                             .or_else(|| s.auto.get(channel));
-                        let after = match required.bound_to() {
+                        let after = match required.promotes_from() {
                             Some(_) => s.after.get(channel).cloned().unwrap_or_default(),
                             None => vec![],
                         };
@@ -733,7 +771,7 @@ impl Policy for Asked<'_> {
                         DeclaredChannel {
                             channel: channel.clone(),
                             policy,
-                            bound_to: required.bound_to().cloned(),
+                            promotes_from: required.promotes_from().cloned(),
                             soak_time: s.soaks.get(channel).filter(|_| !after.is_empty()).cloned(),
                             after,
                             prereleases: auto.copied().unwrap_or(false),
@@ -792,9 +830,12 @@ impl Policy for Asked<'_> {
             "the keeping time",
             |s, _| {
                 Ok(match s.keeps_at.get(revision).copied().or(s.keeps) {
-                    Some(days) => Keeping { days, given: false },
+                    Some(seconds) => Keeping {
+                        seconds,
+                        given: false,
+                    },
                     None => Keeping {
-                        days: GIVEN_KEEP_DAYS,
+                        seconds: GIVEN_KEEP_SECONDS,
                         given: true,
                     },
                 })
@@ -848,6 +889,26 @@ impl Policy for Asked<'_> {
                     }
                 }
                 Ok(signers)
+            },
+        )
+    }
+
+    /// The domains set at `revision`, or else at every revision, in order
+    /// by the root's name; an empty list at a revision given none.
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::Domains,
+            given,
+            format!("the pinned domains at {revision}"),
+            |s, _| {
+                Ok(s.pins_at
+                    .get(revision)
+                    .unwrap_or(&s.pins)
+                    .values()
+                    .cloned()
+                    .collect())
             },
         )
     }
@@ -999,11 +1060,14 @@ mod tests {
     fn chuck() -> NamedSigner {
         NamedSigner {
             id: SignerId::new("chuck"),
-            verified_by: "mbr_7Q2@acme".into(),
+            verified_by:
+                "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
+                    .into(),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
@@ -1216,7 +1280,7 @@ mod tests {
             Audience::Channel(edge.clone()),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: timber_seams::Approvers::Named(vec![]),
             },
@@ -1354,7 +1418,7 @@ mod tests {
             Audience::Channel(ChannelId::new(None, ChannelName::new("beta"))),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![listed("host", &[ClaimKind::Promotion])],
                 approvers: Approvers::NoneNamed(vec![]),
             },

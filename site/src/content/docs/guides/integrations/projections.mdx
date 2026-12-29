@@ -311,8 +311,7 @@ publish attaches only where the publisher's own file writes a
 version is judged under the given policy for a layout, which admits a
 version a counted move reached and no other: a promotion by a signer
 the file lets claim one, attached to the index the move moved a channel
-to, after the check of every claim the policy requires (C.10). An
-acceptance a store still holds counts for nothing. Every version thus has a
+to, after the check of every claim the policy requires (C.10). Every version thus has a
 policy, and the answer and the record name the one that judged it: the
 consumer's own line, the publisher's at the revision its claim names, or
 the given.
@@ -348,18 +347,22 @@ build record: a provenance of the promotion's revision by such a signer. A
 workflow makes them in a run on the branch the sync runs for, `--branch`,
 `main` by default, the provenance at that revision. A key proves no branch, so
 what it signed counts only where this repository's own history shows that the
-revision landed on that branch: in a layout of the version's own repository. A provenance that names a signed result must
-carry it, and name a file that it pushed. A
-`person` move counts only where a member signed it, in no run, and asks
-no build record. A member is read only through a file that lists them
-under a root it names, never through the host's trusted signers:
+revision landed on that branch: in a layout of the version's own repository.
+A provenance that names a signed result must carry it, and name a file that
+it pushed. A `person` move counts only where a person signed it with their
+own key, in no run, and asks no build record. One that waits for its store's
+head counts here, since a sync moves no channel, and one whose key was
+revoked first counts for nothing
+([when a yes counts](/guides/integrations/signers/#when-a-yes-counts)).
+A person is read only through a file that lists them under a trust
+domain it pins, whose ledger this host holds, never through the host's trusted signers:
 
 ```toml
 [roots.acme]
-trusted_root = ".config/timber/roots/acme.json"
+domain = "sha256:4c1f…"
 
 [signers.chuck]
-passkey = "mbr_7Q2@acme"
+key = "sha256:7c2f…@acme"
 kinds = ["promotion"]
 ```
 
@@ -367,7 +370,7 @@ So a layout holds a version of its own repository that a computer moved with
 its own key, where the policy, or the host's trusted signers, name that key for
 a promotion. A layout in another repository refuses it, and says that the
 landing cannot be read there. A version that a named workflow moved, or that a
-member's yes moved, is held in both.
+person's yes moved, is held in both.
 
 A version is held only when each claim its policy requires, in its
 order, is attached to its index or its artifact by a signer the policy
@@ -376,8 +379,7 @@ claim found wanting and the signers checked, and sync prints it, so the
 client's own "no matching version" is never the only word; the version
 leaves the layout on that sync (99). Where the claim found wanting is a
 promotion, its words name each promotion about the index that counted
-for nothing and why, as the check of a move words it: no asker's kind,
-no member, the run it was made in, or the artifact with no build record.
+for nothing and why, as the check of a move words it: no person listed, the run it was made in, or the artifact with no build record.
 A promotion by a signer the policy does not name counts for nothing and
 goes unnamed.
 

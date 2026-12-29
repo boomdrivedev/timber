@@ -171,6 +171,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }
     }
 

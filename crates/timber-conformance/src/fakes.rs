@@ -4,34 +4,41 @@
 //! source unreachable by faulting every operation of the seam unreadable,
 //! with [`WORDS`], until healed.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{
-    BuildOp, DriveStoreOp, FakeAdapters, FakeDriveStore, FakePolicy, FakeProjection, FakeSigner,
-    FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
+    BuildOp, DomainOp, DriveStoreOp, FakeAdapters, FakeDomainLedger, FakeDriveStore, FakeLanding,
+    FakePolicy, FakeProjection, FakeSigner, FakeStore, FakeTarget, Fakes, Fault, PolicyOp,
+    ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
     ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedCheck, AskedOf,
-    Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum,
-    Claim, ClaimKind, ComponentName, CredentialName, Declarations, DeclaredChannel, Digest,
-    DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
-    InstallationName, Landing, Left, MemberId, NamedSigner, Outcome, Output, OutputName,
-    OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
-    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret,
-    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
-    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy,
+    Audience, Branch, Build, BuildId, BuildTask, CacheEntry, ChannelId, ChannelName,
+    ChannelPattern, Checksum, Claim, ClaimKind, ComponentName, CredentialName, Declarations,
+    DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given,
+    HeldChannel, Installation, InstallationName, LandedResult, LandedResults, Landing, Left,
+    Member, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned, Policy, PolicyDigests,
+    Projection, PromotionPolicy, Ran, RanCheck, Range, Report, Required, RequiredClaim,
+    Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature, SignedOver,
+    SignedResult, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
+    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
+
+use timber_fakes::FakeKeys;
+use timber_seams::keys::{HeldHead, LedgerKeys, Place};
 
 use crate::seams::adapters::AdaptersRig;
 use crate::seams::binding::BindingRig;
 use crate::seams::build::{BuildRig, Made};
+use crate::seams::domain::DomainRig;
 use crate::seams::drive_store::DriveStoreRig;
+use crate::seams::keys::{KeysRig, Registered, Written};
 use crate::seams::landing::{LandingRig, Recorded};
-use crate::seams::policy::{Declares, PolicyRig};
+use crate::seams::policy::{Declares, PolicyRig, AUTHORITY};
 use crate::seams::projection::{ProjectionRig, RigUpstream, UPSTREAM_DOWN};
 use crate::seams::signer::SignerRig;
 use crate::seams::store::{StoreRig, BYTES};
@@ -40,6 +47,20 @@ use crate::Rig;
 
 /// What a fake made unreachable answers, as its source's own words.
 pub const WORDS: &str = "connection refused";
+
+/// Each operation of the store that a rig over the fake makes unreachable, one
+/// list for every such rig, so none answers one that it leaves out.
+pub const STORE_OPS: [StoreOp; 9] = [
+    StoreOp::PutBytes,
+    StoreOp::PutArtifact,
+    StoreOp::PutCopy,
+    StoreOp::Attach,
+    StoreOp::ClaimsOf,
+    StoreOp::Name,
+    StoreOp::Resolve,
+    StoreOp::Read,
+    StoreOp::BytesOf,
+];
 
 /// The branch the fake landing lands on.
 pub const MAIN: &str = "main";
@@ -94,21 +115,8 @@ impl StoreRig for FakeStoreRig {
     }
 
     fn unreachable(&self) -> String {
-        use StoreOp::*;
         let store = &self.fakes.store;
-        unreachable(
-            |op, f, t| store.fault(op, f, t),
-            &[
-                PutBytes,
-                PutArtifact,
-                PutCopy,
-                Attach,
-                ClaimsOf,
-                Name,
-                Resolve,
-                Read,
-            ],
-        )
+        unreachable(|op, f, t| store.fault(op, f, t), &STORE_OPS)
     }
 
     /// The fake store answers every read from its one state, so a read
@@ -124,7 +132,11 @@ impl StoreRig for FakeStoreRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.fakes.store.contents().now()
+    }
+
+    fn later(&self) {
+        self.fakes.store.clock(self.now() + 1);
     }
 }
 
@@ -206,7 +218,7 @@ impl BuildRig for FakeBuildRig {
     /// The output scripted made at the revision, a pass, as `revision`
     /// scripts it; the second host is the rig's own fake build, so its
     /// entry is where the rig's host finds it.
-    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> CacheEntry {
         let build = BuildId::new(format!("{output}@{}", &revision.as_str()[32..]));
         self.second.made(
             revision,
@@ -217,7 +229,10 @@ impl BuildRig for FakeBuildRig {
                 files: vec![format!("dist/{output}")],
             },
         );
-        build
+        CacheEntry {
+            digest: Digest::of(format!("the archive of {build}").as_bytes()),
+            build,
+        }
     }
 
     /// The fake runs no task, so it is handed each output's own name.
@@ -242,6 +257,7 @@ pub struct FakeLandingRig {
     pub fakes: Fakes,
     records: bool,
     revisions: Cell<u32>,
+    named: RefCell<Option<Revision>>,
 }
 
 impl FakeLandingRig {
@@ -251,11 +267,12 @@ impl FakeLandingRig {
             fakes: Fakes::new(),
             records: true,
             revisions: Cell::new(0),
+            named: RefCell::new(None),
         }
     }
 
     /// The same fake, saying it records no verdicts and its landing names
-    /// no judging revision, as a plain branch does.
+    /// no judging revision and no signed result, as a plain branch does.
     pub fn recording_none() -> Self {
         FakeLandingRig {
             records: false,
@@ -321,17 +338,25 @@ impl LandingRig for FakeLandingRig {
     }
 
     fn landed(&self, verdicts: &[Recorded]) -> Revision {
+        self.landed_on(&self.branch(), verdicts)
+    }
+
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision {
         assert!(
             self.records || verdicts.is_empty(),
             "a landing that records no verdicts was handed {} to record",
             verdicts.len()
         );
         let at = revision(&self.revisions);
-        self.fakes.landing.land(&self.branch(), &at);
+        self.fakes.landing.land(branch, &at);
         for recorded in verdicts {
             self.fakes.landing.verdict(&at, signed(&at, recorded));
         }
         at
+    }
+
+    fn delete(&self, branch: &Branch) {
+        self.fakes.landing.delete(branch);
     }
 
     fn checked(&self, at: &Revision, results: &[Recorded]) {
@@ -367,6 +392,67 @@ impl LandingRig for FakeLandingRig {
         Ok((at, judging))
     }
 
+    fn landed_by(&self, results: &[LandedResult]) -> Result<Revision, &'static str> {
+        if !self.records {
+            return Err("the landing names no signed result");
+        }
+        let at = self.landed(&[]);
+        let named = LandedResults::Named(results.to_vec());
+        self.fakes.landing.results(&at, named);
+        *self.named.borrow_mut() = Some(at.clone());
+        Ok(at)
+    }
+
+    fn landed_at(
+        &self,
+        branch: &Branch,
+        at: u64,
+        results: &[LandedResult],
+    ) -> Result<Revision, &'static str> {
+        if !self.records {
+            return Err("the landing names no signed result");
+        }
+        let landed = self.landed_on(branch, &[]);
+        let named = LandedResults::Named(results.to_vec());
+        self.fakes.landing.results(&landed, named);
+        self.fakes.landing.dated(&landed, at);
+        Ok(landed)
+    }
+
+    /// The fake keeps no history, so it is told that `landed` is reached.
+    fn lands(&self, _: &Branch, landed: &Revision) {
+        self.fakes.landing.reached(landed);
+    }
+
+    /// A revision landed, scripted as saying nothing after the last one that
+    /// the rig landed by named results, where there is one.
+    fn landed_silent(&self) -> Revision {
+        let at = self.landed(&[]);
+        if let Some(earlier) = self.named.borrow().clone() {
+            let silent = LandedResults::Silent { earlier };
+            self.fakes.landing.results(&at, silent);
+        }
+        at
+    }
+
+    fn signed_result(&self, system: &str, checks: &[RanCheck]) -> Result<Vec<u8>, &'static str> {
+        if !self.records {
+            return Err("the landing names no signed result");
+        }
+        let payload = json!({ "system": system }).to_string().into_bytes();
+        let signature = Signature {
+            signer: SignerId::new("landing"),
+            keyid: String::new(),
+            sig: Digest::of(&payload).as_str().as_bytes().to_vec(),
+            material: None,
+        };
+        Ok(FakeLanding::written(&SignedResult {
+            envelope: Envelope::signed(IN_TOTO, payload, signature),
+            system: system.into(),
+            checks: checks.to_vec(),
+        }))
+    }
+
     fn not_landed(&self) -> Revision {
         revision(&self.revisions)
     }
@@ -389,7 +475,7 @@ impl LandingRig for FakeLandingRig {
 /// is.
 pub struct FakeSignerRig {
     pub fakes: Fakes,
-    member: Option<(MemberId, Root)>,
+    member: Option<(Member, Root)>,
 }
 
 impl FakeSignerRig {
@@ -399,10 +485,11 @@ impl FakeSignerRig {
     /// The branch the rig's identity signs in a run on.
     pub const BRANCH: &'static str = "main";
 
-    /// The member id the member rig's identity signs as.
-    pub const MEMBER: &'static str = "mbr_7Q2";
+    /// The principal's id the member rig's identity signs as.
+    pub const MEMBER: &'static str =
+        "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
-    /// The root the member rig's identity is certified under.
+    /// The root whose domain the member rig's identity is listed under.
     pub const ROOT: &'static str = "acme";
 
     pub fn new() -> Self {
@@ -412,6 +499,10 @@ impl FakeSignerRig {
             .signer
             .in_run(&SignerId::new(Self::HOST), Some(&Branch::new(Self::BRANCH)));
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
+        fakes.signer.note_with(timber_fakes::SoftKey::new(
+            timber_fakes::SoftType::Plain,
+            21,
+        ));
         FakeSignerRig {
             fakes,
             member: None,
@@ -424,10 +515,14 @@ impl FakeSignerRig {
     pub fn member() -> Self {
         let fakes = Fakes::new();
         let host = SignerId::new(Self::HOST);
-        let (member, root) = (MemberId::new(Self::MEMBER), root(Self::ROOT));
+        let (member, root) = (timber_fakes::person(Self::MEMBER), root(Self::ROOT));
         fakes.signer.hold(&host);
-        fakes.signer.member(&host, &member, &root);
+        fakes.member(&host, &member, &root);
         fakes.signer.not_read(crate::seams::signer::OF_NO_FORM);
+        fakes.signer.note_with(timber_fakes::SoftKey::new(
+            timber_fakes::SoftType::Plain,
+            21,
+        ));
         FakeSignerRig {
             fakes,
             member: Some((member, root)),
@@ -435,30 +530,31 @@ impl FakeSignerRig {
     }
 }
 
-/// Why the signer group's scenario of a root that rotated is not one the
+/// Why the signer group's scenarios of a pinned domain are not ones the
 /// fake signer plays.
-pub const NO_ROOT: &str = "the fake signer verifies under no root: it tells a scripted member by \
-                           the name of the root its listing carries, and reads no authority";
+pub const NO_DOMAIN: &str = "the fake signer verifies under no domain: it tells a scripted member \
+                             by the name of the root its listing carries, and asks no ledger";
 
-/// The root named `name` as a policy over the fakes holds it, its bytes
-/// saying whose it is.
+/// The root named `name` as a policy holds it, pinning a trust domain of
+/// its own.
 pub fn root(name: &str) -> Root {
     Root {
         name: name.into(),
-        bytes: format!("{name}'s trusted root").into_bytes(),
+        domain: Digest::of(format!("{name}'s first entry").as_bytes()),
     }
 }
 
 /// `id` as a policy names it, a member under `root`, who may claim a
 /// promotion.
-pub fn member(id: &SignerId, member: &MemberId, root: &Root) -> NamedSigner {
+pub fn member(id: &SignerId, member: &Member, root: &Root) -> NamedSigner {
     NamedSigner {
         id: id.clone(),
-        verified_by: format!("{member}@{}", root.name),
+        verified_by: format!("{}@{}", member.principal, root.name),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(root.clone()),
         installations: None,
+        machines: None,
     }
 }
 
@@ -485,13 +581,12 @@ pub fn named(id: &SignerId) -> NamedSigner {
             ClaimKind::Test,
             ClaimKind::Review,
             ClaimKind::Rebuild,
-            ClaimKind::Acceptance,
             ClaimKind::Promotion,
-            ClaimKind::Carried,
         ],
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -521,12 +616,16 @@ impl SignerRig for FakeSignerRig {
         })
     }
 
-    fn member(&self) -> Option<MemberId> {
+    fn member(&self) -> Option<Member> {
         self.member.as_ref().map(|(member, _)| member.clone())
     }
 
     fn stranger(&self) -> NamedSigner {
         named(&SignerId::new("a stranger"))
+    }
+
+    fn signs_notes(&self) -> bool {
+        true
     }
 
     fn no_identity(&self) {
@@ -553,8 +652,12 @@ impl SignerRig for FakeSignerRig {
         unreachable(|op, f, t| signer.fault(op, f, t), &[SignerOp::Sign]);
     }
 
-    fn rotate(&self) {
-        crate::not_applicable(NO_ROOT)
+    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
+        crate::not_applicable(NO_DOMAIN)
+    }
+
+    fn revoke(&self) {
+        crate::not_applicable(NO_DOMAIN)
     }
 }
 
@@ -593,7 +696,7 @@ impl PolicyRig for FakePolicyRig {
             edge,
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -619,12 +722,6 @@ impl PolicyRig for FakePolicyRig {
         &self.policy
     }
 
-    /// A root whose bytes say whose it is: the fake policy reads none of
-    /// them.
-    fn root(&self, name: &str) -> Root {
-        root(name)
-    }
-
     fn at(&self, policies: &[(Audience, Required)]) -> Revision {
         let at = revision(&self.revisions);
         for (audience, required) in policies {
@@ -642,7 +739,7 @@ impl PolicyRig for FakePolicyRig {
                 Audience::Channel(channel.channel.clone()),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: channel.bound_to.clone(),
+                    promotes_from: channel.promotes_from.clone(),
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![]),
                 },
@@ -728,7 +825,7 @@ impl PolicyRig for FakePolicyRig {
                 Audience::Channel(ChannelId::new(None, name.clone())),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: None,
+                    promotes_from: None,
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![]),
                 },
@@ -760,21 +857,17 @@ impl PolicyRig for FakePolicyRig {
     }
 
     /// The fake set to answer, at a new revision, what a policy file
-    /// naming `member`'s root and listing it would: a digest of the
-    /// rig's own, the root with a path and its bytes' digest, and the
-    /// member.
+    /// naming a trusted root's file and listing `member` would: a digest
+    /// of the rig's own, the file's root with a path and a digest, and
+    /// the member.
     fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests) {
         let at = revision(&self.revisions);
-        let root = member
-            .root
-            .as_ref()
-            .expect("a member is listed under a root");
         let written = PolicyDigests {
             policy: Digest::of(format!("the policy at {at}").as_bytes()),
             roots: vec![RootFile {
-                name: root.name.clone(),
-                path: format!(".config/timber/roots/{}.json", root.name),
-                digest: Digest::of(&root.bytes),
+                name: AUTHORITY.into(),
+                path: format!(".config/timber/roots/{AUTHORITY}.json"),
+                digest: Digest::of(AUTHORITY.as_bytes()),
             }],
         };
         self.policy.signs_over(
@@ -858,7 +951,7 @@ impl PolicyRig for FakePolicyRig {
             Audience::Channel(ChannelId::new(None, stable.clone())),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -870,7 +963,7 @@ impl PolicyRig for FakePolicyRig {
             reporters,
             Required::Channel {
                 claims: vec![],
-                bound_to: Some(stable),
+                promotes_from: Some(stable),
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -888,6 +981,7 @@ fn listed(id: &str, kind: ClaimKind) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -1253,6 +1347,112 @@ impl TargetRig for FakeTargetRig {
     }
 }
 
+/// The fake trust domain's ledger.
+#[derive(Default)]
+pub struct FakeDomainRig {
+    pub ledger: FakeDomainLedger,
+}
+
+impl FakeDomainRig {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl Rig for FakeDomainRig {
+    fn profile(&self) -> String {
+        PROFILE.into()
+    }
+}
+
+impl DomainRig for FakeDomainRig {
+    fn ledger(&self) -> &dyn timber_seams::domain::Ledger {
+        &self.ledger
+    }
+
+    fn unreachable(&self) -> String {
+        let ledger = &self.ledger;
+        unreachable(
+            |op, f, t| ledger.fault(op, f, t),
+            &[DomainOp::Entries, DomainOp::Append],
+        )
+    }
+}
+
+/// The fake keys, whose host holds one ledger: `chuck`'s key registered at
+/// entry 1 and `dana`'s at 2, a head of the fake drive store at size 5 at
+/// entry 3, and the revocation of `dana`'s key at 4.
+pub struct FakeKeysRig {
+    pub keys: FakeKeys,
+    written: Written,
+}
+
+impl FakeKeysRig {
+    pub fn new() -> Self {
+        let keys = FakeKeys::new(&FakeDriveStore::new());
+        let domain = Digest::of(b"the fake ledger's first entry");
+        let (chuck, dana) = (
+            timber_fakes::person(domain.as_str()),
+            timber_fakes::person(Digest::of(b"dana's first key event").as_str()),
+        );
+        keys.holds(&domain, &chuck, 1);
+        keys.holds(&domain, &dana, 2);
+        keys.revokes(&domain, &dana.key, 4);
+        let place = |number| Place {
+            store: "timber".into(),
+            drive: "local".into(),
+            host: PROFILE.into(),
+            number,
+        };
+        let registered = |member: &timber_seams::Member, entry| Registered {
+            key: member.key.clone(),
+            principal: member.principal.clone(),
+            kind: timber_seams::keys::PrincipalKind::Member,
+            entry,
+        };
+        let written = Written {
+            domain,
+            stands: registered(&chuck, 1),
+            revoked: registered(&dana, 2),
+            revocation: Some(4),
+            head: 3,
+            held: place(5),
+            waiting: place(6),
+            late: place(7),
+        };
+        let head = HeldHead {
+            entry: written.head,
+            size: 5,
+            root: timber_fakes::fake_root(5),
+            unlisted: None,
+        };
+        keys.holds_heads(&written.domain, vec![head]);
+        FakeKeysRig { keys, written }
+    }
+}
+
+impl Default for FakeKeysRig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Rig for FakeKeysRig {
+    fn profile(&self) -> String {
+        PROFILE.into()
+    }
+}
+
+impl KeysRig for FakeKeysRig {
+    fn keys(&self) -> &dyn LedgerKeys {
+        &self.keys
+    }
+
+    fn written(&self) -> Written {
+        self.written.clone()
+    }
+}
+
 /// The fake drive store, its promotions signed by a fake signer as the gate.
 pub struct FakeDriveStoreRig {
     pub drive_store: FakeDriveStore,
@@ -1317,6 +1517,22 @@ impl DriveStoreRig for FakeDriveStoreRig {
         )
     }
 
+    fn repository(&self) -> timber_seams::RepositoryName {
+        timber_seams::RepositoryName {
+            owner: "acme".into(),
+            name: "app".into(),
+        }
+    }
+
+    fn record_beside(
+        &self,
+        repository: &timber_seams::RepositoryName,
+        record: &timber_seams::Record,
+    ) -> timber_seams::SeamResult<()> {
+        self.drive_store.record_beside(repository, record);
+        Ok(())
+    }
+
     fn now(&self) -> u64 {
         timber_fakes::NOW
     }
@@ -1361,21 +1577,8 @@ impl StoreRig for OtherBytesRig {
     }
 
     fn unreachable(&self) -> String {
-        use StoreOp::*;
         let store = &self.fakes.store;
-        unreachable(
-            |op, f, t| store.fault(op, f, t),
-            &[
-                PutBytes,
-                PutArtifact,
-                PutCopy,
-                Attach,
-                ClaimsOf,
-                Name,
-                Resolve,
-                Read,
-            ],
-        )
+        unreachable(|op, f, t| store.fault(op, f, t), &STORE_OPS)
     }
 
     /// The fake store answers every read from its one state, so a read
@@ -1391,7 +1594,11 @@ impl StoreRig for OtherBytesRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.fakes.store.contents().now()
+    }
+
+    fn later(&self) {
+        self.fakes.store.clock(self.now() + 1);
     }
 }
 

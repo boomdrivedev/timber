@@ -1,11 +1,14 @@
-//! One group per seam, each over a rig a caller supplies, the binding's,
-//! the host's bindings file's, and the maker of targets from definitions'.
+//! One group per seam, each over a rig a caller supplies, the trust
+//! domain ledger's, the keys', the binding's, the host's bindings file's, and the
+//! maker of targets from definitions'.
 
 pub mod adapters;
 pub mod binding;
 pub mod build;
+pub mod domain;
 pub mod drive_store;
 pub mod host;
+pub mod keys;
 pub mod landing;
 pub mod policy;
 pub mod projection;

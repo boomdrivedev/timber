@@ -230,7 +230,7 @@ fn one_computer_releases_a_site_with_no_forge_and_a_key_not_listed_moves_nothing
     let (code, json) = host.timber(&["follow", &second]);
     assert_eq!(code, Some(1), "{json}");
     let refused = beta_of(&json);
-    assert_eq!(refused["answer"], "refused", "{json}");
+    assert_eq!(refused["error"]["kind"], "refused", "{json}");
     let words = refused.to_string();
     assert!(words.contains(LAPTOP) && words.contains(STUDIO), "{words}");
 

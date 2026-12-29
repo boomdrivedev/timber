@@ -361,7 +361,7 @@ fn the_settings_that_name_outputs(rig: &dyn TargetRig) {
 }
 
 /// A table is given back as written where nothing runs its installation and
-/// where a kind or a schedule does; and where a CI service does, each key that
+/// where a kind, a schedule or a preview does; and where a CI service does, each key that
 /// is written is there as written.
 fn the_settings_that_the_target_is_handed(rig: &dyn TargetRig) {
     let service = rig.credentials_given_by();
@@ -376,6 +376,7 @@ fn the_settings_that_the_target_is_handed(rig: &dyn TargetRig) {
             None,
             Some(AppliedBy::Kind(name.clone())),
             Some(AppliedBy::Schedule(name.clone())),
+            Some(AppliedBy::Preview(name.clone())),
         ] {
             assert_eq!(handed(runs.clone()), table, "run by {runs:?}");
         }
@@ -387,7 +388,7 @@ fn the_settings_that_the_target_is_handed(rig: &dyn TargetRig) {
 }
 
 /// The CI service that the rig names gives the credentials, and no other
-/// service, no kind and no schedule does, one of the same name among them;
+/// service, no kind, no schedule and no preview does, one of the same name among them;
 /// where the rig names none, nothing that runs an installation gives them.
 fn who_gives_the_credentials(rig: &dyn TargetRig) {
     let gives = |runs: AppliedBy| {
@@ -406,7 +407,8 @@ fn who_gives_the_credentials(rig: &dyn TargetRig) {
     for runs in [
         AppliedBy::Ci(format!("another-{name}")),
         AppliedBy::Kind(name.clone()),
-        AppliedBy::Schedule(name),
+        AppliedBy::Schedule(name.clone()),
+        AppliedBy::Preview(name),
     ] {
         assert!(!gives(runs.clone()), "{runs:?} gives the credentials");
     }

@@ -55,18 +55,19 @@ fn from_ci(check: &str) -> RequiredClaim {
             checks: vec![Check::new(check)],
             root: None,
             installations: None,
+            machines: None,
         }],
         ..world::required_check(check)
     }
 }
 
 /// `channel`, moved by `chuck`, requiring each of `checks` from `ci`.
-fn requires(world: &World, channel: &ChannelId, bound_to: Option<&str>, checks: &[&str]) {
+fn requires(world: &World, channel: &ChannelId, promotes_from: Option<&str>, checks: &[&str]) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: checks.iter().map(|c| from_ci(c)).collect(),
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -577,6 +578,7 @@ fn only_qualify_asks_the_landing_for_a_check() {
     let (world, _) = grown(0);
     stable_on(&world, vec![from_ci(LOAD)], true);
     let revision = world.next("feat: lib grows again");
+    world.made_at(&revision, &["lib-pack", "lib-docs"]);
     let publish = timber_core::Ask {
         revision: revision.clone(),
         signer: SignerId::new(GATE),

@@ -275,7 +275,7 @@ fn actions_an_installation_a_host_applies() {
 #[test]
 fn actions_a_releases_credential_is_the_jobs_token() {
     let mut world = World::new();
-    let settings = json!({ "credential": "TIMBER_RELEASES", "assets": [] });
+    let settings = json!({ "credential": "TIMBER_RELEASES", "files": [] });
     installed(
         &world,
         installation(

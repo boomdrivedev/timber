@@ -20,6 +20,7 @@ use super::scripted::{Asked, Held, Scripted, CLOCK};
 use super::*;
 use crate::credentials::file::stand_in::given as handing;
 use crate::profiles::target::adapter::definition::Typed;
+use crate::profiles::target::adapter::proof::proven;
 use crate::profiles::target::adapter::table::Table;
 use crate::profiles::target::adapter::{self, Adapter};
 use crate::profiles::target::{read_shipped, Reaching};
@@ -145,6 +146,10 @@ impl Store for Aliased {
         let to = self.aliases.borrow().get(digest).cloned();
         self.store.read(to.as_ref().unwrap_or(digest))
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        let to = self.aliases.borrow().get(digest).cloned();
+        self.store.bytes_of(to.as_ref().unwrap_or(digest))
+    }
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.store.versions(ecosystem, name)
     }
@@ -156,9 +161,9 @@ impl Store for Aliased {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.store.remove_cache_entry(build, at)
+        self.store.remove_cache_entry(build, listed)
     }
 }
 
@@ -268,7 +273,8 @@ impl World {
         store
             .name(&version_name(&component, &tag), &digest, None)
             .unwrap();
-        Verified::new(digest, version, tag, Source::new(Seam::Store, "fake"))
+        let store = Source::new(Seam::Store, "fake");
+        proven(Verified::new(digest, version, tag, store))
     }
 
     /// Version `version` of the component published, and GitHub holding
@@ -469,6 +475,7 @@ mod reads {
                 store: Source::new(Seam::Store, "first"),
                 notes: None,
                 link: None,
+                outputs: vec![],
             }),
         )
         .unwrap();
@@ -1648,12 +1655,12 @@ mod group {
                 .insert(digest.clone(), published.index().clone());
             let name = version_name(&ComponentName::new(COMPONENT), published.tag());
             store.name(&name, digest, Some(published.index())).unwrap();
-            Verified::new(
+            proven(Verified::new(
                 digest.clone(),
                 published.version().clone(),
                 published.tag(),
                 Source::new(Seam::Store, "fake"),
-            )
+            ))
         }
 
         /// The target is pushed to, handed the head at desired, so `head`
@@ -1889,12 +1896,12 @@ mod stores {
             },
             Ok(repository()),
         );
-        let handed = Verified::new(
+        let handed = proven(Verified::new(
             published.index().clone(),
             published.version().clone(),
             published.tag(),
             Source::new(Seam::Store, "first"),
-        );
+        ));
         let before = first.calls().len();
         target.apply(&github(), &handed, &given()).unwrap();
         let read: Vec<Value> = first.calls()[before..]

@@ -3,7 +3,7 @@
 ## Purpose
 How a landing of `main` becomes a release of timber: the repository keeps
 the pool's workflows and `timber.yml` alone, main's gate builds each
-archive on timber's Actions pool, the pool pushes
+archive on timber's Actions pool (off since 28 December 2026), the pool pushes
 each build's cache entry to timber's store, timber's policy names the
 components and what accepts a version, `timber.yml`'s job publishes and
 follows each landing, and timber's GitHub release follows `beta`.
@@ -52,12 +52,13 @@ task is missing or reads outside its component's paths.
 ### Requirement: Each archive is built on its own system
 
 `cli:dist-<system>`, for `x86_64-linux`, `aarch64-linux` and
-`aarch64-darwin`, SHALL build `timber` with `cargo zigbuild --release
---locked` for its system's target in a target folder of its own, and
-pack it alone into `timber-<system>.tar.gz`. Each SHALL refuse another
-system, naming both, and pack nothing. Each SHALL fail unless the binary
-prints its tree line and, on Linux, asks for no program interpreter,
-or, on macOS, links no library outside `/usr/lib` and `/System`.
+`aarch64-darwin`, SHALL build `timber` and `docker-credential-timber`
+with `cargo zigbuild --release --locked` for its system's target in a
+target folder of its own, and pack them alone into
+`timber-<system>.tar.gz`. Each SHALL refuse another system, naming both,
+packing nothing. Each SHALL fail unless both print one tree line and, on
+Linux, ask for no program interpreter, or, on macOS, link no library
+outside `/usr/lib` and `/System`.
 
 #### Scenario: Another system
 
@@ -67,22 +68,22 @@ or, on macOS, links no library outside `/usr/lib` and `/System`.
 #### Scenario: A Linux archive
 
 - **WHEN** `cli:dist-x86_64-linux` runs on an `x86_64` Linux runner that proto alone set up from `.prototools`
-- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` alone, which asks for no program interpreter and whose `timber --version` begins `timber tree ` and the tree id of the checkout's files
+- **THEN** `timber-x86_64-linux.tar.gz` holds `timber` and `docker-credential-timber` alone, neither asking for a program interpreter, `timber --version` beginning `timber tree ` and the tree id of the checkout's files, and `docker-credential-timber version` beginning `docker-credential-timber tree ` and the same tree id
 
 #### Scenario: The macOS archive
 
 - **WHEN** `cli:dist-aarch64-darwin` runs on an Apple-silicon Mac
-- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, and whose `timber --version` begins `timber tree ` and the tree id of the checkout's files
+- **THEN** `timber-aarch64-darwin.tar.gz` holds `timber` and `docker-credential-timber` alone, whose `otool -L` names only libraries under `/usr/lib` and `/System`, `timber --version` beginning `timber tree ` and the tree id of the checkout's files, and `docker-credential-timber version` beginning `docker-credential-timber tree ` and the same tree id
 
 #### Scenario: Two commits of the same files
 
 - **WHEN** `cli:dist-<system>` builds one checkout at a commit, and builds it again from nothing at a later commit of the same files
-- **THEN** the two binaries are the same, byte for byte
+- **THEN** each of the two programs is the same in both archives, byte for byte
 
 #### Scenario: A macOS binary that links a library of Nix
 
-- **WHEN** the `timber` that `cli:dist-aarch64-darwin` built links a library under `/nix/store`
-- **THEN** it exits non-zero, naming the library, and packs nothing
+- **WHEN** the `timber` or the `docker-credential-timber` that `cli:dist-aarch64-darwin` built links a library under `/nix/store`
+- **THEN** it exits non-zero, naming the binary and the library, and packs nothing
 
 ### Requirement: Main's gate requires the archives, built on the pool
 
@@ -95,7 +96,7 @@ alone, so no archive is built on deneb. A bolt's gate departs from
 
 #### Scenario: The policy
 
-- **WHEN** `root:release` reads `.config/sluice.toml`
+- **WHEN** the tasks are on, and `root:release` reads `.config/sluice.toml`
 - **THEN** `main` requires each output's task, `site:release` among them, `bolt/*` requires none of them, and both name the same system for each, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
 
 #### Scenario: A dist task deneb could take
@@ -110,13 +111,27 @@ alone, so no archive is built on deneb. A bolt's gate departs from
 
 #### Scenario: Main's gate that builds no macOS archive
 
-- **WHEN** `[branches.main]` does not require `cli:dist-aarch64-darwin`
+- **WHEN** the tasks are on, and `[branches.main]` does not require `cli:dist-aarch64-darwin`
 - **THEN** `root:release` fails, naming `main`, `cli:dist-aarch64-darwin` and `timber-aarch64-darwin.tar.gz`
 
 #### Scenario: A bolt's archive on another system than main's
 
 - **WHEN** `[branches."bolt/*".systems_for]` runs `cli:dist-x86_64-linux` on `macos-arm64`
 - **THEN** `root:release` fails, naming `bolt/*`, `cli:dist-x86_64-linux`, `macos-arm64` and `linux-x64`
+
+### Requirement: Main's gate leaves the pool's builds out until GitHub's jobs run
+
+Each `cli:dist-<system>` and `site:release` is off in `main`'s gate since
+28 December 2026: GitHub's jobs can't fetch moon's plugins at their old
+address. Until a Sluice that gives the new address runs in those jobs,
+`main` SHALL hold them as comments, `root:release` SHALL ask `main` for
+none, and their systems, pool and signer SHALL stay declared. They come
+back all together.
+
+#### Scenario: The tasks are off
+
+- **WHEN** the tasks are comments in `[branches.main]`, and `root:release` reads `.config/sluice.toml`
+- **THEN** it fails on no task that `main` does not require, and still fails on one whose system is another
 
 ### Requirement: A version is accepted on the pool's verdicts of the archives
 
@@ -194,7 +209,7 @@ main's gate built. `stable` SHALL stay as timber gives it.
 
 #### Scenario: An archive left off the release
 
-- **WHEN** `target.github_release` names `assets = ["timber-x86_64-linux.tar.gz"]`
+- **WHEN** `target.github_release` names `files = ["timber-x86_64-linux.tar.gz"]`
 - **THEN** `root:release` fails, naming `timber-aarch64-linux.tar.gz`
 
 ### Requirement: The pool's checks job pushes each archive's cache entry by timber's action

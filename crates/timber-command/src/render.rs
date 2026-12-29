@@ -5,15 +5,17 @@
 //! person reads a time in UTC, one attestation told by the signer
 //! that made it, a change of who signs a channel that waits
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
-//! and each key that an older revision's policy was read without
-//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! each key that an older revision's policy was read without
+//! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused),
+//! and how long cache entries are kept
+//! (a-length-of-time-is-a-whole-number-and-one-unit).
 
 use std::io::{self, Write};
 
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::{answer_json, Told, Waits};
-use timber_seams::{printable, SeamError, SeamResult, UnknownKey};
+use timber_seams::{printable, Keeping, SeamError, SeamResult, UnknownKey};
 use weir_resident::store::DriveId;
 
 /// An answer.
@@ -53,6 +55,28 @@ pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
     codes.into_iter().max_by_key(|c| rank(*c)).unwrap_or(OK)
 }
 
+/// How long cache entries are kept from their push, as the policy file
+/// writes a length of time, and whether the givens or the file says so.
+pub fn kept(out: &mut dyn Write, keeping: &Keeping) -> io::Result<()> {
+    writeln!(
+        out,
+        "cache entries are kept {} from their push ({})",
+        length_of_time(keeping.seconds),
+        if keeping.given { "given" } else { "written" }
+    )
+}
+
+/// `seconds` as a whole number and the largest of `d`, `h`, `m` and `s`
+/// that holds it whole, and no time as `0s`; never as weeks, so `30d` and
+/// `7d` are shown in one unit.
+pub(crate) fn length_of_time(seconds: u64) -> String {
+    let (unit, of_unit) = [('d', 86_400), ('h', 3_600), ('m', 60)]
+        .into_iter()
+        .find(|(_, of_unit)| seconds > 0 && seconds.is_multiple_of(*of_unit))
+        .unwrap_or(('s', 1));
+    format!("{}{unit}", seconds / of_unit)
+}
+
 /// `answer` as one JSON document, in the core's one form.
 pub fn json<T: Serialize>(out: &mut dyn Write, answer: &SeamResult<T>) -> io::Result<()> {
     document(out, &answer_json(answer))
@@ -60,15 +84,47 @@ pub fn json<T: Serialize>(out: &mut dyn Write, answer: &SeamResult<T>) -> io::Re
 
 /// `answer` as one JSON document, as [`json`] writes it, with the drive
 /// whose store the command read or recorded in as its member `drive`
-/// where its binding was made ([`in_drive`]).
-pub fn json_in<T: Serialize>(
+/// where its binding was made ([`in_drive`]), and the words of each
+/// store's head its writes left out of the ledger as its member
+/// `warnings` where there are any ([`with_warnings`]).
+pub fn json_warned<T: Serialize>(
     out: &mut dyn Write,
     answer: &SeamResult<T>,
     drive: Option<&DriveId>,
+    warnings: &[String],
 ) -> io::Result<()> {
     let mut value = answer_json(answer);
     in_drive(&mut value, drive);
+    with_warnings(&mut value, warnings);
     document(out, &value)
+}
+
+/// `warnings`, the words of each store's head an act's writes left out of
+/// the trust domain's ledger, set as the member `warnings` of its JSON
+/// document `value`; none where there are none
+/// (each-store-writes-its-signed-head-into-the-ledger).
+pub fn with_warnings(value: &mut Value, warnings: &[String]) {
+    if !warnings.is_empty() {
+        value["warnings"] = Value::from(warnings.to_vec());
+    }
+}
+
+/// Each of `warnings` on a line of its own after `warning: `, after an
+/// act's answer and before its drive's line.
+pub fn warning_lines(out: &mut dyn Write, warnings: &[String]) -> io::Result<()> {
+    for warning in warnings {
+        writeln!(out, "warning: {warning}")?;
+    }
+    Ok(())
+}
+
+/// The words of each store's head the act of `binding` left out of the
+/// ledger; none where no binding was made.
+pub fn warnings_of(binding: &SeamResult<crate::Binding>) -> Vec<String> {
+    binding
+        .as_ref()
+        .map(crate::Binding::head_warnings)
+        .unwrap_or_default()
 }
 
 /// `value`, one JSON document, written as every command writes one.
@@ -96,31 +152,15 @@ pub fn drive_line(out: &mut dyn Write, drive: Option<&DriveId>) -> io::Result<()
     }
 }
 
-/// `not` as a person reads it: timber's reason on one line, [`printable`]
-/// since it can name what came from outside, then the source's own words on a
-/// line of their own, unchanged
+/// `not` as a person reads it: the `message` of its JSON, timber's own
+/// lines after `indent`, [`printable`] since they can name what came from
+/// outside, and the source's own words unchanged
 /// (absent-refused-and-unreadable-are-three-answers).
 pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()> {
-    let mut reason = not.clone();
-    let said = match &mut reason {
-        SeamError::Absent(_) => None,
-        SeamError::Refused(r) => r.said.take(),
-        SeamError::Unreadable(u) => u.said.take(),
-    };
-    writeln!(out, "{indent}{}", printable(&reason.to_string()))?;
-    if let Some(said) = said {
-        out.write_all(said.as_bytes())?;
-        if !said.ends_with('\n') {
-            writeln!(out)?;
-        }
-    }
-    if let SeamError::Refused(r) = not {
-        if let Some(words) = &r.unrecorded {
-            writeln!(
-                out,
-                "{indent}the drive store did not record the refusal: {words}"
-            )?;
-        }
+    let message = not.message_under(indent);
+    out.write_all(message.as_bytes())?;
+    if !message.ends_with('\n') {
+        writeln!(out)?;
     }
     Ok(())
 }
@@ -128,7 +168,8 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
 /// `told` on one line: its kind, the check of a verdict or the
 /// installation of a report, the digest it is attached to and the
 /// provenance it was carried in, the named signer that made it or the
-/// signers checked where none did, and whether it counts
+/// signers checked where none did, and whether it counts, with what it names and
+/// what it was read for where its names are why it does not
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
 pub fn told(told: &Told) -> String {
     let kind = told
@@ -156,9 +197,12 @@ pub fn told(told: &Told) -> String {
     } else {
         "kept, does not count"
     };
+    let why = told
+        .is_misnamed()
+        .map_or_else(String::new, |misnamed| format!(": {misnamed}"));
     // Whoever made the claim chose the names in it.
     printable(&format!(
-        "{kind}{of} on {}{carried}: {made}; {counts}",
+        "{kind}{of} on {}{carried}: {made}; {counts}{why}",
         told.on
     ))
 }
@@ -246,7 +290,7 @@ pub fn ids<T: std::fmt::Display>(ids: &[T]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{ClaimKind, Digest, InstallationName, SignerId};
+    use timber_seams::{ClaimKind, Digest, InstallationName, Seam, SignerId, Source, Why};
 
     use super::*;
 
@@ -262,6 +306,74 @@ mod tests {
             counts,
             checked: vec![SignerId::new("deployer"), SignerId::new("gate")],
             carried_in: None,
+            misnamed: None,
+        }
+    }
+
+    /// A claim whose signer is listed and which names another repository says
+    /// so on its line: what it names, and what it was read for.
+    #[test]
+    fn names_that_count_for_nothing_are_told_on_the_claims_line() {
+        let another = Told {
+            misnamed: Some(timber_seams::Misnamed::Repository {
+                named: timber_seams::Address::parse("https://github.com/acme/site").unwrap(),
+                read_for: "https://github.com/acme/shop".into(),
+            }),
+            ..report(Some("deployer"), false)
+        };
+        let line = told(&another);
+        assert!(
+            line.contains("made by deployer; kept, does not count: the report"),
+            "{line}"
+        );
+        for repository in ["acme/site", "acme/shop"] {
+            assert!(line.contains(repository), "{line}");
+        }
+        assert_eq!(line.lines().count(), 1);
+    }
+
+    #[test]
+    fn length_of_time_keeping_is_shown_in_the_largest_unit_that_holds_it() {
+        for (seconds, shown) in [
+            (2_592_000, "30d"),
+            (129_600, "36h"),
+            (5_400, "90m"),
+            (1, "1s"),
+            (0, "0s"),
+            (604_800, "7d"),
+        ] {
+            assert_eq!(length_of_time(seconds), shown);
+        }
+    }
+
+    /// The text of an answer that is not one is the `message` of its JSON,
+    /// ended with a line's end, and an indent stands before timber's own
+    /// lines alone.
+    #[test]
+    fn error_form_text_is_the_message_of_the_json() {
+        let store = Source::new(Seam::Store, "fake");
+        for said in [None, Some("denied\nby rule 4"), Some("denied\n")] {
+            let mut refused = SeamError::refused(&store, Why::Said, said.map(Into::into));
+            if let SeamError::Refused(r) = &mut refused {
+                r.unrecorded = Some("disk full".into());
+            }
+            let text = |indent: &str, answer: &SeamError| {
+                let mut out = Vec::new();
+                not(&mut out, indent, answer).unwrap();
+                String::from_utf8(out).unwrap()
+            };
+            let json = answer_json::<()>(&Err(refused.clone()));
+            let message = json["error"]["message"].as_str().unwrap();
+            assert_eq!(text("", &refused), format!("{message}\n"));
+            let words = said.map_or(String::new(), |s| format!("{}\n", s.trim_end()));
+            assert_eq!(
+                text("  ", &refused),
+                format!(
+                    "  the store (fake) refused: {}\n{words}  \
+                     the drive store did not record the refusal: disk full\n",
+                    Why::Said
+                )
+            );
         }
     }
 

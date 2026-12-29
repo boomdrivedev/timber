@@ -28,6 +28,7 @@ use timber_core::after::{follow, After, FollowAsk, Follows};
 use timber_core::{follow_publish, FollowPublish, PublishFollowed};
 use timber_seams::{Branch, ChannelId, ComponentName, SeamError, SeamResult, Version};
 
+use crate::commands::asked::{self, Moves};
 use crate::commands::{now, promote};
 use crate::{render, unsigned, Binding};
 
@@ -81,10 +82,13 @@ pub fn run(
 ) -> i32 {
     let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        render::json_in(out, &answer, drive)
+        render::json_warned(out, &answer, drive, &warnings)
     } else {
-        text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        text(out, &answer)
+            .and_then(|()| render::warning_lines(out, &warnings))
+            .and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(followed) => render::worst(
@@ -103,14 +107,21 @@ fn ask(args: &FollowArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
     let component = args.component.as_ref().map(ComponentName::new);
-    match &args.version {
+    let version = args.version.as_ref().map(Version::new);
+    let moves = Moves {
+        component: component.as_ref(),
+        version: version.as_ref(),
+        ..Moves::default()
+    };
+    asked::moves(binding, &history, &branch, moves)?;
+    match version {
         Some(version) => follow_publish(
             &binding.seams,
             &history,
             &FollowPublish {
                 branch,
                 component,
-                version: Version::new(version),
+                version,
                 signer,
                 at: now(),
             },
@@ -232,6 +243,7 @@ mod tests {
                 )),
                 waits: None,
                 unknown_keys: keys.to_vec(),
+                stands: None,
             };
             let id = ChannelId::new(Some(ComponentName::new("lib")), stable);
             vec![(id, Ok(After::Promoted(there)))]

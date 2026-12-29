@@ -6,7 +6,15 @@
 //! checkout's repository, or for the one that a bump's commit names,
 //! opened and never made. The core names the
 //! binding's own store [`BOUND`], for a version no record names, and the
-//! opener opens it as the binding bound it.
+//! opener opens it as the binding bound it. Opened for its cache, as the
+//! carry after a move opens the store a record names, a registry is bound
+//! for the build profile's cache repository as well, and nothing is put
+//! there (a-published-version-stays-where-it-was-published,
+//! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+//! Each registry it opens, for its cache or not, the binding's own among
+//! them, signs in as the binding does: as the job or the attached host at
+//! the cloud's own registry's host, and through the host's Docker configuration at every
+//! other (docker-credential-timber-signs-in-to-the-clouds-registry).
 
 use std::path::Path;
 
@@ -14,17 +22,20 @@ use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source, Store, S
 
 use super::layout::Layout;
 use super::registry::Registry;
-use super::End;
+use super::{End, SignIn};
 use crate::bindings::Table;
+use crate::profiles;
 
 /// The opener of each store a record names, for the repository the
 /// checkout is of as the binding answered it, its absent or unreadable
 /// answer kept as a registry bound for it keeps it
-/// (one-serving-process-answers-a-host).
+/// (one-serving-process-answers-a-host), and the sign-in each registry
+/// it opens signs in with.
 #[derive(Clone)]
 pub struct Recorded {
     repository: SeamResult<RepositoryName>,
     own: Option<Result<Table, SeamError>>,
+    sign_in: SignIn,
     end: End,
 }
 
@@ -35,8 +46,15 @@ impl Recorded {
         Recorded {
             repository,
             own: None,
+            sign_in: SignIn::default(),
             end: End::default(),
         }
+    }
+
+    /// The opener signing in each registry it opens, the binding's own
+    /// and each a record names, as `sign_in` says.
+    pub fn signing_in(self, sign_in: SignIn) -> Recorded {
+        Recorded { sign_in, ..self }
     }
 
     /// The opener of stores whose every read is over by `end`.
@@ -57,7 +75,8 @@ impl Recorded {
 
 impl Recorded {
     /// `registry <host>/<root>`, the registry and root it names, bound
-    /// for `repository`, which no binding makes; `layout <path>`, the
+    /// for `repository`, and for the build profile `build` where one is
+    /// given, which no binding makes; `layout <path>`, the
     /// layout at the path, opened and never made, so one that is not
     /// there is unreadable naming it; [`BOUND`], the binding's own store,
     /// opened and never made, where the opener binds one; and any other
@@ -66,11 +85,12 @@ impl Recorded {
         &self,
         store: &Source,
         repository: SeamResult<RepositoryName>,
+        build: Option<&str>,
     ) -> SeamResult<Box<dyn Store>> {
         let text = store.profile.as_str();
         if let (Seam::Store, BOUND, Some(own)) = (store.seam, text, &self.own) {
             let table = own.as_ref().map_err(Clone::clone)?;
-            return super::opened(table, repository, self.end);
+            return super::opened(table, build, repository, &self.sign_in, self.end);
         }
         let other = |said: String| {
             SeamError::unreadable(
@@ -91,9 +111,11 @@ impl Recorded {
                     SeamError::Refused(r) => other(r.said.unwrap_or_else(|| r.why.to_string())),
                     not => not,
                 })?;
-                Ok(Box::new(
-                    registry.for_repository(repository).ending(self.end),
-                ))
+                let registry = registry
+                    .for_repository(repository)
+                    .signing_in(&self.sign_in)
+                    .ending(self.end);
+                Ok(Box::new(registry.bound_for_any(build, false)?))
             }
             Some(("layout", at)) if Path::new(at).is_absolute() => {
                 Ok(Box::new(Layout::open(at)?.ending(self.end)))
@@ -110,11 +132,23 @@ impl Recorded {
 
 impl Stores for Recorded {
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
-        self.bound_for(store, self.repository.clone())
+        self.bound_for(store, self.repository.clone(), None)
     }
 
     fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
-        self.bound_for(store, Ok(repository.clone()))
+        self.bound_for(store, Ok(repository.clone()), None)
+    }
+
+    /// The store `store` names as [`Recorded::open`] opens it, a registry
+    /// and the binding's own bound for the build profile's cache
+    /// repository, putting nothing there; a layout holds every name as
+    /// written.
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.bound_for(
+            store,
+            self.repository.clone(),
+            Some(profiles::build::name()),
+        )
     }
 }
 
@@ -122,8 +156,11 @@ impl Stores for Recorded {
 mod tests {
     use timber_seams::{ComponentName, Held, IndexMeta, Manifest, Name, Version};
 
-    use super::super::registry::stub::{Behaviour, Stub};
+    use super::super::registry::stand_ins::{audiences, basic, passwords, realm, signed_in};
+    use super::super::registry::stub::{Asks, Behaviour, Stub};
+    use super::super::registry::under_docker_config;
     use super::*;
+    use crate::profiles::drive_store::drive::job::stand_ins::token_endpoint;
 
     fn acme_site() -> SeamResult<RepositoryName> {
         Ok(RepositoryName {
@@ -252,6 +289,54 @@ mod tests {
         assert!(!path.exists(), "the open made {}", path.display());
     }
 
+    /// A record names `registry localhost:<port>/r1`, the checkout is
+    /// `Acme/Site` and the build profile `moon`: opened for its cache, a
+    /// cache entry's name is resolved in `r1/acme/site/cache/moon`, and
+    /// no repository is made there.
+    #[test]
+    fn a_recorded_registry_opened_for_its_cache_resolves_in_its_cache_repository() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let store = Recorded::new(acme_site())
+            .cache_of(&named(&format!("registry {}", stub.repository("r1"))))
+            .unwrap();
+        assert!(matches!(
+            store.resolve(&Name::new("cache/b7e1")),
+            Err(SeamError::Absent(_))
+        ));
+        let asked = stub.asked();
+        assert!(
+            asked
+                .iter()
+                .any(|a| a.path == "/v2/r1/acme/site/cache/moon/manifests/b7e1"),
+            "the entry's name was not resolved in the cache repository: {asked:?}"
+        );
+        for asked in &asked {
+            assert!(
+                asked.method == "GET" || asked.method == "HEAD",
+                "the open for the cache wrote: {asked:?}"
+            );
+            assert!(
+                asked
+                    .repository()
+                    .is_some_and(|r| r.starts_with("r1/acme/site")),
+                "{asked:?}"
+            );
+        }
+        assert!(stub.repositories().is_empty(), "a repository was made");
+    }
+
+    /// A record names the store `tape /dev/st0`: opened for its cache, it
+    /// is unreadable naming it, and no other store is asked.
+    #[test]
+    fn a_record_of_no_form_opened_for_its_cache_is_unreadable() {
+        let not = Recorded::new(acme_site())
+            .cache_of(&named("tape /dev/st0"))
+            .err()
+            .expect("tape /dev/st0 opened");
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        assert!(said(not).contains("tape /dev/st0"));
+    }
+
     #[test]
     fn a_store_of_no_form_is_unreadable_naming_it() {
         for text in [
@@ -266,5 +351,168 @@ mod tests {
             assert!(matches!(not, SeamError::Unreadable(_)), "{text}: {not:?}");
             assert!(said(not).contains(text), "the answer names no {text}");
         }
+    }
+
+    /// A stub that asks a `Bearer` token of the realm served at `realm`.
+    fn asking(realm: u16) -> Stub {
+        Stub::start(
+            Behaviour {
+                asks: Some(Asks::TokenOf(realm)),
+                ..Behaviour::default()
+            },
+            &[],
+        )
+    }
+
+    /// A registry a record names at the hosted host and the binding's own
+    /// store there, each opened by `open`, read `name` with the job's
+    /// identity token, asked once for each of `repositories`, and send no
+    /// password the Docker configuration holds for that host.
+    fn signs_in_as_the_job(
+        open: impl Fn(&Recorded, &Source) -> SeamResult<Box<dyn Store>>,
+        name: &str,
+        repositories: &[&str],
+    ) {
+        let (cloud, asked) = realm();
+        let stub = asking(cloud);
+        let endpoint = token_endpoint();
+        let sign_in = signed_in(&endpoint, cloud, &stub);
+        let login = passwords(&[&stub]);
+        let own = Table::given(
+            Path::new("/config/timber/config.toml"),
+            "store",
+            "registry",
+            stub.repository("r1").into(),
+        );
+        let opener = Recorded::new(acme_site())
+            .binding(Ok(own))
+            .signing_in(sign_in);
+        for store in [
+            named(&format!("registry {}", stub.repository("r1"))),
+            named(BOUND),
+        ] {
+            let store = open(&opener, &store).unwrap();
+            let read = under_docker_config(login.path(), || store.resolve(&Name::new(name)));
+            assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+        }
+
+        let realmed = asked.lock().unwrap().clone();
+        let scopes: Vec<_> = realmed.iter().map(|ask| ask.field("scope")).collect();
+        let each: Vec<_> = repositories
+            .iter()
+            .map(|r| Some(format!("repository:{r}:pull")))
+            .collect();
+        assert_eq!(scopes, [each.clone(), each].concat(), "{realmed:#?}");
+        for (n, ask) in realmed.iter().enumerate() {
+            assert_eq!(ask.method, "POST", "{ask:?}");
+            assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+            assert_eq!(ask.field("refresh_token"), Some(format!("id-{}", n + 1)));
+        }
+        assert_eq!(
+            audiences(&endpoint),
+            vec![format!("http://127.0.0.1:{cloud}"); realmed.len()]
+        );
+        let sent = stub.asked();
+        assert!(
+            sent.iter().all(|a| !a
+                .authorization
+                .as_deref()
+                .is_some_and(|g| g.starts_with("Basic "))),
+            "a password was sent: {sent:#?}"
+        );
+    }
+
+    #[test]
+    fn a_recorded_registry_at_the_hosted_host_signs_in_as_the_job() {
+        signs_in_as_the_job(
+            |opener, store| opener.open(store),
+            "v0.1.0",
+            &["r1/acme/site"],
+        );
+    }
+
+    #[test]
+    fn a_recorded_registry_opened_for_its_cache_at_the_hosted_host_signs_in_as_the_job() {
+        signs_in_as_the_job(
+            |opener, store| opener.cache_of(store),
+            "cache/b7e1",
+            &["r1/acme/site", "r1/acme/site/cache/moon"],
+        );
+    }
+
+    // Requirement: A record's store keeps its sign-in and its end together
+
+    #[test]
+    fn a_store_opened_with_a_sign_in_and_an_end_keeps_both() {
+        for over in [false, true] {
+            let (cloud, asked) = realm();
+            let stub = asking(cloud);
+            let endpoint = token_endpoint();
+            let own = Table::given(
+                Path::new("/config/timber/config.toml"),
+                "store",
+                "registry",
+                stub.repository("r1").into(),
+            );
+            let limit = std::time::Duration::from_secs(if over { 0 } else { 60 });
+            let opener = Recorded::new(acme_site())
+                .binding(Ok(own))
+                .signing_in(signed_in(&endpoint, cloud, &stub))
+                .ending(End::after(limit));
+            let recorded = format!("registry {}", stub.repository("r1"));
+            for (n, store) in [BOUND, recorded.as_str()].into_iter().enumerate() {
+                // A read of a Docker configuration fails this test by
+                // itself, since it names none.
+                let read = opener
+                    .open(&named(store))
+                    .unwrap()
+                    .resolve(&Name::new("v0.1.0"));
+                if over {
+                    let Err(SeamError::Unreadable(not)) = read else {
+                        panic!("{store} answered {read:?} past its end")
+                    };
+                    let words = not.said.unwrap();
+                    assert!(words.contains("its time was over"), "{words}");
+                } else {
+                    assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+                    let token = asked.lock().unwrap()[n].field("refresh_token");
+                    assert_eq!(token, Some(format!("id-{}", n + 1)));
+                }
+            }
+            let count = if over { 0 } else { 2 };
+            assert_eq!(audiences(&endpoint).len(), count);
+            assert_eq!(asked.lock().unwrap().len(), count);
+            assert_eq!(stub.asked().is_empty(), over);
+        }
+    }
+
+    #[test]
+    fn a_recorded_registry_at_another_host_signs_in_as_before() {
+        let (cloud, at_cloud) = realm();
+        let hosted = asking(cloud);
+        let (other_realm, asked) = realm();
+        let other = asking(other_realm);
+        let endpoint = token_endpoint();
+        let sign_in = signed_in(&endpoint, cloud, &hosted);
+        let login = passwords(&[&hosted, &other]);
+        let store = Recorded::new(acme_site())
+            .signing_in(sign_in)
+            .open(&named(&format!("registry {}", other.repository("r1"))))
+            .unwrap();
+        let read = under_docker_config(login.path(), || store.resolve(&Name::new("v0.1.0")));
+        assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+
+        let realmed = asked.lock().unwrap().clone();
+        assert_eq!(realmed.len(), 1, "{realmed:#?}");
+        assert_eq!(realmed[0].method, "GET");
+        assert_eq!(
+            realmed[0].authorization.as_deref(),
+            Some(format!("Basic {}", basic()).as_str())
+        );
+        assert!(
+            audiences(&endpoint).is_empty(),
+            "an identity token was asked"
+        );
+        assert!(at_cloud.lock().unwrap().is_empty());
     }
 }

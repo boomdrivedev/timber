@@ -16,21 +16,25 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use timber_core::{origin, place, serves, History, Layouts, RepositoryName};
-use timber_seams::{Seam, SeamError, SeamResult, Source};
+use timber_seams::domain::KeyLine;
+use timber_seams::{Seam, SeamError, SeamResult, Signer, SignerId, Source};
 use weir_resident::store::DriveId;
 
 use super::Bind;
 use crate::bindings::{self, For};
+use crate::profiles::domain::LocalLedger;
 use crate::profiles::drive_store::drive::open::local;
 use crate::profiles::drive_store::drive::reach::Reaching;
+use crate::profiles::signer;
 use crate::version;
 use crate::Binding;
 
@@ -147,7 +151,62 @@ impl Host {
                 accounts: self.accounts(),
                 job: None,
                 start: crate::profiles::drive_store::drive::client::detached(self.state.clone()),
+                cloud: None,
+                run_registry: None,
             },
+        )
+    }
+
+    /// The ledger of this host's own trust domain, not yet opened.
+    pub fn ledger(&self) -> LocalLedger {
+        LocalLedger::under(self.data_folder().as_deref(), &self.state)
+    }
+
+    /// The host's signer, by which each store's head is signed, and the
+    /// identity it signs as: the one `[signing]` names, or the given host key,
+    /// which this does not make.
+    pub fn signer(&self) -> SeamResult<(SignerId, Box<dyn Signer>)> {
+        let (signing, sigstore) = self.signing()?;
+        let instance = signer::instance(&self.config, sigstore.as_ref())?;
+        Ok((signing.signer(), signer::head_signer(&signing, &instance)))
+    }
+
+    /// The name this host signs as and its key's public half, the given key
+    /// made where none is there, as `timber init` registers it; none where
+    /// it signs with a key service's key or none ([`signer::own_key`]).
+    pub fn own_key(&self) -> SeamResult<Option<(SignerId, KeyLine)>> {
+        signer::own_key(&self.signing()?.0)
+    }
+
+    /// Why this host signs no store's head ([`signer::signs_no_head`]); none
+    /// where its key signs one.
+    pub fn signs_no_head(&self) -> SeamResult<Option<String>> {
+        Ok(signer::signs_no_head(&self.signing()?.0))
+    }
+
+    /// What this host signs with, and the Sigstore instance its file names.
+    fn signing(&self) -> SeamResult<(signer::Signing, Option<signer::Sigstore>)> {
+        let bound = bindings::read(&self.config, self.home.as_deref())?;
+        let signing = match bound.signing {
+            Some(signing) => signing,
+            None => {
+                let data = self.data_folder().ok_or_else(|| {
+                    SeamError::absent(
+                        &source(&self.config),
+                        "binding of the signer: neither XDG_DATA_HOME nor HOME is set to place the host's key",
+                    )
+                })?;
+                signer::given(&data)?
+            }
+        };
+        Ok((signing, bound.sigstore))
+    }
+
+    /// The user's data directory, if a variable places it.
+    fn data_folder(&self) -> Option<PathBuf> {
+        bindings::data(
+            self.data.as_deref().map(Path::as_os_str),
+            self.home.as_deref(),
         )
     }
 
@@ -176,7 +235,7 @@ pub fn state(xdg_state_home: Option<&OsStr>, home: Option<&Path>) -> Option<Path
 
 /// One repository's entry: the checkout that last named it, and the
 /// drive whose store that command read, from which its page is read; an
-/// entry written before entries named a drive reads the drive `local`
+/// entry that names none reads the drive `local`
 /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -245,7 +304,7 @@ pub fn name(
     checkout: &Path,
     drive: &DriveId,
 ) -> SeamResult<()> {
-    fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
+    private(&host.state)?;
     let lock_path = host.state.join(NAMING);
     let lock = OpenOptions::new()
         .create(true)
@@ -657,10 +716,24 @@ pub fn reached(
     find_or_start(address, || reaching.start())
 }
 
+/// The state directory `state`, made where it is not there, and its user's
+/// alone, whatever the process's umask: what lies in it, the stores' socket
+/// among it, is reached by no other user.
+pub fn private(state: &Path) -> SeamResult<()> {
+    let made = || {
+        fs::create_dir_all(state)?;
+        match fs::metadata(state)?.permissions().mode() & 0o077 {
+            0 => Ok(()),
+            _ => fs::set_permissions(state, Permissions::from_mode(0o700)),
+        }
+    };
+    made().map_err(|e| written(state, e))
+}
+
 /// The serving lock in the state directory `state`, opened and made where
 /// it is not there, and not yet taken.
 pub fn serving_lock(state: &Path) -> SeamResult<File> {
-    fs::create_dir_all(state).map_err(|e| written(state, e))?;
+    private(state)?;
     let path = state.join(SERVING);
     OpenOptions::new()
         .create(true)
@@ -1048,7 +1121,7 @@ mod tests {
         assert!(file.contains("drive = \"d1\""), "{file}");
         assert_eq!(drive_for(&host, &dir.path().join("elsewhere")), local());
 
-        // An entry written before entries named a drive reads local.
+        // An entry that names no drive reads local.
         fs::write(
             host.state.join(REPOSITORIES),
             format!(

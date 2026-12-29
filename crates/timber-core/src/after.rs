@@ -76,8 +76,10 @@ use timber_seams::{
 };
 
 use crate::check::{self, Asked, Chained, Gathered, Subject};
+use crate::machines;
 use crate::moves::Counting;
-use crate::promotion::{head_counts, moved, Asking, Move, Moving, Wants};
+use crate::names;
+use crate::promotion::{head_counts, held, moved, timed, Asking, HeadCounts, Move, Moving, Wants};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
     Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
@@ -88,16 +90,37 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Newest {
     pub claim: Digest,
+    #[serde(serialize_with = "one_report")]
     pub report: Reported,
+}
+
+/// A report as an answer shows it: the claim's body with its moment `at` as
+/// text in UTC under `reported_at` in its place.
+fn one_report<S: Serializer>(report: &Reported, serializer: S) -> Result<S::Ok, S::Error> {
+    timed(json!(report), "reported_at", report.at).serialize(serializer)
 }
 
 /// An installation's newest report and the signer the policy names that
 /// made it, which counted it
-/// (a-claim-counts-only-through-a-signer-the-policy-names).
+/// (a-claim-counts-only-through-a-signer-the-policy-names); and, where
+/// that signer is every machine of a pinned domain, the machine whose
+/// key made it, none for any other signer
+/// (a-policy-signer-names-every-machine-of-its-domain-for-reports,
+/// who-signed-is-read-from-the-key).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Counted {
     pub newest: Newest,
     pub signer: SignerId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<CountedMachine>,
+}
+
+/// The machine of a pinned trust domain whose key made a counted report:
+/// its name and its id, the leaf of its first key event (`principal`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CountedMachine {
+    pub name: String,
+    pub id: Digest,
 }
 
 /// The report claims of `installation` of `component` attached to each
@@ -156,41 +179,92 @@ pub fn reports(
 /// Absent naming the installation where none counts, saying so where the
 /// policy lets no signer claim a report, or none claim one of that
 /// installation (absent-refused-and-unreadable-are-three-answers).
+///
+/// `machine` is the machine the roster gives the installation, none
+/// where no roster gives it one. Where it is some, each signer of every
+/// machine among `reporters` is told in its place by the listings of that
+/// machine's standing keys, read from the host's copy of the pinned
+/// domain's ledger before any report is told ([`machines::listings`]),
+/// and a report counted through one names the machine. Where it is none,
+/// a report counts through no signer of every machine and no ledger is
+/// read; where those are the only reporters, the answer is absent naming
+/// the installation, saying no roster gives it a machine (126,
+/// a-policy-signer-names-every-machine-of-its-domain-for-reports).
 pub fn newest_of(
     seams: &Seams,
     reporters: &[NamedSigner],
     reports: &Reports,
+    machine: Option<&Digest>,
 ) -> SeamResult<Counted> {
     let (installation, component) = (&reports.installation, &reports.component);
+    let what = format!("a counted report of installation {installation} of {component}");
     let counting: Vec<NamedSigner> = reporters
         .iter()
         .filter(|s| s.may_report(component, installation))
         .cloned()
         .collect();
+    let listed = match machine {
+        Some(machine) => {
+            let mut listed = Vec::new();
+            for reporter in &counting {
+                if reporter.names_every_machine() {
+                    listed.extend(machines::listings(seams, reporter, machine)?);
+                } else {
+                    listed.push(reporter.clone());
+                }
+            }
+            listed
+        }
+        None if !counting.is_empty() && counting.iter().all(NamedSigner::names_every_machine) => {
+            return Err(SeamError::absent(
+                &Source::new(Seam::Store, BOUND),
+                format!(
+                    "{what}: the policy lets only signers of every machine claim a report, and no roster gives {installation} a machine"
+                ),
+            ));
+        }
+        None => counting.clone(),
+    };
     let mut newest_first: Vec<(usize, &ReportClaim)> =
         reports.attached.iter().enumerate().collect();
     newest_first.sort_by(|(i, a), (j, b)| (b.report.at, j).cmp(&(a.report.at, i)));
+    let own = names::own(seams);
+    let read_for = names::ReadFor {
+        repository: &own,
+        component: Some(component),
+    };
     for (_, attached) in newest_first {
         let told = tell(
             &seams.signers,
-            &counting,
+            &listed,
             &attached.index,
             &attached.envelope,
             Some(ClaimKind::Report),
         )
         .map_err(|not| untold(reports, attached, not))?;
+        // One of another repository is passed over for an older one of this
+        // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+        let told = names::hold(told, &attached.envelope, &read_for)?;
         if told.counts {
             let signer = told.made_by.expect("a counted claim names who made it");
+            let machine = listed
+                .iter()
+                .filter(|listing| listing.id == signer)
+                .find_map(|listing| listing.machines.as_ref()?.machine.as_ref())
+                .map(|machine| CountedMachine {
+                    name: machine.name.clone(),
+                    id: machine.id.clone(),
+                });
             return Ok(Counted {
                 newest: Newest {
                     claim: told.envelope,
                     report: attached.report.clone(),
                 },
                 signer,
+                machine,
             });
         }
     }
-    let what = format!("a counted report of installation {installation} of {component}");
     Err(SeamError::absent(
         &Source::new(Seam::Store, BOUND),
         if !counting.is_empty() {
@@ -248,20 +322,23 @@ pub fn reporters(seams: &Seams, landed: &Landed) -> SeamResult<Vec<NamedSigner>>
 /// The policy's move's and apply's newest report of `installation` of `component`:
 /// of the reports the drive store holds of it, read from its source
 /// ([`acted_reports`]), the newest that counts through `reporters`
-/// ([`newest_of`]) (nothing-acts-on-a-chain-read-as-last-read,
+/// ([`newest_of`]), `machine` the machine the roster gives the
+/// installation, none where none does
+/// (nothing-acts-on-a-chain-read-as-last-read,
 /// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn newest(
     seams: &Seams,
     installation: &InstallationName,
     component: &ComponentName,
     reporters: &[NamedSigner],
+    machine: Option<&Digest>,
 ) -> SeamResult<Counted> {
     let reports = acted_reports(
         &Chained(seams.drive_store.as_ref()),
         installation,
         component,
     )?;
-    newest_of(seams, reporters, &reports)
+    newest_of(seams, reporters, &reports, machine)
 }
 
 /// What the policy's move on reports is asked: the one component named or
@@ -381,7 +458,7 @@ pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<F
         ..Refusing::of(Act::Promote, ask.at)
     };
     let answer = reports_followed(seams, history, ask, &mut refusing);
-    recorded(seams.drive_store.as_ref(), answer, refusing)
+    recorded(seams, answer, refusing)
 }
 
 /// The move on reports `ask` names, its refusals of the whole act
@@ -471,7 +548,7 @@ fn reports_followed(
                     &mut refusing,
                 )
             };
-            let moved = recorded(seams.drive_store.as_ref(), moved, refusing);
+            let moved = recorded(seams, moved, refusing);
             Some((listed.channel.clone(), moved))
         })
         .collect();
@@ -611,8 +688,12 @@ fn on_requirements(
         return Ok(None);
     };
     let counted = match &head {
-        Some(at) if head_counts(seams, history, f.at_head, listed, &required)? => Some(at),
-        _ => None,
+        Some(at) => {
+            let chain = held(drive_store, channel)?;
+            let counts = head_counts(seams, history, f.at_head, (listed, &required), None, &chain)?;
+            matches!(counts, HeadCounts::Yes(..)).then_some(at)
+        }
+        None => None,
     };
     let mut candidates: Vec<(Digest, Moved)> = Vec::new();
     for (digest, promotion) in promotions(drive_store, &bound)?.into_iter().rev() {
@@ -816,5 +897,7 @@ fn reported(
             )
         })?;
     let reporters = f.reporters.as_ref().map_err(SeamError::clone)?;
-    newest(seams, installation, component, reporters).map(|counted| counted.newest)
+    // No target answers a roster, so no installation an `after` names is
+    // any machine's instance (126).
+    newest(seams, installation, component, reporters, None).map(|counted| counted.newest)
 }

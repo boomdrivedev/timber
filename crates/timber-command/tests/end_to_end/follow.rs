@@ -215,6 +215,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a test's read started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
         .unwrap_or_else(|not| panic!("the host binds: {not}"))
@@ -245,6 +247,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a test's apply started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
         .unwrap_or_else(|not| panic!("the host binds for an apply: {not}"));
@@ -256,6 +260,7 @@ impl Host {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         };
         assert!(
             binding.seams.signers[0].reads(&listing),
@@ -363,7 +368,7 @@ fn mains_ci_job_publishes_and_follows_moving_beta_by_its_workflow_identity() {
     assert_eq!(chain.len(), 1, "beta's chain");
     assert_eq!(head.to.index, index);
     assert_eq!(head.asked_by, Some(SignerId::new(MAIN)));
-    assert_eq!(head.asker, Some(Asker::Ci));
+    assert_eq!(head.asker, Asker::Ci);
     let envelope = binding.seams.drive_store.chain(&beta()).unwrap().claims[0].clone();
     let identity = certified(&envelope);
     assert!(

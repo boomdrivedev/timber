@@ -159,12 +159,12 @@ mod tests {
     use serde_json::{json, Value};
     use ssh_key::{HashAlg, LineEnding, PrivateKey};
     use timber_seams::{
-        canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
+        Claim, ClaimKind, Digest, Envelope, Revision, Sealed, Signature, SignerId, IN_TOTO,
     };
 
     use super::*;
-    use crate::events::{self as store, v1, v2};
-    use crate::export::{chain_of, Document, Event, HEADS_DOMAIN};
+    use crate::events::{self as store, v1};
+    use crate::export::{chain_of, document_text, Document, Event, HEADS_DOMAIN};
     use crate::profiles::signer::host_key::{pae, NAMESPACE};
 
     /// The moment of the check: 2026-12-03T12:34:56Z.
@@ -224,30 +224,33 @@ mod tests {
             kind: ClaimKind::Promotion,
             revision: Revision::new("4f2a9c1"),
             build: None,
-            body: json!({ "channel": "stable" }),
+            body: json!({
+                "repository": "https://github.com/acme/app",
+                "channel": "stable",
+            }),
         };
         let payload = claim.payload();
         let sig = ops()
             .sign(NAMESPACE, HashAlg::Sha512, &pae(IN_TOTO, &payload))
             .and_then(|sig| sig.to_pem(LineEnding::LF))
             .unwrap();
-        let envelope = Envelope::signed(
-            IN_TOTO,
+        let envelope = Envelope::of(Sealed {
+            payload_type: IN_TOTO.into(),
             payload,
-            Signature {
+            signatures: vec![Signature {
                 signer: SignerId::new("ops"),
                 keyid: String::new(),
                 sig: sig.into_bytes(),
                 material: None,
-            },
-        );
+            }],
+        });
         as_written(
             number,
             v1::Promoted {
                 channel: v1::Channel("stable".into()),
                 component: v1::Component("lib".into()),
                 digest: v1::Digest(envelope.digest().to_string()),
-                envelope: v1::Envelope(STANDARD.encode(canonical(&envelope))),
+                envelope: v1::Envelope(envelope.to_string()),
                 index: v1::Digest(index.to_string()),
                 predecessor: None,
                 repository: v1::Repository("acme/app".into()),
@@ -271,14 +274,17 @@ mod tests {
     fn no_step(number: u64) -> Event {
         as_written(
             number,
-            v2::ApplyStarted {
+            v1::ApplyStarted {
+                asked: None,
                 at: "2026-12-07T09:25:07Z".into(),
-                by: v2::ApplyStartedBy::Cloud,
-                channel: v2::Channel("stable".into()),
-                component: v2::Component("lib".into()),
-                index: v2::Digest(Digest::of(b"an index").to_string()),
-                installation: v2::Installation("production".into()),
-                repository: v2::Repository("acme/app".into()),
+                by: v1::ApplyStartedBy::Cloud,
+                channel: v1::Channel("stable".into()),
+                component: v1::Component("lib".into()),
+                id: v1::Start("0194f3c2-7a10-7c3e-9b52-3d6f1a2b4c5d".into()),
+                index: v1::Digest(Digest::of(b"an index").to_string()),
+                installation: v1::Installation("production".into()),
+                replaces: None,
+                repository: v1::Repository("acme/app".into()),
                 try_: 1,
                 wait_until: "2026-12-07T09:30:07Z".into(),
             },
@@ -306,7 +312,7 @@ mod tests {
                 signed_head(&origin, *size, root, *seed)
             })
             .collect();
-        serde_json::to_string_pretty(&document).unwrap()
+        document_text(&document)
     }
 
     /// timber's store: a promotion signed by ops at event 2, of 3, its
@@ -448,14 +454,41 @@ mod tests {
             AT_MOMENT,
         ));
         let unread = &json["value"]["stores"][1];
-        assert_eq!(unread["answer"], "unreadable", "{json}");
+        assert_eq!(unread["error"]["kind"], "unreadable", "{json}");
         assert_eq!(
-            unread["unreadable"]["source"],
+            unread["error"]["source"],
             json!({ "seam": "host", "profile": "timber_d1.json" }),
             "{json}"
         );
         assert_eq!(
-            unread["unreadable"]["what"], "the export's document timber_d1.json",
+            unread["error"]["what"], "the export's document timber_d1.json",
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn format_later_beside_one_that_reads() {
+        let later = r#"{"format": "boomdrive-export/2", "store": "timber_d1", "anchors": []}"#;
+        let json = answer(&verify(
+            &export(&[("timber_d1.json", later.into()), ("boom_d1.json", boom())]),
+            &trust(None),
+            AT_MOMENT,
+        ));
+        assert_eq!(json["answer"], "ok", "{json}");
+        assert_eq!(json["value"]["holds"], false, "{json}");
+        let stores = json["value"]["stores"].as_array().unwrap();
+        assert_eq!(stores[0]["value"]["store"], "boom_d1", "{json}");
+        assert_eq!(stores[0]["value"]["holds"], true, "{json}");
+        let unread = &stores[1]["error"];
+        assert_eq!(unread["kind"], "unreadable", "{json}");
+        assert_eq!(
+            unread["what"], "the export's document timber_d1.json",
+            "{json}"
+        );
+        assert_eq!(
+            unread["said"],
+            "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: \
+             check the export with a newer timber",
             "{json}"
         );
     }
@@ -482,10 +515,10 @@ mod tests {
     /// What an unreadable answer names, and its source's profile.
     fn unread(text: &str) -> (String, String) {
         let json = answer(text);
-        assert_eq!(json["answer"], "unreadable", "{json}");
+        assert_eq!(json["error"]["kind"], "unreadable", "{json}");
         (
-            json["unreadable"]["what"].as_str().unwrap().to_string(),
-            json["unreadable"]["source"]["profile"]
+            json["error"]["what"].as_str().unwrap().to_string(),
+            json["error"]["source"]["profile"]
                 .as_str()
                 .unwrap()
                 .to_string(),
@@ -515,9 +548,9 @@ mod tests {
     #[test]
     fn export_with_no_document_is_absent() {
         let json = answer(&verify("{}", &trust(None), AT_MOMENT));
-        assert_eq!(json["answer"], "absent", "{json}");
-        assert_eq!(json["absent"]["what"], "document of the export", "{json}");
-        assert_eq!(json["absent"]["source"]["profile"], "export", "{json}");
+        assert_eq!(json["error"]["kind"], "absent", "{json}");
+        assert_eq!(json["error"]["what"], "document of the export", "{json}");
+        assert_eq!(json["error"]["source"]["profile"], "export", "{json}");
     }
 
     #[test]
@@ -604,9 +637,9 @@ mod tests {
     fn records_that_read_are_checked() {
         for sigstore in ["", TRUSTED] {
             let json = answer(&moves(NO_RECORDS, sigstore, AT_MOMENT));
-            assert_eq!(json["answer"], "absent", "{json}");
+            assert_eq!(json["error"]["kind"], "absent", "{json}");
             assert_eq!(
-                json["absent"]["what"], "the policy records of acme/shop on main",
+                json["error"]["what"], "the policy records of acme/shop on main",
                 "{json}"
             );
         }

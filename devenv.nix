@@ -347,6 +347,11 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
+  # moon's maker has a new name, and its plugins come from there: moon's own and
+  # proto's.
+  env.MOON_BUILTIN_REGISTRY_NAMESPACE = "titon";
+  env.PROTO_BUILTIN_REGISTRY_NAMESPACE = "titon";
+
   # A task that reads it names this file and devenv.lock as inputs, never the
   # variable: moon counts a task whose input is a set variable as affected by
   # every change.
@@ -367,6 +372,8 @@ in
   # PATH, where a sluice or an attic built from source may be, and a person's
   # `dash0` or `gh` may be a wrapper.
   env.TIMBER_TOOLS_SLUICE = lib.optionalString (sluice != null) "${sluice}/bin/sluice";
+  # The pin itself, where a person names another sluice in the variable above.
+  env.TIMBER_TOOLS_SLUICE_PIN = lib.optionalString (sluice != null) "${sluice}/bin/sluice";
   env.TIMBER_TOOLS_SSH_KEYGEN = "${pkgs.openssh}/bin/ssh-keygen";
   env.TIMBER_TOOLS_ZOT = "${zot}/bin/zot";
   env.TIMBER_TOOLS_DISTRIBUTION = "${pkgs.distribution}/bin/registry";

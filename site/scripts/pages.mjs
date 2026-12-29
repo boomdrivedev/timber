@@ -1,8 +1,12 @@
 // The faults of one built page of the site, read by Bun's HTMLRewriter:
 //
+// - errors: the page of the errors whose tables lack a row of one of the
+//   three kinds with its exit code, or of one of the five exit codes;
 // - address: a canonical link outside https://timber.dev/, an href or src
 //   under /timber/, or the site's old address;
-// - header: a header without Pricing, then Sign up, at the cloud's addresses;
+// - header: a header without Pricing, then Sign up, at the cloud's addresses.
+//   A page that only sends its reader on at once to another page of the site
+//   needs none: nobody stays on it, and the page it leads to has the header;
 // - hero: the start page's hero without Get started to the cloud's sign-up
 //   and See pricing to its pricing among its actions;
 // - price: an amount of money in the page's words outside its code;
@@ -29,6 +33,8 @@ import { boomdriveSignUp, download, pricing, signUp } from "../src/app.ts";
 
 const root = "https://timber.dev/";
 const old = /boomdrivedev\.github\.io\/timber/;
+// What a page that sends its reader on at once to a page of the site says.
+const onward = /^0;\s*url=\/(?!\/)/i;
 const money = /[$€£]\d+(?:[.,]\d+)*/g;
 // Text whose characters are code or markup, not the page's words.
 const notWords = "code, pre, script, style";
@@ -80,6 +86,12 @@ const questions = [
   { name: "cloud", answers: ["yes", "no"] },
 ];
 
+// The page that lists each kind of error with its exit code, and then each
+// exit code (every-tool-prints-an-error-in-one-json-form).
+const errorsPage = "reference/errors/index.html";
+const kinds = { absent: "4", refused: "1", unreadable: "3" };
+const codes = ["0", "1", "2", "3", "4"];
+
 // A heading's or a link's words: entities read, spaces collapsed.
 const wordsOf = (text) => decode(text).replace(/\s+/g, " ").trim();
 
@@ -108,9 +120,12 @@ export function faults(path, html) {
   const h2s = [];
   const routed = [];
   const radios = [];
+  const rows = [];
+  let cell = null;
   let route = null;
   let heading = null;
   let headerCount = 0;
+  let sendsOn = false;
   let link = null;
   let hidden = 0;
   let words = "";
@@ -152,6 +167,11 @@ export function faults(path, html) {
         }
       },
     })
+    .on('meta[http-equiv="refresh"]', {
+      element(el) {
+        sendsOn ||= onward.test(el.getAttribute("content") ?? "");
+      },
+    })
     .on("header", {
       element() {
         headerCount += 1;
@@ -179,6 +199,21 @@ export function faults(path, html) {
         radios.push({ name: el.getAttribute("name"), value: el.getAttribute("value") });
       },
     })
+    .on("tr", {
+      element() {
+        rows.push([]);
+      },
+    })
+    .on("tr > td", {
+      element(el) {
+        cell = { text: "" };
+        const open = cell;
+        el.onEndTag(() => {
+          rows.at(-1).push(wordsOf(open.text));
+          cell = null;
+        });
+      },
+    })
     .on("h1", { element: title(h1s) })
     .on("h2", { element: title(h2s) })
     .on(notWords, {
@@ -194,6 +229,7 @@ export function faults(path, html) {
       text(chunk) {
         if (link) link.text += chunk.text;
         if (heading) heading.text += chunk.text;
+        if (cell) cell.text += chunk.text;
         if (!hidden) words += chunk.text;
       },
     })
@@ -201,8 +237,9 @@ export function faults(path, html) {
 
   const oldAddress = html.match(old);
   if (oldAddress) fault("address", `the old address, ${oldAddress[0]}`);
-  if (!headerCount) fault("header", "no header");
-  else if (!leads(headers)) {
+  if (!headerCount) {
+    if (!sendsOn) fault("header", "no header");
+  } else if (!leads(headers)) {
     fault("header", `a header without Pricing to ${pricing}, then Sign up to ${signUp}`);
   }
   if (path === "index.html" && !(actions.some(isGetStarted) && actions.some(isSeePricing))) {
@@ -254,6 +291,18 @@ export function faults(path, html) {
           "routes",
           `a start page whose question ${name} lacks the answers ${lacking.join(", ")}`,
         );
+      }
+    }
+  }
+  if (path === errorsPage) {
+    for (const [kind, code] of Object.entries(kinds)) {
+      if (!rows.some((row) => row[0] === kind && row.at(-1) === code)) {
+        fault("errors", `tables that hold no row of the kind ${kind} with its exit code, ${code}`);
+      }
+    }
+    for (const code of codes) {
+      if (!rows.some((row) => row[0] === code)) {
+        fault("errors", `tables that hold no row of the exit code ${code}`);
       }
     }
   }

@@ -15,15 +15,15 @@ use ssh_key::{Algorithm, LineEnding, PrivateKey};
 use tempfile::TempDir;
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{not_applicable, run, Rig};
-use timber_seams::{ClaimKind, NamedSigner, Signer, SignerId};
+use timber_seams::{Claim, ClaimKind, Envelope, NamedSigner, Signer, SignerId};
 
 /// Why the scenario of a signer that cannot be reached is not one a host
 /// key plays.
 const UNREACHABLE: &str = "a host key's verify reads only the public keys the policy lists and \
                            reaches nothing; an unreadable key file is the profile's own test";
 
-/// Why the scenario of a root that rotated is not one a host key plays.
-const NO_ROOT: &str = "a host key verifies under no root: its listing is its public key";
+/// Why the scenarios of a pinned domain are not ones a host key plays.
+const NO_DOMAIN: &str = "a host key verifies under no domain: its listing is its public key";
 
 /// The identity the rig's host key signs as.
 const HOST: &str = "host";
@@ -84,13 +84,12 @@ impl HostKeyRig {
                 ClaimKind::Test,
                 ClaimKind::Review,
                 ClaimKind::Rebuild,
-                ClaimKind::Acceptance,
                 ClaimKind::Promotion,
-                ClaimKind::Carried,
             ],
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }
     }
 }
@@ -122,6 +121,10 @@ impl SignerRig for HostKeyRig {
         self.listed(&SignerId::new("a stranger"), &self.stranger)
     }
 
+    fn signs_notes(&self) -> bool {
+        true
+    }
+
     fn no_identity(&self) {
         fs::remove_file(&self.path).expect("the key file removed");
     }
@@ -137,8 +140,12 @@ impl SignerRig for HostKeyRig {
     /// A host key's verify reads the listing alone and reaches nothing.
     fn offline(&self) {}
 
-    fn rotate(&self) {
-        not_applicable(NO_ROOT)
+    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
+        not_applicable(NO_DOMAIN)
+    }
+
+    fn revoke(&self) {
+        not_applicable(NO_DOMAIN)
     }
 }
 
@@ -159,7 +166,8 @@ fn the_host_key_keeps_the_signers_contract() {
         not_applicable,
         [
             ("a signer that cannot be reached", UNREACHABLE),
-            ("a root that rotated", NO_ROOT),
+            ("a domain the policy does not pin", NO_DOMAIN),
+            ("a key revoked since it signed", NO_DOMAIN),
         ],
         "{report}"
     );

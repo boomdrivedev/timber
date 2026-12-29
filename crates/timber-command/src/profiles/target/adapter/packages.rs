@@ -113,7 +113,7 @@ impl Operation<'_> {
             )));
         };
 
-        let (mut drop, mut set) = self.environment(&values, false);
+        let (mut drop, mut set) = self.environment(&values, None);
         let credentials = &runs.table.credentials;
         set.retain(|(variable, _)| !credentials.contains_key(variable));
         drop.extend(credentials.keys().map(String::as_str));

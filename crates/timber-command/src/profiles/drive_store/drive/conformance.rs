@@ -18,6 +18,7 @@ use tempfile::TempDir;
 use timber_conformance::seams::drive_store::{self, DriveStoreRig};
 use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, DriveStore,
     Envelope, HeldReports, InstallationName, Moved, Promotion, Publish, Read, Record,
@@ -68,8 +69,7 @@ pub(crate) fn moved(
         to: index(to),
         from: (to > 1).then(|| index(to - 1)),
         predecessor,
-        asked_by: Some(SignerId::new(GATE)),
-        asker: None,
+        asker: timber_seams::Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {
@@ -201,6 +201,9 @@ impl DriveStore for DriveRig {
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.alone(|alone| alone.refusals())
     }
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.alone(|alone| alone.taken(repository))
+    }
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.alone(|alone| alone.policies())
     }
@@ -210,8 +213,18 @@ impl DriveStore for DriveRig {
     fn sync(&self) -> SeamResult<StoreSync> {
         self.alone(|alone| alone.sync())
     }
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.alone(|alone| alone.place(envelope))
+    }
     fn read(&self) -> SeamResult<Read> {
         self.alone(|alone| alone.read())
+    }
+    fn tree(&self) -> SeamResult<Tree> {
+        self.alone(|alone| alone.tree())
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.alone(|alone| alone.roots(sizes))
     }
 }
 
@@ -220,8 +233,24 @@ impl DriveStoreRig for DriveRig {
         self
     }
 
+    fn drive(&self) -> String {
+        self.drive.as_str().to_string()
+    }
+
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
         nth(channel, n)
+    }
+
+    fn repository(&self) -> RepositoryName {
+        acme("App")
+    }
+
+    fn record_beside(&self, repository: &RepositoryName, record: &Record) -> SeamResult<()> {
+        self.alone(|alone| {
+            alone.with_keeping(&Keeping::new(repository, &[]), |drive_store| {
+                alone.block_on(drive_store.record(record))
+            })
+        })
     }
 
     /// A first promotion appended, then two claims naming it, each moving
@@ -757,4 +786,98 @@ fn a_copys_head_reaches_an_event_only_once_its_pull_brings_it() {
     cloud.let_pulls_go("apply");
     until(&|| head(second.store()) >= number);
     assert_eq!(head(second.store()), number);
+}
+
+/// The tree of a store holding a publish and a refusal is the store
+/// `timber` of the drive `local` at size 2, its root the root that the
+/// check of a drive's export gives at size 2 over the same two events as
+/// the store's log records them; a store that holds none answers absent,
+/// naming it (seam-contracts: The drive store answers its tree).
+#[test]
+fn the_tree_of_a_publish_and_a_refusal_is_the_export_checks_root_over_its_log() {
+    let state = TempDir::new().unwrap();
+    let alone = drive_store(state.path(), &acme("App"), &[]);
+    match alone.tree() {
+        Err(SeamError::Absent(a)) => assert!(a.what.contains("timber_local"), "{a:?}"),
+        other => panic!("the tree of an empty store answered {other:?}"),
+    }
+    let publish = Publish {
+        component: ComponentName::new("lib"),
+        version: Version::new("0.2.0"),
+        tag: "lib-v0.2.0".into(),
+        revision: Revision::new("4f2a9c1"),
+        branch: timber_seams::Branch::new("main"),
+        index: Digest::of(b"0.2.0's index"),
+        store: timber_seams::Source::new(timber_seams::Seam::Store, "layout, /srv/timber"),
+        notes: None,
+        link: None,
+        outputs: vec![],
+    };
+    let refused = ActRefused {
+        act: timber_seams::Act::Promote,
+        branch: Some(timber_seams::Branch::new("main")),
+        revision: Some(Revision::new("4f2a9c1")),
+        component: Some(ComponentName::new("lib")),
+        version: Some(Version::new("0.2.0")),
+        channel: Some(ChannelName::new("stable")),
+        installation: None,
+        index: Some(Digest::of(b"0.2.0's index")),
+        source: timber_seams::Source::new(timber_seams::Seam::Policy, "file"),
+        words: "refused: the claim `acceptance` is wanting".into(),
+        at: MOMENT,
+    };
+    alone.record(&Record::Publish(publish)).unwrap();
+    alone.record(&Record::Refusal(refused)).unwrap();
+    let tree = alone.tree().unwrap();
+    assert_eq!(
+        (tree.store.as_str(), tree.drive.as_str(), tree.size),
+        ("timber", "local", 2)
+    );
+    let logged = alone
+        .store()
+        .log()
+        .unwrap()
+        .events(&livestore_sqlite::EventQuery::default())
+        .unwrap();
+    let events: Vec<timber_verify::export::Event> = logged
+        .iter()
+        .map(|event| timber_verify::export::Event {
+            number: u64::try_from(event.seq_num.global).unwrap(),
+            parent: u64::try_from(event.parent_seq_num.global).unwrap(),
+            name: event.name.clone(),
+            args: event.args.clone(),
+            client: event.client_id.clone(),
+            session: event.session_id.clone(),
+        })
+        .collect();
+    assert_eq!(
+        events.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+        ["v1.Published", "v1.Refused"]
+    );
+    let chained = timber_verify::export::chain_of(&timber_verify::export::Document {
+        store: "timber_local".into(),
+        class: "TimberStore".into(),
+        events,
+        heads: Vec::new(),
+        before: Vec::new(),
+        consistency: Vec::new(),
+        included: Vec::new(),
+    });
+    assert!(chained.chain.answer.holds(), "{:?}", chained.chain);
+    use base64::Engine as _;
+    assert_eq!(
+        tree.root.as_str(),
+        base64::engine::general_purpose::STANDARD.encode(chained.roots[&2].0)
+    );
+    let root = |size: u64| {
+        timber_seams::domain::Root::new(
+            base64::engine::general_purpose::STANDARD.encode(chained.roots[&size].0),
+        )
+    };
+    assert_eq!(
+        alone.roots(&[2, 1, 3]),
+        Ok(vec![Some(root(2)), Some(root(1)), None]),
+        "the store's own roots, and none past its log"
+    );
+    assert_eq!(alone.roots(&[7]), Ok(vec![None]));
 }

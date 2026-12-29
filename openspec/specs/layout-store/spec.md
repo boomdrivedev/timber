@@ -278,28 +278,34 @@ written, beside its ref name (145, C.2).
 
 ### Requirement: The layout lists its cache entries and removes a name alone
 
-The layout SHALL list each index entry whose ref name begins `cache/`,
-with the digest it names and its moment, none where it has none; and
-SHALL remove one such entry under the index's lock, only where it names
-the digest given, leaving the bytes on disk (145, 54, 100).
+The layout SHALL list each index entry whose ref name begins `cache/`, a
+signed result's among them, with the digest it names and its moment, none
+where it has none; and SHALL remove one such entry under the index's lock,
+only where it names the digest and has the moment given, leaving the bytes
+on disk (145, 54, 100).
 
 #### Scenario: An entry removed and its bytes kept
 
 - **WHEN** a cache entry is removed at the digest it names
 - **THEN** its index entry is gone, the blob is still on disk, and an artifact holding those bytes still reads
 
-#### Scenario: An entry from before
+#### Scenario: An entry with no moment
 
 - **WHEN** a layout holds a `cache/` entry with no moment
 - **THEN** the listing answers it with none
 
+#### Scenario: An entry pushed again
+
+- **WHEN** an entry is named again at the same bytes after it was listed, and then removed as it was listed
+- **THEN** the removal is refused naming the new moment, and the index entry is there
+
 ### Requirement: An index holds whether its version breaks something in its bytes
 
 put-artifact SHALL write whether an index's version breaks something as
-the annotation `io.github.agentplot.timber.breaking` of the OCI image
+the annotation `dev.timber.breaking` of the OCI image
 index, `true` or `false`, only where the index metadata says it, and read
-SHALL answer it. An index that says nothing of it SHALL be written in the
-same bytes as before the annotation existed
+SHALL answer it. An index that says nothing of it SHALL have no such
+annotation
 (`a-version-that-timber-calls-breaking-is-offered-as-a-major-one`).
 
 #### Scenario: Yes and no read back
@@ -310,46 +316,63 @@ same bytes as before the annotation existed
 #### Scenario: An index that says nothing keeps its digest
 
 - **WHEN** an index that says nothing of a breaking change is read, and put again
-- **THEN** it has no such annotation, its read answers that it says nothing, and its digest is the one it had
+- **THEN** it has no such annotation, its read answers that it says nothing, and its digest is the same
 
 ### Requirement: An annotation that timber does not know refuses no index
 
 read SHALL answer an index that carries an annotation it does not know as
 it answers that index without it. A value of
-`io.github.agentplot.timber.breaking`, or of `dev.timber.breaking` in an
-index of that set of names, that is neither `true` nor `false` SHALL read
-as saying nothing, and SHALL leave the index readable.
-
-#### Scenario: A published timber reads the new word
-
-- **WHEN** the reader of the newest timber published before this change reads an index that says yes, and the same index with no word
-- **THEN** both reads answer the same component, version, artifacts, revision and repository
+`dev.timber.breaking` that is neither `true` nor `false` SHALL read as
+saying nothing, and SHALL leave the index readable.
 
 #### Scenario: A value of a later timber
 
-- **WHEN** an index of either set of names whose annotation for a breaking change is `perhaps` is read
+- **WHEN** an index whose annotation for a breaking change is `perhaps` is read
 - **THEN** the index is answered, and it says nothing of a breaking change
 
-### Requirement: A manifest reads by the set of names of its own type
+### Requirement: A manifest reads by one set of names
 
-read, claims-of and a name's resolve SHALL answer a manifest, an index and
-an attestation under the names `application/vnd.timber.…` and
-`dev.timber.…` as they do under `application/vnd.agentplot.timber.…` and
-`io.github.agentplot.timber.…`. One manifest SHALL be read by one set of
-names, the set of its own type
-(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
+put-artifact, attach, read, claims-of and a name's resolve SHALL write and
+read each manifest's types as `application/vnd.timber.…` and its
+annotations as `dev.timber.…`. The one layer of an attestation's manifest
+SHALL have the media type `application/vnd.dsse.envelope.v1+json`, and the
+manifest the type `application/vnd.timber.claim.v1`. A manifest under any
+other type SHALL be read as no version and no attestation of timber's.
 
-#### Scenario: A layout in each set of names
+#### Scenario: A layout read back
 
-- **WHEN** a version of two artifacts, with an attestation on each, is held in one layout under the names of before and in another under the names that stay, and each is opened and read
-- **THEN** each answers its index, both artifacts and each attestation as put, and no file of either layout changes
+- **WHEN** a version of two artifacts, with an attestation on each, is held in a layout, opened and read
+- **THEN** it answers its index, both artifacts and each attestation as put, and no file of the layout changes
 
-#### Scenario: One index, both sets of names
+#### Scenario: An index with an annotation missing
 
-- **WHEN** an index of the type `application/vnd.timber.index.v1` names its component only as `io.github.agentplot.timber.component`
-- **THEN** it is unreadable, naming the annotation `dev.timber.component` that it lacks
+- **WHEN** an index of the type `application/vnd.timber.index.v1` names no `dev.timber.component`
+- **THEN** it is unreadable, naming that annotation
 
 #### Scenario: An attestation attached again
 
-- **WHEN** an attestation that a layout holds under either set of names is attached again to its digest
+- **WHEN** an attestation that a layout holds is attached again to its digest
 - **THEN** it is answered held already, `index.json` does not change, and claims-of answers it once
+
+### Requirement: The layout holds a signed result by its name
+
+The layout SHALL hold a signed result as an index entry whose ref name is
+`cache/runs/sha256-` and the 64 hex digits of its bytes' digest, with the
+moment it was named, and SHALL list it among its cache entries under that
+name without `cache/`.
+
+#### Scenario: A result in a layout
+
+- **WHEN** a signed result and one build's entry are named in a layout
+- **THEN** the result's bytes read back by its name, and the listing has the build's entry and the result, each with its moment
+
+### Requirement: The layout stamps an entry named again
+
+A name under `cache/` that is made at the digest it is at already SHALL
+have the moment of that make on its index entry, and the blob and every
+other entry SHALL stay as they are.
+
+#### Scenario: An entry named twice
+
+- **WHEN** a cache entry is named at a digest, and an hour later named at it again
+- **THEN** its index entry has the later moment, and `index.json` has one entry of that name

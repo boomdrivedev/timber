@@ -76,7 +76,9 @@ pub enum Command {
     Publish(commands::publish::PublishArgs),
     /// Tell which signer the policy names made each attestation on a
     /// version, and whether each counts; or, with --export, check a
-    /// drive's export under the trusted root --trust gives alone.
+    /// drive's export under the trusted root --trust gives alone; or,
+    /// with --proof, check the proof that a deploy was handed, with your
+    /// own policy file alone.
     Verify(commands::verify::VerifyArgs),
     /// Where each channel is and the promotions that put it there, from
     /// the drive store, beside the versions this host published, from its own
@@ -126,28 +128,43 @@ pub enum Command {
     /// policy names; with --strict-workflows, every workflow.
     Check(commands::check::CheckArgs),
     /// The policy in force at the branch's landed head: what acceptance
-    /// and a layout require, how long cache entries are kept, and every
-    /// channel, the givens among them, with how each moves, its claims and
-    /// its promoters.
+    /// and a layout require, how long cache entries are kept, each trust
+    /// domain it pins, and every channel, the givens among them, with how
+    /// each moves, its claims and its promoters.
     Policy(commands::policy::PolicyArgs),
     /// Remove each cache entry pushed longer ago than the keeping time
     /// the policy gives at a landed revision, thirty days unless it says
     /// otherwise.
     Prune(commands::prune::PruneArgs),
-    /// The host's one serving process: every repository a checkout named,
-    /// each as a page and as JSON, at the core's address, until idle or for
-    /// as long as the host's service manager keeps it.
-    Serve(commands::serve::ServeArgs),
     /// Set up what each installation's deploy reads its keys by, from the
     /// policy at the branch's landed head, whose `[secrets]` says where the
     /// keys are and what opens them: each key its place lacks, asked for
     /// hidden, and the place's sign-in and address where the deploy runs,
     /// on GitHub or this machine. It does only what is missing, and makes
-    /// no place that holds keys. `init actions` writes
-    /// `.github/workflows/timber.yml` from the policy in this checkout,
-    /// one job whose one step is timber's action, run on the pushes of
-    /// the branch that `--branch` names.
+    /// no place that holds keys. With `--key`, and no cloud, `init` makes
+    /// the host's local trust domain instead, its first entry the owner's
+    /// key that `--key` names, a security key or a plain SSH key, registers
+    /// the owner's second key, and prints the `[roots]` table that pins the domain. `init actions`
+    /// writes `.github/workflows/timber.yml` from the policy in this
+    /// checkout, one job whose one step is timber's action, run on the
+    /// pushes of the branch that `--branch` names.
     Init(commands::init::InitArgs),
+    /// Every key of every principal of the host's local trust domain, the
+    /// owner's and each machine's, each with the entry that registered it
+    /// and any that revoked it, and the warning while fewer than two keys
+    /// sign as an owner. `keys signing` says which key signs for you on this
+    /// computer.
+    Keys(commands::keys::KeysArgs),
+    /// The host's trust domain's ledger: `stores`, each store whose signed
+    /// head it holds and counts, with its newest head, and each head that
+    /// counts for nothing with why; `entries`, every entry of it, whole, for
+    /// a tool that checks them itself; `head`, the head of another tool's
+    /// store signed and taken into it.
+    Ledger(commands::ledger::LedgerArgs),
+    /// The host's one serving process: every repository a checkout named,
+    /// each as a page and as JSON, at the core's address, until idle or for
+    /// as long as the host's service manager keeps it.
+    Serve(commands::serve::ServeArgs),
 }
 
 impl Command {
@@ -186,19 +203,19 @@ impl Command {
                     "binding, since verify of an export binds nothing it is not given",
                 ))
             }
-            // The check reads the checkout's policy alone, on a host that
-            // binds nothing as on any other
-            // (a-plugins-check-is-a-program-that-its-project-pins-and-runs).
-            Command::Check(_) => {
+            // So is a proof, which is checked on a host with nothing of
+            // timber's.
+            Command::Verify(args) if args.proof.is_some() => {
                 return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
-                    "binding, since check reads the checkout's policy alone",
+                    "binding, since verify of a proof binds nothing it is not given",
                 ))
             }
             Command::Publish(_) => For::Publish,
             Command::Verify(_) => For::Verify,
             Command::Sync(_) => For::Sync,
-            Command::Push(args) if args.left || args.folder().is_some() => For::Left,
+            Command::Push(args) if args.folder().is_some() => For::Folder,
+            Command::Push(args) if args.left => For::Left,
             Command::Push(_) => For::Push,
             Command::Rebuild(_) => For::Rebuild,
             Command::Promote(_) => For::Promote,
@@ -208,13 +225,46 @@ impl Command {
             Command::Qualify(_) => For::Qualify,
             Command::Policy(_) => For::Policy,
             Command::Prune(_) => For::Prune,
-            Command::Init(_) => For::Init,
             Command::Serve(_) => {
                 return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
                     "binding, since serve binds each request's checkout itself",
                 ))
             }
+            Command::Init(args) if !args.makes_domain() => For::Init,
+            // Init given a key makes the trust domain: it reads no
+            // repository and takes no drive, and binds the domain's
+            // ledger, ledger_local, itself.
+            Command::Init(_) => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since init binds the trust domain's ledger itself and no repository",
+                ))
+            }
+            // The check reads the checkout's policy alone, on a host that
+            // binds nothing as on any other
+            // (a-plugins-check-is-a-program-that-its-project-pins-and-runs).
+            Command::Check(_) => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since check reads the checkout's policy alone",
+                ))
+            }
+            // Keys takes no drive, as init: it binds the trust domain's
+            // ledger, ledger_local, itself, and a revocation reads the
+            // repository's policy with no binding.
+            Command::Keys(_) => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since keys binds the trust domain's ledger itself and no repository",
+                ))
+            }
+            // Ledger reads no repository and takes no drive: it opens the
+            // trust domain's ledger itself.
+            Command::Ledger(_) => return Err(SeamError::absent(
+                &Source::new(Seam::Host, "bindings"),
+                "binding, since ledger reads the trust domain's ledger itself and no repository",
+            )),
         };
         bindings::load(at, command, drive)
     }
@@ -258,6 +308,13 @@ impl Binding {
     /// revisions merged as this binding does.
     pub fn history(&self, at: &Path) -> SeamResult<History> {
         History::reaching(at, self.shared.clone(), self.merges.clone())
+    }
+
+    /// The words of each store's head the binding's act left out of the
+    /// trust domain's ledger, and of what a check could not see, in order
+    /// (each-store-writes-its-signed-head-into-the-ledger).
+    pub fn head_warnings(&self) -> Vec<String> {
+        self.seams.heads.warnings()
     }
 }
 
@@ -335,6 +392,8 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
         Command::Serve(args) => commands::serve::run(args, out),
         Command::Init(args) => commands::init::run(args, binding, at, out),
+        Command::Keys(args) => commands::keys::run(args, at, out),
+        Command::Ledger(args) => commands::ledger::run(args, out),
     }
 }
 

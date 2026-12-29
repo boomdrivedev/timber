@@ -33,6 +33,7 @@ use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::EncodePublicKey;
 use serde_json::{json, Value};
 use timber_command::profiles::signer::kms::{https, KeyArn, Kms, Reach};
+use timber_seams::domain::KeyLine;
 use timber_seams::{
     Claim, ClaimKind, Envelope, Made, NamedSigner, SeamResult, SignedAs, Signer, SignerId,
 };
@@ -42,10 +43,10 @@ use timber_seams::{
 pub const OFFLINE: &str =
     "a key service's verify asks KMS for the public half of the key a listing names";
 
-/// Why the signer group's scenario of a root that rotated is not one a
-/// key service plays.
-pub const NO_ROOT: &str =
-    "a key service verifies under no root: a listing names the key whose public half KMS gives";
+/// Why the signer group's scenarios of a pinned domain are not ones a key
+/// service plays.
+pub const NO_DOMAIN: &str =
+    "a key service verifies under no domain: a listing names the key whose public half KMS gives";
 
 /// The account and region every key of the stand-in is in.
 pub const ACCOUNT: &str = "111122223333";
@@ -440,6 +441,10 @@ impl Signer for Bound {
     fn lists_a_key(&self, listing: &NamedSigner) -> bool {
         self.0.borrow().lists_a_key(listing)
     }
+
+    fn public_half(&self, listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        self.0.borrow().public_half(listing)
+    }
 }
 
 /// `id` as a policy lists it, verified by the key `verified_by` names,
@@ -454,13 +459,12 @@ pub fn listed(id: &str, verified_by: &str) -> NamedSigner {
             ClaimKind::Test,
             ClaimKind::Review,
             ClaimKind::Rebuild,
-            ClaimKind::Acceptance,
             ClaimKind::Promotion,
-            ClaimKind::Carried,
         ],
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 

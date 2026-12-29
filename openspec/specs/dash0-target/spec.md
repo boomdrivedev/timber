@@ -322,24 +322,6 @@ alone, and SHALL name Dash0 and its CLI only under `profiles/target/`
 - **WHEN** the installation `deneb` writes `target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }`
 - **THEN** apply reaches the Dash0 target with `deneb`'s settings
 
-### Requirement: A marker written under the key of before reads as made
-
-A marker whose record names its installation under the key of before
-SHALL be read as that installation's marker, as written, and the next
-apply that writes the marker SHALL write its record naming
-`installation`
-(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
-
-#### Scenario: A marker of before
-
-- **WHEN** the dataset's marker of `deneb` records its installation under `environment`, naming the index of `1.3.0` as applied in full, and current is asked <!-- boom: allow environment -->
-- **THEN** current answers the index of `1.3.0`
-
-#### Scenario: The next apply writes the new form
-
-- **WHEN** `1.4.0` is applied to `deneb` over that marker
-- **THEN** the marker's record names `deneb` under `installation`, and `overview` and `sluice` as the marker of before did, less any the version does not hold
-
 ### Requirement: The credential is the installation's, handed by a file in memory
 
 The table's `credential` SHALL name a credential of the installation's

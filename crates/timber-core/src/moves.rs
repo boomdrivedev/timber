@@ -1,10 +1,12 @@
 //! A channel's recorded moves, each told as every check of a move tells it,
 //! whatever its body says of itself: signed by one that the channel's policy
 //! at the landed head names for its kind, a person's through the channel's
-//! counted approvers; and made as its kind is, the policy's by a run on the
+//! counted approvers; made as its kind is, the policy's by a run on the
 //! governed branch or by a key that the policy lists, and a person's in no
-//! run (each-apply-checks-the-whole-move-it-runs,
-//! offering-is-never-trusting). An apply, the channel's name in the
+//! run; signed by a key that no pinned domain holds for a person or revoked
+//! before a head held the move; and, a person's, standing in the ledger
+//! (each-apply-checks-the-whole-move-it-runs, offering-is-never-trusting,
+//! who-signed-is-read-from-the-key). An apply, the channel's name in the
 //! store, a move asked over a head, `verify` and `status` all ask it, and so
 //! does a channel that is bound to another, of the moves of that one
 //! ([`Counting`]), so no two of them count a move by rules of their own.
@@ -12,18 +14,19 @@
 use std::cell::OnceCell;
 
 use timber_seams::{
-    Asker, Audience, ChannelId, ClaimKind, DeclaredChannel, Digest, Envelope, Made, NamedSigner,
+    Asker, Audience, ChannelId, ClaimKind, DeclaredChannel, Digest, Envelope, NamedSigner,
     Promotion, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source,
     UnknownKey, Version, Why,
 };
 use timber_verify::checking::Bound;
 use timber_verify::landed::as_of;
 use timber_verify::profiles::signer::workflow::means_workflow;
+use timber_verify::trust::KEY;
 use timber_verify::written::{key, list, text};
 
-use crate::check;
+use crate::check::{self, Signed};
 use crate::counted::{self, Counted};
-use crate::{policy_at, History, Landed, BOUND};
+use crate::{names, policy_at, History, Landed, BOUND};
 
 /// What a check of a channel's recorded moves reads: the landed head, the
 /// channel as the policy there lists it and the policy for it; and the
@@ -39,6 +42,11 @@ pub(crate) struct Moves<'a> {
     /// The signed policies serve as last read, for a check that moves
     /// nothing.
     as_last_read: bool,
+    /// The repository that each move is read for.
+    own: names::Own<'a>,
+    /// Where the policy pins the domains that a key is held to: the landed
+    /// head, whatever revision the channel's policy is read at.
+    pinned_at: &'a Revision,
     worked: OnceCell<Counted>,
 }
 
@@ -58,6 +66,8 @@ impl<'a> Moves<'a> {
             required,
             given: None,
             as_last_read: false,
+            own: names::own(seams),
+            pinned_at: at_head.revision(),
             worked: OnceCell::new(),
         }
     }
@@ -74,6 +84,26 @@ impl<'a> Moves<'a> {
     pub(crate) fn last_read(self, as_last_read: bool) -> Moves<'a> {
         Moves {
             as_last_read,
+            ..self
+        }
+    }
+
+    /// `envelope`, a move that its signer made, is one of this repository and
+    /// of the channel's component; refused naming what it names and what it was read for otherwise, `said` beside
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    fn of_this_repository(&self, envelope: &Envelope, said: Option<String>) -> SeamResult<()> {
+        let read_for = names::ReadFor {
+            repository: &self.own,
+            component: Some(&self.listed.channel.component_name()),
+        };
+        names::held(envelope, &read_for).map_err(|not| names::beside(not, said))
+    }
+
+    /// With the domains that the policy pins at `revision`, the landed head,
+    /// where the channel's policy is read at an earlier one.
+    pub(crate) fn pinned_at(self, revision: &'a Revision) -> Moves<'a> {
+        Moves {
+            pinned_at: revision,
             ..self
         }
     }
@@ -108,38 +138,75 @@ impl<'a> Moves<'a> {
             .map_or_else(Vec::new, |counted| counted.unknown_keys.clone())
     }
 
-    /// `envelope`, a recorded move of the channel holding `promotion`, counts:
-    /// told by its signature, `said` beside a refusal of it, and by the run
-    /// that it was made in. Its asker's kind and what the signer seam told of
-    /// its signature are the answer.
+    /// `envelope`, a recorded move of the channel holding `promotion`, told:
+    /// by its signature, `said` beside a refusal of it, by the repository and
+    /// the component that it names, by the run that it was made in, and by its
+    /// key.
     pub(crate) fn told(
         &self,
         envelope: &Envelope,
         promotion: &Promotion,
         said: Option<String>,
-    ) -> SeamResult<(Asker, Made)> {
+    ) -> SeamResult<Signed> {
         let (seams, listed, required) = (self.seams, self.listed, self.required);
-        let (asker, made) = if promotion.asker == Some(Asker::Person) {
+        let of_another = said.clone();
+        let signed = if promotion.asker == Asker::Person {
             let approvers = self.approvers()?;
             counted::signed(
                 seams, approvers, listed, required, envelope, promotion, said,
             )?
         } else {
-            check::signed(&seams.signers, listed, required, envelope, promotion, said)?
+            check::signed(seams, listed, required, envelope, promotion, said)?
         };
+        self.of_this_repository(envelope, of_another)?;
         let promoters = required.promoted_by();
-        let governed = (
-            self.at_head.branch(),
-            check::Reads::of(self.at_head.results()),
-        );
-        check::ran(&seams.signers, promoters, governed, asker, &made)?;
-        Ok((asker, made))
+        let governed = (self.at_head.branch(), check::Reads::at(self.at_head));
+        check::ran(
+            &seams.signers,
+            promoters,
+            governed,
+            signed.asker,
+            &signed.made,
+        )?;
+        check::by_a_standing_key(
+            seams,
+            Some(self.pinned_at),
+            promoters,
+            envelope,
+            &signed,
+            check::MadeAt::Earlier,
+        )?;
+        Ok(signed)
+    }
+
+    /// The move counts where a chain is read back: a person's for good or
+    /// while it waits.
+    pub(crate) fn counts(&self, envelope: &Envelope, promotion: &Promotion) -> SeamResult<Signed> {
+        let signed = self.told(envelope, promotion, None)?;
+        signed.counts()?;
+        Ok(signed)
+    }
+
+    /// The move counts at a gate: a person's only once it counts for good,
+    /// and the signed policy that brought its signer too
+    /// (a-release-moves-only-on-a-yes-that-counts-for-good).
+    pub(crate) fn for_good(
+        &self,
+        envelope: &Envelope,
+        promotion: &Promotion,
+    ) -> SeamResult<Signed> {
+        let signed = self.told(envelope, promotion, None)?;
+        if signed.stands.is_some() {
+            self.approvers()?.for_good(&signed)?;
+        }
+        Ok(signed)
     }
 }
 
 /// What a channel that another is bound to held, by its moves that count
-/// alone: each by its signer, its run and the version that it moved from. It
-/// asks no build record and no required claim of the version, since the move
+/// alone: each by its signer, its run, its key and the version that it moved
+/// from, and a person's only once it counts for good, since what it opens is
+/// a gate ([`Moves::for_good`]). It asks no build record and no required claim of the version, since the move
 /// of the channel that is bound asks its own claims. A follower asks more: it
 /// holds each move of the bound channel to the whole check of a move
 /// ([`check::head`]).
@@ -253,21 +320,30 @@ pub(crate) fn dropped(
              back to {version}, name {signer} again in the `require` of {channel}"
         ));
     }
+    Some(format!(
+        "the policy at {head} does not list {signer} as the one at {} does. To go back to \
+         {version}, where you still trust {signer}, list it again under {}",
+        there.revision(),
+        line(&was),
+    ))
+}
+
+/// The table and the lines of a policy file that list `was`: a person by
+/// `key`, under the root that pins their domain, and any other signer by the
+/// key of its form.
+fn line(was: &NamedSigner) -> String {
     let form = match &was.root {
-        Some(_) => "passkey",
+        Some(_) => KEY,
         None if means_workflow(&was.verified_by) => "workflow",
         None if was.verified_by.starts_with("arn:") => "kms",
         None => "ssh",
     };
-    Some(format!(
-        "the policy at {head} does not list {signer} as the one at {} does. To go back to \
-         {version}, where you still trust {signer}, list it again under [signers.{}]: {form} = \
-         {}, kinds = {}",
-        there.revision(),
-        key(signer.as_str()),
+    format!(
+        "[signers.{}]: {form} = {}, kinds = {}",
+        key(was.id.as_str()),
         text(&was.verified_by),
         list(was.kinds.iter().map(|kind| kind.name())),
-    ))
+    )
 }
 
 impl Bound for Counting<'_> {
@@ -302,7 +378,8 @@ impl Bound for Counting<'_> {
         let of = Audience::Channel(bound.clone());
         let required = policy_at(policy.as_ref(), read_at, &of)?;
         let moved = Moves::of(self.seams, self.history, read_at, &listed, &required)
-            .last_read(self.as_last_read);
+            .last_read(self.as_last_read)
+            .pinned_at(self.at_head.revision());
         let (mut refused, mut unread) = (None, None);
         for at in named {
             let Some((promotion, revision)) = &moves[at] else {
@@ -310,7 +387,7 @@ impl Bound for Counting<'_> {
             };
             let before = at.checked_sub(1).and_then(|before| moves[before].as_ref());
             let counts = moved
-                .told(&claims[at], promotion, None)
+                .for_good(&claims[at], promotion)
                 .and_then(|_| check::moves_from(bound, before.map(|(p, _)| p), promotion))
                 .and_then(|()| check::held_by(self, &listed, index));
             match counts {
@@ -345,5 +422,52 @@ impl Bound for Counting<'_> {
                 SeamError::refused(&Source::new(Seam::DriveStore, BOUND), Why::Said, Some(said))
             },
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::Root;
+
+    use super::*;
+
+    fn signer(id: &str, verified_by: &str, root: Option<Root>) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: verified_by.into(),
+            kinds: vec![ClaimKind::Promotion],
+            checks: vec![],
+            root,
+            installations: None,
+            machines: None,
+        }
+    }
+
+    /// Each signer that a refusal says to list again is written as the
+    /// policy reads it: a person by `key`, and never by `passkey`, which no
+    /// signer's table takes.
+    #[test]
+    fn a_signer_to_list_again_is_written_in_the_form_the_policy_reads() {
+        let acme = Root {
+            name: "acme".into(),
+            domain: Digest::of(b"acme's first entry"),
+        };
+        let person = format!("{}@acme", Digest::of(b"alice's first key"));
+        let workflow = "https://github.com/acme/app/.github/workflows/timber.yml@refs/heads/main";
+        let kms = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+        for (was, form) in [
+            (signer("alice", &person, Some(acme)), "key"),
+            (signer("main", workflow, None), "workflow"),
+            (signer("vault", kms, None), "kms"),
+            (signer("studio", "ssh-ed25519 AAAA", None), "ssh"),
+        ] {
+            assert_eq!(
+                line(&was),
+                format!(
+                    "[signers.{}]: {form} = \"{}\", kinds = [\"promotion\"]",
+                    was.id, was.verified_by
+                )
+            );
+        }
     }
 }

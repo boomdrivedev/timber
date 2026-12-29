@@ -27,7 +27,7 @@ SHALL move no channel, and SHALL tell nothing to move one (20,
 
 #### Scenario: A channel that moves at an asking
 
-- **WHEN** `[channels.lts]` names `bound_to = "stable"` and `policy = "manual"`, and `timber follow 0.2.0` runs
+- **WHEN** `[channels.lts]` names `promotes_from = "stable"` and `policy = "manual"`, and `timber follow 0.2.0` runs
 - **THEN** `beta` moves, `lts` does not and is not answered, and `lts` moves only at a person's move
 
 #### Scenario: A publish with no follow
@@ -81,7 +81,7 @@ one, its semantic version carrying a prerelease part (21).
 
 #### Scenario: A prerelease along its bound channel
 
-- **WHEN** `[channels.alpha]` names `prereleases = true`, `[channels.rc]` names `bound_to = "alpha"`, and `timber follow 1.3.0-pre.2` runs
+- **WHEN** `[channels.alpha]` names `prereleases = true`, `[channels.rc]` names `promotes_from = "alpha"`, and `timber follow 1.3.0-pre.2` runs
 - **THEN** `alpha` moves to it, then `rc` moves to it, and `beta` does not
 
 ### Requirement: The policy's move is checked as every move is
@@ -323,12 +323,24 @@ nothing (`an-after-channel-moves-only-to-what-every-environment-last-reported`).
 A head that does not count SHALL never be answered as there already, for the
 policy's move and for a person's ask alike. The move SHALL be made anew
 after it, to the head's own version too. Where it cannot be told whether the
-head counts, nothing SHALL be signed.
+head counts, no move SHALL be made anew over it. A person's head whose
+standing the host cannot read SHALL be taken there, by the policy's move, as
+one that counts.
 
 #### Scenario: A promoter moves the channel to the same version
 
 - **WHEN** the head of `beta`'s chain moved it to `0.2.0`, signed by no promoter of `beta`, and `main`'s job runs `timber follow 0.2.0`
 - **THEN** a move of `beta` to `0.2.0` that `main` signed is appended after it, and `beta`'s name follows
+
+#### Scenario: A head by a key revoked since
+
+- **WHEN** `studio`'s key moved `beta` to `0.2.0`, the key was revoked with no head before the revocation that holds the move, and `main`, another promoter, runs `timber follow 0.2.0`
+- **THEN** `beta`'s chain takes `main`'s move to `0.2.0` after `studio`'s
+
+#### Scenario: A head that counts
+
+- **WHEN** a head of the store's own tree holds `studio`'s move before the revocation, and `main` runs `timber follow 0.2.0`
+- **THEN** nothing is appended, and the answer for `beta` says it was there already
 
 ### Requirement: A version of the bound channel is passed over where no counted move held it
 
@@ -387,12 +399,12 @@ channel's chain holds none SHALL not be moved or answered (37, 83).
 
 #### Scenario: An auto channel bound to a manual one
 
-- **WHEN** `[channels.lts]` names `bound_to = "stable"`, `stable` is manual and its chain holds no promotion to `0.2.0`, and `timber follow 0.2.0` runs
+- **WHEN** `[channels.lts]` names `promotes_from = "stable"`, `stable` is manual and its chain holds no promotion to `0.2.0`, and `timber follow 0.2.0` runs
 - **THEN** `beta` moves, and `lts` is not answered and its chain holds no new promotion
 
 #### Scenario: A version its bound channel held before
 
-- **WHEN** `[channels.lts]` names `bound_to = "stable"`, `beta` is at `0.2.0`, a person moved `stable` to `0.2.0`, and `timber follow 0.2.0` runs
+- **WHEN** `[channels.lts]` names `promotes_from = "stable"`, `beta` is at `0.2.0`, a person moved `stable` to `0.2.0`, and `timber follow 0.2.0` runs
 - **THEN** `beta` is there already, and `lts` moves to `0.2.0`, naming `ci` as its asker's kind and the publish as its cause
 
 ### Requirement: A policy's move that is refused is recorded

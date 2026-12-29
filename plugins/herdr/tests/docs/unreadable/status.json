@@ -1,6 +1,8 @@
 {
-  "answer": "unreadable",
-  "unreadable": {
+  "error": {
+    "kind": "unreadable",
+    "message": "the host (/home/a/.local/state/timber/repositories) could not read /home/a/.local/state/timber/repositories\nTOML parse error at line 1, column 1\n  |\n1 | [[\n  | ^\ninvalid table header\n",
+    "next": [],
     "source": {
       "seam": "host",
       "profile": "/home/a/.local/state/timber/repositories"

@@ -10,9 +10,9 @@ use timber_core::{
 use timber_fakes::{FakePolicy, Fault, PolicyOp, Times, PROFILE};
 use timber_seams::{
     ActionCommit, Approvers, AskedOf, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, DeclaredInstallation, HeldChannel, InstallationName, Keeping, NamedSigner,
-    Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Why,
+    DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, InstallationName, Keeping,
+    NamedSigner, PinnedDomain, Policy, PolicyChannels, PromotionPolicy, Required, RequiredClaim,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Why,
 };
 
 /// The channel `name` of `component`, as the world declares components
@@ -35,10 +35,10 @@ fn acceptance() -> Required {
     }
 }
 
-fn channel_policy(bound_to: Option<&str>) -> Required {
+fn channel_policy(promotes_from: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![],
         approvers: Approvers::NoneNamed(vec![]),
     }
@@ -68,18 +68,18 @@ fn asked(world: &World, seams: &Seams) -> SeamResult<InForce> {
     in_force(seams, &world.history(), &ask(world))
 }
 
-/// `channel` of `policy`, bound to `bound_to` where it names one, coming
+/// `channel` of `policy`, bound to `promotes_from` where it names one, coming
 /// after no installation, taking prereleases where `prereleases`.
 fn gate(
     channel: ChannelId,
     policy: PromotionPolicy,
-    bound_to: Option<&str>,
+    promotes_from: Option<&str>,
     prereleases: bool,
 ) -> DeclaredChannel {
     DeclaredChannel {
         channel,
         policy,
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         after: vec![],
         soak_time: None,
         prereleases,
@@ -102,6 +102,7 @@ fn listed(
             approvers: required.approvers().cloned().unwrap(),
             waits: None,
             unknown_keys: vec![],
+            rests_on: vec![],
         }),
         required,
     }
@@ -139,7 +140,7 @@ fn a_head_not_landed_is_refused_before_the_policy_is_asked() {
 fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let world = World::new();
     declare(&world.fakes.policy);
-    world.fakes.policy.keeps_at(&world.head, 7);
+    world.fakes.policy.keeps_at(&world.head, 604_800);
     let canary = of("lib", "canary");
     world.fakes.policy.holds(
         gate(canary.clone(), PromotionPolicy::Auto, None, true),
@@ -158,7 +159,7 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     assert_eq!(
         answer.cache,
         Ok(Keeping {
-            days: 7,
+            seconds: 604_800,
             given: false
         }),
         "the keeping time was not asked at the landed head"
@@ -198,10 +199,10 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let json = answer_json(&Ok::<_, SeamError>(answer));
     let value = &json["value"];
     assert_eq!(value["acceptance"]["answer"], "ok", "{json}");
-    assert_eq!(value["layout"]["answer"], "absent", "{json}");
+    assert_eq!(value["layout"]["error"]["kind"], "absent", "{json}");
     assert_eq!(
         value["cache"],
-        serde_json::json!({ "answer": "ok", "value": { "days": 7, "given": false } }),
+        serde_json::json!({ "answer": "ok", "value": { "seconds": 604_800, "given": false } }),
         "{json}"
     );
     let channels = &value["channels"]["value"];
@@ -209,11 +210,11 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     assert_eq!(first["channel"]["name"], "beta", "{json}");
     assert_eq!(first["channel"]["component"], "lib", "{json}");
     assert_eq!(first["policy"], "auto", "{json}");
-    assert!(first.get("bound_to").is_none(), "{json}");
+    assert!(first.get("promotes_from").is_none(), "{json}");
     assert_eq!(first["required"]["answer"], "ok", "{json}");
     let stable = &channels["in_force"][2];
     assert_eq!(stable["policy"], "manual", "{json}");
-    assert_eq!(stable["bound_to"], "beta", "{json}");
+    assert_eq!(stable["promotes_from"], "beta", "{json}");
     let held = &channels["held"][0];
     assert_eq!(held["channel"]["name"], "canary", "{json}");
     assert_eq!(held["switch"], "[channels.lib.canary]", "{json}");
@@ -307,6 +308,10 @@ impl Policy for OneUnreadable<'_> {
     fn workflow(&self) -> SeamResult<timber_seams::WorkflowPolicy> {
         self.inner.workflow()
     }
+
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
+        self.inner.domains(revision)
+    }
 }
 
 fn layout() -> Required {
@@ -377,6 +382,87 @@ fn a_part_that_cannot_be_read_leaves_the_rest_standing() {
         );
         assert!(standing, "{op:?} took another part with it: {answer:?}");
     }
+}
+
+// Requirement: Policy shows the trust domains it pins
+
+/// The trust domains pinned are asked of the policy at the landed head,
+/// and answered as the policy answers them there: a domain the fake sets
+/// at the head's revision, and none where it sets one at another alone
+/// (a-policy-pins-its-trust-domain-by-its-first-entry; seam-fakes: The
+/// fake policy answers the domains a test sets).
+#[test]
+fn the_domains_pinned_are_asked_at_the_landed_head() {
+    let local = Digest::of(b"local's first entry");
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world
+        .fakes
+        .policy
+        .pins_at(&world.head, "local", local.clone());
+    world
+        .fakes
+        .policy
+        .pins_at(&world.start, "old", Digest::of(b"another first entry"));
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(
+        answer.domains,
+        Ok(vec![PinnedDomain {
+            root: "local".into(),
+            domain: local.clone(),
+        }])
+    );
+    let asked_at: Vec<serde_json::Value> = world
+        .fakes
+        .policy
+        .calls()
+        .into_iter()
+        .filter(|c| c.op == PolicyOp::Domains)
+        .map(|c| c.given["revision"].clone())
+        .collect();
+    assert_eq!(asked_at, [serde_json::json!(world.head)]);
+    let json = answer_json(&Ok::<_, SeamError>(answer));
+    assert_eq!(
+        json["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [{ "root": "local", "domain": local }] }),
+        "{json}"
+    );
+
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world.fakes.policy.pins_at(&world.start, "local", local);
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert_eq!(answer.domains, Ok(vec![]));
+    let json = answer_json(&Ok::<_, SeamError>(answer));
+    assert_eq!(
+        json["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [] }),
+        "{json}"
+    );
+}
+
+/// The pinned domains that cannot be read are unreadable in their words,
+/// and every other part stands
+/// (absent-refused-and-unreadable-are-three-answers).
+#[test]
+fn pinned_domains_that_cannot_be_read_leave_the_rest_standing() {
+    let world = World::new();
+    declare(&world.fakes.policy);
+    world.fakes.policy.fault(
+        PolicyOp::Domains,
+        Fault::Unreadable("[roots.local] names both".into()),
+        Times::Once,
+    );
+    let answer = asked(&world, &world.fakes.seams()).unwrap();
+    assert!(
+        matches!(&answer.domains, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("[roots.local] names both")),
+        "{answer:?}"
+    );
+    assert_eq!(answer.acceptance, Ok(acceptance()));
+    assert!(
+        answer.cache.is_ok() && answer.channels.is_ok(),
+        "{answer:?}"
+    );
 }
 
 // Requirement: Policy shows the counted approvers and each change that waits
@@ -494,6 +580,7 @@ fn signer(id: &str) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 

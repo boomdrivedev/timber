@@ -62,6 +62,25 @@ naming the tool, and no test SHALL pass by being left out.
 - **WHEN** `moon run ':#check-kms'` runs on a host whose `devenv.local.nix` names no KMS key
 - **THEN** it fails, naming the setting to set, and passes nothing it did not run
 
+### Requirement: A test that needs a newer sluice is told as not run
+
+A test that
+needs a newer sluice than it is given SHALL be told by its name as not
+run, with what it needs and the sluice it was given, and counted as
+ignored, never as passed; where `TIMBER_TOOLS_SLUICE` names a sluice that
+has what it needs, it SHALL run. Once `devenv.nix` pins such a sluice, a
+test SHALL fail until no test waits for one.
+
+#### Scenario: A sluice older than a test needs
+
+- **WHEN** `moon run command:tools` runs with a sluice that names no signed result in its landing commit
+- **THEN** each test that reads one is told as ignored with what it needs, the run says which sluice it was given, and every other test runs
+
+#### Scenario: The pin has what a test waits for
+
+- **WHEN** `devenv.nix` pins a sluice that names each signed result in its landing commit, and a test is still marked to wait for one
+- **THEN** that test runs, and `command:tools` fails, naming the marks to remove
+
 ### Requirement: The tools are the tree's pins
 
 moon, sluice, OpenSSH, zot, the reference distribution, ECR's credential

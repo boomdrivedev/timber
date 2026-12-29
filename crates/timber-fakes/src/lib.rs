@@ -1,4 +1,5 @@
-//! In-memory fakes of the eight seams, one per trait of `timber_seams`,
+//! In-memory fakes of the eight seams and of the trust domain's ledger,
+//! one per trait of `timber_seams`,
 //! each implementing that trait and no other
 //! (each-seam-is-reached-through-one-interface), so the core and the
 //! conformance suite run with no registry, build, landing, key or target
@@ -12,11 +13,19 @@
 //! | the build | [`FakeBuild`] | what each revision left of each output, what each checkout's run left |
 //! | the landing | [`FakeLanding`] | revisions landed per branch, verdicts per revision |
 //! | the signer | [`FakeSigner`] | the identity at hand, the identities expired |
-//! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the installations each bound channel comes after, and the installations each revision declares |
+//! | the policy | [`FakePolicy`] | what each audience requires, per revision, the channels that follow each publish, the installations each bound channel comes after, the installations each revision declares, and the trust domains it pins |
 //! | a projection | [`FakeProjection`] | its ecosystem, the name each output takes, whether it packs cache entries, the build identities it holds no archive for, each checkout's pins, each render of artifacts |
 //! | a target | [`FakeTarget`] | per installation, what it runs or why it cannot be read; whether it holds a marker, and the settings keys it reads |
 //! | the maker of targets from definitions | [`FakeAdapters`] | per adapter's name, the fake target it makes or the words it refuses with, and each name and definition handed |
 //! | the drive store | [`FakeDriveStore`] | per channel and its component, a chain of promotion claims |
+//! | the trust domain's ledger | [`FakeDomainLedger`] | the domain's key events, in order, each with its number and a leaf of its own form |
+//!
+//! Beside the ledger, [`FakeKeys`] answers who holds a key and how an act
+//! stands in each domain a test sets.
+//!
+//! Beside them, [`SoftKeys`] gives keys made in software from a seed that
+//! sign through weir-sign's signer of a person's act and mark no touch
+//! (no-gate-task-signs-with-a-persons-key).
 //!
 //! Beside them, [`FakeCredentials`] is the binding's reader of an
 //! installation's credentials, giving the values a test sets;
@@ -34,9 +43,8 @@
 //! [`Fake::calls`]. [`Fakes`] keeps a handle on each and binds clones of
 //! them as one [`Seams`] (the-host-binds-its-seams-in-one-file).
 //!
-//! [`form`] writes a claim in the form that stays, which timber reads and
-//! does not sign yet, and every fake signer signs in it within
-//! [`form::signed_in`].
+//! [`form`] writes out statements that a test holds without a signer's act,
+//! sluice's of a run among them.
 //!
 //! A fake that stamps a moment reads a clock of its own, [`NOW`] until a
 //! test sets another, and never the host's
@@ -48,13 +56,15 @@
 
 use std::collections::BTreeMap;
 
-use timber_seams::{CiWords, Ecosystem, Seams, TargetProfile};
+use timber_seams::{CiWords, Ecosystem, Member, Root, Seams, SignerId, TargetProfile};
 
 pub mod build;
 pub mod credentials;
+pub mod domain;
 pub mod drive_store;
 pub mod form;
 pub mod kept;
+pub mod keys;
 pub mod landing;
 pub mod merge;
 pub mod policy;
@@ -70,9 +80,10 @@ pub mod wrong;
 
 pub use build::*;
 pub use credentials::*;
+pub use domain::*;
 pub use drive_store::*;
-pub use form::Form;
 pub use kept::*;
+pub use keys::*;
 pub use landing::*;
 pub use merge::*;
 pub use policy::*;
@@ -107,6 +118,8 @@ pub struct Fakes {
     pub signer: FakeSigner,
     pub policy: FakePolicy,
     pub drive_store: FakeDriveStore,
+    pub domain: FakeDomainLedger,
+    pub keys: FakeKeys,
     pub projections: BTreeMap<Ecosystem, FakeProjection>,
     pub targets: BTreeMap<TargetProfile, FakeTarget>,
     pub adapters: FakeAdapters,
@@ -128,6 +141,7 @@ impl Fakes {
     /// target and no root bound, and a maker that makes no adapter.
     pub fn new() -> Self {
         let store = FakeStore::new();
+        let drive_store = FakeDriveStore::new();
         Fakes {
             stores: FakeStores::new(store.clone()),
             store,
@@ -135,7 +149,9 @@ impl Fakes {
             landing: FakeLanding::new(),
             signer: FakeSigner::new(),
             policy: FakePolicy::new(),
-            drive_store: FakeDriveStore::new(),
+            keys: FakeKeys::new(&drive_store),
+            drive_store,
+            domain: FakeDomainLedger::new(),
             projections: BTreeMap::new(),
             targets: BTreeMap::new(),
             adapters: FakeAdapters::new(),
@@ -144,6 +160,14 @@ impl Fakes {
             kept: FakeKept::new(),
             tools: FakeTools::new(),
         }
+    }
+
+    /// `identity` is `member` listed under `root` from now, as the fake
+    /// signer tells it ([`FakeSigner::member`]), and the ledger of the
+    /// domain that `root` pins holds their key, registered at its entry 1.
+    pub fn member(&self, identity: &SignerId, member: &Member, root: &Root) {
+        self.signer.member(identity, member, root);
+        self.keys.holds(&root.domain, member, 1);
     }
 
     /// The projection bound for `ecosystem`, bound now if none is.
@@ -168,6 +192,9 @@ impl Fakes {
             landing: Box::new(self.landing.clone()),
             policy: Box::new(self.policy.clone()),
             drive_store: Box::new(self.drive_store.clone()),
+            domain: Box::new(self.domain.clone()),
+            keys: Box::new(self.keys.clone()),
+            heads: timber_seams::domain::Heads::none(),
             signers: vec![Box::new(self.signer.clone())],
             projections: self
                 .projections

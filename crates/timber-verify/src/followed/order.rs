@@ -15,7 +15,7 @@ use crate::check::{channel_of, move_of};
 
 /// One move of a channel: its envelope and digest, the promotion it holds,
 /// the revision its claim names, and the promotion before it.
-pub(super) struct Link<'a> {
+pub(crate) struct Link<'a> {
     pub digest: Digest,
     pub envelope: &'a Envelope,
     pub promotion: Promotion,
@@ -27,7 +27,7 @@ pub(super) struct Link<'a> {
 
 /// The moves given, each channel's oldest first, and those of none of the
 /// channels asked, each answered.
-pub(super) struct Given<'a> {
+pub(crate) struct Given<'a> {
     channels: Vec<(ChannelId, Vec<Link<'a>>)>,
     pub strangers: Vec<MoveTold>,
 }
@@ -52,7 +52,7 @@ fn drive_store() -> Source {
 /// of timber's form unreadable, each naming its digest. Two moves of one
 /// channel that name one predecessor are refused [`Why::Fork`] naming
 /// both, the whole answer, as the drive store refuses a chain that forks.
-pub(super) fn given<'a>(
+pub(crate) fn given<'a>(
     moves: &'a [Envelope],
     channels: &[DeclaredChannel],
 ) -> SeamResult<Given<'a>> {

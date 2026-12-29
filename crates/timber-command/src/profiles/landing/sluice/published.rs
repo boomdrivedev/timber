@@ -1,9 +1,7 @@
-//! The verdicts and the version of one signed run in four forms: sluice's
-//! example of a run that names its files, that example in a pool's bundle,
-//! that example saying that it did not push them, and that run naming no
-//! file. Each is read by the reader that a publish reads its landing with,
-//! and published over fakes, so a file named, or a word of its push,
-//! changes no verdict and no version. A run that pushed its files is
+//! The verdicts and the version of one signed run in two forms: a run that
+//! names its files, and that run naming none. Each is read by the reader that
+//! a publish reads its landing with, and published over fakes, so a file named
+//! changes no verdict and no version. A run that names its files is
 //! published from the entries that `timber push <folder>` wrote. A landing
 //! may hold such a run beside one that names no file: each build is then
 //! published and synced by what the runs say of that build alone. A digest
@@ -14,15 +12,15 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 use timber_conformance::world::{one_component_declared, FakeWorld, FILE};
 use timber_core::{cache_name, cache_name_at, publish, push_folder, sync, Published, SyncAsk};
-use timber_fakes::{form::signed_by, BuildOp, ProjectionOp};
+use timber_fakes::form::signed_by;
+use timber_fakes::{BuildOp, ProjectionOp};
 use timber_seams::{
     BuildId, BuildTask, Check, ClaimKind, ComponentName, Declarations, Digest, Ecosystem,
     NamedSigner, Outcome, OutputName, Seam, SeamError, SeamResult, SignerId, Source, Store,
     Verdict, Why, REPOSITORY_COMPONENT,
 };
 
-use super::fixtures::{NAMED, NAMED_STATEMENT};
-use super::records::{self, tests::in_a_pools_bundle, tests::signed, tests::statement};
+use super::records::{self, tests::signed, tests::statement};
 
 /// The combination that the example's run names.
 const COMBINATION: &str = "f0b4e0048365b49a1ca11509b749ce04bbb4170e";
@@ -38,40 +36,46 @@ const BUILD: &str = "8819760256c2c828f9a1c02b8f9777612e7213963d15f36459b93c95df2
 const LINT: &str = "6b88148335eb09484dfc9b4a994a543a984b85e3e8debd076b6e27bcbe859667";
 const TEST: &str = "422ef5165bdbf037b64a247f9ee6c72b526651410c2f2491eb9b232e5fb4fc7f";
 
-/// The example's statement, decoded.
-fn example() -> Value {
-    serde_json::from_str(NAMED_STATEMENT).unwrap()
+/// The example's result of `check` on `key`.
+fn result(check: &str, key: &str, outcome: &str) -> Value {
+    json!({ "check": check, "key": key, "outcome": outcome })
 }
 
-/// The example's run saying that it did not push its files.
-fn not_pushed() -> Vec<u8> {
-    let mut statement = example();
-    statement["predicate"]["pushed"] = json!(false);
-    signed(&statement, "k")
+/// The example's run: three checks that ran, the first naming the file that it
+/// made where the run `names` it, and one answered from an earlier
+/// run.
+fn example(names: bool) -> Vec<u8> {
+    let mut built = result(OUTPUT.1, BUILD, "pass");
+    if names {
+        built["files"] = json!({ format!("{BUILD}.tar.gz"): Digest::of(RUNS_BYTES).hex() });
+    }
+    let mut replayed = result("site:archive", SITE_BUILD, "pass");
+    replayed["replayed"] = json!(true);
+    let results = [
+        built,
+        result("cli:lint", LINT, "pass"),
+        result("cli:test", TEST, "fail"),
+        replayed,
+    ];
+    signed(&statement(COMBINATION, "linux-x64", &results), SIGNER)
 }
 
-/// The example's run with no `files` and no `pushed`, its subjects those
-/// of its results alone.
-fn naming_no_file() -> Vec<u8> {
-    let mut statement = example();
-    let run = statement["predicate"].as_object_mut().unwrap();
-    run.remove("pushed").unwrap();
-    let built = run["results"][0].as_object_mut().unwrap();
-    built.remove("files").unwrap();
-    statement["subject"].as_array_mut().unwrap().remove(1);
-    signed(&statement, "k")
-}
-
-/// The digest of each cache entry that the world's projection rendered.
+/// The digest of each cache entry that the world's projection rendered, once
+/// each, in the order first rendered: a publish renders each before each of
+/// its two restores.
 pub(super) fn rendered(world: &FakeWorld) -> Vec<Value> {
     let calls = world.fakes.projections[&Ecosystem::new(FILE)].calls();
-    calls
-        .iter()
-        .filter(|c| c.op == ProjectionOp::Render)
+    let mut rendered: Vec<Value> = Vec::new();
+    let renders = calls.iter().filter(|c| c.op == ProjectionOp::Render);
+    for entry in renders
         .filter_map(|c| c.given["contents"]["cache_entries"].as_array())
         .flatten()
-        .map(|entry| entry["digest"].clone())
-        .collect()
+    {
+        if !rendered.contains(&entry["digest"]) {
+            rendered.push(entry["digest"].clone());
+        }
+    }
+    rendered
 }
 
 /// The record that holds `bytes`.
@@ -86,12 +90,10 @@ fn held(bytes: &[u8]) -> records::Held {
 }
 
 /// Each form of the run, as the record that holds it.
-fn landings() -> [(&'static str, records::Held); 4] {
+fn landings() -> [(&'static str, records::Held); 2] {
     [
-        ("the example", NAMED.as_bytes().to_vec()),
-        ("its bundle", in_a_pools_bundle(NAMED)),
-        ("not pushed", not_pushed()),
-        ("naming no file", naming_no_file()),
+        ("naming its file", example(true)),
+        ("naming no file", example(false)),
     ]
     .map(|(form, bytes)| (form, held(&bytes)))
 }
@@ -114,6 +116,7 @@ fn land(world: &FakeWorld, verdicts: &[Verdict]) {
         checks,
         root: None,
         installations: None,
+        machines: None,
     }]);
     let signed: Vec<Verdict> = verdicts
         .iter()
@@ -171,8 +174,7 @@ fn a_run_that_names_its_files_gives_the_same_verdicts() {
 
 #[test]
 fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
-    let named = example()["subject"][1]["digest"]["sha256"].clone();
-    let named = Digest::parse(&format!("sha256:{}", named.as_str().unwrap())).unwrap();
+    let named = Digest::of(RUNS_BYTES);
     let versions = landings().map(|(form, held)| {
         let verdicts = verdicts(&held);
         let world = FakeWorld::new();
@@ -182,22 +184,23 @@ fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
         world.outputs(&world.head, &[(OUTPUT.0, Outcome::Pass)]);
 
         // Beside the entry under the build's own name, the store holds the
-        // file that the run names; a run that pushed it is published from
+        // file that the run made; a run that names it is published from
         // it, and any other from the build's own name.
         let store = &world.fakes.store;
         let own = store
             .resolve(&cache_name(&BuildId::new(BUILD)))
             .expect(form);
-        store.corrupt(&named, b"the run's file");
+        store.corrupt(&named, RUNS_BYTES);
         let name = cache_name_at(&BuildId::new(BUILD), &named);
         store.name(&name, &named, None).expect(form);
-        let pushed = held.record.run.pushed == timber_verify::run::files::Pushed::of(true);
+        let mut results = held.record.run.results.iter();
+        let names = results.any(|r| !r.files.digests().is_empty());
 
         let mut answered = publish(&world.seams(), &world.history(), &world.ask(&world.head))
             .expect(form)
             .components;
         assert_eq!(answered.len(), 1, "{form}: {answered:?}");
-        let taken = if pushed { &named } else { &own };
+        let taken = if names { &named } else { &own };
         assert_eq!(rendered(&world), [json!(taken)], "{form}");
         let Published::Version {
             version,
@@ -230,24 +233,19 @@ fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
 #[test]
 fn a_run_whose_folder_was_pushed_is_published_from_it_and_builds_nothing() {
     let folder = tempfile::tempdir().unwrap();
-    let mut statement = example();
-    let run = &mut statement["predicate"]["results"];
-    let mut subjects = Vec::new();
-    for (i, key) in [BUILD, LINT].into_iter().enumerate() {
+    let made = |check: &str, key: &str| {
         let (file, bytes) = (
             format!("{key}.tar.gz"),
             format!("the run's archive of {key}"),
         );
         std::fs::write(folder.path().join(&file), &bytes).unwrap();
-        let digest = Digest::of(bytes.as_bytes());
-        run[i]["files"] = json!({ file.clone(): digest.hex() });
-        let check = format!("{}@linux-x64", run[i]["check"].as_str().unwrap());
-        subjects.push(json!({ "name": check, "digest": { "sha256": key } }));
-        subjects.push(json!({ "name": file, "digest": { "sha256": digest.hex() } }));
-    }
-    let given = statement["subject"].as_array_mut().unwrap();
-    given.splice(..3, subjects);
-    let verdicts = verdicts(&held(&signed(&statement, "k")));
+        let mut result = result(check, key, "pass");
+        result["files"] = json!({ file: Digest::of(bytes.as_bytes()).hex() });
+        result
+    };
+    let results = [made(OUTPUT.1, BUILD), made("cli:lint", LINT)];
+    let run = statement(COMBINATION, "linux-x64", &results);
+    let verdicts = verdicts(&held(&signed(&run, SIGNER)));
 
     let world = FakeWorld::new();
     world.fakes.policy.declares(one_output());
@@ -302,19 +300,17 @@ fn that_pushed() -> records::Held {
 fn that_pushed_the(bytes: &[u8]) -> records::Held {
     let files = json!({ format!("{BUILD}.tar.gz"): Digest::of(bytes).hex() });
     let built = json!({ "check": OUTPUT.1, "key": BUILD, "outcome": "pass", "files": files });
-    let mut run = statement(COMBINATION, "linux-x64", &[built]);
-    run["predicate"]["pushed"] = json!(true);
-    held(&signed(&run, "k"))
+    let run = statement(COMBINATION, "linux-x64", &[built]);
+    held(&signed(&run, SIGNER))
 }
 
-/// A run in the form with no `files` and no `pushed`, whose `check`
-/// passed on `key`.
+/// A run that names no file, whose `check` passed on `key`.
 fn of_the_plain_form(check: &str, key: &str) -> records::Held {
     let passed = json!({ "check": check, "key": key, "outcome": "pass" });
     let run = statement(COMBINATION, "linux-x64", &[passed]);
     records::Held {
         path: format!("{COMBINATION}/linux-x64/fedcba9876543210.json"),
-        ..held(&signed(&run, "k"))
+        ..held(&signed(&run, SIGNER))
     }
 }
 

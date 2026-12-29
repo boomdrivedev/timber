@@ -66,9 +66,11 @@ enum Holds {
     Nothing,
     /// As its publisher recorded it.
     Kept,
-    /// As its publisher recorded it but for its link, as one recorded
-    /// before links holds none.
+    /// As its publisher recorded it but for its link, which it holds none of.
     NoLink,
+    /// As its publisher recorded it but for its notes' text, which a store
+    /// holds with a stand-in for each path of a person's computer.
+    OtherText,
     /// Naming another index than the store's.
     Other,
 }
@@ -78,14 +80,15 @@ fn holds() -> impl Strategy<Value = Holds> {
         Just(Holds::Nothing),
         Just(Holds::Kept),
         Just(Holds::NoLink),
+        Just(Holds::OtherText),
         Just(Holds::Other),
     ]
 }
 
 /// A world whose publishers left three versions, each kept as its
 /// publisher recorded it: `web` 0.1.0 published at the start on
-/// `release` alone by a publisher before links, whose index carries no
-/// link; `lib` 0.2.0 at the head on `main` by a publisher before notes;
+/// `release` alone by a publisher that signed no link, whose index carries no
+/// link; `lib` 0.2.0 at the head on `main` with an index that names no notes;
 /// and `lib` 0.3.0 at the revision after it on `main` by two hosts in turn,
 /// its index carrying both links; and a deployer's report of `srv`,
 /// which `main` declares there, attached beside 0.3.0 in the store alone.
@@ -232,6 +235,13 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
                 Holds::Nothing => None,
                 Holds::Kept => Some(publish.clone()),
                 Holds::NoLink => Some(Publish { link: None, ..publish.clone() }),
+                Holds::OtherText => Some(Publish {
+                    notes: publish.notes.clone().map(|notes| timber_seams::VersionNotes {
+                        text: "read <path>\n".into(),
+                        ..notes
+                    }),
+                    ..publish.clone()
+                }),
                 Holds::Other => Some(Publish { index: Digest::of(b"another index"), ..publish.clone() }),
             };
             if let Some(holding) = &holding {
@@ -263,7 +273,7 @@ fn a_rebuild_gives_back_each_publish_and_report_as_kept_and_rewrites_nothing_hel
             prop_assert_eq!(entry, publish);
             match holds {
                 Holds::Nothing => prop_assert_eq!(written, &Ok(RecordedAs::Recorded)),
-                Holds::Kept | Holds::NoLink => prop_assert_eq!(written, &Ok(RecordedAs::Held)),
+                Holds::Kept | Holds::NoLink | Holds::OtherText => prop_assert_eq!(written, &Ok(RecordedAs::Held)),
                 Holds::Other => prop_assert!(
                     matches!(written, Err(SeamError::Refused(_))),
                     "{} held at another index answered {:?}", entry.tag, written

@@ -1,15 +1,18 @@
 //! The conformance suite's policy group over the policy file, each policy
 //! the group asks for written as a commit of a scratch repository of its
-//! own, and the file read with git at the revision asked alone. Runs git,
-//! so it is in the binary tier; the profile's judgment of the text is its
-//! unit tests'.
+//! own, and the file read with git at the revision asked alone; and
+//! `timber policy` as the built binary at a landed head, showing the
+//! trust domain its file pins or that it pins none
+//! (a-policy-pins-its-trust-domain-by-its-first-entry). Runs git, so it
+//! is in the binary tier; the profile's judgment of the text is its unit
+//! tests'.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use crate::scratch::{git_fails, Scratch, POLICY_FILE};
 use timber_command::profiles::policy::file::PolicyFile;
-use timber_conformance::seams::policy::{self, Declares, PolicyRig};
+use timber_conformance::seams::policy::{self, Declares, PolicyRig, AUTHORITY};
 use timber_conformance::{run, Rig};
 use timber_seams::{
     ActionCommit, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ChannelPattern,
@@ -23,24 +26,26 @@ fn root_path(name: &str) -> String {
     format!(".config/timber/roots/{name}.json")
 }
 
-/// The `[roots.<name>]` table naming the root at [`root_path`].
-fn root_table(name: &str) -> String {
+/// The `[roots.<name>]` table naming the file at [`root_path`].
+fn file_table(name: &str) -> String {
     format!(
         "[roots.{name}]\ntrusted_root = {}\n\n",
         quoted(&root_path(name))
     )
 }
 
+/// The `[roots.<name>]` table of `root`, pinning its domain.
+fn root_table(root: &Root) -> String {
+    format!(
+        "[roots.{}]\ndomain = {}\n\n",
+        root.name,
+        quoted(root.domain.as_str())
+    )
+}
+
 /// A trusted root the policy file reads: Sigstore's public-good one,
 /// naming a certificate authority and a log.
-fn trusted_root(name: &str) -> Root {
-    Root {
-        name: name.into(),
-        bytes: sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT
-            .as_bytes()
-            .to_vec(),
-    }
-}
+const TRUSTED_ROOT: &str = sigstore_trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT;
 
 /// The given channels as timber ships them, beside the file's reader.
 const GIVENS: &str = include_str!("../../../timber-verify/src/policy/givens.toml");
@@ -96,7 +101,7 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 /// The policy file declaring what each of `policies` requires: every
 /// signer they name, as a claim's signer or as one that may sign a
 /// person's move, under `[signers]`, verified by the text, a member by
-/// `passkey` under its root's `[roots]` table, and claiming the kinds
+/// `key` under its root's `[roots]` table, and claiming the kinds
 /// each is named with; each audience's table, a channel's naming its
 /// approvers where it names any, each claim with its check, its suite,
 /// its installation and its soak time where it names them; a channel one
@@ -107,9 +112,7 @@ fn list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
 /// since the file requires a test or a soak only of an installation it
 /// declares. The file names no promoters: it answers them from the
 /// signers and the channel's origin.
-/// Beside the text, each root a member is listed under, whose file the
-/// repository commits.
-fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
+fn policy_file(policies: &[(Audience, Required)]) -> String {
     let mut signers: BTreeMap<String, &NamedSigner> = BTreeMap::new();
     for named in policies
         .iter()
@@ -129,21 +132,16 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
         );
     }
     let mut text = String::new();
-    let mut roots: Vec<Root> = Vec::new();
+    let mut roots: BTreeSet<&str> = BTreeSet::new();
     for named in signers.values() {
         if let Some(root) = &named.root {
-            if !roots.iter().any(|r| r.name == root.name) {
-                text.push_str(&root_table(&root.name));
-                roots.push(root.clone());
+            if roots.insert(&root.name) {
+                text.push_str(&root_table(root));
             }
         }
     }
     for (id, named) in &signers {
-        let verifier = if named.root.is_some() {
-            "passkey"
-        } else {
-            "ssh"
-        };
+        let verifier = if named.root.is_some() { "key" } else { "ssh" };
         text.push_str(&format!(
             "[signers.{id}]\n{verifier} = {}\nkinds = {}\nchecks = {}\n\n",
             quoted(&named.verified_by),
@@ -162,8 +160,11 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
             },
         };
         text.push_str(&format!("[{table}]\n"));
-        if let Some(bound_to) = required.bound_to() {
-            text.push_str(&format!("bound_to = {}\n", quoted(bound_to.as_str())));
+        if let Some(promotes_from) = required.promotes_from() {
+            text.push_str(&format!(
+                "promotes_from = {}\n",
+                quoted(promotes_from.as_str())
+            ));
         }
         if let Some(approvers) = required.approvers().and_then(Approvers::named) {
             // Only a manual channel waits for an approval, so a channel
@@ -197,7 +198,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
     let declared: Vec<&Audience> = policies.iter().map(|(audience, _)| audience).collect();
     let mut bound: Vec<&ChannelName> = policies
         .iter()
-        .filter_map(|(_, required)| required.bound_to())
+        .filter_map(|(_, required)| required.promotes_from())
         .filter(|channel| {
             !declared.contains(&&Audience::Channel(ChannelId::new(
                 None,
@@ -215,9 +216,10 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
     let mut ran_on: BTreeMap<&InstallationName, &ChannelName> = BTreeMap::new();
     for (_, required) in policies {
         for claim in required.claims() {
-            if let (Some(installation), Some(bound_to)) = (&claim.installation, required.bound_to())
+            if let (Some(installation), Some(promotes_from)) =
+                (&claim.installation, required.promotes_from())
             {
-                ran_on.entry(installation).or_insert(bound_to);
+                ran_on.entry(installation).or_insert(promotes_from);
             }
         }
     }
@@ -227,12 +229,12 @@ fn policy_file(policies: &[(Audience, Required)]) -> (String, Vec<Root>) {
             quoted(channel.as_str())
         ));
     }
-    (text, roots)
+    text
 }
 
 /// The policy file declaring `components`, each with every key the core
 /// requires, and each of `channels` requiring nothing, naming its
-/// `policy`, its `bound_to` where it is bound and `prereleases` where it
+/// `policy`, its `promotes_from` where it is bound and `prereleases` where it
 /// takes them, in the per-component form where components are declared.
 fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) -> String {
     let mut text = String::new();
@@ -254,8 +256,8 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
             "policy = {}\n",
             quoted(&channel.policy.to_string())
         ));
-        if let Some(to) = &channel.bound_to {
-            text.push_str(&format!("bound_to = {}\n", quoted(to.as_str())));
+        if let Some(to) = &channel.promotes_from {
+            text.push_str(&format!("promotes_from = {}\n", quoted(to.as_str())));
         }
         if channel.prereleases {
             text.push_str("prereleases = true\n");
@@ -314,6 +316,7 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
                 AppliedBy::Ci(name) => ("ci", name),
                 AppliedBy::Kind(name) => ("kind", name),
                 AppliedBy::Schedule(name) => ("schedule", name),
+                AppliedBy::Preview(name) => ("preview", name),
             };
             text.push_str(&format!("runs = {{ {key} = {} }}\n", quoted(name)));
         }
@@ -367,7 +370,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
     for (name, table) in tables {
         let key = |key: &str| table.get(key);
         let held = key("held").and_then(toml::Value::as_bool) == Some(true);
-        let bound_to = key("bound_to")
+        let promotes_from = key("promotes_from")
             .and_then(toml::Value::as_str)
             .map(ChannelName::new);
         let policy = match key("policy").and_then(toml::Value::as_str) {
@@ -384,7 +387,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
                 DeclaredChannel {
                     channel: ChannelId::new(component.clone(), ChannelName::new(name)),
                     policy,
-                    bound_to: bound_to.clone(),
+                    promotes_from: promotes_from.clone(),
                     after: vec![],
                     soak_time: None,
                     prereleases,
@@ -410,18 +413,10 @@ impl PolicyRig for PolicyFileRig {
         &self.policy
     }
 
-    /// The policy file declaring `policies`, committed with the file of
-    /// each root it names.
+    /// The policy file declaring `policies`, committed.
     fn at(&self, policies: &[(Audience, Required)]) -> Revision {
         let repo = &self.scratch.repo;
-        let (text, roots) = policy_file(policies);
-        repo.write(POLICY_FILE, &text);
-        for root in roots {
-            repo.write(
-                &root_path(&root.name),
-                std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
-            );
-        }
+        repo.write(POLICY_FILE, &policy_file(policies));
         Revision::new(repo.commit("chore: the policy"))
     }
 
@@ -581,39 +576,32 @@ impl PolicyRig for PolicyFileRig {
         Revision::new(repo.commit("chore: the declarations"))
     }
 
-    /// Sigstore's public-good trusted root under `name`, which the policy
-    /// file reads as a root naming an authority and a log.
-    fn root(&self, name: &str) -> Root {
-        trusted_root(name)
-    }
-
-    /// The policy file naming `member`'s root and listing `member` under
-    /// it, who may claim a promotion, committed with the root's file;
-    /// beside it, the digests of the bytes written.
+    /// The policy file naming `member`'s root, which pins a domain, and
+    /// [`AUTHORITY`]'s file, and listing `member` under its root, who may
+    /// claim a promotion, committed with that file; beside it, the digests
+    /// of the bytes written.
     fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests) {
         let root = member
             .root
             .as_ref()
             .expect("a member is listed under a root");
         let text = format!(
-            "{}[signers.{}]\npasskey = {}\nkinds = [\"promotion\"]\n",
-            root_table(&root.name),
+            "{}{}[signers.{}]\nkey = {}\nkinds = [\"promotion\"]\n",
+            root_table(root),
+            file_table(AUTHORITY),
             member.id,
             quoted(&member.verified_by),
         );
         let repo = &self.scratch.repo;
         repo.write(POLICY_FILE, &text);
-        repo.write(
-            &root_path(&root.name),
-            std::str::from_utf8(&root.bytes).expect("a trusted root is UTF-8 JSON"),
-        );
+        repo.write(&root_path(AUTHORITY), TRUSTED_ROOT);
         let at = Revision::new(repo.commit("chore: a member"));
         let written = PolicyDigests {
             policy: Digest::of(text.as_bytes()),
             roots: vec![RootFile {
-                name: root.name.clone(),
-                path: root_path(&root.name),
-                digest: Digest::of(&root.bytes),
+                name: AUTHORITY.into(),
+                path: root_path(AUTHORITY),
+                digest: Digest::of(TRUSTED_ROOT.as_bytes()),
             }],
         };
         (at, written)
@@ -712,6 +700,7 @@ impl PolicyFileRig {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             })
             .collect();
         (at, named)
@@ -861,4 +850,84 @@ fn the_file_is_read_with_git_at_the_revision_alone() {
     assert_eq!(policy.installations(&missing), Err(absent.clone()));
     assert_eq!(policy.cache_kept(&missing), Err(absent));
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
+}
+
+// Requirement: Policy shows the trust domains it pins
+
+/// A domain's digest, `sha256:` and 64 lowercase hex digits.
+const LOCAL: &str = "sha256:9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee";
+
+/// The built binary run with `args` in the scratch repository, whose
+/// landing is its own `main`: its home, configuration, state, cache and
+/// data in the scratch directory's `host/`, the host's file binding that
+/// landing alone, and no drive named.
+fn timber(scratch: &Scratch, args: &[&str]) -> (i32, String) {
+    let host = scratch.path().join("host");
+    let config = host.join("config/timber/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "[landing]\nbranch = {}\n").unwrap();
+    let mut command = std::process::Command::new(crate::program::timber());
+    command
+        .args(args)
+        .current_dir(&scratch.repo.path)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("TIMBER_DRIVE");
+    for (name, dir) in crate::scratch::HOME_ENV {
+        let dir = host.join(dir);
+        fs::create_dir_all(&dir).unwrap();
+        command.env(name, dir);
+    }
+    let out = command.output().expect("the binary runs");
+    let printed = String::from_utf8(out.stdout).unwrap();
+    let code = out.status.code().expect("the binary exits");
+    assert!(
+        code == 0,
+        "timber {args:?} exited {code}: {printed}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (code, printed)
+}
+
+/// `text` committed as the policy file on the scratch repository's
+/// `main`, its landing.
+fn landed(scratch: &Scratch, text: &str) {
+    scratch.repo.write(POLICY_FILE, text);
+    scratch.repo.commit("chore: the policy");
+}
+
+#[test]
+fn policy_through_the_binary_shows_the_domain_its_file_pins() {
+    let scratch = Scratch::new();
+    landed(&scratch, &format!("[roots.local]\ndomain = \"{LOCAL}\"\n"));
+
+    let (code, printed) = timber(&scratch, &["policy", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        printed["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [{ "root": "local", "domain": LOCAL }] }),
+        "{printed}"
+    );
+
+    let (code, text) = timber(&scratch, &["policy"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains(&format!("trust domains\n  local pins {LOCAL}\n")),
+        "{text}"
+    );
+}
+
+#[test]
+fn policy_through_the_binary_answers_no_domain_where_its_file_pins_none() {
+    let scratch = Scratch::new();
+    landed(&scratch, "[cache]\nexpire_after = \"7d\"\n");
+    let (code, printed) = timber(&scratch, &["policy", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        printed["value"]["domains"],
+        serde_json::json!({ "answer": "ok", "value": [] }),
+        "{printed}"
+    );
 }
