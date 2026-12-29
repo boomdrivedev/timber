@@ -105,7 +105,14 @@ Where the job's token endpoint, the certificate authority or the log
 cannot be reached, or answers with a failure of its own, sign SHALL
 answer unreadable naming which and carrying its words, never absent and
 never refused, once its last try ends, and nothing SHALL be signed (58,
-59).
+59). An answer of the job's token endpoint that is not a success SHALL be
+told by its status alone, and no word of its body repeated
+(`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A token endpoint that refuses
+
+- **WHEN** the job's token endpoint answers 403 with a body that repeats the job's bearer
+- **THEN** the answer is unreadable naming the token endpoint and the status 403, and holds nothing of the body
 
 #### Scenario: No log at its address
 
