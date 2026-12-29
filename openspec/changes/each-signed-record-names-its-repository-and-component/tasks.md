@@ -80,7 +80,7 @@ stand on both bases"). New tests stand in new files where they can.
 
 - [x] 9.1 Have `Envelope` hold its own bytes, read both forms, and answer its digest from those bytes, with nothing that writes one again. Test each form, base64 with and without its end marks and in the alphabet of addresses, a member that timber does not know, and a file of neither form. Check: `sluice exec main -- moon run seams:test-files -- envelope`
 - [x] 9.2 Hold, copy and answer either form byte for byte in a layout and a registry. Check: `sluice exec main -- moon run command:test-files -- --lib envelope_`, and for a real registry `sluice exec main -- moon run command:test-files -- --features tools --test end_to_end registry_store::`
-- [x] 9.3 Carry an envelope to the serving process as its bytes, under protocol 13. Check: `sluice exec main -- moon run command:test-files -- --lib protocol::`
+- [x] 9.3 Carry an envelope to the serving process as its bytes, under protocol 14. Check: `sluice exec main -- moon run command:test-files -- --lib protocol::`
 - [x] 9.4 Read either form in an export and in the page's module. Check: `sluice exec main -- moon run verify:test-files -- --lib envelope_`
 
 ## 10. timber writes DSSE's own form

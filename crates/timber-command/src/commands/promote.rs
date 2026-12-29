@@ -233,6 +233,9 @@ fn store(
             let name = match &mirrored.name {
                 Some(Followed::Moved { .. }) => "the store followed".to_string(),
                 Some(Followed::There { .. }) => "the store held it already".to_string(),
+                Some(Followed::LostRace { found, to }) if found.as_ref() == Some(to) => format!(
+                    "this move lost the race for the channel's name: a later move had taken it to {to}, and the store was left there"
+                ),
                 Some(Followed::LostRace { found, .. }) => format!(
                     "the store followed, moving the channel's name back from {}, where another writer had moved it",
                     found

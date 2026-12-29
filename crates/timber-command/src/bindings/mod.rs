@@ -90,8 +90,9 @@
 //! layout at `timber/layout` under the user's data directory; the landing
 //! the repository's `HEAD` commit is set up for, over the checkout's
 //! `origin` or its one remote; for a publish, a follow or an apply, the
-//! host key at `timber/host/signing.key` under the same data directory,
-//! made on its first sign and signing as the host's name. A promote binds
+//! host key that lies in weir's store of keys, its public half at
+//! `timber/host/signing.key.pub` under the same data directory, made on its
+//! first sign and signing as the host's name. A promote binds
 //! no signer to sign on any host: it asks a person's move and records the
 //! one a member signed on their own device, every signer profile
 //! verify-only (only-the-gate-accepts-or-promotes). A

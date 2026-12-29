@@ -351,7 +351,7 @@ An envelope is written so that any DSSE, in-toto or Sigstore library opens it:
 - The events, an export and the page's module held the base64 of an envelope
   already, so no schema changes, and they carry either form.
 - `drive-store.sock` carried an envelope as an object. It carries the base64 of
-  its bytes under protocol 13.
+  its bytes under protocol 14.
 - The media type `application/vnd.timber.envelope.v1+json` holds DSSE's form
   from its first use. An envelope of before goes under the media type of
   before whatever names a store writes: a copy of an old version into another

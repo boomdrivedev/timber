@@ -11,7 +11,7 @@ says of it, for a move of a channel and for a signed policy alike.
 ### Requirement: An act counts for good once its head is in the ledger before a revocation
 
 timber SHALL count a person's act for good where the first head in the
-ledger that holds the act entered after its key's registration and
+ledger that holds the act, a head of the store's own tree, entered after its key's registration and
 before any revocation of the key
 (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation`).
 The ledger's order alone SHALL decide it, never a time that an event or a

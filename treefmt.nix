@@ -58,6 +58,8 @@
     # compared byte for byte
     # (wrong-input-is-one-table-of-cases-for-each-input).
     "crates/*/src/**/wrong/**"
+    # OpenSSH's published signatures, each byte as it signed it.
+    "crates/timber-core/tests/core/openssh/**"
     "crates/*/src/**/snapshots/*.snap"
     # The snapshots insta writes of an integration test's answers, such as
     # the core's whole workflow text, compared byte for byte.

@@ -7,7 +7,7 @@
 //!
 //! Like `timber keys`, it binds nothing: it opens the store `ledger_local`
 //! of timber's data folder itself, reads it through the core's read of
-//! the domain, and writes nothing; a host whose ledger holds no entry
+//! the domain, and `stores` and `entries` write nothing; a host whose ledger holds no entry
 //! answers absent naming `timber init`, and no store is made.
 //!
 //! ```console
@@ -19,7 +19,8 @@
 //! ```
 //!
 //! `timber ledger entries [--json]` gives every entry of that ledger, whole,
-//! to a tool on the host ([`of_host`]).
+//! to a tool on the host ([`of_host`]), and `timber ledger head
+//! [--json]` signs the head of such a tool's store and takes it into it.
 
 use std::io::{self, Write};
 
@@ -49,6 +50,22 @@ pub enum LedgerWhat {
     /// tool that checks each one itself. timber gives none where a key entry
     /// fails a check.
     Entries(EntriesArgs),
+    /// Take the head of another tool's store into the ledger, signed by
+    /// timber with this computer's machine key once it checked that the head
+    /// goes on from the store's last one there. The serving process takes it
+    /// on its socket; a tool runs this where none answers. Standard input is
+    /// the head as one JSON object: `store`, `drive`, `size`, `root`, and,
+    /// where the ledger holds a head of the store, `before` and `events`, the
+    /// subtrees up to that head and each event after it.
+    Head(HeadArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HeadArgs {
+    /// Print the answer as one JSON document, in the words that the serving
+    /// process answers with.
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -72,6 +89,7 @@ pub fn run(args: &LedgerArgs, out: &mut dyn Write) -> i32 {
     let stores_args = match &args.what {
         LedgerWhat::Stores(stores_args) => stores_args,
         LedgerWhat::Entries(entries) => return of_host::entries_command(entries.json, out),
+        LedgerWhat::Head(given) => return of_host::head_command(&mut io::stdin(), given.json, out),
     };
     match LocalLedger::of_host() {
         Ok(ledger) => answer(stores_args, &ledger, out),

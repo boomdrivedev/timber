@@ -54,7 +54,7 @@ use timber_seams::{
     TestResult, Unbuilt, UnknownKey, Version, Why, BOUND, REPOSITORY_COMPONENT,
 };
 
-use crate::checking::{Chains, Checking};
+use crate::checking::{Bound, Checking};
 use crate::checks::{self, Requiring};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::landed::{also, as_of, policy_at, At, Landed};
@@ -847,28 +847,18 @@ pub fn moves_from(
 
 /// A move of `listed` to `index` is one its bound channel, of its own
 /// component, held: nothing is read where `listed` is bound to none;
-/// otherwise the bound channel's chain is read, and the move counts where
-/// one of its promotions moved to `index`, whether or not the bound
-/// channel is still there, refused [`Why::NeverHeld`] naming the channel
-/// and the channel it is bound to otherwise
+/// otherwise the bound channel is asked ([`Bound::held`]), and the move
+/// counts where one of its moves that count moved to `index`, whether or not
+/// the bound channel is still there, refused [`Why::NeverHeld`] naming the
+/// channel and the channel it is bound to otherwise
 /// (a-channel-is-its-component-and-its-name). A chain the drive store answers
 /// as last read serves, since a chain only grows, and one it holds none
 /// of holds nothing.
-pub fn held_by(chains: &dyn Chains, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
+pub fn held_by(bound: &dyn Bound, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
     let Some(bound_to) = listed.bound_channel() else {
         return Ok(());
     };
-    let claims = match chains.chain(&bound_to) {
-        Ok(chain) => chain.claims,
-        Err(SeamError::Absent(_)) => Vec::new(),
-        Err(not) => return Err(not),
-    };
-    if claims
-        .iter()
-        .filter_map(Claim::from_envelope)
-        .filter_map(|claim| Promotion::of(&claim))
-        .any(|promotion| promotion.to.index == *index)
-    {
+    if bound.held(&bound_to, index)? {
         return Ok(());
     }
     Err(SeamError::refused(
@@ -1045,12 +1035,12 @@ pub struct Placing<'a> {
 /// a-channel-is-its-component-and-its-name,
 /// every-claim-names-its-revision-and-its-build).
 pub fn placed(
-    chains: &dyn Chains,
+    bound: &dyn Bound,
     moved: &Placing<'_>,
     found: &dyn Fn() -> SeamResult<Found>,
 ) -> SeamResult<Found> {
     moves_from(&moved.listed.channel, moved.before, moved.promotion)?;
-    held_by(chains, moved.listed, &moved.promotion.to.index)?;
+    held_by(bound, moved.listed, &moved.promotion.to.index)?;
     let found = found()?;
     names_revision(moved.revision, &found.revision)?;
     Ok(found)
@@ -1084,7 +1074,7 @@ pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
         revision: head.revision,
         before: head.before,
     };
-    let found = placed(checking.chains, &moved, head.found)?;
+    let found = placed(checking.bound, &moved, head.found)?;
     let judging = Judging::read(
         checking,
         Reading {
@@ -1358,8 +1348,8 @@ impl Judging {
     /// `required`, the channel's policy: the policy's move always, and a
     /// person's move of a channel bound to no other, since a version that no
     /// executor the channel trusts built moves no channel; a bound
-    /// channel's person's move asks none, its version asked it at its bound
-    /// channel's move (a-channel-move-is-signed-by-whoever-makes-it,
+    /// channel's person's move asks none, since a person's move rests on its
+    /// signature and on the version that the bound channel held (a-channel-move-is-signed-by-whoever-makes-it,
     /// only-the-gate-accepts-or-promotes).
     pub fn built_for(
         &self,

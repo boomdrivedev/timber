@@ -51,7 +51,8 @@ A move is signed by whoever makes it, and there is no gate:
   made in a CI job's run. Its claim names its asker's kind, `person`,
   no cause and no one who asked: who asked is the person whose key signed
   it. For a channel bound to no other, the version's build record is
-  asked as for the policy's move. A channel an `after` makes takes no
+  asked as for the policy's move. A bound channel's asks none. A
+  channel an `after` makes takes no
   person's move.
 - **A move whose claim names no asker's kind**, such as one made before
   the kinds were named, names no one who made it, so it counts for no
@@ -66,9 +67,12 @@ it moves to and from, the move it follows, who signed it and its kind,
 for the policy's move its executor, the policy it was judged under with the claims that satisfied it, and
 when. Every apply checks the move at the head of its channel again: its
 signer for its kind, the run it was made in, that it moves from where
-the move before it left the channel, for a bound channel that the chain
-of the channel it is bound to held the version, for the policy's move
-the version's build record, and the claims its version carries.
+the move before it left the channel, for a bound channel that the channel
+it is bound to held the version by a move that counts, for the policy's
+move the version's build record, and the claims its version carries. That
+move of the other channel counts by its signer, its run, its key and the
+version it moved from, by the policy at the revision that the head names, and
+a person's only once it counts for good.
 
 Each move is told before it is appended. `timber follow` signs its move,
 then verifies its own signature through the list its kind names, with

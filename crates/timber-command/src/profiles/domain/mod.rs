@@ -34,6 +34,7 @@
 // a person edits it.
 #[rustfmt::skip]
 pub mod events;
+pub mod fields;
 pub mod local;
 pub mod map;
 pub mod moved;
@@ -43,7 +44,7 @@ pub mod signing;
 #[cfg(test)]
 mod conformance;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use local::{LocalLedger, WAIT};
 

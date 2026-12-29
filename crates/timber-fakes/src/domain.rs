@@ -31,11 +31,11 @@ use std::rc::Rc;
 
 use base64::Engine as _;
 use ed25519_dalek::Signer as _;
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use ssh_key::public::{Ed25519PublicKey, KeyData, SkEcdsaSha2NistP256, SkEd25519};
 use ssh_key::{HashAlg, PublicKey, SshSig};
-use timber_seams::domain::{head_of, Entry, Head, KeyEvent, KeyLine, Ledger};
+use timber_seams::domain::{head_of, Entry, Head, KeyEvent, KeyLine, Ledger, Root};
 use timber_seams::{canonical, Digest, Seam, SeamError, SeamResult, Why};
 use weir_sign::{check_key_type, public_key_path, Key, Keys, SignError, Signer};
 
@@ -168,6 +168,89 @@ const FLAGS: u8 = 0;
 /// The signature counter of every signature the software keys make.
 const COUNTER: u32 = 1;
 
+/// The tree of a made-up tool's store of up to three events, whose leaves are
+/// made up from a seed, so two seeds give two histories of one store.
+#[derive(Clone, Copy, Debug)]
+pub struct ToolTree(u8);
+
+impl ToolTree {
+    /// The tree of `seed`.
+    pub fn new(seed: u8) -> ToolTree {
+        ToolTree(seed)
+    }
+
+    /// The event `number`, from 1, as a store's log records it.
+    fn event(self, number: u64) -> Value {
+        json!({
+            "number": number,
+            "parent": number - 1,
+            "name": "v1.MadeUp",
+            "args": { "seed": self.0 },
+            "client": "client",
+            "session": "session",
+        })
+    }
+
+    /// The event's leaf, as weir's tree computes it: the SHA-256 of the byte
+    /// 0 and the RFC 8785 JSON of the event with the SHA-256 of its arguments
+    /// in their place. The members are sorted here, since serde_json keeps an
+    /// object's own order where a crate of the build takes its
+    /// `preserve_order`; the arguments have one member.
+    fn leaf(self, number: u64) -> [u8; 32] {
+        let mut event = self.event(number);
+        event["args"] = Digest::of(&canonical(&event["args"])).hex().into();
+        let members = event.as_object().expect("an event is an object");
+        let sorted: BTreeMap<&String, &Value> = members.iter().collect();
+        let leaf = [&[0][..], &canonical(&sorted)].concat();
+        Sha256::digest(leaf).into()
+    }
+
+    /// The RFC 9162 root of the first `size` events, from 1 to 3.
+    fn hash(self, size: u64) -> [u8; 32] {
+        let node = |left: [u8; 32], right: [u8; 32]| {
+            let mut hashed = Sha256::new();
+            hashed.update([1]);
+            hashed.update(left);
+            hashed.update(right);
+            hashed.finalize().into()
+        };
+        match size {
+            1 => self.leaf(1),
+            2 => node(self.leaf(1), self.leaf(2)),
+            3 => node(self.hash(2), self.leaf(3)),
+            _ => panic!("a made-up tree has 1 to 3 events, not {size}"),
+        }
+    }
+
+    /// The root at `size`, as a ledger's entry holds it.
+    pub fn root(self, size: u64) -> Root {
+        Root::new(base64::engine::general_purpose::STANDARD.encode(self.hash(size)))
+    }
+
+    /// The one perfect subtree of the first `size` events, 1 or 2, in
+    /// hexadecimal.
+    fn before(self, size: u64) -> String {
+        assert!(size == 1 || size == 2, "size {size} has two subtrees");
+        self.hash(size).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The head of the store `store` in `drive`, a drive that is not `local`,
+    /// at `size`, as its tool gives it to timber, with its events since the
+    /// head at `from`, 1 or 2.
+    pub fn head(self, store: &str, drive: &str, size: u64, from: Option<u64>) -> Value {
+        json!({
+            "store": store,
+            "drive": drive,
+            "size": size,
+            "root": self.root(size),
+            "before": from.map_or_else(Vec::new, |from| vec![self.before(from)]),
+            "events": from.map_or_else(Vec::new, |from| {
+                (from + 1..=size).map(|number| self.event(number)).collect()
+            }),
+        })
+    }
+}
+
 /// A key made in software from a seed: its type, its seed, and the words
 /// it refuses with where it gives no signature.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -228,6 +311,21 @@ impl SoftKey {
     /// The key's public half as one OpenSSH line, as the ledger holds it.
     pub fn line(&self) -> KeyLine {
         KeyLine::new(weir_sign::key_line(&self.public_key()))
+    }
+
+    /// The file of a plain key as OpenSSH writes one with no passphrase, whose
+    /// comment is `comment`, for a signer that reads its key from a file.
+    pub fn openssh_file(&self, comment: &str) -> String {
+        assert_eq!(
+            self.made,
+            SoftType::Plain,
+            "a security key has no such file"
+        );
+        let pair = ssh_key::private::Ed25519Keypair::from_seed(&[self.seed; 32]);
+        ssh_key::PrivateKey::new(pair.into(), comment)
+            .and_then(|key| key.to_openssh(ssh_key::LineEnding::LF))
+            .expect("a key writes as a file")
+            .to_string()
     }
 
     /// `text` as a C2SP signed note by a plain key: the text, a blank

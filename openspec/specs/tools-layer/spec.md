@@ -3,17 +3,29 @@
 ## Purpose
 The gate's layer for tests that run against real tools rather than the
 fakes, and the pinned tools that layer runs, so a profile proven against
-the real thing is proven on every landing.
+the real thing is proven on every landing to main.
 
 ## Requirements
 
-### Requirement: The tools layer runs by hand
+### Requirement: Main's gate requires the tools layer
 
 The repository SHALL have a `check-tools` layer, the binary tier: each
 crate's `end_to_end` program, behind its `tools` feature, run but for
 its `live` module by a moon task of its project tagged `check-tools`
-(core.25). Agents and people SHALL run the layer by hand, with
-`moon run ':#check-tools'`, and no branch's gate SHALL require it.
+(core.25). `main`'s gate SHALL require `#check-tools`, on a host, since
+the pool's machines hold neither the devenv shell nor Nix. A bolt's gate
+SHALL NOT require it. A test whose tool the computer lacks SHALL fail
+naming the tool, and no test SHALL pass by being left out.
+
+#### Scenario: A landing to main
+
+- **WHEN** a unit that affects `command:tools` is submitted to `main`
+- **THEN** the gate runs `command:tools` on a host, and a failed test of it refuses the landing
+
+#### Scenario: A computer without a tool
+
+- **WHEN** `moon run ':#check-tools'` runs where `TIMBER_TOOLS_SLUICE` is unset
+- **THEN** each test that runs sluice fails, naming sluice and the variable
 
 #### Scenario: A landing to a bolt
 

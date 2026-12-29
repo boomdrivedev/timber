@@ -10,7 +10,9 @@ use timber_seams::domain::{Ledger, Sshsig};
 use timber_seams::keys::PrincipalKind;
 use weir_resident::kit::cloud::HOST;
 
-use super::stand_in::{act, dana, member, owner, owners_second, Host, Log, ACCOUNT, CHUCK, DANA};
+use super::stand_in::{
+    act, key_of, member, owner, owners_second, Host, Log, ACCOUNT, ANOTHER, CHUCK,
+};
 use super::*;
 use crate::profiles::drive_store::drive::open::{folders, local};
 
@@ -121,23 +123,23 @@ fn over_ledger_local() -> HostRig {
     HostRig::new("ledger_local", host, written)
 }
 
-/// An account's ledger: `chuck`'s key, `dana`'s, a head of timber's store
-/// at size 5, and the revocation of `dana`'s key by themself.
+/// An account's ledger: `chuck`'s key, another host's, a head of timber's
+/// store at size 5, and the revocation of that host's key.
 fn over_an_accounts_copy() -> HostRig {
     let host = Host::new();
     let mut log = Log::new();
     let first = log.first_key(CHUCK, &member());
-    let second = log.first_key(DANA, &dana());
+    let second = log.host_key(ANOTHER);
     log.host_key(HOST);
     let head = log.head(5);
-    let revocation = log.revoke(DANA, &dana(), &dana());
+    let revocation = log.host_revoked(ANOTHER);
     host.attach(ACCOUNT, &[], &log);
     host.serve(&host.leading());
     let id = |entry| Digest::parse(&log.digest(entry)).unwrap();
     let written = Written {
         domain: id(first),
         stands: registered(&member(), &id(first), PrincipalKind::Member, first),
-        revoked: registered(&dana(), &id(second), PrincipalKind::Member, second),
+        revoked: registered(&key_of(ANOTHER), &id(second), PrincipalKind::Host, second),
         revocation,
         head,
         held: act(5),

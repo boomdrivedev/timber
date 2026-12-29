@@ -15,7 +15,7 @@ use timber_core::provenance::{Carried, FromResult, MadeBy, Provenance};
 use timber_core::{run, Because, Landed, Published, Uncounted};
 use timber_fakes::form::{self, signed_in};
 use timber_fakes::{
-    DriveStoreOp, FakeSigner, Fakes, Fault, Form, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
+    DriveStoreOp, FakeSigner, Fault, Form, PolicyOp, SignerOp, StoreOp, TargetOp, Times,
 };
 use timber_seams::{
     catalogue, Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask,
@@ -946,13 +946,23 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
             index: index.clone(),
         },
         channel: lib_beta().name,
+        asked_by: None,
         ..a_move(None, "0.2.0")
     };
-    let moved = world
-        .fakes
-        .signer
-        .sign(&promotion.claim(world.head.clone()), &SignerId::new(HOST))
+    let theirs = FakeSigner::new();
+    theirs.hold(&chuck().id);
+    let moved = theirs
+        .sign(&promotion.claim(world.head.clone()), &chuck().id)
         .unwrap();
+    world.fakes.policy.require(
+        Audience::Channel(lib_beta()),
+        Required::Channel {
+            claims: vec![],
+            bound_to: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
     let drive_store = &world.fakes.drive_store;
     drive_store.append(&lib_beta(), &moved, None).unwrap();
     let head = listing_after(&world, &[]);
@@ -2524,43 +2534,20 @@ fn lib_beta() -> ChannelId {
     ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("beta"))
 }
 
-/// `beta`'s chain in the drive store moved to each of `versions` in turn, each
-/// promotion naming `asker`'s kind, or none as a move made before the
-/// kinds were named, signed by `ci` as the fake signer signs and appended
-/// after the one before it.
-fn beta_moved_to(fakes: &Fakes, versions: &[&str], asker: Option<Asker>) {
-    let ci = SignerId::new("ci");
-    fakes.signer.hold(&ci);
-    let mut head: Option<Digest> = None;
-    let mut from: Option<&str> = None;
-    for version in versions {
-        let promotion = Promotion {
-            channel: ChannelName::new("beta"),
-            asked_by: Some(ci.clone()),
-            asker,
-            cause: (asker == Some(Asker::Ci)).then(|| Cause::Publish {
-                revision: Revision::new("4f2a9c1"),
-                index: Digest::of(version.as_bytes()),
-            }),
-            ..a_move(from, version)
-        };
-        let envelope = fakes
-            .signer
-            .sign(&promotion.claim(Revision::new("4f2a9c1")), &ci)
-            .expect("the fake signer signs a held identity");
-        head = Some(
-            fakes
-                .drive_store
-                .append(&lib_beta(), &envelope, head.as_ref())
-                .expect("the fake drive store appends after its head"),
-        );
-        from = Some(version);
+/// A bound channel that held each version it is given.
+struct Holding<'a>(&'a [&'static str], std::cell::Cell<usize>);
+
+impl timber_verify::checking::Bound for Holding<'_> {
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+        assert_eq!(*bound, lib_beta());
+        self.1.set(self.1.get() + 1);
+        Ok(self.0.iter().any(|v| Digest::of(v.as_bytes()) == *index))
     }
 }
 
-fn held_by_stable(fakes: &Fakes, version: &str) -> SeamResult<()> {
+fn held_by_stable(held: &Holding, version: &str) -> SeamResult<()> {
     check::held_by(
-        &check::Chained(&fakes.drive_store),
+        held,
         &stable_bound_to_beta(),
         &Digest::of(version.as_bytes()),
     )
@@ -2574,55 +2561,31 @@ fn never_held() -> Why {
 }
 
 proptest! {
-    /// A move of a channel bound to another counts only to a version the
-    /// bound channel's chain moved to, though it has since left it and
-    /// whatever kind its moves name, and is refused naming both
-    /// otherwise; a channel bound to none reads no chain
+    /// A move of a channel bound to another counts only to a version that
+    /// the bound channel held, and is refused naming both otherwise; a
+    /// channel bound to none asks nothing of another
     /// (a-channel-is-its-component-and-its-name).
     #[test]
     fn a_bound_channel_takes_only_what_its_bound_channel_held(
         moved in prop::sample::subsequence(VERSIONS.to_vec(), 0..=VERSIONS.len()),
-        asker in prop::option::of(asker()),
         asked in version(),
         bound in any::<bool>(),
     ) {
-        let fakes = Fakes::new();
-        beta_moved_to(&fakes, &moved, asker);
-        let before = fakes.drive_store.calls().len();
+        let held = Holding(&moved, std::cell::Cell::new(0));
         if !bound {
             let answer = check::held_by(
-                &check::Chained(&fakes.drive_store),
+                &held,
                 &declared("stable", PromotionPolicy::Manual, None),
                 &Digest::of(asked.as_bytes()),
             );
             prop_assert_eq!(answer, Ok(()));
-            prop_assert!(
-                fakes.drive_store.calls()[before..].iter().all(|c| c.op != DriveStoreOp::Chain),
-                "a chain was read for a channel bound to none"
-            );
+            prop_assert_eq!(held.1.get(), 0, "a channel bound to none asked another");
         } else if moved.contains(&asked) {
-            prop_assert_eq!(held_by_stable(&fakes, asked), Ok(()));
+            prop_assert_eq!(held_by_stable(&held, asked), Ok(()));
         } else {
-            prop_assert_eq!(why(held_by_stable(&fakes, asked)), Err(never_held()));
+            prop_assert_eq!(why(held_by_stable(&held, asked)), Err(never_held()));
         }
     }
-}
-
-#[test]
-fn a_bound_channels_chain_answered_as_last_read_serves() {
-    let fakes = Fakes::new();
-    beta_moved_to(&fakes, &["0.2.0"], Some(Asker::Ci));
-    fakes
-        .drive_store
-        .chain(&lib_beta())
-        .expect("beta's chain is read once from the source");
-    fakes.drive_store.unreachable("ref unreadable");
-    assert!(matches!(
-        fakes.drive_store.chain(&lib_beta()).map(|c| c.read),
-        Ok(timber_seams::Read::Kept { .. })
-    ));
-    assert_eq!(held_by_stable(&fakes, "0.2.0"), Ok(()));
-    assert_eq!(why(held_by_stable(&fakes, "0.3.0")), Err(never_held()));
 }
 
 // Requirement: A layout's admission counts a promotion through the checks

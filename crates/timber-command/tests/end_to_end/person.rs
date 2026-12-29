@@ -59,7 +59,8 @@ impl Person {
             second_key: None,
             at: "2026-12-22T09:00:00.000Z".into(),
         };
-        let made = init(ledger, &keys, &mut || None, &asked).expect("timber init makes a domain");
+        let made = init(ledger, &keys, &mut || None, &mut || Ok(None), &asked)
+            .expect("timber init makes a domain");
         Person {
             key,
             id: made.domain.owner,

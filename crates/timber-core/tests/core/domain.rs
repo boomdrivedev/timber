@@ -9,7 +9,7 @@ use timber_core::domain::{self, check, holds, owner_registered, read, Domain, NA
 use timber_fakes::{all_own, FakeDomainLedger, SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
 use timber_seams::keys::{HeldHead, Holder, Place, PrincipalKind, Standing};
-use timber_seams::{Digest, Seam, SeamError};
+use timber_seams::{Digest, Seam, SeamError, Source};
 
 const AT: &str = "2026-12-13T09:00:00Z";
 const LATER_AT: &str = "2026-12-13T09:01:00Z";
@@ -1061,17 +1061,34 @@ fn the_published_example_of_a_machines_key_verifies_over_the_cores_message() {
     );
 }
 
-/// An owner's key event that a person signs once with a security key of
-/// their own, from `tests/core/touched/`: `key.pub`, its public half, and
-/// `first.sig`, its signature in `timber-key` of the message of a domain's
-/// first entry at [`AT`]. No software key stands in for it
-/// (no-gate-task-signs-with-a-persons-key).
+/// What a real key's touch alone shows, owed to one sitting of a person
+/// before version 4 of the ledger is marked stable. They sign with a
+/// security key and a passkey made for these files alone, never with one of
+/// their own, and no software key stands in for either
+/// (no-gate-task-signs-with-a-persons-key). Three things are owed:
 ///
-/// Whoever holds such a key makes both files with one command, run in
-/// `crates/timber-core`, with `key` the key's file; it asks for one touch:
+/// 1. A domain's first entry, which this test reads.
+/// 2. In an account's ledger, a member's revocation of a key and their
+///    registration of a machine's key, read through weir's reader, which
+///    checks each signature itself. The tests of an account's ledger show a
+///    revocation by a host's key, whose removal by a reset of test drives
+///    has no signature.
+/// 3. A person's move in the namespace `timber-claim`, by the security key
+///    and by the passkey, told as made with a touch.
+///
+/// OpenSSH's published examples show that such a signature and its touch are
+/// read rightly (`touch.rs`), and the units over a fake check show what
+/// follows from the answer (`src/domain/tests.rs`, and timber-command's
+/// profile of a person's key).
+///
+/// The first is two files in `tests/core/touched/`: `key.pub`, the key's
+/// public half, and `first.sig`, its signature in `timber-key` of the message
+/// of a domain's first entry at [`AT`].
+/// One command, run in `crates/timber-core` with a security key plugged in,
+/// makes the key and both files, and asks for two touches:
 ///
 /// ```console
-/// $ key=~/.ssh/id_ed25519_sk; mkdir -p tests/core/touched && cd tests/core/touched && cut -d' ' -f1,2 "$key.pub" > key.pub && printf 'timber-key/1\ndomain-made\n%s\n2026-12-13T09:00:00Z\n' "$(cat key.pub)" | ssh-keygen -Y sign -f "$key" -n timber-key > first.sig
+/// $ key=$(mktemp -d)/key && ssh-keygen -q -t ed25519-sk -N '' -C '' -f "$key" && mkdir -p tests/core/touched && cd tests/core/touched && cut -d' ' -f1,2 "$key.pub" > key.pub && printf 'timber-key/1\ndomain-made\n%s\n2026-12-13T09:00:00Z\n' "$(cat key.pub)" | ssh-keygen -Y sign -f "$key" -n timber-key > first.sig
 /// ```
 #[test]
 #[ignore = "waits for a signature that a person makes once with a security key"]
@@ -1600,7 +1617,7 @@ fn check_holds_a_revocation_and_a_machines_key_to_reads_rules() {
 
 use std::path::PathBuf;
 
-use timber_core::domain::{init, InitAsk, Initialized, ONE_OWNER_KEY};
+use timber_core::domain::{init, ComputersKey, InitAsk, Initialized, ONE_OWNER_KEY};
 use timber_fakes::SoftKeys;
 use timber_seams::Why;
 use weir_sign::Key;
@@ -1631,7 +1648,13 @@ fn run(
     key: Option<&str>,
     second: Option<&str>,
 ) -> Result<Initialized, SeamError> {
-    init(ledger, keys, &mut || None, &ask_of(key, second))
+    init(
+        ledger,
+        keys,
+        &mut || None,
+        &mut || Ok(None),
+        &ask_of(key, second),
+    )
 }
 
 /// The words of a refusal, which must be one.
@@ -1663,7 +1686,10 @@ fn init_on_a_host_with_no_domain_writes_the_first_entry() {
     assert_eq!(made.refused, None);
     assert_eq!(
         keys.told(),
-        ["your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so\n"]
+        [format!(
+            "your key a ({}) signs to make it your key on this computer and begin the computer's ledger; it signs with no touch, and each act it signs says so\n",
+            domain::fingerprint(&person(1).line())
+        )]
     );
 }
 
@@ -1682,6 +1708,7 @@ fn init_run_twice_answers_the_same_domain_and_writes_nothing() {
             was_asked = true;
             None
         },
+        &mut || Ok(None),
         &ask_of(None, None),
     )
     .unwrap();
@@ -1789,6 +1816,135 @@ fn the_second_key_at_a_later_run_is_the_next_entry_and_the_digest_stands() {
     assert_eq!(later.warning, None);
 }
 
+// Requirement: timber init registers this computer's own key
+
+/// `timber init` with `key` and `second` on the computer whose signer signs
+/// with `own`, as `name`.
+fn run_on(
+    ledger: &FakeDomainLedger,
+    keys: &SoftKeys,
+    (name, own): (&str, &SoftKey),
+    key: Option<&str>,
+    second: Option<&str>,
+) -> Result<Initialized, SeamError> {
+    let mut computer = || {
+        Ok(Some(ComputersKey {
+            name: name.into(),
+            key: own.line(),
+        }))
+    };
+    init(
+        ledger,
+        keys,
+        &mut || None,
+        &mut computer,
+        &ask_of(key, second),
+    )
+}
+
+/// The machine and the key that the entry registers.
+fn machine_of(entry: &Entry) -> (&str, &KeyLine) {
+    match &entry.event {
+        KeyEvent::MachineRegistered { machine, key, .. } => (machine, key),
+        other => panic!("the entry is {other:?}"),
+    }
+}
+
+/// The computer's key comes right after the owner's, and before the second
+/// key; each signature is told first, and the next run writes nothing.
+#[test]
+fn init_registers_the_computers_key_right_after_the_owners() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let own = person(5);
+    let made = run_on(&ledger, &keys, ("delta", &own), Some("a"), Some("b")).unwrap();
+    let held = ledger.held();
+    assert_eq!((made.written, made.refused), (held.clone(), None));
+    assert_eq!(held.len(), 3);
+    assert_eq!(machine_of(&held[1]), ("delta", &own.line()));
+    assert_eq!(held[2].event.key(), Some(&spare(2).line()));
+    assert!(made.domain.machine_standing(&own.line()).is_some());
+    let told = keys.told();
+    let print = |key: &SoftKey| domain::fingerprint(&key.line());
+    let (a, b, delta) = (print(&person(1)), print(&spare(2)), print(&own));
+    for (told, words) in told.iter().zip([
+        format!("your key a ({a}) signs to make it your key on this computer, delta, and begin"),
+        format!("your key a ({a}) signs to add this computer's own key, delta's, {delta}, to"),
+        format!("your key a ({a}) signs to add your second key, {b}, to this computer's"),
+        format!("your second key b ({b}) signs to show that it is yours; it signs with no touch"),
+    ]) {
+        assert!(told.starts_with(&words), "{words}: {told}");
+    }
+    assert_eq!(told.len(), 4);
+    let asked = keys.asked().len();
+    for key in [Some("a"), None] {
+        let again = run_on(&ledger, &keys, ("delta", &own), key, None).unwrap();
+        assert_eq!((again.written, again.refused), (vec![], None));
+    }
+    assert_eq!((ledger.held(), keys.asked().len()), (held, asked));
+}
+
+/// A run that stopped after the owner's entry, or one of a timber that
+/// registered no computer, is mended by the next, which adds that entry alone.
+#[test]
+fn init_adds_the_computers_key_to_a_domain_that_stands_without_it() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let own = person(5);
+    let made = run(&ledger, &keys, Some("a"), None).unwrap();
+    let mended = run_on(&ledger, &keys, ("delta", &own), Some("a"), None).unwrap();
+    assert_eq!(mended.domain.digest, made.domain.digest);
+    assert_eq!((mended.written.len(), mended.refused), (1, None));
+    assert_eq!(machine_of(&mended.written[0]), ("delta", &own.line()));
+    assert_eq!(ledger.held().len(), 2);
+}
+
+/// The key could not be made or read: the owner's entry stands, the second key
+/// is registered, and the answer says why the computer's is not.
+#[test]
+fn a_computers_key_that_cannot_be_read_leaves_the_domain_and_is_said() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let not = SeamError::absent(&Source::new(Seam::Signer, "host_key"), "a key");
+    let made = init(
+        &ledger,
+        &keys,
+        &mut || None,
+        &mut || Err(not.clone()),
+        &ask_of(Some("a"), Some("b")),
+    )
+    .unwrap();
+    assert_eq!((made.written.len(), made.refused), (2, Some(not)));
+    assert_eq!(made.domain.keys.len(), 2);
+}
+
+/// A name of no machine's form, and the owner's own key, are refused with no
+/// signature for them.
+#[test]
+fn a_computers_key_that_is_no_machines_is_refused_before_the_owner_signs_for_it() {
+    for (name, own, words) in [
+        ("my_mac", person(5), "timber keys add --machine"),
+        ("delta", person(1), "the ledger"),
+    ] {
+        let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+        let made = run_on(&ledger, &keys, (name, &own), Some("a"), None).unwrap();
+        assert_eq!(ledger.held().len(), 1);
+        assert_eq!(keys.asked().len(), 1);
+        let said = made.refused.expect("a refusal").to_string();
+        assert!(said.contains(words), "{said}");
+    }
+}
+
+/// A key is registered once, so a revoked one is not registered again.
+#[test]
+fn a_revoked_computers_key_is_left_revoked() {
+    let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
+    let own = person(5);
+    run_on(&ledger, &keys, ("delta", &own), Some("a"), None).unwrap();
+    let print = domain::fingerprint(&own.line());
+    domain::revoke(&ledger, &keys, &Key::at("a"), &print, AT).unwrap();
+    let again = run_on(&ledger, &keys, ("delta", &own), Some("a"), None).unwrap();
+    assert_eq!((again.written, again.refused), (vec![], None));
+    assert_eq!(ledger.held().len(), 3);
+}
+
 // Requirement: timber init asks for the second key on a terminal
 
 #[test]
@@ -1802,6 +1958,7 @@ fn the_ask_answered_registers_the_key_it_names() {
             asked += 1;
             Some(Key::at("b"))
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), None),
     )
     .unwrap();
@@ -1822,6 +1979,7 @@ fn the_ask_passed_over_writes_the_first_entry_alone_and_warns() {
             asked += 1;
             None
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), None),
     )
     .unwrap();
@@ -1843,6 +2001,7 @@ fn no_ask_is_made_with_no_key_to_sign_the_second() {
             asked += 1;
             Some(Key::at("b"))
         },
+        &mut || Ok(None),
         &ask_of(None, None),
     )
     .unwrap();
@@ -1864,6 +2023,7 @@ fn no_ask_is_made_where_the_second_key_is_named_or_two_keys_stand() {
             asked += 1;
             None
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), Some("b")),
     )
     .unwrap();
@@ -1874,6 +2034,7 @@ fn no_ask_is_made_where_the_second_key_is_named_or_two_keys_stand() {
             asked += 1;
             None
         },
+        &mut || Ok(None),
         &ask_of(Some("a"), None),
     )
     .unwrap();
@@ -1993,7 +2154,10 @@ fn a_first_key_that_gives_no_signature_writes_nothing() {
     assert_eq!(ledger.held(), []);
     assert_eq!(
         keys.told(),
-        ["touch your security key to sign the domain's first entry\n"]
+        [format!(
+            "touch your security key a ({}) to make it your key on this computer and begin the computer's ledger\n",
+            domain::fingerprint(&untouched(1).line())
+        )]
     );
 }
 
@@ -2430,6 +2594,95 @@ enum Next {
     Gone(u8),
 }
 
+/// A ledger of [`person`]'s 1 and its host's key, with `nexts` after them,
+/// each of the machine `delta`'s keys signed for by the owner, whether or not
+/// the ledger takes it.
+fn ledger_of(nexts: &[Next], takes: impl Fn(&Domain, Next) -> bool) -> FakeDomainLedger {
+    let ledger = FakeDomainLedger::new();
+    let one = ledger.holds(first(&person(1)));
+    host_in(&ledger, &one, &one.head());
+    for next in nexts {
+        let held = domain_of(&ledger);
+        if !takes(&held, *next) {
+            continue;
+        }
+        let previous = held.machine("delta").map(|m| m.last_key_event.clone());
+        let by = person(1);
+        ledger.holds(match *next {
+            Next::Head(size) => store_head(size),
+            Next::Machine(seed) => {
+                let key = plain(seed).line();
+                machine_by(
+                    &one,
+                    "delta",
+                    &key,
+                    None,
+                    previous.as_ref(),
+                    &held.head,
+                    &by,
+                )
+            }
+            Next::Gone(seed) => {
+                let previous = previous.expect("the machine has a key event");
+                machine_gone(
+                    &one,
+                    "delta",
+                    &plain(seed).line(),
+                    &previous,
+                    &held.head,
+                    &by,
+                )
+            }
+        });
+    }
+    ledger
+}
+
+/// Whether a ledger whose domain is `held` takes `next`: a key that it never
+/// held registered, and a standing key of the machine revoked. A ledger that
+/// holds another is unreadable whole, and no act counts by it.
+fn is_taken(held: &Domain, next: Next) -> bool {
+    match next {
+        Next::Head(_) => true,
+        Next::Machine(seed) => held.holder(&plain(seed).line()) == Holder::Never,
+        Next::Gone(seed) => held
+            .machine("delta")
+            .and_then(|machine| machine.key(&plain(seed).line()))
+            .is_some_and(|key| key.stands()),
+    }
+}
+
+/// Each act of a key of `delta` that counts for good under a ledger of
+/// `nexts` counts for good, at the same entry, under each longer one.
+/// Answers how many did.
+fn stays_for_good(nexts: &[Next]) -> usize {
+    let entries = ledger_of(nexts, is_taken).held();
+    let domains: Vec<Domain> = (1..=entries.len())
+        .map(|n| read(&entries[..n]).unwrap().unwrap())
+        .collect();
+    let Some(machine) = domains.last().unwrap().machine("delta") else {
+        return 0;
+    };
+    let mut for_good = 0;
+    for held in &machine.keys {
+        for number in 1..8 {
+            let mut settled = None;
+            for domain in &domains {
+                let stands = domain
+                    .standing(&held.key, &machine.id, Some(&act(number)), &all_own)
+                    .unwrap();
+                if let Some(before) = settled {
+                    assert_eq!(stands, before, "event {number} after {nexts:?}");
+                } else if matches!(stands, Standing::ForGood { .. }) {
+                    settled = Some(stands);
+                    for_good += 1;
+                }
+            }
+        }
+    }
+    for_good
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
 
@@ -2447,54 +2700,34 @@ proptest::proptest! {
             1..12,
         ),
     ) {
-        let ledger = FakeDomainLedger::new();
-        let one = ledger.holds(first(&person(1)));
-        host_in(&ledger, &one, &one.head());
-        for next in nexts {
-            let held = domain_of(&ledger);
-            let machine = held.machine("delta").map(|m| m.last_key_event.clone());
-            match (next, &machine) {
-                (Next::Head(size), _) => {
-                    ledger.holds(store_head(size));
-                }
-                (Next::Machine(seed), previous) => {
-                    ledger.holds(machine_by(
-                        &one, "delta", &plain(seed).line(), None, previous.as_ref(), &held.head,
-                        &person(1),
-                    ));
-                }
-                (Next::Gone(seed), Some(previous)) => {
-                    ledger.holds(machine_gone(
-                        &one, "delta", &plain(seed).line(), previous, &held.head, &person(1),
-                    ));
-                }
-                (Next::Gone(_), None) => {}
-            }
-        }
-        let entries = ledger.held();
-        let domains: Vec<Domain> = (1..=entries.len())
-            .map(|n| read(&entries[..n]).unwrap().unwrap())
-            .collect();
-        let last = domains.last().unwrap();
-        let Some(machine) = last.machine("delta") else {
-            return Ok(());
-        };
-        for held in &machine.keys {
-            for number in 1..8 {
-                let mut settled = None;
-                for domain in &domains {
-                    let stands = domain
-                        .standing(&held.key, &machine.id, Some(&act(number)), &all_own)
-                        .unwrap();
-                    if let Some(before) = settled {
-                        proptest::prop_assert_eq!(stands, before);
-                    } else if matches!(stands, Standing::ForGood { .. }) {
-                        settled = Some(stands);
-                    }
-                }
-            }
-        }
+        stays_for_good(&nexts);
     }
+}
+
+/// A machine's key registered, and then another key, which the machine never
+/// held, revoked for it: the owner's signature makes that no entry, and the
+/// ledger that holds it is unreadable, naming it.
+#[test]
+fn a_revocation_of_a_key_that_the_machine_never_held_leaves_the_ledger_unreadable() {
+    let nexts = [Next::Machine(10), Next::Gone(11)];
+    let ledger = ledger_of(&nexts, |_, _| true);
+    unreadable_at(&ledger, 4, "is no key of the machine delta");
+    assert_eq!(ledger_of(&nexts, is_taken).held().len(), 3);
+}
+
+/// An act that a head holds before its key's revocation counts for good
+/// after it, and one that only a later head holds never does.
+#[test]
+fn an_act_held_before_its_keys_revocation_counts_for_good_after_it() {
+    let nexts = [
+        Next::Machine(10),
+        Next::Head(2),
+        Next::Gone(10),
+        Next::Machine(11),
+        Next::Head(5),
+    ];
+    // Events 1 and 2 of the first key, and 3 to 5 of the second.
+    assert_eq!(stays_for_good(&nexts), 5);
 }
 
 // Each store's head in the ledger, counted only by its checkpoint and its

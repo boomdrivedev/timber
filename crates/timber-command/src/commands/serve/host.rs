@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use timber_core::{origin, place, serves, History, Layouts, RepositoryName};
-use timber_seams::{Seam, SeamError, SeamResult, Source};
+use timber_seams::domain::KeyLine;
+use timber_seams::{Seam, SeamError, SeamResult, Signer, SignerId, Source};
 use weir_resident::store::DriveId;
 
 use super::Bind;
@@ -32,6 +33,7 @@ use crate::bindings::{self, For};
 use crate::profiles::domain::LocalLedger;
 use crate::profiles::drive_store::drive::open::local;
 use crate::profiles::drive_store::drive::reach::Reaching;
+use crate::profiles::signer;
 use crate::version;
 use crate::Binding;
 
@@ -154,11 +156,55 @@ impl Host {
 
     /// The ledger of this host's own trust domain, not yet opened.
     pub fn ledger(&self) -> LocalLedger {
-        let data = bindings::data(
+        LocalLedger::under(self.data_folder().as_deref(), &self.state)
+    }
+
+    /// The host's signer, by which each store's head is signed, and the
+    /// identity it signs as: the one `[signing]` names, or the given host key,
+    /// which this does not make.
+    pub fn signer(&self) -> SeamResult<(SignerId, Box<dyn Signer>)> {
+        let (signing, sigstore) = self.signing()?;
+        let instance = signer::instance(&self.config, sigstore.as_ref())?;
+        Ok((signing.signer(), signer::head_signer(&signing, &instance)))
+    }
+
+    /// The name this host signs as and its key's public half, the given key
+    /// made where none is there, as `timber init` registers it; none where
+    /// it signs with a key service's key or none ([`signer::own_key`]).
+    pub fn own_key(&self) -> SeamResult<Option<(SignerId, KeyLine)>> {
+        signer::own_key(&self.signing()?.0)
+    }
+
+    /// Why this host signs no store's head ([`signer::signs_no_head`]); none
+    /// where its key signs one.
+    pub fn signs_no_head(&self) -> SeamResult<Option<String>> {
+        Ok(signer::signs_no_head(&self.signing()?.0))
+    }
+
+    /// What this host signs with, and the Sigstore instance its file names.
+    fn signing(&self) -> SeamResult<(signer::Signing, Option<signer::Sigstore>)> {
+        let bound = bindings::read(&self.config, self.home.as_deref())?;
+        let signing = match bound.signing {
+            Some(signing) => signing,
+            None => {
+                let data = self.data_folder().ok_or_else(|| {
+                    SeamError::absent(
+                        &source(&self.config),
+                        "binding of the signer: neither XDG_DATA_HOME nor HOME is set to place the host's key",
+                    )
+                })?;
+                signer::given(&data)?
+            }
+        };
+        Ok((signing, bound.sigstore))
+    }
+
+    /// The user's data directory, if a variable places it.
+    fn data_folder(&self) -> Option<PathBuf> {
+        bindings::data(
             self.data.as_deref().map(Path::as_os_str),
             self.home.as_deref(),
-        );
-        LocalLedger::under(data.as_deref(), &self.state)
+        )
     }
 
     fn repositories(&self) -> PathBuf {

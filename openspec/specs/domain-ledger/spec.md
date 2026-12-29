@@ -136,6 +136,31 @@ on the host before the store takes it
 - **WHEN** an entry whose key is not of a key's form in the schema is committed to `ledger_local`
 - **THEN** the commit is refused naming the event and the reason, and the store holds none of the commit's events
 
+### Requirement: A public key is no secret in the ledger
+
+timber SHALL name to weir's check of a commit each field of the pinned
+set's events that holds a public key, a passkey's credential, a signature,
+a nonce, a tree's root or a head's checkpoint, so none is refused as a
+secret. It SHALL find each such field that has a shared type of the schema
+by that type
+(`every-member-sees-every-public-key-and-each-change`).
+
+#### Scenario: Every published example is taken
+
+- **WHEN** each example of each event of the pinned set is committed to `ledger_local`
+- **THEN** the store takes each one
+
+### Requirement: A secret in a public field of the ledger is refused
+
+timber SHALL refuse every form of secret but a mixed run in a field that
+holds what is public, naming the field and never its value
+(`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A private key in the place of a public one
+
+- **WHEN** an event whose `key` holds a private key's text is committed to `ledger_local`
+- **THEN** the commit is refused as holding a secret in `/key`, the refusal repeats none of the text, and the store holds nothing of it
+
 ### Requirement: Each entry's leaf is the family's one form
 
 Each entry's leaf SHALL be the leaf of its event as the store's log

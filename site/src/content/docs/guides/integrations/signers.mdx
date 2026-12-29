@@ -227,10 +227,18 @@ runner alike, and no check asks where one runs:
 A move or a provenance by a key that the policy does not list for it, or by
 a workflow on another branch, counts for nothing. Drop a computer's signer
 from the policy, and each move that it signed stops counting once the
-change lands.
+change lands. An apply of `beta` is then refused until a promoter that the
+policy lists moves it again. A `stable` bound to `beta` goes on: its apply
+counts `beta`'s moves by the policy that `stable`'s own move names, so a new
+promoter of `beta` stops no apply of what `stable` holds.
+
+Keep the old promoter listed as long as you may want to go back to a version
+that it moved. A move back is refused otherwise, and the refusal names the
+signer and the lines that list it again.
 
 `promotion` on a key is a wide trust: whatever runs as that computer's user,
-an agent among them, can move each auto channel that the key promotes. A
+an agent among them, can move each auto channel that the key promotes. List a
+key for `promotion`, or leave one listed, only where it is to move them. A
 manual channel waits on a person, and no such key moves it.
 
 A key proves no branch, and a workflow's identity does. So a computer's move
@@ -257,7 +265,9 @@ never made in a CI job's run, whatever list its signer is on, and counts
 only through a person's own signature: a host key's, a key service's or a
 workflow identity's person's move counts for no move. For a channel
 bound to no other, a person's move asks the version's build record, as
-the policy's move does. Each move is told so before it is appended:
+the policy's move does. A bound channel's asks none, and takes only a version
+that the channel it is bound to held by a move that counts. Each move is told
+so before it is appended:
 `timber follow` verifies its own signed move, and `timber promote
 --signed` the person's move it is given, as an apply would, and a move
 no apply would count appends nothing.
@@ -729,17 +739,22 @@ key file's path, absolute or beginning `~/` (see
 names that is not there is absent, naming the identity and the path.
 
 A host with no file, or a file with no `[signing]`, publishes, follows
-and promotes with the given host key, `~/.local/share/timber/host/signing.key`,
-under `$XDG_DATA_HOME` where it is set (118, C.8). The first claim it
-signs makes it: an Ed25519 key in OpenSSH's form with no passphrase,
-readable by its owner alone, the form sluice signs with, its directory
-readable by its owner alone where it is made, and its public half beside
-it as `signing.key.pub`. It signs as the host's short name, its first
+and promotes with the given host key (118, C.8). The first claim it
+signs, or `timber init --key` before, makes it: an Ed25519 key that lies in
+the system's key store and in no file. The store is the login keychain on
+macOS, where timber reads it through macOS's own `security`, and on Linux the
+user's `systemd-creds`, of systemd 256 or later. Its public half and its name
+lie in `~/.local/share/timber/host/signing.key.pub`, under `$XDG_DATA_HOME`
+where it is set. A backup of that folder holds no key that signs. It signs as the host's short name, its first
 label in lower case, so a host named `Laptop.local` signs as `laptop`;
 that name is fixed in `signing.key.pub` when the key is made, so a host
 renamed later still signs as it. Two first signs at once end with one
-key, and a key file that is there is never replaced: one others may
-read is refused, naming `chmod 600`. Every other command, verify, sync,
+key, and a key that is there is never replaced: where the key store is locked
+or has lost the key, timber says so and makes no second one. macOS may ask for
+your login password where the login keychain is locked. timber waits 10 seconds
+for the store to give the key, then says so and ends the act; unlock the
+keychain with `security unlock-keychain`, over ssh too, and run the command
+again. Every other command, verify, sync,
 push, rebuild and status, binds the host key verify-only: it tells every
 claim by the keys the policy lists, and answers every sign absent,
 saying no identity is at hand, reading and making no file.
@@ -759,6 +774,32 @@ kinds = ["provenance"]
 ```
 
 Until the policy lists it, no claim the key makes counts (80).
+
+A computer with no such store, a Linux one with an older systemd among them,
+gets no key made for it. Make a key file there, and name it in
+`~/.config/timber/config.toml`:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C laptop -f ~/.config/timber/signing
+```
+
+```toml
+[signing]
+signer = "laptop"
+key = "~/.config/timber/signing"
+```
+
+An earlier timber kept this key in a file,
+`~/.local/share/timber/host/signing.key`. This one refuses to sign while that
+file is there and `[signing]` does not name it, so your computer never changes
+its key unseen. Choose one:
+
+- **Keep the key.** Name the file in `[signing]` as above, with the name that
+  `signing.key.pub` ends with as `signer`. Your policy and your ledger stay as
+  they are.
+- **Take a new key.** Move `signing.key` and `signing.key.pub` away. The next
+  `timber init --key` makes a new key in the key store and asks your key to
+  register it, and each policy that lists the old line takes the new one.
 
 ### A key in AWS KMS
 
@@ -840,7 +881,10 @@ security key's with its touch.
 makes is for trying alone: pin its domain in no policy that others rely
 on.
 
-This computer holds the ledger's only copy, so back that folder up. A
+This computer holds the ledger's only copy, so back that folder up. If the
+ledger is gone, `timber init --key` makes no second one: it says which folder
+to put back. To begin anew, move that folder away first; nothing you signed
+before counts in a new ledger. A
 ledger that an earlier timber made in `~/.local/state/timber/stores/` is
 moved there, whole, the first time that timber reads it. The copy of an
 account's ledger, which the cloud can give back, lies in
@@ -861,13 +905,16 @@ asks for the second key's file on a terminal:
 
 ```console
 $ timber init --key ~/.ssh/id_ed25519_sk --second-key ~/.ssh/id_ecdsa_sk
-touch your security key to sign the domain's first entry
-touch your security key to register the owner's second key
-touch your second security key to sign that the owner holds it
+touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to make it your key on this computer, delta, and begin the computer's ledger
+touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to add this computer's own key, delta's, SHA256:Ef3…, to its ledger
+touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to add your second key, SHA256:Cd2…, to this computer's ledger
+touch your second security key /home/owner/.ssh/id_ecdsa_sk (SHA256:Cd2…) to show that it is yours
 domain local sha256:9be0c1…
 owner sha256:9be0c1…
   sk-ssh-ed25519@openssh.com  SHA256:Ab1…  entry 1
-  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…  entry 2
+  sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…  entry 3
+machine delta
+  ssh-ed25519  SHA256:Ef3…  entry 2
 pin it in .config/timber.toml:
   [roots.local]
   domain = "sha256:9be0c1…"
@@ -878,8 +925,17 @@ It signs as the owner with no touch, and timber says so each time:
 
 ```console
 $ timber init --key ~/.ssh/id_ed25519
-your key is asked to sign the domain's first entry; this key signs with no touch: each act it signs says so
+your key /home/owner/.ssh/id_ed25519 (SHA256:Jk7…) signs to make it your key on this computer, delta, and begin the computer's ledger; it signs with no touch, and each act it signs says so
+your key /home/owner/.ssh/id_ed25519 (SHA256:Jk7…) signs to add this computer's own key, delta's, SHA256:Ef3…, to its ledger; it signs with no touch, and each act it signs says so
 ```
+
+The second signature registers this computer's own key, the one that timber
+signs with here, under the name it signs as. timber makes the key if there is
+none, before your first touch, keeps it in the system's key store and in no
+file, and never replaces one. timber signs each store's head with it, so an
+act counts by its place in the ledger. If a run stops between the two
+signatures, or your domain is older than this, run `timber init --key` again:
+it adds that one entry.
 
 One key is either a person's or a machine's: a key that the ledger holds
 for the owner is refused for a machine, and a machine's for the owner.
@@ -896,7 +952,7 @@ warning: one key signs as an owner; a lost key leaves no owner who can sign
 the table it prints to `.config/timber.toml` and land it through the
 merge gate like any change to the policy, so your git remote witnesses
 the pin. Run again, it answers the domain the host has and writes no
-entry; `timber init` with no key sets up the policy's installations
+entry where the ledger holds this computer's key; `timber init` with no key sets up the policy's installations
 instead. A key of another type, the same key twice, a third owner key,
 or a `--key` that is no standing owner key is refused before any key
 signs.
@@ -917,6 +973,11 @@ the blue key signs for you on this computer, and asks for a touch
   /home/owner/.ssh/id_ed25519_sk
   sk-ssh-ed25519@openssh.com  SHA256:Ab1…
 ```
+
+If your key has a passphrase and a program of yours gives it, name the
+program with `--askpass <program>`: every tool that signs with your key
+runs `ssh-keygen` with it as `SSH_ASKPASS`. timber keeps the program's
+path beside the key's and never runs it. `--askpass ''` ends it.
 
 [Surfaces](/guides/integrations/surfaces/#this-computers-ledger-and-the-key-that-signs-here)
 says how a tool asks for the key and for the ledger's entries.
@@ -943,25 +1004,28 @@ credentials and takes only where its spec is `ECC_NIST_P256` and its
 usage `SIGN_VERIFY`. Only an owner's key registers one:
 
 ```console
-$ timber keys add --machine delta --ssh-key ~/.ssh/delta.pub --key ~/.ssh/id_ed25519_sk
-touch your security key to register the machine delta's key
-registered ssh-ed25519 SHA256:Ef3… for machine delta sha256:5a1f… at entry 3
+$ timber keys add --machine sigma --ssh-key ~/.ssh/sigma.pub --key ~/.ssh/id_ed25519_sk
+touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to add the machine sigma's key, SHA256:Gh5…, to this computer's ledger
+registered ssh-ed25519 SHA256:Gh5… for machine sigma sha256:7d0b… at entry 4
 $ timber keys add --machine deploy --kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab --key ~/.ssh/id_ed25519_sk
-touch your security key to register the machine deploy's key
-registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 4
+touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to add the machine deploy's key, SHA256:Qm4…, to this computer's ledger
+registered ecdsa-sha2-nistp256 SHA256:Qm4… for machine deploy sha256:3c7d… at entry 5
 $ timber keys
 domain local sha256:9be0c1…
 owner sha256:9be0c1…
   sk-ssh-ed25519@openssh.com          SHA256:Ab1…
     registered  entry 1  2026-12-13T09:00:00Z  signed by SHA256:Ab1…
   sk-ecdsa-sha2-nistp256@openssh.com  SHA256:Cd2…
-    registered  entry 2  2026-12-13T09:00:00Z  signed by SHA256:Ab1…
+    registered  entry 3  2026-12-13T09:00:00Z  signed by SHA256:Ab1…
 machine delta sha256:5a1f…
   ssh-ed25519                         SHA256:Ef3…
-    registered  entry 3  2026-12-13T10:30:00Z  signed by SHA256:Ab1…
+    registered  entry 2  2026-12-13T09:00:00Z  signed by SHA256:Ab1…
+machine sigma sha256:7d0b…
+  ssh-ed25519                         SHA256:Gh5…
+    registered  entry 4  2026-12-13T10:30:00Z  signed by SHA256:Ab1…
 machine deploy sha256:3c7d…
   ecdsa-sha2-nistp256                 SHA256:Qm4…  aws kms arn:aws:kms:eu-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab
-    registered  entry 4  2026-12-13T10:40:00Z  signed by SHA256:Ab1…
+    registered  entry 5  2026-12-13T10:40:00Z  signed by SHA256:Ab1…
 ```
 
 Revoke a lost or stolen key by its fingerprint, as `timber keys` prints
@@ -972,8 +1036,8 @@ a stolen key, and warns while fewer than two keys sign as an owner:
 
 ```console
 $ timber keys revoke SHA256:Cd2… --key ~/.ssh/id_ed25519_sk
-touch your security key to revoke the key SHA256:Cd2…
-revoked sk-ecdsa-sha2-nistp256@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 5
+touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to revoke your key SHA256:Cd2… in this computer's ledger, for good
+revoked sk-ecdsa-sha2-nistp256@openssh.com SHA256:Cd2… of owner sha256:9be0c1… at entry 6
 warning: one key signs as an owner; a lost key leaves no owner who can sign
   add a second key: timber keys add --me --ssh-key <file> --key <file>
 ```
@@ -1007,14 +1071,25 @@ store moved and the ledger did not take it.
 
 The host's signer signs each head, the key `[signing]` names or the
 given host key, and only where its public half is a standing
-`ssh-ed25519` key of a machine of the domain. Register the host's key
-once, with an owner's key:
+`ssh-ed25519` key of a machine of the domain. `timber init --key` registers
+it when it makes the domain. On a domain that stands without it, run the same
+command again:
 
 ```console
-$ timber keys add --machine delta --ssh-key ~/.local/share/timber/host/signing.key.pub --key ~/.ssh/id_ed25519_sk
-touch your security key to register the machine delta's key
-registered ssh-ed25519 SHA256:Ef3… for machine delta sha256:5a1f… at entry 3
+$ timber init --key ~/.ssh/id_ed25519_sk
+touch your security key /home/owner/.ssh/id_ed25519_sk (SHA256:Ab1…) to add this computer's own key, delta's, SHA256:Ef3…, to its ledger
 ```
+
+A computer whose `[signing]` names a key in a key service or a workflow
+identity signs no head. A yes counts there, but not for good, and
+`timber init --key` says so:
+
+```text
+warning: this computer signs with a key in a key service, which signs no store's head: a yes given here counts, but not for good, since it stops counting once its key is revoked
+```
+
+A key that signs as no machine's name, such as `my_mac`, is registered under
+one with `timber keys add --machine`.
 
 A head that cannot be written leaves the act as it is, with its exit,
 and the act's answer warns why; the next write writes the head that
@@ -1024,7 +1099,7 @@ that has attached to an account, whose ledger its attach froze, each
 warn so:
 
 ```text
-warning: the head of timber_local is not in the ledger: the host's key SHA256:Ef3… stands for no machine of the domain; an owner adds it with timber keys add --machine <name> --ssh-key <public half> --key <owner key>
+warning: the head of timber_local is not in the ledger: the host's key SHA256:Ef3… stands for no machine of the domain; an owner adds it with timber init --key <owner key>
 ```
 
 A host where `timber init` never ran writes no head and warns of none.
@@ -1044,6 +1119,15 @@ timber  local  size 12  root bQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=  entry
 timber  d1     size 3   root 8KC60fL2sp05/U+C5fErQgdgMwvlNyE+O/SIP4pd1lY=  entry 9  2026-12-15T10:05:00Z  delta
 entry 8 counts for nothing: its checkpoint is signed by no machine's standing key
 ```
+
+Another tool's store gets its heads the same way: the tool gives timber
+the size and the root, and timber checks them against the store's last head
+and signs. The first head of a store has none before it. Where the tool sends
+no events with it, timber writes it as the tool gave it, and any program that
+runs as you can give one. It makes no act count that is not in the
+store: a head holds an act only by the root of the store's own tree. But a
+wrong first head stays, and timber then refuses the store's true ones. So
+after a tool's first signed act, look at its line in `timber ledger stores`.
 
 ### Every machine of a trust domain
 

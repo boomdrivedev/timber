@@ -41,7 +41,8 @@
 //! | [`place`](mod@place) | an installation's place: the name that joins its component's and its own, the address of its keys filled with it, and the refusal of two installations whose joined names are one | a-repository-names-once-where-its-deploys-keys-are, timbers-setup-makes-each-installations-github-environment | <!-- boom: allow environment -->
 //! | [`setup`](mod@setup) | what `timber init` sets up at the branch's landed head: where the keys are, and each installation with what runs its deploy, the address of its place, its keys and the credentials that are the job's own token, a target's failure its installation's own answer; nothing written | timbers-setup-makes-each-installations-github-environment, the-policy-is-read-from-a-landed-revision, every-surface-renders-the-one-cores-answer | <!-- boom: allow environment -->
 //! | [`machines`](mod@machines) | the listings of one machine's standing keys, read from the host's copy of the pinned trust domain's ledger, replayed from its first entry, in the place of a signer of every machine of that domain, for a count of a report of that machine's instance; none for a revoked key, a key whose entry counts for nothing, an owner's key or another machine's; unreadable naming the signer, the root and the domain where the host's copy cannot be read, holds no entry or is another domain's | a-policy-signer-names-every-machine-of-its-domain-for-reports, a-key-event-counts-only-with-its-domains-proof, only-an-owner-adds-or-revokes-a-machines-key, a-listed-signer-that-cannot-be-read-is-unreadable, who-signed-is-read-from-the-key |
-//! | [`domain`](mod@domain) | the host's local trust domain, read from its ledger's entries from the first, each counted only with the domain's proof, its digest the leaf of its first entry, and a signed entry held to the same rules before its append; and `timber init`, which makes the domain or answers it, every refusal before any key signs, each owner key asked to sign through weir-sign's signer, each signed entry checked and appended after the head it read | a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign, a-key-event-counts-only-with-its-domains-proof, a-trust-domain-keeps-two-keys-that-sign-as-an-owner, no-one-adds-a-key-for-another-person, each-principals-key-events-form-their-own-chain, a-policy-pins-its-trust-domain-by-its-first-entry |
+//! | [`domain`](mod@domain) | the host's local trust domain, read from its ledger's entries from the first, each counted only with the domain's proof, its digest the leaf of its first entry, and a signed entry held to the same rules before its append; and `timber init`, which makes the domain or answers it, every refusal of the owner's keys before any key signs, and registers this computer's own key right after the owner's, each owner key asked to sign through weir-sign's signer, each signed entry checked and appended after the head it read | a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign, a-key-event-counts-only-with-its-domains-proof, a-trust-domain-keeps-two-keys-that-sign-as-an-owner, no-one-adds-a-key-for-another-person, each-principals-key-events-form-their-own-chain, a-policy-pins-its-trust-domain-by-its-first-entry |
+//! | [`given`](mod@given) | the head of another tool's store on this computer, signed by timber with the host's own standing machine key and written into the host's own ledger once its form and its events since the ledger's newest head of that store are checked; a head that the ledger holds is not written again, and one not taken says why and which head is the newest | a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself, each-store-writes-its-signed-head-into-the-ledger, timber-signs-only-what-its-own-party-observed |
 //! | [`heads`](mod@heads) | a store's head written into the host's trust domain's ledger after each write to timber's store for a drive: its tree's size and root, a C2SP checkpoint of its origin signed by the host's machine key, the host named by that key, appended after the head read and read again where the ledger moved; nothing where no domain is or the ledger holds the head, and a warning naming why where none is written | each-store-writes-its-signed-head-into-the-ledger, only-an-owner-adds-or-revokes-a-machines-key, a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen |
 //!
 //! Every read and the claim take a [`Landed`], which only the landing
@@ -78,6 +79,7 @@ pub mod counted;
 pub mod declared;
 pub mod domain;
 pub mod follow;
+pub mod given;
 pub mod heads;
 pub mod history;
 pub mod in_force;
@@ -171,11 +173,6 @@ pub use timber_verify::told::*;
 // A layout and a move each judge a version under a policy; the root
 // names the layout's, and every move's is `check::judge`.
 pub use render::judge;
-
-// A channel's name in the store follows its chain, and a channel an
-// `after` makes follows its installations' reports; the root names the
-// store's, and the policy's move on reports is `after::follow`.
-pub use repair::follow;
 
 // The root's `render` is a consumer layout's; a version's notes are
 // rendered by `notes::render`.

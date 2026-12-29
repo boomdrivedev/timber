@@ -76,7 +76,9 @@
 //! put live. Every check above is made first, so what would be refused is
 //! refused with no question; then what changes is shown ([`crate::shown`])
 //! and the drive store let go while the person answers. After a yes the
-//! branch, the channel's chain and the newest report are read again. Where
+//! branch, the channel's chain and the newest report are read again, and the
+//! head's move is checked again as it was before the question, the channel's
+//! counted approvers included; one that counts no more is refused. Where
 //! one moved, the whole apply starts again, and it asks again where what it
 //! would show, or the move or the policy under it, is another.
 
@@ -515,13 +517,20 @@ fn applying(
     // a-channel-moves-only-from-the-version-it-is-at,
     // a-channel-is-its-component-and-its-name,
     // a-lapsed-signers-signature-is-made-and-expired).
-    let listed = listed(seams, &at_head, &installation.channel.name, &component.name)?;
-    let audience = Audience::Channel(installation.channel.clone());
-    let required =
-        policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
-            SeamError::Absent(a) => SeamError::absent(&a.source, format!("{} at {head}", a.what)),
-            other => other,
-        })?;
+    let channel = installation.channel.clone();
+    let policy_read = || -> SeamResult<(DeclaredChannel, Required)> {
+        let listed = listed(seams, &at_head, &channel.name, &component.name)?;
+        let audience = Audience::Channel(channel.clone());
+        let required =
+            policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
+                SeamError::Absent(a) => {
+                    SeamError::absent(&a.source, format!("{} at {head}", a.what))
+                }
+                other => other,
+            })?;
+        Ok((listed, required))
+    };
+    let (listed, required) = policy_read()?;
     let moved_by = MovedBy {
         seams,
         history,
@@ -556,13 +565,16 @@ fn applying(
         acted: false,
     };
     let gathered = check::Gathered::of(seams, history, &of_the_head);
-    let judged_by = |gathered: &check::Gathered<'_>, asker: Asker, made: &timber_seams::Made| {
+    let judged_by = |gathered: &check::Gathered<'_>,
+                     (listed, required): (&DeclaredChannel, &Required),
+                     asker: Asker,
+                     made: &timber_seams::Made| {
         check::head(
             &gathered.checking(),
             &check::Head {
                 at_head: &at_head,
-                listed: &listed,
-                required: &required,
+                listed,
+                required,
                 asker,
                 made,
                 promotion: &head_move.promotion,
@@ -572,13 +584,20 @@ fn applying(
             },
         )
     };
-    let counted = judged_by(&gathered, asker, &made)?;
-    // The same check of the head, each thing it rests on read again: what a
-    // person's yes waited beside may have changed any of it.
+    let counted = judged_by(&gathered, (&listed, &required), asker, &made)?;
+    // The same check of the head, each thing it rests on read again, the
+    // channel's policy among it: what a person's yes waited beside may have
+    // changed any of it.
     let again = || {
+        let (listed, required) = policy_read()?;
+        let moved_by = MovedBy {
+            listed: &listed,
+            required: &required,
+            ..moved_by
+        };
         let signed = moved_by.told(&moved_by.moves())?;
         let gathered = check::Gathered::of(seams, history, &of_the_head);
-        judged_by(&gathered, signed.asker, &signed.made).map(drop)
+        judged_by(&gathered, (&listed, &required), signed.asker, &signed.made).map(drop)
     };
     also(&mut unknown_keys, counted.judging.unknown_keys);
     // The store the head's record names, which the version was judged in,
@@ -596,6 +615,7 @@ fn applying(
         history,
         ask,
         head: &head_claim,
+        again: &again,
         at_head: &at_head,
         component,
         table: &table,
@@ -603,7 +623,6 @@ fn applying(
         secrets: read.secrets.as_ref(),
         target,
         gathered: &gathered,
-        again: &again,
         verified: Verified::new(index.clone(), version.clone(), tag, judged_in).with_issues(issues),
     };
 
@@ -689,6 +708,8 @@ struct Judged<'a> {
     ask: &'a ApplyAsk,
     /// The claim of the move at the channel's head.
     head: &'a Digest,
+    /// The whole check of that move, made again.
+    again: &'a dyn Fn() -> SeamResult<()>,
     at_head: &'a Landed,
     component: &'a Component,
     table: &'a TargetTable,
@@ -696,8 +717,6 @@ struct Judged<'a> {
     secrets: Option<&'a Secrets>,
     target: &'a dyn Target,
     gathered: &'a check::Gathered<'a>,
-    /// The whole check of the move at the channel's head, made again.
-    again: &'a dyn Fn() -> SeamResult<()>,
     verified: Verified,
 }
 
@@ -886,7 +905,8 @@ fn converge(
 /// `installation`, which `runs` nothing only where the target says so: the ask's
 /// own where they said yes to the same in an earlier round. The drive store
 /// is let go while they answer
-/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
+/// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person), and the
+/// head's move is checked whole again after their yes.
 fn agreed(
     judged: &Judged<'_>,
     installation: &Installation,
@@ -905,7 +925,6 @@ fn agreed(
         version: judged.verified.version(),
         index: judged.verified.index(),
         gathered: judged.gathered,
-        counts: judged.again,
         runs,
     };
     let now = checked.asked().map_err(at(Step::Desired))?;
@@ -918,10 +937,13 @@ fn agreed(
     };
     let moved = checked.moved(&now).map_err(at(Step::Desired))?;
     asking.agreed = Some(now);
-    match moved {
-        true => Err(Unmade::Moved(yes)),
-        false => Ok(yes),
+    if moved {
+        return Err(Unmade::Moved(yes));
     }
+    // The head's move counts still, its counted approvers among what is read
+    // again (each-apply-checks-the-whole-move-it-runs).
+    (judged.again)().map_err(at(Step::Desired))?;
+    Ok(yes)
 }
 
 /// What an apply knew once the target converged, which its report

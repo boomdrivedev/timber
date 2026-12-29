@@ -7,26 +7,31 @@
 Beside the trust domain's ledger, the keys SHALL be one interface that
 reads and never writes, by which the core learns who holds a key and how
 an act stands in a pinned domain, whichever ledger of the host holds that
-domain. It SHALL hold `holder` and `standing` and no other operation, and
-SHALL name no event of any ledger (core.2).
+domain. It SHALL hold `unheld`, `holder` and `standing` and no other
+operation, and SHALL name no event of any ledger (core.2).
 
 #### Scenario: The keys' operations
 
 - **WHEN** a reader lists the operations of the keys' interface
-- **THEN** it has holder and standing, and no other, and its code imports nothing of any profile
+- **THEN** it has unheld, holder and standing, and no other, and its code imports nothing of any profile
 
 ### Requirement: holder answers who holds a key
 
 holder SHALL answer, given a domain's digest and a public key, the
-principal's id that the key was registered for, the entry that registered
-it and the entry that revoked it, where one did; or that the domain never
+principal's id that the key was registered for, whether that principal is
+an owner, a member, a machine or a host, the entry that registered it and the entry that revoked it, where one did; or that the domain never
 held it. A domain that the host holds no ledger of SHALL be unreadable,
 naming the domain, and never answered as holding no key.
 
 #### Scenario: A key revoked
 
-- **WHEN** holder is asked for a key registered for `sha256:7c2f…` at entry 12 and revoked at entry 35
-- **THEN** it answers that principal, 12 and 35
+- **WHEN** holder is asked for a key registered for the member `sha256:7c2f…` at entry 12 and revoked at entry 35
+- **THEN** it answers that principal, that it is a member, 12 and 35
+
+#### Scenario: A machine's key
+
+- **WHEN** holder is asked for a key that an owner registered for the machine `desk`
+- **THEN** it answers that machine's id, and that it is a machine
 
 #### Scenario: A key never held
 
@@ -40,11 +45,12 @@ naming the domain, and never answered as holding no key.
 
 ### Requirement: standing answers how an act stands
 
-standing SHALL answer, given a domain, a key, a principal and an act's
-place, one of four: for good, with the entry of the head that holds the
+standing SHALL answer, given a domain, a key, a principal, an act's place
+and what tells the store's own heads, one of four: for good, with the entry of the head that holds the
 act; waiting; revoked, with the revocation's entry; or never held. Given
 no place, it SHALL answer by the last head alone, waiting where the key
-stands. Each answer SHALL be readable by a program and read back as the
+stands. A head that is not of the store's own tree SHALL hold no act. Each
+answer SHALL be readable by a program and read back as the
 same value (57).
 
 #### Scenario: An act no head holds

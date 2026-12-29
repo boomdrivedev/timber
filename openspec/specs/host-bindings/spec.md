@@ -390,8 +390,8 @@ both, since no given path can be placed.
 Each of `[store]`, `[landing]` and `[signing]` the file names SHALL bind
 what it names, exactly as written; each it leaves out SHALL bind its
 given binding (118): the store the given layout (C.2); the signer the
-given host key at `timber/host/signing.key` under that layout's data
-directory (C.8).
+given host key, which lies in weir's store of keys, its public half at
+`timber/host/signing.key.pub` under that layout's data directory (C.8).
 
 #### Scenario: A registry and nothing else
 
@@ -406,7 +406,7 @@ directory (C.8).
 #### Scenario: The data directory set
 
 - **WHEN** `XDG_DATA_HOME` names a directory and the file names no `[store]` and no `[signing]`
-- **THEN** the store is the layout at `timber/layout` under that directory, and a publish's given host key is `timber/host/signing.key` under it
+- **THEN** the store is the layout at `timber/layout` under that directory, and the public half of a publish's given host key is `timber/host/signing.key.pub` under it
 
 #### Scenario: A promote with no ledger table
 

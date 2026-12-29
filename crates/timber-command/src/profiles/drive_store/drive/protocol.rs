@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use timber_core::given::GivenHead;
 use timber_seams::domain::KeyLine;
 use timber_seams::keys::Place;
 use timber_seams::{
@@ -54,16 +55,19 @@ pub const SOCKET: &str = "drive-store.sock";
 /// process of version 10 or before would count by a head's size alone.
 /// Version 12 answers a question of the host ([`OfHost`]), which a serving
 /// process of version 11 reads as a question of a drive that does not read.
-/// Version 13 carries each envelope as its own bytes in base64, where a
-/// serving process of version 12 reads an object of the form of before.
+/// Version 13 takes the head of another tool's store ([`OfStore`]), which a
+/// serving process of version 12 or before reads as an ask that does not read.
+/// Version 14 carries each envelope as its own bytes in base64, where a
+/// serving process of version 13 or before reads an object of the form of before.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
-/// `hello` names 8 or later, or 12 or later for one of the host. An answer to a question can gain a field within
+/// `hello` names 8 or later, or 12 or later for one of the host, and gives a
+/// head to one that names 13 or later. An answer to a question can gain a field within
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 13;
+pub const PROTOCOL: u32 = 14;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -257,6 +261,26 @@ impl OfHost {
     }
 }
 
+/// One line another tool on the host writes that gives the head of its own
+/// store, for timber to sign and write into the host's own ledger
+/// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
+/// A field it does not know is refused, as a [`Question`]'s is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfStore {
+    pub store_head: GivenHead,
+}
+
+impl OfStore {
+    /// The member that a line of this form has, and no other line has.
+    pub const MEMBER: &str = "store_head";
+
+    /// The head that `line` gives, or why it does not read.
+    pub fn read(line: &str) -> Result<GivenHead, serde_json::Error> {
+        serde_json::from_str::<OfStore>(line).map(|given| given.store_head)
+    }
+}
+
 /// One of the keys' operations, over the ledger of the domain it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -375,15 +399,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_13_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_14_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":13,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":14,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":13,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":14,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
@@ -423,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10, 11, 12, 13] {
+        for protocol in [7, 8, 9, 10, 11, 12, 13, 14] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(
@@ -491,6 +515,32 @@ mod tests {
             serde_json::to_value(Ask::Tree).unwrap(),
             serde_json::json!({ "op": "tree" })
         );
+    }
+
+    #[test]
+    fn a_given_head_reads_whole_and_takes_no_other_field() {
+        let line = |more: &str| {
+            format!(
+                r#"{{"store_head":{{"store":"rollway","drive":"d1","size":12,"root":"AA=="{more}}}}}"#
+            )
+        };
+        let given = OfStore::read(&line("")).unwrap();
+        assert_eq!((given.store.as_str(), given.size), ("rollway", 12));
+        assert_eq!((given.before, given.events), (vec![], vec![]));
+        let hash = "0a".repeat(32);
+        let event =
+            r#"{"number":12,"parent":11,"name":"v1.A","args":null,"client":"c","session":"s"}"#;
+        let more = format!(r#","before":["{hash}"],"events":[{event}]"#);
+        let with = OfStore::read(&line(&more)).unwrap();
+        assert_eq!((with.before.len(), with.events[0].number), (1, 12));
+        for wrong in [
+            r#","checkpoint":"c""#,
+            r#","host":"hst-0""#,
+            r#","before":["0A"]"#,
+        ] {
+            assert!(OfStore::read(&line(wrong)).is_err(), "{wrong}");
+        }
+        assert!(OfStore::read("{}").is_err());
     }
 
     #[test]

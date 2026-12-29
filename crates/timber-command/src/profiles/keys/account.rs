@@ -512,11 +512,8 @@ mod tests {
     use super::*;
     use crate::profiles::keys::clouds::tests::list;
     use crate::profiles::keys::stand_in::{
-        act, dana, key_of, member, runtime, Log, Scene, ACCOUNT, CHUCK, DANA, DRIVE,
+        act, dana, key_of, member, runtime, Log, Scene, ACCOUNT, ANOTHER, CHUCK, DRIVE,
     };
-
-    /// Another host of the account.
-    const ANOTHER: &str = "hst-00000000000000000000000000000002";
 
     /// An unreadable answer's source and words.
     fn unread<T: std::fmt::Debug>(answer: SeamResult<T>) -> (String, String) {
@@ -569,8 +566,8 @@ mod tests {
         });
     }
 
-    /// `chuck`'s key at entry 1 and `dana`'s, revoked, with a head of the
-    /// drive's store at size 41 between the two events of `dana`'s: each
+    /// `chuck`'s key at entry 1 and another host's, revoked, with a head of the
+    /// drive's store at size 41 between the two events of that host's: each
     /// answer of weir's is the seam's (seam-contracts: holder answers who
     /// holds a key, standing answers how an act stands).
     #[test]
@@ -578,10 +575,10 @@ mod tests {
         runtime().block_on(async {
             let mut log = Log::new();
             assert_eq!(log.first_key(CHUCK, &member()), 1);
-            log.first_key(DANA, &dana());
+            log.host_key(ANOTHER);
             log.host_key(HOST);
             let head = log.head(41);
-            let revoked = log.revoke(DANA, &dana(), &dana());
+            let revoked = log.host_revoked(ANOTHER);
             let scene = Scene::over(&log).await;
             let read = scene.copy.read().await.unwrap();
             assert_eq!(read.domain(), Some(log.domain().as_str()));
@@ -596,10 +593,10 @@ mod tests {
                 })
             );
             assert_eq!(
-                read.holder(&dana().line()),
+                read.holder(&key_of(ANOTHER).line()),
                 Ok(Holder::Held {
                     principal: id(2),
-                    kind: PrincipalKind::Member,
+                    kind: PrincipalKind::Host,
                     registered: 2,
                     revoked: Some(revoked),
                 })
@@ -607,17 +604,18 @@ mod tests {
             let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 109);
             assert_eq!(read.holder(&stranger.line()), Ok(Holder::Never));
             let chucks = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
-            let danas = |place: Option<&Place>| standing(&read, &dana().line(), &id(2), place);
+            let anothers =
+                |place: Option<&Place>| standing(&read, &key_of(ANOTHER).line(), &id(2), place);
             let for_good = Ok(Standing::ForGood { entry: head });
             assert_eq!(chucks(Some(&act(41))), for_good);
             assert_eq!(chucks(Some(&act(42))), Ok(Standing::Waits));
             assert_eq!(chucks(None), Ok(Standing::Waits));
-            assert_eq!(danas(Some(&act(41))), for_good);
+            assert_eq!(anothers(Some(&act(41))), for_good);
             assert_eq!(
-                danas(Some(&act(42))),
+                anothers(Some(&act(42))),
                 Ok(Standing::Revoked { entry: revoked })
             );
-            assert_eq!(danas(None), Ok(Standing::Revoked { entry: revoked }));
+            assert_eq!(anothers(None), Ok(Standing::Revoked { entry: revoked }));
             assert_eq!(
                 standing(&read, &member().line(), &id(2), Some(&act(41))),
                 Ok(Standing::NeverHeld)
@@ -669,7 +667,7 @@ mod tests {
             }),
             ("a later head that checks", &|log| {
                 log.host_key(HOST);
-                log.head_signed(DRIVE, HOST, 5, &member());
+                log.head_signed(DRIVE, HOST, 5, &key_of(ANOTHER));
                 Some(log.head_signed(DRIVE, HOST, 6, &key))
             }),
         ];
@@ -866,19 +864,21 @@ mod tests {
         runtime().block_on(async {
             let mut log = Log::new();
             log.first_key(CHUCK, &member());
+            let registered = log.host_key(ANOTHER);
+            let line = key_of(ANOTHER).line();
             let scene = Scene::over(&log).await;
             let first = scene.copy.read().await.unwrap();
-            let revoked = log.revoke(CHUCK, &member(), &member());
+            let revoked = log.host_revoked(ANOTHER);
             scene.write(&log.from(revoked));
-            let id = Digest::parse(&log.digest(1)).unwrap();
+            let id = Digest::parse(&log.digest(registered)).unwrap();
             assert_eq!(
-                standing(&first, &member().line(), &id, Some(&act(1))),
+                standing(&first, &line, &id, Some(&act(1))),
                 Ok(Standing::Waits)
             );
             let next = scene.copy.read().await.unwrap();
-            assert_eq!((first.size(), next.size()), (1, 2));
+            assert_eq!((first.size(), next.size()), (2, 3));
             assert_eq!(
-                standing(&next, &member().line(), &id, Some(&act(1))),
+                standing(&next, &line, &id, Some(&act(1))),
                 Ok(Standing::Revoked { entry: revoked })
             );
             scene.end().await;
@@ -978,10 +978,10 @@ mod tests {
         runtime().block_on(async {
             let mut log = Log::new();
             log.first_key(CHUCK, &member());
-            log.first_key(DANA, &dana());
+            log.host_key(ANOTHER);
             log.host_key(HOST);
             let head = log.head(41);
-            let revoked = log.revoke(DANA, &dana(), &dana());
+            let revoked = log.host_revoked(ANOTHER);
             let unknown = log.push(
                 "v9.NoteWritten",
                 json!({"note": "n-1", "at": "2026-12-14T12:00:00Z"}),
@@ -995,7 +995,7 @@ mod tests {
                 Ok(Standing::ForGood { entry: head })
             );
             assert_eq!(
-                standing(&read, &dana().line(), &id(2), Some(&act(42))),
+                standing(&read, &key_of(ANOTHER).line(), &id(2), Some(&act(42))),
                 Ok(Standing::Revoked { entry: revoked })
             );
             assert!(matches!(

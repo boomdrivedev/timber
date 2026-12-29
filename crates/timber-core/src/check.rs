@@ -23,8 +23,9 @@ use timber_seams::{
     Moved, NamedSigner, Promotion, Read, Required, Revision, Satisfied, Seam, SeamError,
     SeamResult, Seams, SignedAs, SignerId, Source, Verdicts, Version, Why,
 };
-use timber_verify::checking::{Chains, Checking, Versions};
+use timber_verify::checking::{Bound, Chains, Checking, Versions};
 
+use crate::moves::Counting;
 use crate::names;
 use crate::standing::{placed as place_of, stands, OwnTrees, Stands};
 use crate::stored::{self, Stored};
@@ -362,6 +363,7 @@ impl<'a> Gathered<'a> {
             versions: self,
             chains: &self.chains,
             repository: &self.own,
+            bound: self,
             policy: self.seams.policy.as_ref(),
             signers: &self.seams.signers,
         }
@@ -408,6 +410,26 @@ impl<'a> Gathered<'a> {
                 acted: self.asked.acted,
             },
         )
+    }
+}
+
+impl Bound for Gathered<'_> {
+    /// What `bound` held ([`Counting`]), its policy read at the landed head
+    /// for a new move, and for a recorded head, whose claims are given as
+    /// counted, at the revision that the head names
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+        let at_head = self.asked.at_head;
+        let counting = Counting::of(self.seams, self.history, at_head);
+        let named = self.asked.counted.map(|satisfied| &satisfied.revision);
+        let landed = match named {
+            Some(named) if named != at_head.revision() => self.landed(named)?,
+            _ => None,
+        };
+        match &landed {
+            Some(landed) => counting.read_at(landed).held(bound, index),
+            None => counting.held(bound, index),
+        }
     }
 }
 
