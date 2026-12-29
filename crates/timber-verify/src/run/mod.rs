@@ -3,7 +3,7 @@
 //! (every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue), read as
 //! [`Tested`] reads a test's. Its `configuration` names the commit that it is
 //! for, under `combination`, and what ran it, under `executor`, with the
-//! system that it ran on, when it ended and whether it pushed its files. A
+//! system that it ran on and when it ended. A
 //! subject named `<check>@<system>` is a check, its key the SHA-256, and one
 //! with no `@` is a file of the check before it ([`files`]). A check that ran
 //! is listed by its subject's name in `passedTests` or in `failedTests`, and
@@ -61,15 +61,12 @@ struct Marks {
 }
 
 /// What timber reads of a run: its results, the system it ran on, the
-/// commit it is for, whether it pushed the files that its results name, and
-/// when it ran; every other member is sluice's own.
+/// commit it is for and when it ran; every other member is sluice's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub results: Vec<RunResult>,
     pub system: String,
     pub combination: String,
-    /// Whether the run pushed the files that it names, where it says.
-    pub pushed: Option<bool>,
     /// When the run says it ended, in RFC 3339, for a person to read.
     pub at: Option<String>,
 }
@@ -165,7 +162,6 @@ impl Run {
             results,
             system: (*system).into(),
             combination: combination.to_string(),
-            pushed: executor.pushed,
             at: executor.at.clone(),
         };
         files::held_to_the_form(&run)?;
@@ -279,6 +275,32 @@ mod tests {
             [
                 ("test", "a1", Some(Outcome::Pass)),
                 ("lint", "a1", Some(Outcome::Fail)),
+            ]
+        );
+    }
+
+    /// The statement that sluice keeps as its own example of what it signs
+    /// (its `tests/signing/run-with-files/statement.json`), so the form that
+    /// timber reads is held to what sluice writes.
+    #[test]
+    fn sluices_own_example_of_a_run_reads() {
+        let statement = serde_json::from_str(include_str!("sluices-statement.json")).unwrap();
+        let read = read(&statement).unwrap();
+        assert_eq!(read.system, "linux-x64");
+        assert_eq!(read.combination, "f0b4e0048365b49a1ca11509b749ce04bbb4170e");
+        assert_eq!(read.at.as_deref(), Some("2026-12-22T12:00:00Z"));
+        let results: Vec<_> = read
+            .results
+            .iter()
+            .map(|r| (r.check.as_str(), r.outcome, r.files.digests().len()))
+            .collect();
+        assert_eq!(
+            results,
+            [
+                ("cli:build", Some(Outcome::Pass), 1),
+                ("cli:lint", Some(Outcome::Pass), 0),
+                ("cli:test", Some(Outcome::Fail), 0),
+                ("site:archive", None, 0),
             ]
         );
     }

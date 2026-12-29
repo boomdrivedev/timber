@@ -140,8 +140,7 @@ payload SHALL be an in-toto statement of the type
 `passedTests` and `failedTests` of a run's statement SHALL list each check that
 ran by its subject's name. `configuration` SHALL hold the entry `combination`,
 whose `digest.gitCommit` is the commit that the run is for, and the entry
-`executor`, whose `annotations` say when the run ended and whether it pushed its
-files.
+`executor`, whose `annotations` say when the run ended.
 
 #### Scenario: A run of two checks
 
@@ -393,19 +392,19 @@ and SHALL then answer as where the remote does not answer
 ### Requirement: A signed run that names its files is read
 
 The landing SHALL read a signed run whose checks made files: each file a
-subject after its check's, by its name with the SHA-256 of its bytes, and
-`pushed` among the executor's annotations, which says whether the run pushed
-them (`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). A
-run MAY name none.
+subject after its check's, by its name with the SHA-256 of its bytes
+(`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). A run MAY
+name none. It SHALL ask no word of the push of them, which comes after the run
+is signed (`a-run-ends-with-the-push-of-its-cache-entries@f90f88c1f612`).
 
 #### Scenario: A run that names a file
 
-- **WHEN** a record holds a run whose `cli:build` passed and made one file, whose `cli:lint` passed, whose `cli:test` failed, whose `site:archive` was replayed, and whose `pushed` is true
-- **THEN** it reads, with those four results, that file and its digest on `cli:build`, no outcome for `site:archive`, and `pushed` true
+- **WHEN** a record holds a run whose `cli:build` passed and made one file, whose `cli:lint` passed, whose `cli:test` failed and whose `site:archive` was replayed
+- **THEN** it reads, with those four results, that file and its digest on `cli:build`, and no outcome for `site:archive`
 
-#### Scenario: A run with neither
+#### Scenario: A run with no file
 
-- **WHEN** a record holds a run with no file's subject and no `pushed`
+- **WHEN** a record holds a run with no file's subject
 - **THEN** it reads to its results alone
 
 ### Requirement: Each file is named by its check's key
@@ -455,25 +454,6 @@ the file or the check.
 - **WHEN** two results of a run hold one key and both name `<key>.tar.gz`
 - **THEN** the record is unreadable, naming the file
 
-### Requirement: A run says whether it pushed its files
-
-A run that names a file SHALL say in `pushed`, among the annotations of its
-`executor`, whether it pushed its files, true or false, and a run that names
-none SHALL have no `pushed`
-(`a-run-ends-with-the-push-of-its-cache-entries@ee8b1cb91132`, point 4).
-A record that breaks either SHALL be unreadable, naming the record and
-saying which.
-
-#### Scenario: Files with no word of the push
-
-- **WHEN** a run names a file and has no `pushed`
-- **THEN** the record is unreadable, saying that the run names files and does not say whether it pushed them
-
-#### Scenario: A push of no file
-
-- **WHEN** a run names no file and has `pushed`, true or false
-- **THEN** the record is unreadable, saying that the run names no file and says whether it pushed them
-
 ### Requirement: A run's subjects are its results and their files
 
 A signed run's subjects SHALL be each check, named `<check>@<system>` with its
@@ -499,27 +479,26 @@ record with any other subjects SHALL be unreadable, naming the record.
 ### Requirement: Naming files changes no verdict and no publish
 
 Verdicts-of SHALL answer for a run that names its files the verdicts that
-it answers for the same run with no file and no `pushed`, whatever
-`pushed` says, each carrying its own record's envelope; where `pushed` is
-true, each SHALL also give the digests of its result's files. A publish
+it answers for the same run with no file, each carrying its own record's
+envelope and the digests of its result's files. A publish
 over such a landing, whose signer the policy lists for each check, SHALL
-give the same version, taking the output of a run that pushed its files
+give the same version, taking the output of a run that names its files
 by those digests, and of any other by its build identity.
 
 #### Scenario: The same verdicts
 
-- **WHEN** verdicts-of is answered from a host's record that names its files, from a pool's of the same run, from the same run with `pushed` false, and from the same run with no file and no `pushed`
+- **WHEN** verdicts-of is answered from a host's record that names its files, from a pool's of the same run, and from the same run with no file
 - **THEN** each answers the same check, build identity, outcome and signer for each verdict, and none for the replay with no pass that ran
 
 #### Scenario: The same version
 
-- **WHEN** a landed revision is published over each of those four landings, its output made by `cli:build`
+- **WHEN** a landed revision is published over each of those three landings, its output made by `cli:build`
 - **THEN** each publish gives the same version, with the same index and the same artifact
 
 #### Scenario: A file whose digest is not its entry's
 
 - **WHEN** the run names for `cli:build`'s file a digest that the store's cache entry under that build identity does not have, and the store holds no entry at that digest
-- **THEN** the publish is refused naming the output where the run pushed its files, and takes the entry under the build identity where it did not
+- **THEN** the publish is refused naming the output
 
 ### Requirement: sluice's landing asks by sluice check
 

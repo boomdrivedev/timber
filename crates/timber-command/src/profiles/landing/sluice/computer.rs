@@ -22,7 +22,6 @@ use timber_core::{
     apply, cache_name_at, follow_publish, publish, After, ApplyAsk, Ask, FollowPublish, Promoted,
     Published,
 };
-use timber_fakes::form::says_pushed;
 use timber_seams::{
     AgentRules, Asker, Audience, Branch, BuildId, BuildTask, Cause, ChannelName, ComponentName,
     Declarations, DeclaredInstallation, Digest, DriveStore, Ecosystem, Envelope, Executor,
@@ -97,10 +96,7 @@ impl Computer {
         combination: &str,
         results: &[serde_json::Value],
     ) -> records::Held {
-        let mut statement = records::tests::statement(combination, system, results);
-        if results.iter().any(|result| result.get("files").is_some()) {
-            says_pushed(&mut statement, true);
-        }
+        let statement = records::tests::statement(combination, system, results);
         let payload = serde_json::to_vec(&statement).unwrap();
         let sig = self.sig(namespace, &payload);
         let bytes = serde_json::to_vec(&json!({

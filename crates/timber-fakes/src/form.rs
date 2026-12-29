@@ -121,11 +121,6 @@ pub fn run(commit: &str, system: &str, results: &[Value]) -> Value {
     })
 }
 
-/// `run`, a statement that [`run`] made, saying whether it pushed its files.
-pub fn says_pushed(run: &mut Value, pushed: bool) {
-    run["predicate"]["configuration"][1]["annotations"]["pushed"] = json!(pushed);
-}
-
 /// A test of `subject`, made for `revision`, that passed: a claim that any
 /// signer may make, for a check that asks only who made one.
 pub fn tested(subject: Digest, revision: Revision) -> Claim {
@@ -148,8 +143,7 @@ pub fn ran(commit: &str, build: &str, checks: &[(&str, Outcome)]) -> Vec<u8> {
 }
 
 /// The bytes that a signer signs for a run at `commit` whose `check` passed
-/// on the key `build` and made one file, of the digest `file`, which the run
-/// pushed. The key is one that sluice names a file by: letters, digits, `.`,
+/// on the key `build` and made one file, of the digest `file`. The key is one that sluice names a file by: letters, digits, `.`,
 /// `_` and `-`.
 pub fn made_file(commit: &str, build: &str, check: &str, file: &Digest) -> Vec<u8> {
     let result = json!({
@@ -158,7 +152,6 @@ pub fn made_file(commit: &str, build: &str, check: &str, file: &Digest) -> Vec<u
         "outcome": Outcome::Pass,
         "files": { build: file.hex() },
     });
-    let mut run = run(commit, "x86_64-linux", &[result]);
-    says_pushed(&mut run, true);
+    let run = run(commit, "x86_64-linux", &[result]);
     serde_json::to_vec(&run).expect("a statement is plain data")
 }

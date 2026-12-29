@@ -328,8 +328,7 @@ no `@` is a file that the check before it made.
       "annotations": {
         "system": "linux-x64",
         "confined": false,
-        "at": "2025-12-24T01:55:00Z",
-        "pushed": true
+        "at": "2025-12-24T01:55:00Z"
       }
     }
   ],
@@ -338,10 +337,10 @@ no `@` is a file that the check before it made.
 }
 ```
 
-`combination` is the commit that the run is for. `pushed` says whether the run
-pushed its files, and is there only where a subject is a file. A check that the
-run answered from an earlier one has `"replayed": true` in its subject's
-`annotations` and is in neither list: the earlier run's record holds its outcome.
+`combination` is the commit that the run is for. The run says nothing of the push
+of its files, which comes after it is signed. A check that the run answered from
+an earlier one has `"replayed": true` in its subject's `annotations` and is in
+neither list: the earlier run's record holds its outcome.
 
 ## Rebuild
 

@@ -1,9 +1,7 @@
-//! The verdicts and the version of one signed run in three forms: a run that
-//! names its files and pushed them, that run saying that it did not push them,
-//! and that run naming no
-//! file. Each is read by the reader that a publish reads its landing with,
-//! and published over fakes, so a file named, or a word of its push,
-//! changes no verdict and no version. A run that pushed its files is
+//! The verdicts and the version of one signed run in two forms: a run that
+//! names its files, and that run naming none. Each is read by the reader that
+//! a publish reads its landing with, and published over fakes, so a file named
+//! changes no verdict and no version. A run that names its files is
 //! published from the entries that `timber push <folder>` wrote. A landing
 //! may hold such a run beside one that names no file: each build is then
 //! published and synced by what the runs say of that build alone. A digest
@@ -14,7 +12,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 use timber_conformance::world::{one_component_declared, FakeWorld, FILE};
 use timber_core::{cache_name, cache_name_at, publish, push_folder, sync, Published, SyncAsk};
-use timber_fakes::form::{says_pushed, signed_by};
+use timber_fakes::form::signed_by;
 use timber_fakes::{BuildOp, ProjectionOp};
 use timber_seams::{
     BuildId, BuildTask, Check, ClaimKind, ComponentName, Declarations, Digest, Ecosystem,
@@ -44,11 +42,11 @@ fn result(check: &str, key: &str, outcome: &str) -> Value {
 }
 
 /// The example's run: three checks that ran, the first naming the file that it
-/// made where the run is `pushed` or not, and one answered from an earlier
+/// made where the run `names` it, and one answered from an earlier
 /// run.
-fn example(pushed: Option<bool>) -> Vec<u8> {
+fn example(names: bool) -> Vec<u8> {
     let mut built = result(OUTPUT.1, BUILD, "pass");
-    if pushed.is_some() {
+    if names {
         built["files"] = json!({ format!("{BUILD}.tar.gz"): Digest::of(RUNS_BYTES).hex() });
     }
     let mut replayed = result("site:archive", SITE_BUILD, "pass");
@@ -59,11 +57,7 @@ fn example(pushed: Option<bool>) -> Vec<u8> {
         result("cli:test", TEST, "fail"),
         replayed,
     ];
-    let mut run = statement(COMBINATION, "linux-x64", &results);
-    if let Some(pushed) = pushed {
-        says_pushed(&mut run, pushed);
-    }
-    signed(&run, SIGNER)
+    signed(&statement(COMBINATION, "linux-x64", &results), SIGNER)
 }
 
 /// The digest of each cache entry that the world's projection rendered.
@@ -90,11 +84,10 @@ fn held(bytes: &[u8]) -> records::Held {
 }
 
 /// Each form of the run, as the record that holds it.
-fn landings() -> [(&'static str, records::Held); 3] {
+fn landings() -> [(&'static str, records::Held); 2] {
     [
-        ("pushed", example(Some(true))),
-        ("not pushed", example(Some(false))),
-        ("naming no file", example(None)),
+        ("naming its file", example(true)),
+        ("naming no file", example(false)),
     ]
     .map(|(form, bytes)| (form, held(&bytes)))
 }
@@ -185,7 +178,7 @@ fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
         world.outputs(&world.head, &[(OUTPUT.0, Outcome::Pass)]);
 
         // Beside the entry under the build's own name, the store holds the
-        // file that the run names; a run that pushed it is published from
+        // file that the run made; a run that names it is published from
         // it, and any other from the build's own name.
         let store = &world.fakes.store;
         let own = store
@@ -194,13 +187,14 @@ fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
         store.corrupt(&named, RUNS_BYTES);
         let name = cache_name_at(&BuildId::new(BUILD), &named);
         store.name(&name, &named, None).expect(form);
-        let pushed = held.record.run.pushed == Some(true);
+        let mut results = held.record.run.results.iter();
+        let names = results.any(|r| !r.files.digests().is_empty());
 
         let mut answered = publish(&world.seams(), &world.history(), &world.ask(&world.head))
             .expect(form)
             .components;
         assert_eq!(answered.len(), 1, "{form}: {answered:?}");
-        let taken = if pushed { &named } else { &own };
+        let taken = if names { &named } else { &own };
         assert_eq!(rendered(&world), [json!(taken)], "{form}");
         let Published::Version {
             version,
@@ -244,8 +238,7 @@ fn a_run_whose_folder_was_pushed_is_published_from_it_and_builds_nothing() {
         result
     };
     let results = [made(OUTPUT.1, BUILD), made("cli:lint", LINT)];
-    let mut run = statement(COMBINATION, "linux-x64", &results);
-    says_pushed(&mut run, true);
+    let run = statement(COMBINATION, "linux-x64", &results);
     let verdicts = verdicts(&held(&signed(&run, SIGNER)));
 
     let world = FakeWorld::new();
@@ -301,8 +294,7 @@ fn that_pushed() -> records::Held {
 fn that_pushed_the(bytes: &[u8]) -> records::Held {
     let files = json!({ format!("{BUILD}.tar.gz"): Digest::of(bytes).hex() });
     let built = json!({ "check": OUTPUT.1, "key": BUILD, "outcome": "pass", "files": files });
-    let mut run = statement(COMBINATION, "linux-x64", &[built]);
-    says_pushed(&mut run, true);
+    let run = statement(COMBINATION, "linux-x64", &[built]);
     held(&signed(&run, SIGNER))
 }
 

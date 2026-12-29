@@ -19,7 +19,7 @@ use timber_seams::{
     printable, BuildId, Check, Envelope, Outcome, Replay, SeamError, SeamResult, SignerId, Source,
     UnreadRecord, Verdict,
 };
-use timber_verify::run::{files, Run, RunResult};
+use timber_verify::run::{Run, RunResult};
 
 use super::Sluice;
 use crate::profiles::run::GIT_REPOSITORY_ENV;
@@ -64,7 +64,7 @@ pub(super) fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamErro
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are no DSSE envelope, a signature names another signer
 /// than the ref's, the envelope holds no run's statement, or the run breaks
-/// sluice's form of the files that it names ([`files`]).
+/// sluice's form of the files that it names.
 /// sluice writes no such file, so one is a record that something else wrote:
 /// it counts for nothing, and [`Sluice::held`] answers it beside the records
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -106,7 +106,7 @@ fn verdict(remote: &str, held: &Held, result: &RunResult, outcome: Outcome) -> V
         signer: SignerId::new(held.signer.clone()),
         envelope: held.record.envelope.clone(),
         found: found(remote, &held.signer, &held.path),
-        files: files::pushed(&held.record.run, result),
+        files: result.files.digests(),
         replays: Vec::new(),
     }
 }
@@ -335,7 +335,6 @@ pub(super) mod tests {
     use base64::Engine;
     use serde_json::{json, Value};
     pub use timber_fakes::form::run as statement;
-    use timber_fakes::form::says_pushed;
     use timber_seams::{Seam, IN_TOTO};
 
     use super::*;
@@ -605,8 +604,7 @@ pub(super) mod tests {
         let mut built = result("app:build", "4863a9af", "pass", false);
         built["files"] = json!({ second: "b".repeat(64), first: "a".repeat(64) });
         let lint = result("app:lint", "6de6b709", "pass", false);
-        let mut agreed = statement("c0ffee", "linux-x64", &[built, lint]);
-        says_pushed(&mut agreed, true);
+        let agreed = statement("c0ffee", "linux-x64", &[built, lint]);
         let named: Vec<&str> = agreed["subject"]
             .as_array()
             .unwrap()

@@ -60,7 +60,7 @@ use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::landed::{also, as_of, policy_at, At, Landed};
 use crate::names::{self, tell_for, ReadFor, Repository};
 use crate::provenance::{self, Provenance};
-use crate::run::{self, Run};
+use crate::run::Run;
 use crate::soak::{self, Soak, Soaking};
 use crate::told::{
     channel_table, merged, result_by, tell, tell_carried, tell_run, uncounted, Recorded,
@@ -2278,14 +2278,14 @@ fn off_the_result(
             result: made_by.from.as_ref().map(|from| from.result.clone()),
         });
     };
-    let pushed = Run::read(result).is_ok_and(|run| {
+    let made = Run::read(result).is_ok_and(|run| {
         run.results
             .iter()
             .filter(|r| r.check == check.as_str())
             .filter(|r| claim.build.as_ref().is_some_and(|b| r.key == b.as_str()))
-            .any(|r| run::files::pushed(&run, r).contains(&from.file))
+            .any(|r| r.files.digests().contains(&from.file))
     });
-    (!pushed).then(|| Unbuilt::OtherFile {
+    (!made).then(|| Unbuilt::OtherFile {
         signer,
         check,
         file: from.file.clone(),

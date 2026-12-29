@@ -240,8 +240,7 @@ pub struct Committed {
 }
 
 /// What timber reads of a [`Configured`] entry's annotations: a test's build,
-/// suite and installation, and whether a run pushed its files and when it
-/// ended.
+/// suite and installation, and when a run ended.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Annotated {
     #[serde(default)]
@@ -250,8 +249,6 @@ pub struct Annotated {
     pub suite: Option<Suite>,
     #[serde(default)]
     pub installation: Option<InstallationName>,
-    #[serde(default)]
-    pub pushed: Option<bool>,
     #[serde(default)]
     pub at: Option<String>,
 }
