@@ -214,7 +214,7 @@ impl Two {
                 revision: revision.clone(),
                 build: None,
                 body: serde_json::json!({
-                 "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(revision)] },
+                 "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(revision)] },
                  "version": version,
                 }),
             };

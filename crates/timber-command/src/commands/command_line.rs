@@ -575,7 +575,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             kind: ClaimKind::Provenance,
             revision: Revision::new("p1b11s4"),
             build: None,
-            body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
+            body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
         };
         store
             .attach(&artifact, &forged(theirs.sign(&built, &ci).unwrap()))

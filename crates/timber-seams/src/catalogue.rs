@@ -89,6 +89,11 @@ pub(crate) fn kind_of(predicate_type: &str) -> Option<ClaimKind> {
 pub(crate) fn made_for(kind: ClaimKind, predicate: &Value) -> (Option<Revision>, Option<BuildId>) {
     let build = |named: &Value| text(named).map(BuildId::new);
     match kind {
+        // SLSA requires the build type, and a record without one is no
+        // build's.
+        ClaimKind::Provenance if text(&predicate["buildDefinition"]["buildType"]).is_none() => {
+            (None, None)
+        }
         ClaimKind::Provenance => (
             commit(&predicate["buildDefinition"]["resolvedDependencies"]).map(|(_, at)| at),
             build(&predicate["runDetails"]["metadata"]["invocationId"]),
@@ -622,6 +627,19 @@ mod tests {
                 let claim = read(predicate_type, &empty).unwrap();
                 assert_eq!((claim.revision, claim.build), (none.clone(), None));
             }
+        }
+    }
+
+    /// SLSA requires a build type: a provenance with none, or an empty one,
+    /// names no revision and no build, so it counts for no version.
+    #[test]
+    fn claim_form_provenance_of_no_build_type_names_no_revision() {
+        for without in [json!(null), json!(""), json!(1)] {
+            let mut predicate = provenance();
+            predicate["buildDefinition"]["buildType"] = without.clone();
+            let claim = read(PROVENANCE, &predicate).unwrap();
+            let none = (Revision::new(""), None);
+            assert_eq!((claim.revision, claim.build), none, "{without}");
         }
     }
 

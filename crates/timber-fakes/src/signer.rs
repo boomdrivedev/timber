@@ -481,7 +481,7 @@ mod tests {
     fn body(kind: ClaimKind) -> serde_json::Value {
         if kind == ClaimKind::Provenance {
             let source = json!({ "name": "source", "digest": { "gitCommit": "4f2a9c1" } });
-            return json!({ "buildDefinition": { "resolvedDependencies": [source] } });
+            return json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [source] } });
         }
         json!({})
     }

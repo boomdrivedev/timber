@@ -91,6 +91,7 @@ fn claim() -> Claim {
         build: Some(timber_seams::BuildId::new("b7e1")),
         body: json!({
             "buildDefinition": {
+                "buildType": "https://example.com/build/v1",
                 "resolvedDependencies": [catalogue::source(&Revision::new("4f2a9c1"))],
             },
             "runDetails": { "metadata": { "invocationId": "b7e1" } },

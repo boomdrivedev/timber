@@ -1131,7 +1131,7 @@ fn publish(store: &FakeStore, version: &str, promoted: bool) {
             kind: ClaimKind::Provenance,
             revision: Revision::new("p1b11s4"),
             build: None,
-            body: serde_json::json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
+            body: serde_json::json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
         };
         let built = FakeSigner::forge_run(&signer.sign(&built, &ci).unwrap(), Some(&ran));
         store.attach(&built_on, &built).unwrap();

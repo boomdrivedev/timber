@@ -534,7 +534,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: self.head.clone(),
                 build: None,
-                body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&self.head)] } }),
+                body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&self.head)] } }),
             };
             store
                 .attach(&digest, &signer.sign(&claim, &builder).unwrap())
@@ -828,7 +828,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: s.head.clone(),
                 build: None,
-                body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&s.head)] } }),
+                body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&s.head)] } }),
             };
             let envelope = key.sign(&claim, &studio).unwrap();
             s.fakes.store.attach(&artifact.digest, &envelope).unwrap();
