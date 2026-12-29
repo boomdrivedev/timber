@@ -1113,7 +1113,7 @@ impl FakeWorld {
     ) -> Value {
         let promotion = timber_seams::Promotion {
             channel: ChannelName::new("beta"),
-            component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+            component: self.component_of(index),
             to: timber_seams::Moved {
                 version: Version::new(version),
                 index: index.clone(),
@@ -1134,6 +1134,22 @@ impl FakeWorld {
             at: PROMOTED,
         };
         serde_json::to_value(&promotion).expect("a promotion is plain data")
+    }
+
+    /// The component that `index` is of, which a move to it names; that of a
+    /// repository that declares none where the store holds no such index.
+    fn component_of(&self, index: &Digest) -> ComponentName {
+        match self.fakes.store.read(index) {
+            Ok(timber_seams::Held::Manifest(Manifest::Index(meta))) => meta.component().clone(),
+            _ => ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+        }
+    }
+
+    /// The checkout's repository is at `address` from now, and so is what the
+    /// host's signer names.
+    pub fn is_at(&self, address: &timber_seams::Address) {
+        self.fakes.roots.set_address(Some(address.clone()));
+        self.fakes.signer.at(Some(address.clone()));
     }
 
     /// The repository the clone is of, as its landing's remote names
