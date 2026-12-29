@@ -2424,11 +2424,11 @@ record before it, or none for the repository's first
 
 ### Requirement: The policy answers what it declares for timber's workflow
 
-The policy SHALL answer, for the checkout and not for a revision, what
-it declares for `.github/workflows/timber.yml`: its channel patterns, its
-installations, the tools told of each deploy, the commit of `boomdrivedev/timber-action` it names while
-timber's release is stuck, and its `[secrets]`, each none where it names
-none. The answer SHALL carry no signer, claim or gate
+The policy SHALL answer, for the checkout and at no revision, what it
+declares for `.github/workflows/timber.yml`: what starts a publish, its channel
+patterns, installations and tools told of each deploy, the commit of
+`boomdrivedev/timber-action` it names while timber's release is stuck, and its
+`[secrets]`, or none of each. The answer SHALL carry no signer, claim or gate
 (`the-policy-is-read-from-a-landed-revision`,
 `a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build`).
 
@@ -2436,6 +2436,11 @@ none. The answer SHALL carry no signer, claim or gate
 
 - **WHEN** the checkout's policy names timber's action's commit `ac1f56638787cfcb935fb41984584ae95ca201f5`
 - **THEN** the answer carries that commit
+
+#### Scenario: What starts a publish
+
+- **WHEN** the checkout's policy names `[publish] runs = { schedule = "launchd" }`
+- **THEN** the answer carries the scheduler `launchd` as what starts a publish
 
 #### Scenario: No commit named
 
@@ -3803,3 +3808,26 @@ what it lacks. No other question of the landing SHALL be refused for it.
 
 - **WHEN** the landing is asked in a shallow clone whether its branch landed the head, and then for the recent landings
 - **THEN** the first is answered as ever, and the second is refused
+
+### Requirement: The policy answers what starts a publish
+
+The policy SHALL answer, for a landed revision, what starts the repository's
+publish as the policy writes it, a CI service, a kind or a scheduler with its
+name, and the project and the region of a build in AWS where it names them; or
+none of each, never absent. It SHALL carry them and act on neither
+(`a-publish-names-what-runs-it-as-an-apply-does`).
+
+#### Scenario: A build in AWS
+
+- **WHEN** the policy at a revision names the CI service `codebuild` for its publish, with the project `acme-pool-release` in `us-west-2`
+- **THEN** the policy answers that binding, that project and that region
+
+#### Scenario: Nothing named
+
+- **WHEN** the revision's policy names nothing that starts a publish, or the revision holds no policy
+- **THEN** the policy answers none, and is not absent
+
+#### Scenario: Written and read back
+
+- **WHEN** the answer is written in its machine-readable form and read back
+- **THEN** it is the same answer, the binding written as one key, as the policy file writes `runs`
