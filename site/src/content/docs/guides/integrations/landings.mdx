@@ -9,8 +9,9 @@ A landing is the event by which a revision reaches a branch through the
 repository's own gate, sluice or its like; timber has no gate of its
 own. timber publishes only landed revisions, and reads exactly one
 landing (92). The landing does not know timber exists. A publish moves
-no channel: main's CI job runs `timber follow <version>` as a step of
-its own after `timber publish`, and that moves `beta`.
+no channel: a host that signs as one of `beta`'s promoters runs `timber
+follow <version>` as a step of its own after `timber publish`, and that
+moves `beta`.
 
 ## The contract
 
@@ -49,6 +50,23 @@ landing runs no check when asked, because its result would not be signed,
 because timber runs in a CI job, or in the landing's own words. An ask
 that could not be made is unreadable, never refused. `timber qualify`
 alone makes one (see [self-hosting](/guides/self-hosting/)).
+
+`timber prune` asks one question more: the **recent landings**, each
+landing commit after a moment that names signed results, with its date,
+those results and each line of them that cannot be read, from every branch
+and tag. A landing over a plain branch has
+none. What a clone does not hold, a landing can still name, so this one
+question is refused, saying what the clone lacks, in:
+
+- a shallow clone: fetch the rest with `git fetch --unshallow`
+- a partial clone, one made with `--filter`
+- a clone that lacks a branch of its remote, or whose own branch does not
+  hold the remote's head, where `[landing]` names no `remote`
+
+Where `[landing]` names a `remote`, each branch and tag that it lists is
+brought into the clone first, so a clone of one branch is enough. The
+question has no answer as last fetched: where the remote does not answer,
+prune removes nothing.
 
 ## Members
 

@@ -26,9 +26,10 @@ use std::path::{Path, PathBuf};
 
 use timber_core::reading::{followed, Stated};
 use timber_seams::{
-    ActionCommit, Audience, ChannelId, ChannelPattern, Declarations, DeclaredInstallation, Keeping,
-    NamedSigner, Policy, PolicyChannels, Required, RequiredClaim, Revision, SeamError, SeamResult,
-    Secrets, SignedOver, Source, ToolTold, UnknownKey, WorkflowPolicy,
+    ActionCommit, Audience, ChannelId, ChannelPattern, Declarations, DeclaredInstallation,
+    InstallationName, Keeping, NamedSigner, PinnedDomain, Policy, PolicyChannels, Required,
+    RequiredClaim, Revision, SeamError, SeamResult, Secrets, SignedOver, Source, ToolTold,
+    UnknownKey, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
@@ -396,6 +397,10 @@ impl Policy for PolicyFile {
         Ok(self.at(revision)?.signers())
     }
 
+    fn domains(&self, revision: &Revision) -> SeamResult<Vec<PinnedDomain>> {
+        Ok(self.at(revision)?.domains())
+    }
+
     fn signed_over(&self, revision: &Revision) -> SeamResult<SignedOver> {
         Ok(self.at(revision)?.signed_over())
     }
@@ -414,6 +419,19 @@ impl Policy for PolicyFile {
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
         self.at(revision)?.tools_told()
+    }
+
+    fn written(&self, revision: &Revision) -> SeamResult<Option<String>> {
+        Ok(self.at(revision)?.written().map(str::to_string))
+    }
+
+    fn written_for(
+        &self,
+        revision: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.at(revision)?.written_for(channel, installation)
     }
 
     fn older(&self) -> Box<dyn Policy + '_> {

@@ -8,6 +8,7 @@ description = "What timber does with its seams: Part A of the statement, naming 
 timber-seams = { path = "../timber-seams" }
 timber-verify = { path = "../timber-verify" }
 anyhow.workspace = true
+base64.workspace = true
 git-cliff-core.workspace = true
 git2.workspace = true
 glob.workspace = true
@@ -17,13 +18,20 @@ semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+# The check of each key event's signature, and the signer of a person's
+# act that the core asks each owner key through, in the namespace
+# timber-key (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
+weir-sign.workspace = true
 
 [dev-dependencies]
 timber-fakes = { path = "../timber-fakes" }
 tempfile.workspace = true
-ssh-key.workspace = true
 proptest.workspace = true
 insta.workspace = true
+# Keys made in the tests of a machine's report: an ssh-ed25519 key and a
+# P-256 key, as a machine's SSH key and its key in KMS sign.
+ssh-key.workspace = true
+p256.workspace = true
 
 [lib]
 doctest = false

@@ -6,10 +6,11 @@
 //! and the shell of its notes' template on its `PATH`, publishes the
 //! archive's bytes, though a command of that template writes into the
 //! archive's file once it is restored. The result is signed as
-//! sluice signs a pool's run, a Sigstore bundle over the run's statement
-//! with no `pushed`, by a key that a stand-in instance certifies for the
-//! workflow that the policy names. A landing whose result the layout no
-//! longer holds is refused with the command that makes it again. Needs git
+//! sluice signs a pool's run, an envelope whose signature carries the job's
+//! certificate and the log's entry, by a key that a stand-in instance
+//! certifies for the workflow that the policy names. A landing whose result the layout no
+//! longer holds is refused with the command that makes it again. A prune
+//! keeps what a landing names, and is refused in a shallow clone. Needs git
 //! and ssh-keygen, so it is in the tools layer.
 
 use crate::keyless::StandIn;
@@ -23,7 +24,7 @@ use scratch::recorder::{Ran, Recorder};
 use scratch::{build_outputs, git_command, named_origin, Repo, Scratch, HOME_ENV, POLICY_FILE};
 use serde_json::Value;
 use timber_command::profiles::store::layout::Layout;
-use timber_seams::{result_name, Digest, Held, Store};
+use timber_seams::{result_name, BuildId, Digest, Held, Name, Store};
 
 const CHECK: &str = "site:make";
 const SYSTEM: &str = "linux-x64";
@@ -134,7 +135,7 @@ fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
     let archive = archive();
     let made = Digest::of(&archive);
     let ran = Ran::made(CHECK, BUILD, &made);
-    let run = pool.signs(&Recorder::statement("c0ffee", SYSTEM, &[ran]));
+    let run = pool.signs(&Recorder::statement("c0ffee", SYSTEM, &[ran]), "pool");
     let folder = scratch.path().join("run");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(format!("{BUILD}.tar.gz")), &archive).unwrap();
@@ -196,4 +197,71 @@ fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
     assert_eq!(refused.status.code(), Some(1), "{printed}");
     let again = format!("sluice check {another} --check {CHECK} --again");
     assert!(printed.contains(&again), "{printed}");
+}
+
+/// Two runs' files and results lie in a layout since long before the keeping
+/// time, and a landing names the first run's: a prune in a clone with a depth
+/// of one is refused and removes nothing, and one in a whole clone leaves that
+/// run's file and result alone.
+#[test]
+fn a_prune_keeps_what_a_landing_names_and_refuses_a_shallow_clone() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));
+    repo.write(POLICY_FILE, "outputs = [\"site\"]\n");
+    repo.commit("feat: the site");
+    repo.push();
+    let layout = scratch.path().join("layout");
+    Layout::create(&layout).unwrap();
+    let store = Layout::open(&layout).unwrap().with_clock(|| 1_600_000_000);
+    let named = |bytes: &[u8], name: &dyn Fn(&Digest) -> Name| {
+        let digest = store.put_bytes(bytes).unwrap().digest;
+        let name = name(&digest);
+        store.name(&name, &digest, None).unwrap();
+        (
+            BuildId::new(name.as_str().strip_prefix("cache/").unwrap()),
+            digest,
+        )
+    };
+    let [kept, gone] = ["one", "another"].map(|wrote| {
+        let of_build = |digest: &Digest| timber_core::cache_name_at(&BuildId::new(BUILD), digest);
+        let (file, made) = named(wrote.as_bytes(), &of_build);
+        let run = recorder.sign("box", "c0ffee", SYSTEM, &[Ran::made(CHECK, BUILD, &made)]);
+        let (result, digest) = named(&run, &result_name);
+        ([file, result], digest)
+    });
+    recorder.land_with(&[&format!("{CHECK}@{SYSTEM} {}", kept.1)]);
+    let listed = || {
+        let entries = Layout::open(&layout).unwrap().cache_entries().unwrap();
+        let mut builds: Vec<BuildId> = entries.into_iter().map(|(build, _)| build).collect();
+        builds.sort();
+        builds
+    };
+    let sorted = |mut builds: Vec<BuildId>| {
+        builds.sort();
+        builds
+    };
+
+    let path = scratch.path_of("git-alone", &["git"]);
+    let host = scratch.path().join("host");
+    bind(
+        &host,
+        &format!(
+            "[store]\nlayout = {:?}\n\n[landing]\nsluice = {{ remote = \"origin\" }}\n",
+            layout.display().to_string()
+        ),
+    );
+    let shallow = scratch.clone_with("shallow", &["--depth=1"]);
+    let refused = timber(&host, &path, &shallow, &["prune"]);
+    let words = printed(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{words}");
+    assert!(words.contains("the clone is shallow"), "{words}");
+    assert!(words.contains("--unshallow"), "{words}");
+    let every = [kept.0.clone(), gone.0].concat();
+    assert_eq!(listed(), sorted(every));
+
+    let whole = scratch.clone_with("whole", &[]);
+    let pruned = timber(&host, &path, &whole, &["prune"]);
+    assert_eq!(pruned.status.code(), Some(0), "{}", printed(&pruned));
+    assert_eq!(listed(), sorted(kept.0.to_vec()), "{}", printed(&pruned));
 }

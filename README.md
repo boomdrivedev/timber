@@ -40,13 +40,13 @@ your account.
   offers the cache entries they name.
 - **verify.** Says which signer the policy names made each claim on a
   version, and whether each counts.
-- **push.** Writes the cache entries that a landing's build left in this
-  checkout to the store, after the landing; with `--left`, those that its
-  run left, before it. Where sluice's landing commits carry the line
-  `Sluice-Signed-Result`, the merge queue ends each run with the push
-  instead, by `[cache] push = "timber push {folder}"` in
+- **push.** Writes cache entries to the store. The merge queue ends each
+  run with it, by `[cache] push = "timber push {folder}"` in
   `.config/sluice.toml`, and hands it the files that the run's passed
-  checks made.
+  checks made. It needs a sluice whose landing commits carry the line
+  `Sluice-Signed-Result`. By hand, `timber push <revision>` writes those a landing's
+  build left in this checkout, and `--left` those its run left before a
+  landing.
 - **sync.** Renders into a checkout the cache entries a landed
   revision's verdicts name, where moon reads them, and each layout of
   the versions its lockfiles pin that the policy admits, refusing the
@@ -54,21 +54,23 @@ your account.
 - **serve.** The host's one serving process, at one fixed address: npm
   and Cargo read the checkout's layouts from it, and every repository
   the host knows is a page with its JSON beside it.
-- **follow.** The policy's move, which main's CI job runs as a step of
-  its own after its publish: each auto channel, such as `beta`, moved to
+- **follow.** The policy's move, which a host that signs as one of the
+  channel's promoters, a computer or a workflow, runs as a step of
+  its own after a publish: each auto channel, such as `beta`, moved to
   the version, one bound to another after it and only where it held the
   version, or, with no version, each channel an `after` makes moved to
-  what its installations last reported, each signed by a key the
-  channel's policy names among its promoters.
+  what its installations last reported, each signed by a
+  promoter that the channel's policy names.
 - **promote.** A person's move: a channel such as `stable` moved to a
   version by a claim the person's key signs, one the channel's
   approvers name, appended to its chain in timber's store for the
   drive; a rollback is a promotion back.
 - **apply.** Converges one installation on its channel's head, checking
-  the move first, its signer, the run it was made in, where it moves
+  the move first, its signer, where it moves
   from and the claims the version carries: a policy's move counts only
-  where main's workflow signed it in a run on the governed branch and
-  built each artifact of the version there, a person's move never comes
+  where one of the channel's promoters signed it, a workflow in a run on
+  the governed branch, and one of them built each artifact of the landed
+  version, a person's move never comes
   from a CI job, and each move was told so before it was appended. It
   converges a Nix binary cache through attic, or one machine of a clan
   fleet, whose report is a claim beside the version. It moves no
@@ -76,6 +78,27 @@ your account.
 - **status.** Where each channel is and the chain that put it there,
   and what each installation runs and should run, read on any machine.
 - **policy.** The policy in force at the branch's landed head.
+- **init.** With no cloud, makes the host's local trust domain: its
+  first entry registers the owner's key, a security key or a plain SSH
+  key, signed by that key, and it registers the owner's second key,
+  signed by the first and by itself. It prints the `[roots]` table that
+  pins the domain in the policy, which the owner lands through the merge
+  gate, and warns while one key signs as an owner.
+- **keys.** Lists every key of every principal of the host's local trust
+  domain, the owner's and each machine's, and beneath each key its
+  registration and any revocation, each change with its entry, its time
+  and the key that signed it, each entry counted only with the domain's
+  proof. `keys add --me` registers the owner's next key, signed by a
+  standing owner key and by itself, and `keys add --machine` a machine's
+  SSH key or key in AWS KMS, signed by an owner's key; one of the two
+  flags is always given. `keys revoke` revokes a key by its
+  fingerprint. It warns while fewer than two keys sign as an owner.
+- **ledger stores.** Lists each store whose signed head the host's
+  trust domain's ledger holds: after each write to its store for a
+  drive, timber writes the store's head there, signed by the host's
+  machine key, and the command shows each store's newest head, its size,
+  root, entry, time and the machine that signed it, and each head that
+  counts for nothing with why. It binds nothing and writes nothing.
 - **rebuild.** Makes the host's record of what it published again from
   the store and git.
 

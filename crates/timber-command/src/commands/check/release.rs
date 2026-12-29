@@ -23,6 +23,7 @@ use super::gates::{Gate, Gates, SLUICE_FILE};
 use super::tasks::Makes;
 use crate::profiles::policy::file::POLICY_FILE;
 use crate::profiles::workflow::github;
+use crate::render::length_of_time;
 
 /// The ecosystem an output is packed in as its own bytes.
 const FILE: &str = "file";
@@ -43,7 +44,7 @@ const SIGNERS_CLAIM: &str = "timber-signs-in-a-ci-job-by-its-workflow-identity";
 /// The fewest days that a policy keeps cache entries: an earlier pass
 /// answers a check for 7 days, and the files that it made have to outlive
 /// it, up to the release of the landing that it let in.
-const FEWEST_DAYS: u32 = 14;
+const FEWEST_DAYS: u64 = 14;
 
 /// A rule of a release that a checkout breaks: the file and the entry of it
 /// to change, why, and the rule's claim in Boom.
@@ -388,13 +389,13 @@ pub fn not_given(
 
 /// A keeping time of fewer than [`FEWEST_DAYS`] days.
 fn keeping(kept: Keeping) -> Option<Broken> {
-    (kept.days < FEWEST_DAYS).then(|| Broken {
+    (kept.seconds < FEWEST_DAYS * 86_400).then(|| Broken {
         file: POLICY_FILE.into(),
         entry: "[cache]".into(),
         words: format!(
-            "keep_days = {} removes a check's files while a release can still name them: write \
-             {FEWEST_DAYS} or more, or leave keep_days out for the given time",
-            kept.days
+            "expire_after = \"{}\" removes a check's files while a release can still name them: \
+             write \"{FEWEST_DAYS}d\" or more, or leave expire_after out for the given time",
+            length_of_time(kept.seconds)
         ),
         claim: KEEPING_CLAIM,
     })
@@ -607,6 +608,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
@@ -821,8 +823,11 @@ mod tests {
         assert!(!words.contains("makes no file"), "{words}");
     }
 
-    fn kept(days: u32) -> Keeping {
-        Keeping { days, given: false }
+    fn kept(days: u64) -> Keeping {
+        Keeping {
+            seconds: days * 86_400,
+            given: false,
+        }
     }
 
     #[test]
@@ -912,9 +917,13 @@ mod tests {
         let member = NamedSigner {
             root: Some(Root {
                 name: "acme".into(),
-                bytes: vec![],
+                domain: timber_seams::Digest::of(b"the first entry"),
             }),
-            ..signer("chuck", "mbr_7Q2@acme", &[ClaimKind::Promotion])
+            ..signer(
+                "chuck",
+                &format!("{}@acme", timber_seams::Digest::of(b"chuck")),
+                &[ClaimKind::Promotion],
+            )
         };
         assert_eq!(judged(member), []);
     }

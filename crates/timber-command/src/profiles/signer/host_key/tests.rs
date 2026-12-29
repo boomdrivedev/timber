@@ -11,11 +11,19 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_seams::{
-    Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
-    SignedAs, Signer, SignerId, Why, IN_TOTO,
+    catalogue, Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError,
+    SeamResult, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
+use sigstore_types::DsseEnvelope;
+use timber_seams::Store as _;
+
 use super::*;
+use crate::profiles::setup::host::in_memory::{InMemory, Locked, NoStore};
+use crate::profiles::setup::host::Asked;
+use crate::profiles::store::layout::Layout;
+use weir_attach::{Secret, SecretName};
+use weir_bounded::Halt;
 
 /// An Ed25519 key under the passphrase `a passphrase`, as ssh-keygen
 /// wrote it.
@@ -83,7 +91,13 @@ fn claim() -> Claim {
         kind: ClaimKind::Provenance,
         revision: Revision::new("4f2a9c1"),
         build: Some(timber_seams::BuildId::new("b7e1")),
-        body: json!({ "outputs": ["site"] }),
+        body: json!({
+            "buildDefinition": {
+                "buildType": "https://example.com/build/v1",
+                "resolvedDependencies": [catalogue::source(&Revision::new("4f2a9c1"))],
+            },
+            "runDetails": { "metadata": { "invocationId": "b7e1" } },
+        }),
     }
 }
 
@@ -230,31 +244,37 @@ fn the_key_replaced_between_two_signatures_signs_the_second() {
     );
 }
 
-#[test]
-fn the_given_key_file_removed_after_a_signature_is_made_again() {
-    let dir = TempDir::new().unwrap();
-    let host = HostKey::given(SignerId::new("laptop"), dir.path().join("signing"));
-    let first = host.sign(&claim(), &SignerId::new("laptop")).unwrap();
-    let path = dir.path().join("signing");
-    let old = PrivateKey::read_openssh_file(&path).unwrap();
-    fs::remove_file(&path).unwrap();
-    fs::remove_file(public_half(&path)).unwrap();
-    let second = host.sign(&claim(), &SignerId::new("laptop")).unwrap();
-    let new = PrivateKey::read_openssh_file(&path).unwrap();
-    assert_ne!(new.public_key().key_data(), old.public_key().key_data());
-    for (key, envelope) in [(&old, &first), (&new, &second)] {
-        let signed = pae(&envelope.payload_type, &envelope.payload);
-        assert_eq!(
-            key.public_key()
-                .verify(NAMESPACE, &signed, &ssh_sig(envelope)),
-            Ok(())
-        );
-    }
-}
-
 /// Whether `bytes` holds `part` anywhere.
 fn holds(bytes: &[u8], part: &[u8]) -> bool {
     bytes.windows(part.len()).any(|w| w == part)
+}
+
+/// sigstore-types, the public library of Sigstore's own types, opens a claim
+/// that this profile signed and a store holds, from the bytes of its file: the
+/// payload is the claim's, the key id is the key's fingerprint, and the key
+/// made the signature over the encoding that the library gives.
+#[test]
+fn envelope_as_a_store_holds_it_opens_in_a_public_library() {
+    let dir = TempDir::new().unwrap();
+    let key = new_key();
+    let envelope = sign(&host(&written(dir.path(), "host", &key))).unwrap();
+    let layout = Layout::create(dir.path().join("layout")).unwrap();
+    let subject = layout.put_bytes(b"an index").unwrap().digest;
+    let held = layout.attach(&subject, &envelope).unwrap().digest;
+    let file = layout.root().join("blobs/sha256").join(held.hex());
+
+    let opened: DsseEnvelope = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(opened.payload_type, IN_TOTO);
+    assert_eq!(opened.payload.as_bytes(), claim().payload());
+    let public = key.public_key();
+    assert_eq!(
+        opened.signature.keyid.as_str(),
+        public.fingerprint(HashAlg::Sha256).to_string()
+    );
+    let signature = SshSig::from_pem(opened.signature.sig.as_bytes()).unwrap();
+    public
+        .verify(NAMESPACE, &opened.pae(), &signature)
+        .expect("the key signed what the library encodes");
 }
 
 #[test]
@@ -265,9 +285,8 @@ fn nothing_of_the_key_leaves_it() {
     let file = fs::read_to_string(&path).unwrap();
     let secret = key.key_data().ed25519().unwrap().private.to_bytes();
     let envelope = sign(&host(&path)).unwrap();
-    let serialized = serde_json::to_vec(&envelope).unwrap();
     for bytes in [
-        &serialized,
+        envelope.written(),
         &envelope.payload,
         &envelope.sole().unwrap().sig,
     ] {
@@ -286,9 +305,16 @@ fn nothing_of_the_key_leaves_it() {
 
 // Requirement: The given host key is made on first use
 
-/// The given key at `timber/signing` under `dir`, signing as `laptop`.
+/// The given key whose public half is `timber/signing.pub` under `dir`,
+/// signing as `laptop` and kept in the tests' own store.
 fn given(dir: &Path) -> HostKey {
     HostKey::given(SignerId::new("laptop"), dir.join("timber/signing"))
+}
+
+/// [`given`] kept in `store`.
+fn given_in(store: impl SecretStore + 'static, dir: &Path) -> HostKey {
+    let path = dir.join("timber/signing");
+    HostKey::given_in(Arc::new(store), SignerId::new("laptop"), path)
 }
 
 fn sign_given(host: &HostKey) -> SeamResult<Envelope> {
@@ -304,159 +330,372 @@ fn listed_as(id: &str, public: &Path) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
-/// Each file's modification time set to a moment long past, so a write
-/// after shows in the time it leaves, with no wait for the clock to move.
-fn set_back(paths: &[&Path]) {
-    let past = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
-    for path in paths {
-        fs::File::open(path).unwrap().set_modified(past).unwrap();
-    }
+/// The names in `timber/` under `dir`, none where it is not there.
+fn in_timber(dir: &Path) -> BTreeSet<std::ffi::OsString> {
+    fs::read_dir(dir.join("timber")).map_or_else(
+        |_| BTreeSet::new(),
+        |entries| entries.map(|e| e.unwrap().file_name()).collect(),
+    )
 }
 
-/// Each file's mode, modification time and bytes.
-fn state(paths: &[&Path]) -> Vec<(u32, std::time::SystemTime, Vec<u8>)> {
-    paths
-        .iter()
-        .map(|path| {
-            let meta = fs::metadata(path).unwrap();
-            (
-                meta.permissions().mode() & 0o777,
-                meta.modified().unwrap(),
-                fs::read(path).unwrap(),
-            )
-        })
-        .collect()
+/// The key that `store` keeps, its one secret.
+fn kept_in(store: &InMemory) -> PrivateKey {
+    let kept = store.kept.lock().unwrap();
+    let [(name, secret)] = kept.as_slice() else {
+        panic!("the store keeps {} secrets", kept.len());
+    };
+    assert_eq!((name.tool(), name.name()), ("timber", own::NAME));
+    PrivateKey::from_openssh(secret.as_bytes()).unwrap()
+}
+
+/// That `envelope` was made by the key whose public half `dir` holds.
+fn assert_by_the_listed_key(envelope: &Envelope, dir: &Path) {
+    let listing = listed_as("laptop", &dir.join("timber/signing.pub"));
+    assert_eq!(
+        HostKey::verifying().verify(envelope, &[listing], SignedAs::Claim),
+        made_by("laptop")
+    );
 }
 
 #[test]
-fn the_first_sign_makes_the_key_and_its_public_half_which_a_policy_lists_as_it_stands() {
-    let dir = TempDir::new().unwrap();
-    let host = given(dir.path());
-    let envelope = sign_given(&host).unwrap();
-    let key = dir.path().join("timber/signing");
-    let public = dir.path().join("timber/signing.pub");
-    assert_eq!(public_half(&key), public);
-    assert_eq!(
-        fs::metadata(&key).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    assert_eq!(
-        fs::metadata(&public).unwrap().permissions().mode() & 0o777,
-        0o644
-    );
-    assert_eq!(
-        fs::metadata(dir.path().join("timber"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o077,
-        0,
-        "the key's directory lets others in"
-    );
-    let made = PrivateKey::read_openssh_file(&key).unwrap();
+fn the_first_sign_keeps_the_key_in_the_store_and_its_public_half_alone_in_a_file() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    let envelope = sign_given(&given_in(store.clone(), dir.path())).unwrap();
+    assert_by_the_listed_key(&envelope, dir.path());
+    let made = kept_in(&store);
     assert!(!made.is_encrypted());
     assert_eq!(made.algorithm(), Algorithm::Ed25519);
+    assert_eq!(
+        store.kept.lock().unwrap()[0].0.folder(),
+        dir.path().canonicalize().unwrap().join("timber")
+    );
+    let public = dir.path().join("timber/signing.pub");
+    assert_eq!(
+        in_timber(dir.path()),
+        BTreeSet::from(["signing.pub".into()])
+    );
     let line = fs::read_to_string(&public).unwrap();
     assert!(line.starts_with("ssh-ed25519 "), "{line}");
     assert!(line.ends_with(" laptop\n"), "{line}");
-    let listing = listed_as("laptop", &public);
-    let read = ssh_key::PublicKey::from_openssh(&listing.verified_by).unwrap();
-    assert_eq!(read.key_data(), made.public_key().key_data());
     assert_eq!(
-        HostKey::verifying().verify(&envelope, &[listing], SignedAs::Claim),
-        made_by("laptop")
+        ssh_key::PublicKey::from_openssh(line.trim())
+            .unwrap()
+            .key_data(),
+        made.public_key().key_data()
     );
-    let names: BTreeSet<_> = fs::read_dir(dir.path().join("timber"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(
-        names,
-        BTreeSet::from(["signing".into(), "signing.pub".into()]),
-        "the first sign left a file of its own"
-    );
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&public), 0o644);
+    assert_eq!(mode(public.parent().unwrap()) & 0o077, 0);
 }
 
 #[test]
-fn the_second_sign_signs_with_the_key_the_first_made_and_writes_neither_file() {
-    let dir = TempDir::new().unwrap();
-    let host = given(dir.path());
+fn the_second_sign_signs_with_the_key_the_first_made() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    let host = given_in(store.clone(), dir.path());
     let first = sign_given(&host).unwrap();
-    let key = dir.path().join("timber/signing");
-    let public = public_half(&key);
-    set_back(&[&key, &public]);
-    let before = state(&[&key, &public]);
+    let public = dir.path().join("timber/signing.pub");
+    let (key, line) = (kept_in(&store), fs::read(&public).unwrap());
     let second = sign_given(&host).unwrap();
-    assert_eq!(state(&[&key, &public]), before);
-    let listing = listed_as("laptop", &public);
+    assert_eq!(kept_in(&store), key);
+    assert_eq!(fs::read(&public).unwrap(), line);
     for envelope in [&first, &second] {
-        assert_eq!(
-            HostKey::verifying().verify(envelope, std::slice::from_ref(&listing), SignedAs::Claim),
-            made_by("laptop")
-        );
+        assert_by_the_listed_key(envelope, dir.path());
     }
 }
 
+/// A run that stopped once the key was kept, before its public half was
+/// written, leaves a key that the next run uses.
 #[test]
-fn a_key_others_may_read_at_the_given_path_is_refused_and_kept() {
-    let dir = TempDir::new().unwrap();
-    fs::create_dir(dir.path().join("timber")).unwrap();
-    let path = written(&dir.path().join("timber"), "signing", &new_key());
-    mode(&path, 0o644);
-    let bytes = fs::read(&path).unwrap();
-    let said = refused(sign_given(&given(dir.path())));
-    let shown = path.display().to_string();
+fn a_key_kept_with_no_public_half_is_the_next_runs_key() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    let host = given_in(store.clone(), dir.path());
+    let line = host.made().unwrap();
+    let key = kept_in(&store);
+    let public = dir.path().join("timber/signing.pub");
+    fs::remove_file(&public).unwrap();
+    assert_eq!(host.made().unwrap(), line);
+    assert_eq!(kept_in(&store), key);
     assert_eq!(
-        said,
-        format!(
-            "the key file {shown} has mode 0644, which lets others read it: \
-             give it mode 0600 (chmod 600 {shown})"
-        )
+        fs::read_to_string(&public).unwrap(),
+        format!("{line} laptop\n")
     );
-    assert_eq!(fs::read(&path).unwrap(), bytes, "the key file was replaced");
-    assert!(!public_half(&path).exists(), "a public half was written");
 }
+
+// Requirement: Each data folder has a given host key of its own
+
+/// Two data folders keep a key each in one store, and a link is the folder
+/// that it leads to: each run through it signs with that folder's key.
+#[test]
+fn each_data_folder_has_its_own_key_by_whatever_path_a_run_reaches_it() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+    let link = dir.path().join("link");
+    let made = |at: &Path| given_in(store.clone(), at).made().unwrap();
+    fs::create_dir(&one).unwrap();
+    fs::create_dir(&other).unwrap();
+
+    std::os::unix::fs::symlink(&one, &link).unwrap();
+    let first = made(&link);
+    assert_eq!(made(&one), first);
+
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    let second = made(&link);
+    assert_ne!(second, first);
+    assert_eq!(made(&other), second);
+    assert_eq!(made(&one), first);
+    assert_eq!(store.kept.lock().unwrap().len(), 2);
+}
+
+// Requirement: The given host key is never replaced
 
 #[test]
 fn two_first_signs_at_once_make_one_key_and_both_sign_with_it() {
-    let dir = TempDir::new().unwrap();
-    let host = given(dir.path());
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
     let ready = std::sync::Barrier::new(2);
-    let [first, second] = std::thread::scope(|scope| {
+    let signed = std::thread::scope(|scope| {
         let signs = [(); 2].map(|()| {
             scope.spawn(|| {
+                let host = given_in(store.clone(), dir.path());
                 ready.wait();
                 sign_given(&host)
             })
         });
         signs.map(|sign| sign.join().unwrap().unwrap())
     });
-    let timber = dir.path().join("timber");
-    let names: BTreeSet<_> = fs::read_dir(&timber)
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    kept_in(&store);
     assert_eq!(
-        names,
-        BTreeSet::from(["signing".into(), "signing.pub".into()])
+        in_timber(dir.path()),
+        BTreeSet::from(["signing.pub".into()])
     );
-    let made = PrivateKey::read_openssh_file(&timber.join("signing")).unwrap();
-    let listing = listed_as("laptop", &timber.join("signing.pub"));
-    assert_eq!(
-        ssh_key::PublicKey::from_openssh(&listing.verified_by)
-            .unwrap()
-            .key_data(),
-        made.public_key().key_data()
-    );
-    for envelope in [&first, &second] {
-        assert_eq!(
-            HostKey::verifying().verify(envelope, std::slice::from_ref(&listing), SignedAs::Claim),
-            made_by("laptop")
-        );
+    for envelope in &signed {
+        assert_by_the_listed_key(envelope, dir.path());
     }
+}
+
+/// The words of the store's answer, which is unreadable.
+fn store_said(answer: SeamResult<Envelope>) -> String {
+    let (what, said) = unreadable(answer);
+    assert_eq!(what, "this computer's own key in the system's key store");
+    said
+}
+
+#[test]
+fn a_store_that_is_locked_makes_no_key_and_is_said() {
+    let dir = TempDir::new().unwrap();
+    let locked = given_in(Locked, dir.path());
+    // `Locked` panics where it is asked to keep a key.
+    let said = store_said(sign_given(&locked));
+    assert!(said.contains(&Locked::words()), "{said}");
+    assert!(said.contains("no other key"), "{said}");
+    assert_eq!(in_timber(dir.path()), BTreeSet::new());
+
+    let store = InMemory::new();
+    let line = given_in(store, dir.path()).made().unwrap();
+    store_said(sign_given(&locked));
+    let public = dir.path().join("timber/signing.pub");
+    assert_eq!(
+        fs::read_to_string(public).unwrap(),
+        format!("{line} laptop\n")
+    );
+}
+
+/// A store whose first read waits, as at a window, until its `opened` is
+/// dropped, and that counts its reads.
+struct Waiting {
+    opened: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    reads: Arc<std::sync::atomic::AtomicUsize>,
+    store: InMemory,
+}
+
+impl SecretStore for Waiting {
+    fn keep_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        secret: &'a Secret,
+        halt: &'a Halt,
+    ) -> Asked<'a, ()> {
+        self.store.keep_secret(name, secret, halt)
+    }
+
+    fn read_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        halt: &'a Halt,
+    ) -> Asked<'a, Option<Secret>> {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _ = self.opened.lock().unwrap().recv();
+        self.store.read_secret(name, halt)
+    }
+}
+
+/// A head's sign ends at the limit where the store waits on a person, the next
+/// one asks the store nothing while the first read goes on, and once the store
+/// is unlocked the key signs.
+#[test]
+fn a_store_that_waits_on_a_person_holds_no_sign_and_is_asked_once() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    given_in(store.clone(), dir.path()).made().unwrap();
+    let (window, opened) = std::sync::mpsc::channel();
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let waiting = Waiting {
+        opened: std::sync::Mutex::new(opened),
+        reads: Arc::clone(&reads),
+        store,
+    };
+    let limit = std::time::Duration::from_millis(100);
+    let host = given_in(soon::Soon::of(Arc::new(waiting), limit), dir.path());
+    let laptop = SignerId::new("laptop");
+    let sign = || host.sign_note(&laptop, &checkpoint("boomdrive.dev/timber/d1"));
+    let said = || match sign() {
+        Err(SeamError::Unreadable(not)) => not.said.unwrap(),
+        other => panic!("a store that waits answered {other:?}"),
+    };
+
+    let first = said();
+    assert!(first.contains("gave no answer within"), "{first}");
+    assert!(first.contains("unlock-keychain"), "{first}");
+    let second = said();
+    assert!(second.contains("an earlier one"), "{second}");
+    assert!(reads.load(std::sync::atomic::Ordering::SeqCst) <= 1);
+
+    drop(window);
+    while sign().is_err() {
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_public_half_whose_key_the_store_lost_or_changed_makes_no_second_key() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    let host = given_in(store.clone(), dir.path());
+    sign_given(&host).unwrap();
+    let public = dir.path().join("timber/signing.pub");
+    let line = fs::read(&public).unwrap();
+    let shown = public.display().to_string();
+
+    let other = new_key().to_openssh(LineEnding::LF).unwrap();
+    store.kept.lock().unwrap()[0].1 = Secret::new(other.as_bytes().to_vec()).unwrap();
+    let said = store_said(sign_given(&host));
+    assert!(
+        said.contains("another key") && said.contains(&shown),
+        "{said}"
+    );
+
+    store.kept.lock().unwrap().clear();
+    let said = store_said(sign_given(&host));
+    assert!(
+        said.contains("keeps no key") && said.contains(&shown),
+        "{said}"
+    );
+    assert!(store.kept.lock().unwrap().is_empty(), "a key was made");
+    assert_eq!(fs::read(&public).unwrap(), line);
+}
+
+#[test]
+fn a_store_that_gives_back_another_secret_leaves_no_public_half_and_signs_nothing() {
+    let dir = TempDir::new().unwrap();
+    let another = InMemory::giving(|_| Secret::new(b"another".to_vec()).unwrap());
+    let host = given_in(another.clone(), dir.path());
+    let said = store_said(sign_given(&host));
+    assert!(said.contains("did not give the same"), "{said}");
+    let kept = another.kept.lock().unwrap()[0].1.clone();
+    let text = String::from_utf8(kept.as_bytes().to_vec()).unwrap();
+    for line in text.lines().filter(|line| !line.starts_with("-----")) {
+        assert!(!said.contains(line), "the refusal holds the key");
+    }
+    assert_eq!(in_timber(dir.path()), BTreeSet::new());
+    // The next run finds what the store gives, and makes no second key.
+    let said = store_said(sign_given(&host));
+    assert!(said.contains("is no key"), "{said}");
+    assert_eq!(another.kept.lock().unwrap()[0].1, kept);
+}
+
+// Requirement: A computer with no key store makes no key
+
+#[test]
+fn a_computer_with_no_store_makes_no_key_and_names_signing_and_a_key_file() {
+    let dir = TempDir::new().unwrap();
+    let said = refused(sign_given(&given_in(NoStore, dir.path())));
+    for words in ["systemd 255", "none is made", "ssh-keygen", "[signing]"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    assert_eq!(in_timber(dir.path()), BTreeSet::new());
+}
+
+// Requirement: A key file of an earlier timber is refused
+
+/// A key, text that is none, and a link to nothing at the old path are each
+/// refused with the two ways on, whether or not the store keeps a key.
+#[test]
+fn a_file_at_the_old_path_is_refused_and_kept_and_the_store_is_not_asked() {
+    let laptop = SignerId::new("laptop");
+    let puts: [fn(&Path); 3] = [
+        |path| {
+            written(path.parent().unwrap(), "signing", &new_key());
+        },
+        |path| fs::write(path, "no key here\n").unwrap(),
+        |path| std::os::unix::fs::symlink("/nowhere/key", path).unwrap(),
+    ];
+    for put in puts {
+        let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+        let host = given_in(store.clone(), dir.path());
+        for stands in [false, true] {
+            let path = dir.path().join("timber/signing");
+            if stands {
+                fs::remove_file(&path).unwrap();
+                sign_given(&host).unwrap();
+            } else {
+                fs::create_dir(dir.path().join("timber")).unwrap();
+            }
+            put(&path);
+            let before = store.kept.lock().unwrap().clone();
+            let shown = path.display().to_string();
+            for said in [
+                refused(sign_given(&host)),
+                refused(host.made().map(|_| unreachable!())),
+                refused(host.note_key(&laptop).map(|_| unreachable!())),
+                refused(
+                    host.sign_note(&laptop, &checkpoint("boomdrive.dev/timber/d1"))
+                        .map(|_| unreachable!()),
+                ),
+            ] {
+                for words in [
+                    format!("[signing] with signer = \"laptop\" and key = \"{shown}\""),
+                    format!("move {shown} and {shown}.pub away"),
+                ] {
+                    assert!(said.contains(&words), "{words}: {said}");
+                }
+            }
+            assert_eq!(store.kept.lock().unwrap().clone(), before);
+            assert!(fs::symlink_metadata(&path).is_ok(), "the file was moved");
+        }
+    }
+}
+
+/// The two ways on: the file that `[signing]` names is read where it lies,
+/// and with both files away a new key is made in the store.
+#[test]
+fn an_earlier_timbers_file_signs_once_named_and_a_new_key_is_made_once_it_is_away() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("timber")).unwrap();
+    let old = new_key();
+    let path = written(&dir.path().join("timber"), "signing", &old);
+    let named = HostKey::new(SignerId::new("laptop"), &path);
+    let envelope = sign_given(&named).unwrap();
+    assert_eq!(
+        HostKey::verifying().verify(&envelope, &[listing("laptop", &old, None)], SignedAs::Claim),
+        made_by("laptop")
+    );
+    fs::remove_file(&path).unwrap();
+    let store = InMemory::new();
+    let line = given_in(store.clone(), dir.path()).made().unwrap();
+    assert_ne!(line.as_str(), weir_sign::key_line(old.public_key()));
+    kept_in(&store);
 }
 
 #[test]
@@ -485,23 +724,23 @@ fn verifying_makes_no_key() {
 }
 
 #[test]
-fn a_key_directory_that_cannot_be_made_is_unreadable_naming_the_path() {
-    let dir = TempDir::new().unwrap();
+fn a_folder_that_cannot_be_made_is_unreadable_naming_it_and_keeps_no_key() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
     mode(&locked, 0o555);
-    let host = given(&locked);
-    let answer = sign_given(&host);
+    let answer = sign_given(&given_in(store.clone(), &locked));
     let words = fs::create_dir(locked.join("timber"))
         .unwrap_err()
         .to_string();
     mode(&locked, 0o755);
     let (what, said) = unreadable(answer);
-    assert_eq!(
-        what,
-        format!("the key file {}", locked.join("timber/signing").display())
+    assert!(
+        what.contains(&locked.join("timber").display().to_string()),
+        "{what}"
     );
     assert_eq!(said, words);
+    assert!(store.kept.lock().unwrap().is_empty());
     assert_eq!(fs::read_dir(&locked).unwrap().count(), 0);
 }
 
@@ -519,6 +758,7 @@ fn listing(id: &str, key: &PrivateKey, before: Option<&str>) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -594,6 +834,7 @@ fn listed_x(verified_by: &str) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -621,27 +862,25 @@ fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
     }
 }
 
-/// A key that signs for timber signs no result of the merge queue's: a
-/// verdict it signs is a claim of timber's and never told as a result.
+/// A key that signs for timber signs no result of the merge queue's: a test
+/// it signs is a claim of timber's and never told as a result, though both are
+/// in-toto's Test Result.
 #[test]
-fn a_verdict_that_timber_signs_is_no_result() {
+fn a_test_that_timber_signs_is_no_result() {
     let dir = TempDir::new().unwrap();
     let key = new_key();
     let host = host(&written(dir.path(), "host", &key));
-    let verdict = Claim {
-        kind: ClaimKind::Verdict,
-        body: json!({ "check": "cli:dist", "outcome": "pass" }),
-        ..claim()
-    };
-    let envelope = host.sign(&verdict, &SignerId::new("host")).unwrap();
+    let test = timber_fakes::form::tested(Digest::of(b"an index"), Revision::new("4f2a9c1"));
+    let envelope = host.sign(&test, &SignerId::new("host")).unwrap();
     let listing = host.listing_of(&envelope, SignedAs::Claim).unwrap();
     let own = [NamedSigner {
         id: SignerId::new("host"),
         verified_by: listing,
-        kinds: vec![ClaimKind::Verdict],
+        kinds: vec![ClaimKind::Test, ClaimKind::Verdict],
         checks: vec![Check::new("cli:dist")],
         root: None,
         installations: None,
+        machines: None,
     }];
     let made = host.verify(&envelope, &own, SignedAs::Claim).unwrap();
     assert_eq!(made.signer, SignerId::new("host"));
@@ -653,4 +892,154 @@ fn a_verdict_that_timber_signs_is_no_result() {
         other => panic!("answered {other:?}, not refused"),
     }
     assert_eq!(host.listing_of(&envelope, SignedAs::Result), None);
+}
+
+// Requirement: The host key signs a note as the host's own identity alone
+
+/// The text of a checkpoint of `origin` at size 3.
+fn checkpoint(origin: &str) -> String {
+    format!("{origin}\n3\nbQwYhLVQM2np+Hnphq8LrWkFlWAEJFblSyfJk0GNEw8=\n")
+}
+
+/// The answer's error, where it is one.
+fn error_of<T: std::fmt::Debug>(answer: SeamResult<T>) -> SeamError {
+    answer.expect_err("the answer is no error")
+}
+
+#[test]
+fn a_note_signed_as_the_host_verifies_by_a_c2sp_verifier_of_its_first_line() {
+    let dir = TempDir::new().unwrap();
+    let key = new_key();
+    let profile = host(&written(dir.path(), "host", &key));
+    let origin = "boomdrive.dev/timber/d1";
+    let text = checkpoint(origin);
+    let note = profile
+        .sign_note(&SignerId::new("host"), &text)
+        .expect("the note signed");
+    assert!(
+        note.starts_with(&format!("{text}\n\u{2014} {origin} ")),
+        "{note}"
+    );
+    let public = key.public_key().key_data().ed25519().unwrap().0;
+    let verifying = ed25519_dalek::VerifyingKey::from_bytes(&public).unwrap();
+    let verifier = signed_note::StandardVerifier::new(&signed_note::new_ed25519_verifier_key(
+        origin, &verifying,
+    ))
+    .unwrap();
+    let read = signed_note::Note::from_bytes(note.as_bytes()).unwrap();
+    let verified = read
+        .verify(&signed_note::VerifierList::new(vec![Box::new(verifier)]))
+        .expect("the note verifies under the key's public half");
+    assert_eq!(verified.0.len(), 1, "{verified:?}");
+    assert_eq!(read.text(), text.as_bytes());
+    let other = signed_note::StandardVerifier::new(&signed_note::new_ed25519_verifier_key(
+        "boomdrive.dev/timber/local",
+        &verifying,
+    ))
+    .unwrap();
+    assert!(read
+        .verify(&signed_note::VerifierList::new(vec![Box::new(other)]))
+        .is_err());
+}
+
+#[test]
+fn a_note_asked_as_another_reads_no_key() {
+    let dir = TempDir::new().unwrap();
+    let path = written(dir.path(), "host", &new_key());
+    // A read of the file would fail, so an answer that read it would say so.
+    mode(&path, 0o000);
+    let profile = host(&path);
+    let gate = SignerId::new("gate");
+    for answer in [
+        error_of(profile.note_key(&gate)),
+        error_of(profile.sign_note(&gate, &checkpoint("boomdrive.dev/timber/d1"))),
+    ] {
+        match answer {
+            SeamError::Absent(a) => assert_eq!(a.what, "identity gate"),
+            other => panic!("a note asked as gate answered {other:?}"),
+        }
+    }
+}
+
+/// The given key signs a note with the key in the store, and its note key is
+/// its public half's file's, for which the store is not asked.
+#[test]
+fn the_given_key_signs_a_note_from_the_store_and_answers_its_key_from_the_file() {
+    let (dir, store) = (TempDir::new().unwrap(), InMemory::new());
+    let line = given_in(store.clone(), dir.path()).made().unwrap();
+    let laptop = SignerId::new("laptop");
+    let locked = given_in(Locked, dir.path());
+    assert_eq!(locked.note_key(&laptop), Ok(line.clone()));
+    let origin = "boomdrive.dev/timber/d1";
+    let text = checkpoint(origin);
+    assert!(locked.sign_note(&laptop, &text).is_err());
+    let note = given_in(store, dir.path())
+        .sign_note(&laptop, &text)
+        .unwrap();
+    let key = timber_verify::export::head_key(line.as_str()).unwrap();
+    let read = timber_verify::export::read_head(&note, origin, &[key]);
+    assert_eq!(read.signed, Ok(()), "{note}");
+}
+
+// Requirement: The host key answers its note key from the key file
+
+#[test]
+fn the_note_key_is_the_key_files_public_half_with_no_comment() {
+    let dir = TempDir::new().unwrap();
+    let mut key = new_key();
+    key.set_comment("delta");
+    let profile = host(&written(dir.path(), "host", &key));
+    let line = profile.note_key(&SignerId::new("host")).unwrap();
+    let public = ssh_key::PublicKey::new(key.public_key().key_data().clone(), "");
+    assert_eq!(line.as_str(), public.to_openssh().unwrap());
+    assert!(line.as_str().starts_with("ssh-ed25519 "), "{line}");
+    assert!(!line.as_str().contains("delta"), "{line}");
+}
+
+#[test]
+fn a_note_key_of_a_key_others_may_read_is_refused_naming_its_mode() {
+    let dir = TempDir::new().unwrap();
+    let path = written(dir.path(), "host", &new_key());
+    mode(&path, 0o644);
+    let profile = host(&path);
+    let host_id = SignerId::new("host");
+    for answer in [
+        error_of(profile.note_key(&host_id)),
+        error_of(profile.sign_note(&host_id, &checkpoint("boomdrive.dev/timber/d1"))),
+    ] {
+        match answer {
+            SeamError::Refused(r) => {
+                let said = r.said.unwrap();
+                assert!(said.contains(&path.display().to_string()), "{said}");
+                assert!(said.contains("0644"), "{said}");
+                assert!(said.contains("chmod 600"), "{said}");
+            }
+            other => panic!("a note of a key others may read answered {other:?}"),
+        }
+    }
+}
+
+// Requirement: A note's sign makes no host key
+
+#[test]
+fn the_given_key_never_made_signs_no_note_and_makes_no_key() {
+    let dir = TempDir::new().unwrap();
+    let profile = given(dir.path());
+    let laptop = SignerId::new("laptop");
+    let path = dir.path().join("timber/signing");
+    for answer in [
+        error_of(profile.note_key(&laptop)),
+        error_of(profile.sign_note(&laptop, &checkpoint("boomdrive.dev/timber/d1"))),
+    ] {
+        match answer {
+            SeamError::Absent(a) => {
+                assert!(a.what.contains(&path.display().to_string()), "{}", a.what)
+            }
+            other => panic!("a note of a given key never made answered {other:?}"),
+        }
+    }
+    assert!(
+        !dir.path().join("timber").exists(),
+        "a note's sign made timber/"
+    );
 }

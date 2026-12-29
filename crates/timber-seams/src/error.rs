@@ -13,9 +13,9 @@ use serde_json::{json, Value};
 
 use crate::{
     standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
-    CheckWanting, ClaimKind, ComponentName, Digest, InstallationName, Moved, Outcome, OutputName,
-    PolicyDigests, PromotionPolicy, Ran, RepositoryName, RequiredClaim, Revision, SignerId,
-    SoakTime, Suite, Team,
+    CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
+    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran, RepositoryName,
+    RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -26,16 +26,31 @@ pub type SeamResult<T> = Result<T, SeamError>;
 /// names the one bound.
 pub const BOUND: &str = "bound";
 
-/// An answer as a program reads it: `answer` names which of the four it
-/// is, with the value or the reason beside it. Every surface renders
+/// An answer as a program reads it: `answer` `"ok"` with its `value`, or
+/// `error`, one object with no `answer` beside it, which names in `kind`
+/// which of the three it is, in `message` the reason for a person and in
+/// `next` the commands that help, and holds the reason's own members too
+/// (every-tool-prints-an-error-in-one-json-form). Every surface renders
 /// this one form.
 pub fn answer_json<T: Serialize>(answer: &SeamResult<T>) -> Value {
-    match answer {
-        Ok(value) => json!({ "answer": "ok", "value": value }),
-        Err(SeamError::Absent(a)) => json!({ "answer": "absent", "absent": a }),
-        Err(SeamError::Refused(r)) => json!({ "answer": "refused", "refused": r }),
-        Err(SeamError::Unreadable(u)) => json!({ "answer": "unreadable", "unreadable": u }),
+    let not = match answer {
+        Ok(value) => return json!({ "answer": "ok", "value": value }),
+        Err(not) => not,
+    };
+    let members = match not {
+        SeamError::Absent(a) => json!(a),
+        SeamError::Refused(r) => json!(r),
+        SeamError::Unreadable(u) => json!(u),
+    };
+    let mut error = json!({
+        "kind": not.kind(),
+        "message": not.message(),
+        "next": not.next(),
+    });
+    if let (Value::Object(error), Value::Object(members)) = (&mut error, members) {
+        error.extend(members);
     }
+    json!({ "error": error })
 }
 
 /// Why an operation did not answer what was asked: absent, refused or
@@ -99,6 +114,84 @@ impl SeamError {
             SeamError::Unreadable(u) => &u.source,
         }
     }
+
+    /// The word that names it for a program, one of timber's three.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            SeamError::Absent(_) => "absent",
+            SeamError::Refused(_) => "refused",
+            SeamError::Unreadable(_) => "unreadable",
+        }
+    }
+
+    /// Timber's own reason, with none of the source's words.
+    fn reason(&self) -> String {
+        match self {
+            SeamError::Absent(a) => format!("{} holds no {}", a.source, a.what),
+            SeamError::Refused(r) => format!("{} refused: {}", r.source, r.why),
+            SeamError::Unreadable(u) => format!("{} could not read {}", u.source, u.what),
+        }
+    }
+
+    /// The reason for a person: timber's own words on one line,
+    /// [`printable`](crate::printable) since they can name what came from
+    /// outside, then on a new line the
+    /// source's words, unchanged, where it gave any, and last, where the
+    /// drive store could not record a refusal, a line that says so
+    /// (absent-refused-and-unreadable-are-three-answers).
+    pub fn message(&self) -> String {
+        self.message_under("")
+    }
+
+    /// [`message`](SeamError::message), each of timber's own lines after
+    /// `indent`; the source's words stand as they came.
+    pub fn message_under(&self, indent: &str) -> String {
+        let (said, unrecorded) = match self {
+            SeamError::Absent(_) => (None, None),
+            SeamError::Refused(r) => (r.said.as_deref(), r.unrecorded.as_deref()),
+            SeamError::Unreadable(u) => (u.said.as_deref(), None),
+        };
+        let mut message = format!("{indent}{}", crate::printable(&self.reason()));
+        let mut line = |text: &str| {
+            if !message.ends_with('\n') {
+                message.push('\n');
+            }
+            message.push_str(text);
+        };
+        if let Some(said) = said.filter(|said| !said.is_empty()) {
+            line(said);
+        }
+        if let Some(words) = unrecorded {
+            line(&format!(
+                "{indent}the drive store did not record the refusal: {words}"
+            ));
+        }
+        message
+    }
+
+    /// The commands that help, each as a person types it, and none where
+    /// timber knows none. `timber policy` shows what the policy declares
+    /// and who may sign, and `timber status` where each channel is.
+    pub fn next(&self) -> Vec<&'static str> {
+        match self {
+            SeamError::Absent(a) if a.source == Source::new(Seam::Policy, BOUND) => {
+                vec!["timber policy"]
+            }
+            SeamError::Refused(r) => match r.why {
+                Why::NotApprover { .. }
+                | Why::NoMember { .. }
+                | Why::NoTeamMember { .. }
+                | Why::CountsForNoChannel { .. }
+                | Why::SignedOther { .. } => vec!["timber policy"],
+                Why::ChannelAt { .. }
+                | Why::NotHead { .. }
+                | Why::NeverHeld { .. }
+                | Why::Desired { .. } => vec!["timber status"],
+                _ => vec![],
+            },
+            SeamError::Absent(_) | SeamError::Unreadable(_) => vec![],
+        }
+    }
 }
 
 /// What was asked is not there: a digest not held, a name naming nothing,
@@ -153,9 +246,13 @@ pub enum Read {
     /// From the source itself.
     Source,
     /// As this host last read or fetched it, at `at`, in seconds since
-    /// the Unix epoch, because the source did not answer, for `said`, its
-    /// own words.
-    Kept { at: u64, said: String },
+    /// the Unix epoch and `read_at` in its JSON, because the source did not
+    /// answer, for `said`, its own words.
+    Kept {
+        #[serde(rename = "read_at", with = "utc_text")]
+        at: u64,
+        said: String,
+    },
 }
 
 /// `seconds` since the Unix epoch as an RFC 3339 time in UTC, the civil
@@ -220,6 +317,50 @@ pub fn utc_seconds(text: &str) -> Option<u64> {
     (utc(seconds) == text).then_some(seconds)
 }
 
+/// A moment counted in seconds since the Unix epoch, as JSON holds it: text
+/// in UTC, as [`utc`] writes it and [`utc_seconds`] reads it, in a field
+/// whose name ends in `_at`
+/// (a-recorded-time-is-rfc-3339-in-a-field-named-at). What is signed or
+/// stored keeps the form it has, and does not name this.
+pub mod utc_text {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(seconds: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&super::utc(*seconds))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        super::utc_seconds(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("`{text}` is no time in UTC")))
+    }
+
+    /// The same of a moment that may be none, which is null.
+    pub mod option {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(
+            seconds: &Option<u64>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match seconds {
+                Some(seconds) => super::serialize(seconds, serializer),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<u64>, D::Error> {
+            let text = Option::<String>::deserialize(deserializer)?;
+            text.map(|text| {
+                super::deserialize(serde::de::IntoDeserializer::into_deserializer(text))
+            })
+            .transpose()
+        }
+    }
+}
+
 /// The seam and the profile bound to it that answered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
@@ -262,6 +403,10 @@ pub enum Seam {
     Projection,
     Target,
     DriveStore,
+    /// The trust domain's ledger, beside the eight, which the core reaches
+    /// through [`crate::domain::Ledger`]
+    /// (each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
+    Domain,
     /// No seam: the repository's history, local or shared, whose files,
     /// commits and tags the core reads at a landed revision and where it
     /// claims a version's name
@@ -312,6 +457,14 @@ pub enum Why {
     /// The name is not at the digest it was expected to be at; `at` is
     /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
+    /// The cache entry is at the digest given and has another push moment
+    /// than the one given: it was pushed again. `at` is the moment that it
+    /// has, `None` where it has none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    PushedAgain {
+        #[serde(rename = "pushed_at", with = "crate::utc_text::option")]
+        at: Option<u64>,
+    },
     /// The predecessor given is not the head of the channel's chain;
     /// `head` is the claim at the head, `None` when the chain is empty,
     /// and `promotion` the digest of the envelope the append was given
@@ -337,12 +490,14 @@ pub enum Why {
     NotLanded { branch: Branch, revision: Revision },
     /// `branch` had not landed `revision` as the host's copy of the
     /// landing was last fetched, at `fetched`, in seconds since the Unix
-    /// epoch, because the landing's remote did not answer; asked again
+    /// epoch and `fetched_at` in its JSON, because the landing's remote did
+    /// not answer; asked again
     /// once it answers, it may have, so nothing of the repository is read
     /// at it now.
     NotLandedAsFetched {
         branch: Branch,
         revision: Revision,
+        #[serde(rename = "fetched_at", with = "utc_text")]
         fetched: u64,
     },
     /// The components `first` and `second` declare one name or one
@@ -416,13 +571,6 @@ pub enum Why {
     },
     /// The record already holds an entry at `path` with other content.
     KeptOther { path: String },
-    /// `channel` of `component` requires `check` of a version, and timber's
-    /// store cannot keep a required check, so it takes none of the policy.
-    CheckNotKept {
-        component: ComponentName,
-        channel: crate::ChannelName,
-        check: Check,
-    },
     /// `checks` were asked for at `revision`, and none of them was taken,
     /// for `because`
     /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
@@ -476,19 +624,18 @@ pub enum Why {
         channel: ChannelId,
         at: Option<Moved>,
     },
-    /// `channel` is bound to `bound_to`, of its component
+    /// `channel` is bound to `promotes_from`, of its component
     /// (a-channel-is-its-component-and-its-name), whose chain never held
     /// the version as the subject of a promotion.
     NeverHeld {
         channel: ChannelId,
-        bound_to: ChannelId,
+        promotes_from: ChannelId,
     },
     /// `asker` asked for `channel` to move, and the channel's counted
     /// policy lets only `approvers` ask (offering-is-never-trusting);
     /// where `asker` is an approver of the landed head's policy alone,
     /// `waits` names the head, whose change of the approvers waits for
-    /// one of them to sign it. A refusal that names none writes none, so
-    /// one recorded before reads back as it was
+    /// one of them to sign it. A refusal that names none writes none
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     NotApprover {
         channel: ChannelId,
@@ -573,6 +720,11 @@ pub enum Why {
         landing: Revision,
         earlier: Revision,
     },
+    /// `landing` and every landing of the branch before it say nothing of
+    /// signed results, and no verdict of it can be read, so an older merge
+    /// queue made it
+    /// (absent-refused-and-unreadable-are-three-answers).
+    OlderSluice { landing: Revision },
     /// `landing` landed in one push with entries after it, whose last, `later`
     /// where the repository holds it, names the results of the whole push
     /// (absent-refused-and-unreadable-are-three-answers).
@@ -597,9 +749,9 @@ pub enum Why {
         from: RepositoryName,
         to: RepositoryName,
     },
-    /// `signer` signed the policy's move, and the signer seam tells its
-    /// signature as made in `ran`, none where it was made in no run, as a
-    /// key's is, and not in a run on `branch`, the branch whose landed
+    /// `signer`, which the policy lists by no key, signed the policy's
+    /// move, and the signer seam tells its signature as made in `ran`,
+    /// none where it was made in no run, and not in a run on `branch`, the branch whose landed
     /// head holds the policy
     /// (a-channel-move-is-signed-by-whoever-makes-it,
     /// offering-is-never-trusting).
@@ -608,10 +760,20 @@ pub enum Why {
         branch: Branch,
         ran: Option<Ran>,
     },
+    /// `signer`, which the policy lists by a key, signed the policy's move.
+    /// A key proves no branch, and the check reads no landing on `branch`
+    /// that the move could be held to, as in another repository and on a
+    /// drive that follows
+    /// (a-layout-counts-a-move-on-the-branch-its-sync-runs-for,
+    /// a-machine-that-the-policy-names-vouches-for-the-publishers-ledger).
+    LandingUnread { signer: SignerId, branch: Branch },
     /// `artifact`, the first of a version's index found wanting, carries
-    /// no provenance of the version's `revision` made by one of the
-    /// channel's promoters in a run on `branch` at that revision, for
-    /// `why` (a-channel-move-is-signed-by-whoever-makes-it,
+    /// no provenance of the version's `revision`, which landed on
+    /// `branch`, that counts as its build record: made by one of the
+    /// channel's promoters, a workflow's in a run on `branch` at that
+    /// revision, and of the file that the landing's signed result names,
+    /// for `why` (a-channel-move-is-signed-by-whoever-makes-it,
+    /// a-channels-policy-says-which-executors-it-trusts,
     /// offering-is-never-trusting).
     BuildRecord {
         artifact: Digest,
@@ -623,16 +785,6 @@ pub enum Why {
     /// CI job never signs a move that waits on a person
     /// (a-channels-line-narrows-who-asks-and-never-widens-who-signs).
     PersonInRun { signer: SignerId, ran: Ran },
-    /// The promotion `claim` of `channel`, whose envelope names `signer`,
-    /// none where it names no one signer, names no asker's kind, so it
-    /// names no maker and counts for no move, whoever signed it
-    /// (offering-is-never-trusting,
-    /// a-channel-move-is-signed-by-whoever-makes-it).
-    NoAskersKind {
-        channel: ChannelId,
-        claim: Digest,
-        signer: Option<SignerId>,
-    },
     /// `signer` signed a person's move of `channel`, and the signer seam
     /// tells its signature as made by no member: a person's move counts
     /// only through a member's signature under a root the policy names
@@ -643,17 +795,12 @@ pub enum Why {
         signer: SignerId,
     },
     /// A signed move given to be recorded names `asker` as its asker's
-    /// kind, none where it names none, and a signed move recorded is a
-    /// person's (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-    NotAPersonsMove { asker: Option<Asker> },
-    /// A signed person's move given to be recorded names `cause`, or
-    /// `asked_by` as who asked, or both, and a person's move names
-    /// neither: its asker is the member its signature names
+    /// kind, and a signed move recorded is a person's (a-yes-that-moves-a-channel-is-the-members-signed-ask).
+    NotAPersonsMove { asker: Asker },
+    /// A signed person's move given to be recorded names `cause`, and a
+    /// person's move names none: its asker is the member its signature names
     /// (the-asker-of-a-promotion-is-a-signer-the-gate-verified).
-    PersonsMoveFilled {
-        cause: Option<Cause>,
-        asked_by: Option<SignerId>,
-    },
+    PersonsMoveFilled { cause: Cause },
     /// No member may sign a person's move of `channel`: its policy names
     /// no approver and lets no member claim a promotion
     /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
@@ -750,29 +897,67 @@ pub enum Why {
         branch: Branch,
         remote: Option<String>,
     },
+    /// The head an append of the trust domain's ledger was given is not
+    /// the ledger's head; `head` is its head, `None` where it holds no
+    /// entry (each-principals-key-events-form-their-own-chain).
+    NotLedgersHead { head: Option<crate::domain::Head> },
+    /// `signer`'s act, whose envelope's digest is `act`, waits: no head of
+    /// the store `store` of the drive `drive` in the ledger holds it yet,
+    /// so nothing is released on it
+    /// (a-release-moves-only-on-a-yes-that-counts-for-good).
+    ActWaits {
+        signer: SignerId,
+        act: Digest,
+        store: String,
+        drive: String,
+    },
+    /// `signer`'s act counts for nothing: its key, by its fingerprint
+    /// `key`, was revoked at the ledger's entry `entry`, before any head
+    /// that holds the act
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    KeyRevoked {
+        signer: SignerId,
+        key: String,
+        entry: u64,
+    },
+    /// `signer`'s act counts for nothing: the ledger did not hold its key,
+    /// by its fingerprint `key`, for them there
+    /// (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+    KeyNeverHeld { signer: SignerId, key: String },
+    /// A claim by a listed signer names another repository or another
+    /// component than the one that it is read for, or no repository
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    Misnamed(MisnamedClaim),
     /// A refusal that names nothing beyond the source's own words.
     Said,
 }
 
-/// A channel whose change of approvers waits, and the counted approvers
-/// who may sign it
-/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// A channel whose change of approvers waits, or an installation whose
+/// change waits beside the channel whose approvers may sign it, and the
+/// counted approvers who may
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it,
+/// a-changed-policy-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waiting {
     pub channel: ChannelId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installation: Option<InstallationName>,
     pub may_sign: Vec<SignerId>,
 }
 
 /// Why an artifact's build record is wanting
 /// ([`Why::BuildRecord`]): the first provenance that came nearest, by
-/// the promoter that made it.
+/// the promoter that made it. The first four are a workflow's, and their
+/// words name a run; the rest name none, so a policy that lists a key is
+/// told nothing untrue of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unbuilt {
     /// No provenance of the version's revision attached to it counts
-    /// through a promoter.
+    /// through a promoter, and no promoter is listed by a key.
     NoProvenance,
-    /// `signer`'s provenance was made in no run, as a key's is.
+    /// `signer`'s provenance was made in no run, and the policy lists it
+    /// by no key.
     NoRun { signer: SignerId },
     /// `signer`'s provenance was made in `ran`, a run on another branch
     /// or on none.
@@ -780,6 +965,52 @@ pub enum Unbuilt {
     /// `signer`'s provenance was made in `ran`, a run on the branch at
     /// another revision.
     OtherRevision { signer: SignerId, ran: Ran },
+    /// No provenance of the version's revision attached to it counts
+    /// through a promoter, and a promoter is listed by a key.
+    NoPromotersProvenance,
+    /// `signer`'s provenance was made by a key, which proves no branch, and
+    /// the check reads no landing of the version's revision.
+    LandingUnread { signer: SignerId },
+    /// The landing commit names a signed result, and `signer`'s provenance
+    /// names no check that made the file, so it names no result either.
+    NoResult { signer: SignerId },
+    /// `signer`'s provenance names `result` as the signed result of `check`
+    /// that its file came from, none where it names none. It is none of
+    /// `named`, those that the landing commit names for that check, or,
+    /// where it is one of them, the provenance does not carry it. A check
+    /// with no landing to read holds a provenance to its own result, the
+    /// one of `named` then.
+    OtherResult {
+        signer: SignerId,
+        check: Check,
+        named: Vec<Digest>,
+        result: Option<Digest>,
+    },
+    /// `signer`'s provenance names `file` as the file that it came from,
+    /// and the signed result of `check` that it carries pushed no such file
+    /// for its build.
+    OtherFile {
+        signer: SignerId,
+        check: Check,
+        file: Digest,
+    },
+    /// A promoter's provenance names another repository or another component
+    /// than the version's, or no repository.
+    Misnamed(MisnamedClaim),
+}
+
+impl Unbuilt {
+    /// Whether its refusal names a run on the branch, as each did before a
+    /// key could make a build record.
+    fn names_a_run(&self) -> bool {
+        matches!(
+            self,
+            Unbuilt::NoProvenance
+                | Unbuilt::NoRun { .. }
+                | Unbuilt::OtherBranch { .. }
+                | Unbuilt::OtherRevision { .. }
+        )
+    }
 }
 
 impl fmt::Display for Unbuilt {
@@ -792,6 +1023,52 @@ impl fmt::Display for Unbuilt {
             Unbuilt::OtherBranch { signer, ran } | Unbuilt::OtherRevision { signer, ran } => {
                 write!(f, "{signer}'s provenance was made in {ran}")
             }
+            Unbuilt::NoPromotersProvenance => {
+                write!(f, "no promoter's provenance of it is found")
+            }
+            Unbuilt::LandingUnread { signer } => {
+                write!(
+                    f,
+                    "{signer} made its provenance by a key, which proves no branch"
+                )
+            }
+            Unbuilt::NoResult { signer } => {
+                write!(f, "{signer}'s provenance names no signed result")
+            }
+            Unbuilt::OtherResult {
+                signer,
+                check,
+                named,
+                result,
+            } => {
+                let carried = result.as_ref().filter(|result| named.contains(result));
+                if let Some(result) = carried {
+                    return write!(
+                        f,
+                        "{signer}'s provenance names the signed result {result} of {check} and \
+                         does not carry it"
+                    );
+                }
+                match result {
+                    Some(result) => write!(
+                        f,
+                        "{signer}'s provenance names the signed result {result} of {check}"
+                    )?,
+                    None => write!(f, "{signer}'s provenance names no signed result of {check}")?,
+                }
+                let named: Vec<&str> = named.iter().map(Digest::as_str).collect();
+                write!(f, ", and the landing commit names {}", named.join(" and "))
+            }
+            Unbuilt::OtherFile {
+                signer,
+                check,
+                file,
+            } => write!(
+                f,
+                "{signer}'s provenance names the file {file}, which the signed result of {check} \
+                 that it carries does not hold"
+            ),
+            Unbuilt::Misnamed(misnamed) => write!(f, "{misnamed}"),
         }
     }
 }
@@ -807,6 +1084,7 @@ impl fmt::Display for Seam {
             Seam::Projection => "projection",
             Seam::Target => "target",
             Seam::DriveStore => "drive store",
+            Seam::Domain => "trust domain's ledger",
             Seam::History => "history",
             Seam::Host => "host",
         })
@@ -895,6 +1173,13 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Why::NameAt { at } => write!(f, "the name is at {}", or_nothing(at)),
+            Why::PushedAgain { at: Some(at) } => {
+                write!(f, "the entry was pushed again at {}", utc(*at))
+            }
+            Why::PushedAgain { at: None } => write!(
+                f,
+                "the entry was pushed again and now has no push moment"
+            ),
             Why::NotHead {
                 head: None,
                 promotion,
@@ -1007,14 +1292,6 @@ impl fmt::Display for Why {
                 or_nothing(first)
             ),
             Why::KeptOther { path } => write!(f, "{path} already holds another entry"),
-            Why::CheckNotKept {
-                component,
-                channel,
-                check,
-            } => write!(
-                f,
-                "{channel} of {component} requires the check {check}, and timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can"
-            ),
             Why::NotAsked {
                 revision,
                 checks,
@@ -1087,9 +1364,9 @@ impl fmt::Display for Why {
                 channel,
                 at: Some(at),
             } => write!(f, "{channel} is at {} ({})", at.version, at.index),
-            Why::NeverHeld { channel, bound_to } => write!(
+            Why::NeverHeld { channel, promotes_from } => write!(
                 f,
-                "{channel} is bound to {bound_to}, whose chain never held the version"
+                "{channel} is bound to {promotes_from}, whose chain never held the version"
             ),
             Why::NotApprover {
                 channel,
@@ -1220,6 +1497,12 @@ impl fmt::Display for Why {
                 "the landing {landing} says nothing of signed results, and the earlier landing \
                  {earlier} does: an older sluice made {landing}"
             ),
+            Why::OlderSluice { landing } => write!(
+                f,
+                "the landing {landing} gives no result that timber can read: an older sluice \
+                 made it. timber needs a sluice later than 0.150.1, whose landing commits have a \
+                 `Sluice-Signed-Result` line"
+            ),
             Why::LaterEntry { landing, later } => {
                 write!(
                     f,
@@ -1258,60 +1541,58 @@ impl fmt::Display for Why {
                 branch,
                 revision,
                 why,
-            } => write!(
+            } if why.names_a_run() => write!(
                 f,
                 "the artifact {artifact} has no build record made in a run on {branch} at {revision}: {why}"
+            ),
+            Why::LandingUnread { signer, branch } => write!(
+                f,
+                "{signer}'s move was made by a key, which proves no branch, and the landing on \
+                 {branch} cannot be read here"
+            ),
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why: why @ Unbuilt::LandingUnread { .. },
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record of {revision} that counts here: \
+                 {why}, and the landing on {branch} cannot be read here"
+            ),
+            Why::BuildRecord {
+                artifact,
+                branch,
+                revision,
+                why,
+            } => write!(
+                f,
+                "the artifact {artifact} has no build record of {revision}, which landed on {branch}: {why}"
             ),
             Why::PersonInRun { signer, ran } => write!(
                 f,
                 "{signer} signed a person's move in {ran}, and a CI job never signs a person's move"
             ),
-            Why::NoAskersKind {
-                channel,
-                claim,
-                signer,
-            } => {
-                write!(f, "the promotion {claim} of {channel}, signed by ")?;
-                match signer {
-                    Some(signer) => write!(f, "{signer}")?,
-                    None => write!(f, "no one signer")?,
-                }
-                write!(f, ", names no asker's kind and counts for no move")
-            }
             Why::NotAMember { channel, signer } => write!(
                 f,
                 "{signer} signed a person's move of {channel} and is no member; a person's move is signed by a member"
             ),
-            Why::NotAPersonsMove { asker: Some(asker) } => write!(
+            Why::NotAPersonsMove { asker } => write!(
                 f,
                 "the signed move names {asker} as its asker's kind; a signed move recorded is a person's"
             ),
-            Why::NotAPersonsMove { asker: None } => write!(
-                f,
-                "the signed move names no asker's kind; a signed move recorded is a person's"
-            ),
-            Why::PersonsMoveFilled { cause, asked_by } => {
-                let mut names = Vec::new();
+            Why::PersonsMoveFilled { cause } => {
+                f.write_str("the signed move names ")?;
                 match cause {
-                    Some(Cause::Publish { revision, index }) => {
-                        names.push(format!("the publish of {index} at {revision} as its cause"));
+                    Cause::Publish { revision, index } => {
+                        write!(f, "the publish of {index} at {revision}")?;
                     }
-                    Some(Cause::Reports(reports)) => {
-                        names.push(format!("the reports {} as its cause", list(reports)));
+                    Cause::Reports(reports) => write!(f, "the reports {}", list(reports))?,
+                    Cause::Requirements(claims) => {
+                        write!(f, "the requirements {}", list(claims))?;
                     }
-                    Some(Cause::Requirements(claims)) => {
-                        names.push(format!("the requirements {} as its cause", list(claims)));
-                    }
-                    None => {}
                 }
-                if let Some(asked_by) = asked_by {
-                    names.push(format!("{asked_by} as who asked"));
-                }
-                write!(
-                    f,
-                    "the signed move names {}; a person's move names no cause and no one who asked, its asker the member its signature names",
-                    names.join(" and ")
-                )
+                f.write_str(" as its cause; a person's move names none")
             }
             Why::NoMember { channel } => write!(
                 f,
@@ -1343,11 +1624,19 @@ impl fmt::Display for Why {
                 "{signer}'s signed policy counts for no channel; {}",
                 waiting
                     .iter()
-                    .map(|w| format!(
-                        "the change of {} waits for one of {} to sign it",
-                        w.channel,
-                        list(&w.may_sign)
-                    ))
+                    .map(|w| {
+                        let of = match &w.installation {
+                            Some(name) => format!(
+                                "the installation {}",
+                                InstallationId::of(&w.channel, name)
+                            ),
+                            None => w.channel.to_string(),
+                        };
+                        format!(
+                            "the change of {of} waits for one of {} to sign it",
+                            list(&w.may_sign)
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join("; ")
             ),
@@ -1424,6 +1713,32 @@ impl fmt::Display for Why {
                 }
                 write!(f, ", and ask again")
             }
+            Why::NotLedgersHead { head: None } => write!(
+                f,
+                "the head read is not the ledger's: the ledger holds no entry"
+            ),
+            Why::NotLedgersHead { head: Some(head) } => write!(
+                f,
+                "the head read is not the ledger's head, which is {head}"
+            ),
+            Why::ActWaits {
+                signer,
+                act,
+                store,
+                drive,
+            } => write!(
+                f,
+                "{signer}'s act {act} waits for a head of the store {store} of the drive {drive} in the ledger"
+            ),
+            Why::KeyRevoked { signer, key, entry } => write!(
+                f,
+                "{signer}'s act counts for nothing: its key {key} was revoked at the ledger's entry {entry}, before any head that holds the act"
+            ),
+            Why::KeyNeverHeld { signer, key } => write!(
+                f,
+                "{signer}'s act counts for nothing: the ledger did not hold its key {key} for {signer} there"
+            ),
+            Why::Misnamed(misnamed) => write!(f, "{misnamed}"),
             Why::Said => write!(f, "it refused"),
         }
     }
@@ -1438,16 +1753,11 @@ fn said(f: &mut fmt::Formatter<'_>, said: &Option<String>) -> fmt::Result {
 
 impl fmt::Display for SeamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.reason())?;
         match self {
-            SeamError::Absent(a) => write!(f, "{} holds no {}", a.source, a.what),
-            SeamError::Refused(r) => {
-                write!(f, "{} refused: {}", r.source, r.why)?;
-                said(f, &r.said)
-            }
-            SeamError::Unreadable(u) => {
-                write!(f, "{} could not read {}", u.source, u.what)?;
-                said(f, &u.said)
-            }
+            SeamError::Absent(_) => Ok(()),
+            SeamError::Refused(r) => said(f, &r.said),
+            SeamError::Unreadable(u) => said(f, &u.said),
         }
     }
 }
@@ -1457,7 +1767,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::arbitrary;
+    use crate::{arbitrary, PushRefusal, SyncFailure};
 
     const WORDS: &str = "denied: tag \"v1\" is immutable\n\t\u{fc} \u{1f6ab} \\0 ";
 
@@ -1474,6 +1784,30 @@ mod tests {
         assert_eq!(
             not.to_string(),
             format!("the store (fake) refused: the name is at {at}; it said: {WORDS}")
+        );
+    }
+
+    #[test]
+    fn an_entry_pushed_again_names_its_moment() {
+        let words = |at| Why::PushedAgain { at }.to_string();
+        assert_eq!(
+            words(Some(1_800_000_000)),
+            "the entry was pushed again at 2027-01-15T08:00:00Z"
+        );
+        assert_eq!(
+            words(None),
+            "the entry was pushed again and now has no push moment"
+        );
+        let whys = [Some(1_800_000_000), None].map(|at| Why::PushedAgain { at });
+        let written = whys.clone().map(|why| serde_json::to_value(why).unwrap());
+        assert_eq!(
+            written,
+            [json!("2027-01-15T08:00:00Z"), json!(null)]
+                .map(|at| json!({ "pushed_again": { "pushed_at": at } }))
+        );
+        assert_eq!(
+            written.map(|why| serde_json::from_value::<Why>(why).unwrap()),
+            whys
         );
     }
 
@@ -1626,19 +1960,77 @@ mod tests {
             crate::round_trip(waits);
         }
 
-        /// An answer that is not one, as a program reads it, names which
-        /// of the three it is, with its reason beside it and no value.
+        /// An answer that is not one, as a program reads it, is one
+        /// object `error` with no `answer`: its kind, its message, which
+        /// holds the source's words whole, the commands that help, and the
+        /// reason's own members as they are written elsewhere
+        /// (every-tool-prints-an-error-in-one-json-form).
         #[test]
-        fn answer_json_names_each_answer_that_is_not_one(not in arbitrary::not()) {
-            let kind = match &not {
-                SeamError::Absent(_) => "absent",
-                SeamError::Refused(_) => "refused",
-                SeamError::Unreadable(_) => "unreadable",
+        fn error_form_json_holds_the_kind_the_message_the_commands_and_the_reason(
+            not in arbitrary::not(),
+        ) {
+            let (kind, said) = match &not {
+                SeamError::Absent(_) => ("absent", None),
+                SeamError::Refused(r) => ("refused", r.said.as_ref()),
+                SeamError::Unreadable(u) => ("unreadable", u.said.as_ref()),
             };
             let json = answer_json(&Err::<&str, _>(not.clone()));
-            prop_assert_eq!(&json["answer"], kind, "{}", json);
-            prop_assert_eq!(&json[kind], &serde_json::to_value(&not).unwrap()[kind], "{}", json);
-            prop_assert_eq!(json.as_object().unwrap().len(), 2, "{}", json);
+            prop_assert_eq!(json.as_object().unwrap().keys().collect::<Vec<_>>(), ["error"]);
+            let mut error = json["error"].as_object().unwrap().clone();
+            prop_assert_eq!(error.remove("kind"), Some(json!(kind)));
+            let message = error.remove("message").unwrap();
+            prop_assert_eq!(&message, &json!(not.message()));
+            if let Some(said) = said {
+                prop_assert!(message.as_str().unwrap().contains(said.as_str()), "{}", message);
+            }
+            prop_assert_eq!(error.remove("next"), Some(json!(not.next())));
+            let members = serde_json::to_value(&not).unwrap()[kind].clone();
+            prop_assert_eq!(Value::Object(error), members);
+        }
+
+        /// Each moment of a seam's answer is text in UTC under a name that
+        /// ends in `_at`, reads back to the same second, and is read from
+        /// no number (a-recorded-time-is-rfc-3339-in-a-field-named-at).
+        #[test]
+        fn time_form_of_each_seams_answer_is_text_that_reads_back(
+            at in arbitrary::moment(),
+            words in "\\PC{0,24}",
+        ) {
+            let kept = Read::Kept { at, said: words.clone() };
+            let failure = SyncFailure { words: words.clone(), at };
+            let refusal = PushRefusal { event: words.clone(), reason: words.clone(), since: at };
+            let fetched = Why::NotLandedAsFetched {
+                branch: Branch::new("main"),
+                revision: Revision::new("4f2a9c1"),
+                fetched: at,
+            };
+            let written = [
+                (serde_json::to_value(&kept).unwrap(), "/kept", "read_at"),
+                (serde_json::to_value(&failure).unwrap(), "", "failed_at"),
+                (serde_json::to_value(&refusal).unwrap(), "", "refused_at"),
+                (serde_json::to_value(&fetched).unwrap(), "/not_landed_as_fetched", "fetched_at"),
+            ];
+            for (json, holder, name) in written {
+                let pointer = format!("{holder}/{name}");
+                prop_assert_eq!(json.pointer(&pointer), Some(&json!(utc(at))), "{}", json);
+                for before in ["at", "since", "fetched"] {
+                    let before = json.pointer(&format!("{holder}/{before}"));
+                    prop_assert!(before.is_none(), "{}", json);
+                }
+                let mut number = json.clone();
+                *number.pointer_mut(&pointer).unwrap() = json!(at);
+                let unread = match name {
+                    "read_at" => serde_json::from_value::<Read>(number).is_err(),
+                    "failed_at" => serde_json::from_value::<SyncFailure>(number).is_err(),
+                    "refused_at" => serde_json::from_value::<PushRefusal>(number).is_err(),
+                    _ => serde_json::from_value::<Why>(number).is_err(),
+                };
+                prop_assert!(unread, "a number read as {}", name);
+            }
+            crate::round_trip(kept);
+            crate::round_trip(failure);
+            crate::round_trip(refusal);
+            crate::round_trip(fetched);
         }
 
         /// A moment reads back from the time in UTC it is written as, and
@@ -1658,6 +2050,136 @@ mod tests {
             if let Some(read) = utc_seconds(&text) {
                 prop_assert_eq!(utc(read), text);
             }
+        }
+    }
+
+    fn refused_by_store(said: Option<&str>, unrecorded: Option<&str>) -> SeamError {
+        SeamError::Refused(Refusal {
+            source: Source::new(Seam::Store, "fake"),
+            why: Why::Said,
+            said: said.map(Into::into),
+            unrecorded: unrecorded.map(Into::into),
+        })
+    }
+
+    /// The message of each kind is timber's reason, then the source's
+    /// words as they came on a line of their own.
+    #[test]
+    fn error_form_reason_is_timbers_words_then_the_sources() {
+        let store = Source::new(Seam::Store, "fake");
+        let absent = SeamError::absent(&store, "version 0.3.0");
+        assert_eq!(
+            absent.message(),
+            "the store (fake) holds no version 0.3.0",
+            "an absence has no words of its source"
+        );
+        assert_eq!(
+            SeamError::unreadable(&store, "the index", None).message(),
+            "the store (fake) could not read the index"
+        );
+        for said in [WORDS, "connection refused", "two\nlines", "ended\n"] {
+            assert_eq!(
+                SeamError::unreadable(&store, "the index", Some(said.into())).message(),
+                format!("the store (fake) could not read the index\n{said}")
+            );
+            assert_eq!(
+                refused_by_store(Some(said), None).message(),
+                format!("{}\n{said}", refused_by_store(None, None).message())
+            );
+        }
+    }
+
+    /// A refusal that the drive store could not record says so last, on a
+    /// line of its own whether or not the source's words end theirs.
+    #[test]
+    fn error_form_reason_says_last_that_a_refusal_was_not_recorded() {
+        let reason = refused_by_store(None, None).message();
+        let line = "the drive store did not record the refusal: disk full";
+        for (said, between) in [
+            (None, "\n"),
+            (Some("no"), "\nno\n"),
+            (Some("no\n"), "\nno\n"),
+        ] {
+            assert_eq!(
+                refused_by_store(said, Some("disk full")).message(),
+                format!("{reason}{between}{line}")
+            );
+        }
+        assert_eq!(
+            refused_by_store(Some("no"), Some("disk full")).message_under("  "),
+            format!("  {reason}\nno\n  {line}"),
+            "an indent stands before timber's own lines alone"
+        );
+    }
+
+    /// An error names the commands that help: the policy's where the policy
+    /// declares no such thing or says who may sign, status's where a
+    /// channel is elsewhere, and none for any other.
+    #[test]
+    fn error_form_reason_names_the_commands_that_help() {
+        let digest = || Digest::of(b"an index");
+        let signer = || SignerId::new("alice");
+        let policy = Source::new(Seam::Policy, BOUND);
+        let store = Source::new(Seam::Store, "fake");
+        let refused = |why| SeamError::refused(&policy, why, None);
+        for not in [
+            SeamError::absent(&policy, "channel stabel of repository at 4f2a9c1"),
+            refused(Why::NotApprover {
+                channel: stable(),
+                asker: signer(),
+                approvers: vec![],
+                waits: None,
+            }),
+            refused(Why::NoMember { channel: stable() }),
+            refused(Why::NoTeamMember {
+                channel: stable(),
+                teams: vec![],
+            }),
+            refused(Why::CountsForNoChannel {
+                signer: signer(),
+                waiting: vec![],
+            }),
+            refused(Why::SignedOther {
+                revision: Revision::new("4f2a9c1"),
+                names: acme(b"one"),
+                is: acme(b"another"),
+            }),
+        ] {
+            assert_eq!(not.next(), ["timber policy"], "{not}");
+        }
+        for why in [
+            Why::ChannelAt {
+                channel: stable(),
+                at: None,
+            },
+            Why::NotHead {
+                head: None,
+                promotion: digest(),
+            },
+            Why::NeverHeld {
+                channel: stable(),
+                promotes_from: stable(),
+            },
+            Why::Desired {
+                channel: stable(),
+                head: digest(),
+                desired: digest(),
+            },
+        ] {
+            let not = refused(why);
+            assert_eq!(not.next(), ["timber status"], "{not}");
+        }
+        for not in [
+            SeamError::absent(&Source::new(Seam::Policy, "policy file"), "policy"),
+            SeamError::absent(&store, "version 0.3.0"),
+            SeamError::unreadable(&policy, "the policy", None),
+            refused(Why::Said),
+            refused(Why::NotLanded {
+                branch: Branch::new("main"),
+                revision: Revision::new("4f2a9c1"),
+            }),
+        ] {
+            assert!(not.next().is_empty(), "{not}");
         }
     }
 
@@ -1710,6 +2232,7 @@ mod tests {
             signer: SignerId::new("alice"),
             waiting: vec![Waiting {
                 channel: stable(),
+                installation: None,
                 may_sign: vec![SignerId::new("chuck")],
             }],
         };
@@ -1835,11 +2358,49 @@ mod tests {
         }
     }
 
-    /// A person's refusal names the change that waits where it is set,
-    /// and one recorded before, naming none, reads back and is written as
-    /// it was (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    /// Each refusal of a person's act that does not count for good reads
+    /// back from its JSON, naming what it names, and says it in words
+    /// (seam-contracts: The refusals of an act that does not count for
+    /// good).
     #[test]
-    fn a_persons_refusal_names_the_change_that_waits_and_one_from_before_reads_as_it_was() {
+    fn each_refusal_of_an_act_reads_back_naming_what_it_names() {
+        let act = Digest::of(b"chuck's move");
+        let waits = Why::ActWaits {
+            signer: SignerId::new("chuck"),
+            act: act.clone(),
+            store: "timber".into(),
+            drive: "drv_1".into(),
+        };
+        assert_eq!(
+            waits.to_string(),
+            format!("chuck's act {act} waits for a head of the store timber of the drive drv_1 in the ledger")
+        );
+        let revoked = Why::KeyRevoked {
+            signer: SignerId::new("chuck"),
+            key: "SHA256:q1Zr".into(),
+            entry: 28,
+        };
+        assert_eq!(
+            revoked.to_string(),
+            "chuck's act counts for nothing: its key SHA256:q1Zr was revoked at the ledger's entry 28, before any head that holds the act"
+        );
+        let never = Why::KeyNeverHeld {
+            signer: SignerId::new("chuck"),
+            key: "SHA256:q1Zr".into(),
+        };
+        assert_eq!(
+            never.to_string(),
+            "chuck's act counts for nothing: the ledger did not hold its key SHA256:q1Zr for chuck there"
+        );
+        for why in [waits, revoked, never] {
+            crate::round_trip(why);
+        }
+    }
+
+    /// A person's refusal names the change that waits where it is set, and
+    /// is written with none where it is not (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    #[test]
+    fn a_persons_refusal_names_the_change_that_waits_or_none() {
         let waits = Why::NotApprover {
             channel: stable(),
             asker: SignerId::new("alice"),
@@ -1852,12 +2413,12 @@ mod tests {
         );
         crate::round_trip(waits);
 
-        let before = json!({"not_approver": {
+        let none = json!({"not_approver": {
             "channel": {"component": null, "name": "stable"},
             "asker": "alice",
             "approvers": ["chuck"],
         }});
-        let read: Why = serde_json::from_value(before.clone()).unwrap();
+        let read: Why = serde_json::from_value(none.clone()).unwrap();
         assert_eq!(
             read,
             Why::NotApprover {
@@ -1867,7 +2428,7 @@ mod tests {
                 waits: None,
             }
         );
-        assert_eq!(serde_json::to_value(&read).unwrap(), before);
+        assert_eq!(serde_json::to_value(&read).unwrap(), none);
         assert_eq!(
             read.to_string(),
             "alice may not ask for stable; ask one of chuck: a person's move is signed by a member"
@@ -2123,5 +2684,132 @@ mod tests {
                 claims[0], claims[1]
             )
         );
+    }
+
+    /// The words of a build record that is wanting: those of a run for a
+    /// workflow's, and no run in any of the rest, each naming what
+    /// it names (a-channels-policy-says-which-executors-it-trusts).
+    #[test]
+    fn a_build_records_words_name_a_run_only_for_a_workflow() {
+        let artifact = Digest::of(b"the site");
+        let [one, two, file] = [
+            Digest::of(b"one result"),
+            Digest::of(b"another result"),
+            Digest::of(b"a file"),
+        ];
+        let words = |why: Unbuilt| {
+            crate::round_trip(why.clone());
+            Why::BuildRecord {
+                artifact: artifact.clone(),
+                branch: Branch::new("main"),
+                revision: Revision::new("7b0e3d9"),
+                why,
+            }
+            .to_string()
+        };
+        let on = |branch: &str, revision: &str| Ran {
+            branch: Some(Branch::new(branch)),
+            revision: Revision::new(revision),
+        };
+        let main = || SignerId::new("main");
+        for (why, said) in [
+            (
+                Unbuilt::NoProvenance,
+                "no promoter's provenance made in a run is found",
+            ),
+            (
+                Unbuilt::NoRun { signer: main() },
+                "main's provenance was made in no run",
+            ),
+            (
+                Unbuilt::OtherBranch {
+                    signer: main(),
+                    ran: on("dev", "7b0e3d9"),
+                },
+                "main's provenance was made in a run on dev at 7b0e3d9",
+            ),
+            (
+                Unbuilt::OtherRevision {
+                    signer: main(),
+                    ran: on("main", "4f2a9c1"),
+                },
+                "main's provenance was made in a run on main at 4f2a9c1",
+            ),
+        ] {
+            assert_eq!(
+                words(why),
+                format!(
+                    "the artifact {artifact} has no build record made in a run on main at \
+                     7b0e3d9: {said}"
+                )
+            );
+        }
+
+        let studio = || SignerId::new("studio");
+        assert_eq!(
+            words(Unbuilt::LandingUnread { signer: studio() }),
+            format!(
+                "the artifact {artifact} has no build record of 7b0e3d9 that counts here: studio \
+                 made its provenance by a key, which proves no branch, and the landing on main \
+                 cannot be read here"
+            )
+        );
+        let release = || Check::new("site:release");
+        let of = |named: &[&Digest], result: Option<&Digest>| Unbuilt::OtherResult {
+            signer: studio(),
+            check: release(),
+            named: named.iter().map(|digest| (*digest).clone()).collect(),
+            result: result.cloned(),
+        };
+        for (why, said) in [
+            (
+                Unbuilt::NoPromotersProvenance,
+                "no promoter's provenance of it is found".to_string(),
+            ),
+            (
+                Unbuilt::NoResult { signer: studio() },
+                "studio's provenance names no signed result".to_string(),
+            ),
+            (
+                of(&[&one, &two], None),
+                format!(
+                    "studio's provenance names no signed result of site:release, and the \
+                     landing commit names {one} and {two}"
+                ),
+            ),
+            (
+                of(&[&one], Some(&two)),
+                format!(
+                    "studio's provenance names the signed result {two} of site:release, and \
+                     the landing commit names {one}"
+                ),
+            ),
+            (
+                of(&[&one], Some(&one)),
+                format!(
+                    "studio's provenance names the signed result {one} of site:release and \
+                     does not carry it"
+                ),
+            ),
+            (
+                Unbuilt::OtherFile {
+                    signer: studio(),
+                    check: release(),
+                    file: file.clone(),
+                },
+                format!(
+                    "studio's provenance names the file {file}, which the signed result of \
+                     site:release that it carries does not hold"
+                ),
+            ),
+        ] {
+            assert_eq!(
+                words(why),
+                format!(
+                    "the artifact {artifact} has no build record of 7b0e3d9, which landed on \
+                     main: {said}"
+                )
+            );
+        }
     }
 }

@@ -20,7 +20,7 @@ a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
-- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed, verdicts-of, newest, results-of, read-result, again, checks-at and ask-checks; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept and declarations; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply, report, credentials, outputs, settings-handed and run-gives-credentials; the drive store has append and chain; and no interface has any other
+- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, bytes-of, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed, verdicts-of, newest, naming-since, results-of, read-result, again, checks-at and ask-checks; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept, declarations and domains; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply, report, credentials, outputs, settings-handed and run-gives-credentials; the drive store has append and chain; the trust domain's ledger has entries and append; and no interface has any other
 
 #### Scenario: The seams name no tool
 - **WHEN** the seams' code is searched for the names core.1 rules out
@@ -52,7 +52,7 @@ readable by a program (57).
 #### Scenario: A declared channel names its component
 
 - **WHEN** a channel a policy declares is written in its machine-readable form
-- **THEN** it names the channel's name, its component or that the repository declares none, and how it moves in the gate's words: `policy`, `auto` or `manual`; `bound_to`, the channel it is bound to, where it is bound; `after`, the installations it comes after, where an `after` makes it; and `prereleases` where an auto channel bound to no other takes them
+- **THEN** it names the channel's name, its component or that the repository declares none, and how it moves in the gate's words: `policy`, `auto` or `manual`; `promotes_from`, the channel it is bound to, where it is bound; `after`, the installations it comes after, where an `after` makes it; and `prereleases` where an auto channel bound to no other takes them
 
 #### Scenario: A channel spelled
 
@@ -101,7 +101,7 @@ index metadata naming neither SHALL still be read (13, 138).
 - **WHEN** index metadata naming a revision and the repository `acme/site` is written in its machine-readable form and read back
 - **THEN** it is the same value, naming that revision and that owner and name
 
-#### Scenario: An index written before it named where it came from
+#### Scenario: An index that names no origin
 
 - **WHEN** index metadata in the machine-readable form that names no revision and no repository is read
 - **THEN** it is read, naming neither, and written again it gives the same form
@@ -402,7 +402,7 @@ build identity, pack to the same bytes (84, 87, 100, 110, 123).
 
 ### Requirement: The publisher's layout policy is a kind of claim
 The claim kinds SHALL include the publisher's layout policy: a claim
-about a version's index whose body is the claims a layout must require,
+about a version's index that holds the claims a layout must require,
 each with the signers that may make it and what each may claim, as the
 publishing repository declared them at the revision the claim names
 (113). It SHALL be written under its own predicate type as every other
@@ -438,25 +438,15 @@ other audience's answer SHALL carry them.
 A promotion claim's body SHALL be one type defined with the drive store,
 readable by a program and read back the same (57): the channel, the
 component, the version and index it moves to and from or none, the
-predecessor's digest or none, who asked but for a person's move, whose
-member its signature names, the asker's kind, the policy's revision and
-the claims that satisfied it, and when, in seconds since the Unix epoch
-(33, 39, 105).
+predecessor's digest or none, the asker's kind, the policy's revision and
+the claims that satisfied it, and when, in RFC 3339 text in UTC
+(33, 39, 105). It SHALL hold no member that says who asked, whom the
+signature names.
 
 #### Scenario: A promotion's body read back
 
 - **WHEN** a promotion claim is made with a body and its envelope is read back
-- **THEN** the body read is the body made, value for value, and an acceptance claim's envelope reads as no promotion
-
-#### Scenario: A person's move names no asker
-
-- **WHEN** a promotion's body names the asker's kind `person` and no one who asked, and is written in its machine-readable form and read back
-- **THEN** it is the same body, naming no one who asked
-
-#### Scenario: A body that names who asked, written before
-
-- **WHEN** a promotion's body made before this change names `desk` as who asked and the asker's kind `person`
-- **THEN** it reads naming `desk`, and written again it gives the same form
+- **THEN** the body read is the body made, value for value, and a report claim's envelope reads as no promotion
 
 ### Requirement: A channel's name in the store
 
@@ -523,15 +513,15 @@ the artifacts it is asked of: every artifact a version names; a built
 artifact alone, leaving a rendered artifact unasked (82, 134); or, for a
 required check, none, being asked of the version once. The core reads it
 from the policy and decides none of it (core.7). Its machine-readable
-form SHALL read a required claim naming none as asked of every artifact,
-and write one so asked as it wrote it before (57).
+form SHALL name nothing of the artifacts where a claim is asked of every
+one, and SHALL read it so (57).
 
 #### Scenario: A required claim written and read back
 
 - **WHEN** a claim required of built artifacts alone, and one required of every artifact, are written in their machine-readable form and read back
 - **THEN** each is the same value, the first naming built artifacts and the second naming nothing of the artifacts it is asked of
 
-#### Scenario: A layout-policy claim written before
+#### Scenario: A required claim asked of every artifact
 
 - **WHEN** a layout-policy claim's body whose required claims name nothing of the artifacts they are asked of is read
 - **THEN** each required claim reads as asked of every artifact
@@ -599,16 +589,16 @@ every other refusal does (57, 58).
 The channels answer SHALL carry, for a bound channel an installation's
 `after` makes, the installations it comes after, each by its name within
 the channel's component (125, 131, C.10). A bound channel that no
-`after` makes SHALL carry none. Its machine-readable form SHALL read a
-bound channel written with no installations as coming after none, and
-SHALL write such a channel as it wrote it before (57).
+`after` makes SHALL carry none. Its machine-readable form SHALL name no
+installation for a bound channel that comes after none, and SHALL read it
+so (57).
 
 #### Scenario: second after first
 
 - **WHEN** the channels answer lists `second`, bound to `first`, made by `second`'s `after = ["first"]`
 - **THEN** `second` names `first` as the one installation it comes after
 
-#### Scenario: A bound channel written before
+#### Scenario: A bound channel that comes after none
 
 - **WHEN** a channels answer whose bound channel names no installations is read
 - **THEN** the channel reads as bound and coming after none, and writes back the same
@@ -1018,11 +1008,11 @@ core.48).
 
 ### Requirement: The store lists and removes cache entries
 
-The store seam SHALL list every cache entry it holds for the repository
-and build profile it is bound for, each by its build identity with the
-digest its name is at and its push moment where the store holds one,
-and an entry it cannot read answered on its own. It SHALL remove one
-entry by its build identity, only where its name is at the digest
+The store seam SHALL list every cache entry it holds for the repository and
+build profile it is bound for, each by its build identity with the digest
+its name is at and its push moment where the store holds one, and an entry
+it cannot read answered on its own. It SHALL remove one entry by its build
+identity, only where its name is at the digest and has the push moment
 given, and no other name or bytes another name reaches (145, 54, 100).
 
 #### Scenario: An entry listed
@@ -1040,9 +1030,14 @@ given, and no other name or bytes another name reaches (145, 54, 100).
 - **WHEN** a removal names a build identity the store holds no entry for
 - **THEN** it is absent naming the entry
 
+#### Scenario: A removal of an entry pushed again
+
+- **WHEN** an entry is listed, named again where it is at a later moment, and then removed as it was listed
+- **THEN** the removal is refused naming the later moment, and the entry is still listed
+
 ### Requirement: The policy answers how long cache entries are kept
 
-The policy seam SHALL answer, for a landed revision, how many days the
+The policy seam SHALL answer, for a landed revision, for how long the
 repository keeps its cache entries from their push, and whether that is
 the givens' time, which is thirty days (145, C.10, rule core.43).
 
@@ -1168,7 +1163,7 @@ the policy makes, or `person` for a move a person asks for. A `ci` body
 SHALL also name its cause: `{ "publish": { "revision", "index" } }`,
 `{ "reports": [<digest>…] }`, or `{ "requirements": [<digest>…] }`, the
 claims that met its requirements. A body naming no asker's kind SHALL
-be read naming none and no cause, and SHALL be no host's move
+read as no promotion's
 (a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause).
 
 #### Scenario: The policy's move on a publish read back
@@ -1186,33 +1181,27 @@ be read naming none and no cause, and SHALL be no host's move
 - **WHEN** a promotion's body names the asker's kind `person`, and is written in its machine-readable form and read back
 - **THEN** it is the same body, naming `person` and no cause
 
-#### Scenario: A body written before
+#### Scenario: A body with no asker's kind
 
-- **WHEN** a promotion's body that names no asker's kind is read
-- **THEN** it reads naming no asker's kind and no cause, and written again it gives the same form
+- **WHEN** a promotion claim whose body names no asker's kind is read
+- **THEN** it reads as no promotion
 
 #### Scenario: The policy's move on requirements read back
 
 - **WHEN** a promotion's body names the asker's kind `ci` and the cause of requirements, a promotion, a test and a report by their digests, and is written in its machine-readable form and read back
 - **THEN** it is the same body, naming `ci` and the three digests in the order made
 
-### Requirement: An acceptance is read as made and never signed
+### Requirement: Nothing signs that a version meets its acceptance
 
-The claim kinds SHALL keep acceptance, so an acceptance claim a store
-holds reads back as made, of the acceptance kind. No act of timber SHALL
-sign one, and no policy SHALL name it as a kind a signer may claim or a
-claim required (timber-signs-under-the-public-catalogue-of-claim-kinds,
-verify-answers-a-claim-signed-under-timbers-old-type).
+The claim kinds SHALL hold none that says a version met what
+`[acceptance]` requires. No act of timber SHALL sign such a claim, and no
+policy SHALL name one as a kind a signer may claim or a claim required
+(timber-signs-under-the-public-catalogue-of-claim-kinds).
 
-#### Scenario: An old acceptance read back
-
-- **WHEN** an acceptance claim about an index, signed before timber signed none, is read back from its envelope
-- **THEN** it is a claim of the acceptance kind about that index, as made, and reading its body as a promotion's answers none
-
-#### Scenario: No act signs an acceptance
+#### Scenario: What a version's life signs
 
 - **WHEN** a version is published, moved by the policy's move, moved by a person and applied, over the fakes
-- **THEN** the fake signer records no sign of a claim of the acceptance kind
+- **THEN** each claim that the fake signer records is a provenance, a link, a layout policy, a promotion or a report
 
 ### Requirement: A signature carries the material its profile verifies it by
 
@@ -1221,7 +1210,7 @@ the material its signer profile verifies it by where the policy's
 listing alone does not hold it: for a workflow identity's signature,
 its certificate and the log's entry, in the form Sigstore's bundle
 writes them. The core SHALL read none of it. A signature that carries
-none SHALL be written and read in the form it had before (10, 142).
+none SHALL be written with no word of it (10, 142).
 
 #### Scenario: A workflow identity's signature read back
 
@@ -1231,7 +1220,7 @@ none SHALL be written and read in the form it had before (10, 142).
 #### Scenario: A host key's signature written as before
 
 - **WHEN** an envelope whose signature carries no material is written in its machine-readable form
-- **THEN** its bytes are those it had before this change, and its digest is the same
+- **THEN** its signature has no member `material`
 
 ### Requirement: verify names the run a CI job's signature was made in
 
@@ -1254,30 +1243,17 @@ be answered with no run (13,
 
 ### Requirement: The refusals of a move's run and of a version's build record
 
-A move's refusal SHALL name, besides those a promotion gives: a policy's
-move made in no run, or in a run on another branch than the one the
-policy governs, naming its signer, the branch and where it ran; a
-version whose build record is wanting, naming the first artifact, the
-branch, the version's revision and why; and a person's move made in a
-CI job's run, naming its signer and the run (58).
+A move's refusal SHALL name, besides those a promotion gives: a policy's move
+by no key and made in no run on the branch the policy governs, naming its
+signer, the branch and where it ran; a version whose build record is wanting,
+naming the first artifact, the branch, the version's revision and why, the
+signed result or the file that it lacks among them; and a person's move made
+in a CI job's run, naming its signer and the run (58).
 
 #### Scenario: Each refusal read back
 
 - **WHEN** each of the three refusals is written in its machine-readable form and read back
 - **THEN** it is the same refusal, naming what it names
-
-### Requirement: A promotion that names no asker's kind is a refusal of its own
-
-A move's refusal SHALL name, besides those a promotion gives and those
-of a move's run, a promotion whose body names no asker's kind: the
-channel, the digest of its claim and the signer its envelope names, in
-words that say the promotion names no asker's kind and counts for no
-move (58, `offering-is-never-trusting`).
-
-#### Scenario: The refusal read back
-
-- **WHEN** the refusal of a promotion of `lib/stable` that names no asker's kind, naming its claim's digest and `gate`, is written in its machine-readable form and read back
-- **THEN** it is the same refusal, and its words name `lib/stable`, the claim's digest, `gate` and that it names no asker's kind
 
 ### Requirement: The maker of targets from definitions
 
@@ -1300,8 +1276,8 @@ it cannot read, before any target is asked anything
 ### Requirement: What runs an installation's apply, written and read back
 
 The installations answer's machine-readable form SHALL write what runs
-an installation's apply under `applied_by`, as one key, `ci`, `kind` or
-`schedule`, whose value is the name, as the policy file writes `runs`,
+an installation's apply under `applied_by`, as one key, `ci`, `kind`,
+`schedule` or `preview`, whose value is the name, as the policy file writes `runs`,
 and SHALL write no `applied_by` for an installation that names none. It
 SHALL read an installation written with no `applied_by` as naming none
 (57).
@@ -1311,7 +1287,7 @@ SHALL read an installation written with no `applied_by` as naming none
 - **WHEN** an installations answer holding `production`, applied by the CI service `github-actions`, is written in its machine-readable form and read back
 - **THEN** `production` is written with `applied_by` `{ "ci": "github-actions" }`, and reads back the same
 
-#### Scenario: An answer written before
+#### Scenario: An installation that names none
 
 - **WHEN** an installations answer whose installations carry no `applied_by` is read
 - **THEN** each installation reads as naming nothing that runs its apply, and writes back with no `applied_by`
@@ -1368,11 +1344,12 @@ from the source, and write the policy whatever it holds otherwise
 ### Requirement: A publish's link is a kind of claim
 
 The claim kinds SHALL include `link`: a claim about a version's index,
-made for the landed revision and naming no build identity, whose body
-names the digest of each signed verdict the landing recorded for that
+made for the landed revision and naming no build identity, that names
+the digest of each signed verdict the landing recorded for that
 revision, in the order the landing answers them, and none where it
-recorded none (7, 78, 144). It SHALL be written under its own predicate
-type as every other kind is.
+recorded none (7, 78, 144). It SHALL be in-toto's Link of the step
+`publish`, its materials the revision, `source`, and each verdict
+(`a-publishs-link-is-in-totos-link`).
 
 #### Scenario: A link written and read back
 
@@ -1427,16 +1404,17 @@ answered (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 ### Requirement: A member's listing carries its root
 
-A signer the policy names SHALL carry, where it lists a member, the name
-of the root the member is certified under and that root's bytes as the
-repository holds them, so that the signer seam verifies under it and no
-profile reads a file. The core SHALL read none of it. A listing with no
-root SHALL be written and read in the form it had before (143).
+A signer the policy names SHALL carry, where it lists a member, the
+member's principal's id, the name of the root they are listed under and
+the digest of the trust domain that the root pins, so that no profile
+reads a file for it. A listing with no root SHALL be written and read in
+the form it had before
+(`a-policy-pins-its-trust-domain-by-its-first-entry`).
 
 #### Scenario: A member's listing read back
 
-- **WHEN** a signer listing a member under `acme`, carrying `acme`'s root, is written in its machine-readable form and read back
-- **THEN** it is the same signer, carrying the same root byte for byte
+- **WHEN** a signer listing a member under `acme`, carrying the domain `acme` pins, is written in its machine-readable form and read back
+- **THEN** it is the same signer, carrying the same principal's id, root and domain
 
 #### Scenario: A host key's listing written as before
 
@@ -1445,15 +1423,16 @@ root SHALL be written and read in the form it had before (143).
 
 ### Requirement: verify names the member a signature was made by
 
-verify SHALL answer, beside the signer and whether it expired, the
-member a signature was made by where its signer profile tells one, the
-member id its certificate names. A signature by a key or a workflow
+verify SHALL answer, beside the signer and whether it expired, the member
+a signature was made by where its signer profile tells one: the id of the
+principal who holds the key, the key, and whether a touch made the
+signature. A signature by a host's key, a key service's or a workflow
 identity SHALL be answered with no member
 (`a-yes-that-moves-a-channel-is-the-members-signed-ask`).
 
 #### Scenario: A member read back
 
-- **WHEN** verify's answer naming `chuck`, not expired, made by the member `mbr_7Q2`, is written in its machine-readable form and read back
+- **WHEN** verify's answer naming `chuck`, not expired, made by the principal `sha256:7c2f…` with a security key's touch, is written in its machine-readable form and read back
 - **THEN** it is the same answer
 
 #### Scenario: A key's signature
@@ -1466,8 +1445,7 @@ identity SHALL be answered with no member
 A move's refusal SHALL name, besides those a promotion gives: a
 person's move signed by no member, naming its signer and the channel; a
 signed move that is no person's, naming its asker's kind; a signed
-person's move whose body names a cause or one who asked, naming each it
-names; and a channel no member may sign a person's move of, naming the
+person's move that names a cause, naming it; and a channel no member may sign a person's move of, naming the
 channel (58).
 
 #### Scenario: Each refusal read back
@@ -1616,7 +1594,7 @@ none (57).
 - **WHEN** an installations answer holding `staging` at `https://staging.acme.example` is written in its machine-readable form and read back
 - **THEN** `staging` is written with `address` `"https://staging.acme.example"`, and reads back the same
 
-#### Scenario: An answer written before addresses
+#### Scenario: An installation with no address
 
 - **WHEN** an installations answer whose installations carry no `address` is read
 - **THEN** each installation reads as having no address, and writes back with no `address`
@@ -1627,8 +1605,7 @@ The drive store SHALL record, with each installation of a policy it is given,
 the installation's address, or none, and SHALL answer the policies it
 holds with each installation's address as recorded
 (`an-installations-address-is-declared-in-its-policy`, 65, 136). A
-policy recorded with no address, as one recorded before addresses,
-SHALL answer each of its installations with none.
+policy recorded with no address SHALL answer each of its installations with none.
 
 #### Scenario: A policy with an address recorded and read back
 
@@ -1664,9 +1641,9 @@ The drive store SHALL record, with each channel of a policy it is given, the
 channel's promotion policy, the claims a move into it requires and the
 teams it names as its approvers, each `@<name>`, and SHALL answer the policies it
 holds with each channel's gate as recorded
-(`a-stores-gate-records-use-the-gates-words`, 65, 136). A policy
-recorded before the gate's words SHALL answer each of its channels with
-no promotion policy, no claim and no approver.
+(`a-stores-gate-records-use-the-gates-words`, 65, 136). A channel
+recorded with no gate SHALL be answered with no promotion policy, no claim
+and no approver.
 
 #### Scenario: A policy's gates recorded and read back
 
@@ -1700,11 +1677,6 @@ whose gates are the newest's SHALL be answered held and written once
 
 - **WHEN** a policy whose `stable` names the team `@release` is recorded, and then the same policy whose `stable` names `@release` and `@ops`
 - **THEN** the drive store answers two policies, the second naming both teams
-
-#### Scenario: A policy recorded before the gate's words
-
-- **WHEN** the drive store holds a policy recorded before the gate's words, and the same installations and channels are recorded with their gates
-- **THEN** the record answers held, and the drive store answers two policies, the second with each channel's gate
 
 #### Scenario: The same gates declared by two landings
 
@@ -1806,18 +1778,18 @@ waits. A refusal of its record SHALL name the act `policy` (58).
 
 The refusal of a person's move that a signer who is no counted approver
 signed SHALL name the change that waits, by its revision, where that
-signer is an approver of the head's policy alone. Read back, a refusal
-that names no such change SHALL be the refusal as it was before.
+signer is an approver of the head's policy alone. A refusal
+with no such change SHALL name none, written and read back.
 
 #### Scenario: An approver of the head alone
 
 - **WHEN** a person's move of `stable` signed by `alice` is refused naming `chuck` as the counted approver, and `alice` is an approver at the head, whose change waits
 - **THEN** the refusal names the head's revision as the change that waits
 
-#### Scenario: A refusal from before, read back
+#### Scenario: A refusal with no change that waits
 
-- **WHEN** a refusal of a person's move recorded before this change is read back
-- **THEN** it names no change that waits, and is otherwise the same refusal
+- **WHEN** a refusal of a person's move where no change waits is written and read back
+- **THEN** it is the same refusal, and names no change that waits
 
 ### Requirement: The policy's channels carry the installations each one's followers see
 
@@ -1844,14 +1816,14 @@ A channel of the channels answer SHALL be written with `followers_see`,
 a list of installation names in the policy's order, where its followers
 see any, and with no `followers_see` key where they see none. A channel
 written with no `followers_see` key SHALL read as one whose followers
-see none, so an answer written before reads as written.
+see none.
 
 #### Scenario: A channel whose followers see two installations
 
 - **WHEN** `stable`, whose followers see `production` and `staging`, is written and read back
 - **THEN** it is written with `"followers_see": ["production", "staging"]` and reads back the same
 
-#### Scenario: A channel written before
+#### Scenario: A channel whose followers see none
 
 - **WHEN** a channel written with no `followers_see` key is read
 - **THEN** it reads as a channel whose followers see no installation
@@ -1964,7 +1936,7 @@ the public catalogue carries none for it
 #### Scenario: A fetch claim written and read back
 
 - **WHEN** a fetch claim about an artifact, naming `npm`, `left-pad`, 1.3.0, the upstream `https://registry.npmjs.org`, the tarball's address, its integrity and a moment, is signed and read back from its envelope
-- **THEN** it is a claim of the kind `fetch` about that artifact, of the type `https://agentplot.github.io/timber/claim/fetch/v1`, naming no revision and no build identity, and its body is as made
+- **THEN** it is a claim of the kind `fetch` about that artifact, of the type `https://timber.dev/claim/fetch/v1`, naming no revision and no build identity, and its body is as made
 
 ### Requirement: A public package's store name is spelled once
 
@@ -2001,34 +1973,32 @@ may claim, in the same machine-readable form as a layout's (C.10).
 A required claim SHALL carry, beside its kind, its check, its
 installation and its signers, the suite a test is of and the soak time
 of a soak, each none where it names none and left out of its
-machine-readable form then, so a claim made before reads and writes as
-it did. A soak time SHALL be text of a whole number from 1 and `m`, `h`
-or `d`, answering its seconds, a day 24 hours, and no other text
-SHALL make one.
+machine-readable form then. A soak time SHALL be a length of time of `"1s"` or more,
+answering its seconds, and no other text SHALL make one.
 
 #### Scenario: A soak read back
 
 - **WHEN** the policy for `stable` requiring a soak of `staging` for `48h` by `deployer` is written in its machine-readable form and read back
 - **THEN** it is the same policy, its claim a report of `staging` with the soak time `48h`, which is 172800 seconds
 
-#### Scenario: A claim made before
+#### Scenario: A claim with neither
 
 - **WHEN** a required verdict naming no suite and no soak time is written in its machine-readable form
-- **THEN** its form names neither, as it did before
+- **THEN** its form names neither
 
 #### Scenario: A soak time outside its form
 
-- **WHEN** a soak time is made of `"1w"`, `"0m"`, `"1.5h"` or `"h"`
+- **WHEN** a soak time is made of `"1h30m"`, `"0m"`, `"1.5h"` or `"h"`
 - **THEN** none is made, and the answer names the text
 
 ### Requirement: A test's body names its suite, its installation and its result
 
-A test claim's body SHALL be one type defined with the claims, read back
-the same: `result`, `PASSED`, `WARNED` or `FAILED` in in-toto's Test
-Result words, `suite`, and `installation`, the last two none where it
-names none. in-toto's own layout, which names both beside `source`, SHALL
-read as that type. A test SHALL be passed only where its result is
-`PASSED`, and a body of neither form SHALL read as no test's
+A test claim SHALL be in-toto's Test Result: `result`, `PASSED`,
+`WARNED` or `FAILED`, and `configuration`, whose entry `source` names
+the revision and, where the test has them, the build identity, the suite
+and the installation it ran on. A test SHALL be passed only where its
+result is `PASSED`, and one whose body is of no form that timber reads
+SHALL read as no test's
 (`timbers-claims-move-to-the-catalogued-kinds`).
 
 #### Scenario: A passed test read back
@@ -2087,9 +2057,8 @@ check or move reads an installation's rules for agents' acts.
 The installations answer's machine-readable form SHALL write an
 installation's rules for agents' acts under `agents`, as `policy`,
 `approvers`, a list of teams, and `access`, as written, writing no
-`access` where it has none. It SHALL read an installation written with
-no `agents` as `manual`, naming no approver and no access, and an
-`agents` written with no `access` as having none (57).
+`access` where it has none, and SHALL read it so (57). An installation
+written with no `agents` SHALL NOT read.
 
 #### Scenario: Written and read back
 
@@ -2101,10 +2070,10 @@ no `agents` as `manual`, naming no approver and no access, and an
 - **WHEN** an installations answer holding `staging`, its agents' acts `auto`, is written in its machine-readable form
 - **THEN** `staging` is written with `agents` `{ "policy": "auto", "approvers": [] }`, and no `access`
 
-#### Scenario: An answer written before the rules
+#### Scenario: An installation with no rules
 
 - **WHEN** an installations answer whose installations carry no `agents` is read
-- **THEN** each installation reads as its agents' acts `manual`, naming no approver and no access, and writes back with `agents` `{ "policy": "manual", "approvers": [] }`
+- **THEN** it does not read, naming `agents`
 
 ### Requirement: The build restores an output from its rendered entry
 
@@ -2143,18 +2112,17 @@ The same channels answer SHALL carry, apart from the channels in force
 and the held givens, each channel pattern the policy declares, once
 each, ordered by name and then component, each with its component and
 the branches whose merges move it, written as `patterns`; an empty list
-where it declares none, and an answer written before patterns reads as
-none (`each-bolt-moves-an-alpha-channel-of-its-own`).
+where it declares none (`each-bolt-moves-an-alpha-channel-of-its-own`).
 
 #### Scenario: A pattern written and read back
 
 - **WHEN** the channels answer carries `beta` and `stable` in force and the pattern `alpha/*` naming `bolt/*`
 - **THEN** its machine-readable form writes `patterns` holding `alpha/*` with `bolt/*`, and reads back the same answer
 
-#### Scenario: An answer from before patterns
+#### Scenario: An answer with no `patterns`
 
 - **WHEN** a channels answer's machine-readable form holds `in_force` and `held` and no `patterns`
-- **THEN** it reads with no pattern
+- **THEN** it does not read, naming `patterns`
 
 ### Requirement: A target answers the credentials its installation names
 
@@ -2221,7 +2189,7 @@ naming none (57).
 - **WHEN** an installations answer holding `staging`, with the setup `proto`, is written in its machine-readable form and read back
 - **THEN** `staging` is written with `setup` `["proto"]`, and reads back the same
 
-#### Scenario: An answer written before setups
+#### Scenario: An installation with no setup
 
 - **WHEN** an installations answer whose installations carry no `setup` is read
 - **THEN** each installation reads as naming no setup, and writes back with no `setup`
@@ -2485,7 +2453,7 @@ A signer as a policy names it SHALL carry the installations its reports
 count for, each as the policy writes it, or none where the policy names
 none, which is every installation
 (`a-report-signer-that-names-installations-counts-only-for-them`). A
-listing with none SHALL be written with the bytes it had before.
+listing with none SHALL name no `installations`.
 
 #### Scenario: Written and read back
 
@@ -2495,7 +2463,7 @@ listing with none SHALL be written with the bytes it had before.
 #### Scenario: A listing with no list
 
 - **WHEN** a listing that names no installations is written as JSON
-- **THEN** it holds no `installations` member, and JSON written before the member reads as that listing
+- **THEN** it holds no `installations` member, and reads back the same listing
 
 ### Requirement: A target is handed the credentials it answered
 
@@ -2611,9 +2579,10 @@ A claim SHALL read as a provenance under
 `https://slsa.dev/provenance/v1`, a rebuild under
 `https://slsa.dev/verification_summary/v1`, a test under
 `https://in-toto.io/attestation/test-result/v0.1`, a link under
-`https://in-toto.io/attestation/link/v0.3`, and every other kind but
-acceptance under `https://timber.dev/claim/<kind>/v1`
-(`every-claim-takes-the-catalogued-kind-for-what-it-says`).
+`https://in-toto.io/attestation/link/v0.3`, and a promotion, a report, a
+layout policy, a policy change, a policy landing and a fetch each under
+`https://timber.dev/claim/<kind>/v1`. A statement of any other type SHALL
+read as no claim of timber's.
 
 #### Scenario: A catalogued kind and one of timber's own
 
@@ -2622,25 +2591,19 @@ acceptance under `https://timber.dev/claim/<kind>/v1`
 
 #### Scenario: A type that timber never signs
 
-- **WHEN** a statement names `https://timber.dev/claim/provenance/v1` or `https://timber.dev/claim/acceptance/v1`
+- **WHEN** a statement names `https://timber.dev/claim/provenance/v1` or `https://timber.dev/claim/verdict/v1`
 - **THEN** it reads as no claim of timber's
 
-### Requirement: A claim in the form of before reads as the kind its type names
+### Requirement: A kind of timber's own holds its facts in the predicate
 
-A claim under `https://agentplot.github.io/timber/claim/<kind>/v1` SHALL
-read as a claim of that kind, for every kind, with the revision, the
-build identity and the facts it was signed with
-(`verify-answers-a-claim-signed-under-timbers-old-type`).
+A claim of a kind of timber's own SHALL hold each of its facts as a member
+of the statement's `predicate`: its `repository`, its `revision` where it
+speaks of a commit, and what the kind decides.
 
-#### Scenario: Each kind signed before
+#### Scenario: A report's statement
 
-- **WHEN** an envelope of each kind, as timber signed it before, is read
-- **THEN** each answers its kind, its revision, its build identity and the facts of its body
-
-#### Scenario: A chain of both forms
-
-- **WHEN** a promotion under `https://timber.dev/claim/promotion/v1` names as its predecessor the digest of a promotion signed before
-- **THEN** the chain reads whole, and its head is the newer one
+- **WHEN** a report of `live` of `site` is signed
+- **THEN** its predicate has the members `repository`, `revision`, `installation`, `component`, `channel`, `version`, `index`, `runs`, `converged_at` and `at`
 
 ### Requirement: A catalogued claim names its revision as its catalogue does
 
@@ -2679,23 +2642,17 @@ and place found, and its envelope byte for byte (12, 13).
 - **WHEN** another builder's provenance names no output
 - **THEN** it reads as a provenance claim of its revision that names no output
 
-### Requirement: A provenance's build type tells SLSA's layout
+### Requirement: A provenance is told by its build type
 
-A provenance SHALL read in SLSA's layout where its `buildDefinition`
-names a `buildType`, and in the form of before otherwise, whatever other
-member it holds. A provenance under `https://slsa.dev/provenance/v1` that
-names no build type SHALL read as naming no revision, and count for no
-version (13).
+A provenance SHALL be told as an output's or as the notes' by the
+`buildType` of its `buildDefinition`, whatever other member it holds. A
+provenance under `https://slsa.dev/provenance/v1` that names no build type
+SHALL read as naming no revision, and count for no version (13).
 
-#### Scenario: A member of the form of before added
+#### Scenario: A member added at the top
 
-- **WHEN** a member `output` or `notes` is added at the top of a provenance in SLSA's layout, an output's of timber's or another builder's
+- **WHEN** a member `output` or `notes` is added at the top of a provenance's predicate, an output's of timber's or another builder's
 - **THEN** it reads as it did without the member
-
-#### Scenario: A policy named in the form of before
-
-- **WHEN** a provenance in the form of before names its policy in `buildDefinition.resolvedDependencies`
-- **THEN** it reads in the form of before
 
 #### Scenario: No build type
 
@@ -2721,37 +2678,35 @@ no build identity (`a-publishs-link-is-in-totos-link`).
 
 ### Requirement: A rebuild matched only as its verification summary says
 
-A rebuild in SLSA's layout SHALL read as one that matched only where its
+A rebuild SHALL read as one that matched only where its
 `verificationResult` is `PASSED` and its `policy.uri` is
-`https://timber.dev/rebuild/v1`. A rebuild in the form of before SHALL
-read as one that matched where it says so.
+`https://timber.dev/rebuild/v1`.
 
-#### Scenario: A rebuild that matched, in each form
+#### Scenario: A rebuild that matched
 
-- **WHEN** a rebuild that matched is read in SLSA's layout and in the form of before
-- **THEN** each names its artifact, revision and build identity, and matched
+- **WHEN** a rebuild that matched is signed and read back
+- **THEN** it names its artifact, revision and build identity, and matched
 
 #### Scenario: A summary of another policy
 
 - **WHEN** a verification summary says `PASSED` of the policy `https://example.com/policy`
 - **THEN** it is no rebuild that matched
 
-### Requirement: A time in a claim reads as text or as seconds
+### Requirement: A time in a claim is RFC 3339 text
 
 A promotion's and a report's `at` and a fetch's `fetched_at` SHALL read
-as the same moment from RFC 3339 text, in any zone, and from whole seconds
-since the Unix epoch
+from RFC 3339 text, in any zone
 (`a-recorded-time-is-rfc-3339-in-a-field-named-at`). A body whose time is
-neither SHALL read as no body of its kind.
+any other value SHALL read as no body of its kind.
 
-#### Scenario: One moment in both forms
+#### Scenario: One moment in two zones
 
-- **WHEN** one promotion's `at` is `2025-12-24T01:58:00Z`, another's `2025-12-24T03:58:00+02:00` and a third's the number 1766541480
-- **THEN** all three read as the same moment
+- **WHEN** one promotion's `at` is `2025-12-24T01:58:00Z` and another's `2025-12-24T03:58:00+02:00`
+- **THEN** both read as the same moment
 
-#### Scenario: Text that is no time
+#### Scenario: A value that is no time
 
-- **WHEN** a promotion's `at` is `yesterday`
+- **WHEN** a promotion's `at` is `yesterday`, or the number 1766541480
 - **THEN** it reads as no promotion
 
 ### Requirement: A reader passes over a member it does not know
@@ -2890,16 +2845,6 @@ its push moment. No other name of the store SHALL change.
 - **WHEN** a cache entry is made at a digest, and later made at it again from it
 - **THEN** the listing answers the entry at that digest with the later moment
 
-### Requirement: A signed result is listed as no build's entry
-
-The listing of the cache entries of a build profile SHALL name no signed
-result, whose name bears no build identity.
-
-#### Scenario: A result beside an entry
-
-- **WHEN** a store holds one build's entry and one signed result, and its cache entries are listed
-- **THEN** the listing has the build's entry alone
-
 ### Requirement: A lost result is a refusal of its own
 
 The refusal for a signed result that the store lacks, or for a file that
@@ -3001,6 +2946,24 @@ SHALL be ordered by the integration's name
 - **WHEN** the policy at a revision names no `deployments`
 - **THEN** the answer is an empty list
 
+### Requirement: The policy answers what is written
+
+The policy SHALL answer, for a landed revision, its text as written, none
+where the revision holds none, and the tables that it writes of one
+installation and of the channel that the installation follows, each whole
+under its full name. Both SHALL be for a person to read, and no check SHALL
+judge by them.
+
+#### Scenario: One installation's tables
+
+- **WHEN** the policy at a revision writes `[installations.web.live]`, which follows `beta`, `[channels.web.beta]` and another installation
+- **THEN** the tables of `live` are those two and no other
+
+#### Scenario: A channel that timber gives
+
+- **WHEN** `live` of `web` follows `beta`, and the policy writes no table for `beta`
+- **THEN** the tables of `live` are `[installations.web.live]` alone
+
 ### Requirement: The binding tells a tool of a deploy
 
 The binding SHALL hold one maker of tellings, which the core hands a tool, a
@@ -3079,7 +3042,7 @@ the deploy, one state, or which version the deploy replaced.
 
 ### Requirement: A target says whether what runs an installation gives its credentials
 
-Asked of what runs an installation, a CI service, a kind or a schedule, a
+Asked of what runs an installation, a CI service, a kind, a schedule or a preview, a
 target SHALL answer whether that gives the installation's credentials itself.
 Where it does, the credentials are no keys of the installation's place. A
 target SHALL answer it from its own code alone, run nothing and open no
@@ -3252,4 +3215,591 @@ SHALL carry none. The landing SHALL not judge who signed a replay.
 #### Scenario: A pass of the revision's own
 
 - **WHEN** a verdict is of a check that ran for the revision
-- **THEN** it carries no replay, and is written in the form it had before
+- **THEN** it carries no replay, and is written with no word of one
+
+### Requirement: The trust domain's ledger is a seam of its own
+
+Beside Part B's eight, the trust domain's ledger SHALL be one interface,
+holding `entries` and `append` and no other operation, by which the core
+reaches the ledger of its host's trust domain. A profile SHALL implement
+it and nothing of the core (core.2)
+(`each-account-has-one-ledger-of-its-keys-and-its-stores-heads`,
+`ledger`).
+
+#### Scenario: The ledger's operations
+
+- **WHEN** a reader lists the operations of the trust domain ledger's interface
+- **THEN** it has entries and append, and no other, and its code imports nothing of any profile
+
+### Requirement: The seams define the types of the trust domain's ledger
+
+The seams SHALL define the values that cross the trust domain's ledger:
+an entry, with its number, its leaf and its event; a key event; a
+principal; a domain's digest; a public key in OpenSSH's form; and an
+armored `sshsig`. Each SHALL be readable by a program and read back as
+the same value (57, `principal`, `trust-domain`).
+
+#### Scenario: An entry written and read back
+
+- **WHEN** an entry that registers the owner's second key, with its two signatures and the head its signer read, is written in its machine-readable form and read back
+- **THEN** it is the same entry, its key line and each signature byte for byte
+
+### Requirement: The trust domain ledger's contract
+
+The ledger SHALL answer entries with every entry it holds, in order from
+the first, each with its number and its leaf, and an empty list, never
+absent, where it holds none; and append, given the head that its caller
+read, or none, and an entry, with the entry held at the next number, or
+refused naming the head where the ledger's head is another
+(`each-principals-key-events-form-their-own-chain`).
+
+#### Scenario: An append after a head that moved
+
+- **WHEN** append is given a head that is not the ledger's head
+- **THEN** it is refused naming the ledger's head, and the entries are unchanged
+
+#### Scenario: An empty ledger
+
+- **WHEN** entries is asked of a ledger that holds none
+- **THEN** it answers an empty list, and not absent
+
+### Requirement: The policy answers the trust domains it pins
+
+The policy SHALL answer domains, given a landed revision, with each root
+whose table pins a trust domain, its name and the domain's digest, in
+order by name, and an empty list, never absent, where it pins none
+(`a-policy-pins-its-trust-domain-by-its-first-entry`).
+
+#### Scenario: One domain pinned
+
+- **WHEN** domains is asked at a revision whose policy pins `sha256:9be0…` under the root `local` and names a trusted root's file under `acme`
+- **THEN** it answers `local` with `sha256:9be0…`, and nothing of `acme`
+
+### Requirement: The seams define a signer of every machine
+
+A signer as a policy names it MAY carry the machines it names: the root
+and the pinned domain's digest, and for a listing the core makes of one
+machine's key, the machine's name, its id and the key's public half in
+OpenSSH's form. Each SHALL be readable by a program and read back as the
+same value, and a listing that carries none SHALL write none, keeping
+the bytes it had (57,
+`a-policy-signer-names-every-machine-of-its-domain-for-reports`).
+
+#### Scenario: A signer of every machine read back
+
+- **WHEN** a policy for a layout carrying a signer of every machine of the root `local`, and a listing of the machine `mac-1`'s key, are written in their machine-readable form and read back
+- **THEN** each is the same value, the root, the digest, the machine's name, its id and its key among them
+
+#### Scenario: A key's listing keeps its bytes
+
+- **WHEN** a signer listed by a host key is written in its machine-readable form
+- **THEN** it writes no machines, and its bytes are those it had before
+
+### Requirement: The binding holds the host's trust domain's ledger
+
+The core's one binding SHALL hold the host's copy of its trust domain's
+ledger, reached through the trust domain ledger's interface alone. The
+host SHALL bind the store `ledger_local` of timber's data folder,
+opened at its first read and never at the binding, so a command that
+reads no machine's key opens no ledger (core.2,
+`the-host-binds-its-seams-in-one-file`).
+
+#### Scenario: A binding that opens no ledger
+
+- **WHEN** the host's binding for status is made on a host whose `ledger_local` another process holds
+- **THEN** the binding is made at once, and `ledger_local` is not opened
+
+#### Scenario: A binding of a state folder with no ledger
+
+- **WHEN** the host's binding for apply is made on a host whose data folder holds no `ledger/host/`
+- **THEN** the binding is made, and the data folder still holds no `ledger/host/`
+
+### Requirement: The keys of the host's ledgers are a seam of their own
+
+Beside the trust domain's ledger, the keys SHALL be one interface that
+reads and never writes, by which the core learns who holds a key and how
+an act stands in a pinned domain, whichever ledger of the host holds that
+domain. It SHALL hold `unheld`, `holder` and `standing` and no other
+operation, and SHALL name no event of any ledger (core.2).
+
+#### Scenario: The keys' operations
+
+- **WHEN** a reader lists the operations of the keys' interface
+- **THEN** it has unheld, holder and standing, and no other, and its code imports nothing of any profile
+
+### Requirement: unheld answers whether the host holds a domain's ledger
+
+unheld SHALL answer, given a domain's digest, none where a ledger of the
+host's begins with it, and why the host holds no copy of it otherwise. It
+SHALL be unreadable where the host cannot tell.
+
+#### Scenario: A CI job
+
+- **WHEN** unheld is asked in a CI job for the domain of an account
+- **THEN** it answers that a CI job holds no copy of an account's ledger
+
+#### Scenario: A domain held
+
+- **WHEN** unheld is asked for the domain of the host's own ledger
+- **THEN** it answers none
+
+### Requirement: holder answers who holds a key
+
+holder SHALL answer, given a domain's digest and a public key, the
+principal's id that the key was registered for, whether that principal is
+an owner, a member, a machine or a host, the entry that registered it and the entry that revoked it, where one did; or that the domain never
+held it. A domain that the host holds no ledger of SHALL be unreadable,
+naming the domain, and never answered as holding no key.
+
+#### Scenario: A key revoked
+
+- **WHEN** holder is asked for a key registered for the member `sha256:7c2f…` at entry 12 and revoked at entry 35
+- **THEN** it answers that principal, that it is a member, 12 and 35
+
+#### Scenario: A machine's key
+
+- **WHEN** holder is asked for a key that an owner registered for the machine `desk`
+- **THEN** it answers that machine's id, and that it is a machine
+
+#### Scenario: A key never held
+
+- **WHEN** holder is asked for a key that no entry registered
+- **THEN** it answers that the domain never held it, and not absent
+
+#### Scenario: A domain with no ledger here
+
+- **WHEN** holder is asked in a domain that no ledger of the host begins with
+- **THEN** it is unreadable naming the domain
+
+### Requirement: standing answers how an act stands
+
+standing SHALL answer, given a domain, a key, a principal, an act's place
+and what tells the store's own heads, one of four: for good, with the entry of the head that holds the
+act; waiting; revoked, with the revocation's entry; or never held. Given
+no place, it SHALL answer by the last head alone, waiting where the key
+stands. A head that is not of the store's own tree SHALL hold no act. Each
+answer SHALL be readable by a program and read back as the
+same value (57).
+
+#### Scenario: An act no head holds
+
+- **WHEN** standing is asked for an act numbered 41 while the newest head of its store in the ledger is at size 40, and its key stands
+- **THEN** it answers waiting
+
+#### Scenario: Each answer read back
+
+- **WHEN** each of the four answers is written in its machine-readable form and read back
+- **THEN** it is the same answer, with its entry where it names one
+
+### Requirement: The drive store answers where it holds an act
+
+The drive store SHALL answer, given the digest of an envelope, the place
+of the event that holds it: its store, its drive, its host and its number
+in the store's log; that it holds the envelope with no place yet, while
+its event waits for the store's object; or absent. Where it holds the
+envelope twice, it SHALL answer the first.
+
+#### Scenario: A move that synced
+
+- **WHEN** the place is asked of a promotion held as event 41 of a store whose object took it
+- **THEN** the answer is the store, its drive, the host and 41
+
+#### Scenario: A move that waits
+
+- **WHEN** the place is asked of a promotion whose event the store's object has not taken
+- **THEN** the answer is that it is held with no place yet
+
+#### Scenario: An envelope it lacks
+
+- **WHEN** the place is asked of a digest no event of the store holds
+- **THEN** the answer is absent
+
+### Requirement: The refusals of an act that does not count for good
+
+A refusal SHALL name, for a person's act that counts for nothing, the
+signer, the key's fingerprint and the revocation's entry, or that the
+ledger never held the key; and for one that waits, the signer, the act's
+digest and the store whose head it waits for (58).
+
+#### Scenario: Each refusal read back
+
+- **WHEN** each of the three refusals is written in its machine-readable form and read back
+- **THEN** it is the same refusal, naming what it names
+
+### Requirement: A signer says whether a listing names a key
+
+The signer seam SHALL answer, for a signer as a policy lists it, whether the
+listing names a key, whose signatures are made in no run. The host key and the
+key service SHALL answer yes for a listing of their own form, and every other
+profile no. A profile that does not say SHALL be read as no, so a workflow's
+signature that names no run is never taken for a key's.
+
+#### Scenario: Each form of listing
+
+- **WHEN** each bound profile is asked of a host key's line, a key service's key ARN, a workflow's identity and a person under a root
+- **THEN** the first two are told as keys and the last two are not
+
+#### Scenario: A profile that does not say
+
+- **WHEN** a signer profile gives no answer of its own
+- **THEN** no listing is told as a key through it
+
+### Requirement: A provenance and a policy's move state their executor in one form
+
+The body of timber's own form of a provenance, and that of a `ci` promotion,
+SHALL state its executor as
+`"executor": { "name": <signer>, "confined": <true or false> }`, one type for
+both. A provenance in SLSA's layout SHALL hold the same two members as
+`timber_executor` in `runDetails.builder`, the form that SLSA asks of an
+extension field (`timbers-claims-move-to-the-catalogued-kinds`). A person's
+move SHALL state none.
+
+#### Scenario: Both read back
+
+- **WHEN** a provenance and a `ci` promotion that state the executor `studio`, not confined, are each written and read back
+- **THEN** each states the same executor, and that it was not confined
+
+#### Scenario: SLSA's layout
+
+- **WHEN** a provenance in SLSA's layout holds `timber_executor` in `runDetails.builder`
+- **THEN** it reads as the same statement
+
+#### Scenario: The member under another name or in another place
+
+- **WHEN** a provenance in SLSA's layout holds `executor` in its builder, or among its internal parameters, and no `timber_executor`
+- **THEN** it reads as one that states no executor
+
+#### Scenario: A person's move
+
+- **WHEN** `timber promote` answers the statement that a member signs
+- **THEN** its body holds no executor
+
+### Requirement: A body that states no executor reads as an open one's
+
+A provenance or a promotion that states no executor SHALL read as made by an
+executor that was not confined, naming none, and SHALL be written again with
+no word of one
+(`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A body with no executor
+
+- **WHEN** a provenance and a `ci` promotion that state no executor are read and written again
+- **THEN** each reads as an open executor's, and gives the same form
+
+### Requirement: The drive store answers its root at a size
+
+The drive store SHALL answer roots, given sizes, with the root of its own
+tree at each, in the order given, and none for a size of 0 or past the
+events that its log holds.
+
+#### Scenario: A size that the log reached
+
+- **WHEN** roots is asked for 2 and 9 of a store that holds 3 events
+- **THEN** it answers the root of the tree over the first 2, and none for 9
+
+### Requirement: A signer answers the public half of a key that a listing names
+
+A signer's profile SHALL answer public_half, given a listing, with the
+public half of the key that the listing names, in OpenSSH's form, where the
+profile reads a listing by a key service's key; and none for any other
+listing. A half that the service does not give SHALL be unreadable, naming
+the key.
+
+#### Scenario: A KMS key listed by its ARN
+
+- **WHEN** public_half is asked for a listing of a KMS key
+- **THEN** it answers its `ecdsa-sha2-nistp256` line
+
+#### Scenario: A listing of another form
+
+- **WHEN** public_half is asked of the KMS profile for a listing by an `ssh` line
+- **THEN** it answers none
+
+### Requirement: The drive store answers its tree
+
+The drive store SHALL answer tree with its store's name, its drive, the
+number of events in its log and the root of the tree over their leaves
+in the family's one form, read from the store as its source holds it,
+and absent where its log holds no event
+(`a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments`).
+
+#### Scenario: A store of two events
+
+- **WHEN** tree is asked of the store of `local` after a publish and a refusal were recorded in it
+- **THEN** it answers the store `timber`, the drive `local`, the size 2 and the root over the two events' leaves
+
+#### Scenario: An empty store
+
+- **WHEN** tree is asked of a store whose log holds no event
+- **THEN** it answers absent, naming the store
+
+### Requirement: The signer answers the key it signs a note with
+
+A signer SHALL answer note key, given an identity, with the public half
+in OpenSSH's form of the key that signs a note as that identity, read
+at the moment of use, reading no secret into its answer and making no
+key, and absent naming the identity where no such key is at hand.
+
+#### Scenario: A host key's note key
+
+- **WHEN** the host key bound as `delta` is asked its note key as `delta`
+- **THEN** it answers the `ssh-ed25519` public half of its key file, and signs nothing
+
+### Requirement: The signer signs a note
+
+A signer SHALL sign a note, given an identity and a note's text, by
+answering the text as a C2SP signed note with one Ed25519 signature
+under the key name that is the text's first line; a signer whose key is
+no Ed25519 key SHALL refuse, naming the key's kind, and sign nothing.
+
+#### Scenario: A note signed
+
+- **WHEN** the host key bound as `delta` signs the text of a checkpoint whose origin is `boomdrive.dev/timber/d1`
+- **THEN** the answer is that text and one signature line under `boomdrive.dev/timber/d1` that verifies under the key's public half
+
+#### Scenario: A key service's key
+
+- **WHEN** the key service signer is asked to sign a note
+- **THEN** it refuses naming the key as `ecdsa-sha2-nistp256`, and reaches no key service
+
+### Requirement: A store's head is an event of the trust domain's ledger
+
+The seams SHALL define a store's head as an event of the trust domain's
+ledger, beside the key events: its store, its drive, its host, its size,
+its root, its checkpoint as written and the moment it was written,
+readable by a program and read back as the same value (57,
+`each-account-has-one-ledger-of-its-keys-and-its-stores-heads`).
+
+#### Scenario: A head read back
+
+- **WHEN** an entry holding the head of `timber_local` at size 12, with its checkpoint, is written in its machine-readable form and read back
+- **THEN** it is the same entry, its checkpoint byte for byte
+
+### Requirement: The store answers the bytes that it holds under a digest
+
+bytes-of SHALL answer the exact bytes that the store holds under a digest, of a
+manifest as of a blob, and absent where it holds none. Bytes that do not have
+that digest SHALL be refused naming both digests
+(`bytes-are-written-only-under-their-own-digest@8a7268fddf53`).
+
+#### Scenario: An index's bytes
+
+- **WHEN** an index is put with put-artifact, and bytes-of is asked for the digest that it answered
+- **THEN** the bytes answered have that digest
+
+#### Scenario: An index that timber would write in another form
+
+- **WHEN** a store holds an index with an annotation that timber does not write
+- **THEN** bytes-of answers the bytes with that annotation, and they have the digest asked
+
+#### Scenario: A digest that is not held
+
+- **WHEN** bytes-of is asked for a digest that was never put
+- **THEN** the answer is absent, neither refused nor unreadable
+
+### Requirement: An envelope is read in DSSE's own form alone
+
+timber SHALL read one form wherever it reads an envelope, a key's and a
+workflow's alike
+(`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`),
+and SHALL pass over a member that it does not know.
+`material` SHALL hold Sigstore's verification material alone.
+
+#### Scenario: An envelope in another form
+
+- **WHEN** an envelope whose payload is a list of numbers and whose type is `payload_type` is read
+- **THEN** it is no envelope, and the answer says which member it lacks
+
+### Requirement: An envelope is written in DSSE's own form
+
+timber SHALL write each envelope as DSSE's JSON: `payload` in base64,
+`payloadType`, and `signatures`, each with its `sig` in base64 and its
+`keyid` where it has one. `signer`, and `material` where the signature
+carries any, SHALL stand beside them. What the signature covers SHALL be
+DSSE's pre-authentication encoding of the type and the payload.
+
+#### Scenario: Another library opens a claim
+
+- **WHEN** a public library of DSSE reads the bytes of a claim that a host's key signed, as a store holds them
+- **THEN** it answers the claim's payload, its type and the key's fingerprint, and the key's signature verifies over the encoding that the library makes
+
+### Requirement: An envelope keeps the bytes it was written in
+
+An envelope's digest SHALL be of its own bytes, as they were written. timber SHALL hold, copy, carry, export and answer those
+bytes, and SHALL never write an envelope again to compute its digest. A
+claim that names another by its envelope SHALL name it by that digest.
+
+#### Scenario: A chain's moves by their bytes
+
+- **WHEN** a channel is moved twice
+- **THEN** the second move names the first by the digest of its bytes, and the first keeps them
+
+#### Scenario: Bytes that timber would write otherwise
+
+- **WHEN** an envelope whose JSON has spaces, or a member that timber does not know, is read and written out
+- **THEN** its bytes and its digest are those that were read
+
+### Requirement: Each kind of claim is signed under the type that stays
+
+timber SHALL sign each claim, and write each statement that a member
+signs, under the type of its kind that stays: the catalogue's for a
+provenance, a rebuild, a test and a link, and
+`https://timber.dev/claim/<kind>/v1` for every other kind
+(`every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue`).
+
+#### Scenario: A catalogued kind and one of timber's own
+
+- **WHEN** a provenance and a promotion are signed
+- **THEN** their statements name `https://slsa.dev/provenance/v1` and `https://timber.dev/claim/promotion/v1`
+
+### Requirement: A time in a claim is written as text in UTC
+
+Each time in a claim that timber signs SHALL be RFC 3339 text in UTC,
+ending in `Z`: a promotion's and a report's `at`, a report's
+`converged_at`, a fetch's `fetched_at` and a rebuild's `timeVerified`
+(`a-recorded-time-is-rfc-3339-in-a-field-named-at`).
+
+#### Scenario: A time written
+
+- **WHEN** a promotion made at the second 1766541480 is signed
+- **THEN** its body's `at` is `2025-12-24T01:58:00Z`
+
+### Requirement: A rebuild is written as a verification summary
+
+A rebuild SHALL be written as SLSA's verification summary:
+`verificationResult` `PASSED` where the digests matched and `FAILED`
+where not, `policy.uri` `https://timber.dev/rebuild/v1`, the digest of
+the provenance rebuilt among its `inputAttestations`, and the revision
+and the build identity in a member named
+`https://timber.dev/rebuild/v1`.
+
+#### Scenario: A rebuild written and read back
+
+- **WHEN** a rebuild that matched is written and read back
+- **THEN** it names its artifact, revision and build identity, and it matched
+
+### Requirement: The binding answers the repository's address
+
+The binding the core is handed SHALL answer the address of the repository of
+its checkout, or that it has none, read once from the landing's remote as
+the drive store's repository is. A configuration that can't be read SHALL be
+unreadable, and never no address.
+
+#### Scenario: A detached checkout
+
+- **WHEN** a job's checkout is at a commit with no branch, and its one remote is `https://github.com/acme/shop.git`
+- **THEN** the binding answers `https://github.com/acme/shop`
+
+#### Scenario: Two remotes
+
+- **WHEN** a checkout has the remotes `origin` and `fork`, and `[landing]` names `fork`
+- **THEN** the binding answers the address of `fork`
+
+### Requirement: The drive store answers the addresses that its claims name
+
+The drive store SHALL answer, for a repository, each address that a link or
+a move which it holds names, with the root that holds it, in the order that
+it recorded them in.
+
+#### Scenario: A repository renamed
+
+- **WHEN** the store holds a publish whose link names `https://github.com/acme/shop`, then one whose link names `https://github.com/acme/store`
+- **THEN** it answers both addresses, each with its root, in that order
+
+#### Scenario: Another repository of the drive
+
+- **WHEN** it is asked for `acme/site`, and the drive holds records of `acme/shop` too
+- **THEN** it answers from the records of `acme/site` alone
+
+### Requirement: A keeping time is written as a number of seconds
+
+The keeping time's machine-readable form SHALL be `seconds`, a whole
+number, beside `given`, and SHALL read back as it was written
+(`a-length-of-time-is-a-whole-number-and-one-unit`).
+
+#### Scenario: Thirty days given
+
+- **WHEN** a keeping time of thirty days, given, is written in its machine-readable form and read back
+- **THEN** its form is `{ "seconds": 2592000, "given": true }`, and it is the same keeping time
+
+### Requirement: A signed result is listed under its own name
+
+The listing of the cache entries SHALL answer each signed result of the
+repository beside the bound build profile's entries, as `runs/sha256-` and
+the 64 hex digits of its bytes' digest, with that digest and its push
+moment. The removal SHALL take it by that name as it takes any entry.
+
+#### Scenario: A result beside an entry
+
+- **WHEN** a store holds one build's entry and one signed result, and its cache entries are listed
+- **THEN** the listing has both, the result as `runs/sha256-` and its digest's hex digits, each with its moment
+
+#### Scenario: A result removed
+
+- **WHEN** the result is removed as it was listed
+- **THEN** its name resolves to nothing, and the build's entry still resolves
+
+### Requirement: An entry pushed again is a refusal of its own
+
+The refusal of a removal whose entry has another push moment than the one
+given SHALL name the moment that the entry has, or that it has none, and
+SHALL round-trip through the machine-readable form (57, 58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal with a moment and the one with none are each written as JSON and read back
+- **THEN** each reads as the same refusal
+
+### Requirement: The landing answers the recent landings that name results
+
+The landing SHALL answer, for a branch and a moment, each landing commit
+dated after it that a branch or a tag of the repository's remote reaches and
+that names signed results, once each, the newest first, with its revision, its
+date, its results and whether the branch landed it; an empty set where there
+is none. It SHALL answer nothing as last fetched: where the remote does not
+answer, the answer is unreadable in the remote's words (59, 77).
+
+#### Scenario: Two landings, one after the moment
+
+- **WHEN** one landing that names a result is dated before the moment, and another after it
+- **THEN** the answer holds the second alone, with its date and its results
+
+#### Scenario: A landing that names none
+
+- **WHEN** a landing after the moment says that it has no result, and another says nothing of results
+- **THEN** neither is answered
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** the remote stopped answering after the landing last read it
+- **THEN** the answer is unreadable in the remote's words
+
+### Requirement: What cannot be read of a recent landing is answered with it
+
+A recent landing SHALL carry each of its lines that is to name a signed result
+and cannot be read, as written, and whether the line has a form that the
+landing does not know or is plainly broken. One that has such a line and names
+no result SHALL be answered too. One whose date cannot be read SHALL be
+answered with none, after every other. What a revision's landing says, where a
+line of it cannot be read, SHALL carry the results that its other lines name.
+
+#### Scenario: A line beside a result
+
+- **WHEN** a landing after the moment has a line that cannot be read and one that names a result
+- **THEN** it is answered with both
+
+#### Scenario: A landing with no date
+
+- **WHEN** one landing that names a result has a date after the moment, and another has none that can be read
+- **THEN** both are answered, the second last and with no date
+
+### Requirement: A clone that is not whole answers no recent landings
+
+Asked for the recent landings, the landing SHALL refuse where the clone does
+not hold the whole history of every branch and tag of its remote, saying
+what it lacks. No other question of the landing SHALL be refused for it.
+
+#### Scenario: Another question in such a clone
+
+- **WHEN** the landing is asked in a shallow clone whether its branch landed the head, and then for the recent landings
+- **THEN** the first is answered as ever, and the second is refused

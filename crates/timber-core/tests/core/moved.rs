@@ -51,6 +51,7 @@ fn recorded_in(world: &World, store: &Source) {
         branch: world.main.clone(),
         index: Digest::of(b"lib 0.1.0's index"),
         store: store.clone(),
+        outputs: vec![],
         notes: None,
         link: None,
     };
@@ -228,6 +229,7 @@ fn a_move_carries_the_entries_of_a_pushed_folder() {
         kinds: vec![ClaimKind::Verdict],
         checks: vec![Check::new("lib-docs:make"), Check::new("lib-pack:make")],
         root: None,
+        machines: None,
         installations: None,
     }]);
     let mut want = Vec::new();
@@ -520,7 +522,7 @@ fn a_carry_passes_over_a_landing_that_names_results() {
 fn a_carry_passes_over_a_landing_whose_results_cannot_be_read() {
     let why = SeamError::unreadable(&first(), "a line of b0172a0", Some("no hash".into()));
     for said in [
-        LandedResults::Unread { why },
+        LandedResults::Unread { why, named: vec![] },
         LandedResults::LaterEntry { later: None },
     ] {
         let world = World::new();
@@ -634,6 +636,9 @@ impl Store for Failing {
     fn resolve(&self, name: &Name) -> SeamResult<Digest> {
         self.inner.resolve(name)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.inner.bytes_of(digest)
+    }
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         if self.failing.borrow().as_ref() == Some(digest) {
             return Err(SeamError::unreadable(
@@ -654,8 +659,8 @@ impl Store for Failing {
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.inner.cache_entries()
     }
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.inner.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.inner.remove_cache_entry(build, listed)
     }
 }
 

@@ -50,6 +50,7 @@ fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -150,9 +151,9 @@ fn moved(
         to: moved(to),
         from: from.map(moved),
         predecessor: predecessor.map(Envelope::digest),
-        asked_by: None,
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],
@@ -262,6 +263,7 @@ fn soaked_through(
     judged(
         &Chained(seams.drive_store.as_ref()),
         &seams.signers,
+        &timber_core::names::own(seams),
         &Soaking {
             installation: &installation,
             component: &component,
@@ -304,6 +306,30 @@ fn a_busy_staging_soaks_each_version_on_the_ones_after_it() {
         }),
         "a report made after the moment judged was counted"
     );
+}
+
+/// A soak time holds from its last second in the units of a second and of
+/// a week too, and not a second before.
+#[test]
+fn length_of_time_in_seconds_or_weeks_holds_from_its_last_second() {
+    let fakes = Fakes::new();
+    let first = reported(&fakes, "1.4.1", MONDAY, DEPLOYER);
+    for (soak_time, seconds) in [("90s", 90), ("1w", 7 * DAY)] {
+        assert_eq!(
+            soak(&fakes, "1.4.1", soak_time, MONDAY + seconds - 1),
+            Ok(Soak::Wanting {
+                ran: Some(seconds - 1)
+            }),
+            "{soak_time}"
+        );
+        assert_eq!(
+            soak(&fakes, "1.4.1", soak_time, MONDAY + seconds),
+            Ok(Soak::Holds {
+                report: first.clone()
+            }),
+            "{soak_time}"
+        );
+    }
 }
 
 /// A version staging never ran, nor any later one, is wanting with no
@@ -528,6 +554,17 @@ impl DriveStore for AsLastRead {
     }
     fn sync(&self) -> SeamResult<StoreSync> {
         self.inner.sync()
+    }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.inner.tree()
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.inner.roots(sizes)
+    }
+
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.inner.place(envelope)
     }
     fn read(&self) -> SeamResult<Read> {
         match self.kept {

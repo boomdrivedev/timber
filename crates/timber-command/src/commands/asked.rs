@@ -259,5 +259,5 @@ fn answer(binding: &Binding, found: &[(Revision, NotGiven)], refusing: Refusing)
         Why::Said,
         Some(lines.join("\n")),
     );
-    recorded(binding.seams.drive_store.as_ref(), Err(not), refusing)
+    recorded(&binding.seams, Err(not), refusing)
 }

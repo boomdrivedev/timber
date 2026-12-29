@@ -2,7 +2,9 @@
 //! given (a-drives-export-is-verified-by-timbers-verify,
 //! verify-a-drives-export-with-timbers-open-verifier,
 //! a-bundle-is-verified-under-a-given-root-with-no-service): the form of
-//! a store's document, each event's leaf in its store's tree, and each
+//! a store's document, whose format is read before its other members
+//! (a-drives-export-is-a-folder-of-one-json-document-for-each-store),
+//! each event's leaf in its store's tree, and each
 //! store's chain of events with its tree's root at each size, read from
 //! the tree's right edge (each-stores-log-is-proved-by-a-hash-tree), and
 //! each signed head read as a checkpoint of its own store, signed by a
@@ -29,22 +31,91 @@
 //! it opens (the-page-checks-each-link-of-a-history-as-it-opens), so the
 //! page and the binary run this one check.
 
+use std::collections::BTreeMap;
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Seam, SeamError,
-    SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
+    answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedRepository, NamedSigner,
+    RepositoryName, Seam, SeamError, SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
 };
 
-use crate::events::{v1, v2, v3};
+use crate::events::v1;
 use livestore_schema::Event as _;
 
 pub use weir_tree::{
     chain_of, leaf, read_head, Answer, ChainVerified, Chained, Consistency, Document, Event,
     HeadKey, HeadRead, HeadVerified, Included, IncludedVerified, Proved, TreeHash,
 };
+
+/// The format of a store's document that this timber reads. The number
+/// after the slash goes up when the form of a document changes.
+const FORMAT: &str = "boomdrive-export/1";
+
+/// The words why this timber does not read a document whose `format` is
+/// `format`: a later one, which a newer timber reads, a value that is no
+/// format of an export, or none.
+fn another_format(format: Option<Value>) -> String {
+    let held = format!("a document that this timber reads holds `\"format\": \"{FORMAT}\"`");
+    match format {
+        Some(Value::String(text)) if is_later(&text) => format!(
+            "its format is `{text}`, and this timber reads `{FORMAT}`: check the export with a \
+             newer timber"
+        ),
+        Some(Value::Null) | None => format!("it names no format: {held}"),
+        Some(other) => {
+            format!("its format is `{other}`, which is no format of a drive's export: {held}")
+        }
+    }
+}
+
+/// Whether `text` is [`FORMAT`] with a number above its own: digits with no
+/// leading zero, compared as text, so one of any length is a number.
+fn is_later(text: &str) -> bool {
+    /// A format's name, and its number by its length and then its digits.
+    fn numbered(format: &str) -> Option<(&str, usize, &str)> {
+        let (name, number) = format.split_once('/')?;
+        let whole = !number.starts_with('0') && number.bytes().all(|b| b.is_ascii_digit());
+        whole.then_some((name, number.len(), number))
+    }
+    match (numbered(text), numbered(FORMAT)) {
+        (Some(theirs), Some(ours)) => theirs.0 == ours.0 && theirs > ours,
+        _ => false,
+    }
+}
+
+/// The document of a store whose file in an export is `bytes`, or the words
+/// why it does not read: no JSON, a format that this timber does not read, a
+/// member it lacks, or a member of no form. Its `format` is read first,
+/// wherever in the text it stands, and a document of another format is
+/// judged by nothing else, so its owner learns which timber reads it
+/// (a-drives-export-is-a-folder-of-one-json-document-for-each-store).
+pub fn read_document(bytes: &[u8]) -> Result<Document, String> {
+    let mut held: serde_json::Map<String, Value> =
+        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let format = held.remove("format");
+    if format.as_ref().and_then(Value::as_str) != Some(FORMAT) {
+        return Err(another_format(format));
+    }
+    serde_json::from_value(Value::Object(held)).map_err(|e| e.to_string())
+}
+
+/// `document` as its file in an export holds it: its format first.
+pub fn document_text(document: &Document) -> String {
+    #[derive(Serialize)]
+    struct Written<'a> {
+        format: &'static str,
+        #[serde(flatten)]
+        document: &'a Document,
+    }
+    let written = Written {
+        format: FORMAT,
+        document,
+    };
+    serde_json::to_string_pretty(&written).expect("a document is JSON") + "\n"
+}
 
 /// The domain that the origin of each store's heads begins with, which
 /// weir's crate is given since it names no tool.
@@ -54,6 +125,60 @@ pub const HEADS_DOMAIN: &str = "boomdrive.dev";
 /// answers them under the head keys `keys` and [`HEADS_DOMAIN`].
 pub fn proved(document: &Document, keys: &[HeadKey]) -> Proved {
     weir_tree::proved(document, HEADS_DOMAIN, keys)
+}
+
+/// The text of a C2SP checkpoint of `origin` at `size` with `root`: its
+/// origin, its size in decimal and its root in base64 with its padding,
+/// each on a line, as [`read_head`] reads one once it is signed.
+pub fn checkpoint_text(origin: &str, size: u64, root: TreeHash) -> String {
+    format!("{origin}\n{size}\n{}\n", STANDARD.encode(root.0))
+}
+
+/// The 32 bytes of the key whose public half `line` writes in OpenSSH's
+/// form, `ssh-ed25519` and the base64 of its wire form, a comment after it
+/// or none, as a machine's key stands in a trust domain's ledger; or the
+/// words why it is none: a key of another type, or no such form.
+pub fn note_key(line: &str) -> Result<[u8; 32], String> {
+    const TYPE: &str = "ssh-ed25519";
+    let mut words = line.split_whitespace();
+    let (Some(kind), Some(blob)) = (words.next(), words.next()) else {
+        return Err(format!("`{line}` is no OpenSSH public key"));
+    };
+    if kind != TYPE {
+        return Err(format!(
+            "its key is of type {kind}, and a C2SP note is signed by an {TYPE} key alone"
+        ));
+    }
+    let wire = STANDARD
+        .decode(blob)
+        .map_err(|e| format!("`{line}`'s key is no base64: {e}"))?;
+    let mut rest = wire.as_slice();
+    let mut field = || -> Result<Vec<u8>, String> {
+        let (length, after) = rest
+            .split_first_chunk::<4>()
+            .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+        let length = u32::from_be_bytes(*length) as usize;
+        let (value, after) = after
+            .split_at_checked(length)
+            .ok_or_else(|| format!("`{line}`'s key ends early"))?;
+        rest = after;
+        Ok(value.to_vec())
+    };
+    if field()? != TYPE.as_bytes() {
+        return Err(format!("`{line}`'s key names another type than {TYPE}"));
+    }
+    let key = field()?;
+    key.as_slice().try_into().map_err(|_| {
+        format!(
+            "`{line}`'s key is {} bytes, and an Ed25519 public key is 32",
+            key.len()
+        )
+    })
+}
+
+/// The head key that `line` writes, as [`note_key`] reads it.
+pub fn head_key(line: &str) -> Result<HeadKey, String> {
+    HeadKey::parse(&STANDARD.encode(note_key(line)?))
 }
 
 /// The class of timber's own store, whose steps the check reads.
@@ -133,10 +258,13 @@ struct PublishedLink {
     envelope: String,
 }
 
-/// The arguments of a member's signed policy as timber's store holds them
-/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// The arguments of a signed record of a policy as timber's store holds them,
+/// a member's signed policy
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it)
+/// and the record of a policy's landing alike
+/// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
 #[derive(Deserialize)]
-struct PolicySigned {
+struct OfPolicy {
     policy: Digest,
     digest: Digest,
     envelope: String,
@@ -149,34 +277,38 @@ struct PolicySigned {
 const PROMOTED: &str = v1::Promoted::NAME;
 const REPORTED: &str = v1::Reported::NAME;
 const PUBLISHED: &str = v1::Published::NAME;
-const POLICY_SIGNED: &str = v3::PolicySigned::NAME;
+const POLICY_SIGNED: &str = v1::PolicySigned::NAME;
+const POLICY_LANDED: &str = v1::PolicyLanded::NAME;
 
 /// Each event of timber's store that carries no claim, so is no step, by
-/// the store's own definition of it. Each event of the store's schema is
-/// one of these or one of the four above, which a test holds to the
-/// schema's names, so an event that a new version adds is never passed
-/// over unread.
+/// the store's own definition of it. A signed policy offered is among them:
+/// what timber holds of it is a signed policy, an event of its own. Each
+/// event of the store's schema is one of these, one of the five above or a
+/// carried run, which this check does not read and so fails by its name, and
+/// a test holds them to the schema's names, so an event that the schema
+/// gains is never passed over unread.
 const NO_CLAIM: &[&str] = &[
     v1::Declared::NAME,
     v1::Refused::NAME,
-    v2::ApplyStarted::NAME,
-    v3::Declared::NAME,
-    v3::Refused::NAME,
+    v1::ApplyStarted::NAME,
+    v1::ChannelClosed::NAME,
+    v1::SignedPolicyOffered::NAME,
 ];
 
 /// Each step of `document`, timber's store's, its digests checked: each
-/// `v1.Promoted`, `v1.Reported` and `v3.PolicySigned` event, and each
-/// `v1.Published` event that holds a link, of its run and held alone, in
+/// `v1.Promoted`, `v1.Reported`, `v1.PolicySigned` and `v1.PolicyLanded`
+/// event, and each `v1.Published` event that holds a link, of its run and held alone, in
 /// that order, each event read by the name the store writes it under. A
 /// step holds so far where its envelope's digest is the digest it names,
 /// its envelope holds a claim of timber's form of its event's kind, about
-/// the index it names, or for a signed policy the policy's digest it
-/// names, and, for a promotion that names a predecessor, a promotion
+/// the index it names, or for a signed record of a policy the policy's digest
+/// it names, and, for a promotion that names a predecessor, a promotion
 /// before it of the same repository, component and channel has that
 /// digest; where the run begins after event 1 and none before it has, the
 /// link is told as before the held events. An event of a name that is
 /// none of the store's that the check reads fails as a step, named, and
-/// is never passed over (a-gate-check-fails-what-it-cannot-read).
+/// is never passed over (a-gate-check-fails-what-it-cannot-read). Each step's
+/// claim is for the repository of its event ([`held_to_their_repositories`]).
 pub fn read_steps(document: &Document) -> Vec<ReadStep> {
     let events: Vec<&Event> = document
         .events
@@ -189,7 +321,11 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
         .filter_map(|e| Some((e.number, serde_json::from_value(e.args.clone()).ok()?)))
         .collect();
     let from_a_snapshot = document.events.first().is_some_and(|e| e.number > 1);
-    events
+    let repositories: BTreeMap<u64, RepositoryName> = events
+        .iter()
+        .filter_map(|e| Some((e.number, repository_of(e)?)))
+        .collect();
+    let steps = events
         .into_iter()
         .filter_map(|event| {
             let step = |kind, digest, index, envelope| (kind, digest, index, envelope, "the index");
@@ -206,14 +342,13 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
                     }) => Ok(step(ClaimKind::Link, link.digest, index, link.envelope)),
                     Err(why) => Err(why),
                 },
-                POLICY_SIGNED => args::<PolicySigned>(event).map(|p| {
-                    (
-                        ClaimKind::PolicyChange,
-                        p.digest,
-                        p.policy,
-                        p.envelope,
-                        "the policy",
-                    )
+                POLICY_SIGNED | POLICY_LANDED => args::<OfPolicy>(event).map(|p| {
+                    let kind = if event.name == POLICY_SIGNED {
+                        ClaimKind::PolicyChange
+                    } else {
+                        ClaimKind::PolicyLanding
+                    };
+                    (kind, p.digest, p.policy, p.envelope, "the policy")
                 }),
                 name if NO_CLAIM.contains(&name) => return None,
                 _ => Err("verify reads no event of timber's store by this name".to_string()),
@@ -277,7 +412,47 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
             };
             Some(ReadStep { verified, signed })
         })
-        .collect()
+        .collect();
+    held_to_their_repositories(steps, &repositories)
+}
+
+/// The repository that `event`'s arguments give, none where they give none in
+/// its form.
+fn repository_of(event: &Event) -> Option<RepositoryName> {
+    let (owner, name) = event.args.get("repository")?.as_str()?.split_once('/')?;
+    Some(RepositoryName {
+        owner: owner.into(),
+        name: name.into(),
+    })
+}
+
+/// `steps`, each whose digests hold held to the repository of its event, the
+/// one that `repositories` gives at its number: a claim that names another
+/// address than one of that owner and name fails, as does one that names
+/// none. An export knows no host of a repository
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+fn held_to_their_repositories(
+    mut steps: Vec<ReadStep>,
+    repositories: &BTreeMap<u64, RepositoryName>,
+) -> Vec<ReadStep> {
+    for step in &mut steps {
+        let Some((envelope, _)) = &step.signed else {
+            continue;
+        };
+        let names = Claim::from_envelope(envelope).map(|claim| claim.names());
+        let (Some(names), Some(of)) = (names, repositories.get(&step.verified.event)) else {
+            continue;
+        };
+        let said = match names {
+            NamedRepository::At(named) if named.ends_in(of) => continue,
+            NamedRepository::At(named) => format!("names the repository {named}"),
+            NamedRepository::NoAddress => "says that its repository has no address".into(),
+            NamedRepository::NotSaid => "names no repository".into(),
+        };
+        step.verified.answer = Answer::Fails(format!("its claim {said}, and its event is of {of}"));
+        step.signed = None;
+    }
+    steps
 }
 
 /// `event`'s arguments in the form of its name, or the words why not.
@@ -286,7 +461,7 @@ fn args<T: serde::de::DeserializeOwned>(event: &Event) -> Result<T, String> {
         .map_err(|e| format!("its arguments are no {}'s: {e}", event.name))
 }
 
-/// The envelope that `encoded`, its canonical JSON in base64, writes,
+/// The envelope whose bytes `encoded` is in base64,
 /// where its SHA-256 is `digest` and it holds a claim of timber's form of
 /// `kind` about `index`, which the event names as `about`; the words why
 /// not.
@@ -306,8 +481,8 @@ fn digests(
             "its envelope's digest is {held}, and it names {digest}"
         ));
     }
-    let envelope: Envelope =
-        serde_json::from_slice(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
+    let envelope =
+        Envelope::read(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
     let claim =
         Claim::from_envelope(&envelope).ok_or("its envelope holds no claim of timber's form")?;
     if claim.kind != kind {
@@ -427,7 +602,7 @@ impl ExportDocument {
     pub fn read(file: impl Into<String>, bytes: &[u8]) -> ExportDocument {
         ExportDocument {
             file: file.into(),
-            document: Document::read(bytes),
+            document: read_document(bytes),
         }
     }
 }
@@ -546,8 +721,6 @@ fn store(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use signed_note::{Note, NoteError, StandardVerifier, VerifierList};
 
     use super::*;
@@ -619,13 +792,13 @@ mod tests {
 
     #[test]
     fn leaf_drops_a_field_more() {
-        let bare = r#"{"store":"flume_d1","class":"FlumeStore","heads":[],"events":[
+        let bare = r#"{"format":"boomdrive-export/1","store":"flume_d1","class":"FlumeStore","heads":[],"events":[
             {"number":1,"parent":0,"name":"v1.Example","args":{"b":2,"a":"x"},"client":"c1","session":"s1"}]}"#;
-        let timed = r#"{"store":"flume_d1","class":"FlumeStore","heads":[],"events":[
+        let timed = r#"{"format":"boomdrive-export/1","store":"flume_d1","class":"FlumeStore","heads":[],"events":[
             {"number":1,"parent":0,"name":"v1.Example","args":{"b":2,"a":"x"},"client":"c1","session":"s1",
              "createdAt":"2026-12-10T09:00:00Z"}]}"#;
-        let bare = Document::read(bare.as_bytes()).unwrap();
-        let timed = Document::read(timed.as_bytes()).unwrap();
+        let bare = read_document(bare.as_bytes()).unwrap();
+        let timed = read_document(timed.as_bytes()).unwrap();
         assert_eq!(bare, timed);
         assert_eq!(leaf(&timed.events[0]), leaf(&bare.events[0]));
         assert_eq!(
@@ -636,12 +809,12 @@ mod tests {
 
     #[test]
     fn document_with_only_a_whole_log() {
-        let text = r#"{"store":"timber_d1","class":"TimberStore",
+        let text = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
             "events":[
               {"number":1,"parent":0,"name":"v1.Declared","args":null,"client":"c1","session":"s1"},
               {"number":2,"parent":1,"name":"v1.Declared","args":{"a":1},"client":"c1","session":"s1"}],
             "heads":["boomdrive.dev/TimberStore/timber_d1\n2\nAAAA\n\n— x AAAA\n"]}"#;
-        let document = Document::read(text.as_bytes()).unwrap();
+        let document = read_document(text.as_bytes()).unwrap();
         assert_eq!(document.store, "timber_d1");
         assert_eq!(document.class, "TimberStore");
         assert_eq!(
@@ -659,22 +832,116 @@ mod tests {
 
     #[test]
     fn document_with_a_member_of_no_form() {
-        let text = r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[],
+        let text = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
+            "events":[],"heads":[],
             "tree":[]}"#;
-        let why = Document::read(text.as_bytes()).unwrap_err();
+        let why = read_document(text.as_bytes()).unwrap_err();
         assert!(why.contains("`tree`"), "{why}");
-        for lacking in [
-            r#"{"class":"TimberStore","events":[],"heads":[]}"#,
-            r#"{"store":"timber_d1","events":[],"heads":[]}"#,
-            r#"{"store":"timber_d1","class":"TimberStore","heads":[]}"#,
-            "no JSON",
-        ] {
-            assert!(Document::read(lacking.as_bytes()).is_err(), "{lacking}");
+        for member in ["store", "class", "events", "heads"] {
+            let mut lacking = json!({
+                "format": "boomdrive-export/1",
+                "store": "timber_d1",
+                "class": "TimberStore",
+                "events": [],
+                "heads": [],
+            });
+            lacking.as_object_mut().unwrap().remove(member);
+            let why = read_document(lacking.to_string().as_bytes()).unwrap_err();
+            assert!(why.contains(&format!("missing field `{member}`")), "{why}");
         }
-        let short = r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[],
+        assert!(read_document(b"no JSON").is_err());
+        let short = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
+            "events":[],"heads":[],
             "before":["AB"]}"#;
-        let why = Document::read(short.as_bytes()).unwrap_err();
+        let why = read_document(short.as_bytes()).unwrap_err();
         assert!(why.contains("`AB`"), "{why}");
+    }
+
+    #[test]
+    fn format_begins_a_written_document_and_reads_back() {
+        let document = document(run(1, 2), Vec::new());
+        let written = document_text(&document);
+        assert!(
+            written.starts_with("{\n  \"format\": \"boomdrive-export/1\",\n  \"store\": "),
+            "{written}"
+        );
+        assert_eq!(read_document(written.as_bytes()), Ok(document));
+    }
+
+    #[test]
+    fn format_of_a_later_number_names_a_newer_timber() {
+        for later in [
+            "boomdrive-export/2",
+            "boomdrive-export/10",
+            "boomdrive-export/100000000000000000000",
+        ] {
+            let why = format!(
+                "its format is `{later}`, and this timber reads `boomdrive-export/1`: \
+                 check the export with a newer timber"
+            );
+            for text in [
+                // Whole but for its format.
+                format!(
+                    r#"{{"format":"{later}","store":"timber_d1","class":"TimberStore","events":[],"heads":[]}}"#
+                ),
+                // A member of no form, and no `heads`.
+                format!(
+                    r#"{{"format":"{later}","store":"timber_d1","class":"TimberStore","events":[],"anchors":[]}}"#
+                ),
+                // The same, with `format` last.
+                format!(
+                    r#"{{"store":"timber_d1","class":"TimberStore","events":[],"anchors":[],"format":"{later}"}}"#
+                ),
+            ] {
+                assert_eq!(read_document(text.as_bytes()), Err(why.clone()), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn format_of_no_export_gives_the_member_to_hold() {
+        for value in [
+            json!("acme/1"),
+            json!("boomdrive-export/0"),
+            json!("boomdrive-export/01"),
+            json!("boomdrive-export/"),
+            json!("boomdrive-export/2a"),
+            json!(1),
+        ] {
+            let text = json!({
+                "format": value,
+                "store": "timber_d1",
+                "class": "TimberStore",
+                "events": [],
+                "heads": [],
+            });
+            assert_eq!(
+                read_document(text.to_string().as_bytes()),
+                Err(format!(
+                    "its format is `{value}`, which is no format of a drive's export: a document \
+                     that this timber reads holds `\"format\": \"boomdrive-export/1\"`"
+                )),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn format_that_is_not_there_gives_the_member_to_hold() {
+        for text in [
+            r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[]}"#,
+            r#"{"format":null,"store":"timber_d1","class":"TimberStore","events":[],"heads":[]}"#,
+        ] {
+            assert_eq!(
+                read_document(text.as_bytes()),
+                Err(
+                    "it names no format: a document that this timber reads holds \
+                     `\"format\": \"boomdrive-export/1\"`"
+                        .to_string()
+                ),
+                "{text}"
+            );
+        }
     }
 
     /// The events numbered `from` to `to`, each naming the one before it.
@@ -1247,9 +1514,8 @@ mod tests {
         assert_eq!(proved(&document, &[stage()]).chain.at, Some(5));
     }
 
-    use timber_fakes::form::signed_in;
-    use timber_fakes::{FakeSigner, Form};
-    use timber_seams::{canonical, Revision};
+    use timber_fakes::{FakeSigner, Naming};
+    use timber_seams::Revision;
 
     use crate::events as store;
 
@@ -1274,14 +1540,17 @@ mod tests {
     fn no_step(number: u64) -> Event {
         as_written(
             number,
-            v2::ApplyStarted {
+            v1::ApplyStarted {
+                asked: None,
                 at: "2026-12-07T09:25:07Z".into(),
-                by: v2::ApplyStartedBy::Cloud,
-                channel: v2::Channel("stable".into()),
-                component: v2::Component("lib".into()),
-                index: v2::Digest(index(0).to_string()),
-                installation: v2::Installation("production".into()),
-                repository: v2::Repository("acme/app".into()),
+                by: v1::ApplyStartedBy::Cloud,
+                channel: v1::Channel("stable".into()),
+                component: v1::Component("lib".into()),
+                id: v1::Start("0194f3c2-7a10-7c3e-9b52-3d6f1a2b4c5d".into()),
+                index: v1::Digest(index(0).to_string()),
+                installation: v1::Installation("production".into()),
+                replaces: None,
+                repository: v1::Repository("acme/app".into()),
                 try_: 1,
                 wait_until: "2026-12-07T09:30:07Z".into(),
             },
@@ -1294,18 +1563,27 @@ mod tests {
         let fake = FakeSigner::new();
         let id = SignerId::new(signer);
         fake.hold(&id);
-        let claim = Claim {
-            subject: index.clone(),
-            kind,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body: json!({"of": index}),
+        let revision = Revision::new("4f2a9c1");
+        let claim = match kind {
+            ClaimKind::Link => timber_seams::Link {
+                index: index.clone(),
+                revision,
+                verdicts: vec![],
+            }
+            .claim(),
+            _ => Claim {
+                subject: index.clone(),
+                kind,
+                revision,
+                build: None,
+                body: json!({"of": index}),
+            },
         };
         fake.sign(&claim, &id).unwrap()
     }
 
     fn encoded(envelope: &Envelope) -> String {
-        STANDARD.encode(canonical(envelope))
+        envelope.to_string()
     }
 
     fn index(n: u8) -> Digest {
@@ -1369,6 +1647,7 @@ mod tests {
                 index: v1::Digest(of.to_string()),
                 link,
                 notes: None,
+                outputs: vec![],
                 repository: v1::Repository("acme/app".into()),
                 revision: v1::Revision("4f2a9c1".into()),
                 store: "registry, ghcr.io/acme/app".into(),
@@ -1552,6 +1831,7 @@ mod tests {
             checks: Vec::new(),
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
@@ -1811,7 +2091,10 @@ mod tests {
 
     #[test]
     fn answer_unreadable_document_leaves_the_rest() {
-        let bad = ExportDocument::read("boom_d1.json", b"{\"store\": \"boom_d1\"}");
+        let bad = ExportDocument::read(
+            "boom_d1.json",
+            br#"{"format": "boomdrive-export/1", "store": "boom_d1"}"#,
+        );
         let answer = verified(&[timber_export(), bad]);
         assert!(!answer.holds);
         let Err(SeamError::Unreadable(u)) = &answer.stores[0] else {
@@ -1822,7 +2105,7 @@ mod tests {
         assert!(u.said.as_ref().unwrap().contains("missing field"), "{u:?}");
         assert!(part(&answer, 1).holds);
         let json = serde_json::to_value(&answer).unwrap();
-        assert_eq!(json["stores"][0]["answer"], "unreadable", "{json}");
+        assert_eq!(json["stores"][0]["error"]["kind"], "unreadable", "{json}");
         assert_eq!(json["stores"][1]["answer"], "ok", "{json}");
     }
 
@@ -1855,15 +2138,44 @@ mod tests {
         let envelope = sealed(ClaimKind::PolicyChange, policy, signer);
         as_written(
             number,
-            v3::PolicySigned {
+            v1::PolicySigned {
                 branch: "main".into(),
-                digest: v3::Digest(envelope.digest().to_string()),
-                envelope: v3::Envelope(encoded(&envelope)),
-                policy: v3::Digest(policy.to_string()),
-                repository: v3::Repository("acme/app".into()),
-                revision: v3::Revision("4f2a9c1".into()),
+                digest: v1::Digest(envelope.digest().to_string()),
+                envelope: v1::Envelope(encoded(&envelope)),
+                policy: v1::Digest(policy.to_string()),
+                repository: v1::Repository("acme/app".into()),
+                revision: v1::Revision("4f2a9c1".into()),
+                offer: None,
+                channels: vec![v1::PolicySignedChannelsItem {
+                    channel: v1::Channel("stable".into()),
+                    component: v1::Component("lib".into()),
+                }],
+                installations: vec![],
             },
         )
+    }
+
+    /// The record of a policy's landing, signed by the repository's workflow,
+    /// is a step of the kind policy_landing about the policy it names.
+    #[test]
+    fn step_policys_landing_as_signed_holds() {
+        let envelope = sealed(ClaimKind::PolicyLanding, &index(9), "workflow");
+        let landed = as_written(
+            2,
+            v1::PolicyLanded {
+                branch: "main".into(),
+                digest: v1::Digest(envelope.digest().to_string()),
+                envelope: v1::Envelope(encoded(&envelope)),
+                policy: v1::Digest(index(9).to_string()),
+                repository: v1::Repository("acme/app".into()),
+                revision: v1::Revision("4f2a9c1".into()),
+            },
+        );
+        let document = timber(timber_log(1, 2, vec![landed]), Vec::new(), Vec::new());
+        let steps = read_steps(&document);
+        let step = step_of(&steps, 2);
+        assert_eq!(step.answer, Answer::Holds);
+        assert_eq!(step.kind, Some(ClaimKind::PolicyLanding));
     }
 
     /// A signed policy whose envelope, digest and policy hold is a step
@@ -1896,7 +2208,7 @@ mod tests {
         let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
         let steps = read_steps(&document);
         let step = step_of(&steps, 2);
-        assert_eq!(step.name, "v3.PolicySigned");
+        assert_eq!(step.name, "v1.PolicySigned");
         assert_eq!(
             step.answer,
             Answer::Fails(format!(
@@ -1919,7 +2231,7 @@ mod tests {
         let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
         let steps = read_steps(&document);
         let step = step_of(&steps, 2);
-        assert_eq!(step.name, "v3.PolicySigned");
+        assert_eq!(step.name, "v1.PolicySigned");
         assert_eq!(
             step.answer,
             Answer::Fails("its claim is of the kind promotion, not policy_change".into())
@@ -1927,15 +2239,22 @@ mod tests {
     }
 
     /// Each event of timber's store, as its schema names it, is a step the
-    /// check reads or an event that carries no claim, and nothing else is:
-    /// an event that a new version of the schema adds fails here until the
-    /// check reads it (a-gate-check-fails-what-it-cannot-read).
+    /// check reads, an event that carries no claim, or a carried run, which
+    /// it does not read, and nothing else is: an event that the schema gains
+    /// fails here until the check reads it (a-gate-check-fails-what-it-cannot-read).
     #[test]
     fn each_event_of_timbers_store_is_a_step_or_carries_no_claim() {
-        let mut read: Vec<&str> = [PROMOTED, REPORTED, PUBLISHED, POLICY_SIGNED]
-            .into_iter()
-            .chain(NO_CLAIM.iter().copied())
-            .collect();
+        let mut read: Vec<&str> = [
+            PROMOTED,
+            REPORTED,
+            PUBLISHED,
+            POLICY_SIGNED,
+            POLICY_LANDED,
+            v1::RunCarried::NAME,
+        ]
+        .into_iter()
+        .chain(NO_CLAIM.iter().copied())
+        .collect();
         read.sort_unstable();
         let mut written = store::NAMES.to_vec();
         written.sort_unstable();
@@ -1962,13 +2281,13 @@ mod tests {
 
     /// An event of a name under which timber's store writes no event fails
     /// as a step, named, and is never passed over: a signed policy under
-    /// the name `v1.PolicySigned`, which no version of the store's schema
-    /// holds, and an event of another store's
+    /// the name `v2.PolicySigned`, which the store's schema does not
+    /// hold, and an event of another store's
     /// (a-gate-check-fails-what-it-cannot-read).
     #[test]
     fn step_of_a_name_the_store_writes_no_event_under_fails_naming_it() {
         let misnamed = Event {
-            name: "v1.PolicySigned".into(),
+            name: "v2.PolicySigned".into(),
             ..policy_signed(2, &index(9), "chuck")
         };
         let other = Event {
@@ -1994,7 +2313,7 @@ mod tests {
         let fails = Answer::Fails("verify reads no event of timber's store by this name".into());
         assert_eq!(
             named,
-            [(2, "v1.PolicySigned", &fails), (3, "v1.Noted", &fails)]
+            [(2, "v2.PolicySigned", &fails), (3, "v1.Noted", &fails)]
         );
         assert!(steps
             .iter()
@@ -2002,9 +2321,8 @@ mod tests {
     }
 
     /// The export of a store holding, for each of two versions, its publish
-    /// with its link, `beta`'s move to it and `srv`'s report of it, what is
-    /// of the version `n` signed in the `n`th of `forms`.
-    fn export_in(forms: [Form; 2]) -> Document {
+    /// with its link, `beta`'s move to it and `srv`'s report of it.
+    fn export_of_two() -> Document {
         use timber_seams::{
             Asker, ChannelName, ComponentName, InstallationName, Link, Moved, Promotion, Satisfied,
             Version,
@@ -2014,7 +2332,7 @@ mod tests {
         signer.hold(&gate);
         let mut events: Vec<Event> = vec![];
         let mut before: Option<(Moved, Digest)> = None;
-        for (n, form) in (1..).zip(forms) {
+        for n in 1..=2_u8 {
             let revision = Revision::new(format!("{n:040x}"));
             let to = Moved {
                 version: Version::new(format!("0.{n}.0")),
@@ -2032,9 +2350,9 @@ mod tests {
                 to: to.clone(),
                 from: before.as_ref().map(|(at, _)| at.clone()),
                 predecessor: before.as_ref().map(|(_, digest)| digest.clone()),
-                asked_by: None,
-                asker: Some(Asker::Ci),
+                asker: Asker::Ci,
                 cause: None,
+                executor: None,
                 policy: Satisfied {
                     revision: revision.clone(),
                     claims: vec![],
@@ -2052,7 +2370,7 @@ mod tests {
                 at: 1_793_000_000 + u64::from(n),
                 credentials: BTreeMap::new(),
             };
-            let sign = |claim: &Claim| signed_in(form, || signer.sign(claim, &gate)).unwrap();
+            let sign = |claim: &Claim| signer.sign(claim, &gate).unwrap();
             let link = sign(&link);
             let moved = sign(&promotion.claim(revision.clone()));
             let report = sign(&report.claim(revision));
@@ -2103,6 +2421,7 @@ mod tests {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         };
         match steps_of(document, &[Box::new(signer)], &[gate]) {
             Steps::Checked(steps) => steps,
@@ -2110,34 +2429,83 @@ mod tests {
         }
     }
 
-    /// An export whose links, moves and reports are of both forms holds,
-    /// each step told by its signer, and a move follows the one before it
-    /// whatever form each is in.
+    /// An export's links, moves and reports hold, each step told by its
+    /// signer, and a move follows the one before it.
     #[test]
-    fn claim_form_an_export_of_both_forms_holds() {
-        use Form::{Before, Stays};
-        for forms in [[Before, Stays], [Stays, Before], [Stays, Stays]] {
-            let document = export_in(forms);
-            assert!(chain_of(&document).chain.answer.holds());
-            let steps = told_by_the_gate(&document);
-            assert_eq!(steps.len(), 6);
-            for step in &steps {
-                assert_eq!(step.answer, Answer::Holds, "{forms:?}: {step:?}");
-                assert_eq!(step.made_by, Some(SignerId::new("gate")));
-            }
-            assert_eq!(
-                steps.iter().map(|s| s.kind.unwrap()).collect::<Vec<_>>(),
-                [ClaimKind::Link, ClaimKind::Promotion, ClaimKind::Report].repeat(2)
-            );
-            assert_eq!(steps[4].predecessor, Some(Linked::Held(2)));
+    fn claim_form_an_exports_steps_hold() {
+        let document = export_of_two();
+        assert!(chain_of(&document).chain.answer.holds());
+        let steps = told_by_the_gate(&document);
+        assert_eq!(steps.len(), 6);
+        for step in &steps {
+            assert_eq!(step.answer, Answer::Holds, "{step:?}");
+            assert_eq!(step.made_by, Some(SignerId::new("gate")));
+        }
+        assert_eq!(
+            steps.iter().map(|s| s.kind.unwrap()).collect::<Vec<_>>(),
+            [ClaimKind::Link, ClaimKind::Promotion, ClaimKind::Report].repeat(2)
+        );
+        assert_eq!(steps[4].predecessor, Some(Linked::Held(2)));
+    }
+
+    /// `claim_of`'s step at event 2 of an export of `acme/app`, after a
+    /// report that names its repository.
+    fn step_naming(origin: &timber_seams::Origin) -> StepVerified {
+        let fake = FakeSigner::new();
+        fake.naming(Naming::Kept);
+        let gate = SignerId::new("gate");
+        fake.hold(&gate);
+        let claim = Claim {
+            subject: index(1),
+            kind: ClaimKind::Promotion,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: json!({}),
+        }
+        .naming(origin, None);
+        let envelope = fake.sign(&claim, &gate).unwrap();
+        let mut step = promoted(2, "stable", &index(1), None, "gate");
+        step.args["digest"] = json!(envelope.digest());
+        step.args["envelope"] = json!(encoded(&envelope));
+        let events = timber_log(1, 2, vec![reported(1, &index(1), "gate"), step]);
+        let steps = told_by_the_gate(&timber(events, vec![], vec![]));
+        assert_eq!(steps[0].answer, Answer::Holds);
+        steps[1].clone()
+    }
+
+    /// A step's claim names its event's repository whatever its case; one of another
+    /// repository, or that says that there is no address, fails naming both.
+    #[test]
+    fn names_of_a_step_are_held_to_its_events_repository() {
+        let at = |address: &str| timber_seams::Origin {
+            address: timber_seams::Address::parse(address),
+            branch: None,
+        };
+        let holds = Answer::Holds;
+        for own in [
+            "https://github.com/acme/app",
+            "https://git.acme.io/Acme/App",
+        ] {
+            assert_eq!(step_naming(&at(own)).answer, holds, "{own}");
+        }
+        for (origin, named) in [
+            (
+                at("https://github.com/acme/site"),
+                "https://github.com/acme/site",
+            ),
+            (timber_seams::Origin::NONE, "no address"),
+        ] {
+            let Answer::Fails(why) = step_naming(&origin).answer else {
+                panic!("a step that names {named} held")
+            };
+            assert!(why.contains(named) && why.contains("acme/app"), "{why}");
         }
     }
 
-    /// A claim in the form that stays about another index than its event
-    /// names fails its step alone.
+    /// A claim about another index than its event names fails its step alone.
     #[test]
     fn claim_form_a_step_about_another_index_fails() {
-        let mut document = export_in([Form::Before, Form::Stays]);
+        let mut document = export_of_two();
         document.events[5].args["index"] = json!(index(1));
         let steps = told_by_the_gate(&document);
         let Answer::Fails(why) = &steps[5].answer else {
@@ -2145,5 +2513,55 @@ mod tests {
         };
         assert!(why.contains(index(1).as_str()), "{why}");
         assert!(steps[..5].iter().all(|s| s.answer.holds()));
+    }
+
+    /// `wire`'s fields, each after its length, as OpenSSH writes a key.
+    fn openssh(kind: &str, key: &[u8]) -> String {
+        let mut wire = Vec::new();
+        for field in [kind.as_bytes(), key] {
+            wire.extend_from_slice(&(field.len() as u32).to_be_bytes());
+            wire.extend_from_slice(field);
+        }
+        format!("{kind} {}", STANDARD.encode(&wire))
+    }
+
+    #[test]
+    fn a_head_key_is_read_from_its_openssh_line_with_a_comment_or_none() {
+        let key = signer(STAGE, "boomdrive.dev/timber/d1").0;
+        let line = openssh("ssh-ed25519", &note_bytes());
+        assert_eq!(head_key(&line), Ok(key));
+        assert_eq!(head_key(&format!("{line} delta")), Ok(key));
+        let other = head_key("ecdsa-sha2-nistp256 AAAAE2VjZHNh").unwrap_err();
+        assert!(other.contains("ecdsa-sha2-nistp256"), "{other}");
+        assert!(head_key("ssh-ed25519 AAAA").is_err());
+        assert!(head_key("ssh-ed25519").is_err());
+        let short = openssh("ssh-ed25519", &note_bytes()[..31]);
+        assert!(head_key(&short).unwrap_err().contains("31 bytes"));
+    }
+
+    /// The 32 bytes of the public half of the key made from [`STAGE`].
+    fn note_bytes() -> [u8; 32] {
+        ed25519_dalek::SigningKey::from_bytes(&STAGE)
+            .verifying_key()
+            .to_bytes()
+    }
+
+    /// A checkpoint's text, once signed under its origin, reads back by
+    /// `read_head` to its size and root, signed by its key (store-heads: A
+    /// head's checkpoint is a signed note of its store's origin).
+    #[test]
+    fn a_checkpoints_text_signed_reads_back_to_its_size_and_root() {
+        let origin = "boomdrive.dev/timber/d1";
+        let root = chain_of(&document(run(1, 3), Vec::new())).roots[&3];
+        let text = checkpoint_text(origin, 3, root);
+        assert_eq!(text, format!("{origin}\n3\n{}\n", STANDARD.encode(root.0)));
+        let (key, _) = signer(STAGE, origin);
+        let read = read_head(&signed(&text, STAGE, origin), origin, &[key]);
+        assert_eq!(read.size, Some(3));
+        assert_eq!(read.root, Some(root));
+        assert_eq!(read.signed, Ok(()));
+        let unsigned = read_head(&signed(&text, OTHER, origin), origin, &[key]);
+        assert_eq!(unsigned.size, Some(3));
+        assert!(unsigned.signed.is_err(), "{unsigned:?}");
     }
 }

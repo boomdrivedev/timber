@@ -34,12 +34,7 @@ takes prereleases as well as releases (37, 83, 125, 131,
 
 #### Scenario: A following channel that is bound
 
-- **WHEN** a policy file declares a channel naming `bound_to` and `prereleases = true`
-- **THEN** the channels answer is unreadable naming the channel's table, and no channel of it is listed
-
-#### Scenario: A channel spelled as before
-
-- **WHEN** a policy file declares a channel with `on_each_publish = true`
+- **WHEN** a policy file declares a channel naming `promotes_from` and `prereleases = true`
 - **THEN** the channels answer is unreadable naming the channel's table, and no channel of it is listed
 
 ### Requirement: A channel is its component and its name
@@ -150,7 +145,7 @@ amended at boomdrivedev/blueprints b1267d7, 131 as amended at 1ae1cc5).
 ### Requirement: The same line overrides a given
 
 A key the repository writes in a given channel's table SHALL replace
-the fragment's key: `policy` its promotion policy; `bound_to` its
+the fragment's key: `policy` its promotion policy; `promotes_from` its
 binding; `prereleases` whether an auto channel bound to no other takes
 prereleases; `require` SHALL add claims, asked after those each version
 requires; and `approvers` SHALL narrow who may sign a person's move of a
@@ -164,7 +159,7 @@ manual channel (C.10). No line SHALL widen who signs
 
 #### Scenario: stable bound to alpha
 
-- **WHEN** `[channels.alpha]` is written and `[channels.stable]` names `bound_to = "alpha"`
+- **WHEN** `[channels.alpha]` is written and `[channels.stable]` names `promotes_from = "alpha"`
 - **THEN** `stable` is listed manual and bound to `alpha`, and its policy names `alpha` as the channel it is bound to
 
 #### Scenario: beta made a promotion alone
@@ -184,7 +179,7 @@ manual channel (C.10). No line SHALL widen who signs
 
 #### Scenario: A cycle of bindings
 
-- **WHEN** `[channels.beta]` names `bound_to = "stable"` while `stable` is bound to `beta`
+- **WHEN** `[channels.beta]` names `promotes_from = "stable"` while `stable` is bound to `beta`
 - **THEN** the channels are unreadable naming a table of the cycle
 
 ### Requirement: Who may ask for a channel
@@ -249,7 +244,7 @@ SHALL be unreadable naming its table (C.10).
 
 #### Scenario: A line under prod that rebinds it
 
-- **WHEN** `[channels.prod]` names `bound_to = "beta"` while the manual installation `prod` names `stable`
+- **WHEN** `[channels.prod]` names `promotes_from = "beta"` while the manual installation `prod` names `stable`
 - **THEN** the channels are unreadable naming `[channels.prod]`
 
 #### Scenario: The policy of a channel an after makes that soaks
@@ -348,13 +343,12 @@ it is written on the installation (C.10).
 
 ### Requirement: A given channel's promoters sign the policy's moves of it
 
-The policy for a channel the givens hold and the table in force lists
-SHALL name as its promoters, who sign the policy's moves of it, the
-signers `[signers]` lets claim a promotion, a key among them standing
-for main's CI job (`a-channel-move-is-signed-by-whoever-makes-it`),
-whatever a line under the channel names; a policy's move of it signed by
-any other signer SHALL be refused naming the promotion and those signers
-(9, 116).
+The policy for a channel the givens hold and the table in force lists SHALL
+name as its promoters, who sign the policy's moves of it, the signers
+`[signers]` lets claim a promotion, a computer's key among them as a
+workflow's identity is (`a-channel-move-is-signed-by-whoever-makes-it`),
+whatever a line under the channel names. A policy's move of it signed by any
+other signer SHALL be refused naming the promotion and those signers (9, 116).
 
 #### Scenario: Main's CI job moves beta
 
@@ -365,6 +359,11 @@ any other signer SHALL be refused naming the promotion and those signers
 
 - **WHEN** `[signers]` lets `main` alone claim a promotion, `[channels.beta]` requires a verdict signed by `laptop`, and `timber follow` signing as `laptop` runs on a published version
 - **THEN** `beta`'s move is refused naming the promotion and `main`, and nothing is appended
+
+#### Scenario: A computer's key moves beta
+
+- **WHEN** the policy file names `studio` by its host key with kinds `provenance` and `promotion` and writes no channel, and `timber follow` signing as `studio` runs on a version that `studio` published
+- **THEN** `beta` moves, and its promotion claim is made by `studio`, naming `ci` as its asker's kind
 
 ### Requirement: The policy's move and the drive store learn a channel through the answer
 

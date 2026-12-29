@@ -3,9 +3,9 @@
 //! nothing and answers the same index, over a scratch repository that
 //! sluice gates and whose builds moon runs, read as landed from the
 //! landing commit sluice wrote
-//! (timber-reads-each-landing-from-its-landing-commit-alone), the landing pushed from the
-//! candidate's place by the branch's `[tests] release` command, which
-//! sluice runs there once it has landed, and then published as a landing
+//! (timber-reads-each-landing-from-its-landing-commit-alone), the files of
+//! the run and its signed result pushed by the policy's `[cache] push`,
+//! which ends the run, and then published as a landing
 //! host's driver publishes it, then a second clone with a copy of the
 //! layout and no key verifying what the laptop published
 //! (the-host-binds-its-seams-in-one-file,
@@ -26,13 +26,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use scratch::gate::{link_outputs, release_push, Gate, LINK_OUTPUTS, SIGNER};
+use scratch::gate::{named_results, run_push, Gate, SIGNER};
 use scratch::recorder::Recorder;
 use scratch::{git_command, moon_workspace, policy_file, ssh_keygen, Repo, Scratch, Task};
 use serde_json::{json, Value};
 use timber_command::profiles::store::layout::Layout;
 use timber_core::Provenance;
-use timber_seams::{Claim, Digest, DriveStore, Store};
+use timber_seams::{result_name, Claim, Digest, DriveStore, Store};
 
 /// The identity the laptop signs as.
 const LAPTOP: &str = "laptop";
@@ -63,15 +63,13 @@ impl Host {
         host
     }
 
-    /// The release command that pushes the landing from the place sluice
-    /// releases, as this host, writing the push's answer to `out`.
-    fn release(&self, out: &Path) -> String {
-        let env = [
-            ("HOME", self.home.as_path()),
+    /// The push that ends each run of sluice's on this host.
+    fn push(&self) -> String {
+        run_push(&[
+            ("HOME", &self.home),
             ("XDG_CONFIG_HOME", &self.config),
             ("XDG_STATE_HOME", &self.state),
-        ];
-        release_push(&env, out)
+        ])
     }
 
     /// The drive store of the records of the repository at `repo` in the drive
@@ -189,25 +187,21 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// The scratch world: a repository sluice gates, the laptop's host, its
-/// key, the revision sluice landed, and what the push the release ran in
-/// the candidate's place answered.
+/// key and the revision sluice landed.
 struct Laptop {
     scratch: Scratch,
     host: Host,
     layout: PathBuf,
     landed: String,
-    pushed: Value,
 }
 
 /// The repository's moon tasks, the image's archive and a policy file
 /// naming the outputs and their projections with `tables` after them,
 /// committed and pushed, and sluice gating `main` on both tasks, its
-/// landing's verdicts signed by `recorder`'s key for [`SIGNER`], its
-/// places' moon outputs linked where the repository's own are, and its
-/// release command `release`, which pushes from the place the landing's
-/// checks ran in
-/// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
-fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str, release: &str) -> Gate {
+/// landing's verdicts signed by `recorder`'s key for [`SIGNER`], and each
+/// run ended by `push`
+/// (a-run-ends-with-the-push-of-its-cache-entries).
+fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str, push: &str) -> Gate {
     let repo = &scratch.repo;
     // The shared history the version's name is claimed in
     // (the-version-is-derived-and-claimed-before-anything-is-packed).
@@ -242,23 +236,7 @@ fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str, release: &str) ->
     );
     repo.commit("feat: the notes and the image");
     repo.push();
-    let gate = Gate::with_release(
-        scratch,
-        recorder,
-        &OUTPUTS.map(|(_, task, _)| task),
-        &LINK_OUTPUTS,
-        release,
-    );
-    link_outputs(&repo.path);
-    gate
-}
-
-/// What the push the release ran answered for `landed`, once sluice has
-/// released the candidate's place.
-fn pushed_by_the_release(gate: &Gate, answer: &Path, landed: &str) -> Value {
-    gate.stepped_until(answer, |json| {
-        json["value"]["revision"] == landed || json["answer"] != "ok"
-    })
+    Gate::new(scratch, recorder, &OUTPUTS.map(|(_, task, _)| task), push)
 }
 
 impl Laptop {
@@ -292,7 +270,6 @@ impl Laptop {
              [landing]\nsluice = {{ remote = \"origin\" }}\n\n\
              [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n"
         ));
-        let answer = scratch.path().join("pushed.json");
         let gate = gated(
             &scratch,
             &recorder,
@@ -304,16 +281,14 @@ impl Laptop {
                 recorder.public_key(SIGNER),
                 checks.join(", ")
             ),
-            &host.release(&answer),
+            &host.push(),
         );
         let landed = gate.land("x", &[("notes/x.txt", "x")]);
-        let pushed = pushed_by_the_release(&gate, &answer, &landed);
         Laptop {
             scratch,
             host,
             layout,
             landed,
-            pushed,
         }
     }
 
@@ -346,16 +321,21 @@ fn published(json: &Value) -> &Value {
 #[test]
 fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() {
     let laptop = Laptop::new();
-    let pushed = &laptop.pushed;
-    assert_eq!(pushed["answer"], "ok", "{pushed}");
-    assert_eq!(
-        pushed["value"]["revision"],
-        laptop.landed.as_str(),
-        "{pushed}"
-    );
-    let entries = pushed["value"]["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), OUTPUTS.len(), "{pushed}");
-    assert!(entries.iter().all(|e| e["answer"] == "ok"), "{pushed}");
+    // The run's push wrote the file of each task and then the run's signed
+    // result, which the landing commit names for each.
+    let results = named_results(&laptop.scratch.repo, &laptop.landed);
+    let checks: Vec<&str> = results.iter().map(|(check, _)| check.as_str()).collect();
+    let mut tasks = OUTPUTS.map(|(_, task, _)| task);
+    tasks.sort_unstable();
+    assert_eq!(checks, tasks);
+    let pushed = Layout::open(&laptop.layout).expect("the run's push made the layout");
+    for (check, digest) in &results {
+        assert_eq!(
+            pushed.resolve(&result_name(digest)).as_ref(),
+            Ok(digest),
+            "{check}"
+        );
+    }
 
     // The landed revision offered, each artifact with its provenance
     // signed by the laptop and sluice's verdicts carried in it.
@@ -381,7 +361,7 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
         BTreeSet::from([("file", "notes"), ("image", "image")]),
         "{first}"
     );
-    let layout = Layout::open(&laptop.layout).expect("the publish made the layout");
+    let layout = Layout::open(&laptop.layout).expect("the layout is there");
     for artifact in artifacts {
         let digest = Digest::parse(artifact["digest"].as_str().unwrap()).unwrap();
         let claims = artifact["claims"].as_array().unwrap();

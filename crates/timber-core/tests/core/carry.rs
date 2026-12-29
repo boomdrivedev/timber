@@ -46,7 +46,7 @@ fn stable() -> ChannelId {
 fn sealed(claim: &Claim) -> Envelope {
     Envelope::signed(
         IN_TOTO,
-        claim.payload(),
+        crate::world::at_app(claim.clone()).payload(),
         Signature {
             signer: SignerId::new("gate"),
             keyid: String::new(),
@@ -57,7 +57,7 @@ fn sealed(claim: &Claim) -> Envelope {
 }
 
 /// The version `v<version>` published into `store`: one artifact with a
-/// provenance, the index with an acceptance, named; its index.
+/// provenance, the index with a link, named; its index.
 fn published(store: &FakeStore, version: &str) -> Digest {
     published_as(store, &name(version), version)
 }
@@ -105,7 +105,7 @@ fn published_as(store: &FakeStore, named: &Name, version: &str) -> Digest {
         .unwrap()
         .digest;
     store
-        .attach(&index, &claim(&index, ClaimKind::Acceptance))
+        .attach(&index, &claim(&index, ClaimKind::Link))
         .unwrap();
     store.name(named, &index, None).unwrap();
     index
@@ -142,9 +142,9 @@ fn promoted(
         },
         from: from.clone(),
         predecessor: predecessor.clone(),
-        asked_by: Some(SignerId::new("gate")),
-        asker: None,
+        asker: timber_seams::Asker::Ci,
         cause: None,
+        executor: None,
         policy: Satisfied {
             revision: Revision::new("4f2a9c1"),
             claims: vec![],
@@ -545,7 +545,7 @@ fn in_force(world: &World, channel: &ChannelId) {
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },

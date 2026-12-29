@@ -32,18 +32,19 @@
 //! of the repository's own spaces, as its binding answered the repository,
 //! and reads the artifact and upstream spaces as any store does.
 //!
-//! The bound build profile's cache repository is listed and its entries
-//! removed one by one
+//! The bound build profile's cache repository, and after it `cache/runs`,
+//! the signed results' own, are listed and their entries removed one by one
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed): each
 //! tag's cache manifest read for the bytes it names and the moment it was
-//! put, none where it carries none, and a removal checking the tag's cache
-//! manifest names the bytes given before deleting that manifest by its
-//! digest, which takes every tag at it, so the name alone goes and the
-//! bytes stay for the registry to collect once nothing names them. Nothing
-//! outside the cache repository is listed or deleted, nor any untagged
-//! manifest, nor a tag at any other manifest; the listing and the removal
-//! read no mark and ask nothing of the repository's own, cache entries
-//! being no history
+//! put, none where it carries none. A removal reads the tag's cache manifest
+//! right before, holds it to the bytes and the moment that were listed, and
+//! deletes that manifest by its own digest, which takes every tag at it. A
+//! later push writes another manifest, so a removal takes nothing of one;
+//! the name alone goes, and the bytes stay for the registry to collect once
+//! nothing names them. Nothing outside these two repositories is listed or
+//! deleted, nor any untagged manifest, nor a tag at any other manifest; the
+//! listing and the removal read no mark and ask nothing of the repository's
+//! own, cache entries being no history
 //! (the-registry-store-on-githubs-registry-asks-to-pull-and-push,
 //! a-moved-repositorys-first-publish-carries-its-history).
 //!
@@ -52,8 +53,8 @@
 //! GitHub's REST API, the one service beside the registry this profile
 //! speaks to, and no code outside it names
 //! (the-core-names-no-outside-system): the root's namespace read once as
-//! an organization's or a user's, the cache repository's package's
-//! versions read page by page for the one the cache manifest's digest
+//! an organization's or a user's, the versions of the package that the
+//! repository is read page by page for the one the cache manifest's digest
 //! names, and that version deleted by its id, with the token the host's
 //! Docker credential for the registry holds, reached at use
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
@@ -79,9 +80,9 @@
 //! repository's own, whatever build profile is bound, as the tag that its
 //! name says, `sha256-` and the hex of its bytes' digest. A referrers tag has
 //! that shape too, which no other name may take; the repository holds no
-//! attestation, so there the tag is only ever a result's. No build profile
-//! is named `runs`, and no listing or removal of a build's entries reaches
-//! that repository.
+//! attestation, so there the tag is only ever a result's, and a tag of any
+//! other shape is listed unreadable and never removed. No build profile is
+//! named `runs`.
 //!
 //! The store never makes a repository. A loopback host is spoken to over
 //! plain HTTP, as Docker speaks to one, and every other over HTTPS. A
@@ -116,14 +117,14 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Deserialize;
 use timber_seams::{
-    moved_name, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, MovedTo, Name,
-    Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Version, Why,
-    REPOSITORY_COMPONENT, RUNS,
+    cache_name, moved_name, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest,
+    MovedTo, Name, Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store,
+    Version, Why, REPOSITORY_COMPONENT, RUNS,
 };
 use ureq::http::{Method, StatusCode};
 
 use super::oci::{
-    self, Descriptor, Names, Naming, Referrers, EMPTY_JSON, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
+    self, Descriptor, Naming, Referrers, EMPTY_JSON, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
 };
 use super::{End, SignIn};
 use client::{encoded, Address, Answered, Client};
@@ -137,6 +138,9 @@ const CACHE_SPACE: &str = "cache";
 /// The repository beside the build profiles' own that the signed results of
 /// runs are in, so no build profile has this name.
 const RUNS_SPACE: &str = "runs";
+
+/// What [`RUNS_SPACE`]'s repository holds, as a refusal names it.
+const RESULTS: &str = "the signed results of runs";
 
 /// What a manifest request accepts: timber's two manifest types.
 const MANIFESTS: &str = "application/vnd.oci.image.manifest.v1+json, \
@@ -951,7 +955,7 @@ impl Registry {
         digest: &Digest,
         size: u64,
     ) -> SeamResult<Vec<u8>> {
-        let bytes = oci::cache(&Names::BEFORE, digest, size, name, (self.clock)());
+        let bytes = oci::cache(digest, size, name, (self.clock)());
         let at = Digest::of(&bytes);
         if self.manifest_head(repository, at.as_str())?.is_none() {
             self.put_bytes_in(repository, EMPTY_JSON)?;
@@ -1156,21 +1160,10 @@ impl Registry {
                 space: Space::Artifact,
             });
         }
-        if let Some(result) = name.as_str().strip_prefix(RUNS) {
-            if !tag::is_referrers(result) {
-                return Err(SeamError::refused(
-                    &self.source,
-                    Why::Said,
-                    Some(format!(
-                        "{name} is no signed result's name, which is {RUNS}sha256- and 64 \
-                         lowercase hex digits"
-                    )),
-                ));
-            }
+        if let Some(tag) = self.result_tag(name)? {
             return Ok(Place {
-                repository: self
-                    .under_own(&[CACHE_SPACE, RUNS_SPACE], "the signed results of runs")?,
-                tag: result.into(),
+                repository: self.under_own(&[CACHE_SPACE, RUNS_SPACE], RESULTS)?,
+                tag,
                 space: Space::Cache,
             });
         }
@@ -1216,6 +1209,23 @@ impl Registry {
         })
     }
 
+    /// The tag of `cache/runs` that `name`, a signed result's, is; none for a
+    /// name outside that space, and refused naming one in it that is no
+    /// result's.
+    fn result_tag(&self, name: &Name) -> SeamResult<Option<String>> {
+        match name.as_str().strip_prefix(RUNS) {
+            Some(result) if !tag::is_referrers(result) => Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(format!(
+                    "{name} is no signed result's name, which is {RUNS}sha256- and 64 lowercase \
+                     hex digits"
+                )),
+            )),
+            result => Ok(result.map(String::from)),
+        }
+    }
+
     /// The bound build profile's cache repository, `cache/<build>` under
     /// the repository's own; none where the store is bound for none.
     fn cache_repository(&self) -> SeamResult<Option<String>> {
@@ -1231,14 +1241,10 @@ impl Registry {
     }
 
     /// The bound build profile's cache repository, as its entries are
-    /// listed and removed: under the repository's own as the binding
-    /// answered it, with no mark read, since cache entries are no history
-    /// (a-moved-repositorys-first-publish-carries-its-history); the
-    /// binding's answer where the store is bound for no repository, and
-    /// refused where it is bound for no build profile
+    /// listed and removed; refused where the store is bound for no build
+    /// profile
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_space(&self) -> SeamResult<String> {
-        let own = self.own.as_deref().map_err(Clone::clone)?;
         let Some(build) = self.build.as_deref() else {
             return Err(SeamError::refused(
                 &self.source,
@@ -1250,13 +1256,65 @@ impl Registry {
                 ),
             ));
         };
-        tag::repository(
-            &self.host,
-            own,
-            &[CACHE_SPACE, build],
-            &format!("the cache of the build profile {build}"),
-        )
-        .map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
+        self.unread_space(build, &format!("the cache of the build profile {build}"))
+    }
+
+    /// The repository `cache/<space>`, which holds what `held` names, as its
+    /// entries are listed and removed: under the repository's own as the
+    /// binding answered it, with no mark read, since cache entries are no
+    /// history (a-moved-repositorys-first-publish-carries-its-history); the
+    /// binding's answer where the store is bound for no repository.
+    fn unread_space(&self, space: &str, held: &str) -> SeamResult<String> {
+        let own = self.own.as_deref().map_err(Clone::clone)?;
+        tag::repository(&self.host, own, &[CACHE_SPACE, space], held)
+            .map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
+    }
+
+    /// Every tag of `repository`, one of the two that hold cache entries,
+    /// page by page as the registry's `Link` header leads; none where the
+    /// registry holds no such repository, and unreadable naming a page after
+    /// the first that is not found. Beside a tag that holds the registry's
+    /// credential, as written or as read, the words that stand for it.
+    fn cache_tags(&self, repository: &str) -> SeamResult<Vec<(String, Option<String>)>> {
+        #[derive(Deserialize)]
+        struct Tags {
+            #[serde(default)]
+            tags: Option<Vec<String>>,
+        }
+        let mut url = self.url_in(repository, "tags/list");
+        let mut tags = Vec::new();
+        let mut first = true;
+        loop {
+            let answered = self.send(repository, Method::GET, &url, &[], None)?;
+            match answered.status {
+                StatusCode::OK => {}
+                StatusCode::NOT_FOUND if first => return Ok(tags),
+                StatusCode::NOT_FOUND => {
+                    return Err(self.unread(
+                        &url,
+                        format!(
+                            "{}/{repository} answered a page of its tag list and then not the \
+                             next, so its cache entries were not all read: {}",
+                            self.host,
+                            answered.words()
+                        ),
+                    ))
+                }
+                _ => return Err(self.other(&url, &answered)),
+            }
+            let page: Tags = answered.json().map_err(|words| self.unread(&url, words))?;
+            for written in page.tags.unwrap_or_default() {
+                let withheld = answered
+                    .withheld_in(&written)
+                    .or_else(|| answered.withheld_in(&tag::read(&written)?));
+                tags.push((written, withheld));
+            }
+            match self.client.next_page(&answered)? {
+                Some(next) => url = next,
+                None => return Ok(tags),
+            }
+            first = false;
+        }
     }
 
     /// The answer that holds the manifest `tag` of `repository` names; none
@@ -1307,6 +1365,21 @@ impl Registry {
         };
         let at = answered.cache_pushed().map_err(unreadable)?;
         Ok(Pushed { digest, at })
+    }
+
+    /// `entry` of `repository` as a listing answers it: where it is no entry
+    /// and `withheld` stands for its tag, in those words, since its own name
+    /// the tag.
+    fn as_listed(
+        &self,
+        repository: &str,
+        entry: SeamResult<Pushed>,
+        withheld: Option<String>,
+    ) -> SeamResult<Pushed> {
+        entry.map_err(|not| match withheld {
+            Some(words) => self.unnamed_entry(repository, not, words),
+            None => not,
+        })
     }
 
     /// `not`, the answer of an entry of `repository` whose tag holds the
@@ -1676,8 +1749,7 @@ impl Registry {
     }
 
     /// The attestation of `subject` held in `repository`, which holds the
-    /// subject: nothing put where the repository holds it under either set
-    /// of names, `referrer` or `other`, and otherwise `referrer`, its
+    /// subject: nothing put where the repository holds it, and otherwise its
     /// config and layer put, the referrer put by its digest, and listed in
     /// the subject's referrers tag where the put answers no `OCI-Subject`;
     /// where one is held already, that one listed in the tag where the
@@ -1688,19 +1760,16 @@ impl Registry {
         repository: &str,
         subject: &Digest,
         referrer: &oci::Referrer,
-        other: &oci::Referrer,
     ) -> SeamResult<bool> {
         let descriptor = referrer.descriptor();
-        for held in [&descriptor, &other.descriptor()] {
-            if self
-                .manifest_head(repository, held.digest.as_str())?
-                .is_some()
-            {
-                return Ok(match self.referrers_api(repository, subject)? {
-                    Some(_) => true,
-                    None => !self.tag_referrer(repository, subject, held)?,
-                });
-            }
+        if self
+            .manifest_head(repository, descriptor.digest.as_str())?
+            .is_some()
+        {
+            return Ok(match self.referrers_api(repository, subject)? {
+                Some(_) => true,
+                None => !self.tag_referrer(repository, subject, &descriptor)?,
+            });
         }
         self.put_bytes_in(repository, &referrer.config)?;
         self.put_bytes_in(repository, &referrer.layer)?;
@@ -1889,8 +1958,8 @@ impl Registry {
         }
     }
 
-    /// The referrers of `subject` in `repository` of an envelope's type,
-    /// of either set of names, as the referrers API answers them, every
+    /// The referrers of `subject` in `repository` that hold a claim of
+    /// timber's, as the referrers API answers them, every
     /// page of it; none where the registry answers no referrers API. The
     /// request names no type, since a registry may answer the one type
     /// asked for alone.
@@ -2013,7 +2082,7 @@ impl Registry {
                 ),
             ));
         };
-        serde_json::from_slice(&bytes).map_err(|e| {
+        Envelope::read(&bytes).map_err(|e| {
             self.unread(
                 &self.url_in(repository, &format!("blobs/{}", layer.digest)),
                 e.to_string(),
@@ -2056,18 +2125,13 @@ impl Store for Registry {
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let own = self.own()?;
         let component = self.component_of(manifest)?;
-        let written = oci::write(
-            manifest,
-            &Names::BEFORE,
-            &self.source,
-            &self.size_in(own, manifest),
-        )?;
+        let written = oci::write(manifest, &self.source, &self.size_in(own, manifest))?;
         self.put_written(own, component, written)
     }
 
-    /// The manifest written under the set of names whose bytes are
-    /// `digest`'s, and held as [`Registry::put_artifact`] holds one;
-    /// refused before anything is put where neither set's are.
+    /// The manifest written and held as [`Registry::put_artifact`] holds
+    /// one; refused before anything is put where its bytes are not
+    /// `digest`'s.
     fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
         let own = self.own()?;
         let component = self.component_of(manifest)?;
@@ -2086,7 +2150,7 @@ impl Store for Registry {
     /// upstream space's repository is among those it was reached in, and
     /// a claim on it is written there too
     /// (timber-reads-public-packages-through-a-pull-through-cache). Each is written only
-    /// where the attestation is missing under either set of names, and listed in the subject's
+    /// where the attestation is missing, and listed in the subject's
     /// referrers tag where the registry answers the push with no
     /// `OCI-Subject`. Held already only where every holder held it, so an
     /// attach again after one that failed partway writes what the first
@@ -2113,8 +2177,7 @@ impl Store for Registry {
             artifact_type: None,
             annotations: Default::default(),
         };
-        let referrer = oci::referrer(described.clone(), attestation, &Names::BEFORE);
-        let other = oci::referrer(described, attestation, &Names::TIMBER);
+        let referrer = oci::referrer(described, attestation);
         let mut held_already = true;
         let mut asked: Vec<&String> = Vec::new();
         for repository in &holders {
@@ -2127,7 +2190,7 @@ impl Store for Registry {
             {
                 continue;
             }
-            held_already &= self.attach_in(repository, subject, &referrer, &other)?;
+            held_already &= self.attach_in(repository, subject, &referrer)?;
         }
         Ok(Put {
             digest: attestation.digest(),
@@ -2135,9 +2198,8 @@ impl Store for Registry {
         })
     }
 
-    /// Every envelope a referrer of an envelope's type holds for `digest`,
-    /// each once though it is held under both sets of names, in the repository a read finds it in, from the referrers
-    /// API or, where the registry answers none, the referrers tag;
+    /// Every envelope that a claim of timber's holds for `digest`, in the
+    /// repository a read finds it in, from the referrers API or, where the registry answers none, the referrers tag;
     /// another tool's referrers are never answered, and bytes, which
     /// attach never makes a subject, have none.
     fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
@@ -2148,14 +2210,10 @@ impl Store for Registry {
                 None => Err(SeamError::absent(&self.source, digest.to_string())),
             };
         };
-        let mut envelopes: Vec<Envelope> = Vec::new();
-        for referrer in self.referrers(&repository, digest)? {
-            let envelope = self.envelope(&repository, &referrer)?;
-            if !envelopes.contains(&envelope) {
-                envelopes.push(envelope);
-            }
-        }
-        Ok(envelopes)
+        self.referrers(&repository, digest)?
+            .iter()
+            .map(|referrer| self.envelope(&repository, referrer))
+            .collect()
     }
 
     /// The name's tag read first and moved only from `expected`, by that
@@ -2232,6 +2290,19 @@ impl Store for Registry {
             .ok_or_else(|| SeamError::absent(&self.source, digest.to_string()))
     }
 
+    /// The manifest held under `digest` as the registry sends it, or the
+    /// blob, asked of the repositories that [`Store::read`] asks, in its
+    /// order.
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        let bytes_in = |repository: &str| match self.manifest(repository, digest)? {
+            Some((bytes, _)) => Ok(Some(bytes)),
+            None => self.blob(repository, digest),
+        };
+        self.find(digest, bytes_in)?
+            .map(|(_, bytes)| bytes)
+            .ok_or_else(|| SeamError::absent(&self.source, digest.to_string()))
+    }
+
     /// The versions of `name` of `ecosystem`, each tag of the name's
     /// repository read back but its index's referrers tag, which
     /// `tag::of` gives no name, every page of its tag list followed; the
@@ -2303,106 +2374,86 @@ impl Store for Registry {
     }
 
     /// A cache entry for each tag of the bound build profile's cache
-    /// repository, read page by page as the registry's `Link` header
-    /// leads, a subject's referrers tag passed over; each its cache
-    /// manifest's bytes and moment, or its own answer where the tag names
-    /// another manifest or one that cannot be read
+    /// repository, a subject's referrers tag passed over, and then a signed
+    /// result for each tag of `cache/runs`; each its cache manifest's bytes
+    /// and moment, or its own answer where the tag names another manifest or
+    /// one that cannot be read, or is in `cache/runs` and no result's
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// A page that was read is listed whatever text it holds, and an entry's
     /// own answer names no tag that holds the registry's credential.
     /// A repository the registry does not hold lists none.
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
-        #[derive(Deserialize)]
-        struct Tags {
-            #[serde(default)]
-            tags: Option<Vec<String>>,
-        }
         let repository = self.cache_space()?;
-        let mut url = self.url_in(&repository, "tags/list");
         let mut entries = Vec::new();
-        let mut first = true;
-        loop {
-            let answered = self.send(&repository, Method::GET, &url, &[], None)?;
-            match answered.status {
-                StatusCode::OK => {}
-                StatusCode::NOT_FOUND if first => return Ok(entries),
-                StatusCode::NOT_FOUND => {
-                    return Err(self.unread(
-                        &url,
-                        format!(
-                            "{}/{repository} answered a page of its tag list and then not the \
-                             next, so its cache entries were not all read: {}",
-                            self.host,
-                            answered.words()
-                        ),
-                    ))
-                }
-                _ => return Err(self.other(&url, &answered)),
+        for (written, withheld) in self.cache_tags(&repository)? {
+            if tag::is_referrers(&written) {
+                continue;
             }
-            let page: Tags = answered.json().map_err(|words| self.unread(&url, words))?;
-            for written in page.tags.unwrap_or_default() {
-                if tag::is_referrers(&written) {
-                    continue;
-                }
-                let build = tag::read(&written).unwrap_or_else(|| written.clone());
-                let entry = self.cache_entry(&repository, &written).map_err(|not| {
-                    // Its words name the tag, which is the page's text.
-                    let withheld = answered.withheld_in(&written);
-                    match withheld.or_else(|| answered.withheld_in(&build)) {
-                        Some(words) => self.unnamed_entry(&repository, not, words),
-                        None => not,
-                    }
-                });
-                entries.push((BuildId::new(build), entry));
-            }
-            match self.client.next_page(&answered)? {
-                Some(next) => url = next,
-                None => return Ok(entries),
-            }
-            first = false;
+            let build = BuildId::new(tag::read(&written).unwrap_or_else(|| written.clone()));
+            let entry = self.cache_entry(&repository, &written);
+            entries.push((build, self.as_listed(&repository, entry, withheld)));
         }
+        let results = self.unread_space(RUNS_SPACE, RESULTS)?;
+        for (written, withheld) in self.cache_tags(&results)? {
+            let result = if tag::is_referrers(&written) {
+                self.cache_entry(&results, &written)
+            } else {
+                Err(SeamError::unreadable(
+                    &self.source,
+                    format!("the tag {written} of {}/{results}", self.host),
+                    Some("a signed result's tag is sha256- and 64 lowercase hex digits".into()),
+                ))
+            };
+            let result = self.as_listed(&results, result, withheld);
+            entries.push((BuildId::new(format!("{RUNS_SPACE}/{written}")), result));
+        }
+        Ok(entries)
     }
 
-    /// The entry of `build` removed by deleting the cache manifest its
-    /// tag names, once that manifest is found to name `at`; refused
-    /// naming the bytes it names otherwise, or naming the tag where it
-    /// names no cache manifest, and absent where the repository holds no
-    /// such tag, with nothing deleted
+    /// The entry of `build`, or the signed result listed as
+    /// `runs/sha256-<hex>`, removed by deleting the cache manifest its tag
+    /// names, once that manifest, read right before, is found to name the
+    /// bytes and the moment `listed`; refused naming the bytes it names or
+    /// the moment it has otherwise, or naming the tag where it names no
+    /// cache manifest, and absent where the repository holds no such tag,
+    /// with nothing deleted. The delete names the manifest by its own
+    /// digest, and a push after the read writes another manifest, so it
+    /// takes nothing of that push
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// A delete the registry answers 404 is absent, and any other answer
     /// it does not take is refused in its words, or unreadable for a 5xx
     /// (absent-refused-and-unreadable-are-three-answers).
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        let repository = self.cache_space()?;
-        let tag = self.tag(&Name::new(build.as_str()))?;
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        let (repository, tag) = match self.result_tag(&cache_name(build))? {
+            Some(result) => (self.unread_space(RUNS_SPACE, RESULTS)?, result),
+            None => (self.cache_space()?, self.tag(&Name::new(build.as_str()))?),
+        };
         let absent = || SeamError::absent(&self.source, format!("cache entry {build}"));
         let Some(answered) = self.tagged(&repository, &tag)? else {
             return Err(absent());
         };
         let manifest = answered.digest();
-        let url = self.url_in(&repository, &format!("manifests/{tag}"));
-        match answered.cached() {
-            Ok(Some(layer)) if &layer == at => {}
-            Ok(Some(layer)) => {
-                return Err(SeamError::refused(
-                    &self.source,
-                    Why::NameAt { at: Some(layer) },
-                    None,
-                ))
-            }
-            Ok(None) => {
-                return Err(SeamError::refused(
-                    &self.source,
-                    Why::Said,
-                    Some(format!(
-                        "the tag {tag} of {}/{repository} names {manifest}, which is no cache \
-                         manifest, and a cache entry is removed only by deleting its cache \
-                         manifest",
-                        self.host
-                    )),
-                ))
-            }
-            Err(words) => return Err(self.unread(&url, words)),
+        let refused = |why, said| Err(SeamError::refused(&self.source, why, said));
+        let unreadable = |words| {
+            let url = self.url_in(&repository, &format!("manifests/{tag}"));
+            self.unread(&url, words)
+        };
+        let Some(layer) = answered.cached().map_err(unreadable)? else {
+            return refused(
+                Why::Said,
+                Some(format!(
+                    "the tag {tag} of {}/{repository} names {manifest}, which is no cache \
+                     manifest, and a cache entry is removed only by deleting its cache manifest",
+                    self.host
+                )),
+            );
+        };
+        if layer != listed.digest {
+            return refused(Why::NameAt { at: Some(layer) }, None);
+        }
+        let at = answered.cache_pushed().map_err(unreadable)?;
+        if at != listed.at {
+            return refused(Why::PushedAgain { at }, None);
         }
         match &self.github {
             Some(api) => self.delete_version(api, &repository, &manifest),
@@ -2418,8 +2469,10 @@ mod tests {
         IN_TOTO,
     };
 
+    use super::oci::names;
     use super::stub::{Behaviour, Stub};
     use super::*;
+    use serde_json::{json, Value};
 
     /// What a version a store holds is: its index, its artifacts, and
     /// the bytes and configs they name.
@@ -2973,6 +3026,123 @@ mod tests {
         digest
     }
 
+    /// `bytes` as an entry of theirs put at [`AT`] is listed.
+    fn pushed(bytes: &Digest) -> Pushed {
+        Pushed {
+            digest: bytes.clone(),
+            at: Some(AT),
+        }
+    }
+
+    /// The signed result of `bytes` written by a push at `at`: its bytes'
+    /// digest, and what it is listed as.
+    fn result_at(stub: &Stub, bytes: &[u8], at: u64) -> (Digest, BuildId) {
+        let push = pushing_at(stub, at);
+        let digest = push.put_bytes(bytes).unwrap().digest;
+        push.name(&timber_seams::result_name(&digest), &digest, None)
+            .unwrap();
+        let listed = BuildId::new(format!("runs/sha256-{}", digest.hex()));
+        (digest, listed)
+    }
+
+    #[test]
+    fn the_listing_reads_the_signed_results_beside_the_entries() {
+        let paged = Behaviour {
+            page: 2,
+            ..Behaviour::default()
+        };
+        let stub = Stub::start(paged, &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        let mut expected = vec![(BuildId::new("b7e1"), Ok(pushed(&entry)))];
+        for bytes in [&b"one"[..], b"two", b"three"] {
+            let (digest, listed) = result_at(&stub, bytes, AT);
+            expected.push((listed, Ok(pushed(&digest))));
+        }
+        expected[1..].sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        let mut entries = store(&stub)
+            .bound_for("moon", true)
+            .cache_entries()
+            .unwrap();
+        entries[1..].sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        assert_eq!(entries, expected);
+    }
+
+    #[test]
+    fn a_cache_runs_never_made_lists_no_result() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        assert_eq!(
+            store(&stub).bound_for("moon", true).cache_entries(),
+            Ok(vec![(BuildId::new("b7e1"), Ok(pushed(&entry)))])
+        );
+        assert!(stub.held(RUNS_OF_SITE).is_none(), "the listing made it");
+    }
+
+    #[test]
+    fn another_tag_of_cache_runs_is_listed_unreadable() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (digest, listed_as) = result_at(&stub, b"a signed result", AT);
+        let (manifest, _) = tagged(&stub, RUNS_OF_SITE, &format!("sha256-{}", digest.hex()));
+        stub.tag(RUNS_OF_SITE, "latest", &manifest);
+        let prune = store(&stub).bound_for("moon", true);
+        let entries = listed(&prune);
+        assert_eq!(entries[listed_as.as_str()], Ok(pushed(&digest)));
+        match &entries["runs/latest"] {
+            Err(SeamError::Unreadable(u)) => assert!(u.what.contains("the tag latest"), "{u:?}"),
+            other => panic!("another tag of cache/runs was listed {other:?}"),
+        }
+        assert_eq!(entries.len(), 2);
+        assert!(matches!(
+            prune.remove_cache_entry(&BuildId::new("runs/latest"), &pushed(&digest)),
+            Err(SeamError::Refused(_))
+        ));
+        assert_eq!(stub.held(RUNS_OF_SITE).unwrap().tags.len(), 2);
+    }
+
+    #[test]
+    fn a_signed_result_is_removed_from_cache_runs() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        let (digest, listed) = result_at(&stub, b"a signed result", AT);
+        let since = stub.asked().len();
+        let prune = store(&stub).bound_for("moon", true);
+        assert_eq!(prune.remove_cache_entry(&listed, &pushed(&digest)), Ok(()));
+        let asked = &stub.asked()[since..];
+        assert!(
+            asked.iter().all(|a| a.repository() == Some(RUNS_OF_SITE)),
+            "{asked:#?}"
+        );
+        let held = stub.held(RUNS_OF_SITE).unwrap();
+        assert!(held.tags.is_empty() && held.manifests.is_empty());
+        assert!(held.blobs.contains_key(&digest));
+        assert_eq!(prune.resolve(&Name::new("cache/b7e1")), Ok(entry));
+    }
+
+    #[test]
+    fn an_entry_named_again_is_not_removed_as_it_was_listed() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        let (result, listed) = result_at(&stub, b"a signed result", AT);
+        let again = pushing_at(&stub, AT + 60);
+        let prune = store(&stub).bound_for("moon", true);
+        for (build, bytes) in [(BuildId::new("b7e1"), entry), (listed, result)] {
+            let name = cache_name(&build);
+            again.name(&name, &bytes, Some(&bytes)).unwrap();
+            let since = stub.asked().len();
+            assert_eq!(
+                prune.remove_cache_entry(&build, &pushed(&bytes)),
+                Err(SeamError::refused(
+                    prune.source(),
+                    Why::PushedAgain { at: Some(AT + 60) },
+                    None
+                ))
+            );
+            let asked = &stub.asked()[since..];
+            assert!(asked.iter().all(|a| a.method != "DELETE"), "{asked:#?}");
+            assert_eq!(prune.resolve(&name), Ok(bytes));
+        }
+    }
+
     /// The entries `store` lists, by build identity.
     fn listed(store: &Registry) -> std::collections::BTreeMap<String, SeamResult<Pushed>> {
         store
@@ -3043,7 +3213,7 @@ mod tests {
         let pages = stub
             .asked()
             .iter()
-            .filter(|a| a.path.contains("/tags/list"))
+            .filter(|a| a.path.contains("/tags/list") && a.repository() == Some(CACHE_OF_SITE))
             .count();
         assert_eq!(pages, 3);
     }
@@ -3060,7 +3230,7 @@ mod tests {
         let bytes = entry_at(&stub, "b7e1", b"a cache entry", AT);
         let prune = store(&stub).bound_for("moon", true);
         assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes)),
             Err(SeamError::refused(
                 prune.source(),
                 Why::Said,
@@ -3079,12 +3249,13 @@ mod tests {
         let prune = store(&stub).bound_for("moon", false);
         assert_eq!(listed(&prune).len(), 1);
         assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes)),
             Ok(())
         );
         let asked = &stub.asked()[since..];
+        let of_cache = [Some(CACHE_OF_SITE), Some(RUNS_OF_SITE)];
         assert!(
-            asked.iter().all(|a| a.repository() == Some(CACHE_OF_SITE)),
+            asked.iter().all(|a| of_cache.contains(&a.repository())),
             "{asked:#?}"
         );
         assert!(!asked.iter().any(|a| a.path.ends_with("/manifests/moved")));
@@ -3105,10 +3276,12 @@ mod tests {
         }
         let first = entry_at(&stub, "b7e1", b"a cache entry", AT);
         let second = entry_at(&stub, "c9d2", b"another entry", AT);
+        let (third, result) = result_at(&stub, b"a signed result", AT);
+        let of_cache = [CACHE_OF_SITE, RUNS_OF_SITE];
         let before: Vec<(String, stub::Held)> = stub
             .repositories()
             .into_iter()
-            .filter(|r| r != CACHE_OF_SITE)
+            .filter(|r| !of_cache.contains(&r.as_str()))
             .map(|r| (r.clone(), stub.held(&r).unwrap()))
             .collect();
         let since = stub.asked().len();
@@ -3119,16 +3292,22 @@ mod tests {
                 .keys()
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
-            ["b7e1", "c9d2"]
+            ["b7e1", "c9d2", result.as_str()]
         );
-        for (build, bytes) in [("b7e1", &first), ("c9d2", &second)] {
+        for (build, bytes) in [
+            ("b7e1", &first),
+            ("c9d2", &second),
+            (result.as_str(), &third),
+        ] {
             prune
-                .remove_cache_entry(&BuildId::new(build), bytes)
+                .remove_cache_entry(&BuildId::new(build), &pushed(bytes))
                 .unwrap();
         }
         let asked = &stub.asked()[since..];
         assert!(
-            asked.iter().all(|a| a.repository() == Some(CACHE_OF_SITE)),
+            asked
+                .iter()
+                .all(|a| a.repository().is_some_and(|r| of_cache.contains(&r))),
             "{asked:#?}"
         );
         for (repository, held) in before {
@@ -3192,7 +3371,7 @@ mod tests {
         );
         let created = format!(
             r#"{{"artifactType":"{}","layers":[{layer}],"annotations":{{"{}":"SAID"}}}}"#,
-            Names::BEFORE.cache,
+            names::CACHE,
             oci::CREATED
         );
         let index = r#"{"schemaVersion":2,"mediaType":"SAID","manifests":[]}"#;
@@ -3219,8 +3398,13 @@ mod tests {
             store.delete_version(api, IN, &Digest::of(b"site")).err()
         };
         let removed: Read = |store, _| {
-            let (build, at) = (BuildId::new("b7e1"), Digest::of(b"built"));
-            store.remove_cache_entry(&build, &at).err()
+            let listed = Pushed {
+                digest: Digest::of(b"built"),
+                at: None,
+            };
+            store
+                .remove_cache_entry(&BuildId::new("b7e1"), &listed)
+                .err()
         };
         let blob: Read = |store, _| store.blob(IN, &Digest::of(b"site")).err();
         let manifest: Read = |store, _| store.manifest(IN, &Digest::of(b"site")).err();
@@ -3321,7 +3505,8 @@ mod tests {
     /// The entries that a registry lists to a store whose password is
     /// `password`, by build identity: `b7e1`, which is held, `v1_FOREIGN` and
     /// `x_held-secret`, tags of another tool at a manifest that is no cache
-    /// manifest, and `gone` and `held-secret`, whose manifests answer 404.
+    /// manifest, and `gone` and `held-secret`, whose manifests answer 404; and
+    /// `x_held-secret` in `cache/runs`, no signed result's tag.
     fn listed_under(
         password: &str,
     ) -> (
@@ -3330,7 +3515,7 @@ mod tests {
     ) {
         let held = format!(
             r#"{{"artifactType":"{}","layers":[{{"mediaType":"{OCTETS}","digest":"{}","size":1}}]}}"#,
-            Names::BEFORE.cache,
+            names::CACHE,
             Digest::of(b"built")
         );
         let port = served::serve(move |request| {
@@ -3340,6 +3525,10 @@ mod tests {
                 _ if !headers.iter().any(|(name, _)| name == "authorization") => (
                     "401 Unauthorized\r\nwww-authenticate: Basic realm=\"r\"",
                     "",
+                ),
+                "list" if path.contains("/cache/runs/") => (
+                    "200 OK",
+                    r#"{"name":"acme/store/acme/site/cache/runs","tags":["x_held-secret"]}"#,
                 ),
                 "list" => (
                     "200 OK",
@@ -3376,7 +3565,7 @@ mod tests {
     fn a_cache_listing_is_read_whatever_its_page_holds_of_the_password() {
         for password in ["another", "site", "held-secret"] {
             let (host, entries) = listed_under(password);
-            assert_eq!(entries.len(), 5, "{password}: {entries:?}");
+            assert_eq!(entries.len(), 6, "{password}: {entries:?}");
             assert_eq!(
                 entries["b7e1"],
                 Ok(Pushed {
@@ -3412,7 +3601,12 @@ mod tests {
             matches!(foreign, Err(SeamError::Unreadable(_))),
             "{foreign:?}"
         );
-        for entry in [gone, foreign] {
+        let result = &entries["runs/x_held-secret"];
+        assert!(
+            matches!(result, Err(SeamError::Unreadable(_))),
+            "{result:?}"
+        );
+        for entry in [gone, foreign, result] {
             let words = entry.as_ref().unwrap_err().to_string();
             assert!(!words.contains("held-secret"), "{words}");
             for told in ["200 OK", "repeats the credential"] {
@@ -3431,7 +3625,7 @@ mod tests {
     /// connection. Beside them, that origin and the paths it was asked.
     fn told_of(header: &str, given: &str, closes: bool) -> (String, String, Vec<String>) {
         const IN: &str = "acme/store/acme/site";
-        let typeless = format!(r#"{{"artifactType":"{}"}}"#, Names::BEFORE.index);
+        let typeless = format!(r#"{{"artifactType":"{}"}}"#, names::INDEX);
         let manifest = Digest::of(typeless.as_bytes());
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let (paths, kind, given) = (asked.clone(), header.to_string(), given.to_string());
@@ -3617,7 +3811,7 @@ mod tests {
         let (manifest, _) = tagged(&stub, CACHE_OF_SITE, "b7e1");
         let login = docker_login(&stub, "ghp_token");
         let removed = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(removed, Ok(()));
         let api = stub.api_asked();
@@ -3646,12 +3840,33 @@ mod tests {
     }
 
     #[test]
+    fn ghcr_removes_a_signed_result_of_cache_runs() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (prune, entry) = on_github(&stub, "Organization");
+        let (digest, listed) = result_at(&stub, b"a signed result", AT);
+        let login = docker_login(&stub, "ghp_token");
+        let removed = logged_in(&login, || {
+            prune.remove_cache_entry(&listed, &pushed(&digest))
+        });
+        assert_eq!(removed, Ok(()));
+        let api = stub.api_asked();
+        let versions = "/orgs/acme/packages/container/store%2Facme%2Fsite%2Fcache%2Fruns/versions";
+        assert!(
+            api[1..].iter().all(|a| a.path.starts_with(versions)),
+            "{api:#?}"
+        );
+        assert_eq!(api.last().unwrap().method, "DELETE");
+        assert!(stub.held(RUNS_OF_SITE).unwrap().tags.is_empty());
+        assert_eq!(prune.resolve(&Name::new("cache/b7e1")), Ok(entry));
+    }
+
+    #[test]
     fn ghcr_removes_a_users_package_version() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let (prune, bytes) = on_github(&stub, "User");
         let login = docker_login(&stub, "ghp_token");
         let removed = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(removed, Ok(()));
         let api = stub.api_asked();
@@ -3684,7 +3899,7 @@ mod tests {
             .with_github_api(&stub.origin());
         let login = docker_login(&stub, "ghp_token");
         let removed = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new(build.as_str()), &bytes)
+            prune.remove_cache_entry(&BuildId::new(build.as_str()), &pushed(&bytes))
         });
         assert_eq!(removed, Ok(()));
         let pages: Vec<String> = stub
@@ -3703,7 +3918,7 @@ mod tests {
         let (prune, bytes) = on_github(&stub, "Organization");
         let login = docker_login(&stub, "ghp_token");
         logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         })
         .unwrap();
         let api = stub.api_asked();
@@ -3723,7 +3938,7 @@ mod tests {
         stub.github_hides(&manifest);
         let login = docker_login(&stub, "ghp_token");
         let answered = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(
             answered,
@@ -3748,7 +3963,7 @@ mod tests {
         let (prune, bytes) = on_github(&stub, "Organization");
         let login = docker_login(&stub, "ghp_token");
         let answered = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(
             answered,
@@ -3897,7 +4112,6 @@ mod tests {
                 Ok(Held::Bytes(b"a signed result".to_vec()))
             );
         }
-        assert_eq!(push.cache_entries(), Ok(vec![]));
 
         match push.name(&Name::new("cache/runs/b7e1"), &bytes, None) {
             Err(SeamError::Refused(r)) => assert!(r.said.unwrap().contains("cache/runs/b7e1")),
@@ -4511,15 +4725,10 @@ mod tests {
         let own = "acme/store/acme/site";
         let tag = tag::referrers(index.hex());
         let read = referrers_in(&stub, own, &index).unwrap().bytes();
-        let ours = oci::referrer(
-            subject_of(&site, own, &index),
-            &claim("it passed"),
-            &Names::BEFORE,
-        );
+        let ours = oci::referrer(subject_of(&site, own, &index), &claim("it passed"));
         let second = oci::referrer(
             subject_of(&site, own, &index),
             &claim("the gate accepted it"),
-            &Names::BEFORE,
         );
         let theirs = second.descriptor().digest;
         let (gate, over, first) = (store(&stub), tag.clone(), std::cell::Cell::new(true));
@@ -4573,11 +4782,7 @@ mod tests {
         let own = "acme/store/acme/site";
         let tag = tag::referrers(index.hex());
         let read = referrers_in(&stub, own, &index).unwrap().bytes();
-        let ours = oci::referrer(
-            subject_of(&site, own, &index),
-            &claim("it passed"),
-            &Names::BEFORE,
-        );
+        let ours = oci::referrer(subject_of(&site, own, &index), &claim("it passed"));
         let (gate, over) = (store(&stub), tag.clone());
         site.between_put_and_read_back(move |at| {
             if at == over {
@@ -4678,11 +4883,8 @@ mod tests {
             artifact_type: None,
             annotations: Default::default(),
         };
-        let referrer = oci::referrer(described.clone(), &acceptance, &Names::BEFORE);
-        let other = oci::referrer(described, &acceptance, &Names::TIMBER);
-        assert!(!site
-            .attach_in(own, &version.index, &referrer, &other)
-            .unwrap());
+        let referrer = oci::referrer(described, &acceptance);
+        assert!(!site.attach_in(own, &version.index, &referrer).unwrap());
         let listed = |repository: &str| {
             referrers_in(&stub, repository, &version.index)
                 .unwrap()
@@ -5840,38 +6042,8 @@ mod tests {
         }
     }
 
-    // Requirement: An attestation is found under either name
-
     /// The path of `acme/site`'s own repository.
     const OWN: &str = "acme/store/acme/site";
-
-    /// `envelope` pushed under `names` as a referrer of `subject` in the
-    /// repository `at`, whatever it holds, as a timber writing them pushes
-    /// it; the referrer's digest.
-    fn pushed_under(
-        store: &Registry,
-        at: &str,
-        names: &Names,
-        subject: &Digest,
-        envelope: &Envelope,
-    ) -> Digest {
-        let referrer = oci::referrer(subject_of(store, at, subject), envelope, names);
-        let descriptor = referrer.descriptor();
-        store.put_bytes_in(at, &referrer.config).unwrap();
-        store.put_bytes_in(at, &referrer.layer).unwrap();
-        let put = store
-            .put_manifest(
-                at,
-                descriptor.digest.as_str(),
-                IMAGE_MANIFEST,
-                &referrer.bytes,
-            )
-            .unwrap();
-        if !put.lists_subject() {
-            store.tag_referrer(at, subject, &descriptor).unwrap();
-        }
-        descriptor.digest
-    }
 
     /// A stub that answers the referrers API, filtered by the type a request
     /// names, or that answers none, each beside whether it does.
@@ -5886,8 +6058,8 @@ mod tests {
     }
 
     /// An index of the version `version` of `component`, with one artifact
-    /// `site`, put into `store` under `names`.
-    fn version_under(store: &Registry, names: &Names, component: &str, version: &str) -> Digest {
+    /// `site`, put into `store`.
+    fn a_version(store: &Registry, component: &str, version: &str) -> Digest {
         let own = store.own().unwrap();
         let meta = ArtifactMeta::new(
             Ecosystem::new("eco"),
@@ -5897,7 +6069,7 @@ mod tests {
         .unwrap();
         let put = |manifest: &Manifest| {
             let size = store.size_in(own, manifest);
-            let written = oci::write(manifest, names, &store.source, &size).unwrap();
+            let written = oci::write(manifest, &store.source, &size).unwrap();
             let component = store.component_of(manifest).unwrap();
             store.put_written(own, component, written).unwrap().digest
         };
@@ -5917,81 +6089,68 @@ mod tests {
         put(&Manifest::Index(index.unwrap()))
     }
 
-    /// A subject with one claim under each name answers both, byte for byte,
-    /// from a registry with a referrers API, which would leave out what is
-    /// not of a type asked for, and from a tag.
+    /// A subject with two claims answers both, byte for byte, from a
+    /// registry with a referrers API, which would leave out what is not of
+    /// a type asked for, and from a tag; and neither is pushed again.
     #[test]
-    fn named_a_subject_with_a_claim_under_each_name_answers_both() {
+    fn a_subject_with_two_claims_answers_both_and_takes_neither_again() {
         for (api, stub) in with_and_without_the_api() {
             let site = store(&stub);
-            let index = version_under(&site, &Names::BEFORE, REPOSITORY_COMPONENT, "1.3.0");
-            let (first, second) = (claim("it passed"), claim("the gate accepted it"));
-            pushed_under(&site, OWN, &Names::BEFORE, &index, &first);
-            pushed_under(&site, OWN, &Names::TIMBER, &index, &second);
+            let index = a_version(&site, REPOSITORY_COMPONENT, "1.3.0");
+            let claims = [claim("it passed"), claim("the gate accepted it")];
+            for claim in &claims {
+                assert!(!site.attach(&index, claim).unwrap().held_already);
+            }
             let answered = store(&stub).claims_of(&index).unwrap();
             assert_eq!(answered.len(), 2, "with the API: {api}");
-            assert!(answered.contains(&first) && answered.contains(&second));
+            assert!(claims.iter().all(|claim| answered.contains(claim)));
             let asked = stub.asked();
             let mut referrers = asked.iter().filter(|a| a.path.contains("/referrers/"));
             assert!(referrers.all(|a| !a.path.contains('?')), "a type was asked");
+            let since = asked.len();
+            for claim in &claims {
+                assert!(store(&stub).attach(&index, claim).unwrap().held_already);
+            }
+            assert_eq!(writes(&stub, since), Vec::<String>::new());
         }
     }
 
+    /// Another tool's record of the same envelope, a referrer of the
+    /// envelope's own media type, is never taken for timber's.
     #[test]
-    fn named_one_claim_under_both_names_is_answered_once() {
+    fn another_tools_referrer_of_an_envelope_is_no_claim() {
         for (api, stub) in with_and_without_the_api() {
             let site = store(&stub);
-            let index = version_under(&site, &Names::TIMBER, REPOSITORY_COMPONENT, "1.3.0");
-            let claim = claim("it passed");
-            let referrers = Names::ALL.map(|names| pushed_under(&site, OWN, names, &index, &claim));
-            assert_ne!(referrers[0], referrers[1]);
-            assert_eq!(site.referrers(OWN, &index).unwrap().len(), 2);
-            assert_eq!(
-                store(&stub).claims_of(&index),
-                Ok(vec![claim]),
-                "with the API: {api}"
-            );
-        }
-    }
-
-    // Requirement: An attestation held under either name is not pushed
-    // again
-
-    #[test]
-    fn named_a_claim_held_under_either_name_is_not_pushed_again() {
-        for held_as in Names::ALL {
-            for (api, stub) in with_and_without_the_api() {
-                let site = store(&stub);
-                let index = version_under(&site, held_as, REPOSITORY_COMPONENT, "1.3.0");
-                let held = pushed_under(&site, OWN, held_as, &index, &claim("it passed"));
-                let since = stub.asked().len();
-                let again = store(&stub).attach(&index, &claim("it passed")).unwrap();
-                assert!(again.held_already, "with the API: {api}");
-                assert_eq!(writes(&stub, since), Vec::<String>::new());
-                let listed: Vec<Digest> = site
-                    .referrers(OWN, &index)
-                    .unwrap()
-                    .into_iter()
-                    .map(|r| r.digest)
-                    .collect();
-                assert_eq!(listed, [held]);
+            let index = a_version(&site, REPOSITORY_COMPONENT, "1.3.0");
+            let referrer = oci::referrer(subject_of(&site, OWN, &index), &claim("it passed"));
+            let mut theirs: Value = serde_json::from_slice(&referrer.bytes).unwrap();
+            theirs["artifactType"] = json!(names::ENVELOPE);
+            let bytes = serde_json::to_vec(&theirs).unwrap();
+            let descriptor = Descriptor {
+                digest: Digest::of(&bytes),
+                size: bytes.len() as u64,
+                artifact_type: Some(names::ENVELOPE.into()),
+                ..referrer.descriptor()
+            };
+            site.put_bytes_in(OWN, &referrer.config).unwrap();
+            site.put_bytes_in(OWN, &referrer.layer).unwrap();
+            let at = descriptor.digest.as_str();
+            let put = site.put_manifest(OWN, at, IMAGE_MANIFEST, &bytes).unwrap();
+            if !put.lists_subject() {
+                site.tag_referrer(OWN, &index, &descriptor).unwrap();
             }
+            assert_eq!(store(&stub).claims_of(&index), Ok(vec![]), "API: {api}");
         }
     }
 
-    /// A claim held under the name that stays and listed in no tag, as one
-    /// whose push was cut short, is listed there by the next attach, which
+    /// A claim held and listed in no tag, as one whose push was cut short, is listed there by the next attach, which
     /// puts no second referrer.
     #[test]
-    fn named_a_claim_held_and_not_listed_is_listed_under_its_own_name() {
+    fn a_claim_held_and_not_listed_is_listed() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let site = store(&stub);
-        let index = version_under(&site, &Names::TIMBER, REPOSITORY_COMPONENT, "1.3.0");
-        let referrer = oci::referrer(
-            subject_of(&site, OWN, &index),
-            &claim("it passed"),
-            &Names::TIMBER,
-        );
+        let index = a_version(&site, REPOSITORY_COMPONENT, "1.3.0");
+        let referrer = oci::referrer(subject_of(&site, OWN, &index), &claim("it passed"));
         let held = referrer.descriptor().digest;
         site.put_bytes_in(OWN, &referrer.config).unwrap();
         site.put_bytes_in(OWN, &referrer.layer).unwrap();
@@ -6010,189 +6169,43 @@ mod tests {
         assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
     }
 
-    /// A name made at an index carries its claims of both names into the
-    /// name's repository.
-    #[test]
-    fn named_a_carry_into_a_names_repository_takes_both() {
-        for (api, stub) in with_and_without_the_api() {
-            let site = store(&stub);
-            let index = version_under(&site, &Names::BEFORE, REPOSITORY_COMPONENT, "1.3.0");
-            let claims = [claim("it passed"), claim("the gate accepted it")];
-            let mut pushed: Vec<Digest> = Names::ALL
-                .iter()
-                .zip(&claims)
-                .map(|(names, claim)| pushed_under(&site, OWN, names, &index, claim))
-                .collect();
-            site.name(&named("eco", "site", "1.3.0"), &index, None)
-                .unwrap();
-            let mut carried: Vec<Digest> = site
-                .referrers("acme/store/artifact/eco/site", &index)
-                .unwrap()
-                .into_iter()
-                .map(|r| r.digest)
-                .collect();
-            pushed.sort();
-            carried.sort();
-            assert_eq!(carried, pushed, "with the API: {api}");
-        }
-    }
-
-    // Requirement: A cache entry is read under either type
-
-    /// A cache repository holding one entry of each type, `b7e1` of before
-    /// and `c8f2` of the type that stays, put at [`AT`]; and the digest of
-    /// each entry's bytes.
-    fn a_cache_entry_of_each(stub: &Stub) -> (Registry, [Digest; 2]) {
-        let site = store(stub).bound_for("moon", false);
-        let entries = ["cache/b7e1", "cache/c8f2"].map(Name::new);
-        let bytes = [&b"before"[..], &b"stays"[..]].map(|b| site.put_bytes(b).unwrap().digest);
-        site.name(&entries[0], &bytes[0], None).unwrap();
-        let place = site.place(&entries[1]).unwrap();
-        site.mount(&place.repository, &bytes[1], OWN).unwrap();
-        let manifest = oci::cache(&Names::TIMBER, &bytes[1], 5, &entries[1], AT);
-        site.put_manifest(&place.repository, &place.tag, IMAGE_MANIFEST, &manifest)
-            .unwrap();
-        (store(stub).bound_for("moon", false), bytes)
-    }
-
-    #[test]
-    fn named_either_cache_entry_resolves_and_is_listed_with_its_moment() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let (site, bytes) = a_cache_entry_of_each(&stub);
-        for (entry, digest) in ["cache/b7e1", "cache/c8f2"].iter().zip(&bytes) {
-            assert_eq!(site.resolve(&Name::new(*entry)), Ok(digest.clone()));
-        }
-        let mut listed: Vec<(BuildId, Pushed)> = site
-            .cache_entries()
-            .unwrap()
-            .into_iter()
-            .map(|(build, pushed)| (build, pushed.unwrap()))
-            .collect();
-        listed.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-        let [before, stays] = bytes.map(|digest| Pushed {
-            digest,
-            at: Some(AT),
-        });
-        assert_eq!(
-            listed,
-            [
-                (BuildId::new("b7e1"), before),
-                (BuildId::new("c8f2"), stays)
-            ]
-        );
-    }
-
-    #[test]
-    fn named_either_cache_entry_is_removed_alone() {
-        let entries = ["b7e1", "c8f2"];
-        for (gone, left) in [(0, 1), (1, 0)] {
-            let stub = Stub::start(Behaviour::default(), &[]);
-            let (site, bytes) = a_cache_entry_of_each(&stub);
-            let name = |at: usize| Name::new(format!("cache/{}", entries[at]));
-            let repository = site.place(&name(gone)).unwrap().repository;
-            assert_eq!(stub.held(&repository).unwrap().manifests.len(), 2);
-            site.remove_cache_entry(&BuildId::new(entries[gone]), &bytes[gone])
-                .unwrap();
-            assert_eq!(stub.held(&repository).unwrap().manifests.len(), 1);
-            assert!(matches!(
-                site.resolve(&name(gone)),
-                Err(SeamError::Absent(_))
-            ));
-            assert_eq!(site.resolve(&name(left)), Ok(bytes[left].clone()));
-        }
-    }
-
-    // Requirement: A version is listed and read under either set of names
-
-    /// One artifact's name with a version of each set of names: both are
-    /// listed, each index reads as it was put, and a claim on each is held
-    /// in the repository's own, the component's and the artifact's name's.
-    #[test]
-    fn named_either_version_is_listed_read_and_claimed() {
-        for (api, stub) in with_and_without_the_api() {
-            let site = store(&stub);
-            let versions = [("1.0.0", &Names::BEFORE), ("1.1.0", &Names::TIMBER)];
-            let mut indexes = Vec::new();
-            for (version, names) in versions {
-                let index = version_under(&site, names, "web", version);
-                site.name(&named("eco", "site", version), &index, None)
-                    .unwrap();
-                indexes.push(index);
-            }
-            let site = store(&stub);
-            let mut listed = site
-                .versions(&Ecosystem::new("eco"), &EcosystemName::new("site"))
-                .unwrap();
-            listed.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-            assert_eq!(listed, [Version::new("1.0.0"), Version::new("1.1.0")]);
-            for ((version, _), at) in versions.iter().zip(&indexes) {
-                let Held::Manifest(Manifest::Index(meta)) = store(&stub).read(at).unwrap() else {
-                    panic!("{version}'s index was read as another thing")
-                };
-                assert_eq!(meta.component().as_str(), "web");
-                assert_eq!(meta.version().as_str(), *version);
-                let [artifact] = meta.artifacts() else {
-                    panic!("{version} has other artifacts")
-                };
-                assert!(matches!(
-                    store(&stub).read(&artifact.digest),
-                    Ok(Held::Manifest(Manifest::Artifact { .. }))
-                ));
-
-                let site = store(&stub);
-                assert!(!site.attach(at, &claim("it passed")).unwrap().held_already);
-                for repository in [
-                    OWN.to_string(),
-                    format!("{OWN}/web"),
-                    "acme/store/artifact/eco/site".to_string(),
-                ] {
-                    let held = site.referrers(&repository, at).unwrap();
-                    assert_eq!(held.len(), 1, "{version} in {repository}, API: {api}");
-                }
-            }
-        }
-    }
-
     // Requirement: The store holds a copied manifest under the digest it has
 
-    /// The index and the artifact of a version of either set of names, read
-    /// from one repository and put as copies into another, are held at their
+    /// The index and the artifact of a version, read from one repository and put as copies into another, are held at their
     /// digests in the bytes they had.
     #[test]
-    fn named_copy_of_either_set_is_held_in_a_registry_at_its_digest() {
-        for names in Names::ALL {
-            let stub = Stub::start(Behaviour::default(), &[]);
-            let (from, to) = (store(&stub), store_for(&stub, "acme", "copy"));
-            let index = version_under(&from, names, "web", "1.3.0");
-            let Held::Manifest(manifest @ Manifest::Index(_)) = from.read(&index).unwrap() else {
-                panic!("the index was read as another thing")
-            };
-            let Manifest::Index(meta) = &manifest else {
-                unreachable!()
-            };
-            let at = meta.artifacts()[0].digest.clone();
-            let Held::Manifest(artifact) = from.read(&at).unwrap() else {
-                panic!("the artifact was read as bytes")
-            };
-            to.put_bytes(b"1.3.0").unwrap();
-            for (manifest, digest) in [(&artifact, &at), (&manifest, &index)] {
-                let put = to.put_copy(manifest, digest).unwrap();
-                assert_eq!((&put.digest, put.held_already), (digest, false));
-                assert!(to.put_copy(manifest, digest).unwrap().held_already);
-                let held =
-                    |repository: &str| stub.held(repository).unwrap().manifests[digest].1.clone();
-                assert_eq!(held("acme/store/acme/copy"), held(OWN));
-            }
-            let component = stub.held("acme/store/acme/copy/web").unwrap();
-            assert!(component.manifests.contains_key(&index));
+    fn copy_is_held_in_a_registry_at_its_digest() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (from, to) = (store(&stub), store_for(&stub, "acme", "copy"));
+        let index = a_version(&from, "web", "1.3.0");
+        let Held::Manifest(manifest @ Manifest::Index(_)) = from.read(&index).unwrap() else {
+            panic!("the index was read as another thing")
+        };
+        let Manifest::Index(meta) = &manifest else {
+            unreachable!()
+        };
+        let at = meta.artifacts()[0].digest.clone();
+        let Held::Manifest(artifact) = from.read(&at).unwrap() else {
+            panic!("the artifact was read as bytes")
+        };
+        to.put_bytes(b"1.3.0").unwrap();
+        for (manifest, digest) in [(&artifact, &at), (&manifest, &index)] {
+            let put = to.put_copy(manifest, digest).unwrap();
+            assert_eq!((&put.digest, put.held_already), (digest, false));
+            assert!(to.put_copy(manifest, digest).unwrap().held_already);
+            let held =
+                |repository: &str| stub.held(repository).unwrap().manifests[digest].1.clone();
+            assert_eq!(held("acme/store/acme/copy"), held(OWN));
         }
+        let component = stub.held("acme/store/acme/copy/web").unwrap();
+        assert!(component.manifests.contains_key(&index));
     }
 
     #[test]
-    fn named_copy_of_neither_set_is_refused_by_a_registry_with_nothing_written() {
+    fn copy_at_another_digest_is_refused_by_a_registry_with_nothing_written() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let site = store(&stub);
-        let index = version_under(&site, &Names::BEFORE, "web", "1.3.0");
+        let index = a_version(&site, "web", "1.3.0");
         let Held::Manifest(manifest) = site.read(&index).unwrap() else {
             panic!("the index was read as bytes")
         };
@@ -6210,19 +6223,18 @@ mod tests {
         assert_eq!(writes(&stub, since), Vec::<String>::new());
     }
 
-    // Requirement: A copy keeps the names a version was pushed under
+    // Requirement: A copy keeps each digest of a version
 
-    use super::super::layout::tests::{fresh, put_under, put_with_an_unread_annotation};
+    use super::super::layout::tests::{fresh, put_with_an_unread_annotation};
 
-    /// An artifact of `site` held in `layout` under `names`, and the index
-    /// of the version 1.3.0 naming it, not put.
-    fn site_in(layout: &super::super::Layout, names: &Names) -> (Digest, Manifest) {
+    /// An artifact of `site` held in `layout`, and the index of the version 1.3.0 naming it, not put.
+    fn site_in(layout: &super::super::Layout) -> (Digest, Manifest) {
         let layer = layout.put_bytes(b"site").unwrap().digest;
         let artifact = Manifest::Artifact {
             meta: meta("eco", "site"),
             layers: vec![layer],
         };
-        let digest = put_under(layout, names, &artifact);
+        let digest = layout.put_artifact(&artifact).unwrap().digest;
         let index = IndexMeta::new(
             ComponentName::new(REPOSITORY_COMPONENT),
             Version::new("1.3.0"),
@@ -6252,39 +6264,64 @@ mod tests {
         )
     }
 
-    /// A version that a layout holds under either set of names is copied
-    /// into a registry at the layout's digests, with its claim.
+    /// A version that a layout holds is copied into a registry at the layout's digests, with its claim.
     #[test]
-    fn named_version_of_either_set_is_copied_at_its_digests() {
-        for names in Names::ALL {
-            let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
-            let site = store(&stub);
-            let (artifact, index) = site_in(&layout, names);
-            let index = put_under(&layout, names, &index);
-            layout.attach(&index, &claim("it passed")).unwrap();
-            layout.name(&Name::new("v1.3.0"), &index, None).unwrap();
+    fn version_is_copied_at_its_digests() {
+        let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
+        let site = store(&stub);
+        let (artifact, index) = site_in(&layout);
+        let index = layout.put_artifact(&index).unwrap().digest;
+        layout.attach(&index, &claim("it passed")).unwrap();
+        layout.name(&Name::new("v1.3.0"), &index, None).unwrap();
 
-            assert_eq!(copied(&layout, &site).unwrap().index, index);
-            let held = stub.held(OWN).unwrap();
-            assert!(held.manifests.contains_key(&artifact));
-            assert!(held.manifests.contains_key(&index));
-            assert_eq!(site.resolve(&Name::new("v1.3.0")), Ok(index.clone()));
-            assert_eq!(site.read(&index), layout.read(&index));
-            assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
-        }
+        assert_eq!(copied(&layout, &site).unwrap().index, index);
+        let held = stub.held(OWN).unwrap();
+        assert!(held.manifests.contains_key(&artifact));
+        assert!(held.manifests.contains_key(&index));
+        assert_eq!(site.resolve(&Name::new("v1.3.0")), Ok(index.clone()));
+        assert_eq!(site.read(&index), layout.read(&index));
+        assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
+    }
+
+    // Requirement: The store answers the bytes that it holds under a digest
+
+    /// The registry holds the index in the bytes that another timber wrote,
+    /// and answers those.
+    #[test]
+    fn bytes_of_an_index_with_an_unread_annotation_are_the_registrys_own() {
+        let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
+        let site = store(&stub);
+        let (artifact, index) = site_in(&layout);
+        let at = put_with_an_unread_annotation(&layout, &index);
+        let layer = site.put_bytes(b"site").unwrap().digest;
+        let ours = Manifest::Artifact {
+            meta: meta("eco", "site"),
+            layers: vec![layer.clone()],
+        };
+        assert_eq!(site.put_artifact(&ours).unwrap().digest, artifact);
+        let written = layout.bytes_of(&at).unwrap();
+        site.put_manifest(OWN, at.as_str(), IMAGE_INDEX, &written)
+            .unwrap();
+        let bytes = site.bytes_of(&at).unwrap();
+        assert_eq!(bytes, written);
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["annotations"]["org.example.later"], "a later word");
+        assert_eq!(site.bytes_of(&layer), Ok(b"site".to_vec()));
+        let absent = site.bytes_of(&Digest::of(b"never put"));
+        assert!(matches!(absent, Err(SeamError::Absent(_))), "{absent:?}");
     }
 
     /// An index whose bytes carry an annotation that timber does not read is
     /// not copied: the refusal names its digest and the one that timber
     /// would write, and the registry holds no index.
     #[test]
-    fn named_version_whose_index_holds_an_unread_annotation_is_refused() {
+    fn version_whose_index_holds_an_unread_annotation_is_refused() {
         let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
         let site = store(&stub);
-        let (artifact, index) = site_in(&layout, &Names::BEFORE);
-        let at = put_with_an_unread_annotation(&layout, &Names::BEFORE, &index);
+        let (artifact, index) = site_in(&layout);
+        let at = put_with_an_unread_annotation(&layout, &index);
         layout.name(&Name::new("v1.3.0"), &at, None).unwrap();
-        let ours = put_under(&layout, &Names::BEFORE, &index);
+        let ours = layout.put_artifact(&index).unwrap().digest;
         match copied(&layout, &site) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
@@ -6293,7 +6330,7 @@ mod tests {
                     answered: ours
                 }
             ),
-            answer => panic!("an index of neither form answered {answer:?}"),
+            answer => panic!("an index of another form answered {answer:?}"),
         }
         let held = stub.held(OWN).unwrap();
         assert_eq!(held.manifests.keys().collect::<Vec<_>>(), [&artifact]);

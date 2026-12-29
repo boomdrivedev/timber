@@ -31,6 +31,22 @@ use timber_seams::{
     SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
+/// The word that tells which of the four answers `json` is.
+fn kind(json: &Value) -> &str {
+    json.get("answer")
+        .unwrap_or(&json["error"]["kind"])
+        .as_str()
+        .unwrap_or_else(|| panic!("no answer: {json}"))
+}
+
+/// The moment that `json`, text in UTC, holds, in seconds since the Unix
+/// epoch.
+fn moment(json: &Value) -> u64 {
+    json.as_str()
+        .and_then(timber_seams::utc_seconds)
+        .unwrap_or_else(|| panic!("no time in UTC: {json}"))
+}
+
 /// The store as the host's bindings name it, which the record keeps.
 fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
@@ -42,15 +58,15 @@ const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"eco\"\n";
 /// A repository on `main` whose shared history is a bare one beside it,
 /// with the policy and one feature committed, and the fakes bound to
 /// publish its head.
-struct Host {
+pub(super) struct Host {
     _root: TempDir,
-    repo: PathBuf,
-    head: Revision,
-    fakes: Fakes,
+    pub(super) repo: PathBuf,
+    pub(super) head: Revision,
+    pub(super) fakes: Fakes,
 }
 
 impl Host {
-    fn new() -> Host {
+    pub(super) fn new() -> Host {
         let root = TempDir::new().unwrap();
         git2::Repository::init_opts(
             root.path().join("shared.git"),
@@ -102,10 +118,17 @@ impl Host {
         }
     }
 
+    /// The fakes bound, and beside the fake signer the profile of a
+    /// person's key over the fake keys, which reads what [`signed_file`]
+    /// writes.
     fn binding(&self) -> Binding {
+        let mut seams = self.fakes.seams();
+        seams.signers.push(Box::new(
+            crate::profiles::signer::person_key::PersonKey::new(Box::new(self.fakes.keys.clone())),
+        ));
         Binding {
             drive: crate::profiles::drive_store::drive::open::local(),
-            seams: self.fakes.seams(),
+            seams,
             store: store(),
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
@@ -118,7 +141,7 @@ impl Host {
     /// `args` asked through `run` over the fakes, git's reads of the
     /// checkout for the host's binding answered in the process: the exit
     /// code and what it printed.
-    fn run(&self, args: &[&str]) -> (i32, String) {
+    pub(super) fn run(&self, args: &[&str]) -> (i32, String) {
         let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
             .expect("the arguments parse");
         let _git = crate::profiles::landing::checkout::git();
@@ -129,18 +152,18 @@ impl Host {
 
     /// The repository's history, its remotes reached through the fake,
     /// as the binding reaches them.
-    fn history(&self) -> History {
+    pub(super) fn history(&self) -> History {
         self.binding().history(&self.repo).unwrap()
     }
 
     /// The scratch directory the repository is in.
-    fn root(&self) -> PathBuf {
+    pub(super) fn root(&self) -> PathBuf {
         self.repo.parent().unwrap().to_path_buf()
     }
 
     /// Every tracked file's change committed with `message` by the fixed
     /// author, in the test's own process; answers the commit.
-    fn commit_all(&self, message: &str) -> Revision {
+    pub(super) fn commit_all(&self, message: &str) -> Revision {
         let repo = git2::Repository::open(&self.repo).unwrap();
         let mut index = repo.index().unwrap();
         index.update_all(["*"], None).unwrap();
@@ -198,7 +221,7 @@ fn author() -> git2::Signature<'static> {
 /// The fakes bound to publish `head`: landed on `main`, its one output
 /// built and passing, the host's identity at hand, and acceptance
 /// requiring nothing.
-fn fakes_at(head: &Revision) -> Fakes {
+pub(super) fn fakes_at(head: &Revision) -> Fakes {
     let mut fakes = Fakes::new();
     // The record keeps the store as the host's bindings name it, and a
     // reader opens that name as the bound store
@@ -206,9 +229,11 @@ fn fakes_at(head: &Revision) -> Fakes {
     fakes.stores.bind(&store().profile, fakes.store.clone());
     fakes.landing.land(&Branch::new("main"), head);
     fakes.signer.hold(&SignerId::new("host"));
-    fakes.signer.member(
+    fakes.member(
         &SignerId::new(CHUCK),
-        &timber_seams::MemberId::new("mbr_7Q2"),
+        &timber_fakes::person(
+            "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
+        ),
         &acme(),
     );
     fakes.projection(&Ecosystem::new("eco"));
@@ -368,8 +393,8 @@ fn publish_in_a_repository_with_no_working_tree_is_absent_naming_it_and_asks_the
     let mut out = Vec::new();
     let code = run(&cli, &Ok(host.binding()), &bare, &mut out);
     let printed: Value = serde_json::from_slice(&out).unwrap();
-    assert_eq!(printed["answer"], "absent", "{printed}");
-    let what = printed["absent"]["what"].as_str().unwrap();
+    assert_eq!(printed["error"]["kind"], "absent", "{printed}");
+    let what = printed["error"]["what"].as_str().unwrap();
     assert!(what.starts_with("working tree at "), "{what}");
     assert!(what.contains("shared.git"), "{what}");
     assert_eq!(code, crate::render::ABSENT);
@@ -419,7 +444,7 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let entries = &printed["value"]["entries"];
     assert_eq!(entries[0]["build"], "b7e1");
-    assert_eq!(entries[0]["answer"], "absent");
+    assert_eq!(entries[0]["error"]["kind"], "absent");
     assert_eq!(entries[1]["build"], "c3d4");
     assert_eq!(entries[1]["answer"], "ok");
     assert_eq!(printed["value"]["revision"], host.head.as_str());
@@ -464,7 +489,7 @@ fn sync_on_a_branch_the_repository_lacks_is_absent_and_one_that_did_not_land_it_
     let (code, printed) = host.run(&["sync", "HEAD", "--branch", "release", "--json"]);
     assert_eq!(code, 1, "{printed}");
     let json: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(json["refused"]["why"]["not_landed"]["branch"], "release");
+    assert_eq!(json["error"]["why"]["not_landed"]["branch"], "release");
 }
 
 /// `version` of `name` in `eco` put in the host's store with its index,
@@ -521,12 +546,12 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(ci.clone()),
-            asker: Some(timber_seams::Asker::Ci),
+            asker: timber_seams::Asker::Ci,
             cause: Some(timber_seams::Cause::Publish {
                 revision: Revision::new("p1b11s4"),
                 index: index.clone(),
             }),
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: Revision::new("p1b11s4"),
                 claims: vec![],
@@ -550,7 +575,7 @@ fn published(host: &Host, name: &str, version: &str, promoted: bool) {
             kind: ClaimKind::Provenance,
             revision: Revision::new("p1b11s4"),
             build: None,
-            body: Value::Null,
+            body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
         };
         store
             .attach(&artifact, &forged(theirs.sign(&built, &ci).unwrap()))
@@ -604,6 +629,7 @@ fn pinning_one_of_each_served(host: &Host) {
                     checks: vec![],
                     root: None,
                     installations: None,
+                    machines: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -627,21 +653,19 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| (p["name"].as_str().unwrap(), p["answer"].as_str().unwrap()))
+        .map(|p| (p["name"].as_str().unwrap(), kind(p)))
         .collect();
     assert_eq!(
         answers,
         [("pkg", "ok"), ("lib", "refused"), ("left-pad", "absent")]
     );
-    let wanting = &pins[1]["refused"]["why"]["version_wanting"];
+    let wanting = &pins[1]["error"]["why"]["version_wanting"];
     assert_eq!(wanting["version"]["version"], "2.0.0");
     assert_eq!(wanting["wanting"]["kind"], "promotion");
     assert_eq!(wanting["checked"], serde_json::json!(["ci"]));
 
     let history = host.history();
-    let when = layout["value"]["refreshed"]["rendered_at"]
-        .as_u64()
-        .unwrap();
+    let when = moment(&layout["value"]["refreshed"]["rendered_at"]);
     let core = sync_checkout(
         &host.fakes.seams(),
         &history,
@@ -752,7 +776,7 @@ fn push_with_one_archive_missing_prints_one_written_and_one_absent_and_exits_0()
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let entries = &printed["value"]["entries"];
     assert_eq!(entries[0]["build"], "b7e1");
-    assert_eq!(entries[0]["answer"], "absent");
+    assert_eq!(entries[0]["error"]["kind"], "absent");
     assert_eq!(entries[1]["build"], "c3d4");
     assert_eq!(entries[1]["answer"], "ok");
     assert_eq!(entries[1]["value"]["held_at"], Value::Null);
@@ -796,8 +820,8 @@ fn a_push_in_a_checkout_whose_run_left_nothing_writes_nothing_and_exits_0() {
     let entries = &printed["value"]["entries"];
     for (i, build) in ["b7e1", "c3d4"].iter().enumerate() {
         assert_eq!(entries[i]["build"], *build, "{printed}");
-        assert_eq!(entries[i]["answer"], "absent", "{printed}");
-        let what = entries[i]["absent"]["what"].as_str().unwrap();
+        assert_eq!(entries[i]["error"]["kind"], "absent", "{printed}");
+        let what = entries[i]["error"]["what"].as_str().unwrap();
         assert!(what.contains(&tree.display().to_string()), "{printed}");
     }
     let puts: Vec<StoreOp> = host
@@ -909,7 +933,7 @@ fn a_push_of_a_folder_exits_0_only_once_each_file_is_held() {
     assert_eq!(entries[0]["build"], "b7e1", "{printed}");
     assert_eq!(entries[0]["answer"], "ok", "{printed}");
     assert_eq!(entries[1]["build"], "c3d4", "{printed}");
-    assert_eq!(entries[1]["answer"], "refused", "{printed}");
+    assert_eq!(entries[1]["error"]["kind"], "refused", "{printed}");
     assert_eq!(printed["value"]["result"], Value::Null, "{printed}");
 
     // The files are held, and the result is not.
@@ -957,7 +981,7 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
     assert_eq!(before["answer"], "ok", "{before}");
     host.fakes.drive_store.deleted();
     assert_eq!(
-        published()["answer"],
+        published()["error"]["kind"],
         "absent",
         "the record was not deleted"
     );
@@ -998,11 +1022,97 @@ fn a_refusal_is_one_json_document_naming_what_its_clause_says() {
     let (code, printed) = host.run(&["publish", "HEAD", "--branch", "release", "--json"]);
     assert_eq!(code, 1);
     let json: Value = serde_json::from_str(&printed).expect("one JSON document");
-    assert_eq!(json["answer"], "refused");
-    let refused = &json["refused"];
+    assert_eq!(json["error"]["kind"], "refused");
+    let refused = &json["error"];
     assert_eq!(refused["source"]["seam"], "landing");
     assert_eq!(refused["why"]["not_landed"]["branch"], "release");
     assert_eq!(refused["why"]["not_landed"]["revision"], host.head.as_str());
+}
+
+/// `args` asked with `--json`: its exit code and its one document.
+fn asked_as_json(host: &Host, args: &[&str]) -> (i32, Value) {
+    let (code, printed) = host.run(&[args, &["--json"]].concat());
+    let json = serde_json::from_str(&printed).unwrap_or_else(|e| panic!("{e}: {printed}"));
+    (code, json)
+}
+
+// Requirement: An error's message is the reason in timber's words and the
+// source's; An error's further members stand beside its message
+
+#[test]
+fn error_form_of_a_publish_not_landed_is_its_text_and_tells_its_reason() {
+    let host = Host::new();
+    let args = ["publish", "HEAD", "--branch", "release"];
+    let (code, json) = asked_as_json(&host, &args);
+    assert_eq!(code, 1, "{json}");
+    assert!(json.get("answer").is_none() && json.get("refused").is_none());
+    let error = &json["error"];
+    assert_eq!(error["kind"], "refused", "{json}");
+    assert_eq!(error["next"], json!([]), "{json}");
+    assert_eq!(error["source"]["seam"], "landing", "{json}");
+    assert_eq!(
+        error["why"],
+        json!({ "not_landed": { "branch": "release", "revision": host.head } })
+    );
+    let (code, text) = host.run(&args);
+    assert_eq!(code, 1, "{text}");
+    let message = error["message"].as_str().unwrap();
+    // The text names the drive on its last line, as `drive` does in the JSON.
+    assert_eq!(text, format!("{message}\ndrive local\n"));
+    assert_eq!(json["drive"], "local", "{json}");
+}
+
+#[test]
+fn error_form_of_one_chain_unreadable_stands_inside_a_status() {
+    let host = Host::new();
+    declared(&host.fakes, "preview");
+    host.fakes.drive_store.fault(
+        timber_fakes::DriveStoreOp::Chain,
+        Fault::Unreadable("the chain cannot be told".into()),
+        Times::UntilHealed,
+    );
+    let (code, json) = asked_as_json(&host, &["status"]);
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["answer"], "ok", "{json}");
+    let channel = &json["value"]["channels"]["value"]["channels"][0];
+    assert_eq!(channel["channel"]["name"], "preview", "{json}");
+    let error = &channel["at"]["error"];
+    assert_eq!(error["kind"], "unreadable", "{json}");
+    assert_eq!(error["said"], "the chain cannot be told", "{json}");
+}
+
+// Requirement: An error names the commands that help
+
+#[test]
+fn error_form_of_a_channel_the_policy_does_not_declare_names_timber_policy() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let (code, json) = asked_as_json(&host, &["promote", "0.2.0", "--to", "stabel"]);
+    assert_eq!(code, 4, "{json}");
+    assert_eq!(json["error"]["kind"], "absent", "{json}");
+    assert_eq!(json["error"]["next"], json!(["timber policy"]), "{json}");
+}
+
+#[test]
+fn error_form_of_a_store_that_cannot_be_read_ends_with_its_words() {
+    let host = Host::new();
+    assert_eq!(host.run(&["publish", "HEAD"]).0, 0);
+    host.fakes.store.fault(
+        StoreOp::ClaimsOf,
+        Fault::Unreadable("connection refused".into()),
+        Times::UntilHealed,
+    );
+    let (code, json) = asked_as_json(&host, &["verify", "0.1.0"]);
+    assert_eq!(code, 3, "{json}");
+    let error = &json["error"];
+    assert_eq!(error["kind"], "unreadable", "{json}");
+    assert_eq!(error["next"], json!([]), "{json}");
+    let message: Vec<&str> = error["message"].as_str().unwrap().lines().collect();
+    assert_eq!(message.len(), 2, "{json}");
+    let what = error["what"].as_str().unwrap();
+    assert!(message[0].starts_with("the store ") && message[0].ends_with(what));
+    assert_eq!(message[1], "connection refused", "{json}");
 }
 
 // Requirement: Absent, refused and unreadable are three exits
@@ -1137,6 +1247,7 @@ fn verify_lists_a_report_with_its_signer_and_the_installation_it_reports() {
                     checks: vec![],
                     root: None,
                     installations: None,
+                    machines: None,
                 }],
                 asked_of: AskedOf::Every,
             }],
@@ -1188,32 +1299,43 @@ fn host_signer() -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
 /// The person who signs each person's move here on their own device: a
 /// member under `acme`, whom every binding's fake signer tells as
-/// `mbr_7Q2`.
+/// `sha256:7c2f…`.
 const CHUCK: &str = "chuck";
 
+/// The id of [`CHUCK`]'s principal.
+pub(super) const MEMBER: &str =
+    "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
+
+/// The id of `alice`'s principal.
+pub(super) const ALICE: &str =
+    "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90";
+
 /// The root `acme`, as a policy over the fakes holds it.
-fn acme() -> timber_seams::Root {
+pub(super) fn acme() -> timber_seams::Root {
     timber_seams::Root {
         name: "acme".into(),
-        bytes: b"acme's trusted root".to_vec(),
+        domain: Digest::of(b"acme's first entry"),
     }
 }
 
-/// [`CHUCK`] as a policy lists it, `mbr_7Q2` under `acme`, who may claim
+/// [`CHUCK`] as a policy lists it, `sha256:7c2f…` under `acme`, who may claim
 /// a promotion.
-fn chuck() -> NamedSigner {
+pub(super) fn chuck() -> NamedSigner {
     NamedSigner {
         id: SignerId::new(CHUCK),
-        verified_by: "mbr_7Q2@acme".into(),
+        verified_by: "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
+            .into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
         installations: None,
+        machines: None,
     }
 }
 
@@ -1241,7 +1363,7 @@ fn signed_move(asked: &timber_core::Asked, signer: &str) -> timber_seams::Envelo
 
 /// The person's move `ask` asks over `fakes`, signed by [`CHUCK`] on a
 /// device of their own and recorded.
-fn chuck_moves(
+pub(super) fn chuck_moves(
     host: &Host,
     fakes: &Fakes,
     ask: &PromoteAsk,
@@ -1260,8 +1382,8 @@ fn chuck_moves(
 
 /// A channel's policy requiring the host's provenance, which its publish
 /// signs, promoted by the host, and moved by a person through [`CHUCK`],
-/// bound to `bound_to` where given.
-fn by_the_host(bound_to: Option<&str>) -> Required {
+/// bound to `promotes_from` where given.
+fn by_the_host(promotes_from: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![RequiredClaim {
             kind: ClaimKind::Provenance,
@@ -1272,18 +1394,18 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
             signers: vec![host_signer()],
             asked_of: AskedOf::Every,
         }],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![host_signer()],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     }
 }
 
 /// A channel's policy requiring no claim of its own, the host its one
-/// promoter, bound to `bound_to` where given.
-fn moved_by_the_host(bound_to: Option<&str>) -> Required {
+/// promoter, bound to `promotes_from` where given.
+fn moved_by_the_host(promotes_from: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![host_signer()],
         approvers: Approvers::NoneNamed(vec![host_signer()]),
     }
@@ -1386,14 +1508,12 @@ fn channels_asked(host: &Host, before: usize) -> usize {
 }
 
 /// The promotions `channel`'s chain holds, none where it holds none.
-fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<Promotion> {
-    match fakes.drive_store.chain(channel) {
-        Ok(chain) => chain
-            .claims
-            .iter()
-            .map(|e| Promotion::of(&Claim::from_envelope(e).unwrap()).unwrap())
-            .collect(),
-        Err(_) => vec![],
+fn promotions(fakes: &Fakes, channel: &ChannelId) -> Vec<timber_core::AskedMove> {
+    match timber_core::channel(&fakes.drive_store, channel) {
+        Ok(timber_core::Channel::At { chain, .. }) => {
+            chain.into_iter().map(|(_, made)| made).collect()
+        }
+        Ok(timber_core::Channel::Empty { .. }) | Err(_) => vec![],
     }
 }
 
@@ -1437,7 +1557,7 @@ fn a_report_the_target_answers_unread_moves_no_channel_and_exits_as_unreadable()
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["answer"], "ok", "{printed}");
     assert_eq!(
-        printed["value"]["report"]["answer"], "unreadable",
+        printed["value"]["report"]["error"]["kind"], "unreadable",
         "{printed}"
     );
     assert!(printed["value"].get("after").is_none(), "{printed}");
@@ -1480,7 +1600,7 @@ fn following(host: &Host, channel: &str, promoters: Vec<NamedSigner>) {
         Audience::Channel(id.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             approvers: Approvers::NoneNamed(promoters.clone()),
             promoted_by: promoters,
         },
@@ -1525,7 +1645,7 @@ fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0
     assert_eq!(channels[0]["value"]["to"]["index"], index.as_str());
     let chain = promotions(&host.fakes, &ChannelId::new(None, ChannelName::new("beta")));
     assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(chain[0].asker, timber_seams::Asker::Ci);
     assert_eq!(chain[0].asked_by, Some(SignerId::new("host")));
 
     // Again: beta is there, nothing is appended, and the exit is 0.
@@ -1628,7 +1748,7 @@ fn stable_soaking_on_beta(host: &Host, soak_time: &str, ran: u64) -> (Digest, Di
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![soak_of_staging(soak_time)],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![host_signer()]),
             promoted_by: vec![host_signer()],
         },
@@ -1693,7 +1813,7 @@ fn follow_moves_stable_on_its_requirements_in_json_and_exits_0() {
         &ChannelId::new(None, ChannelName::new("stable")),
     );
     assert_eq!(chain.len(), 1);
-    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Ci));
+    assert_eq!(chain[0].asker, timber_seams::Asker::Ci);
     assert_eq!(
         chain[0].cause,
         Some(timber_seams::Cause::Requirements(vec![promotion, report]))
@@ -1703,6 +1823,190 @@ fn follow_moves_stable_on_its_requirements_in_json_and_exits_0() {
         serde_json::to_value(&chain[0].policy).unwrap(),
         "{printed}"
     );
+}
+
+/// The computer whose key the policy lists for a promotion.
+const STUDIO: &str = "studio";
+
+/// `studio` as the policy lists it, by a key.
+fn studio() -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(STUDIO),
+        verified_by: "studio's key".into(),
+        kinds: vec![ClaimKind::Promotion],
+        ..host_signer()
+    }
+}
+
+/// `args` asked over the host's fakes by `studio`, which signs by its key,
+/// the policy pinning `domain`.
+fn run_as_studio(host: &Host, domain: &Digest, args: &[&str]) -> (i32, String) {
+    let studio = studio().id;
+    host.fakes.signer.by_key(&studio);
+    host.fakes.signer.hold(&studio);
+    host.fakes.policy.pins("acme", domain.clone());
+    let binding = Binding {
+        signer: Some(studio),
+        ..host.binding()
+    };
+    run_over(host, binding, args)
+}
+
+/// `stable` as [`stable_soaking_on_beta`] leaves it, its soak met, promoted
+/// by the host and by `studio`; the channel.
+fn stable_of_two_promoters(host: &Host) -> ChannelId {
+    let stable = ChannelId::new(None, ChannelName::new("stable"));
+    stable_soaking_on_beta(host, "1h", 2 * 3_600);
+    host.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: vec![soak_of_staging("1h")],
+            promotes_from: Some(ChannelName::new("beta")),
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+            promoted_by: vec![host_signer(), studio()],
+        },
+    );
+    stable
+}
+
+/// `timber follow` with no version, over a head of `stable` that `studio`'s
+/// key signed: once the ledger holds the key as revoked with no head before,
+/// `studio` moves the channel no more, and the host moves it anew to the
+/// version that it is at, once.
+#[test]
+fn follow_on_requirements_moves_a_channel_anew_from_a_head_that_does_not_count() {
+    let host = Host::new();
+    let stable = stable_of_two_promoters(&host);
+    let domain = Digest::of(b"the first entry of a ledger here");
+    let held = timber_seams::Member {
+        key: timber_seams::domain::KeyLine::new(format!("the key of {STUDIO}")),
+        ..timber_fakes::person(Digest::of(b"the machine studio").as_str())
+    };
+    let machine = timber_seams::keys::PrincipalKind::Machine;
+    host.fakes.keys.holds_as(&domain, &held, machine, 12);
+    let (code, printed) = run_as_studio(&host, &domain, &["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("  stable moved to 0.1.0"), "{printed}");
+    let (code, printed) = run_as_studio(&host, &domain, &["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("stable is at 0.1.0"), "{printed}");
+    assert!(!printed.contains("warning: "), "{printed}");
+
+    host.fakes.keys.revokes(&domain, &held.key, 28);
+    let (code, printed) = run_as_studio(&host, &domain, &["follow"]);
+    assert_eq!(code, 1, "{printed}");
+    for named in [STUDIO, "28"] {
+        assert!(printed.contains(named), "{named} is not in {printed}");
+    }
+    assert_eq!(promotions(&host.fakes, &stable).len(), 1);
+
+    host.fakes.signer.hold(&SignerId::new("host"));
+    let (code, printed) = host.run(&["follow", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let answer = &printed["value"]["channels"][0]["value"];
+    assert_eq!(answer["promoted"], "moved", "{printed}");
+    assert_eq!(answer["to"]["version"], "0.1.0", "{printed}");
+    let chain = promotions(&host.fakes, &stable);
+    assert_eq!(chain.len(), 2);
+    assert_eq!(chain[1].asked_by, Some(SignerId::new("host")));
+
+    let (code, printed) = host.run(&["follow"]);
+    assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("stable is at 0.1.0"), "{printed}");
+    assert_eq!(promotions(&host.fakes, &stable).len(), 2);
+}
+
+/// The first entry of a domain's ledger that no test host holds.
+fn held_elsewhere() -> Digest {
+    Digest::of(b"the first entry of a ledger held elsewhere")
+}
+
+/// `args` prints, by `studio`, the one warning that a revocation of `named`'s
+/// key can't be seen on this host, naming the domain, as text and in the
+/// member `warnings` of its JSON, and exits `code` each time.
+fn warns_of_a_revocation(host: &Host, named: &str, args: &[&str], code: i32) {
+    let domain = held_elsewhere();
+    let told = |warning: &str| {
+        let key = format!("a revocation of the key that [signers.{named}] lists can't be seen");
+        warning.contains(&key) && warning.contains(domain.as_str())
+    };
+    let (exit, printed) = run_as_studio(host, &domain, args);
+    assert_eq!(exit, code, "{args:?}: {printed}");
+    let lines: Vec<&str> = printed
+        .lines()
+        .filter_map(|line| line.strip_prefix("warning: "))
+        .collect();
+    assert!(lines.len() == 1 && told(lines[0]), "{args:?}: {printed}");
+
+    let (exit, printed) = run_as_studio(host, &domain, &[args, &["--json"]].concat());
+    assert_eq!(exit, code, "{args:?}: {printed}");
+    let json: Value = serde_json::from_str(&printed).expect("one JSON document");
+    assert_eq!(json["warnings"], json!(lines), "{args:?}: {printed}");
+}
+
+/// `timber follow` with no version, on a host with no ledger of the pinned
+/// domain: the policy alone counts the key, and each answer warns.
+#[test]
+fn follow_on_requirements_warns_that_a_revocation_cannot_be_seen() {
+    let host = Host::new();
+    let stable = stable_of_two_promoters(&host);
+    warns_of_a_revocation(&host, STUDIO, &["follow"], 0);
+    assert_eq!(promotions(&host.fakes, &stable).len(), 1);
+}
+
+/// `live`, which requires a check, moved to 0.1.0 by `studio`'s key: `verify`
+/// and `status` tell the move that counted the check as an apply does, and
+/// each warns on a host with no ledger of the pinned domain; with no domain
+/// pinned neither says a word of it.
+#[test]
+fn verify_and_status_warn_that_a_revocation_cannot_be_seen() {
+    for pinned in [true, false] {
+        let host = Host::new();
+        let live = ChannelId::new(None, ChannelName::new("live"));
+        in_mains_job(&host);
+        published_head(&host);
+        host.fakes.policy.require(
+            Audience::Channel(live.clone()),
+            Required::Channel {
+                claims: vec![check_required(LOAD)],
+                promotes_from: None,
+                approvers: Approvers::NoneNamed(vec![chuck()]),
+                promoted_by: vec![host_signer(), studio()],
+            },
+        );
+        host.fakes.policy.auto(&live, false);
+        check_recorded(&host, LOAD, Outcome::Pass);
+        if !pinned {
+            let (code, printed) = host.run(&["follow", "0.1.0"]);
+            assert_eq!(code, 0, "{printed}");
+            for args in [vec!["verify", "0.1.0"], vec!["status"]] {
+                let (code, printed) = host.run(&args);
+                assert_eq!(code, 0, "{args:?}: {printed}");
+                assert!(!printed.contains("warning: "), "{args:?}: {printed}");
+                let (_, printed) = host.run(&[args, vec!["--json"]].concat());
+                let json: Value = serde_json::from_str(&printed).unwrap();
+                assert_eq!(json.get("warnings"), None, "{printed}");
+            }
+            continue;
+        }
+        warns_of_a_revocation(&host, STUDIO, &["follow", "0.1.0"], 0);
+        let moved = promotions(&host.fakes, &live);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].asked_by, Some(studio().id));
+        warns_of_a_revocation(&host, STUDIO, &["verify", "0.1.0"], 0);
+        warns_of_a_revocation(&host, STUDIO, &["status"], 0);
+    }
+}
+
+/// A layout whose pin a listed key's promotion admits: `sync` warns beside
+/// its answer, whatever that is.
+#[test]
+fn sync_warns_that_a_revocation_cannot_be_seen() {
+    let host = Host::new();
+    pinning_one_of_each(&host);
+    host.fakes.signer.by_key(&SignerId::new("ci"));
+    warns_of_a_revocation(&host, "ci", &["sync"], 1);
 }
 
 /// `stable`, alone answered and waiting on `staging`'s soak, prints its
@@ -1794,7 +2098,7 @@ fn follow_prints_each_check_a_channel_waits_for() {
             claims: ["cli:test-tools", "cli:test-e2e"]
                 .map(check_required)
                 .to_vec(),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![host_signer()]),
             promoted_by: vec![host_signer()],
         },
@@ -1866,9 +2170,9 @@ fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_installations()
     let (code, printed) = host.run(&["promote", "0.1.0", "--to", "second", "--json"]);
     assert_eq!(code, 1, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(printed["answer"], "refused", "{printed}");
+    assert_eq!(printed["error"]["kind"], "refused", "{printed}");
     assert_eq!(
-        printed["refused"]["why"]["moves_on_reports"]["after"],
+        printed["error"]["why"]["moves_on_reports"]["after"],
         serde_json::json!(["srv"]),
         "{printed}"
     );
@@ -1925,7 +2229,7 @@ fn declared(fakes: &Fakes, channel: &str) {
         Audience::Channel(ChannelId::new(None, ChannelName::new(channel))),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -1950,9 +2254,9 @@ fn chained(host: &Host, channel: &str, versions: &[&str]) -> Vec<Digest> {
             to: moved(version),
             from: i.checked_sub(1).map(|j| moved(versions[j])),
             predecessor: predecessor.clone(),
-            asked_by: Some(SignerId::new("host")),
-            asker: None,
+            asker: timber_seams::Asker::Ci,
             cause: None,
+            executor: None,
             policy: timber_seams::Satisfied {
                 revision: host.head.clone(),
                 claims: vec![acceptance(version)],
@@ -1998,7 +2302,7 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
         kept_in(&mut printed),
         [Some(json!("local")), Some(json!("timber_local"))]
     );
-    let asked_at = printed["value"]["asked_at"].as_u64().expect("asked_at");
+    let asked_at = moment(&printed["value"]["asked_at"]);
     assert_eq!(asked_at, MOMENT, "{printed}");
 
     let history = host.history();
@@ -2172,7 +2476,7 @@ fn status_as_text_names_each_channel_its_chain_newest_first_and_each_answer_apar
 /// The fake store's index of `version`, which the fake chains move to.
 /// The members `drive` and `store` of a command's JSON document, taken
 /// out of it, so what remains is the core's answer.
-fn kept_in(printed: &mut Value) -> [Option<Value>; 2] {
+pub(super) fn kept_in(printed: &mut Value) -> [Option<Value>; 2] {
     let document = printed.as_object_mut().expect("a JSON document");
     [document.remove("drive"), document.remove("store")]
 }
@@ -2285,6 +2589,7 @@ fn srv_behind(host: &Host) -> (Revision, [Revision; 2]) {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }],
         },
     );
@@ -2350,6 +2655,7 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }],
         },
     );
@@ -2396,8 +2702,8 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
     assert_eq!(
         shown["runs"],
         json!({ "answer": "ok", "value": [
-            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": 1_796_480_531 },
-            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": 1_796_374_800 },
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "reported_at": "2026-12-05T14:22:11Z" },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "reported_at": "2026-12-04T09:00:00Z" },
         ] }),
         "{json}"
     );
@@ -2409,7 +2715,7 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
             branch: Branch::new("main"),
             component: None,
             revision: None,
-            at: json["value"]["asked_at"].as_u64().unwrap(),
+            at: moment(&json["value"]["asked_at"]),
         },
     );
     assert_eq!(
@@ -2478,7 +2784,7 @@ fn an_installation_behind_prints_its_line_and_the_notes_between_and_its_json_is_
             branch: Branch::new("main"),
             component: None,
             revision: None,
-            at: json["value"]["asked_at"].as_u64().unwrap(),
+            at: moment(&json["value"]["asked_at"]),
         },
     );
     assert_eq!(
@@ -2679,7 +2985,14 @@ fn the_drive_store_cut_off_after_a_read_prints_what_each_installation_ran_as_las
     let again = &json["value"]["installations"]["value"]["installations"][0];
     assert_eq!(again["state"], srv["state"], "{json}");
     assert_eq!(again["between"], srv["between"], "{json}");
-    for key in ["version", "index", "converged_at", "at", "claim", "signer"] {
+    for key in [
+        "version",
+        "index",
+        "converged_at",
+        "reported_at",
+        "claim",
+        "signer",
+    ] {
         assert_eq!(
             again["runs"]["value"][key], srv["runs"]["value"][key],
             "{key}"
@@ -2687,7 +3000,7 @@ fn the_drive_store_cut_off_after_a_read_prints_what_each_installation_ran_as_las
     }
     assert_eq!(
         again["runs"]["value"]["read"],
-        serde_json::json!({ "kept": { "at": fetched, "said": WORDS } }),
+        serde_json::json!({ "kept": { "read_at": crate::render::utc(fetched), "said": WORDS } }),
         "{json}"
     );
 
@@ -2828,11 +3141,7 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
     assert_eq!(channels["answer"], "ok", "{json}");
     let kept = &channels["value"]["landing"]["kept"];
     assert_eq!(kept["said"], UNREACHABLE, "{json}");
-    assert_eq!(
-        kept["at"].as_u64().map(crate::render::utc).as_deref(),
-        Some(at),
-        "{json}"
-    );
+    assert_eq!(kept["read_at"].as_str(), Some(at), "{json}");
     assert_eq!(
         channels["value"]["channels"][1]["at"]["value"]["head"]["to"]["version"],
         "0.2.0"
@@ -2858,7 +3167,7 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
             claims: ["cli:test-tools", "cli:test-e2e"]
                 .map(check_required)
                 .to_vec(),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![chuck()]),
             promoted_by: vec![host_signer()],
         },
@@ -2957,7 +3266,11 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
     assert_eq!(at["state"], "empty", "{printed}");
     let kept = &at["read"]["kept"];
     assert_eq!(kept["said"], "fatal: unable to access", "{printed}");
-    assert_eq!(kept["at"], timber_fakes::NOW, "{printed}");
+    assert_eq!(
+        kept["read_at"],
+        crate::render::utc(timber_fakes::NOW),
+        "{printed}"
+    );
 }
 
 // Requirement: Policy shows the policy in force
@@ -2972,28 +3285,29 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
-/// own, bound to `bound_to` where it names a channel, promoted by
+/// own, bound to `promotes_from` where it names a channel, promoted by
 /// `promoters`, and a person's move of it signed by `members`, each a
-/// member `mbr_<name>` under `acme`, or by no member where it names none,
+/// member under `acme`, or by no member where it names none,
 /// the channel naming no approvers.
 fn channel_policy(
     host: &Host,
     channel: &str,
-    bound_to: Option<&str>,
+    promotes_from: Option<&str>,
     promoters: &[&str],
     members: &[&str],
 ) -> ChannelId {
     let id = ChannelId::new(None, ChannelName::new(channel));
     let promoting = |p: &&str| signer(p, &[ClaimKind::Promotion], &[]);
     let member = |m: &&str| NamedSigner {
-        verified_by: format!("mbr_{m}@acme"),
+        verified_by: format!("{}@acme", Digest::of(m.as_bytes())),
         root: Some(timber_seams::Root {
             name: "acme".into(),
-            bytes: b"acme's trusted root".to_vec(),
+            domain: Digest::of(b"acme's first entry"),
         }),
         ..promoting(m)
     };
@@ -3001,7 +3315,7 @@ fn channel_policy(
         Audience::Channel(id.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
             approvers: Approvers::NoneNamed(members.iter().map(member).collect()),
         },
@@ -3107,7 +3421,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
         DeclaredChannel {
             channel: ChannelId::new(None, ChannelName::new("canary")),
             policy: PromotionPolicy::Auto,
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             soak_time: None,
             prereleases: true,
@@ -3119,7 +3433,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
         DeclaredChannel {
             channel: ChannelId::new(None, ChannelName::new("extended")),
             policy: PromotionPolicy::Manual,
-            bound_to: Some(ChannelName::new("stable")),
+            promotes_from: Some(ChannelName::new("stable")),
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -3161,7 +3475,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             {
                 "channel": { "component": null, "name": "extended" },
                 "policy": "manual",
-                "bound_to": "stable",
+                "promotes_from": "stable",
                 "switch": "[channels.extended]",
             },
         ])
@@ -3180,7 +3494,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_team_value_for_value() {
         Audience::Channel(stable),
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: ["ci", "main"]
                 .iter()
                 .map(|p| signer(p, &[ClaimKind::Promotion], &[]))
@@ -3244,13 +3558,13 @@ fn policy_shows_alpha_taking_prereleases_and_stables_team_value_for_value() {
 
 // Requirement: Promote takes a version and a channel
 
-fn stable() -> ChannelId {
+pub(super) fn stable() -> ChannelId {
     ChannelId::new(None, ChannelName::new("stable"))
 }
 
 /// A second feature committed on `main` after the host's head, and its
 /// revision.
-fn grown(host: &Host) -> Revision {
+pub(super) fn grown(host: &Host) -> Revision {
     fs::write(host.repo.join("site/index.html"), "<p>hello again</p>").unwrap();
     host.commit_all("feat: the site grows")
 }
@@ -3260,7 +3574,7 @@ fn grown(host: &Host) -> Revision {
 /// each artifact carrying the provenance its publish signs; and the policy
 /// for `stable` requiring it of the host, which it names for provenance
 /// and promotion, and moved by a person through [`CHUCK`].
-fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
+pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes.landing.land(&Branch::new("main"), second);
     fakes
         .signer
@@ -3304,6 +3618,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     };
     fakes.policy.require(
         Audience::Channel(stable()),
@@ -3317,7 +3632,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 signers: vec![host_signer.clone()],
                 asked_of: AskedOf::Every,
             }],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![host_signer],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -3325,7 +3640,7 @@ fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
 }
 
 /// What `stable`'s person's move to `version` is asked, at `at`.
-fn stable_to(version: &str, at: u64) -> PromoteAsk {
+pub(super) fn stable_to(version: &str, at: u64) -> PromoteAsk {
     PromoteAsk {
         branch: Branch::new("main"),
         component: None,
@@ -3334,93 +3649,6 @@ fn stable_to(version: &str, at: u64) -> PromoteAsk {
         from: None,
         at,
     }
-}
-
-/// `envelope`, a member's signed move, written into the host's scratch
-/// directory as `name`, a Sigstore bundle v0.3 holding it as a DSSE
-/// envelope, its verification material naming the member's key by its
-/// hint, as the fakes take it; its path.
-fn bundled(host: &Host, envelope: &timber_seams::Envelope, name: &str) -> PathBuf {
-    use base64::engine::general_purpose::STANDARD;
-    use base64::Engine;
-    let signature = envelope.sole().expect("one signature");
-    let bundle = json!({
-        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
-        "verificationMaterial": {
-            "publicKey": { "hint": signature.signer.as_str() },
-            "tlogEntries": [],
-        },
-        "dsseEnvelope": {
-            "payloadType": envelope.payload_type,
-            "payload": STANDARD.encode(&envelope.payload),
-            "signatures": [{ "sig": STANDARD.encode(&signature.sig), "keyid": "" }],
-        },
-    });
-    let path = host.root().join(name);
-    fs::write(&path, bundle.to_string()).unwrap();
-    path
-}
-
-#[test]
-fn promote_asks_in_text_naming_the_move_and_moves_nothing() {
-    let host = Host::new();
-    let second = grown(&host);
-    promotable(&host, &host.fakes, &second);
-    let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
-    let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
-        panic!("stable to 0.1.0 answered {first:?}")
-    };
-    let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
-    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
-    assert_eq!(code, 0, "{printed}");
-    for named in [
-        "stable asked from 0.1.0 (",
-        &at.index.to_string(),
-        "to 0.2.0 (sha256:",
-        &format!("after {claim}"),
-        &format!("under the policy at {second}"),
-    ] {
-        assert!(printed.contains(named), "{named} is not in {printed}");
-    }
-    assert_eq!(
-        timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap(),
-        chain,
-        "the ask appended to stable's chain"
-    );
-}
-
-#[test]
-fn promote_asks_in_json_the_cores_answer_value_for_value_with_its_statement() {
-    let host = Host::new();
-    let second = grown(&host);
-    promotable(&host, &host.fakes, &second);
-    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable", "--json"]);
-    assert_eq!(code, 0, "{printed}");
-    let mut printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
-    assert_eq!(printed["value"]["asked"], "move", "{printed}");
-    assert_eq!(
-        printed["value"]["statement"]["payload_type"],
-        timber_seams::IN_TOTO
-    );
-    assert!(
-        matches!(
-            timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()),
-            Err(timber_seams::SeamError::Absent(_))
-        ),
-        "the ask appended to stable's chain"
-    );
-
-    // The same question over an identical binding, at the moment the
-    // command asked it.
-    let at = printed["value"]["promotion"]["at"]
-        .as_u64()
-        .expect("the moment asked");
-    let other = fakes_at(&host.head);
-    promotable(&host, &other, &second);
-    let core = promote(&other.seams(), &host.history(), &stable_to("0.2.0", at));
-    assert_eq!(printed, answer_json(&core));
-    assert_eq!(printed["value"]["to"]["version"], "0.2.0");
 }
 
 // Requirement: Promote names each check that a version lacks; the refusal
@@ -3441,6 +3669,7 @@ fn check_required(check: &str) -> RequiredClaim {
             checks: vec![Check::new(check)],
             root: None,
             installations: None,
+            machines: None,
         }],
         asked_of: AskedOf::Version,
     }
@@ -3503,7 +3732,7 @@ fn stable_requiring(component: Option<&str>, checks: &[&str]) -> Host {
         )),
         Required::Channel {
             claims: checks.iter().map(|check| check_required(check)).collect(),
-            bound_to: None,
+            promotes_from: None,
             promoted_by,
             approvers,
         },
@@ -3544,7 +3773,7 @@ fn promote_names_each_check_missing_and_the_command() {
         assert_eq!(code, 1, "{printed}");
         let printed: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(
-            printed["refused"]["why"]["checks_wanting"]["checks"],
+            printed["error"]["why"]["checks_wanting"]["checks"],
             json!([
                 { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
                 { "check": "cli:test-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
@@ -3599,7 +3828,7 @@ fn live_requiring(checks: &[&str]) -> Host {
         )),
         Required::Channel {
             claims: checks.iter().map(from_ci).collect(),
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -3709,7 +3938,7 @@ fn timber_qualify_prints_a_refusal_naming_each_check_and_exits_1() {
         let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live", "--json"]);
         assert_eq!(code, 1, "{printed}");
         let printed: Value = serde_json::from_str(&printed).unwrap();
-        let not_asked = &printed["refused"]["why"]["not_asked"];
+        let not_asked = &printed["error"]["why"]["not_asked"];
         assert_eq!(not_asked["because"], json!(because), "{printed}");
         assert_eq!(not_asked["checks"], json!([LOAD, ACCESSIBILITY]));
     }
@@ -3737,93 +3966,6 @@ fn timber_qualify_prints_what_is_wrong_with_its_command_line() {
 }
 
 #[test]
-fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
-    let host = Host::new();
-    let second = grown(&host);
-    promotable(&host, &host.fakes, &second);
-    let asked = promote(
-        &host.fakes.seams(),
-        &host.history(),
-        &stable_to("0.2.0", 1_793_000_000),
-    )
-    .unwrap();
-    let signed = signed_move(&asked, CHUCK);
-    let path = bundled(&host, &signed, "yes.sigstore.json");
-    let read = crate::commands::bundle::read_bundle(&path).unwrap();
-    assert_eq!(
-        (&read.payload, read.sole().map(|s| (&s.signer, &s.sig))),
-        (&signed.payload, signed.sole().map(|s| (&s.signer, &s.sig))),
-        "the bundle was not read back into the move chuck signed"
-    );
-    let path = path.to_str().unwrap();
-    let (code, printed) = host.run(&["promote", "--signed", path, "--json"]);
-    assert_eq!(code, 0, "{printed}");
-    let mut printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(kept_in(&mut printed), [Some(json!("local")), None]);
-    assert_eq!(printed["value"]["promoted"], "moved", "{printed}");
-    assert_eq!(printed["value"]["claim"], read.digest().as_str());
-    let chain = timber_seams::DriveStore::chain(&host.fakes.drive_store, &stable()).unwrap();
-    assert_eq!(
-        chain.claims.last(),
-        Some(&read),
-        "the head is not chuck's move as given"
-    );
-}
-
-#[test]
-fn promote_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
-    let host = Host::new();
-    let path = host.root().join("notes.txt");
-    fs::write(&path, "a release's notes, and no bundle").unwrap();
-    let before = host.fakes.drive_store.calls().len();
-    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
-    assert_eq!(code, 3, "{printed}");
-    assert!(printed.contains("notes.txt"), "{printed}");
-    assert_eq!(
-        host.fakes.drive_store.calls().len(),
-        before,
-        "the core was asked"
-    );
-}
-
-#[test]
-fn promote_signed_prints_the_move_its_member_and_the_stores_answer_where_it_did_not_follow() {
-    let host = Host::new();
-    let second = grown(&host);
-    promotable(&host, &host.fakes, &second);
-    let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
-    let Ok(timber_core::Promoted::Moved { claim: before, .. }) = first else {
-        panic!("stable to 0.1.0 answered {first:?}")
-    };
-    let asked = promote(
-        &host.fakes.seams(),
-        &host.history(),
-        &stable_to("0.2.0", 1_793_000_060),
-    )
-    .unwrap();
-    let signed = signed_move(&asked, CHUCK);
-    let path = bundled(&host, &signed, "yes.sigstore.json");
-    let read = crate::commands::bundle::read_bundle(&path).unwrap();
-    host.fakes.store.fault(
-        StoreOp::Attach,
-        Fault::Unreadable("503 Service Unavailable".into()),
-        Times::Once,
-    );
-    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
-    assert_eq!(code, 0, "{printed}");
-    for named in [
-        "stable moved from 0.1.0 (",
-        "to 0.2.0 (sha256:",
-        &format!("claim {} after {before}", read.digest()),
-        "signed by chuck",
-        "the store did not follow",
-        "503 Service Unavailable",
-    ] {
-        assert!(printed.contains(named), "{named} is not in {printed}");
-    }
-}
-
-#[test]
 fn promote_from_a_version_the_channel_has_left_exits_1_naming_where_it_is() {
     let host = Host::new();
     let second = grown(&host);
@@ -3836,6 +3978,38 @@ fn promote_from_a_version_the_channel_has_left_exits_1_naming_where_it_is() {
     let (code, printed) = host.run(&["promote", "--back", "--to", "stable"]);
     assert_eq!(code, 4, "{printed}");
     assert!(printed.contains("a version stable moved from"), "{printed}");
+}
+
+/// `payload`, a statement a person was asked to sign, signed by the key in
+/// software of the person whose principal is `principal`
+/// ([`timber_fakes::person`]), as DSSE's JSON as the cloud's page writes it,
+/// in the host's scratch directory; its path.
+pub(super) fn signed_file(host: &Host, payload: &str, principal: &str) -> PathBuf {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    let seed = u8::from_str_radix(&principal["sha256:".len()..][..2], 16).unwrap();
+    let key = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, seed.clamp(1, 254));
+    let armored = key
+        .sign(
+            "timber-claim",
+            &timber_verify::profiles::signer::host_key::pae(
+                timber_seams::IN_TOTO,
+                payload.as_bytes(),
+            ),
+        )
+        .unwrap();
+    let body: String = armored.lines().filter(|l| !l.starts_with("--")).collect();
+    let signed = json!({
+        "payloadType": timber_seams::IN_TOTO,
+        "payload": STANDARD.encode(payload),
+        "signatures": [{
+            "keyid": timber_core::domain::fingerprint(&key.line()),
+            "sig": body,
+        }],
+    });
+    let path = host.root().join("yes.json");
+    fs::write(&path, signed.to_string()).unwrap();
+    path
 }
 
 // Requirement: A prerelease moves only the channels that take prereleases
@@ -3866,7 +4040,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
         Audience::Channel(stable()),
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -3964,7 +4138,7 @@ fn policy_words_stables_suite_and_soak() {
                     asked_of: AskedOf::Every,
                 },
             ],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![host_signer()],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -4023,7 +4197,7 @@ fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_
         DeclaredChannel {
             channel: ChannelId::new(None, ChannelName::new("canary")),
             policy: PromotionPolicy::Manual,
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -4277,20 +4451,25 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 /// of an apply, as the store writes it, which carries no claim, so no step;
 /// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
-    use crate::profiles::drive_store::drive::events::{v2, Event as Written};
-    use timber_core::export::{chain_of, Document, Event, HEADS_DOMAIN, TIMBER_STORE};
+    use crate::profiles::drive_store::drive::events::{v1, Event as Written};
+    use timber_core::export::{
+        chain_of, document_text, Document, Event, HEADS_DOMAIN, TIMBER_STORE,
+    };
     let written = |number: u64| -> (String, Value) {
         if class != TIMBER_STORE {
             return ("v1.Noted".into(), json!({ "n": number }));
         }
-        let started = Written::from(v2::ApplyStarted {
+        let started = Written::from(v1::ApplyStarted {
+            asked: None,
             at: "2026-12-03T12:34:56Z".into(),
-            by: v2::ApplyStartedBy::Cloud,
-            channel: v2::Channel("stable".into()),
-            component: v2::Component("lib".into()),
-            index: v2::Digest(Digest::of(b"an index").to_string()),
-            installation: v2::Installation("production".into()),
-            repository: v2::Repository("acme/app".into()),
+            by: v1::ApplyStartedBy::Cloud,
+            channel: v1::Channel("stable".into()),
+            component: v1::Component("lib".into()),
+            id: v1::Start("0194f3c2-7a10-7c3e-9b52-3d6f1a2b4c5d".into()),
+            index: v1::Digest(Digest::of(b"an index").to_string()),
+            installation: v1::Installation("production".into()),
+            replaces: None,
+            repository: v1::Repository("acme/app".into()),
             try_: i64::try_from(number).unwrap(),
             wait_until: "2026-12-03T12:34:56Z".into(),
         });
@@ -4328,7 +4507,7 @@ fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u
         .collect();
     fs::write(
         folder.join(format!("{store}.json")),
-        serde_json::to_string_pretty(&document).unwrap(),
+        document_text(&document),
     )
     .unwrap();
 }
@@ -4469,7 +4648,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
     fs::write(
         export.folder().join("boom_d1.json"),
-        "{\"store\": \"boom_d1\"}",
+        "{\"format\": \"boomdrive-export/1\", \"store\": \"boom_d1\"}",
     )
     .unwrap();
     let (code, printed) = export.verify(&Export::unbound(), &[]);
@@ -4479,6 +4658,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
         lines[0].contains("could not read the export's document boom_d1.json"),
         "{printed}"
     );
+    assert!(lines[1].contains("missing field `class`"), "{printed}");
     assert!(
         lines.contains(&"flume_d1 (FlumeStore, flume_d1.json): holds"),
         "{printed}"
@@ -4494,6 +4674,33 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     assert!(printed.contains("trust.toml, [heads] keys"), "{printed}");
 }
 
+// Requirement: A later format is answered as needing a newer timber
+
+#[test]
+fn verify_export_later_format_exits_3_naming_it() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(
+        export.folder().join("timber_d1.json"),
+        r#"{"format": "boomdrive-export/2", "store": "timber_d1", "anchors": []}"#,
+    )
+    .unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 3, "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            "flume_d1 (FlumeStore, flume_d1.json): holds",
+            "  its steps are not checked here",
+            "the host (timber_d1.json) could not read the export's document timber_d1.json",
+            "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: \
+             check the export with a newer timber",
+            "the export does not hold",
+        ],
+        "{printed}"
+    );
+}
+
 // Requirement: The answer names a document by its file name
 
 #[test]
@@ -4505,14 +4712,14 @@ fn verify_export_names_a_document_by_its_file_name() {
     assert_eq!(code, 3, "{printed}");
     let json: Value = serde_json::from_str(&printed).unwrap();
     let unread = &json["value"]["stores"][1];
-    assert_eq!(unread["answer"], "unreadable", "{json}");
+    assert_eq!(unread["error"]["kind"], "unreadable", "{json}");
     assert_eq!(
-        unread["unreadable"]["source"],
+        unread["error"]["source"],
         json!({ "seam": "host", "profile": "timber_d1.json" }),
         "{json}"
     );
     assert_eq!(
-        unread["unreadable"]["what"], "the export's document timber_d1.json",
+        unread["error"]["what"], "the export's document timber_d1.json",
         "{json}"
     );
     assert_eq!(
@@ -4635,15 +4842,17 @@ fn verify_export_that_holds_exits_0_and_prints_its_json() {
 // Requirement: Policy shows the counted approvers and each change that
 // waits
 
-/// `alice`, listed as `mbr_alice` under `acme`, who may claim a promotion.
-fn alice() -> NamedSigner {
+/// `alice`, listed as `sha256:a11c…` under `acme`, who may claim a promotion.
+pub(super) fn alice() -> NamedSigner {
     NamedSigner {
         id: SignerId::new("alice"),
-        verified_by: "mbr_alice@acme".into(),
+        verified_by: "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90@acme"
+            .into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
         installations: None,
+        machines: None,
     }
 }
 
@@ -4652,13 +4861,13 @@ fn alice() -> NamedSigner {
 /// letting `alice` claim a promotion too, so adding her to who signs a
 /// person's move, with no signed policy over it. The new
 /// head, and what a signature over it is about.
-fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
-    let stable = channel_policy(host, "stable", None, &["main"], &["chuck"]);
+pub(super) fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
+    let stable = channel_policy(host, "stable", None, &["main"], &[]);
     let Required::Channel {
         claims,
-        bound_to,
+        promotes_from,
         promoted_by,
-        approvers,
+        ..
     } = timber_seams::Policy::policy_for(
         &host.fakes.policy,
         &host.head,
@@ -4668,8 +4877,16 @@ fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
     else {
         unreachable!("stable's policy is a channel's")
     };
-    let mut named = approvers.signers().to_vec();
-    named.push(alice());
+    host.fakes.policy.require(
+        Audience::Channel(stable.clone()),
+        Required::Channel {
+            claims: claims.clone(),
+            promotes_from: promotes_from.clone(),
+            promoted_by: promoted_by.clone(),
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        },
+    );
+    let named = vec![chuck(), alice()];
     fs::write(host.repo.join("site/index.html"), "<p>alice too</p>").unwrap();
     let head = host.commit_all("chore: alice approves stable");
     host.fakes.landing.land(&Branch::new("main"), &head);
@@ -4679,18 +4896,14 @@ fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
         Audience::Channel(stable),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers: Approvers::NoneNamed(named.clone()),
         },
     );
     let over = timber_seams::SignedOver {
         policy: Digest::of(b"the policy file with alice"),
-        roots: vec![timber_seams::RootFile {
-            name: "acme".into(),
-            path: ".config/timber/roots/acme.json".into(),
-            digest: Digest::of(&acme().bytes),
-        }],
+        roots: vec![],
         members: named,
     };
     host.fakes.policy.signs_over(&head, over.clone());
@@ -4766,8 +4979,7 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
     assert_eq!(statement["payload_type"], timber_seams::IN_TOTO, "{json}");
     let payload: Value = serde_json::from_str(statement["payload"].as_str().unwrap()).unwrap();
     assert_eq!(
-        payload["predicateType"],
-        ClaimKind::PolicyChange.predicate_type(),
+        payload["predicateType"], "https://timber.dev/claim/policy_change/v1",
         "{json}"
     );
     assert_eq!(payload["predicate"]["revision"], head.as_str(), "{json}");
@@ -4819,174 +5031,6 @@ fn policy_shows_no_change_where_nothing_waits() {
     assert!(stable["counted"]["value"].get("waits").is_none(), "{json}");
 }
 
-// Requirement: Policy records a signed policy given as a Sigstore bundle
-
-/// The policy at `head`, whose signature is about `over`, signed by
-/// `signer` on a device of their own and written as a Sigstore bundle;
-/// its path.
-fn signed_policy(
-    host: &Host,
-    head: &Revision,
-    over: &timber_seams::SignedOver,
-    signer: &str,
-) -> PathBuf {
-    let claim = timber_seams::PolicyChange {
-        roots: over.roots.clone(),
-    }
-    .claim(over.policy.clone(), head.clone());
-    let device = timber_fakes::FakeSigner::new();
-    device.hold(&SignerId::new(signer));
-    let envelope = device.sign(&claim, &SignerId::new(signer)).unwrap();
-    bundled(host, &envelope, "yes.sigstore.json")
-}
-
-/// `chuck`, `stable`'s counted approver, signed the policy at the head
-/// adding `alice`: `timber policy --signed` prints the head's revision,
-/// the policy's digest, `chuck` and `stable`, the drive store holds it, and
-/// the exit is 0.
-#[test]
-fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
-    let host = Host::new();
-    let (head, over) = alice_waits(&host);
-    let path = signed_policy(&host, &head, &over, CHUCK);
-    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
-    assert_eq!(code, 0, "{printed}");
-    for named in [
-        head.as_str(),
-        over.policy.as_str(),
-        "signed by chuck",
-        "it counts for stable",
-    ] {
-        assert!(printed.contains(named), "{named} is not in {printed}");
-    }
-    assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
-    let (code, printed) = host.run(&["policy"]);
-    assert_eq!(code, 0, "{printed}");
-    assert!(
-        !printed.contains("changes that wait"),
-        "a change still waits: {printed}"
-    );
-}
-
-/// `chuck` signed the policy that adds `alice`, and a later commit that
-/// keeps `alice` is the head: the older policy signed, and its path as a bundle.
-fn an_older_policy_signed(host: &Host) -> (Revision, PathBuf) {
-    let (older, over) = alice_waits(host);
-    fs::write(host.repo.join("site/index.html"), "<p>later</p>").unwrap();
-    let head = host.commit_all("chore: a later head");
-    host.fakes.landing.land(&Branch::new("main"), &head);
-    let stable = Audience::Channel(ChannelId::new(None, ChannelName::new("stable")));
-    let policy = &host.fakes.policy;
-    let kept = timber_seams::Policy::policy_for(policy, &older, &stable).unwrap();
-    policy.require_at(&head, stable, kept);
-    policy.signs_over(&head, over.clone());
-    let path = signed_policy(host, &older, &over, CHUCK);
-    (older, path)
-}
-
-/// The older policy signed holds `aprovers`: `timber policy --signed` holds
-/// it, and names the key left out in its text and in its JSON.
-#[test]
-fn unknown_key_answer_of_a_signed_older_policy_names_the_key() {
-    let signed = |args: &[&str]| {
-        let host = Host::new();
-        let (older, path) = an_older_policy_signed(&host);
-        host.fakes.policy.unknown_at(
-            &older,
-            &[(Some("[channels.stable]"), "aprovers", Some("approvers"))],
-        );
-        let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
-        let (code, printed) = host.run(&args);
-        assert_eq!(code, 0, "{printed}");
-        assert_eq!(host.fakes.drive_store.signed_recorded().len(), 1);
-        (older, printed)
-    };
-    let (older, text) = signed(&[]);
-    let line = format!(
-        "left out of the policy at {older}: [channels.stable] aprovers, which timber does not \
-         know (approvers is the closest)"
-    );
-    assert_eq!(text.lines().filter(|l| *l == line).count(), 1, "{text}");
-
-    let (older, json) = signed(&["--json"]);
-    let json: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(
-        json["value"]["unknown_keys"],
-        json!([{
-            "revision": older,
-            "table": "[channels.stable]",
-            "key": "aprovers",
-            "instead": "approvers",
-        }]),
-        "{json}"
-    );
-}
-
-/// The older policy signed holds no such key: the answer has no field and
-/// no line for one.
-#[test]
-fn unknown_key_answer_of_a_signed_older_policy_with_none_says_nothing() {
-    let signed = |args: &[&str]| {
-        let host = Host::new();
-        let (_, path) = an_older_policy_signed(&host);
-        let args = [&["policy", "--signed", path.to_str().unwrap()], args].concat();
-        let (code, printed) = host.run(&args);
-        assert_eq!(code, 0, "{printed}");
-        printed
-    };
-    let text = signed(&[]);
-    assert!(!text.contains("left out"), "{text}");
-    let json: Value = serde_json::from_str(&signed(&["--json"])).unwrap();
-    assert!(json["value"]["policy"].is_string(), "{json}");
-    assert_eq!(json["value"].get("unknown_keys"), None, "{json}");
-}
-
-/// `alice`, who is no counted approver, signed it: refused, exit 1,
-/// naming her and, for `stable`, `chuck` as who may sign; nothing held.
-#[test]
-fn policy_signed_by_a_signer_who_is_no_counted_approver_exits_1_naming_who_may_sign() {
-    let host = Host::new();
-    let (head, over) = alice_waits(&host);
-    let path = signed_policy(&host, &head, &over, "alice");
-    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
-    assert_eq!(code, 1, "{printed}");
-    assert!(
-        printed.contains("alice's signed policy counts for no channel"),
-        "{printed}"
-    );
-    assert!(
-        printed.contains("the change of stable waits for one of chuck to sign it"),
-        "{printed}"
-    );
-    assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
-}
-
-/// A file that is no Sigstore bundle: exit 3 naming it with the parser's
-/// words, and the core is not asked.
-#[test]
-fn policy_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
-    let host = Host::new();
-    let path = host.root().join("notes.txt");
-    fs::write(&path, "a release's notes, and no bundle").unwrap();
-    let (drive_store, policy) = (
-        host.fakes.drive_store.calls().len(),
-        host.fakes.policy.calls().len(),
-    );
-    let (code, printed) = host.run(&["policy", "--signed", path.to_str().unwrap()]);
-    assert_eq!(code, 3, "{printed}");
-    assert!(printed.contains("notes.txt"), "{printed}");
-    assert_eq!(
-        host.fakes.drive_store.calls().len(),
-        drive_store,
-        "the drive store was asked"
-    );
-    assert_eq!(
-        host.fakes.policy.calls().len(),
-        policy,
-        "the core was asked"
-    );
-}
-
 // Requirement: A person's move is asked and recorded through the counted
 // approvers
 
@@ -4994,12 +5038,12 @@ fn policy_signed_given_a_file_that_is_no_bundle_exits_3_naming_it() {
 /// [`promotable`] makes them; the host's head the first policy, `stable`
 /// signed for a person by `chuck`, and the second adding `alice` with no
 /// signed policy over it. The second revision.
-fn promotable_while_alice_waits(host: &Host) -> Revision {
+pub(super) fn promotable_while_alice_waits(host: &Host) -> Revision {
     let second = grown(host);
     promotable(host, &host.fakes, &second);
     let Required::Channel {
         claims,
-        bound_to,
+        promotes_from,
         promoted_by,
         ..
     } = timber_seams::Policy::policy_for(&host.fakes.policy, &second, &Audience::Channel(stable()))
@@ -5013,64 +5057,12 @@ fn promotable_while_alice_waits(host: &Host) -> Revision {
         Audience::Channel(stable()),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
         },
     );
     second
-}
-
-/// The ask of `stable` while `alice`'s addition waits prints the change
-/// beneath its first line, and its JSON carries it.
-#[test]
-fn promote_asks_naming_the_change_that_waits_beneath_its_first_line() {
-    let host = Host::new();
-    let second = promotable_while_alice_waits(&host);
-    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable"]);
-    assert_eq!(code, 0, "{printed}");
-    let lines: Vec<&str> = printed.lines().collect();
-    assert_eq!(
-        lines[1],
-        format!(
-            "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
-            timber_seams::SignedOver::nothing().policy
-        ),
-        "{printed}"
-    );
-    let (code, printed) = host.run(&["promote", "0.2.0", "--to", "stable", "--json"]);
-    assert_eq!(code, 0, "{printed}");
-    let printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(
-        printed["value"]["waits"]["revision"],
-        second.as_str(),
-        "{printed}"
-    );
-}
-
-/// `chuck`'s move recorded while `alice`'s addition waits prints the
-/// change beneath the move, and its JSON carries it.
-#[test]
-fn promote_signed_names_the_change_that_waits_beneath_the_move() {
-    let host = Host::new();
-    let second = promotable_while_alice_waits(&host);
-    let asked = promote(
-        &host.fakes.seams(),
-        &host.history(),
-        &stable_to("0.2.0", 1_793_000_000),
-    )
-    .unwrap();
-    let path = bundled(&host, &signed_move(&asked, CHUCK), "yes.sigstore.json");
-    let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
-    assert_eq!(code, 0, "{printed}");
-    assert!(
-        printed.lines().any(|l| l
-            == format!(
-                "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
-                timber_seams::SignedOver::nothing().policy
-            )),
-        "{printed}"
-    );
 }
 
 // Requirement: Init actions writes the workflow from the checkout's
@@ -5473,9 +5465,9 @@ fn init_actions_a_file_left_as_json() {
     let (code, printed) = host.run(&["init", "actions", "--json"]);
     assert_eq!(code, 1, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(printed["answer"], "refused", "{printed}");
+    assert_eq!(printed["error"]["kind"], "refused", "{printed}");
     assert_eq!(
-        printed["left"],
+        printed["error"]["left"],
         json!({
             "path": ".github/workflows/timber.yml",
             "line": 3,
@@ -5484,6 +5476,67 @@ fn init_actions_a_file_left_as_json() {
         }),
         "{printed}"
     );
+    assert!(printed.get("left").is_none(), "{printed}");
+    assert_eq!(
+        printed["error"]["next"],
+        json!(["timber init actions --force"])
+    );
+    let message = printed["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("left .github/workflows/timber.yml as it is: "),
+        "{printed}"
+    );
+}
+
+/// The command in `next`, run as it is given, writes the file of the branch
+/// asked for, and the text names that command too.
+#[test]
+fn error_form_a_file_left_names_the_command_that_writes_its_branch() {
+    for (branch, command) in [
+        ("main", "timber init actions --force"),
+        ("trunk", "timber init actions --branch=trunk --force"),
+        ("-x", "timber init actions --branch=-x --force"),
+        ("--force", "timber init actions --branch=--force --force"),
+        (
+            "two words",
+            "timber init actions --branch='two words' --force",
+        ),
+        (
+            "release/o'brien",
+            "timber init actions --branch=\"release/o'brien\" --force",
+        ),
+    ] {
+        let named = format!("--branch={branch}");
+        let asked = ["init", "actions", &named];
+        let host = Host::new();
+        assert_eq!(host.run(&asked).0, 0);
+        let wanted = fs::read_to_string(workflow(&host)).unwrap();
+        fs::write(workflow(&host), "name: release\n").unwrap();
+
+        let (code, said) = host.run(&asked);
+        assert_eq!(code, 1, "{said}");
+        let (code, printed) = host.run(&[&asked[..], &["--json"]].concat());
+        assert_eq!(code, 1, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let next = printed["error"]["next"].as_array().unwrap();
+        assert_eq!(next.len(), 1, "{printed}");
+        let next = next[0].as_str().unwrap();
+        assert_eq!(next, command);
+        for words in [&said, printed["error"]["message"].as_str().unwrap()] {
+            assert!(words.contains(&format!("; {next} writes")), "{words}");
+        }
+
+        let typed = shlex::split(next).unwrap();
+        assert_eq!(typed[0], "timber", "{next}");
+        let typed: Vec<&str> = typed[1..].iter().map(String::as_str).collect();
+        let (code, written) = host.run(&typed);
+        assert_eq!(code, 0, "{written}");
+        assert_eq!(
+            fs::read_to_string(workflow(&host)).unwrap(),
+            wanted,
+            "{next}"
+        );
+    }
 }
 
 // Requirement: Init sets up each installation

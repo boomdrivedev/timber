@@ -55,18 +55,19 @@ fn from_ci(check: &str) -> RequiredClaim {
             checks: vec![Check::new(check)],
             root: None,
             installations: None,
+            machines: None,
         }],
         ..world::required_check(check)
     }
 }
 
 /// `channel`, moved by `chuck`, requiring each of `checks` from `ci`.
-fn requires(world: &World, channel: &ChannelId, bound_to: Option<&str>, checks: &[&str]) {
+fn requires(world: &World, channel: &ChannelId, promotes_from: Option<&str>, checks: &[&str]) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: checks.iter().map(|c| from_ci(c)).collect(),
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -387,9 +388,13 @@ fn a_named_version_read_as_last_fetched_is_unreadable_and_asked_for_nothing() {
 /// landing can be asked.
 #[test]
 fn a_named_version_that_the_channels_move_counted_answers_as_last_fetched() {
-    let world = shop(&[LOAD]);
+    let world = declaring(&["shop"]);
+    published(&world, &[LOAD]);
     let pass = passed(&world, LOAD);
-    moved_by(&world, &live(), world::CHUCK, None, &moved("2.4.0"), &pass);
+    // A move of `beta` that counts took it to the version first.
+    for channel in [beta(), live()] {
+        moved_by(&world, &channel, world::CHUCK, None, &moved("2.4.0"), &pass);
+    }
     out_of_reach(&world);
     let answer = named(&world).unwrap();
     assert_eq!(each(&answer), [(words(LOAD, "passed by ci"), None)]);
@@ -571,7 +576,6 @@ fn only_qualify_asks_the_landing_for_a_check() {
     use timber_core::{follow_publish, promote, FollowPublish, PromoteAsk, To};
 
     let (world, _) = grown(0);
-    requires(&world, &of("lib", "beta"), None, &[]);
     stable_on(&world, vec![from_ci(LOAD)], true);
     let revision = world.next("feat: lib grows again");
     world.made_at(&revision, &["lib-pack", "lib-docs"]);

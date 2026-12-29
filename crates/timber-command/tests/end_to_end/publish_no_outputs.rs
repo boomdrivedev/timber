@@ -146,7 +146,8 @@ fn a_repository_that_declares_no_outputs_publishes_with_no_moon() {
 }
 
 /// `aprovers` committed in the policy, which `timber check` refuses in the
-/// checkout and a publish of that head refuses too; its mending committed
+/// checkout and a publish of that head answers it could not read, for the
+/// policy and for the declarations, and exits 3; its mending committed
 /// after it: both revisions publish, the older naming the key and the
 /// mended one naming none.
 #[test]
@@ -167,11 +168,21 @@ fn unknown_key_in_an_older_policy_is_named_by_its_publish() {
     repo.push();
     let (code, refused) = host.timber(&["publish", &older]);
     assert_eq!(code, Some(3), "{refused}");
-    let value = &refused["value"];
-    assert_eq!(value["policy"]["answer"], "unreadable", "{refused}");
-    assert_eq!(value["declarations"]["answer"], "unreadable", "{refused}");
-    assert_eq!(value["components"], serde_json::json!([]), "{refused}");
-    assert!(refused.to_string().contains(words), "{refused}");
+    let what = format!("{} at {older}", scratch::POLICY_FILE);
+    let unread = serde_json::json!({"error": {
+        "kind": "unreadable",
+        "message": format!("the policy (policy file) could not read {what}\n{words}"),
+        "next": [],
+        "source": {"seam": "policy", "profile": "policy file"},
+        "what": what,
+        "said": words,
+    }});
+    assert_eq!(refused["answer"], "ok", "{refused}");
+    assert_eq!(
+        refused["value"],
+        serde_json::json!({"policy": unread, "declarations": unread, "components": []}),
+        "{refused}"
+    );
 
     repo.write(
         scratch::POLICY_FILE,
@@ -196,7 +207,7 @@ fn unknown_key_in_an_older_policy_is_named_by_its_publish() {
     assert_eq!(published["value"].get("unknown_keys"), None, "{published}");
 }
 
-/// A channel bound to one that the policy lacks, which leaves every channel
+/// A channel that promotes from one that the policy lacks, which leaves every channel
 /// and installation of the file unreadable: the version is published, and the
 /// policy is reported beside it.
 #[test]
@@ -205,18 +216,17 @@ fn a_channels_table_that_cannot_be_read_stops_no_version() {
     let repo = &host.scratch.repo;
     repo.write(
         scratch::POLICY_FILE,
-        "[channels.stable]\nbound_to = \"nowhere\"\n",
+        "[channels.stable]\npromotes_from = \"nowhere\"\n",
     );
     let landed = repo.commit("feat: a channel");
     repo.push();
     let (code, published) = host.timber(&["publish", &landed]);
     assert_eq!(code, Some(3), "{published}");
     let value = &published["value"];
-    assert_eq!(value["policy"]["answer"], "unreadable", "{published}");
-    assert!(
-        value["policy"].to_string().contains("nowhere"),
-        "{published}"
-    );
+    let unread = &value["policy"]["error"];
+    assert_eq!(unread["kind"], "unreadable", "{published}");
+    let said = unread["said"].as_str().unwrap_or_default();
+    assert!(said.contains("nowhere"), "{published}");
     assert_eq!(value["components"][0]["answer"], "ok", "{published}");
     assert!(
         value["components"][0]["value"]["version"].is_string(),

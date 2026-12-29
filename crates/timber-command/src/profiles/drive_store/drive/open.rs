@@ -26,10 +26,10 @@ use weir_resident::check::{Fields, Spoken};
 use weir_resident::children::Children;
 use weir_resident::registry_statement::RegistryStatements;
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore, Opening, STORES};
-use weir_resident::sync::{Attached, AttachedTokens};
+use weir_resident::sync::{Attached, AttachedTokens, Tokens};
 use weir_resident::tasks::Tasks;
 
-use super::events::{self, v1, v2, v3};
+use super::events::{self, v1};
 use super::job::JobSync;
 use super::{MAKERS, SPOKEN};
 
@@ -60,6 +60,12 @@ const HOST_CALLS_WORD: &str = "boomdrive";
 
 /// The scheme of the header of each call the host signs to the cloud.
 const HOST_CALLS_SCHEME: &str = "BoomdriveHost";
+
+/// The labels of each call that the host signs to the cloud.
+pub fn call_labels() -> CallLabels {
+    CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
+        .expect("the host's calls' labels are labels")
+}
 
 /// The source a drive that is no drive's id is refused as.
 fn drive_source() -> Source {
@@ -105,58 +111,108 @@ pub fn store_id(drive: &DriveId) -> String {
 
 /// timber's store as the cloud speaks it, given beside its schema at each
 /// opening, so weir checks each event of a commit as the cloud would check
-/// its push: the events [`SPOKEN`] names, the generated check, and
-/// [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
+/// its push: the events [`SPOKEN`] names, the generated builder of
+/// each event's checker, and [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     Spoken {
         names: SPOKEN,
-        check: events::check,
+        checker: events::checker,
         makers: MAKERS,
     }
 }
 
 /// The fields that hold a name out of a repository, or words with one, in
-/// each event that timber writes: a long name with a digit there is no
+/// each event of the store: a long name with a digit there is no
 /// secret, and only a path under a home, a temporary folder or a volume is
-/// one. Each envelope is among them, since its base64 is a long run too.
+/// one. Each envelope, statement and signature is among them, since its base64 is
+/// a long run too. A line that waits holds a value of the policy file whole,
+/// which is named down to four parts within it, as deep as a new channel's
+/// `require/0/signers/0`; a text deeper than that is held to each form of
+/// secret.
 const REPOSITORY_NAMES: &[(&str, &str)] = &[
+    ("v1.ApplyStarted", "/component"),
+    ("v1.ApplyStarted", "/installation"),
+    ("v1.ApplyStarted", "/channel"),
+    ("v1.ChannelClosed", "/component"),
+    ("v1.ChannelClosed", "/channel"),
+    ("v1.ChannelClosed", "/branch"),
+    ("v1.Declared", "/branch"),
+    ("v1.Declared", "/installations/*/component"),
+    ("v1.Declared", "/installations/*/installation"),
+    ("v1.Declared", "/installations/*/channel"),
+    ("v1.Declared", "/installations/*/runs/ci"),
+    ("v1.Declared", "/installations/*/runs/kind"),
+    ("v1.Declared", "/installations/*/runs/schedule"),
+    ("v1.Declared", "/installations/*/runs/preview"),
+    ("v1.Declared", "/installations/*/runs/machine"),
+    ("v1.Declared", "/installations/*/address"),
+    ("v1.Declared", "/installations/*/agents/approvers/*"),
+    ("v1.Declared", "/channels/*/component"),
+    ("v1.Declared", "/channels/*/channel"),
+    ("v1.Declared", "/channels/*/promotes_from"),
+    ("v1.Declared", "/channels/*/after/*"),
+    ("v1.Declared", "/channels/*/followers_see/*"),
+    ("v1.Declared", "/channels/*/approvers/*"),
+    ("v1.Declared", "/channels/*/require/*/check"),
+    ("v1.Declared", "/channels/*/require/*/suite"),
+    ("v1.Declared", "/channels/*/require/*/installation"),
+    ("v1.Declared", "/channels/*/require/*/signers/*"),
+    ("v1.Declared", "/waits/*/component"),
+    ("v1.Declared", "/waits/*/channel"),
+    ("v1.Declared", "/waits/*/installation"),
+    ("v1.Declared", "/waits/*/changes/*/key/*"),
+    ("v1.Declared", "/waits/*/changes/*/from"),
+    ("v1.Declared", "/waits/*/changes/*/from/*"),
+    ("v1.Declared", "/waits/*/changes/*/from/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/from/*/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/from/*/*/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/to"),
+    ("v1.Declared", "/waits/*/changes/*/to/*"),
+    ("v1.Declared", "/waits/*/changes/*/to/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/to/*/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/to/*/*/*/*"),
+    ("v1.Declared", "/waits/*/may_sign/*"),
+    ("v1.Declared", "/withdrawn/*/component"),
+    ("v1.Declared", "/withdrawn/*/version"),
+    ("v1.Declared", "/withdrawn/*/reason"),
+    ("v1.Declared", "/statement"),
+    ("v1.PolicyLanded", "/branch"),
+    ("v1.PolicyLanded", "/envelope"),
+    ("v1.PolicySigned", "/branch"),
+    ("v1.PolicySigned", "/envelope"),
+    ("v1.PolicySigned", "/channels/*/component"),
+    ("v1.PolicySigned", "/channels/*/channel"),
+    ("v1.PolicySigned", "/installations/*/component"),
+    ("v1.PolicySigned", "/installations/*/installation"),
+    ("v1.Promoted", "/component"),
+    ("v1.Promoted", "/channel"),
+    ("v1.Promoted", "/envelope"),
     ("v1.Published", "/component"),
     ("v1.Published", "/version"),
     ("v1.Published", "/tag"),
     ("v1.Published", "/branch"),
     ("v1.Published", "/store"),
     ("v1.Published", "/notes/last"),
+    ("v1.Published", "/notes/text"),
+    ("v1.Published", "/outputs/*/name"),
+    ("v1.Published", "/outputs/*/projection"),
+    ("v1.Published", "/outputs/*/address"),
     ("v1.Published", "/link/envelope"),
-    ("v1.Promoted", "/component"),
-    ("v1.Promoted", "/channel"),
-    ("v1.Promoted", "/envelope"),
+    ("v1.Refused", "/branch"),
+    ("v1.Refused", "/component"),
+    ("v1.Refused", "/version"),
+    ("v1.Refused", "/channel"),
+    ("v1.Refused", "/installation"),
+    ("v1.Refused", "/source/profile"),
+    ("v1.Refused", "/words"),
     ("v1.Reported", "/component"),
     ("v1.Reported", "/installation"),
     ("v1.Reported", "/channel"),
     ("v1.Reported", "/envelope"),
-    ("v3.Declared", "/branch"),
-    ("v3.Declared", "/installations/*/component"),
-    ("v3.Declared", "/installations/*/installation"),
-    ("v3.Declared", "/installations/*/channel"),
-    ("v3.Declared", "/installations/*/applied_by/name"),
-    ("v3.Declared", "/installations/*/address"),
-    ("v3.Declared", "/channels/*/component"),
-    ("v3.Declared", "/channels/*/channel"),
-    ("v3.Declared", "/channels/*/bound_to"),
-    ("v3.Declared", "/channels/*/after/*"),
-    ("v3.Declared", "/channels/*/approvers/*"),
-    ("v3.Declared", "/channels/*/require/*/check"),
-    ("v3.Declared", "/channels/*/require/*/installation"),
-    ("v3.Declared", "/channels/*/require/*/signers/*"),
-    ("v3.PolicySigned", "/branch"),
-    ("v3.PolicySigned", "/envelope"),
-    ("v3.Refused", "/branch"),
-    ("v3.Refused", "/component"),
-    ("v3.Refused", "/version"),
-    ("v3.Refused", "/channel"),
-    ("v3.Refused", "/installation"),
-    ("v3.Refused", "/source/profile"),
-    ("v3.Refused", "/words"),
+    ("v1.RunCarried", "/envelope"),
+    ("v1.SignedPolicyOffered", "/branch"),
+    ("v1.SignedPolicyOffered", "/statement"),
+    ("v1.SignedPolicyOffered", "/signature"),
 ];
 
 /// The field that may hold a path of the computer in a store with no sync:
@@ -176,44 +232,56 @@ fn fields(syncs: bool) -> Fields {
     }
 }
 
+/// The most children of a process that reads the host's key: weir-resident
+/// runs a read of the key beside this limit, and timber starts no other
+/// child through it.
+const CHILDREN: usize = 1;
+
 /// The host's credential store, reached at each ask for a sync token and
 /// at no other time, so no opening, and no store with no backend, reads
-/// it. Each read is a child of this process, which weir ends at its limit.
-struct HostCredentials {
-    /// timber's state folder, which holds the children's records.
+/// it. Its program runs as a child of this process, through weir-resident's
+/// child call, whose records lie in `children/` of timber's state folder
+/// (each-process-a-tool-starts-goes-through-weir-residents-child-call). One
+/// process makes one of it, so one sweep of that folder comes before its
+/// first child.
+pub struct HostCredentials {
     state: PathBuf,
-    /// The process's children, owned at the first read on the runtime that
-    /// asks, and one time: a second owner in the process would take the
-    /// first's running children for its own.
+    tasks: Tasks,
     children: OnceCell<Children>,
 }
 
 impl HostCredentials {
-    fn new(state: &Path) -> HostCredentials {
+    /// The host's credential store, read by children of this process under
+    /// `tasks`, with timber's state folder `state`.
+    pub fn new(state: &Path, tasks: &Tasks) -> HostCredentials {
         HostCredentials {
             state: state.to_path_buf(),
+            tasks: tasks.clone(),
             children: OnceCell::new(),
         }
     }
 
+    /// This process's children, owned from the first read of the key.
     async fn children(&self) -> Result<Children, KeyError> {
         self.children
-            .get_or_try_init(|| async { Children::own(&self.state, &Tasks::new(), 1).await })
+            .get_or_try_init(|| Children::own(&self.state, &self.tasks, CHILDREN))
             .await
             .cloned()
             .map_err(|error| KeyError::Store {
                 run: "the read of the host's key".into(),
-                why: format!("could start no child: {error}"),
+                why: format!(
+                    "could not be started from {}: {error}",
+                    self.state.display()
+                ),
             })
     }
 }
 
 impl KeyStore for HostCredentials {
-    /// An error: flume keeps the host's key, and timber keeps none.
     fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
         Err(KeyError::Store {
             run: "the keep of a host's key".into(),
-            why: "is flume's to do, and timber keeps none".into(),
+            why: "is not timber's: flume keeps the host's key as it attaches the host".into(),
         })
     }
 
@@ -224,8 +292,10 @@ impl KeyStore for HostCredentials {
     ) -> Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>> {
         Box::pin(async move {
             let children = self.children().await?;
-            let store = weir_attach::credential_store(Arc::new(children), halt).await?;
-            store.read(name, halt).await
+            weir_attach::credential_store(Arc::new(children), halt)
+                .await?
+                .read(name, halt)
+                .await
         })
     }
 }
@@ -233,21 +303,40 @@ impl KeyStore for HostCredentials {
 /// Where the host's attachments lie, as sluice, flume and boom find them:
 /// flume's accounts folder, each account's `host.toml` in a folder of its
 /// own (a-hosts-attachment-lies-in-flumes-configuration-folder), with the
-/// store of the host's key.
+/// store of the host's key that a test gives, where one does.
 #[derive(Clone)]
 pub struct Accounts {
     folder: PathBuf,
-    keys: Arc<dyn KeyStore + Send + Sync>,
+    given: Option<Given>,
+}
+
+/// What a test gives in place of the host's own: the store of the host's
+/// key, or the source of the sync tokens that the key would ask for.
+#[derive(Clone)]
+enum Given {
+    Keys(Arc<dyn KeyStore + Send + Sync>),
+    Tokens(Arc<dyn Tokens>),
+}
+
+/// The accounts that attach the host, in the order a ledger is looked for
+/// in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Attaching {
+    /// Each account's id and its `host.toml`, the one that names the
+    /// command's drive first and the others in the order of their
+    /// folders' ids.
+    pub accounts: Vec<(String, PathBuf)>,
+    /// Each `host.toml` that does not read, with why.
+    pub unread: Vec<String>,
 }
 
 impl Accounts {
-    /// The accounts of the folder `folder`, with the host's credential
-    /// store, read by a child whose record lies in timber's state folder
-    /// `state`.
-    pub fn at(folder: &Path, state: &Path) -> Accounts {
+    /// The accounts of the folder `folder`, whose host's key the host's
+    /// credential store keeps.
+    pub fn at(folder: &Path) -> Accounts {
         Accounts {
             folder: folder.to_path_buf(),
-            keys: Arc::new(HostCredentials::new(state)),
+            given: None,
         }
     }
 
@@ -256,7 +345,16 @@ impl Accounts {
     pub fn with_keys(folder: &Path, keys: Arc<dyn KeyStore + Send + Sync>) -> Accounts {
         Accounts {
             folder: folder.to_path_buf(),
-            keys,
+            given: Some(Given::Keys(keys)),
+        }
+    }
+
+    /// The accounts of the folder `folder`, whose stores sync with the
+    /// tokens of `tokens`: a test's own, which asks no cloud for one.
+    pub fn with_tokens(folder: &Path, tokens: Arc<dyn Tokens>) -> Accounts {
+        Accounts {
+            folder: folder.to_path_buf(),
+            given: Some(Given::Tokens(tokens)),
         }
     }
 
@@ -327,23 +425,86 @@ impl Accounts {
         Ok(paths)
     }
 
+    /// The accounts whose `host.toml` attaches the host, that of `drive`
+    /// first, whatever stores each lists: each has a ledger.
+    pub fn attaching(&self, drive: &DriveId) -> Attaching {
+        let mut attaching = Attaching::default();
+        let first = self.naming(drive);
+        let paths = self.host_tomls().unwrap_or_else(|not| {
+            attaching.unread.push(not.to_string());
+            Vec::new()
+        });
+        for path in paths {
+            match weir_attach::read_attachment(&path) {
+                Ok(Some(attachment)) if first.as_ref() == Some(&path) => {
+                    attaching.accounts.insert(0, (attachment.account_id, path));
+                }
+                Ok(Some(attachment)) => {
+                    attaching.accounts.push((attachment.account_id, path));
+                }
+                Ok(None) => {}
+                Err(error) => attaching.unread.push(error.to_string()),
+            }
+        }
+        attaching
+    }
+
+    /// The id that the account whose `host.toml` names `drive` gives this
+    /// host: none where none names it.
+    pub fn host_of(&self, drive: &DriveId) -> Option<String> {
+        weir_attach::read_attachment(&self.naming(drive)?)
+            .ok()?
+            .map(|attachment| attachment.host_id)
+    }
+
+    /// The first `host.toml` of the accounts, in the order of their
+    /// folders' ids, that reads as an attachment, whatever drives it
+    /// names: the host's attach; none where none does.
+    pub fn first_attachment(&self) -> Option<PathBuf> {
+        self.host_tomls()
+            .ok()?
+            .into_iter()
+            .find(|path| matches!(weir_attach::read_attachment(path), Ok(Some(_))))
+    }
+
     /// What attaches `drive`'s store to its object, where a `host.toml`
     /// names it and lists the store: none otherwise, and the store has no
-    /// backend.
-    pub fn attached(&self, drive: &DriveId) -> Option<Attached> {
-        let host_toml = self.naming(drive)?;
-        let tokens = AttachedTokens::new(&host_toml, self.keys.clone(), host_calls());
-        Some(Attached {
+    /// backend. The host's key is read from `host`, this process's reader of
+    /// the host's credential store, but where a test gave a store of its
+    /// own.
+    pub fn attached(&self, drive: &DriveId, host: &Arc<HostCredentials>) -> Option<Attached> {
+        Some(self.through(self.naming(drive)?, host))
+    }
+
+    /// What attaches a store through the `host.toml` at `host_toml`, the
+    /// host's key read as [`Accounts::attached`] reads it.
+    pub fn through(&self, host_toml: PathBuf, host: &Arc<HostCredentials>) -> Attached {
+        let keys: Arc<dyn KeyStore + Send + Sync> = match &self.given {
+            Some(Given::Tokens(tokens)) => {
+                return Attached {
+                    host_toml,
+                    tokens: tokens.clone(),
+                }
+            }
+            Some(Given::Keys(keys)) => keys.clone(),
+            None => host.clone(),
+        };
+        let tokens = AttachedTokens::new(&host_toml, keys, call_labels());
+        Attached {
             host_toml,
             tokens: Arc::new(tokens),
-        })
+        }
     }
 
     /// The registry statements of the hosts these accounts attach, each
     /// signed by weir with the host's key, read at its ask
     /// (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
-    pub fn statements(&self) -> RegistryStatements {
-        RegistryStatements::new(self.keys.clone(), host_calls())
+    pub fn statements(&self, host: &Arc<HostCredentials>) -> RegistryStatements {
+        let keys: Arc<dyn KeyStore + Send + Sync> = match &self.given {
+            Some(Given::Keys(keys)) => keys.clone(),
+            _ => host.clone(),
+        };
+        RegistryStatements::new(keys, call_labels())
     }
 }
 
@@ -354,12 +515,6 @@ fn unattached(path: &Path, said: &dyn std::fmt::Display) -> SeamError {
         format!("the host's attachment at {}", path.display()),
         Some(said.to_string()),
     )
-}
-
-/// The labels of each call the host signs to the cloud.
-fn host_calls() -> CallLabels {
-    CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME)
-        .expect("the host's calls' labels are labels")
 }
 
 /// The accounts folder of flume's configuration: `flume/accounts/` under
@@ -387,6 +542,7 @@ pub static PUBLISHES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("index"))
         .column(Column::text("store"))
         .column(Column::json("notes").nullable())
+        .column(Column::json("outputs"))
         .column(Column::text("link_digest").nullable())
         .column(Column::text("link").nullable())
         .column(Column::text("at"))
@@ -449,6 +605,7 @@ pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("revision"))
         .column(Column::json("installations"))
         .column(Column::json("channels"))
+        .column(Column::json("waits"))
         .column(Column::text("at"))
 });
 
@@ -464,6 +621,8 @@ pub static SIGNED_POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("policy"))
         .column(Column::text("digest"))
         .column(Column::text("envelope"))
+        .column(Column::json("channels"))
+        .column(Column::json("installations"))
 });
 
 /// The sequence of the event a materializer is given, its place in the
@@ -476,78 +635,31 @@ fn seq(context: &MaterializeContext<'_>) -> Value {
 /// tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
 /// read again leaves one row, and every event is a row
-/// (timbers-records-are-events-of-its-store-for-each-drive). A policy and
-/// a refusal of version 3 write the rows that their version 1 kin write,
-/// and a signed policy is version 3's
-/// (timbers-gate-and-signed-policy-are-version-3-of-its-store). A start
-/// of an apply, version 2's, which the cloud writes into the store, is no
-/// row of timber's: its materializer writes nothing. A store
-/// written under the first four takes the table `policies` at its next
-/// opening, one written before signed policies takes `signed_policies`,
-/// and one written before `publishes` kept links takes its
-/// columns `link_digest` and `link`, its rows written again from the
-/// events, each event before links with neither.
+/// (timbers-records-are-events-of-its-store-for-each-drive). An event that
+/// the cloud alone writes into the store and timber reads nothing of, a
+/// start of an apply among them, is no row of timber's: its materializer
+/// writes nothing.
 pub fn schema() -> SchemaBuilder {
-    let (signed, policies, refusals) = (&*SIGNED_POLICIES, &*POLICIES, &*REFUSALS);
-    five_tables()
-        .table(signed.clone())
-        .materialize::<v3::Declared, _>(move |e, context| {
-            row(
-                policies,
-                [
-                    ("seq", seq(context)),
-                    ("repository", json!(e.repository.0)),
-                    ("branch", json!(e.branch)),
-                    ("revision", json!(e.revision.0)),
-                    ("installations", json!(e.installations)),
-                    ("channels", json!(e.channels)),
-                    ("at", json!(e.at)),
-                ],
-            )
-        })
-        .materialize::<v3::Refused, _>(move |e, context| {
-            row(
-                refusals,
-                [
-                    ("seq", seq(context)),
-                    ("repository", json!(e.repository.0)),
-                    ("act", json!(e.act)),
-                    ("branch", json!(e.branch)),
-                    ("revision", json!(e.revision)),
-                    ("component", json!(e.component)),
-                    ("version", json!(e.version)),
-                    ("channel", json!(e.channel)),
-                    ("installation", json!(e.installation)),
-                    ("index", json!(e.index)),
-                    ("source", json!(e.source)),
-                    ("words", json!(e.words)),
-                    ("at", json!(e.at)),
-                ],
-            )
-        })
-        .materialize::<v2::ApplyStarted, _>(|_, _| Ok(()))
-        .materialize::<v3::PolicySigned, _>(move |e, context| {
-            row(
-                signed,
-                [
-                    ("seq", seq(context)),
-                    ("repository", json!(e.repository.0)),
-                    ("branch", json!(e.branch)),
-                    ("revision", json!(e.revision.0)),
-                    ("policy", json!(e.policy.0)),
-                    ("digest", json!(e.digest.0)),
-                    ("envelope", json!(e.envelope.0)),
-                ],
-            )
-        })
-}
-
-/// The schema's first five tables, the four and the policies, with their
-/// materializers, as the store was written before it kept signed policies.
-fn five_tables() -> SchemaBuilder {
-    let policies = &*POLICIES;
-    four_tables()
+    let (publishes, promotions, reports, refusals, policies, signed) = (
+        &*PUBLISHES,
+        &*PROMOTIONS,
+        &*REPORTS,
+        &*REFUSALS,
+        &*POLICIES,
+        &*SIGNED_POLICIES,
+    );
+    Schema::builder()
+        .table(publishes.clone())
+        .table(promotions.clone())
+        .table(reports.clone())
+        .table(refusals.clone())
         .table(policies.clone())
+        .table(signed.clone())
+        .materialize::<v1::ApplyStarted, _>(|_, _| Ok(()))
+        .materialize::<v1::ChannelClosed, _>(|_, _| Ok(()))
+        .materialize::<v1::PolicyLanded, _>(|_, _| Ok(()))
+        .materialize::<v1::RunCarried, _>(|_, _| Ok(()))
+        .materialize::<v1::SignedPolicyOffered, _>(|_, _| Ok(()))
         .materialize::<v1::Declared, _>(move |e, context| {
             row(
                 policies,
@@ -558,23 +670,27 @@ fn five_tables() -> SchemaBuilder {
                     ("revision", json!(e.revision.0)),
                     ("installations", json!(e.installations)),
                     ("channels", json!(e.channels)),
+                    ("waits", json!(e.waits)),
                     ("at", json!(e.at)),
                 ],
             )
         })
-}
-
-/// The schema's first four tables, of the publishes, the promotions, the
-/// reports and the refusals, with their materializers, as the store was
-/// written before it kept policies.
-fn four_tables() -> SchemaBuilder {
-    let (publishes, promotions, reports, refusals) =
-        (&*PUBLISHES, &*PROMOTIONS, &*REPORTS, &*REFUSALS);
-    Schema::builder()
-        .table(publishes.clone())
-        .table(promotions.clone())
-        .table(reports.clone())
-        .table(refusals.clone())
+        .materialize::<v1::PolicySigned, _>(move |e, context| {
+            row(
+                signed,
+                [
+                    ("seq", seq(context)),
+                    ("repository", json!(e.repository.0)),
+                    ("branch", json!(e.branch)),
+                    ("revision", json!(e.revision.0)),
+                    ("policy", json!(e.policy.0)),
+                    ("digest", json!(e.digest.0)),
+                    ("envelope", json!(e.envelope.0)),
+                    ("channels", json!(e.channels)),
+                    ("installations", json!(e.installations)),
+                ],
+            )
+        })
         .materialize::<v1::Published, _>(move |e, context| {
             row(
                 publishes,
@@ -589,6 +705,7 @@ fn four_tables() -> SchemaBuilder {
                     ("index", json!(e.index.0)),
                     ("store", json!(e.store)),
                     ("notes", json!(e.notes)),
+                    ("outputs", json!(e.outputs)),
                     (
                         "link_digest",
                         json!(e.link.as_ref().map(|link| &link.digest.0)),
@@ -683,8 +800,8 @@ pub enum SyncBy {
 /// The folders timber gives weir at each opening: its state folder `state`
 /// as both its data folder and its state folder, so the store of every
 /// drive, synced or not, lies in `stores/timber_<drive>/` of `state`, where
-/// timber has always kept it. timber keeps no store in its data folder
-/// yet, as a-history-that-only-its-host-holds-lives-in-the-data-folder
+/// timber has always kept it. timber keeps no drive's store in its data
+/// folder yet, as a-history-that-only-its-host-holds-lives-in-the-data-folder
 /// asks of a store with no backend.
 pub fn folders(state: &Path) -> Folders {
     Folders {
@@ -744,7 +861,7 @@ pub async fn open(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use livestore_schema::EventInput;
     use weir_resident::health::SyncHealth;
     use weir_resident::kit::{self, Kit, Setup};
@@ -753,13 +870,8 @@ mod tests {
     use super::*;
     use crate::profiles::drive_store::drive::events::Event;
     use crate::profiles::drive_store::drive::job;
-    use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
     use crate::profiles::loopback::Loopback;
     use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
-    use timber_seams::{
-        Branch, ComponentName, Digest, Envelope, Link, Publish, Record, RepositoryName, Revision,
-        Signature, SignerId, Version, IN_TOTO,
-    };
 
     fn local() -> DriveId {
         DriveId::new(LOCAL).unwrap()
@@ -781,16 +893,25 @@ mod tests {
         .unwrap_or_else(|error| panic!("the store did not open: {error}"))
     }
 
-    /// Example `n` of `event` at `version` of timber's store in the
-    /// published schema set the shell pins.
-    fn example_of(version: u32, event: &str, n: usize) -> Value {
-        let path = super::super::check::schema().join(format!("v{version}/{event}.schema.json"));
-        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    /// The host's credential store, read by children of the kit's tasks.
+    fn credentials(kit: &Kit) -> Arc<HostCredentials> {
+        Arc::new(HostCredentials::new(kit.state(), kit.tasks()))
+    }
+
+    /// Example `n` of `event` in the schema that the generated events hold, the
+    /// one the store writes by.
+    pub(crate) fn example_of(event: &str, n: usize) -> Value {
+        let (_, text) = v1::SCHEMA
+            .files
+            .iter()
+            .find(|(name, _)| *name == event)
+            .unwrap_or_else(|| panic!("the schema holds no {event}"));
+        let file: Value = serde_json::from_str(text).unwrap();
         file["examples"][n].clone()
     }
 
     fn published() -> v1::Published {
-        serde_json::from_value(example_of(1, "Published", 0)).unwrap()
+        serde_json::from_value(example_of("Published", 0)).unwrap()
     }
 
     fn rows(store: &OpenStore, table: &str) -> Vec<Value> {
@@ -850,10 +971,15 @@ mod tests {
     #[test]
     fn the_drive_local_has_no_backend_whatever_an_account_names() {
         kit::run(Setup::default(), |kit| async move {
-            let accounts = Accounts::at(&kit.state().join("accounts"), kit.state());
+            let accounts = Accounts::at(&kit.state().join("accounts"));
             attach(accounts.folder(), "acc-a", &[LOCAL, "d1"]);
             assert_eq!(accounts.naming(&local()), None);
-            let store = opened(&kit, &local(), accounts.attached(&local())).await;
+            let store = opened(
+                &kit,
+                &local(),
+                accounts.attached(&local(), &credentials(&kit)),
+            )
+            .await;
             assert!(matches!(store.backend(), Backend::None));
             assert_eq!(store.health(), SyncHealth::NoBackend);
         });
@@ -862,7 +988,7 @@ mod tests {
     #[test]
     fn a_drive_syncs_through_the_first_account_that_names_it() {
         kit::run(Setup::default(), |kit| async move {
-            let accounts = Accounts::at(&kit.state().join("accounts"), kit.state());
+            let accounts = Accounts::at(&kit.state().join("accounts"));
             let (d1, d2) = (DriveId::new("d1").unwrap(), DriveId::new("d2").unwrap());
             assert_eq!(accounts.naming(&d1), None, "no account is attached yet");
             attach(accounts.folder(), "acc-c", &["d1", "d2"]);
@@ -883,7 +1009,9 @@ mod tests {
                 Some(accounts.folder().join("acc-b").join(HOST_TOML))
             );
             assert_eq!(accounts.naming(&DriveId::new("d4").unwrap()), None);
-            let attached = accounts.attached(&d2).expect("acc-b attaches d2");
+            let attached = accounts
+                .attached(&d2, &credentials(&kit))
+                .expect("acc-b attaches d2");
             assert_eq!(
                 attached.host_toml,
                 accounts.folder().join("acc-b").join(HOST_TOML)
@@ -891,7 +1019,7 @@ mod tests {
             let none = opened(
                 &kit,
                 &DriveId::new("d4").unwrap(),
-                accounts.attached(&DriveId::new("d4").unwrap()),
+                accounts.attached(&DriveId::new("d4").unwrap(), &credentials(&kit)),
             )
             .await;
             assert_eq!(none.health(), SyncHealth::NoBackend);
@@ -904,24 +1032,55 @@ mod tests {
     #[test]
     fn a_drive_whose_host_toml_lists_no_store_timber_has_no_backend() {
         kit::run(Setup::default(), |kit| async move {
-            let accounts = Accounts::at(&kit.state().join("accounts"), kit.state());
+            let accounts = Accounts::at(&kit.state().join("accounts"));
             let d1 = DriveId::new("d1").unwrap();
             attach_listing(accounts.folder(), "acc-a", &["d1"], &["boom"]);
             assert_eq!(accounts.naming(&d1), None);
-            assert!(accounts.attached(&d1).is_none());
-            let labels = CallLabels::new(HOST_CALLS_WORD, HOST_CALLS_SCHEME).unwrap();
+            assert!(accounts.attached(&d1, &credentials(&kit)).is_none());
             let host_toml = accounts.folder().join("acc-a").join(HOST_TOML);
-            let attached = Attached {
-                tokens: Arc::new(AttachedTokens::new(
-                    &host_toml,
-                    Arc::new(HostCredentials::new(kit.state())),
-                    labels,
-                )),
-                host_toml,
-            };
+            let attached = accounts.through(host_toml, &credentials(&kit));
             let store = opened(&kit, &d1, Some(attached)).await;
             assert!(matches!(store.backend(), Backend::None));
             assert_eq!(store.health(), SyncHealth::NoBackend);
+        });
+    }
+
+    // Requirement: The store opens as the cloud speaks it
+    // Scenario: The spoken versions
+
+    #[test]
+    fn the_events_spoken_are_the_generated_ones_and_none_names_its_maker() {
+        let spoken = spoken();
+        assert_eq!(spoken.names, events::NAMES);
+        assert!(!spoken.names.is_empty());
+        assert!(spoken.makers.is_empty(), "{:?}", spoken.makers);
+        let schema = schema().build();
+        let defined: std::collections::BTreeSet<&str> = schema
+            .events()
+            .iter()
+            .map(|event| event.name.as_str())
+            .collect();
+        assert_eq!(defined, events::NAMES.iter().copied().collect());
+    }
+
+    /// The host's key is read by a child of this process, through
+    /// weir-resident's child call, so a halt set before the read starts no
+    /// program and the read says so
+    /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+    #[test]
+    fn the_hosts_key_is_read_through_a_child_that_a_halt_never_starts() {
+        kit::run(Setup::default(), |kit| async move {
+            let credentials = credentials(&kit);
+            assert!(!kit.state().join("children").exists(), "a child was made");
+            let name = KeyName::of(&kit.state().join("accounts/acc-a").join(HOST_TOML)).unwrap();
+            let halt = Halt::default();
+            halt.halt();
+            match credentials.read(&name, &halt).await {
+                Err(KeyError::Halted { .. }) => {}
+                Err(other) => panic!("the read ended with {other}"),
+                Ok(_) => panic!("a key was read past its halt"),
+            }
+            assert!(kit.state().join("children").is_dir());
         });
     }
 
@@ -1016,20 +1175,24 @@ mod tests {
     fn the_tables_write_a_row_for_each_event_by_its_sequence() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit, &local(), None).await;
-            let example = |event: &str, n: usize| example_of(1, event, n);
             let events = [
-                ("v1.Published", example("Published", 0)),
-                ("v1.Promoted", example("Promoted", 0)),
-                ("v1.Promoted", example("Promoted", 1)),
-                ("v1.Reported", example("Reported", 0)),
-                ("v1.Refused", example("Refused", 0)),
-                ("v1.Refused", example("Refused", 1)),
-                ("v1.Declared", example("Declared", 0)),
-                ("v3.PolicySigned", example_of(3, "PolicySigned", 0)),
-                ("v3.PolicySigned", example_of(3, "PolicySigned", 1)),
-                ("v3.Declared", example_of(3, "Declared", 0)),
-                ("v3.Refused", example_of(3, "Refused", 2)),
-                ("v2.ApplyStarted", example_of(2, "ApplyStarted", 0)),
+                ("v1.Published", example_of("Published", 0)),
+                ("v1.Promoted", example_of("Promoted", 0)),
+                ("v1.Promoted", example_of("Promoted", 1)),
+                ("v1.Reported", example_of("Reported", 0)),
+                ("v1.Refused", example_of("Refused", 0)),
+                ("v1.Refused", example_of("Refused", 1)),
+                ("v1.Declared", example_of("Declared", 0)),
+                ("v1.PolicySigned", example_of("PolicySigned", 0)),
+                ("v1.Declared", example_of("Declared", 1)),
+                ("v1.ApplyStarted", example_of("ApplyStarted", 0)),
+                ("v1.ChannelClosed", example_of("ChannelClosed", 0)),
+                ("v1.PolicyLanded", example_of("PolicyLanded", 0)),
+                ("v1.RunCarried", example_of("RunCarried", 0)),
+                (
+                    "v1.SignedPolicyOffered",
+                    example_of("SignedPolicyOffered", 0),
+                ),
             ];
             let inputs = events
                 .iter()
@@ -1040,16 +1203,17 @@ mod tests {
                 ("publishes", 1),
                 ("promotions", 2),
                 ("reports", 1),
-                ("refusals", 3),
+                ("refusals", 2),
                 ("policies", 2),
-                ("signed_policies", 2),
+                ("signed_policies", 1),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
             }
             let signed = rows(&store, "signed_policies");
-            let first = example_of(3, "PolicySigned", 0);
+            let first = example_of("PolicySigned", 0);
             assert_eq!(signed[0]["seq"], 8);
-            assert_eq!(signed[1]["seq"], 9);
+            assert_eq!(json_of(&signed[0]["channels"]), first["channels"]);
+            assert_eq!(json_of(&signed[0]["installations"]), first["installations"]);
             for column in [
                 "repository",
                 "branch",
@@ -1061,7 +1225,9 @@ mod tests {
                 assert_eq!(signed[0][column], first[column], "{column}");
             }
             let publishes = rows(&store, "publishes");
-            let published = example("Published", 0);
+            let published = example_of("Published", 0);
+            assert_eq!(json_of(&publishes[0]["outputs"]), published["outputs"]);
+            assert_eq!(json_of(&publishes[0]["notes"]), published["notes"]);
             assert_eq!(publishes[0]["link_digest"], published["link"]["digest"]);
             assert_eq!(publishes[0]["link"], published["link"]["envelope"]);
             let promotions = rows(&store, "promotions");
@@ -1072,18 +1238,51 @@ mod tests {
             assert_eq!(policies[0]["seq"], 7);
             assert_eq!(policies[0]["repository"], "acme/app");
             assert_eq!(policies[0]["branch"], "main");
-            let declared = example("Declared", 0);
+            // A list that an example writes empty and the event may leave out is
+            // left out of the row, as the store writes the event.
+            let written = |n| {
+                let event: v1::Declared =
+                    serde_json::from_value(example_of("Declared", n)).unwrap();
+                serde_json::to_value(event).unwrap()
+            };
+            let declared = written(0);
             assert_eq!(
                 json_of(&policies[0]["installations"]),
                 declared["installations"]
             );
             assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
-            let gated = example_of(3, "Declared", 0);
-            assert_eq!(policies[1]["seq"], 10);
+            let gated = written(1);
+            assert_eq!(policies[1]["seq"], 9);
             assert_eq!(json_of(&policies[1]["channels"]), gated["channels"]);
             let refusals = rows(&store, "refusals");
-            assert_eq!(refusals[2]["seq"], 11);
-            assert_eq!(refusals[2]["act"], "policy");
+            for (n, seq) in [(0, 5), (1, 6)] {
+                assert_eq!(refusals[n]["seq"], seq);
+                assert_eq!(refusals[n]["act"], example_of("Refused", n)["act"]);
+            }
+        });
+    }
+
+    /// No digest and no envelope of an event is taken for a secret: the store
+    /// takes each published example of each event.
+    #[test]
+    fn every_example_of_every_event_is_committed() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            for name in events::NAMES {
+                let (_, event) = name.split_once('.').unwrap();
+                let examples = (0..).map(|n| example_of(event, n));
+                let mut taken = 0;
+                for args in examples.take_while(|args| !args.is_null()) {
+                    let input = Event::write(name, args).unwrap().input().unwrap();
+                    store
+                        .commit(vec![input])
+                        .await
+                        .unwrap_or_else(|why| panic!("example {taken} of {name}: {why}"));
+                    taken += 1;
+                }
+                assert!(taken > 0, "{name} has no example");
+            }
+            store.shut().await.unwrap();
         });
     }
 
@@ -1097,216 +1296,12 @@ mod tests {
     }
 
     #[test]
-    fn a_store_written_before_the_policies_table_opens_with_it() {
-        kit::run(Setup::default(), |kit| async move {
-            let mut opening = Opening::new(
-                &folders(kit.state()),
-                STORE,
-                LOCAL,
-                four_tables(),
-                spoken(),
-                build(),
-            );
-            opening.fields = fields(false);
-            let before = weir_resident::store::open(
-                opening,
-                kit.tasks().tracker(),
-                kit.tasks().token().child_token(),
-            )
-            .await
-            .unwrap_or_else(|error| panic!("the four-table store did not open: {error}"));
-            let input: EventInput = Event::Published(published()).input().unwrap();
-            before.commit(vec![input]).await.unwrap();
-            before.shut().await.unwrap();
-            drop(before);
-
-            let again = opened(&kit, &local(), None).await;
-            let kept = rows(&again, "publishes");
-            assert_eq!(kept.len(), 1, "{kept:?}");
-            assert_eq!(kept[0]["version"], "0.2.0");
-            assert_eq!(rows(&again, "policies"), Vec::<Value>::new());
-            let declared = Event::read("v3.Declared", example_of(3, "Declared", 0)).unwrap();
-            again.commit(vec![declared.input().unwrap()]).await.unwrap();
-            let policies = rows(&again, "policies");
-            assert_eq!(policies.len(), 1, "{policies:?}");
-            assert_eq!(policies[0]["seq"], 2);
-            assert_eq!(rows(&again, "publishes").len(), 1);
-        });
-    }
-
-    /// A store written before signed policies opens with an empty
-    /// `signed_policies` table, its other events read as written, and a
-    /// signed policy recorded then is its table's row
-    /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
-    #[test]
-    fn a_store_written_before_the_signed_policies_table_opens_with_it() {
-        kit::run(Setup::default(), |kit| async move {
-            let mut opening = Opening::new(
-                &folders(kit.state()),
-                STORE,
-                LOCAL,
-                five_tables(),
-                spoken(),
-                build(),
-            );
-            opening.fields = fields(false);
-            let before = weir_resident::store::open(
-                opening,
-                kit.tasks().tracker(),
-                kit.tasks().token().child_token(),
-            )
-            .await
-            .unwrap_or_else(|error| panic!("the five-table store did not open: {error}"));
-            let input: EventInput = Event::Published(published()).input().unwrap();
-            before.commit(vec![input]).await.unwrap();
-            before.shut().await.unwrap();
-            drop(before);
-
-            let again = opened(&kit, &local(), None).await;
-            assert_eq!(rows(&again, "publishes").len(), 1);
-            assert_eq!(rows(&again, "signed_policies"), Vec::<Value>::new());
-            let signed = Event::read("v3.PolicySigned", example_of(3, "PolicySigned", 0)).unwrap();
-            again.commit(vec![signed.input().unwrap()]).await.unwrap();
-            let held = rows(&again, "signed_policies");
-            assert_eq!(held.len(), 1, "{held:?}");
-            assert_eq!(held[0]["seq"], 2);
-        });
-    }
-
-    /// `publishes` as the store wrote it before it kept links, and its
-    /// materializer as it was then.
-    fn publishes_before_links() -> SchemaBuilder {
-        let before = Table::new("publishes")
-            .column(Column::integer("seq").primary_key())
-            .column(Column::text("repository"))
-            .column(Column::text("component"))
-            .column(Column::text("version"))
-            .column(Column::text("tag"))
-            .column(Column::text("revision"))
-            .column(Column::text("branch"))
-            .column(Column::text("index"))
-            .column(Column::text("store"))
-            .column(Column::json("notes").nullable())
-            .column(Column::text("at"));
-        Schema::builder()
-            .table(before.clone())
-            .materialize::<v1::Published, _>(move |e, context| {
-                row(
-                    &before,
-                    [
-                        ("seq", seq(context)),
-                        ("repository", json!(e.repository.0)),
-                        ("component", json!(e.component.0)),
-                        ("version", json!(e.version.0)),
-                        ("tag", json!(e.tag)),
-                        ("revision", json!(e.revision.0)),
-                        ("branch", json!(e.branch)),
-                        ("index", json!(e.index.0)),
-                        ("store", json!(e.store)),
-                        ("notes", json!(e.notes)),
-                        ("at", json!(e.at)),
-                    ],
-                )
-            })
-    }
-
-    #[test]
-    fn a_store_written_before_the_publishes_link_opens_with_it() {
-        kit::run(Setup::default(), |kit| async move {
-            let mut opening = Opening::new(
-                &folders(kit.state()),
-                STORE,
-                LOCAL,
-                publishes_before_links(),
-                spoken(),
-                build(),
-            );
-            opening.fields = fields(false);
-            let before = weir_resident::store::open(
-                opening,
-                kit.tasks().tracker(),
-                kit.tasks().token().child_token(),
-            )
-            .await
-            .unwrap_or_else(|error| panic!("the store before links did not open: {error}"));
-            let unlinked = v1::Published {
-                link: None,
-                ..published()
-            };
-            before
-                .commit(vec![Event::Published(unlinked).input().unwrap()])
-                .await
-                .unwrap();
-            let written = rows(&before, "publishes");
-            assert_eq!(written.len(), 1, "{written:?}");
-            assert!(written[0].get("link").is_none(), "{written:?}");
-            before.shut().await.unwrap();
-            drop(before);
-
-            let again = opened(&kit, &local(), None).await;
-            let kept = rows(&again, "publishes");
-            assert_eq!(kept.len(), 1, "{kept:?}");
-            assert_eq!(kept[0]["version"], "0.2.0");
-            assert_eq!(kept[0]["link"], Value::Null);
-            assert_eq!(kept[0]["link_digest"], Value::Null);
-
-            let keeping = Keeping::new(
-                &RepositoryName {
-                    owner: "acme".into(),
-                    name: "app".into(),
-                },
-                &[],
-            );
-            let reading = Reading::new(kit.state(), &local(), false);
-            let drive_store = LiveDriveStore::new(&again, &keeping, &reading);
-            let index = Digest::of(b"0.3.0's index");
-            let claim = Link {
-                index: index.clone(),
-                revision: Revision::new("4f2a9c1"),
-                verdicts: vec![],
-            }
-            .claim();
-            let link = Envelope::signed(
-                IN_TOTO,
-                claim.payload(),
-                Signature {
-                    signer: SignerId::new("main"),
-                    keyid: String::new(),
-                    sig: vec![1, 2, 3],
-                    material: None,
-                },
-            );
-            let after = Publish {
-                component: ComponentName::new("lib"),
-                version: Version::new("0.3.0"),
-                tag: "lib-v0.3.0".into(),
-                revision: Revision::new("4f2a9c1"),
-                branch: Branch::new("main"),
-                index,
-                store: Source::new(Seam::Store, "registry, ghcr.io/acme/app"),
-                notes: None,
-                link: Some(link.clone()),
-            };
-            drive_store
-                .record(&Record::Publish(after.clone()))
-                .await
-                .unwrap();
-            let held = drive_store.published(None).unwrap();
-            assert_eq!(held.len(), 2, "{held:?}");
-            assert_eq!(held[0].version, Version::new("0.2.0"));
-            assert_eq!(held[0].link, None);
-            assert_eq!(held[1], after);
-            assert_eq!(held[1].link, Some(link));
-        });
-    }
-
-    #[test]
     fn an_event_its_check_refuses_is_refused_whole() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit, &local(), None).await;
             let good = Event::Published(published()).input().unwrap();
             let mut refused: v1::Refused =
-                serde_json::from_value(example_of(1, "Refused", 0)).unwrap();
+                serde_json::from_value(example_of("Refused", 0)).unwrap();
             refused.words = String::new();
             let bad = EventInput::from(refused);
             let answer = store.commit(vec![good, bad]).await;
@@ -1316,32 +1311,29 @@ mod tests {
         });
     }
 
-    // Requirement: Version 1 names what follows a channel an installation
+    // Requirement: A read of an event leaves out what its schema lacks
 
     #[test]
-    fn an_event_under_the_key_of_before_is_refused_by_version_1() {
-        let reported = example_of(1, "Reported", 0);
-        assert!(Event::read("v1.Reported", reported.clone()).is_ok());
-        let mut before = reported;
-        let named = before
-            .as_object_mut()
-            .unwrap()
-            .remove("installation")
-            .unwrap();
-        before["environment"] = named; // boom: allow environment
-        let refused = Event::read("v1.Reported", before).expect_err("version 1 read it");
-        assert!(refused.to_string().contains("v1.Reported"), "{refused}");
+    fn a_property_the_schema_lacks_is_never_written_and_is_left_out_of_a_read() {
+        let reported = example_of("Reported", 0);
+        let mut more = reported.clone();
+        more["machine"] = json!("macos-15");
+        let refused = Event::write("v1.Reported", more.clone())
+            .expect_err("the store wrote a property that its schema lacks")
+            .to_string();
+        assert!(refused.contains("machine"), "{refused}");
+        assert_eq!(Event::read("v1.Reported", more).unwrap().args(), reported);
     }
 
     // Requirement: A Declared installation's address may be left out
 
     #[test]
-    fn address_over_http_is_refused_by_version_1() {
-        let declared = example_of(1, "Declared", 0);
+    fn address_over_http_is_refused() {
+        let declared = example_of("Declared", 0);
         assert!(Event::read("v1.Declared", declared.clone()).is_ok());
         let mut over_http = declared;
         over_http["installations"][0]["address"] = json!("http://site.acme.example");
-        let refused = Event::read("v1.Declared", over_http.clone()).expect_err("version 1 read it");
+        let refused = Event::read("v1.Declared", over_http.clone()).expect_err("the store read it");
         assert!(refused.to_string().contains("v1.Declared"), "{refused}");
 
         kit::run(Setup::default(), |kit| async move {
@@ -1359,15 +1351,13 @@ mod tests {
 
     // Requirement: A Declared channel's gate holds to limits both ends check
 
-    /// Version 3 refuses a gate outside its limits, and an approver that
-    /// is no team; version 1 holds no gate at all, so a channel's gate
-    /// written at version 1 is refused, and a read leaves it out
-    /// (a-stores-gate-records-use-the-gates-words,
-    /// a-released-schema-version-never-changes).
+    /// The store refuses a gate outside its limits, and an approver that is
+    /// no team
+    /// (a-stores-gate-records-use-the-gates-words).
     #[test]
-    fn gate_outside_version_3_is_refused() {
-        let declared = example_of(3, "Declared", 0);
-        assert!(Event::read("v3.Declared", declared.clone()).is_ok());
+    fn gate_outside_its_limits_is_refused() {
+        let declared = example_of("Declared", 0);
+        assert!(Event::read("v1.Declared", declared.clone()).is_ok());
         let stable = |mut declared: Value, key: &str, value: Value| {
             declared["channels"][1][key] = value;
             declared
@@ -1383,30 +1373,21 @@ mod tests {
             stable(declared.clone(), "approvers", json!(["mbr_7Q2"])),
             stable(declared.clone(), "approvers", json!(["@"])),
         ] {
-            match Event::read("v3.Declared", outside.clone()) {
+            match Event::read("v1.Declared", outside.clone()) {
                 Err(weir_instance::Refused::Failed { name, .. }) => {
-                    assert_eq!(name, "v3.Declared", "{outside}");
+                    assert_eq!(name, "v1.Declared", "{outside}");
                 }
-                other => panic!("version 3 answered {other:?} for {outside}"),
+                other => panic!("the store answered {other:?} for {outside}"),
             }
         }
-        let ungated = example_of(1, "Declared", 0);
-        let gated_at_1 = stable(ungated.clone(), "policy", json!("manual"));
-        let refused = Event::write("v1.Declared", gated_at_1.clone())
-            .expect_err("version 1 wrote a channel's gate")
-            .to_string();
-        assert!(refused.contains("/channels/1/policy"), "{refused}");
-        let read = Event::read("v1.Declared", gated_at_1).unwrap();
-        assert_eq!(read.args(), ungated);
-
         let no_team = stable(declared, "approvers", json!(["mbr_7Q2"]));
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit, &local(), None).await;
             let good = Event::Published(published()).input().unwrap();
-            let bad = EventInput::from(serde_json::from_value::<v3::Declared>(no_team).unwrap());
+            let bad = EventInput::from(serde_json::from_value::<v1::Declared>(no_team).unwrap());
             let answer = store.commit(vec![good, bad]).await;
             let words = answer.expect_err("the commit was taken").to_string();
-            assert!(words.contains("v3.Declared"), "{words}");
+            assert!(words.contains("v1.Declared"), "{words}");
             assert!(words.contains("approvers"), "{words}");
             assert_eq!(rows(&store, "publishes").len(), 0);
             assert_eq!(rows(&store, "policies").len(), 0);

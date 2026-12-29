@@ -34,9 +34,9 @@ person's move counts under it.
 A later policy SHALL count for a channel as it lands where its approvers
 of the channel are the counted approvers. Two lists are the same where
 they name the same teams in any order, or, both naming none, hold the
-same members in any order, each with the same listing, root name and
-digest of its root's file. A list of teams and one of members are never
-the same. Each part of the policy other than a channel's approvers SHALL
+same members in any order, each with the same principal's id, root name
+and pinned domain. A list of teams and one of members are never the
+same. Each part of the policy other than a channel's approvers SHALL
 count as it lands.
 
 #### Scenario: A claim required as it lands
@@ -58,11 +58,11 @@ count as it lands.
 
 A later policy whose approvers of a channel differ from the counted
 approvers SHALL count for that channel only once the drive store holds a
-signed policy over it, signed by a member among the counted approvers
-and told under the counted policy's roots. Such a change is an approver
-added or removed, one listed by another member, or an approver's root
-file changed. Counted teams count no member, so no signed policy counts
-for them (`a-gate-counts-an-approval-only-from-its-teams`).
+signed policy over it, signed by a counted approver under the domain that
+the counted policy pins. Such a change is an approver added, removed or
+listed by another principal, or a root that pins another domain. No
+signed policy counts for counted teams
+(`a-gate-counts-an-approval-only-from-its-teams`).
 
 #### Scenario: An approver added, unsigned
 
@@ -81,8 +81,8 @@ for them (`a-gate-counts-an-approval-only-from-its-teams`).
 
 #### Scenario: A root file replaced, unsigned
 
-- **WHEN** `chuck` is `stable`'s counted approver under `acme`, a revision lands that replaces the file of `acme` with one that names another authority, and a move of `stable` is signed under that authority
-- **THEN** the move is refused under the counted root, and nothing is appended
+- **WHEN** `chuck` is `stable`'s counted approver under `acme`, a revision lands that pins another domain under `acme`, and a move of `stable` is signed by a principal of that domain
+- **THEN** the move is refused under the counted domain, and nothing is appended
 
 #### Scenario: A signed policy by a signer who is no counted approver
 
@@ -182,7 +182,7 @@ A signed policy that is given to be recorded SHALL be read as a claim of
 the kind `policy_change` at a landed revision. Its claim must name the
 digests of that revision's policy and roots. It SHALL be held through the
 drive store only where, once held, it would count for at least one channel that
-is in force at the landed head. Otherwise it SHALL be refused, naming why,
+is in force at the landed head, or for an installation whose change waits. Otherwise it SHALL be refused, naming why,
 and nothing SHALL be recorded.
 
 #### Scenario: A counted approver's signed policy recorded
@@ -209,6 +209,48 @@ and nothing SHALL be recorded.
 
 - **WHEN** a signed move of `stable` is given to be recorded as a signed policy
 - **THEN** it is refused, naming the kind `promotion` and saying a signed policy is of the kind `policy_change`, and nothing is held
+
+### Requirement: A signed policy names each installation it moves
+
+A signed policy SHALL move an installation that stands in the counted
+policy only where its signer is a counted approver of the channel that it
+follows there. It SHALL move a new one only where its signer is one of the
+channel that it follows in the landed policy
+(`a-changed-policy-counts-once-an-approver-signs-it`). The record SHALL
+answer and hold each installation that the signed policy moves.
+
+#### Scenario: A merge that points an installation at another channel
+
+- **WHEN** `production` follows `stable`, which `chuck` approves, in the signed policy, a merge points it at `alpha`, which `alice` approves, and changes `alpha`'s approvers too, and `alice` signs the head's statement
+- **THEN** her signed policy moves `alpha` and no installation, and `production`'s change waits for `chuck`
+- **AND** `chuck`'s signed policy over the same head moves `production`
+
+#### Scenario: A signature that moves an installation alone
+
+- **WHEN** a merge changes nothing but the channel that `production` follows, and an approver of the channel that it leaves signs the head's statement
+- **THEN** the signed policy is held, moving `production` and no channel
+
+#### Scenario: A signature by an approver of the channel that a merge points at
+
+- **WHEN** a merge changes nothing but the channel that `production` follows, and `alice`, who approves only the new one, signs the head's statement
+- **THEN** it is refused, naming `production` and the approvers of the channel that it leaves as who may sign, and nothing is held
+
+#### Scenario: A new installation
+
+- **WHEN** a merge adds `preview`, following `alpha`, and `alice`, who approves `alpha`, signs the head's statement
+- **THEN** her signed policy moves `preview`
+
+### Requirement: The first signed policy fixes each installation
+
+Until an approver signed the policy, each installation SHALL count as it
+lands, and none waits. The first signed policy that counts for a channel
+SHALL fix each installation as it declares it, and a change of one waits
+from then on.
+
+#### Scenario: The first signed policy
+
+- **WHEN** no approver signed the policy, a revision lands that adds `dana` to `stable`'s approvers, `production` follows `stable`, and `chuck`, who approves `stable`, signs the head's statement
+- **THEN** his signed policy moves `stable` and `production`
 
 ### Requirement: A record counts a revision that counted as it landed
 
@@ -261,3 +303,43 @@ the signed policy names where it was read.
 
 - **WHEN** a signed policy by a signer who is no counted approver is refused
 - **THEN** the drive store holds a refusal of the act `policy` naming the branch and the revision, with the refusal's words
+
+### Requirement: A signed policy whose key was revoked first counts for nothing
+
+Each check SHALL pass over a held signed policy whose act counts for
+nothing (`act-standing`), and SHALL count one that counts for good or on
+its host. So a policy that a revoked key signed leaves the approvers as
+the policy before it left them.
+
+#### Scenario: Revoked before its head
+
+- **WHEN** `chuck`'s signed policy adding `alice` is held, and the ledger takes the revocation of `chuck`'s key before a head that holds it
+- **THEN** `alice` is no counted approver, a move `alice` signs is refused naming the change that waits, and the change waits again
+
+#### Scenario: Revoked after its head
+
+- **WHEN** the ledger takes a head that holds `chuck`'s signed policy, and then the revocation of `chuck`'s key
+- **THEN** `alice` stays a counted approver
+
+### Requirement: A signed policy by a revoked key is not recorded
+
+A signed policy given to be recorded SHALL be refused where its key was
+revoked under the ledger's last head taken, naming the signer, the key's
+fingerprint and the revocation's entry, and nothing SHALL be held.
+
+#### Scenario: A revoked key's statement
+
+- **WHEN** `chuck`'s key was revoked at entry 35, and a policy signed with it is given to `timber policy --signed`
+- **THEN** it is refused naming `chuck`, the fingerprint and entry 35, and nothing is held
+
+### Requirement: A move settles the signed policies it rests on
+
+A person's move SHALL count for good only through counted approvers whose
+signed policies count for good too. A check SHALL work out both from one
+read of the ledger, so no move counts for good through a policy that
+waits.
+
+#### Scenario: A policy and a move under one head
+
+- **WHEN** `chuck`'s signed policy adding `alice` is event 40, `alice`'s move is event 41, and the first head of the store in the ledger is at size 41
+- **THEN** the policy and the move count for good together

@@ -7,9 +7,12 @@
 //! trailers and git reads them, by its own trailer rules; nothing here
 //! runs git.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use timber_seams::{Check, Digest, LandedResult, LandedResults, Revision};
+use timber_seams::{
+    Check, Digest, LandedResult, LandedResults, RecentLanding, Revision, UnreadLine,
+};
 use timber_verify::run::files::is_sha256;
 
 /// The trailer that names the submission a landing commit landed.
@@ -55,16 +58,18 @@ pub(super) const MAY_BE_LANDINGS: [&str; 5] = [
 ];
 
 /// [`format`] for each commit of a line, each started by a record
-/// separator and its id.
+/// separator, its id and its committer date.
 pub(super) fn line_format() -> String {
-    format().replacen("--format=", "--format=%x1e%H%x00", 1)
+    format().replacen("--format=", "--format=%x1e%H%x00%ct%x00", 1)
 }
 
-/// A commit of a branch's first-parent line, by its parents and the
-/// values its message gives each of the three trailers.
+/// A commit by its parents and the values its message gives each of the
+/// three trailers, and its committer date in seconds since the Unix epoch,
+/// none where it was read alone or git gives no such date.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Commit {
     pub id: String,
+    pub at: Option<u64>,
     pub parents: Vec<String>,
     pub submissions: Vec<String>,
     pub judged_at: Vec<String>,
@@ -111,6 +116,7 @@ impl Commit {
         let mut values = || -> Vec<String> { next().lines().map(|v| v.trim().into()).collect() };
         Commit {
             id: id.into(),
+            at: None,
             parents,
             submissions: values(),
             judged_at: values(),
@@ -123,8 +129,14 @@ impl Commit {
     pub fn line(printed: &str) -> Vec<Commit> {
         printed
             .split('\x1e')
-            .filter_map(|commit| commit.split_once('\0'))
-            .map(|(id, rest)| Commit::of(id, rest))
+            .filter_map(|commit| {
+                let (id, rest) = commit.split_once('\0')?;
+                let (at, rest) = rest.split_once('\0')?;
+                Some(Commit {
+                    at: at.parse().ok(),
+                    ..Commit::of(id, rest)
+                })
+            })
             .collect()
     }
 
@@ -200,6 +212,27 @@ impl Commit {
         })
     }
 
+    /// What each of the commit's lines says on its own: the results named, in
+    /// its order, and the lines that cannot be read. Neither where its one
+    /// line says that it names none.
+    pub fn each_line(&self) -> (Vec<LandedResult>, Vec<UnreadLine>) {
+        let (mut named, mut unread) = (Vec::new(), Vec::new());
+        let lines = &self.signed_results;
+        if !self.is_a_landing() || lines == &[NO_RESULT] || self.is_before_the_last() {
+            return (named, unread);
+        }
+        for line in lines {
+            match result_of(line) {
+                Some(result) => named.push(result),
+                None => unread.push(UnreadLine {
+                    line: line.clone(),
+                    unknown_form: !is_plainly_broken(line),
+                }),
+            }
+        }
+        (named, unread)
+    }
+
     /// Whether the commit says that it is an entry before the last of its
     /// push.
     fn is_before_the_last(&self) -> bool {
@@ -268,12 +301,62 @@ fn result_of(line: &str) -> Option<LandedResult> {
     })
 }
 
+/// Whether `line`, a value of [`SIGNED_RESULT`] that names no result, is one
+/// of the forms known here with a part missing or wrong: nothing at all, a
+/// word that stands alone beside another line, a `<check>@<system>` with no
+/// hash, or a name and a `sha256:` hash of which one is not whole. Any other
+/// line, as one with another word, another hash, a further part or other white
+/// space between a whole name and a whole hash, has a form that a newer
+/// sluice may write.
+fn is_plainly_broken(line: &str) -> bool {
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    match parts[..] {
+        [] | [NO_RESULT] | [LATER_ENTRY] => true,
+        [name] => name.contains('@'),
+        // Both whole, and not read as they stand: the form is another.
+        [name, hash] => {
+            hash.starts_with("sha256:") && result_of(&format!("{name} {hash}")).is_none()
+        }
+        _ => false,
+    }
+}
+
 /// The newest landing of `line`, a first-parent line newest first, that
 /// says anything of signed results; none where none does.
 pub(super) fn newest_with_results(line: &[Commit]) -> Option<Revision> {
     line.iter()
         .find(|commit| commit.says_its_results())
         .map(|commit| Revision::new(&commit.id))
+}
+
+/// The landings among `commits`, in whatever order, that are dated after
+/// `since` and name signed results, or have a line of them that cannot be
+/// read, the newest first; one that says `none`, that a later landing names
+/// them, or nothing is left out. Each line counts on its own, so one that
+/// cannot be read leaves the results of the others. One with no date may be
+/// after `since`, so it is answered, after every other. `own` holds the
+/// commits of the first-parent line of the branch asked about.
+pub(super) fn recent(commits: &[Commit], own: &BTreeSet<String>, since: u64) -> Vec<RecentLanding> {
+    let mut recent = Vec::new();
+    for commit in commits {
+        if commit.at.is_some_and(|at| at <= since) {
+            continue;
+        }
+        let (results, unread) = commit.each_line();
+        if results.is_empty() && unread.is_empty() {
+            continue;
+        }
+        recent.push(RecentLanding {
+            revision: Revision::new(&commit.id),
+            at: commit.at,
+            of_branch: own.contains(&commit.id),
+            results,
+            unread,
+        });
+    }
+    // One with no date is less than any that has one.
+    recent.sort_by_key(|landing| Reverse(landing.at));
+    recent
 }
 
 /// The last landing of the push that landed `entry`, where `above`, the
@@ -306,6 +389,7 @@ mod tests {
     fn landing() -> Commit {
         Commit {
             id: "1a2d".into(),
+            at: None,
             parents: vec![BASE.into(), "e47a".into()],
             submissions: vec!["12".into()],
             judged_at: vec![],
@@ -517,6 +601,141 @@ mod tests {
         assert_eq!(newest_with_results(&[with("c3", &[]), owners]), None);
     }
 
+    /// The landing commit `id` of the moment `at` with `lines`.
+    fn dated(id: &str, at: u64, lines: &[&str]) -> Commit {
+        Commit {
+            at: Some(at),
+            ..with(id, lines)
+        }
+    }
+
+    /// A line that names one result.
+    fn a_line() -> String {
+        format!("cli:build@linux-x64 sha256:{}", "a1".repeat(32))
+    }
+
+    /// The revision and the date of each landing that `recent` picks.
+    fn picked(commits: &[Commit], since: u64) -> Vec<(String, u64)> {
+        let recent = recent(commits, &BTreeSet::new(), since).into_iter();
+        recent
+            .map(|r| (r.revision.to_string(), r.at.unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn a_landing_after_the_moment_is_recent_and_one_at_it_is_not() {
+        let line = a_line();
+        let commits = [dated("a1", 100, &[&line]), dated("b2", 101, &[&line])];
+        assert_eq!(
+            recent(&commits, &BTreeSet::from(["b2".to_string()]), 100),
+            [RecentLanding {
+                revision: Revision::new("b2"),
+                at: Some(101),
+                of_branch: true,
+                results: vec![named("cli:build", "linux-x64", &"a1".repeat(32))],
+                unread: vec![],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_landing_that_names_no_result_is_not_recent() {
+        let line = a_line();
+        let owners = Commit {
+            parents: vec![BASE.into()],
+            ..dated("0b1", 103, &[&line])
+        };
+        let commits = [dated("c3", 101, &["none"]), dated("d4", 102, &[]), owners];
+        assert_eq!(picked(&commits, 100), []);
+    }
+
+    #[test]
+    fn a_newer_landing_below_an_older_commit_is_recent_and_newest_first() {
+        let line = a_line();
+        let commits = [
+            dated("c3", 101, &[&line]),
+            dated("b2", 50, &[&line]),
+            dated("a1", 102, &[&line]),
+        ];
+        assert_eq!(
+            picked(&commits, 100),
+            [("a1".to_string(), 102), ("c3".to_string(), 101)]
+        );
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_read_is_answered_beside_the_results_of_the_others() {
+        let line = a_line();
+        let commits = [
+            dated("c3", 102, &["another", &line]),
+            dated("b2", 101, &["another"]),
+            dated("a1", 100, &[LATER_ENTRY]),
+        ];
+        let recent = recent(&commits, &BTreeSet::from(["b2".to_string()]), 0);
+        let another = UnreadLine {
+            line: "another".into(),
+            unknown_form: true,
+        };
+        let answered = |id: &str, at, of_branch, results| RecentLanding {
+            revision: Revision::new(id),
+            at: Some(at),
+            of_branch,
+            results,
+            unread: vec![another.clone()],
+        };
+        assert_eq!(
+            recent,
+            [
+                answered("c3", 102, false, vec![result_of(&line).unwrap()]),
+                answered("b2", 101, true, vec![]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broken_line_is_told_from_one_in_a_form_that_is_not_known() {
+        let hex = "a1".repeat(32);
+        let forms = |line: &str| {
+            let (named, unread) = with("1a2d", &[line, &a_line()]).each_line();
+            assert_eq!(named, [result_of(&a_line()).unwrap()], "{line:?}");
+            let [unread] = &unread[..] else {
+                panic!("{line:?}: {unread:?}")
+            };
+            assert_eq!(unread.line, line);
+            unread.unknown_form
+        };
+        for broken in [
+            "",
+            NO_RESULT,
+            LATER_ENTRY,
+            "cli:build@linux-x64",
+            "cli:build@linux-x64 sha256:c0ffee",
+            &format!("cli:build sha256:{hex}"),
+            &format!("@linux-x64 sha256:{hex}"),
+            &format!("cli:build@linux-x64 sha256:{}", hex.to_uppercase()),
+        ] {
+            assert!(!forms(broken), "{broken:?}");
+        }
+        for unknown in [
+            "another",
+            &format!("cli:build@linux-x64 sha512:{hex}{hex}"),
+            &format!("cli:build@linux-x64 {hex}"),
+            &format!("cli:build@linux-x64 sha256:{hex} again"),
+            &format!("cli:build@linux-x64  sha256:{hex}"),
+        ] {
+            assert!(forms(unknown), "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn a_landing_with_no_date_is_answered_last_with_none() {
+        let line = a_line();
+        let commits = [with("a1", &[&line]), dated("b2", 101, &[&line])];
+        let recent = recent(&commits, &BTreeSet::new(), 100);
+        let dates: Vec<_> = recent.iter().map(|r| (r.revision.as_str(), r.at)).collect();
+        assert_eq!(dates, [("b2", Some(101)), ("a1", None)]);
+    }
+
     /// The words `named` makes unreadable, each naming the commit, the
     /// trailer and `says`.
     fn unreadable(named: &[Named], says: &[&str]) {
@@ -593,9 +812,12 @@ mod tests {
 
     #[test]
     fn a_lines_commits_are_read_newest_first() {
-        let line = Commit::line("\x1ec2\x00b1 e2\x00\n\x00\n\n\x1eb1\x00a0 e1\x0012\n\x00ba5e\n\n");
-        let commit = |id: &str, parents: [&str; 2], submission: &str, judged_at: &str| Commit {
+        let line = Commit::line(
+            "\x1ec2\x00102\x00b1 e2\x00\n\x00\n\n\x1eb1\x00101\x00a0 e1\x0012\n\x00ba5e\n\n",
+        );
+        let commit = |id: &str, at, parents: [&str; 2], submission: &str, judged_at: &str| Commit {
             id: id.into(),
+            at: Some(at),
             parents: parents.map(str::to_string).to_vec(),
             submissions: vec![submission.into()],
             judged_at: vec![judged_at.into()],
@@ -604,8 +826,8 @@ mod tests {
         assert_eq!(
             line,
             [
-                commit("c2", ["b1", "e2"], "", ""),
-                commit("b1", ["a0", "e1"], "12", "ba5e"),
+                commit("c2", 102, ["b1", "e2"], "", ""),
+                commit("b1", 101, ["a0", "e1"], "12", "ba5e"),
             ]
         );
         // The merge that names no submission is passed over.
@@ -617,9 +839,10 @@ mod tests {
     #[test]
     fn a_commits_parts_are_read_as_git_prints_them() {
         assert_eq!(
-            Commit::of("1a2d", "ba5e e47a\x0012\n\x00ba5e\nf00d\n\n"),
+            Commit::of("1a2d", "ba5e e47a\x0012\n\x00ba5e\nf00d\n\x00none\n\n"),
             Commit {
                 judged_at: vec!["ba5e".into(), "f00d".into()],
+                signed_results: vec!["none".into()],
                 ..landing()
             }
         );
@@ -630,7 +853,7 @@ mod tests {
         );
         // A trailer with no value names nothing, and is there.
         assert_eq!(
-            Commit::of("1a2d", "ba5e e47a\x0012\n\x00\n\n").judged_at,
+            Commit::of("1a2d", "ba5e e47a\x0012\n\x00\n\x00\n").judged_at,
             [""]
         );
     }

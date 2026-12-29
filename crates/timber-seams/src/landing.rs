@@ -29,6 +29,7 @@ pub struct Verdict {
     pub build: BuildId,
     pub outcome: Outcome,
     pub signer: SignerId,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub found: String,
     /// The digest of each file that the check made, where its run pushed
@@ -52,6 +53,7 @@ pub struct Verdict {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Replay {
     pub signer: SignerId,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub found: String,
 }
@@ -60,8 +62,9 @@ pub struct Replay {
 /// names the judging revision, the one whose gate judged the landing, on
 /// the landed commit's first-parent line, or none where the landed commit
 /// names none; a no names none
-/// (the-policy-is-read-from-a-landed-revision). The JSON leaves `judging`
-/// out where it is none, and reads back none where it is left out.
+/// (the-policy-is-read-from-a-landed-revision). The JSON
+/// leaves `judging` out where there is none, and reads back none where it
+/// is left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IsLanded {
     pub landed: bool,
@@ -75,13 +78,23 @@ pub struct IsLanded {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdicts {
     pub verdicts: Vec<Verdict>,
-    /// Each record of that revision that could not be read, which is none of
-    /// the verdicts. A publish and a sync go on without it where a pass
-    /// counts, and a publish names it where none does; a check that a channel
+    /// Each record that could not be read, which is none of the verdicts. A
+    /// publish and a sync go on without it where a pass counts, and a publish
+    /// names it where none does. Where there is no verdict, one found under
+    /// that revision ([`UnreadRecord::of_revision`]) stops a publish whose
+    /// policy lists a signer of results, and one found under no revision
+    /// stops no build of the publish's own; a check that a channel
     /// requires is unreadable where it names the record's signer
     /// (absent-refused-and-unreadable-are-three-answers).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<UnreadRecord>,
+    /// Why there is no verdict, where the program that made the landing is too
+    /// old for its results to be read, naming the one it takes: a push is
+    /// refused with it, and a sync and a publish say it. None where there is a
+    /// verdict, and where the landing records none by its nature
+    /// (absent-refused-and-unreadable-are-three-answers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lacking: Option<SeamError>,
     pub read: Read,
 }
 
@@ -113,6 +126,32 @@ pub struct LandedResult {
     pub digest: Digest,
 }
 
+/// A landing commit that names signed results, or that has a line of them
+/// that cannot be read: its revision, the commit's date in seconds since the
+/// Unix epoch, or none where the commit gives none that can be read, and the
+/// results in its order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentLanding {
+    pub revision: Revision,
+    pub at: Option<u64>,
+    /// Whether the branch asked about landed it.
+    pub of_branch: bool,
+    pub results: Vec<LandedResult>,
+    /// Each of its lines that names no result and cannot be read.
+    pub unread: Vec<UnreadLine>,
+}
+
+/// A line of a landing commit that is to name a signed result and cannot be
+/// read, in the landing's own words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadLine {
+    pub line: String,
+    /// Whether the line has a form that the landing does not know, as one
+    /// from a newer program can: it may name a result. A line that is not so
+    /// is plainly broken, and names nothing.
+    pub unknown_form: bool,
+}
+
 /// What a landing says of the signed results that let it land.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,8 +174,12 @@ pub enum LandedResults {
     /// What it says is in no form of the landing's, `why` naming it as an
     /// unreadable answer: never that it says nothing, and an answer apart
     /// from the landing's own failure to be read, so a reader of every
-    /// branch can tell the two.
-    Unread { why: SeamError },
+    /// branch can tell the two. `named` is what its lines that can be read
+    /// name, in its order.
+    Unread {
+        why: SeamError,
+        named: Vec<LandedResult>,
+    },
 }
 
 /// A check that ran in a signed run: its build identity, its outcome, and
@@ -151,11 +194,11 @@ pub struct RanCheck {
 
 /// A signed result as the landing reads its bytes: its envelope whole, the
 /// system it ran on, and each check that ran in it. Its signatures are
-/// verified by no one yet and name no signer: each has the empty
-/// [`SignerId`], and who made it is the policy's to say
+/// verified by no one yet: who made it is the policy's to say
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedResult {
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub system: String,
     pub checks: Vec<RanCheck>,
@@ -166,6 +209,10 @@ pub struct SignedResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadRecord {
     pub signer: SignerId,
+    /// Whether the landing found it under the revision asked for, so that it
+    /// could be one of that revision's verdicts; false where what was found
+    /// holds nothing under any revision.
+    pub of_revision: bool,
     pub why: SeamError,
 }
 
@@ -245,7 +292,8 @@ pub trait Landing {
     /// Whether `branch` has landed `revision`; with a yes, the revision
     /// whose gate judged the landing, on the landed commit's first-parent
     /// line, or none where the commit names none, and with a no, none
-    /// (the-policy-is-read-from-a-landed-revision).
+    /// (the-policy-is-read-from-a-landed-revision); and with a yes, each
+    /// signed result that the commit names.
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded>;
 
     /// Every verdict the landing recorded for `revision`, as it
@@ -259,6 +307,24 @@ pub trait Landing {
     /// the repository no longer holds, is not answered (77, 61,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn newest(&self) -> SeamResult<Newest>;
+
+    /// Each landing commit dated after `since`, in seconds since the Unix
+    /// epoch, that a branch or a tag of the repository's remote reaches, or of
+    /// the repository itself where no remote is bound, and that names signed
+    /// results or has a line of them that cannot be read: once each and the
+    /// newest first, empty where there is none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). Each
+    /// says whether `branch` landed it. One whose date cannot be read is
+    /// answered too, after every other and with no date, since it may be
+    /// after `since`.
+    ///
+    /// What a clone does not hold, a landing can still name. So this question
+    /// alone is refused, saying what the clone lacks, in a shallow clone, in a
+    /// partial one, and in one that lacks a branch of its remote. It answers
+    /// nothing as last fetched: where the remote does not answer, it is
+    /// unreadable in the remote's words
+    /// (absent-refused-and-unreadable-are-three-answers).
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>>;
 
     /// What the landing of `revision` says of its signed results, read from
     /// the branch's commits alone, so it says no way it was read; absent
@@ -274,8 +340,8 @@ pub trait Landing {
         of: Option<&BTreeSet<Check>>,
     ) -> SeamResult<LandedResults>;
 
-    /// The signed result that `bytes` hold, with no signature verified and
-    /// no signer named; unreadable, with why, where they are in no form of
+    /// The signed result that `bytes` hold, with no signature verified;
+    /// unreadable, with why, where they are in no form of
     /// the landing's.
     fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult>;
 

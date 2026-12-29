@@ -133,23 +133,16 @@ unreadable naming the digest (3, 58, 134, core.4).
 - **WHEN** a version whose index names no `notes` artifact is verified
 - **THEN** the answer shows no notes, and every claim is told as before
 
-### Requirement: An acceptance a store holds is named as made and counts for no check
+### Requirement: An attachment of no kind of timber's counts for no check
 
-An acceptance claim attached to the index or to an artifact SHALL be
-listed in verify's answer as an acceptance, made by the signer the
-policy names that made it, or by no named signer, and counted for no
-check, whatever the policy names; it SHALL stay attached and never be
-removed (verify-answers-a-claim-signed-under-timbers-old-type, 9).
+An envelope attached to the index or to an artifact whose type is none that
+timber reads SHALL be counted for no check, whatever the policy names; it
+SHALL stay attached and never be removed (9).
 
-#### Scenario: An old acceptance by a signer the policy names
+#### Scenario: A statement of another type
 
-- **WHEN** a version's index carries an acceptance claim by `ci`, and the policy asked names `ci` as a signer that may claim provenance and a promotion
-- **THEN** the answer lists that acceptance made by `ci` and counted for no check, and claims-of the index still answers it
-
-#### Scenario: An old acceptance by a signer the policy no longer names
-
-- **WHEN** a version's index carries an acceptance claim by `gate`, a signer the policy asked names for nothing
-- **THEN** the answer lists that acceptance as made by no named signer, counted for no check, naming the signers checked
+- **WHEN** a version's index carries a statement of the type `https://example.com/approval/v1` by `ci`, and the policy asked names `ci` as a signer that may claim provenance and a promotion
+- **THEN** it is counted for no check, and claims-of the index still answers it
 
 ### Requirement: Verify reads acceptance at the judging revision a landing names
 
@@ -208,29 +201,6 @@ what verify tells (`offering-is-never-trusting`).
 - **WHEN** the drive store cannot be read for a chain of the version's component
 - **THEN** verify answers unreadable with the drive store's words
 
-### Requirement: A claim counts alike in either form
-
-verify, each check of a move, each apply and the check of an export
-SHALL count a claim under the type that stays and one under timber's type
-of before alike, where the kind, the signer and the facts are the same,
-and a policy SHALL name neither form
-(`verify-answers-a-claim-signed-under-timbers-old-type`).
-
-#### Scenario: One version, verified in each form
-
-- **WHEN** two versions carry the same claims by the same required signers, one version's in the form of before and the other's in the form that stays
-- **THEN** verify counts each claim of both
-
-#### Scenario: A channel moved back
-
-- **WHEN** a channel whose newest promotion is in the form that stays is moved back to a version whose every claim was signed before
-- **THEN** the move is counted, and an apply of that version is counted
-
-#### Scenario: An export of both forms
-
-- **WHEN** an export holds promotions, reports and links of both forms
-- **THEN** each is checked under its own signature, and the answer names the kind of each
-
 ### Requirement: A carried verdict by a listed computer's key counts
 
 Verify SHALL tell a verdict that a provenance carries as the merge queue's
@@ -264,3 +234,30 @@ read from the merge queue's signed statement alone.
 
 - **WHEN** an artifact's only provenance was made by no signer that the policy lists for a provenance, and it carries a result that `box` signed
 - **THEN** the verdict does not count, whatever its check
+
+### Requirement: Verify counts a computer's move as an apply does
+
+Verify SHALL count a promotion that a key signed where an apply counts it: the
+policy at the governed branch's landed head lists that key among the channel's
+promoters (`a-channels-policy-says-which-executors-it-trusts`).
+
+#### Scenario: A claim counted by a computer's move
+
+- **WHEN** `studio`, one of `beta`'s promoters by a host key, moved `beta` to `0.2.0` counting `laptop`'s provenance, the head then lists no `laptop`, and `timber verify 0.2.0` runs
+- **THEN** the provenance is told as made by `laptop`, and counts
+
+#### Scenario: A computer that is no promoter
+
+- **WHEN** the same promotion was signed by a key that the head lists for provenance alone
+- **THEN** the promotion is passed over, and changes nothing of what verify tells
+
+### Requirement: Verify says why a claim's names count for nothing
+
+`timber verify` SHALL list a claim that names another repository, another
+component or none as not counted, with its signer, and SHALL say what it
+names and what it was read for.
+
+#### Scenario: A build record of another project
+
+- **WHEN** a version of `acme/shop` carries a build record by a listed signer that names `https://github.com/acme/site`
+- **THEN** verify lists it as made by that signer and not counted, and names both repositories

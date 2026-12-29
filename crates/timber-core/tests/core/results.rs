@@ -137,7 +137,7 @@ fn a_result_of_a_signer_the_policy_does_not_name_is_refused() {
 }
 
 #[test]
-fn a_result_takes_the_name_that_the_policy_gives_its_signer() {
+fn a_result_is_carried_under_its_signers_name() {
     let world = World::new();
     let lines = world.results_in(&world.fakes.store, &LIB);
     world.names(&lines);

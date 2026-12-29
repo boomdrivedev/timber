@@ -102,19 +102,23 @@ pub fn run_on(
         .as_ref()
         .ok()
         .and_then(|synced| serving(synced, &repository, host, at, address, reach));
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
         let mut value = answer_json(&answer);
         if let Some(serving) = &serving {
             value["serving"] = answer_json(serving);
         }
+        render::with_warnings(&mut value, &warnings);
         serde_json::to_writer_pretty(&mut *out, &value)
             .map_err(io::Error::from)
             .and_then(|()| writeln!(out))
     } else {
-        text(out, &answer).and_then(|()| match &serving {
-            Some(serving) => serving_text(out, address, serving),
-            None => Ok(()),
-        })
+        text(out, &answer)
+            .and_then(|()| match &serving {
+                Some(serving) => serving_text(out, address, serving),
+                None => Ok(()),
+            })
+            .and_then(|()| render::warning_lines(out, &warnings))
     };
     render::worst([
         exit(&answer),
@@ -210,7 +214,8 @@ fn pin_code(pin: &PinAnswer) -> i32 {
 /// The whole answer's code when it is no answer; otherwise the worst of
 /// the entries' and the pins' refused and unreadable answers, an entry
 /// gone, a signed result that the store lacks or a pin it does not name
-/// counting as an answer, any other result not taken as why it is not, and a
+/// counting as an answer, as a landing of an older merge queue's with no result
+/// does, any other result not taken as why it is not, and a
 /// layout that cannot be refreshed as what stopped it.
 fn exit(answer: &SeamResult<CheckoutSynced>) -> i32 {
     let synced = match answer {
@@ -405,7 +410,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<
         Ok(synced) => synced,
         Err(not) => return render::not(out, "", not),
     };
-    if synced.entries.is_empty() && synced.not_taken.is_empty() {
+    if let Some(lacking) = &synced.lacking {
+        render::not(out, "", lacking)?;
+    } else if synced.entries.is_empty() && synced.not_taken.is_empty() {
         writeln!(
             out,
             "no passing verdict of {} names a build",
@@ -502,6 +509,7 @@ mod tests {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }],
             asked_of: AskedOf::Every,
         }
@@ -551,12 +559,12 @@ mod tests {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: Some(ci.clone()),
-                asker: Some(timber_seams::Asker::Ci),
+                asker: timber_seams::Asker::Ci,
                 cause: Some(timber_seams::Cause::Publish {
                     revision: Revision::new("p1b11s4"),
                     index: index.clone(),
                 }),
+                executor: None,
                 policy: timber_seams::Satisfied {
                     revision: Revision::new("p1b11s4"),
                     claims: vec![],
@@ -579,7 +587,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: Revision::new("p1b11s4"),
                 build: None,
-                body: serde_json::Value::Null,
+                body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
             };
             let built = FakeSigner::forge_run(&signer.sign(&built, &ci).unwrap(), Some(&ran));
             store.attach(&digest, &built).unwrap();
@@ -627,6 +635,7 @@ mod tests {
             revision: Revision::new(LANDED),
             entries: vec![],
             not_taken: vec![],
+            lacking: None,
             layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
             served: Default::default(),
             unknown_keys: vec![],
@@ -669,6 +678,7 @@ mod tests {
                 revision: Revision::new(LANDED),
                 entries: vec![],
                 not_taken,
+                lacking: None,
                 layouts: vec![],
                 served: Default::default(),
                 unknown_keys: vec![],
@@ -686,6 +696,39 @@ mod tests {
             }
             assert!(printed.contains("make it again"), "{printed}");
         }
+    }
+
+    /// A landing of a merge queue too old for timber is said in place of its
+    /// entries, and leaves the exit 0 for the layouts beside it.
+    #[test]
+    fn a_landing_of_an_older_sluice_is_said_where_there_is_no_entry() {
+        let source = Source::new(timber_seams::Seam::Landing, "fake");
+        let landing = Revision::new(LANDED);
+        let answer = Ok(CheckoutSynced {
+            branch: Branch::new("main"),
+            revision: landing.clone(),
+            entries: vec![],
+            not_taken: vec![],
+            lacking: Some(SeamError::refused(
+                &source,
+                Why::OlderSluice { landing },
+                None,
+            )),
+            layouts: vec![],
+            served: Default::default(),
+            unknown_keys: vec![],
+        });
+        assert_eq!(exit(&answer), render::OK);
+        let mut printed = Vec::new();
+        text(&mut printed, &answer).unwrap();
+        let printed = String::from_utf8(printed).unwrap();
+        assert!(printed.contains("a sluice later than 0.150.1"), "{printed}");
+        assert!(!printed.contains("no passing verdict"), "{printed}");
+        let mut json = Vec::new();
+        render::json(&mut json, &answer).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        let why = &json["value"]["lacking"]["error"]["why"];
+        assert_eq!(why["older_sluice"]["landing"], json!(LANDED));
     }
 
     #[test]
@@ -713,7 +756,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
         let layout = &value["value"]["layouts"][0]["value"]["refreshed"];
         assert_eq!(layout["asked"][0]["version"], "1.2.0", "{layout}");
-        assert_eq!(layout["asked"][0]["answer"], "refused", "{layout}");
+        assert_eq!(layout["asked"][0]["error"]["kind"], "refused", "{layout}");
         assert_eq!(
             (
                 &layout["ranges"][0]["name"],
@@ -776,6 +819,7 @@ mod tests {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }],
             tree: dir.path().join("checkout"),
             when: 1_767_225_600,
@@ -791,6 +835,7 @@ mod tests {
                 revision: Revision::new(LANDED),
                 entries: vec![],
                 not_taken: vec![],
+                lacking: None,
                 layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
                 served: Default::default(),
                 unknown_keys: vec![],
@@ -893,6 +938,7 @@ mod serving_reached {
             revision: Revision::new("4f2a9c1"),
             entries: Vec::new(),
             not_taken: Vec::new(),
+            lacking: None,
             layouts: Vec::new(),
             served: BTreeMap::from([(Ecosystem::new("eco"), Ok("http://at".into()))]),
             unknown_keys: Vec::new(),

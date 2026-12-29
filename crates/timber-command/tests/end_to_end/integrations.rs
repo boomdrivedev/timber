@@ -1,8 +1,7 @@
 //! The installations that the policy file declares by an integration's
 //! release table, read with git at three revisions of a scratch repository:
-//! one landed with the table of before, `[installations.cli.github]` and its
-//! `assets`; the landed head, which moved to the release table and lists one
-//! more file; and a branch's, which turns on a second integration that has
+//! one that declares the release as `[installations.cli.github]`, with a target
+//! of its own; the landed head, whose release table lists one more file; and a branch's, which turns on a second integration that has
 //! not landed (the-policy-is-read-from-a-landed-revision). The reader's
 //! judgment of each table is its unit tests'.
 //!
@@ -27,14 +26,14 @@ prefix = \"v\"
 
 ";
 
-const OLD: &str = "\
+const TARGETED: &str = "\
 [installations.cli.github]
 channel = \"stable\"
 runs = { ci = \"github-actions\" }
-target.github_release = { credential = \"CLI_RELEASES\", assets = [\"cli-linux.tar.gz\"] }
+target.github_release = { credential = \"CLI_RELEASES\", files = [\"cli-linux.tar.gz\"] }
 ";
 
-const NEW: &str = "\
+const RELEASED: &str = "\
 [integrations.github.releases.cli]
 channel = \"stable\"
 files = [\"cli-linux.tar.gz\", \"cli-darwin.tar.gz\"]
@@ -71,11 +70,11 @@ fn a_release_is_read_at_each_landed_revision_and_a_branchs_is_not_the_heads() {
         repo.write(POLICY_FILE, &format!("{CLI}{tables}"));
         repo.commit("feat: a policy")
     };
-    let before = commit(OLD);
-    let head = commit(NEW);
+    let before = commit(TARGETED);
+    let head = commit(RELEASED);
     repo.push();
     repo.git(&["checkout", "-q", "-b", "mirror"]);
-    let branch = commit(&format!("{NEW}{SECOND}"));
+    let branch = commit(&format!("{RELEASED}{SECOND}"));
     let landed = repo.git(&["rev-parse", &format!("origin/{MAIN}")]);
     assert_eq!(landed, head);
 
@@ -254,10 +253,16 @@ exit 3
 const ENCODED: &str = "dG9rXzFmMmUzZA==";
 
 /// The programs of timber's own targets, each saying the key that it is
-/// handed, and GitHub's deployments, whose statuses are kept.
-const PROGRAMS: [(&str, &str); 5] = [
+/// handed, but an install of packages, whose variables are kept, and `tar`, and GitHub's deployments, whose statuses are kept.
+const PROGRAMS: [(&str, &str); 6] = [
     ("alchemy", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
-    ("bun", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
+    (
+        "bun",
+        "[ \"$1\" != install ] || { env >> 'SCRATCH/installer'; exit 0; }
+leak \"$CLOUDFLARE_API_TOKEN\"
+",
+    ),
+    ("tar", "exit 0\n"),
     (
         "sh",
         "[ \"$3\" != nix_cache ] || leak \"$CACHIX_AUTH_TOKEN\"\nexec /bin/sh \"$@\"\n",
@@ -297,7 +302,11 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         ));
     }
     let deploy = "exec /bin/sh 'SCRATCH/leak.sh' \"$DEPLOY_TOKEN\"\n";
-    let files = [("tracker.sh", TELL), ("deploy.sh", deploy)];
+    let files = [
+        ("tracker.sh", TELL),
+        ("deploy.sh", deploy),
+        ("bun.lock", "{}\n"),
+    ];
     let world = World::with(Some(FILES), &[], &tables, &files);
     let scratch = world.at.display().to_string();
     world.program("leak.sh", LEAK);
@@ -312,7 +321,7 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         world.holds(name, &keys);
         let (code, answered, said) = world.applied(name, &RUN);
         assert_ne!(code, Some(0), "{answered}");
-        let answer = answered["unreadable"]["said"].as_str().unwrap_or_default();
+        let answer = answered["error"]["said"].as_str().unwrap_or_default();
         let whole = format!("\u{1b}[31mrefused\u{1b}[0m {VALUE}\r{ENCODED}\nand a trace");
         assert_eq!(answer, whole, "{name}: {answered}{said}");
         let failed = told(&world, "failed").unwrap_or_else(|| panic!("{name}: not told: {said}"));
@@ -333,6 +342,9 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let installer = world.read("installer");
+    assert!(!installer.is_empty(), "no packages were installed");
+    assert!(!installer.contains(VALUE), "the installer was handed a key");
 }
 
 #[test]

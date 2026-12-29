@@ -16,9 +16,11 @@ use p256::pkcs8::DecodePublicKey;
 use serde_json::json;
 use timber_command::profiles::signer::host_key::pae;
 use timber_command::profiles::signer::workflow::{Job, Retry, Workflow};
+use timber_core::{uncounted, Recorded};
+use timber_fakes::form::ran;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Revision, SeamError, SeamResult, SignedAs, Signer,
-    SignerId, IN_TOTO,
+    catalogue, Branch, BuildId, Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner,
+    Outcome, Ran, Revision, SeamError, SeamResult, SignedAs, Signer, SignerId, Verdict, IN_TOTO,
 };
 use x509_cert::der::{Decode, Encode};
 
@@ -29,7 +31,13 @@ fn provenance(says: &str) -> Claim {
         kind: ClaimKind::Provenance,
         revision: Revision::new("4f2a9c1"),
         build: None,
-        body: json!({ "says": says }),
+        body: json!({
+            "buildDefinition": {
+                "buildType": "https://example.com/build/v1",
+                "resolvedDependencies": [catalogue::source(&Revision::new("4f2a9c1"))],
+            },
+            "says": says,
+        }),
     }
 }
 
@@ -291,6 +299,7 @@ fn listed(id: &str, identity: &str) -> timber_seams::NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -370,9 +379,11 @@ fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words_on_t
 #[test]
 fn an_entry_the_log_does_not_hold_is_refused() {
     let stand_in = StandIn::start();
-    let mut envelope = signed_then_stopped(&stand_in);
-    let material = envelope.signatures[0].material.as_mut().unwrap();
-    material["tlogEntries"][0]["inclusionProof"]["rootHash"] = json!(STANDARD.encode([0u8; 32]));
+    let envelope = signed_then_stopped(&stand_in).changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        material["tlogEntries"][0]["inclusionProof"]["rootHash"] =
+            json!(STANDARD.encode([0u8; 32]));
+    });
     let (checked, said) =
         refused(bound(&stand_in).verify(&envelope, &[main_listed()], SignedAs::Claim));
     assert_eq!(checked, [main()]);
@@ -385,8 +396,8 @@ fn an_entry_the_log_does_not_hold_is_refused() {
 #[test]
 fn the_name_the_envelope_gives_decides_nothing() {
     let stand_in = StandIn::start();
-    let mut envelope = signed_then_stopped(&stand_in);
-    envelope.signatures[0].signer = SignerId::new("desk");
+    let envelope = signed_then_stopped(&stand_in)
+        .changed(|held| held.signatures[0].signer = SignerId::new("desk"));
     let desk = listed(
         "desk",
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl desk",
@@ -575,10 +586,10 @@ const EXPIRED: &str = "a workflow identity has no standing that lapses: its cert
 const UNREACHABLE: &str = "a workflow identity's verify reaches no service; a service that \
                            cannot be reached at sign is the profile's own test";
 
-/// Why the scenario of a root that rotated is not one a workflow
-/// identity plays.
-const NO_ROOT: &str = "a workflow identity verifies under the root of the Sigstore instance the \
-                       host binds, read once when it is bound, and under no root a policy names";
+/// Why the scenarios of a pinned domain are not ones a workflow identity
+/// plays.
+const NO_DOMAIN: &str = "a workflow identity verifies under no domain: it is told under the root \
+                         of the Sigstore instance the host binds";
 
 /// The signer group's rig over a fresh stand-in instance, the profile
 /// bound to sign as `main` in a run of `ci.yml` on `main`.
@@ -645,8 +656,12 @@ impl timber_conformance::seams::signer::SignerRig for StandInRig {
         self.stand_in.stop();
     }
 
-    fn rotate(&self) {
-        timber_conformance::not_applicable(NO_ROOT)
+    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
+        timber_conformance::not_applicable(NO_DOMAIN)
+    }
+
+    fn revoke(&self) {
+        timber_conformance::not_applicable(NO_DOMAIN)
     }
 }
 
@@ -669,8 +684,118 @@ fn the_workflow_identity_keeps_the_signers_contract() {
         [
             ("an expired identity", EXPIRED),
             ("a signer that cannot be reached", UNREACHABLE),
-            ("a root that rotated", NO_ROOT),
+            ("a domain the policy does not pin", NO_DOMAIN),
+            ("a key revoked since it signed", NO_DOMAIN),
         ],
         "{report}"
     );
+}
+
+// Requirement: verify tells the merge queue's record as its workflow's
+
+/// The task that the merge queue's record is of.
+const TASK: &str = "cli:dist";
+
+/// The merge queue's signer, whose workflow signs as `identity`.
+fn forge(identity: String) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new("forge"),
+        verified_by: identity,
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new(TASK)],
+        root: None,
+        installations: None,
+        machines: None,
+    }
+}
+
+/// The verdict of [`TASK`] that the merge queue's workflow on main signed as
+/// `forge`, its envelope read from the bytes it was written in.
+fn queues_verdict(stand_in: &StandIn) -> Verdict {
+    stand_in.runs("sluice.yml");
+    let build = BuildId::new(Digest::of(b"the inputs").hex());
+    let run = ran("4f2a9c1", build.as_str(), &[(TASK, Outcome::Pass)]);
+    let signer = SignerId::new("forge");
+    let envelope = Workflow::new(signer.clone(), stand_in.instance())
+        .asking(stand_in.job())
+        .sign_statement(run, &signer)
+        .unwrap();
+    Verdict {
+        check: Check::new(TASK),
+        build,
+        outcome: Outcome::Pass,
+        signer,
+        envelope: Envelope::read(envelope.written()).unwrap(),
+        found: "the merge queue's record".into(),
+        files: vec![],
+        replays: vec![],
+    }
+}
+
+#[test]
+fn the_merge_queues_record_is_told_as_its_workflows_run_on_main() {
+    let stand_in = StandIn::start();
+    let verdict = queues_verdict(&stand_in);
+    let asked = stand_in.asked().len();
+    let workflow = Workflow::verifying(stand_in.instance());
+    assert_eq!(
+        workflow.verify(
+            &verdict.envelope,
+            &[forge(stand_in.identity())],
+            SignedAs::Result
+        ),
+        Ok(Made {
+            signer: SignerId::new("forge"),
+            expired: false,
+            ran: Some(Ran {
+                branch: Some(Branch::new("main")),
+                revision: Revision::new("4f2a9c1"),
+            }),
+            member: None,
+        })
+    );
+    assert_eq!(stand_in.asked().len(), asked, "verify reached a service");
+}
+
+/// The workflow whose signature on its own record is good is given as a policy
+/// would list it, and none for a payload that it did not sign.
+#[test]
+fn the_merge_queues_workflow_is_given_as_a_policy_lists_it() {
+    let stand_in = StandIn::start();
+    let envelope = queues_verdict(&stand_in).envelope;
+    let workflow = Workflow::verifying(stand_in.instance());
+    let given = workflow.listing_of(&envelope, SignedAs::Result);
+    assert_eq!(given, Some(stand_in.identity()));
+    let changed = envelope.changed(|held| held.payload.push(b' '));
+    assert_eq!(workflow.listing_of(&changed, SignedAs::Result), None);
+}
+
+/// A policy that lists nobody of the merge queue's name is given the lines
+/// that would name its workflow, and one that lists another workflow under
+/// that name is given none.
+#[test]
+fn a_refusal_gives_the_line_that_would_name_the_merge_queues_workflow() {
+    let stand_in = StandIn::start();
+    let verdict = queues_verdict(&stand_in);
+    let bound: Vec<Box<dyn Signer>> = vec![Box::new(Workflow::verifying(stand_in.instance()))];
+    let at = Revision::new("4f2a9c1");
+    let why = |signers: &[NamedSigner]| {
+        uncounted(&bound, (&at, signers), None, Recorded::from(&verdict))
+            .unwrap()
+            .to_string()
+    };
+    let identity = stand_in.identity();
+    let unlisted = why(&[]);
+    let line = format!(
+        "It was made by {identity}: read that workflow and who may change it first. To name it, \
+         write under [signers.forge]: workflow = \"{identity}\", kinds = [\"verdict\"], \
+         checks = [\"{TASK}\"]"
+    );
+    assert!(unlisted.contains(&line), "{unlisted}");
+    let other = why(&[forge(identity.replace("sluice.yml", "other.yml"))]);
+    assert!(
+        other.contains("NOT the workflow listed for forge"),
+        "{other}"
+    );
+    assert!(!other.contains("write under"), "{other}");
 }

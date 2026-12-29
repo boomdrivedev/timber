@@ -42,17 +42,16 @@
 //! landing's own `[signing]` shape, a key in a key service by the
 //! key's own name, or the host's signer and `workflow = "github-actions"`,
 //! a GitHub Actions job's workflow identity, which signs with no key. It
-//! never names a member's passkey: a member signs on their own device,
-//! and the policy file lists each member under a root.
+//! never names a person's key: a person signs with their own key, and the
+//! policy file lists each person under a root.
 //! `[sigstore]` names the Sigstore instance the workflow identity signs
 //! through and verifies under, by the paths of its trusted root and its
 //! signing configuration; with none, it is Sigstore's public-good
 //! instance as the pinned Sigstore crates carry it. The file binds no gate: no act accepts a version, a
-//! publish moves nothing, and main's CI job runs `timber follow` as a step
-//! of its own after its publish
+//! publish moves nothing, and a host that signs as one of a channel's
+//! promoters runs `timber follow` as a step of its own after a publish
 //! (a-channel-move-is-signed-by-whoever-makes-it,
-//! the-core-starts-nothing-after-an-offer-or-a-landing). A `[gate]` table
-//! is unreadable naming it, as a `[ledger]` table is. `[trust.<signer>]` names a
+//! the-core-starts-nothing-after-an-offer-or-a-landing). `[trust.<signer>]` names a
 //! signer the host trusts, one table each, by its one key, whose text is
 //! what the signer's profile verifies it by, as the policy file's
 //! `[signers]` names one but with no `kinds` or `checks`: a public key,
@@ -63,8 +62,7 @@
 //! a consumer reads through them every claim its policy file names no
 //! signer for, and every claim where it has no policy file, what each may
 //! claim being the reader's to say. The file names no credential: an apply
-//! gets each through SecretSpec from the installation's own place, so a
-//! `[credentials]` table is unreadable, naming it and none of its text
+//! gets each through SecretSpec from the installation's own place
 //! (timber-gets-each-credential-through-secretspec,
 //! timber-keeps-no-credential). This
 //! module reads each table generically and names no tool or service
@@ -90,8 +88,9 @@
 //! layout at `timber/layout` under the user's data directory; the landing
 //! the repository's `HEAD` commit is set up for, over the checkout's
 //! `origin` or its one remote; for a publish, a follow or an apply, the
-//! host key at `timber/host/signing.key` under the same data directory,
-//! made on its first sign and signing as the host's name. A promote binds
+//! host key that lies in weir's store of keys, its public half at
+//! `timber/host/signing.key.pub` under the same data directory, made on its
+//! first sign and signing as the host's name. A promote binds
 //! no signer to sign on any host: it asks a person's move and records the
 //! one a member signed on their own device, every signer profile
 //! verify-only (only-the-gate-accepts-or-promotes). A
@@ -116,9 +115,7 @@
 //! for its own length, but that an apply lets it go while its target
 //! applies. It keeps the records of the repository the
 //! landing's remote names, and a root left's drive store is the same store's,
-//! keeping that root's records apart. A `[ledger]` table is unreadable
-//! naming it, saying that each chain is kept in timber's store for the
-//! drive.
+//! keeping that root's records apart.
 //!
 //! In a GitHub Actions job, the drive store of a drive other than
 //! `local` syncs by the job's identity at `TIMBER_CLOUD`, else timber's
@@ -194,8 +191,7 @@
 //! reading through a store binding of its own, opened and never made, the
 //! repository's installations picking among them; no other command binds a
 //! target. An apply binds the host's signer to sign its report, as a
-//! follow binds it to sign its moves, and every other signer profile verify-only,
-//! the passkey profile last
+//! follow binds it to sign its moves, and every other signer profile verify-only
 //! (timber-signs-only-what-its-own-party-observed). Only a publish and
 //! the two pushes make the layout, the given one with its parents, at the
 //! first operation asked of the store and never in binding it, so a
@@ -242,9 +238,9 @@ use timber_seams::{
     Adapters, AppliedBy, AsksAnswered, Branch, BuildId, Chain, ChannelId, Check, CredentialName,
     Deploy, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation,
     IsLanded, LandedResults, Landing, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed, Put,
-    Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignedResult, SignerId, Source,
-    Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools, Untold, Upstream, Verdicts,
-    Version, Why,
+    RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignedResult,
+    SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools, Untold,
+    Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -253,8 +249,10 @@ use crate::credentials::sign_in::SignIns;
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{self as cloud, JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
+use crate::profiles::keys::HostKeys;
 use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::kept::Kept;
+use crate::profiles::signer::person_key::PersonKey;
 use crate::profiles::signer::{Signing, Sigstore};
 use crate::profiles::store::registry::{Asks, Hosted, Registry};
 use crate::profiles::store::SignIn;
@@ -539,27 +537,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
         match name.as_str() {
             "store" => bindings.store = Some(seam(file, home, "store", table)?),
             "landing" => bindings.landing = Some(seam(file, home, "landing", table)?),
-            "ledger" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: each chain is kept in timber's store for the \
-                         drive, which the file does not bind; remove {at}"
-                    ),
-                ))
-            }
-            "gate" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: no gate accepts a version, and main's CI job \
-                         runs `timber follow` as a step of its own after its publish; \
-                         remove {at}"
-                    ),
-                ))
-            }
             "signing" => bindings.signing = Some(profiles::signer::read(file, home, table)?),
             "sigstore" => {
                 bindings.sigstore = Some(timber_verify::trust::read_sigstore(
@@ -572,17 +549,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 for (id, value) in table {
                     bindings.trust.push(trusted(file, id, value)?);
                 }
-            }
-            "credentials" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: an apply gets each credential through SecretSpec \
-                         from the installation's own store, by the SecretSpec name its target \
-                         gives; keep each there and remove {at}"
-                    ),
-                ))
             }
             "adapters" => {
                 for (name, value) in table {
@@ -710,6 +676,7 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
         checks: Vec::new(),
         root: None,
         installations: None,
+        machines: None,
     })
 }
 
@@ -724,8 +691,8 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
 /// signing its report as follow signs its moves
 /// (timber-signs-only-what-its-own-party-observed); or prune, which asks
 /// the landing, the policy and the store's cache alone: the store bound
-/// for the build profile's cache repository as a push's is, a layout
-/// opened and never made, and no drive store, projection, target or signer
+/// for the build profile's cache repository and the signed results'
+/// `cache/runs` as a push's is, a layout opened and never made, and no drive store, projection, target or signer
 /// reached
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks); or init, which
@@ -902,6 +869,10 @@ impl Store for Unopened {
         Err(self.not.clone())
     }
 
+    fn bytes_of(&self, _: &Digest) -> SeamResult<Vec<u8>> {
+        Err(self.not.clone())
+    }
+
     fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
         Err(self.not.clone())
     }
@@ -910,7 +881,7 @@ impl Store for Unopened {
         Err(self.not.clone())
     }
 
-    fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> SeamResult<()> {
+    fn remove_cache_entry(&self, _: &BuildId, _: &Pushed) -> SeamResult<()> {
         Err(self.not.clone())
     }
 }
@@ -938,6 +909,10 @@ impl Landing for InJob {
 
     fn newest(&self) -> SeamResult<Newest> {
         self.0.newest()
+    }
+
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
+        self.0.naming_since(branch, since)
     }
 
     fn results_of(
@@ -998,6 +973,10 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
     fn newest(&self) -> SeamResult<Newest> {
+        Err(NoLanding::absent())
+    }
+
+    fn naming_since(&self, _: &Branch, _: u64) -> SeamResult<Vec<RecentLanding>> {
         Err(NoLanding::absent())
     }
 
@@ -1194,6 +1173,15 @@ impl DriveStore for NoDriveStore {
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
         Err(self.absent())
     }
+    /// Unreadable, and never absent: with no drive store nothing says what
+    /// was taken, which is not that nothing was.
+    fn taken(&self, of: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::DriveStore, "unbound"),
+            format!("the addresses that the claims of {of} name"),
+            Some(format!("timber {} binds no drive store", self.0.word())),
+        ))
+    }
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
         Err(self.absent())
     }
@@ -1203,7 +1191,17 @@ impl DriveStore for NoDriveStore {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         Err(self.absent())
     }
+    fn place(&self, _: &Digest) -> SeamResult<timber_seams::Placed> {
+        Err(self.absent())
+    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
+        Err(self.absent())
+    }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        Err(self.absent())
+    }
+
+    fn roots(&self, _: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
         Err(self.absent())
     }
 }
@@ -1228,7 +1226,7 @@ impl DriveStore for NoDriveStore {
 /// every operation with the opening's words
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); prune binds
 /// its signers as status does, the store as a push's is, bound for the build
-/// profile's cache repository, opened and never made, one that cannot be opened
+/// profile's cache repository and `cache/runs`, opened and never made, one that cannot be opened
 /// answering every operation with the opening's words, and no drive store,
 /// projection or target, the drive store absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); init
@@ -1382,11 +1380,12 @@ pub fn bind_in(
         job.cloud()?;
     }
     let bindings = read(file, home)?;
-    // Promote binds no signer to sign: it asks a person's move and records
-    // the one a member signed on their own device, so neither `[signing]`
-    // nor the given host key is bound for it, and no host's key stands for
-    // the person (only-the-gate-accepts-or-promotes,
-    // a-member-signs-with-a-short-lived-key-on-their-device).
+    // Promote binds no signer to sign a claim: it asks a person's move and
+    // records the one a member signed on their own device, so neither
+    // `[signing]` nor the given host key signs for it, and no host's key
+    // stands for the person (only-the-gate-accepts-or-promotes,
+    // a-member-signs-with-a-short-lived-key-on-their-device); the host's
+    // signer signs its store's head alone, through the binding's heads.
     let given_signing;
     let signing = match (&bindings.signing, command) {
         (_, For::Status | For::Qualify | For::Policy | For::Prune | For::Promote | For::Init) => {
@@ -1408,6 +1407,25 @@ pub fn bind_in(
             Some(&given_signing)
         }
         (None, _) => None,
+    };
+    // The host's signer of each store's head: the one a publish, a follow
+    // or an apply signs its claims by; for a promote, a rebuild and a policy's
+    // signature, which sign no claim, `[signing]`'s or the given host key, held by the
+    // binding's heads alone and never made for a head; none where the
+    // given key's name cannot be read, so the act stands and writes no
+    // head (each-store-writes-its-signed-head-into-the-ledger).
+    let head_given;
+    let head_signing = match command {
+        For::Publish | For::Follow | For::Apply => signing,
+        For::Promote | For::Rebuild | For::Policy => match &bindings.signing {
+            Some(signing) => Some(signing),
+            None => {
+                head_given =
+                    data(xdg_data_home, home).and_then(|data| profiles::signer::given(&data).ok());
+                head_given.as_ref()
+            }
+        },
+        _ => None,
     };
     // The Sigstore instance the workflow identity signs through and
     // verifies under: the one `[sigstore]` names, or the public-good
@@ -1431,7 +1449,7 @@ pub fn bind_in(
     // A `host.toml` that does not read may name the drive, so a command that
     // writes a registry binds none, and a reader's bound store answers why.
     let attached_by = match (&place.job, &place.accounts) {
-        (None, Some(folder)) => Accounts::at(folder, &place.state).named(drive),
+        (None, Some(folder)) => Accounts::at(folder).named(drive),
         _ => Ok(None),
     };
     let (attached, unread) = match attached_by {
@@ -1450,8 +1468,7 @@ pub fn bind_in(
     // identity there.
     let computer = place.accounts.clone().or_else(|| accounts_beside(file));
     let on_attached = command == For::Folder
-        && computer
-            .is_some_and(|accounts| Accounts::at(&accounts, &place.state).attach_this_computer());
+        && computer.is_some_and(|accounts| Accounts::at(&accounts).attach_this_computer());
     let given_by_run = match (command, &place.run_registry, place.job.is_some()) {
         (For::Folder, _, true) if on_attached => return Err(run_on_attached()),
         (For::Folder, Some(run), true) if run.address.is_empty() => return Err(run_of_no_address()),
@@ -1508,6 +1525,13 @@ pub fn bind_in(
         }
         _ => repository_named(repository, remote.as_deref()),
     };
+    // Its address, which each claim names, by the same remote
+    // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    let address = match (&bindings.landing, command) {
+        (None, For::Left) => profiles::landing::given_remote(file, repository)
+            .and_then(|given| address_named(repository, given.as_deref())),
+        _ => address_named(repository, remote.as_deref()),
+    };
     // A publish or a push makes the layout at its store's first
     // operation, through whichever binding of it is asked first.
     let make = command == For::Publish || command.pushes();
@@ -1527,6 +1551,32 @@ pub fn bind_in(
         command,
         For::Publish | For::Follow | For::Promote | For::Qualify
     ));
+    // The host's trust domain's ledger, `ledger_local` of the data folder,
+    // and the keys of it and of each account's ledger that the serving
+    // process holds, each opened at its first read and never here, so a
+    // command that reads no key opens no ledger and starts no process
+    // (each-account-has-one-ledger-of-its-keys-and-its-stores-heads). The
+    // reads go with the store, so an act after a wait on a person reads
+    // them again.
+    // The ledger is held for each read and each append alone, so a command
+    // that runs on after a head's write leaves it to others, and it refuses
+    // a head once an account's `host.toml` is in the accounts folder
+    // (each-store-writes-its-signed-head-into-the-ledger,
+    // a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
+    let ledger =
+        profiles::domain::LocalLedger::under(data(xdg_data_home, home).as_deref(), &place.state)
+            .attached_in(place.accounts.as_deref())
+            .each_call();
+    let keys = HostKeys::new(
+        &place.state,
+        drive,
+        ledger.clone(),
+        place.accounts.as_deref(),
+        place.job.is_some(),
+        named_repository.clone(),
+        place.start.clone(),
+    );
+    let client = client.letting_go(keys.let_go());
     // A job's writing command holds its store and reads it from its
     // source before it acts on anything, so a store it cannot reach ends
     // the command before it pushes, tags or moves anything; its runner
@@ -1591,9 +1641,9 @@ pub fn bind_in(
             let bound = open(false, None, false).unwrap_or_else(Unopened::answering);
             (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
         } else if command == For::Prune {
-            // Prune lists and removes cache entries alone: its store reaches
-            // the build profile's cache repository as a push's does, and a
-            // layout is opened, never made
+            // Prune lists and removes cache entries and signed results alone:
+            // its store reaches the build profile's cache repository and
+            // `cache/runs` as a push's does, and a layout is opened, never made
             // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
             // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
             let build = Some(profiles::build::name());
@@ -1710,6 +1760,16 @@ pub fn bind_in(
             ))
         }
     };
+    // A person's key is told on every host, by the keys of its ledgers,
+    // after every other profile and signing nothing
+    // (a-person-signs-each-act-with-the-key-itself).
+    let mut signers = match command {
+        For::Status | For::Qualify | For::Policy | For::Prune | For::Init => {
+            profiles::signer::unreaching(&instance)
+        }
+        _ => profiles::signer::bind(signing, &instance),
+    };
+    signers.push(Box::new(PersonKey::new(Box::new(keys.clone()))));
     Ok(Binding {
         drive: drive.clone(),
         seams: Seams {
@@ -1718,12 +1778,20 @@ pub fn bind_in(
             landing,
             policy: profiles::policy::bind(repository),
             drive_store,
-            signers: match command {
-                For::Status | For::Qualify | For::Policy | For::Prune | For::Init => {
-                    profiles::signer::unreaching(&instance)
-                }
-                _ => profiles::signer::bind(signing, &instance),
-            },
+            domain: Box::new(ledger),
+            keys: Box::new(keys),
+            signers,
+            // Each write's head signed by the host's signer, stamped by the
+            // system's clock (each-store-writes-its-signed-head-into-the-ledger).
+            heads: timber_seams::domain::Heads::new(
+                head_signing.map(|signing| {
+                    (
+                        signing.signer(),
+                        profiles::signer::head_signer(signing, &instance),
+                    )
+                }),
+                seconds_now,
+            ),
             projections,
             targets,
             adapters,
@@ -1738,6 +1806,7 @@ pub fn bind_in(
                 store: bound_store.clone(),
                 sign_in,
                 repository: named_repository.clone(),
+                address,
                 drive_store: client,
                 named: named.clone(),
             }),
@@ -1782,6 +1851,7 @@ struct HostRoots {
     store: Result<Table, SeamError>,
     sign_in: SignIn,
     repository: SeamResult<RepositoryName>,
+    address: SeamResult<Option<timber_seams::Address>>,
     drive_store: Client,
     named: Source,
 }
@@ -1804,6 +1874,10 @@ impl Roots for HostRoots {
             drive_store: Box::new(self.drive_store.for_root(from)),
             source: self.named.clone(),
         })
+    }
+
+    fn address(&self) -> SeamResult<Option<timber_seams::Address>> {
+        self.address.clone()
     }
 }
 
@@ -2088,6 +2162,22 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
     })
 }
 
+/// The address of the repository that the checkout at `checkout` is of, as
+/// its landing's remote, `remote`, is written in git's configuration, with no
+/// `insteadOf` applied: none where the landing has no remote, or one that
+/// gives no address, and unreadable where the configuration does not read
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+pub fn address_named(
+    checkout: &Path,
+    remote: Option<&str>,
+) -> SeamResult<Option<timber_seams::Address>> {
+    let Some(remote) = remote else {
+        return Ok(None);
+    };
+    let url = History::open(checkout)?.remote_url(remote)?;
+    Ok(url.as_deref().and_then(timber_seams::Address::of_remote))
+}
+
 /// The drive store alone, where a command's binding could not be made: the
 /// store of `drive` in the state folder this process's `XDG_STATE_HOME`
 /// or `HOME` places, keeping the records of the repository the checkout
@@ -2154,4 +2244,12 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
         &crate::profiles::drive_store::drive::open::command_drive(drive)?,
         &DriveStorePlace::of(&file, home.as_deref())?,
     )
+}
+
+/// The moment now by the system's clock, in seconds since the Unix epoch,
+/// which stamps each store's head.
+fn seconds_now() -> u64 {
+    crate::clock::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }

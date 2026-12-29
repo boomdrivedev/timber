@@ -3,16 +3,18 @@
 //! recorded for each and the results recorded at each, as a test scripts
 //! them, and what it held when it last answered, which it answers as last
 //! fetched once made unreachable; the signed results that a test says a
-//! landing names, which it reads in a form of its own; and what it answers
-//! to an ask for a check, which it runs none of.
+//! landing names, which it reads in a form of its own, with the date that a
+//! test gives the landing; and what it answers to an ask for a check, which it
+//! runs none of.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, AskState, AskedCheck, AsksAnswered, Branch, Check, Digest, IsLanded, LandedResults,
-    Landing, Newest, NewestLanding, NoAsk, Read, Revision, Seam, SeamError, SeamResult,
-    SignedResult, SignerId, Source, UnreadRecord, Verdict, Verdicts, Why,
+    canonical, AskState, AskedCheck, AsksAnswered, Branch, Check, Digest, IsLanded, LandedResult,
+    LandedResults, Landing, Newest, NewestLanding, NoAsk, Read, RecentLanding, Revision, Seam,
+    SeamError, SeamResult, SignedResult, Source, UnreadLine, UnreadRecord, Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -23,6 +25,7 @@ pub enum LandingOp {
     Landed,
     VerdictsOf,
     Newest,
+    NamingSince,
     ResultsOf,
     ReadResult,
     Again,
@@ -80,9 +83,12 @@ impl Held {
 /// once unreachable; the operation whose next answer from the remote
 /// is the last, with the words it is unreachable with from then on; what
 /// each landing says of its signed results, which is in the commit and so
-/// answered whether the remote answers or not; where it says each check
-/// asked for stands; and why it refuses every ask, with its words, where
-/// it does.
+/// answered whether the remote answers or not; the date of each landing that
+/// a test dates, or none where it cannot be read, and the lines of each that
+/// cannot be read; those that a branch or a tag reaches though their own branch
+/// is deleted, and what the clone lacks where it is not whole; where it says
+/// each check asked for stands; and why it refuses every ask, with its words,
+/// where it does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
@@ -90,6 +96,12 @@ pub struct LandingState {
     unreachable: Option<String>,
     unreachable_after: Option<(LandingOp, String)>,
     results: BTreeMap<Revision, LandedResults>,
+    signed: BTreeMap<Digest, SignedResult>,
+    dates: BTreeMap<Revision, Option<u64>>,
+    unread: BTreeMap<Revision, Vec<UnreadLine>>,
+    reached: BTreeSet<Revision>,
+    older: BTreeSet<Revision>,
+    lacks: Option<String>,
     asks: BTreeMap<Check, AskState>,
     refuses: Option<(NoAsk, Option<String>)>,
 }
@@ -124,6 +136,44 @@ impl LandingState {
             (Some(words), None) => Err(SeamError::unreadable(source, what, Some(words.clone()))),
         }
     }
+
+    /// The landings dated after `since`, or with a date that cannot be read,
+    /// that name results or have a line that cannot be read, and that a branch
+    /// held or a test's word reaches, the newest first.
+    fn naming_since(&self, branch: &Branch, since: u64) -> Vec<RecentLanding> {
+        let of_branch = |revision: &Revision| {
+            let mut landed = self.held.landed.get(branch).into_iter().flatten();
+            landed.any(|(landed, _)| landed == revision)
+        };
+        let held = |revision: &Revision| {
+            let mut landed = self.held.landed.values().flatten();
+            landed.any(|(landed, _)| landed == revision)
+        };
+        let mut recent: Vec<RecentLanding> = self
+            .dates
+            .iter()
+            .filter(|(revision, at)| {
+                at.is_none_or(|at| at > since)
+                    && (self.reached.contains(*revision) || held(revision))
+            })
+            .filter_map(|(revision, at)| {
+                let results = match self.results.get(revision) {
+                    Some(LandedResults::Named(results)) => results.clone(),
+                    _ => Vec::new(),
+                };
+                let unread = self.unread.get(revision).cloned().unwrap_or_default();
+                (!results.is_empty() || !unread.is_empty()).then(|| RecentLanding {
+                    revision: revision.clone(),
+                    at: *at,
+                    of_branch: of_branch(revision),
+                    results,
+                    unread,
+                })
+            })
+            .collect();
+        recent.sort_by_key(|landing| Reverse(landing.at));
+        recent
+    }
 }
 
 /// A landing in memory.
@@ -151,6 +201,17 @@ impl FakeLanding {
     /// is asked of (the-policy-is-read-from-a-landed-revision).
     pub fn land_judged(&self, branch: &Branch, revision: &Revision, judging: &Revision) {
         self.landing(branch, revision, Some(judging.clone()));
+    }
+
+    /// The landing of `revision` names `result`, after those it named before.
+    pub fn names_result(&self, revision: &Revision, result: LandedResult) {
+        let mut state = self.state();
+        let none = LandedResults::Named(Vec::new());
+        let said = state.results.entry(revision.clone()).or_insert(none);
+        match said {
+            LandedResults::Named(named) => named.push(result),
+            other => *other = LandedResults::Named(vec![result]),
+        }
     }
 
     fn landing(&self, branch: &Branch, revision: &Revision, judging: Option<Revision>) {
@@ -186,10 +247,55 @@ impl FakeLanding {
         self.state().results.insert(revision.clone(), results);
     }
 
+    /// `revision`'s landing commit is dated `at`, in seconds since the Unix
+    /// epoch; one that a test does not date is no recent landing.
+    pub fn dated(&self, revision: &Revision, at: u64) {
+        self.state().dates.insert(revision.clone(), Some(at));
+    }
+
+    /// A merge queue too old for timber to read its results made `revision`'s
+    /// landing, so its verdicts, where it has none, say so.
+    pub fn older(&self, revision: &Revision) {
+        self.state().older.insert(revision.clone());
+    }
+
+    /// `revision`'s landing commit has a date that cannot be read.
+    pub fn undated(&self, revision: &Revision) {
+        self.state().dates.insert(revision.clone(), None);
+    }
+
+    /// `revision`'s landing has `lines` that cannot be read, beside what
+    /// [`FakeLanding::results`] has it name, as a recent landing answers it.
+    pub fn unread_lines(&self, revision: &Revision, lines: Vec<UnreadLine>) {
+        self.state().unread.insert(revision.clone(), lines);
+    }
+
+    /// A branch or a tag reaches `revision`, whatever becomes of the branch
+    /// that landed it.
+    pub fn reached(&self, revision: &Revision) {
+        self.state().reached.insert(revision.clone());
+    }
+
+    /// The clone is not whole, for `lacks`, as `the clone is shallow`: the
+    /// recent landings are refused with it, and no other question.
+    pub fn not_whole(&self, lacks: impl Into<String>) {
+        self.state().lacks = Some(lacks.into());
+    }
+
     /// `result` in the fake's own form, as [`Landing::read_result`] reads
     /// it back.
     pub fn written(result: &SignedResult) -> Vec<u8> {
         canonical(result)
+    }
+
+    /// `result` kept by the digest of its envelope, and the envelope's own
+    /// bytes, which [`Landing::read_result`] reads back as `result`: the
+    /// form in which a provenance carries a signed result whole.
+    pub fn signed(&self, result: &SignedResult) -> Vec<u8> {
+        let bytes = result.envelope.written().to_vec();
+        let mut state = self.state();
+        state.signed.insert(Digest::of(&bytes), result.clone());
+        bytes
     }
 
     /// `result` recorded at `revision` itself, after those recorded before,
@@ -269,13 +375,19 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the verdicts of {revision}");
         self.ask(LandingOp::VerdictsOf, given, what.clone(), |s, source| {
+            let older = s.older.contains(revision);
             let ((verdicts, unread), read) = s.read(LandingOp::VerdictsOf, source, what, |h| {
                 let unread = h.unread.get(revision).cloned().unwrap_or_default();
                 (h.verdicts(revision), unread)
             })?;
+            let lacking = (verdicts.is_empty() && older).then(|| {
+                let landing = revision.clone();
+                SeamError::refused(source, Why::OlderSluice { landing }, None)
+            });
             Ok(Verdicts {
                 verdicts,
                 unread,
+                lacking,
                 read,
             })
         })
@@ -286,6 +398,24 @@ impl Landing for FakeLanding {
         self.ask(LandingOp::Newest, json!({}), what.clone(), |s, source| {
             let (landings, read) = s.read(LandingOp::Newest, source, what, Held::newest)?;
             Ok(Newest { landings, read })
+        })
+    }
+
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
+        let op = LandingOp::NamingSince;
+        let what = "the recent landings".to_string();
+        let given = json!({ "branch": branch, "since": since });
+        self.ask(op, given, what.clone(), |s, source| {
+            if let Some(lacks) = &s.lacks {
+                return Err(SeamError::refused(source, Why::Said, Some(lacks.clone())));
+            }
+            if let Some(words) = &s.unreachable {
+                return Err(SeamError::unreadable(source, what, Some(words.clone())));
+            }
+            if let Some((_, words)) = s.unreachable_after.take_if(|(last, _)| *last == op) {
+                s.unreachable = Some(words);
+            }
+            Ok(s.naming_since(branch, since))
         })
     }
 
@@ -312,8 +442,7 @@ impl Landing for FakeLanding {
         })
     }
 
-    /// The result as [`FakeLanding::written`] wrote it, each signature's
-    /// signer left out.
+    /// The result as [`FakeLanding::written`] wrote it.
     fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult> {
         let digest = Digest::of(bytes);
         let what = format!("the signed result {digest}");
@@ -321,13 +450,12 @@ impl Landing for FakeLanding {
             LandingOp::ReadResult,
             json!({ "digest": digest }),
             what.clone(),
-            |_, source| {
-                let mut read: SignedResult = serde_json::from_slice(bytes)
-                    .map_err(|e| SeamError::unreadable(source, what, Some(e.to_string())))?;
-                for signature in &mut read.envelope.signatures {
-                    signature.signer = SignerId::new("");
+            |s, source| {
+                if let Some(signed) = s.signed.get(&digest) {
+                    return Ok(signed.clone());
                 }
-                Ok(read)
+                serde_json::from_slice(bytes)
+                    .map_err(|e| SeamError::unreadable(source, what, Some(e.to_string())))
             },
         )
     }
@@ -351,6 +479,7 @@ impl Landing for FakeLanding {
             Ok(Verdicts {
                 verdicts,
                 unread,
+                lacking: None,
                 read,
             })
         })
@@ -395,7 +524,7 @@ impl Landing for FakeLanding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use timber_seams::{BuildId, Envelope, LandedResult, Outcome, Signature, IN_TOTO};
+    use timber_seams::{BuildId, Envelope, Outcome, Signature, SignerId, IN_TOTO};
 
     /// A test lands `r1` and then `r2` on `main` and `r3` on `bolt/x`,
     /// then deletes `bolt/x`: newest answers `main` at `r2` alone, read
@@ -498,9 +627,7 @@ mod tests {
         landing.results(&at, named.clone());
         assert_eq!(landing.results_of(&at, None), Ok(named));
 
-        let mut unnamed = result;
-        unnamed.envelope.signatures[0].signer = SignerId::new("");
-        assert_eq!(landing.read_result(&bytes), Ok(unnamed));
+        assert_eq!(landing.read_result(&bytes), Ok(result));
         assert!(matches!(
             landing.read_result(b"not a result"),
             Err(SeamError::Unreadable(_))
@@ -519,6 +646,144 @@ mod tests {
                 LandingOp::Again
             ]
         );
+    }
+
+    /// One result of `app:build`, as a landing names it.
+    fn one_result() -> Vec<LandedResult> {
+        vec![LandedResult {
+            check: Check::new("app:build"),
+            system: "linux-x64".into(),
+            digest: Digest::of(b"a result"),
+        }]
+    }
+
+    /// `r1` landed on `bolt/x` naming a result, at the date 100.
+    fn dated() -> (FakeLanding, RecentLanding) {
+        let landing = FakeLanding::new();
+        let revision = Revision::new("r1");
+        landing.land(&Branch::new("bolt/x"), &revision);
+        landing.results(&revision, LandedResults::Named(one_result()));
+        landing.dated(&revision, 100);
+        let results = one_result();
+        let recent = RecentLanding {
+            revision,
+            at: Some(100),
+            of_branch: true,
+            results,
+            unread: vec![],
+        };
+        (landing, recent)
+    }
+
+    /// A branch that is deleted has no landings of its own, so the landing is
+    /// answered as another branch's, which stops no prune.
+    #[test]
+    fn a_dated_landing_of_a_deleted_branch_is_recent_while_it_is_reached() {
+        let (landing, recent) = dated();
+        let recent = RecentLanding {
+            of_branch: false,
+            ..recent
+        };
+        landing.delete(&Branch::new("bolt/x"));
+        assert_eq!(landing.naming_since(&Branch::new("bolt/x"), 99), Ok(vec![]));
+        landing.reached(&recent.revision);
+        assert_eq!(
+            landing.naming_since(&Branch::new("bolt/x"), 99),
+            Ok(vec![recent])
+        );
+        assert_eq!(
+            landing.naming_since(&Branch::new("bolt/x"), 100),
+            Ok(vec![])
+        );
+        assert_eq!(landing.calls()[0].op, LandingOp::NamingSince);
+        assert_eq!(
+            landing.calls()[0].given,
+            json!({ "branch": "bolt/x", "since": 99 })
+        );
+    }
+
+    #[test]
+    fn the_recent_landings_are_newest_first_and_name_results() {
+        let (landing, first) = dated();
+        let land = |revision: &str, at: u64, results: Option<Vec<LandedResult>>| {
+            let revision = Revision::new(revision);
+            landing.land(&Branch::new("main"), &revision);
+            landing.dated(&revision, at);
+            if let Some(results) = results {
+                landing.results(&revision, LandedResults::Named(results));
+            }
+        };
+        land("r0", 101, Some(one_result()));
+        land("none", 102, Some(vec![]));
+        land("silent", 103, None);
+        let recent = landing.naming_since(&Branch::new("bolt/x"), 0).unwrap();
+        let second = RecentLanding {
+            revision: Revision::new("r0"),
+            at: Some(101),
+            of_branch: false,
+            ..first.clone()
+        };
+        assert_eq!(recent, [second, first]);
+    }
+
+    #[test]
+    fn a_landing_with_no_date_or_an_unread_line_is_answered_as_a_test_sets_it() {
+        let (landing, dated) = dated();
+        let main = Branch::new("main");
+        let [undated, unread] = ["r1", "r2"].map(Revision::new);
+        landing.undated(&undated);
+        landing.land(&main, &unread);
+        landing.dated(&unread, 101);
+        let lines = vec![UnreadLine {
+            line: "another".into(),
+            unknown_form: true,
+        }];
+        landing.unread_lines(&unread, lines.clone());
+        assert_eq!(
+            landing.naming_since(&main, 100),
+            Ok(vec![
+                RecentLanding {
+                    revision: unread,
+                    at: Some(101),
+                    of_branch: true,
+                    results: vec![],
+                    unread: lines,
+                },
+                RecentLanding {
+                    at: None,
+                    of_branch: false,
+                    ..dated
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_clone_that_is_not_whole_refuses_the_recent_landings_alone() {
+        let (landing, _) = dated();
+        let before = landing.newest();
+        landing.not_whole("the clone is shallow");
+        let Err(SeamError::Refused(refused)) = landing.naming_since(&Branch::new("bolt/x"), 0)
+        else {
+            panic!("a shallow clone answered its recent landings")
+        };
+        assert_eq!(refused.said.as_deref(), Some("the clone is shallow"));
+        assert_eq!(landing.newest(), before);
+    }
+
+    #[test]
+    fn a_silent_remote_answers_no_recent_landing_as_last_fetched() {
+        let (landing, recent) = dated();
+        landing.unreachable_after(LandingOp::NamingSince, "remote hung up");
+        assert_eq!(
+            landing.naming_since(&Branch::new("bolt/x"), 0),
+            Ok(vec![recent])
+        );
+        let Err(SeamError::Unreadable(unread)) = landing.naming_since(&Branch::new("bolt/x"), 0)
+        else {
+            panic!("a silent remote answered its recent landings")
+        };
+        assert_eq!(unread.said.as_deref(), Some("remote hung up"));
     }
 
     #[test]

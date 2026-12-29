@@ -21,7 +21,7 @@ pub const SLUICE_FILE: &str = sluice_core::policy::POLICY_PATH;
 /// The revision of sluice whose reader this is, as Cargo.lock names it. A
 /// refusal names it, since a newer sluice may know a key that this one
 /// refuses.
-pub const SLUICE_REVISION: &str = "76b5facd39538a5cb0f873d172210d3ea64b36f6";
+pub const SLUICE_REVISION: &str = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f";
 
 /// The branch whose gate each output's task stands in.
 const MAIN: &str = "main";
@@ -199,13 +199,13 @@ signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04" }
 
 [branches."bolt/*"]
-required = ["#check-static"]
+require = ["#check-static"]
 
 [branches."teamless/deneb"]
-required = ["#check-static"]
+require = ["#check-static"]
 
 [branches.main]
-required = ["#check-static", "web:dist"]
+require = ["#check-static", "web:dist"]
 "##;
 
     fn gate(pattern: &str, require: &[&str]) -> Gate {
@@ -234,17 +234,6 @@ required = ["#check-static", "web:dist"]
                 command: None,
             }
         );
-        // The names of before, `required` and `[place]`, read as the names now.
-        for (table, key) in [
-            ("place", "required"),
-            ("place", "require"),
-            ("runs_on", "required"),
-            ("runs_on", "require"),
-        ] {
-            let text = POOLED.replace("required =", &format!("{key} ="));
-            let text = format!("{text}\n[{table}]\n\"web:dist\" = [\"forge\"]\n");
-            assert_eq!(read(&text).as_ref(), Ok(&gates), "{text}");
-        }
         assert_eq!(gates.main.unwrap().table(), "[branches.main]");
         assert_eq!(gates.bolts[0].table(), "[branches.\"bolt/*\"]");
     }
@@ -257,14 +246,14 @@ required = ["#check-static", "web:dist"]
 
     #[test]
     fn the_gate_of_main_is_the_one_sluice_gives_it() {
-        let gates = read("[branches.\"*\"]\nrequired = [\"web:dist\"]\n").unwrap();
+        let gates = read("[branches.\"*\"]\nrequire = [\"web:dist\"]\n").unwrap();
         assert_eq!(gates.main, Some(gate("*", &["web:dist"])));
         assert_eq!(gates.bolts, []);
     }
 
     #[test]
     fn a_policy_with_no_table_for_main_gives_main_no_gate() {
-        let gates = read("[branches.\"bolt/*\"]\nrequired = [\"web:dist\"]\n").unwrap();
+        let gates = read("[branches.\"bolt/*\"]\nrequire = [\"web:dist\"]\n").unwrap();
         assert_eq!(gates.main, None);
         assert_eq!(gates.bolts, [gate("bolt/*", &["web:dist"])]);
         assert_eq!(gates.pools, []);

@@ -71,6 +71,10 @@ impl Policy for TimbersOwn {
         Ok(self.0.signers())
     }
 
+    fn domains(&self, _: &Revision) -> SeamResult<Vec<timber_seams::PinnedDomain>> {
+        Ok(self.0.domains())
+    }
+
     fn signed_over(&self, _: &Revision) -> SeamResult<SignedOver> {
         Ok(self.0.signed_over())
     }
@@ -82,6 +86,19 @@ impl Policy for TimbersOwn {
 
     fn workflow_action(&self, _: &Revision) -> SeamResult<Option<ActionCommit>> {
         self.0.workflow_action()
+    }
+
+    fn written(&self, _: &Revision) -> SeamResult<Option<String>> {
+        Ok(self.0.written().map(str::to_string))
+    }
+
+    fn written_for(
+        &self,
+        _: &Revision,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        self.0.written_for(channel, installation)
     }
 
     /// timber's own policy holds no key that timber does not know.

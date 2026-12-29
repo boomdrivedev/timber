@@ -1,5 +1,6 @@
-//! `timber follow [<version>]`: the policy's move, which main's CI job
-//! runs as a step of its own after its publish
+//! `timber follow [<version>]`: the policy's move, which a host that
+//! signs as one of a channel's promoters, a computer or a workflow, runs as
+//! a step of its own after a publish
 //! (a-channel-move-is-signed-by-whoever-makes-it,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing). Given a
 //! version, each channel of its component that follows each publish moved
@@ -81,10 +82,13 @@ pub fn run(
 ) -> i32 {
     let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        render::json_in(out, &answer, drive)
+        render::json_warned(out, &answer, drive, &warnings)
     } else {
-        text(out, &answer).and_then(|()| render::drive_line(out, drive))
+        text(out, &answer)
+            .and_then(|()| render::warning_lines(out, &warnings))
+            .and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
         Ok(followed) => render::worst(
@@ -239,6 +243,7 @@ mod tests {
                 )),
                 waits: None,
                 unknown_keys: keys.to_vec(),
+                stands: None,
             };
             let id = ChannelId::new(Some(ComponentName::new("lib")), stable);
             vec![(id, Ok(After::Promoted(there)))]

@@ -4,10 +4,10 @@
 
 use std::time::Duration;
 
-use timber_conformance::fakes::{OtherBytesRig, WORDS};
+use timber_conformance::fakes::{OtherBytesRig, STORE_OPS, WORDS};
 use timber_conformance::seams::store::{self, StoreRig};
 use timber_conformance::{run, Report, Rig};
-use timber_fakes::{FakeStore, Fault, StoreOp, Times};
+use timber_fakes::{FakeStore, Fault, Times};
 use timber_seams::{Digest, Envelope, Held, Manifest, Name, Put, SeamResult, Store};
 
 /// A store over the fake that answers every put as not held already.
@@ -44,6 +44,9 @@ impl Store for NeverHeldAlready {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.inner.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
@@ -59,9 +62,9 @@ impl Store for NeverHeldAlready {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.inner.remove_cache_entry(build, at)
+        self.inner.remove_cache_entry(build, listed)
     }
 }
 
@@ -87,17 +90,7 @@ impl StoreRig for NeverHeldAlreadyRig {
     }
 
     fn unreachable(&self) -> String {
-        use StoreOp::*;
-        for op in [
-            PutBytes,
-            PutArtifact,
-            PutCopy,
-            Attach,
-            ClaimsOf,
-            Name,
-            Resolve,
-            Read,
-        ] {
+        for op in STORE_OPS {
             self.store
                 .inner
                 .fault(op, Fault::Unreadable(WORDS.into()), Times::UntilHealed);
@@ -174,6 +167,7 @@ fn a_store_holding_other_bytes_under_a_digest_fails_naming_what_it_read() {
             "the same bytes put twice",
             "bytes read back",
             "an upstream name at an artifact",
+            "the bytes of what was put",
             "a signed result read back by its name",
         ],
     );

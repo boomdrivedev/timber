@@ -73,6 +73,7 @@ use timber_seams::{
 use crate::check::{self, by_version, Chained, Found, Placing};
 use crate::checks::{self, Requiring};
 use crate::counted::move_counts;
+use crate::moves::Counting;
 use crate::promotion::{channel_and_head, HeadMove};
 use crate::{
     also, answer_json, channels_at, declared, kept_reports, newest_of, notes, policy_at, reporters,
@@ -119,13 +120,15 @@ pub struct Shown {
 
 /// One installation that runs a version: its name, the time its target
 /// says it converged, which status shows as since when, and the moment of
-/// the apply that reported it, which orders the reports; each copied from
+/// the apply that reported it, `reported_at` in its JSON, which orders the
+/// reports; each copied from
 /// the installation's newest counted report, as the installations part
 /// reads it (a-follow-carries-where-the-publisher-runs-each-version).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RunsOn {
     pub installation: InstallationName,
     pub converged_at: String,
+    #[serde(rename = "reported_at", with = "timber_seams::utc_text")]
     pub at: u64,
 }
 
@@ -197,7 +200,10 @@ pub(crate) fn versions_held(
     let mut components: Vec<Versions> = Vec::new();
     for entry in entries {
         let shown = Shown {
-            notes: entry.notes.as_ref().map(|noted| notes_of(&entry, noted)),
+            notes: entry
+                .notes
+                .as_ref()
+                .map(|notes| notes_of(&entry, &notes.from)),
             runs: None,
             entry,
         };
@@ -250,6 +256,7 @@ pub struct OverviewAsk {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Overview {
     pub branch: Branch,
+    #[serde(with = "timber_seams::utc_text")]
     pub asked_at: u64,
     #[serde(serialize_with = "one_answer")]
     pub channels: SeamResult<Channels>,
@@ -597,9 +604,9 @@ pub(crate) fn standings(
 /// would refuse among them, since a chain can hold a forged move, and the
 /// results that one names prove nothing (offering-is-never-trusting). The
 /// move passes each step of an apply's check that reads no version's store:
-/// its signature and its run ([`move_counts`]), its place in the chain
-/// ([`check::placed`]) and the policy that it names
-/// ([`check::policy_of_move`]). The steps that status leaves out read the version's
+/// its signature and its run ([`move_counts`]), the policy that it names
+/// ([`check::policy_of_move`]) and its place in the chain, a bound channel's
+/// told by that policy ([`check::placed`], [`Counting::read_at`]). The steps that status leaves out read the version's
 /// store, which status asks nothing
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); they can
 /// refuse a move for what its artifacts lack, and say nothing of who made
@@ -635,12 +642,16 @@ fn counted_at_head<'l>(
         let found = || {
             Ok(Found {
                 revision: publish.revision.clone(),
+                results: None,
                 store: publish.store.clone(),
             })
         };
-        check::placed(&Chained(seams.drive_store.as_ref()), &moved, &found)?;
         let (named, landing) = (&promotion.policy.revision, &publish.revision);
-        check::policy_of_move(seams, history, &heads.landed, named, landing)?;
+        let named = check::policy_of_move(seams, history, &heads.landed, named, landing)?;
+        let bound = Counting::of(seams, history, &heads.landed)
+            .last_read()
+            .read_at(&named);
+        check::placed(&bound, &moved, &found)?;
         Ok(left_out)
     });
     match counts {
@@ -1075,12 +1086,12 @@ pub struct InstallationStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
 pub enum MovesOn {
-    /// It waits: its channel moves to what `bound_to` is at only when one
+    /// It waits: its channel moves to what `promotes_from` is at only when one
     /// of its approvers asks
     /// (an-environment-that-waits-converges-only-by-a-promotion); `at` is
     /// that channel's head as this status read it.
     Asking {
-        bound_to: ChannelName,
+        promotes_from: ChannelName,
         #[serde(serialize_with = "one_answer")]
         at: SeamResult<HeadAt>,
     },
@@ -1092,18 +1103,23 @@ pub enum MovesOn {
 /// What an installation runs, its newest counted report: the version and
 /// index it reports, the time the target says it converged, the moment of
 /// the apply that reported it, the report claim's digest, the signer that
-/// made it, and how its reports were read, from the store or from the
-/// host's copy as last fetched
+/// made it, and beside it the machine whose key made it where that
+/// signer is every machine of a pinned domain, and how its reports were
+/// read, from the store or from the host's copy as last fetched
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
-/// status-reads-what-an-environment-runs-from-its-reports).
+/// status-reads-what-an-environment-runs-from-its-reports,
+/// a-policy-signer-names-every-machine-of-its-domain-for-reports).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Runs {
     pub version: Version,
     pub index: Digest,
     pub converged_at: String,
+    #[serde(rename = "reported_at", with = "timber_seams::utc_text")]
     pub at: u64,
     pub claim: Digest,
     pub signer: SignerId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<crate::CountedMachine>,
     pub read: Read,
 }
 
@@ -1401,7 +1417,9 @@ fn runs(
         &declared.name,
         &declared.channel.component_name(),
     )?;
-    let counted = newest_of(seams, reporters, &reports)?;
+    // No target answers a roster, so the installation is no machine's
+    // instance (126).
+    let counted = newest_of(seams, reporters, &reports, None)?;
     let report = counted.newest.report;
     Ok(Runs {
         version: report.version,
@@ -1410,6 +1428,7 @@ fn runs(
         at: report.at,
         claim: counted.newest.claim,
         signer: counted.signer,
+        machine: counted.machine,
         read,
     })
 }
@@ -1425,7 +1444,7 @@ fn moves_on(
     listed: Option<&DeclaredChannel>,
 ) -> Option<MovesOn> {
     let listed = listed?;
-    match &listed.bound_to {
+    match &listed.promotes_from {
         Some(_) if !listed.after.is_empty() => Some(MovesOn::Reports {
             after: listed.after.clone(),
         }),
@@ -1436,7 +1455,7 @@ fn moves_on(
                 Some(listed) => listed.at.as_ref().map(head_at).map_err(SeamError::clone),
             };
             Some(MovesOn::Asking {
-                bound_to: to.clone(),
+                promotes_from: to.clone(),
                 at,
             })
         }
@@ -1514,6 +1533,7 @@ pub enum HeadAt {
 /// answer, ordered by owner and name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Repositories {
+    #[serde(with = "timber_seams::utc_text")]
     pub asked_at: u64,
     #[serde(serialize_with = "every_answer")]
     pub repositories: Vec<SeamResult<Row>>,

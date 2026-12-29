@@ -20,7 +20,8 @@ use std::fmt;
 use timber_seams::{ComponentName, Revision, UnknownKey};
 use toml::{Table, Value};
 
-use super::{table_name, TABLE_OF_BEFORE, TRUSTED_ROOT};
+use super::{table_name, DOMAIN, MACHINES, TRUSTED_ROOT};
+use crate::trust::KEY;
 
 /// The keys of one table: those that timber reads, in the order that an
 /// answer lists them; those that it reads only to refuse them in words of
@@ -95,30 +96,36 @@ const TOP: Keys = Keys {
         "workflow",
         "secrets",
     ],
-    refused: &[TABLE_OF_BEFORE],
+    refused: &[],
     not_yet: &[],
     also: "",
 };
 
 /// The keys by which a signer's profile verifies it.
-const VERIFIERS: [&str; 4] = ["ssh", "workflow", "passkey", "kms"];
+const VERIFIERS: [&str; 5] = ["ssh", "workflow", "key", "machines", "kms"];
 
-const SIGNER: Keys = Keys::of(&[
-    "ssh",
-    "workflow",
-    "passkey",
-    "kms",
-    "kinds",
-    "checks",
-    "installations",
-]);
+const SIGNER: Keys = Keys {
+    read: &[
+        "ssh",
+        "workflow",
+        KEY,
+        MACHINES,
+        "kms",
+        "kinds",
+        "checks",
+        "installations",
+    ],
+    refused: &[],
+    not_yet: &[],
+    also: "",
+};
 
-const ROOT: Keys = Keys::of(&[TRUSTED_ROOT]);
+const ROOT: Keys = Keys::of(&[TRUSTED_ROOT, DOMAIN]);
 
 /// `[acceptance]` and `[layout]`.
 const AUDIENCE: Keys = Keys {
     read: &["require"],
-    refused: &["bound_to"],
+    refused: &["promotes_from"],
     not_yet: &[],
     also: "",
 };
@@ -135,7 +142,7 @@ const ENTRY: Keys = Keys::of(&[
     "signers",
 ]);
 
-const CACHE: Keys = Keys::of(&["keep_days"]);
+const CACHE: Keys = Keys::of(&["expire_after"]);
 
 /// A channel's keys, which also mark a table as a channel's own.
 /// `followers_see` is no given's: a fragment knows no repository's
@@ -145,7 +152,7 @@ pub(super) const CHANNEL: Keys = Keys {
     read: &[
         "require",
         "policy",
-        "bound_to",
+        "promotes_from",
         "prereleases",
         "approvers",
         "followers_see",
@@ -153,7 +160,7 @@ pub(super) const CHANNEL: Keys = Keys {
         "timezone",
         "branches",
     ],
-    refused: &["on_each_publish", "held", "on"],
+    refused: &["held", "on"],
     not_yet: &["approvals"],
     also: "",
 };
@@ -201,7 +208,7 @@ pub(super) const INTEGRATION: Keys = Keys {
 /// An integration's `deployments` where it is a table.
 const DEPLOYMENTS: Keys = Keys::of(&["only"]);
 
-const RUNS: Keys = Keys::of(&["ci", "kind", "schedule"]);
+const RUNS: Keys = Keys::of(&["ci", "kind", "schedule", "preview"]);
 
 const AGENTS: Keys = Keys {
     read: &["policy", "approvers", "access"],
@@ -231,7 +238,7 @@ const WORKFLOW: Keys = Keys::of(&["action"]);
 const SECRETS: Keys = Keys::of(&["store", "sign_in"]);
 
 /// The keys that a target's definition holds, wherever it is written.
-pub const DEFINITION_KEYS: [&str; 12] = [
+pub const DEFINITION_KEYS: [&str; 13] = [
     "settings",
     "credentials",
     "credential",
@@ -239,6 +246,7 @@ pub const DEFINITION_KEYS: [&str; 12] = [
     "env",
     "at_revision",
     "folder",
+    "packages",
     "apply",
     "asking",
     "read",
@@ -267,8 +275,8 @@ pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"]
 
 /// The keys a definition in the policy holds: a target's, and an
 /// integration's `release` and `tells`.
-const ADAPTER_KEYS: [&str; 14] = {
-    let mut all = [RELEASE; 14];
+const ADAPTER_KEYS: [&str; 15] = {
+    let mut all = [RELEASE; 15];
     all[DEFINITION_KEYS.len()] = TELLS;
     let mut at = 0;
     while at < DEFINITION_KEYS.len() {

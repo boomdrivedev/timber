@@ -14,6 +14,12 @@
 //! root gives the head keys, the signers and the Sigstore instance, and
 //! the signer profiles are built verify-only under it, reaching no
 //! service. It exits by the worst of its stores.
+//!
+//! `timber verify --proof <file>`: the proof of a version that a deploy tool
+//! was handed, checked with the reader's own policy file, repository,
+//! component and channel, on any host ([`proof`]).
+
+pub mod proof;
 
 use std::fs;
 use std::io::{self, Write};
@@ -26,9 +32,11 @@ use timber_core::{
     VerifyAsk,
 };
 use timber_seams::{
-    printable, Audience, Branch, ChannelId, ChannelName, ComponentName, NamedSigner, SeamError,
-    SeamResult, Signer, Source, Version,
+    printable, Address, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
+    NamedSigner, SeamError, SeamResult, Signer, Source, Version,
 };
+
+use timber_verify::profiles::signer::workflow::Root;
 
 use crate::bindings::unreadable;
 use crate::profiles::signer::{instance, unreaching};
@@ -37,17 +45,18 @@ use crate::{render, Binding};
 #[derive(Debug, Args)]
 pub struct VerifyArgs {
     /// The version to verify, bare of its component's prefix.
-    #[arg(required_unless_present = "export")]
+    #[arg(required_unless_present_any = ["export", "proof"])]
     pub version: Option<String>,
     /// The component it is a version of; needed only where more than one
-    /// is declared.
+    /// is declared, and with --proof.
     #[arg(long, conflicts_with = "export")]
     pub component: Option<String>,
     /// The branch whose landed revisions hold the policy.
     #[arg(long, default_value = "main", conflicts_with = "export")]
     pub branch: String,
     /// The audience whose policy names the signers: `acceptance`,
-    /// `layout` or `channel:<name>`.
+    /// `layout` or `channel:<name>`; with --proof, the channel whose moves
+    /// the proof holds.
     #[arg(long, default_value = "acceptance", value_parser = audience, conflicts_with = "export")]
     pub policy: Audience,
     /// A drive's export to check in place of a version: a folder of one
@@ -56,16 +65,52 @@ pub struct VerifyArgs {
         long,
         value_name = "FOLDER",
         requires = "trust",
-        conflicts_with = "version"
+        conflicts_with_all = ["version", "proof"]
     )]
     pub export: Option<PathBuf>,
     /// The trusted root an export is checked under: the keys that sign
     /// tree heads, the signers of steps and the Sigstore instance.
     #[arg(long, value_name = "FILE", requires = "export")]
     pub trust: Option<PathBuf>,
+    /// The proof of a version to check in place of one in the store: the
+    /// file that TIMBER_PROOF names for a deploy tool. It is checked with
+    /// --policy-file, --policy channel:<name>, --repository and --component
+    /// alone, each yours and never from whoever gave you the proof. No
+    /// store, checkout, bindings file or service is read.
+    #[arg(
+        long,
+        value_name = "FILE",
+        requires_all = ["policy_file", "repository", "component"],
+        conflicts_with = "version"
+    )]
+    pub proof: Option<PathBuf>,
+    /// The policy file that a proof is checked by. Each root file that it
+    /// names is read from the folder that it is in.
+    #[arg(long, value_name = "FILE", requires = "proof")]
+    pub policy_file: Option<PathBuf>,
+    /// The address of the repository that the proof has to be of:
+    /// https://<host>/<path>.
+    #[arg(long, value_name = "ADDRESS", requires = "proof", value_parser = address)]
+    pub repository: Option<Address>,
+    /// The digest of the index that runs now, where the proof has to start.
+    /// Without it the answer says that the start was not compared.
+    #[arg(long, value_name = "INDEX", requires = "proof", value_parser = digest)]
+    pub from: Option<Digest>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
+}
+
+/// A repository's address as `--repository` gives it, in each way that git
+/// writes one.
+fn address(text: &str) -> Result<Address, String> {
+    Address::of_remote(text).ok_or_else(|| {
+        format!("{text} is no repository's address, which is written https://<host>/<path>")
+    })
+}
+
+fn digest(text: &str) -> Result<Digest, String> {
+    Digest::parse(text).map_err(|bad| bad.to_string())
 }
 
 /// An audience as `--policy` names it.
@@ -91,6 +136,9 @@ pub fn run(
     at: &Path,
     out: &mut dyn Write,
 ) -> i32 {
+    if args.proof.is_some() {
+        return proof::run(args, at, &Root::public_good(), out);
+    }
     if let (Some(export), Some(trust)) = (&args.export, &args.trust) {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         return run_export(
@@ -102,10 +150,11 @@ pub fn run(
         );
     }
     let answer = ask(args, binding, at);
+    let warnings = render::warnings_of(binding);
     let _ = if args.json {
-        render::json(out, &answer)
+        render::json_warned(out, &answer, None, &warnings)
     } else {
-        text(out, &answer)
+        text(out, &answer).and_then(|()| render::warning_lines(out, &warnings))
     };
     render::exit(&answer)
 }
@@ -119,7 +168,7 @@ fn ask(args: &VerifyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
         version: Version::new(
             args.version
                 .as_deref()
-                .expect("clap takes a version wherever no export is given"),
+                .expect("clap takes a version wherever no export or proof is given"),
         ),
         audience: args.policy.clone(),
     };
@@ -411,7 +460,7 @@ signing = "~/sigstore/signing_config.json"
         )
         .unwrap();
         let trust = trust(&file, Some(dir.path())).unwrap();
-        assert_eq!(trust.profiles.len(), 4);
+        assert_eq!(trust.profiles.len(), 3);
         assert!(trust.profiles.iter().any(|p| p.reads(&trust.signers[0])));
         assert!(trust.profiles.iter().any(|p| p.reads(&trust.signers[1])));
         // A [sigstore] that names a file not there is unreadable.
@@ -430,5 +479,258 @@ signing = "~/sigstore/signing_config.json"
         let (_dir, file) = written("[heads]\nkeys = [\"AAAA\"]\n");
         let (what, _) = unread(trust(&file, None));
         assert_eq!(what, format!("{}, [heads] keys", file.display()));
+    }
+
+    // Requirement: Verify checks a proof with what it is given alone
+
+    /// The site's cases of a proof, right and wrong, whose keys are made for
+    /// them, with the reader's policy.
+    fn cases() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/public/examples/version-proof/cases")
+    }
+
+    /// What the cases' reader gives beside a proof.
+    const READER: &[&str] = &[
+        "--policy-file",
+        "policy.toml",
+        "--policy",
+        "channel:beta",
+        "--repository",
+        "https://github.com/acme/shop",
+        "--component",
+        "shop",
+    ];
+
+    fn parsed(args: &[&str]) -> Result<crate::Cli, String> {
+        use clap::Parser as _;
+        let args = ["timber", "verify"].iter().chain(args).copied();
+        crate::Cli::try_parse_from(args).map_err(|not| {
+            assert_eq!(not.exit_code(), render::ARGUMENTS);
+            not.to_string()
+        })
+    }
+
+    /// `timber verify` with `args`, in `folder`, each workflow's signature
+    /// told under the root that is kept beside the cases: its exit and text.
+    fn proved(folder: &Path, args: &[&str]) -> (i32, String) {
+        let cli = parsed(args).unwrap();
+        let crate::Command::Verify(args) = &cli.command else {
+            unreachable!("a verify was parsed");
+        };
+        let root = fs::read_to_string(cases().join("sigstore.json")).unwrap();
+        let root = sigstore_trust_root::TrustedRoot::from_json(&root).unwrap();
+        let mut out = Vec::new();
+        let code = proof::run(args, folder, &Root::new(root, "the cases' root"), &mut out);
+        (code, String::from_utf8(out).unwrap())
+    }
+
+    /// The case's file `proof` checked as its reader checks it, with `more`.
+    fn case(proof: &str, more: &[&str]) -> (i32, String) {
+        let args = [&["--proof", proof], READER, more].concat();
+        proved(&cases(), &args)
+    }
+
+    /// [`READER`] without `name` and its value.
+    fn without(name: &str) -> Vec<&'static str> {
+        let given = READER.chunks(2).filter(|given| given[0] != name);
+        given.flatten().copied().collect()
+    }
+
+    #[test]
+    fn proof_asked_without_what_its_reader_gives_names_it() {
+        for lacks in ["--repository", "--component", "--policy-file"] {
+            let args = [&["--proof", "none.json"], &without(lacks)[..]].concat();
+            let said = parsed(&args).unwrap_err();
+            assert!(said.contains(lacks), "{lacks}: {said}");
+        }
+    }
+
+    /// The proof is not there, and the exit is the arguments', so no file was
+    /// read.
+    #[test]
+    fn proof_asked_for_no_channel_reads_no_file() {
+        let none = [&["--proof", "none.json"], &without("--policy")[..]].concat();
+        let acceptance = [&none[..], &["--policy", "acceptance"]].concat();
+        for args in [none, acceptance] {
+            assert_eq!(proved(&cases(), &args), (render::ARGUMENTS, String::new()));
+        }
+    }
+
+    #[test]
+    fn proof_asked_of_no_address_shows_the_form() {
+        let mut args = [&["--proof", "none.json"], &without("--repository")[..]].concat();
+        args.extend(["--repository", "acme/shop"]);
+        let said = parsed(&args).unwrap_err();
+        assert!(said.contains("https://<host>/<path>"), "{said}");
+    }
+
+    #[test]
+    fn proof_asked_with_each_way_to_write_the_address_answers_the_same() {
+        let expected = case("signed-by-a-workflow.json", &[]);
+        assert_eq!(expected.0, render::OK);
+        let counts = |answer: &(i32, String)| (answer.0, answer.1.lines().skip(1).count());
+        for address in [
+            "https://github.com/acme/shop.git",
+            "https://github.com/Acme/Shop",
+            "git@github.com:acme/shop.git",
+        ] {
+            let mut args = without("--repository");
+            args.extend([
+                "--proof",
+                "signed-by-a-workflow.json",
+                "--repository",
+                address,
+            ]);
+            assert_eq!(
+                counts(&proved(&cases(), &args)),
+                counts(&expected),
+                "{address}"
+            );
+        }
+    }
+
+    #[test]
+    fn proof_asked_beside_a_version_or_an_export_is_refused() {
+        for more in [
+            &["1.2.0"][..],
+            &["--export", "export", "--trust", "trust.toml"],
+            &["--drive", "local"],
+        ] {
+            parsed(&[&["--proof", "none.json"], READER, more].concat()).unwrap_err();
+        }
+        for alone in [
+            ["--repository", "https://github.com/acme/shop"],
+            ["--policy-file", "policy.toml"],
+        ] {
+            let said = parsed(&[&["1.2.0"], &alone[..]].concat()).unwrap_err();
+            assert!(said.contains("--proof"), "{said}");
+        }
+    }
+
+    #[test]
+    fn proof_asked_binds_nothing() {
+        let cli = parsed(&[&["--proof", "none.json"], READER].concat()).unwrap();
+        match cli.command.binding(&cases()) {
+            Err(SeamError::Absent(absent)) => {
+                assert!(absent.what.contains("verify of a proof"), "{absent:?}");
+            }
+            Err(other) => panic!("{other}"),
+            Ok(_) => panic!("a binding was made"),
+        }
+    }
+
+    // Requirement: Verify of a proof exits 0 only where all of it counts
+    // Requirement: Verify of a proof says each answer apart
+
+    const FIRST: &str = "proof of 1.0.0, index \
+        sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc, for shop of \
+        https://github.com/acme/shop\n";
+
+    #[test]
+    fn proof_answer_that_counts_exits_0() {
+        let (code, text) = case("signed-by-a-workflow.json", &[]);
+        let rest = "  starts at the channel's first move to 1.0.0, start not compared
+  web.tar.gz  provenance by ci  counts
+  move to 1.0.0 by ci           counts; no person's signature
+as of 2026-12-22T00:00:00Z
+";
+        assert_eq!((code, text), (render::OK, format!("{FIRST}{rest}")));
+    }
+
+    #[test]
+    fn proof_answer_that_is_not_checked_exits_1_naming_each_thing() {
+        let runs = "sha256:8b335c6872d81da9ff54dcf7692da157dcb0db59e88ee02276c8a1ade86d7a68";
+        let (code, text) = case("going-back.json", &["--from", runs]);
+        let rest = "  starts at the move to 1.1.0, as given
+  web.tar.gz  provenance by host  counts
+  move to 1.1.0 by host           before the last, not judged
+  move to 1.0.0 by ada            not checked; a person's move, signed by ada
+  not checked: whether the key of ada is a person's: the ledger of the trust domain says that, \
+and the file holds none
+  not checked: a landing's results: host signs by a key, and no file shows that what it signed \
+landed on main
+as of 2026-12-26T00:00:00Z
+";
+        assert_eq!((code, text), (render::REFUSED, format!("{FIRST}{rest}")));
+    }
+
+    #[test]
+    fn proof_answer_that_is_refused_exits_1_with_the_reason() {
+        let (code, text) = case("wrong-key.json", &[]);
+        let rest = "  starts at the channel's first move to 1.0.0, start not compared
+  web.tar.gz  provenance by host                    counts
+  move to 1.0.0 by no signer that the policy tells  refused: it names host as its signer, and no \
+signer that the policy lists made it; no person's signature
+as of 2026-12-22T00:00:00Z
+";
+        assert_eq!((code, text), (render::REFUSED, format!("{FIRST}{rest}")));
+    }
+
+    #[test]
+    fn proof_answer_as_json_has_three_values() {
+        for (file, answer, holds, code) in [
+            ("signed-by-a-workflow.json", "counts", true, render::OK),
+            ("one-file.json", "not_checked", false, render::REFUSED),
+            ("wrong-key.json", "refused", false, render::REFUSED),
+        ] {
+            let (exit, text) = case(file, &["--json"]);
+            let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(json["answer"], "ok");
+            let value = &json["value"];
+            assert_eq!(value["last"]["answer"], answer, "{file}");
+            assert_eq!(value["last"]["why"].is_null(), holds, "{file}");
+            assert_eq!(value["holds"], holds, "{file}");
+            assert_eq!(exit, code, "{file}");
+        }
+    }
+
+    #[test]
+    fn proof_answer_for_a_file_that_is_no_proof_exits_3_naming_it() {
+        let (code, text) = case("policy.toml", &[]);
+        assert_eq!(code, render::UNREADABLE);
+        assert!(text.contains("policy.toml"), "{text}");
+        // So does a policy file that is none.
+        let mut args = without("--policy-file");
+        args.extend(["--proof", "one-file.json", "--policy-file", "one-file.json"]);
+        let (code, text) = proved(&cases(), &args);
+        assert_eq!(code, render::UNREADABLE);
+        assert!(text.contains("one-file.json"), "{text}");
+    }
+
+    #[test]
+    fn proof_answer_for_a_file_that_is_not_there_exits_4_naming_it() {
+        let (code, text) = case("none.json", &[]);
+        assert_eq!(code, render::ABSENT);
+        assert!(text.contains("none.json"), "{text}");
+        let mut args = without("--policy-file");
+        args.extend(["--proof", "one-file.json", "--policy-file", "none.toml"]);
+        let (code, text) = proved(&cases(), &args);
+        assert_eq!(code, render::ABSENT);
+        assert!(text.contains("none.toml"), "{text}");
+    }
+
+    /// A root file that the policy names is read from the policy's own folder,
+    /// and one that is not there is unreadable, naming it.
+    #[test]
+    fn proof_answer_reads_each_root_file_beside_the_policy() {
+        let dir = TempDir::new().unwrap();
+        let mine = dir.path().join("mine");
+        fs::create_dir_all(mine.join("roots")).unwrap();
+        fs::copy(
+            cases().join("signed-by-a-workflow.json"),
+            dir.path().join("proof.json"),
+        )
+        .unwrap();
+        let policy = fs::read_to_string(cases().join("policy.toml")).unwrap();
+        let named = format!("{policy}\n[roots.acme]\ntrusted_root = \"roots/acme.json\"\n");
+        fs::write(mine.join("policy.toml"), named).unwrap();
+        let mut args = without("--policy-file");
+        args.extend(["--proof", "proof.json", "--policy-file", "mine/policy.toml"]);
+
+        let (code, text) = proved(dir.path(), &args);
+        assert_eq!(code, render::UNREADABLE);
+        assert!(text.contains("roots/acme.json"), "{text}");
+        fs::copy(cases().join("sigstore.json"), mine.join("roots/acme.json")).unwrap();
+        assert_eq!(proved(dir.path(), &args).0, render::OK);
     }
 }

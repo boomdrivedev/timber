@@ -128,8 +128,7 @@ pub fn artifact_of<'a>(
 /// named by the index's component
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool); refused
 /// naming the version and what `words` says the notes carry where it
-/// names none, as an index of a version published before its notes were
-/// made names none.
+/// names none.
 pub fn notes_of<'a>(
     index: &'a IndexMeta,
     words: Words,
@@ -336,6 +335,12 @@ mod tests {
                 None => self.store.read(digest),
             }
         }
+        fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+            match self.changed.borrow().get(digest) {
+                Some(bytes) => Ok(bytes.clone()),
+                None => self.store.bytes_of(digest),
+            }
+        }
         fn versions(
             &self,
             ecosystem: &Ecosystem,
@@ -351,9 +356,9 @@ mod tests {
         fn remove_cache_entry(
             &self,
             build: &timber_seams::BuildId,
-            at: &timber_seams::Digest,
+            listed: &timber_seams::Pushed,
         ) -> SeamResult<()> {
-            self.store.remove_cache_entry(build, at)
+            self.store.remove_cache_entry(build, listed)
         }
     }
 

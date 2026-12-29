@@ -8,12 +8,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use serde_json::json;
-use timber_fakes::{FakeStore, OneStore};
+use timber_fakes::{FakeStore, OneStore, StoreOp};
+use timber_seams::proof::Bytes;
 use timber_seams::{
     AppliedBy, Artifact, ArtifactMeta, Before, ChannelName, ComponentName, CredentialName, Deploy,
     DeployState, Digest, Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta,
     InstallationAddress, InstallationId, InstallationName, IntegrationName, IssueKey, Manifest,
-    RepositoryName, Seam, SeamError, SeamResult, Secret, Source, Step, Store, Stores,
+    Proof, RepositoryName, Seam, SeamError, SeamResult, Secret, Source, Step, Store, Stores,
     TargetProfile, ToolTold, Tools, Untold, Verified, Version, FILE,
 };
 
@@ -23,6 +24,7 @@ use crate::credentials::file::stand_in::held;
 use crate::profiles::jira::Client;
 use crate::profiles::run::stand_in::{at_terminal, StandIn};
 use crate::profiles::run::{under_env, Ran};
+use crate::profiles::target::adapter::proof::proven;
 
 /// A clock that runs only as it is waited on, or as a test moves it.
 #[derive(Clone, Default)]
@@ -677,6 +679,98 @@ fn program_issues_that_cannot_be_read_are_not_set_and_said_once() {
     assert!(line.contains("commit 4f2a"), "{line}");
 }
 
+// Requirement: A tool's program gets the version's proof
+
+/// One file for each state of the deploy, gone once the telling is, and
+/// nothing asked of the store beside the version's files.
+#[test]
+fn program_proof_is_one_file_for_each_state_and_gone_after() {
+    let store = FakeStore::new();
+    let mut deploy = deploy(&store);
+    let index = deploy.version.index().clone();
+    let bytes = Bytes(store.bytes_of(&index).unwrap());
+    let proof = Proof::new([(index, bytes)].into(), vec![], vec![]);
+    deploy.version = deploy.version.with_proof(Ok(proof.clone()));
+    let (tools, _, lines) = tellers(&store);
+    let found = Rc::new(RefCell::new(Vec::new()));
+    let seen = found.clone();
+    let program = StandIn::new("tracker", move |call| {
+        let file = Path::new(call.var("TIMBER_PROOF").unwrap());
+        let held: Proof = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        seen.borrow_mut().push((file.to_path_buf(), held));
+        Ok(Ran::exited(0, "", ""))
+    });
+    let tool = tracker(json!({ "program": ["tracker"] }));
+    let none = || Ok(Given::none());
+    let mut telling = tools.open(&tool, &deploy, &none).unwrap();
+    let before = store.calls().len();
+    for state in [DeployState::Started, DeployState::Succeeded, failed()] {
+        telling.tell(&state).unwrap();
+    }
+    let asked = store.calls()[before..].to_vec();
+    assert!(!asked
+        .iter()
+        .any(|c| matches!(c.op, StoreOp::BytesOf | StoreOp::ClaimsOf)));
+    drop((telling, program));
+    let found = found.take();
+    assert_eq!(found.len(), 3);
+    assert!(found.iter().all(|one| *one == found[0]), "written again");
+    assert_eq!(found[0].1, proof);
+    assert!(found[0].0.is_absolute());
+    assert!(!found[0].0.parent().unwrap().exists(), "the folder stayed");
+    assert!(lines.borrow().is_empty(), "{lines:?}");
+}
+
+// Requirement: A tool is told of a deploy that has no proof
+
+/// The `TIMBER_PROOF` that a program sees at each of `states` of a version
+/// with `proof`, where the host has one of its own, and the run's lines.
+fn proofs_seen(
+    proof: Option<SeamError>,
+    states: &[DeployState],
+) -> (Vec<Option<String>>, Vec<String>) {
+    let store = FakeStore::new();
+    let (tools, _, lines) = tellers(&store);
+    let program = StandIn::quiet("tracker");
+    let mut deploy = deploy(&store);
+    if let Some(not) = proof {
+        deploy.version = deploy.version.with_proof(Err(not));
+    }
+    let tool = tracker(json!({ "program": ["tracker"] }));
+    under_env(&[("TIMBER_PROOF", "/the/hosts")], || {
+        let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+        for state in states {
+            telling.tell(state).unwrap();
+        }
+    });
+    let calls = program.calls();
+    let seen = calls.iter().map(|call| call.var("TIMBER_PROOF"));
+    let seen = seen.map(|proof| Some(proof?.to_str()?.to_string()));
+    (seen.collect(), lines.take())
+}
+
+#[test]
+fn program_proof_that_cannot_be_read_is_not_set_and_said_once() {
+    let store = Source::new(Seam::Store, "fake");
+    let not = SeamError::unreadable(&store, "the claims of site.tar.gz", Some("503".into()));
+    let states = [DeployState::Started, DeployState::Succeeded];
+    let (seen, lines) = proofs_seen(Some(not), &states);
+    assert_eq!(seen, [None, None]);
+    let [line] = lines.as_slice() else {
+        panic!("{lines:?}");
+    };
+    let words = "timber apply: tracker was given no proof of 1.2.0: ";
+    assert!(line.starts_with(words) && line.contains("503"), "{line}");
+}
+
+/// An apply that ended before it gathered one.
+#[test]
+fn program_proof_of_a_version_with_none_is_not_set_and_nothing_is_said() {
+    let (seen, lines) = proofs_seen(None, &[failed()]);
+    assert_eq!(seen, [None]);
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
 // Requirement: The state inactive names the version before
 
 /// `1.1.0` of `site` replaced, its commits naming `issues`.
@@ -706,7 +800,12 @@ fn program_inactive_names_the_version_before_and_nothing_of_the_new_one() {
     let new = deploy.version.index().to_string();
     let tool = tracker(json!({ "program": ["tracker"] }));
     let state = inactive(Ok(vec!["SHOP-9".parse().unwrap()]));
-    under_env(&[("TIMBER_FILES", "/the/hosts")], || {
+    deploy.version = proven(deploy.version);
+    let host = [
+        ("TIMBER_FILES", "/the/hosts"),
+        ("TIMBER_PROOF", "/the/hosts"),
+    ];
+    under_env(&host, || {
         let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
         telling.tell(&DeployState::Succeeded).unwrap();
         telling.tell(&state).unwrap();
@@ -727,7 +826,8 @@ fn program_inactive_names_the_version_before_and_nothing_of_the_new_one() {
         let is = inactive.var(variable);
         assert_eq!(is, Some(OsStr::new(value)), "{variable}");
     }
-    for variable in ["TIMBER_FILES", "TIMBER_WHY"] {
+    assert!(succeeded.var("TIMBER_PROOF").is_some());
+    for variable in ["TIMBER_FILES", "TIMBER_PROOF", "TIMBER_WHY"] {
         assert_eq!(inactive.var(variable), None, "{variable}");
     }
     for variable in [

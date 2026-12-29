@@ -101,7 +101,6 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::HostKey(HostKey::new(SignerId::new("laptop"), "/no/such/key")),
             Bound::Kms(None),
             Bound::Workflow(None),
-            Bound::Passkey,
         ]
     );
     assert_eq!(
@@ -110,7 +109,6 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::Kms(Some(key())),
             Bound::HostKey(HostKey::verifying()),
             Bound::Workflow(None),
-            Bound::Passkey,
         ]
     );
     assert_eq!(
@@ -119,7 +117,6 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
             Bound::Workflow(None),
-            Bound::Passkey,
         ]
     );
     let main = Signing::Workflow {
@@ -131,13 +128,12 @@ fn the_profile_signing_is_bound_first_and_the_other_verify_only() {
             Bound::Workflow(Some(SignerId::new("main"))),
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
-            Bound::Passkey,
         ]
     );
     let instance = workflow::Instance::public_good();
-    assert_eq!(bind(Some(&host_key), &instance).len(), 4);
-    assert_eq!(bind(Some(&main), &instance).len(), 4);
-    assert_eq!(bind(None, &instance).len(), 4);
+    assert_eq!(bind(Some(&host_key), &instance).len(), 3);
+    assert_eq!(bind(Some(&main), &instance).len(), 3);
+    assert_eq!(bind(None, &instance).len(), 3);
 }
 
 #[test]
@@ -164,16 +160,15 @@ fn a_key_service_host_is_bound_for_publish_signing_as_the_arn() {
     };
     // Asked as another identity, each answers absent, reaching nothing,
     // and names itself: the KMS key first, then the verify-only host key,
-    // the verify-only workflow identity and the passkey profile, which
-    // signs as no one.
-    let [first, second, third, fourth] = binding.seams.signers.as_slice() else {
+    // the verify-only workflow identity and a person's key.
+    let [first, second, third, last] = binding.seams.signers.as_slice() else {
         panic!("{} signers are bound", binding.seams.signers.len())
     };
     for (signer, source) in [
         (first, Kms::source()),
         (second, HostKey::source()),
         (third, workflow::Workflow::source()),
-        (fourth, passkey::Passkeys::source()),
+        (last, person_key::PersonKey::source()),
     ] {
         match signer.sign(&claim, &SignerId::new("laptop")) {
             Err(SeamError::Absent(a)) => {
@@ -302,7 +297,7 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// The given host key's path under the data directory `data`.
+/// The path beside which the given host key's public half lies, under the data directory `data`.
 fn given_key(data: &Path) -> PathBuf {
     data.join("timber/host/signing.key")
 }
@@ -315,7 +310,7 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
     let data = dir.path().join("data");
     let key = given_key(&data);
     fs::create_dir_all(key.parent().unwrap()).unwrap();
-    // A key file no read could open, so a bind that read it would say so.
+    // An earlier timber's file, which a sign refuses: a bind reads none.
     fs::write(&key, "not a key").unwrap();
     fs::set_permissions(&key, fs::Permissions::from_mode(0o000)).unwrap();
     fs::write(public_half(&key), public_line("laptop")).unwrap();
@@ -339,7 +334,6 @@ fn a_host_naming_no_signer_publishes_with_the_given_key_in_the_data_directory_as
             Bound::HostKey(HostKey::given(laptop, &key)),
             Bound::Kms(None),
             Bound::Workflow(None),
-            Bound::Passkey,
         ]
     );
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
@@ -390,7 +384,6 @@ fn a_host_naming_no_signer_binds_both_verify_only_for_every_other_command() {
             Bound::HostKey(HostKey::verifying()),
             Bound::Kms(None),
             Bound::Workflow(None),
-            Bound::Passkey,
         ]
     );
     assert_eq!(names(public.parent().unwrap()), ["signing.key.pub"]);
@@ -414,6 +407,35 @@ fn with_neither_the_data_directory_nor_the_home_a_publish_naming_no_signer_is_ab
             "a publish with no data directory answered {:?}",
             other.err()
         ),
+    }
+}
+
+// Requirement: timber init says where no yes counts for good
+
+#[test]
+fn a_signer_that_signs_no_head_is_said_in_one_line_and_a_host_key_is_not() {
+    let signer = SignerId::new("laptop");
+    let path = PathBuf::from("/key");
+    for signs in [
+        Signing::HostKey {
+            signer: signer.clone(),
+            key: path.clone(),
+        },
+        Signing::Given {
+            signer: signer.clone(),
+            key: path,
+        },
+    ] {
+        assert_eq!(signs_no_head(&signs), None);
+    }
+    for (signing, with) in [
+        (Signing::Kms(key()), "a key in a key service"),
+        (Signing::Workflow { signer }, "a workflow identity"),
+    ] {
+        let said = signs_no_head(&signing).unwrap();
+        assert!(said.contains(with), "{said}");
+        assert!(said.contains("counts, but not for good"), "{said}");
+        assert_eq!(said.lines().count(), 1);
     }
 }
 
@@ -441,7 +463,6 @@ fn a_key_service_alone_signs_through_it_into_the_given_layout_and_makes_no_host_
             Bound::Kms(Some(key())),
             Bound::HostKey(HostKey::verifying()),
             Bound::Workflow(None),
-            Bound::Passkey,
         ]
     );
     let layout = data.join("timber/layout");
@@ -540,6 +561,7 @@ mod own {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }))
         );
     }
@@ -557,6 +579,7 @@ mod own {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }))
         );
     }
@@ -567,7 +590,7 @@ mod own {
         let (key, _) = key_and_public_half(dir.path());
         let claim = Claim {
             subject: Digest::of(b"an index"),
-            kind: ClaimKind::Acceptance,
+            kind: ClaimKind::Provenance,
             revision: Revision::new("4f2a9c1"),
             build: None,
             body: json!({}),
@@ -577,7 +600,7 @@ mod own {
         // Read with the private key gone: the public half alone verifies.
         fs::remove_file(&key).unwrap();
         let mut trusted = own(Some(&signing(&key))).unwrap().unwrap();
-        trusted.kinds = vec![ClaimKind::Acceptance];
+        trusted.kinds = vec![ClaimKind::Provenance];
         let made = HostKey::verifying()
             .verify(&envelope, std::slice::from_ref(&trusted), SignedAs::Claim)
             .unwrap();

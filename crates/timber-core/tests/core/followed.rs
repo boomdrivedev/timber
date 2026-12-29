@@ -10,8 +10,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use serde_json::json;
 use timber_core::{apply, publish, ApplyAsk};
+use timber_fakes::form::tested;
 use timber_fakes::{FakeStore, OneStore, TargetOp};
 use timber_seams::{
     Asker, Branch, BuildId, Cause, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
@@ -20,7 +20,7 @@ use timber_seams::{
     Seams, Signer, SignerId, Store, TargetProfile, Version, Why,
 };
 use timber_verify::followed::{moves_told_by, Bytes, Records};
-use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
+use timber_verify::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
 use crate::world::{self, build_of, version_of, World, HOST, MAKER};
@@ -44,16 +44,16 @@ workflow = "https://github.com/acme/shop/.github/workflows/other.yml@refs/heads/
 kinds = ["verdict"]
 checks = ["lib-docs:make"]
 
-[signers.reviewer]
+[signers.tester]
 ssh = "ssh-ed25519 AAAA"
-kinds = ["review"]
+kinds = ["test"]
 
 [acceptance]
 require = [
   {{ kind = "provenance", signers = ["{HOST}"] }},
   {{ kind = "verdict", check = "lib-pack:make", signers = ["{MAKER}"] }},
   {{ kind = "verdict", check = "lib-docs:make", signers = ["{MAKER}"] }},
-  {{ kind = "review", signers = ["reviewer"] }},
+  {{ kind = "test", signers = ["tester"] }},
 ]
 
 [installations.lib.edge]
@@ -78,14 +78,14 @@ struct AsARegistry {
 fn index_bytes(meta: &IndexMeta) -> Vec<u8> {
     let named = |key: &str, value: &str| (key.to_string(), value.to_string());
     let mut annotations = BTreeMap::from([
-        named(Names::BEFORE.component, meta.component().as_str()),
+        named(names::COMPONENT, meta.component().as_str()),
         named(VERSION, meta.version().as_str()),
     ]);
     annotations.extend(meta.revision().map(|r| named(REVISION, r.as_str())));
     serde_json::to_vec(&ImageIndex {
         schema_version: 2,
         media_type: IMAGE_INDEX.into(),
-        artifact_type: Names::BEFORE.index.into(),
+        artifact_type: names::INDEX.into(),
         manifests: meta
             .artifacts()
             .iter()
@@ -95,8 +95,8 @@ fn index_bytes(meta: &IndexMeta) -> Vec<u8> {
                 size: 7,
                 artifact_type: None,
                 annotations: BTreeMap::from([
-                    named(Names::BEFORE.ecosystem, artifact.meta.ecosystem().as_str()),
-                    named(Names::BEFORE.name, artifact.meta.name().as_str()),
+                    named(names::ECOSYSTEM, artifact.meta.ecosystem().as_str()),
+                    named(names::NAME, artifact.meta.name().as_str()),
                     named(VERSION, artifact.meta.version().as_str()),
                 ]),
             })
@@ -147,14 +147,17 @@ impl Store for AsARegistry {
             None => held,
         })
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.held.bytes_of(digest)
+    }
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.held.versions(ecosystem, name)
     }
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.held.cache_entries()
     }
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.held.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.held.remove_cache_entry(build, listed)
     }
 }
 
@@ -177,8 +180,8 @@ enum Fails {
     /// The verdict of an output's task is by no signer that the
     /// requirement names, so the version lacks the one it asks.
     Verdict,
-    /// The review is missing.
-    Review,
+    /// The test is missing.
+    Test,
 }
 
 /// `lib`'s publisher, `beta` moved there twice, the last to 0.2.0.
@@ -186,6 +189,9 @@ struct Publisher {
     world: World,
     store: AsARegistry,
     policy: String,
+    /// Whether the host is a computer that the policy lists by its key, in
+    /// place of a workflow.
+    by_key: bool,
 }
 
 fn beta() -> ChannelId {
@@ -218,15 +224,35 @@ impl Publisher {
         self.world.fakes.signer.sign(claim, &id).unwrap()
     }
 
+    /// The host signs in a run on `branch`, or by its key where the policy
+    /// lists it by one.
     fn host_runs_on(&self, branch: &str) {
+        if self.by_key {
+            self.world.fakes.signer.by_key(&SignerId::new(HOST));
+            return;
+        }
         let (host, branch) = (SignerId::new(HOST), Branch::new(branch));
         self.world.fakes.signer.in_run(&host, Some(&branch));
     }
 
-    /// `beta` moved as [`Fails`] says.
+    /// `beta` moved as [`Fails`] says, by a workflow.
     fn moved(fails: Fails) -> Publisher {
-        let policy = policy();
+        Publisher::moved_by(fails, false)
+    }
+
+    /// [`Publisher::moved`], built and moved by a computer that the policy
+    /// lists by its key where `by_key`, and each signer that it does not
+    /// name a key's too.
+    fn moved_by(fails: Fails, by_key: bool) -> Publisher {
+        let mut policy = policy();
+        if by_key {
+            let workflow =
+                "workflow = \"https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main\"";
+            assert_eq!(policy.matches(workflow).count(), 1, "{policy}");
+            policy = policy.replace(workflow, "ssh = \"ssh-ed25519 BBBB\"");
+        }
         let mut world = World::with_declared(&policy, world::declarations_of(world::POLICY));
+        world.is_at(Some("https://github.com/acme/shop"));
         world.fakes.target(&TargetProfile::new("fake"));
         let publisher = Publisher {
             store: AsARegistry {
@@ -235,7 +261,13 @@ impl Publisher {
             },
             world,
             policy,
+            by_key,
         };
+        if by_key {
+            publisher.host_runs_on("main");
+            let unnamed = SignerId::new("mallory");
+            publisher.world.fakes.signer.by_key(&unnamed);
+        }
         let world = &publisher.world;
         world.tasks_passed(&["lib-pack"]);
         match fails {
@@ -255,16 +287,10 @@ impl Publisher {
         let published = publish(&publisher.seams(), &history, &world.ask_for("lib")).unwrap();
         let published = published.components.into_iter().next().unwrap().1.unwrap();
         let (version, index) = version_of(&published);
-        if fails != Fails::Review {
-            let review = Claim {
-                subject: index.clone(),
-                kind: ClaimKind::Review,
-                revision: world.head.clone(),
-                build: None,
-                body: json!({}),
-            };
-            let review = publisher.signed(&review, "reviewer");
-            publisher.store.attach(index, &review).unwrap();
+        if fails != Fails::Test {
+            let test = tested(index.clone(), world.head.clone());
+            let test = publisher.signed(&test, "tester");
+            publisher.store.attach(index, &test).unwrap();
         }
 
         publisher.host_runs_on("main");
@@ -325,9 +351,9 @@ impl Publisher {
             to: to.clone(),
             from,
             predecessor: predecessor.clone(),
-            asked_by: None,
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(cause),
+            executor: None,
             policy: Satisfied {
                 revision: self.world.head.clone(),
                 claims: vec![],
@@ -416,18 +442,47 @@ impl Publisher {
     }
 }
 
-/// The move that fails as `fails`, refused by both gatherings with the
-/// same words, and the reason they give.
+/// The move that fails as `fails`, refused by both gatherings, and the
+/// reason they give ([`refused_by_both`]).
 fn both_refuse(fails: Fails) -> Why {
-    let publisher = Publisher::moved(fails);
+    refused_by_both(&Publisher::moved(fails), fails)
+}
+
+/// The words that an apply alone adds where it refuses the policy's move for
+/// who signed it: the command that moves the channel anew is one of the
+/// publishing repository, which a follower does not hold
+/// (installation-apply: The refusal of a policy's move names how the channel
+/// is moved anew). None where another check fails.
+fn moved_anew(fails: Fails) -> Option<String> {
+    let command = match fails {
+        Fails::Signer | Fails::Run => "timber follow 0.2.0 --component lib",
+        Fails::Cause => "timber follow --component lib",
+        _ => return None,
+    };
+    Some(format!(
+        "`{command}`, run by another signer that the policy lists for promotions, moves beta to \
+         0.2.0 anew"
+    ))
+}
+
+/// `publisher`'s move, refused by both gatherings for the same reason and
+/// with the same words, but those that [`moved_anew`] gives the apply; and
+/// the reason.
+fn refused_by_both(publisher: &Publisher, fails: Fails) -> Why {
     let followed = publisher.followed();
     let (applied, asked) = publisher.applied();
-    assert_eq!(followed, applied, "{fails:?}");
     assert!(!asked, "{fails:?}: the target was asked");
-    match followed {
-        Err(timber_seams::SeamError::Refused(refused)) => refused.why,
-        other => panic!("{fails:?}: answered {other:?}, not refused"),
+    let Err(timber_seams::SeamError::Refused(followed)) = followed else {
+        panic!("{fails:?}: answered {followed:?}, not refused")
+    };
+    let mut expected = followed.clone();
+    if let Some(anew) = moved_anew(fails) {
+        assert_eq!(followed.said, None, "{fails:?}");
+        expected.said = Some(anew);
     }
+    let expected = Err(timber_seams::SeamError::Refused(expected));
+    assert_eq!(applied, expected, "{fails:?}");
+    followed.why
 }
 
 #[test]
@@ -437,6 +492,41 @@ fn a_move_with_every_claim_counts_by_both() {
     let (applied, asked) = publisher.applied();
     assert_eq!(applied, Ok(()));
     assert!(asked, "the target was asked nothing");
+}
+
+/// A computer that the policy lists by its key builds the version and moves
+/// `beta` to it: the publisher's own apply reads the landing and counts the
+/// move, and a follower, which holds no history of the branch, refuses it, since
+/// a key proves none.
+#[test]
+fn a_computers_move_is_refused_by_a_follower_that_reads_no_landing() {
+    let publisher = Publisher::moved_by(Fails::Nothing, true);
+    match publisher.followed() {
+        Err(timber_seams::SeamError::Refused(refused)) => assert_eq!(
+            refused.why,
+            Why::LandingUnread {
+                signer: SignerId::new(HOST),
+                branch: Branch::new("main"),
+            }
+        ),
+        other => panic!("the follower answered {other:?}"),
+    }
+    let (applied, asked) = publisher.applied();
+    assert_eq!(applied, Ok(()));
+    assert!(asked, "the target was asked nothing");
+}
+
+#[test]
+fn a_computer_that_the_policy_record_does_not_name_is_refused() {
+    let publisher = Publisher::moved_by(Fails::Signer, true);
+    assert_eq!(
+        refused_by_both(&publisher, Fails::Signer),
+        Why::NotPromoter {
+            channel: beta(),
+            signer: SignerId::new("mallory"),
+            promoters: vec![SignerId::new(HOST)],
+        }
+    );
 }
 
 #[test]
@@ -489,11 +579,11 @@ fn a_version_lacking_a_verdict_is_refused_alike() {
 }
 
 #[test]
-fn a_version_lacking_a_review_is_refused_alike() {
+fn a_version_lacking_a_test_is_refused_alike() {
     assert!(matches!(
-        both_refuse(Fails::Review),
+        both_refuse(Fails::Test),
         Why::Wanting {
-            kind: ClaimKind::Review,
+            kind: ClaimKind::Test,
             ..
         }
     ));

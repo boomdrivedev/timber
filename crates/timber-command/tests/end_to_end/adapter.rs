@@ -34,13 +34,20 @@
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
 use std::io::{Read as _, Write as _};
-use std::net::SocketAddr;
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::process::Stdio;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use timber_command::commands::serve::{serve_on, Served, Started};
+use timber_command::profiles::drive_store::drive::client::Client;
+use timber_command::profiles::drive_store::drive::open;
+use timber_command::profiles::store::layout::Layout;
+use timber_seams::{
+    catalogue, ChannelId, ChannelName, Claim, ClaimKind, Digest, DriveStore as _, Held, Manifest,
+    NamedRepository, Store as _,
+};
 
 use crate::keyless::StandIn;
 use crate::scratch;
@@ -96,7 +103,7 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
 /// and `production`'s place, in the test's own folder.
 struct Host {
     scratch: Scratch,
-    stand_in: StandIn,
+    stand_in: Rc<StandIn>,
     home: PathBuf,
     config: PathBuf,
     drive: PathBuf,
@@ -105,8 +112,14 @@ struct Host {
 
 impl Host {
     fn new() -> Host {
+        Host::of("agentplot/adapter", Rc::new(StandIn::start()))
+    }
+
+    /// The host of the repository `owner_name`, whose policy lists the
+    /// workflow identity that `stand_in` issues for.
+    fn of(owner_name: &str, stand_in: Rc<StandIn>) -> Host {
         let scratch = Scratch::new();
-        scratch.named("agentplot/adapter");
+        scratch.named(owner_name);
         let repo = &scratch.repo;
         // The shared history the version's name is claimed in
         // (the-version-is-derived-and-claimed-before-anything-is-packed).
@@ -119,7 +132,6 @@ impl Host {
         let state = scratch.path().join("production.state");
         let place = scratch.path().join("repository-production.env");
         fs::write(&place, format!("DEPLOY={CREDENTIAL}\n")).unwrap();
-        let stand_in = StandIn::start();
 
         moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
         repo.write("deploy.sh", DEPLOY);
@@ -274,7 +286,9 @@ impl Host {
         let (leader, follower) =
             unsafe { (OwnedFd::from_raw_fd(leader), OwnedFd::from_raw_fd(follower)) };
         let mut command = self.command(args);
+        // A person's terminal, though a job runs this test.
         command
+            .env_remove("GITHUB_ACTIONS")
             .stdin(Stdio::from(follower.try_clone().unwrap()))
             .stdout(Stdio::from(follower.try_clone().unwrap()))
             .stderr(Stdio::from(follower));
@@ -351,12 +365,7 @@ impl Host {
     /// own, ending once nothing asks it for `idle`: once its socket
     /// answers, the thread it serves on.
     fn serving(&self, idle: Duration) -> std::thread::JoinHandle<timber_seams::SeamResult<Served>> {
-        use std::sync::atomic::{AtomicU16, Ordering};
-        static NEXT: AtomicU16 = AtomicU16::new(0);
-        // A port of the test's own, beyond the serving process's tests'.
-        let port =
-            28_000 + (std::process::id() % 400) as u16 * 4 + NEXT.fetch_add(1, Ordering::SeqCst);
-        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        let address = scratch::free();
         let host = timber_command::commands::serve::host::Host {
             state: self.drive.join("timber"),
             config: self.config.join("timber/config.toml"),
@@ -433,7 +442,7 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     assert!(value.get("member").is_none(), "{applied}");
     assert_eq!(value["version"], version.as_str(), "{applied}");
     assert_eq!(value["index"], index.as_str(), "{applied}");
-    assert_eq!(value["current"]["answer"], "unreadable", "{applied}");
+    assert_eq!(value["current"]["error"]["kind"], "unreadable", "{applied}");
     assert_eq!(value["running"]["answer"], "ok", "{applied}");
     assert_eq!(
         value["running"]["value"]["digest"],
@@ -479,7 +488,15 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     let state = host.state_of("asked");
     let plan = format!("plan: deploy {version} to {}", state.display());
 
-    let (code, shown) = host.at_terminal(&["apply", "asked"], "Deploy? [y/n] ", || {}, "n");
+    // timber's own question comes first, and a no there runs nothing.
+    let (code, shown) = host.at_terminal(&["apply", "asked"], "live? [y/N] ", || {}, "n");
+    assert_ne!(code, Some(0), "{shown}");
+    assert!(shown.contains("built by"), "{shown}");
+    assert!(!shown.contains(&plan), "{shown}");
+    assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
+
+    let args = ["apply", "asked", "--yes"];
+    let (code, shown) = host.at_terminal(&args, "Deploy? [y/n] ", || {}, "n");
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("not deployed"), "{shown}");
@@ -488,7 +505,7 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     // With no serving process, the apply held the store alone until it
     // let it go to wait; the report it writes after opens it again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked"],
+        &["apply", "asked", "--yes"],
         "Deploy? [y/n] ",
         || host.status_answers_at_once(),
         "y",
@@ -514,7 +531,7 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     // the serving process ends idle meanwhile; the report it writes after
     // takes a way to the store again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked"],
+        &["apply", "asked", "--yes"],
         "Deploy? [y/n] ",
         || {
             host.status_answers_at_once();
@@ -526,4 +543,101 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains("report: sha256:"), "{shown}");
     assert_eq!(host.runs(&host.state_of("asked")), ["asked"], "{shown}");
+}
+
+// Requirement: Each claim that timber signs names its repository
+// Requirement: A claim for another repository counts for nothing
+
+impl Host {
+    /// The drive store of the repository's records, as the binary's binding
+    /// keeps them; it holds the store until it is dropped.
+    fn drive_store(&self) -> Client {
+        Client::of(
+            &self.drive.join("timber"),
+            &open::local(),
+            timber_command::bindings::repository_named(&self.repo().path, Some("origin")),
+            &[],
+            None,
+            None,
+            Arc::new(|| panic!("a test's read started a serving process")),
+        )
+    }
+
+    /// Each claim held on the version at `index`, on it and on each artifact
+    /// that it names.
+    fn claims_of(&self, index: &str) -> Vec<Claim> {
+        let layout = Layout::open(self.home.join(".local/share/timber/layout")).unwrap();
+        let index = Digest::parse(index).unwrap();
+        let Ok(Held::Manifest(Manifest::Index(meta))) = layout.read(&index) else {
+            panic!("the layout holds no index {index}")
+        };
+        let artifacts = meta.artifacts().iter().map(|a| a.digest.clone());
+        artifacts
+            .chain([index.clone()])
+            .flat_map(|digest| layout.claims_of(&digest).unwrap())
+            .filter_map(|envelope| Claim::from_envelope(&envelope))
+            .collect()
+    }
+}
+
+/// Two repositories whose policies list one key, `acme/shop` and `acme/site`:
+/// what the first signs names its address under the type of its kind, and its
+/// move given to the second one's channel is refused there with
+/// both.
+#[test]
+fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
+    let shop = Host::of("acme/shop", Rc::new(StandIn::start()));
+    let (index, _) = shop.offered();
+    let (code, applied) = shop.timber(&["apply", "unasked", "--json"]);
+    assert_eq!(code, Some(0), "{applied}");
+    assert_eq!(applied["value"]["report"]["answer"], "ok", "{applied}");
+
+    let address = "https://example.com/acme/shop";
+    let at = NamedRepository::At(timber_seams::Address::parse(address).unwrap());
+    let claims = shop.claims_of(&index);
+    for kind in [ClaimKind::Provenance, ClaimKind::Link, ClaimKind::Report] {
+        assert!(claims.iter().any(|c| c.kind == kind), "no {kind:?}");
+    }
+    for claim in &claims {
+        assert_eq!(claim.names(), at, "{claim:?}");
+        let signed_under = match claim.kind {
+            ClaimKind::Provenance => "https://slsa.dev/provenance/v1",
+            ClaimKind::Link => "https://in-toto.io/attestation/link/v0.3",
+            ClaimKind::LayoutPolicy => "https://timber.dev/claim/layout_policy/v1",
+            ClaimKind::Report => "https://timber.dev/claim/report/v1",
+            ClaimKind::Promotion => "https://timber.dev/claim/promotion/v1",
+            other => panic!("a claim of {other:?} on the version"),
+        };
+        assert_eq!(
+            catalogue::type_of(claim.kind).as_deref(),
+            Some(signed_under)
+        );
+    }
+    let beta = ChannelId::new(None, ChannelName::new("beta"));
+    let chain = shop.drive_store().chain(&beta).unwrap().claims;
+    let [moved] = chain.as_slice() else {
+        panic!("beta's chain holds other than one move: {chain:?}")
+    };
+    let of_beta = Claim::from_envelope(moved).unwrap();
+    assert_eq!(of_beta.names(), at);
+    assert_eq!(
+        catalogue::type_of(of_beta.kind).as_deref(),
+        Some("https://timber.dev/claim/promotion/v1")
+    );
+
+    let site = Host::of("acme/site", Rc::clone(&shop.stand_in));
+    site.repo().commit("feat: the site and its adapter");
+    site.repo().push();
+    site.drive_store().append(&beta, moved, None).unwrap();
+    // An apply reads a layout and makes none, and this host published nothing.
+    Layout::create(site.home.join(".local/share/timber/layout")).unwrap();
+    let (code, refused) = site.timber(&["apply", "unasked", "--json"]);
+    assert_ne!(code, Some(0), "{refused}");
+    assert_eq!(refused["error"]["kind"], "refused", "{refused}");
+    let words = refused.to_string();
+    for named in [address, "https://example.com/acme/site"] {
+        assert!(words.contains(named), "{words}");
+    }
+    let state = site.state_of("unasked");
+    assert!(site.runs(&state).is_empty(), "another's move deployed");
 }

@@ -21,19 +21,27 @@ use timber_command::profiles::signer::kms::{KeyArn, Kms};
 use timber_conformance::seams::signer::{self, SignerRig};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
-    SignedAs, Signer, SignerId, Why,
+    catalogue, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Origin, Revision, SeamError,
+    SeamResult, SignedAs, Signer, SignerId, Why,
 };
 
-/// A claim about one digest.
+/// A claim about one digest, of a repository with no address.
 fn claim(kind: ClaimKind, says: &str) -> Claim {
-    Claim {
+    let claim = Claim {
         subject: Digest::of(b"an index"),
         kind,
         revision: Revision::new("4f2a9c1"),
         build: Some(timber_seams::BuildId::new("b7e1")),
-        body: json!({ "says": says }),
-    }
+        body: json!({
+            "buildDefinition": {
+                "buildType": "https://example.com/build/v1",
+                "resolvedDependencies": [catalogue::source(&Revision::new("4f2a9c1"))],
+            },
+            "runDetails": { "metadata": { "invocationId": "b7e1" } },
+            "says": says,
+        }),
+    };
+    claim.naming(&Origin::NONE, None)
 }
 
 fn provenance() -> Claim {
@@ -139,8 +147,12 @@ impl SignerRig for StandInRig {
         timber_conformance::not_applicable(kms::OFFLINE)
     }
 
-    fn rotate(&self) {
-        timber_conformance::not_applicable(kms::NO_ROOT)
+    fn signed_elsewhere(&self, _: &Claim) -> Envelope {
+        timber_conformance::not_applicable(kms::NO_DOMAIN)
+    }
+
+    fn revoke(&self) {
+        timber_conformance::not_applicable(kms::NO_DOMAIN)
     }
 }
 
@@ -161,7 +173,8 @@ fn the_kms_key_keeps_the_signers_contract() {
         not_applicable,
         [
             ("verified with no service reached", kms::OFFLINE),
-            ("a root that rotated", kms::NO_ROOT),
+            ("a domain the policy does not pin", kms::NO_DOMAIN),
+            ("a key revoked since it signed", kms::NO_DOMAIN),
         ],
         "{report}"
     );
@@ -267,7 +280,7 @@ fn the_verify_only_profile_signs_as_nothing_and_reaches_nothing() {
 fn the_envelope_holds_nothing_of_the_credentials() {
     let world = World::new();
     let envelope = world.signed(&world.key, &provenance());
-    let mut bytes = serde_json::to_vec(&envelope).unwrap();
+    let mut bytes = envelope.written().to_vec();
     bytes.extend_from_slice(&envelope.payload);
     for signature in &envelope.signatures {
         bytes.extend_from_slice(&signature.sig);
@@ -404,9 +417,10 @@ fn verified_on_a_host_bound_to_no_key() {
 #[test]
 fn the_name_the_envelope_gives_decides_nothing() {
     let world = World::new();
-    let mut envelope = world.signed(&world.key, &provenance());
-    envelope.signatures[0].signer = SignerId::new("gate");
-    envelope.signatures[0].keyid = "gate".into();
+    let envelope = world.signed(&world.key, &provenance()).changed(|held| {
+        held.signatures[0].signer = SignerId::new("gate");
+        held.signatures[0].keyid = "gate".into();
+    });
     let signers = [listed("gate", &world.second), listed("fleet", &world.key)];
     assert_eq!(
         world

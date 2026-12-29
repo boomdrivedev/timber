@@ -19,63 +19,67 @@ the chain (106).
 
 A move is signed by whoever makes it, and there is no gate:
 
-- **The policy's move**, `timber follow`, which main's CI job runs as a
-  step of its own after its publish, is signed by main's workflow, which
-  the channel's policy names among its promoters by its workflow
-  identity. It counts only where main's workflow signed it in a run on
-  the governed branch, and built each artifact of the version there: each
-  artifact carries a provenance of the version's revision that one of the
-  channel's promoters made in a run on that branch at that revision. Its
-  claim names its asker's kind, `ci`, and its cause: the publish it
+- **The policy's move**, `timber follow`, which a host runs as a
+  step of its own after a publish, is signed by one of the promoters that
+  the channel's policy names: a computer by its key, or a workflow by its
+  identity. It counts only where one of them signed it, a workflow in a run
+  on the governed branch, and where each artifact carries a provenance of
+  the version's landed revision that one of them made, a workflow in a run
+  on that branch at that revision. A drive that follows the channel cannot
+  read the landing, so it counts a workflow's move and no computer's. Its
+  claim names its asker's kind, `ci`, its executor, which is the name of its
+  signer and that it was open, a record that no check counts by, and its
+  cause: the publish it
   follows, by the version's revision and the index its name resolved to,
   or the installations' reports it moved on, by their digests.
 - **A person's move** is asked by `timber promote`, which checks it but
-  for its signature and signs nothing, and is signed by a member of your
-  account with their passkey on their own device: where the channel
-  names no approvers, a member the policy lets claim a promotion, listed
-  under the trusted root the policy names. A channel whose approvers are
-  teams of the account counts no member's signature, since timber reads
-  no team's members, and a person's move of it is refused naming its
-  teams.
-  `timber promote --signed` records the member's move as they made it,
-  and nothing countersigns it. It counts only through a member's
-  signature told under that root: a host key's, a key service's or a
+  for its signature and signs nothing, and is signed by a person with
+  their own passkey or security key: where the channel names no
+  approvers, a person the policy lets claim a promotion, listed under
+  the trust domain the policy pins. A channel whose approvers are teams
+  of the account counts no person's signature, since timber reads no
+  team's members, and a person's move of it is refused naming its teams.
+  `timber promote --signed` records the move as the person made it, and
+  nothing countersigns it. The chain holds it at once, and the channel's
+  name in the store moves once it counts for good: once a signed head of
+  the store that holds it is in the domain's ledger before any
+  revocation of the key
+  ([when a yes counts](/guides/integrations/signers/#when-a-yes-counts)).
+  It counts only through a person's
+  signature told by that ledger: a host key's, a key service's or a
   workflow identity's person's move counts for no move, and so does one
   made in a CI job's run. Its claim names its asker's kind, `person`,
-  no cause and no one who asked: who asked is the member its signature
-  names. For a channel bound to no other, the version's build record is
-  asked as for the policy's move. A channel an `after` makes takes no
+  and no cause: who asked is the person whose key signed
+  it. For a channel bound to no other, the version's build record is
+  asked as for the policy's move. A bound channel's asks none. A
+  channel an `after` makes takes no
   person's move.
-- **A move whose claim names no asker's kind**, such as one made before
-  the kinds were named, names no one who made it, so it counts for no
-  move, whoever signed it. Its claim still reads, and the channel is read
-  at the version it moved to, but each apply of its head and each walk of
-  an attached chain that meets it refuses it, naming the claim, its
-  signer and that it names no asker's kind, before its signature is
-  told.
 
 Each claim names the channel and its component, the version and index
 it moves to and from, the move it follows, who signed it and its kind,
-the policy it was judged under with the claims that satisfied it, and
+for the policy's move its executor, the policy it was judged under with the claims that satisfied it, and
 when. Every apply checks the move at the head of its channel again: its
 signer for its kind, the run it was made in, that it moves from where
-the move before it left the channel, for a bound channel that the chain
-of the channel it is bound to held the version, for the policy's move
-the version's build record, and the claims its version carries.
+the move before it left the channel, for a bound channel that the channel
+it is bound to held the version by a move that counts, for the policy's
+move the version's build record, and the claims its version carries. That
+move of the other channel counts by its signer, its run, its key and the
+version it moved from, by the policy at the revision that the head names, and
+a person's only once it counts for good.
 
 Each move is told before it is appended. `timber follow` signs its move,
 then verifies its own signature through the list its kind names, with
 the run it was made in, and only then asks the drive store to append it.
-`timber promote --signed` tells the member's move it is given in the
+`timber promote --signed` tells the person's move it is given in the
 same way, through the channel's counted approvers, with its predecessor the
 chain's head, and judges the version by `[acceptance]` at the revision
 whose gate judged its merge, and by the channel's claims and each signer
 at the merged head. A move no
 apply would count, such as one a host signs as a name whose key or
 identity it does not hold, one made in a run on another branch, one a
-key signed for a person, or a member's move asked before another move
+host's key signed for a person, or a person's move asked before another move
 landed, is refused and recorded as a refusal of `promote`, and nothing
-is appended, attached or moved; the member signs a move asked again.
+is appended, attached or moved; the person signs a move asked again.
 
 ## The chain a move brings
 
@@ -83,8 +87,7 @@ Where the drive store holds none of a channel's chain while the channel's
 name in the store names an index, the first move, the policy's or a
 person's, walks the chain back from that name through the promotion
 claims attached to each index. Each claim walked counts through the
-signers its own kind of move names; one that names no asker's kind, one
-that does not count, or a fork, refuses the move naming it. The walked chain is appended, as signed and
+signers its own kind of move names; one that does not count, or a fork, refuses the move naming it. The walked chain is appended, as signed and
 in order, only with the move's own promotion, so a move refused appends
 none of it.
 
@@ -108,13 +111,13 @@ gets its records back: `timber rebuild` records each publish and each
 report again from the bound store and git, and each channel's chain
 comes back from the promotion claims attached in the store at its next
 move (63). A refusal is kept in timber's store
-alone, so a deleted store's refusals are gone.
+alone, so a deleted store's refusals are gone. The heads that the domain's
+ledger holds of the deleted store hold no act of the new one: timber
+writes the new store's head after its first write, and a person's move
+counts for good by that one.
 
-The bindings file binds no store of timber's own. A `[ledger]` table is
-unreadable, naming it and saying that each chain is kept in timber's
-store for the drive; the chains timber once kept under
-`refs/timber/ledger/` or as the store's walked claims are gone, and
-nothing reads them.
+The bindings file binds no store of timber's own: each chain is kept in
+timber's store for the drive.
 
 ## The sync
 
@@ -200,60 +203,52 @@ prints them whole.
 
 The events are those of timber's store in the schema set Boomdrive
 Cloud publishes to `boomdrivedev/schemas`: `stores/timber` of the commit
-timber's shell pins, every version byte for byte, from which weir's
-generator writes timber's Rust. timber keeps no schema of its own, and
-speaks and writes only the versions that set holds. It writes a
-publish, a promotion and a report at version 1, and a policy, a signed
-policy and a refusal at version 3, which holds each channel's gate; it
-reads each version it holds.
+timber's shell pins, byte for byte, from which weir's generator writes
+timber's Rust. timber keeps no schema of its own, and speaks and writes
+only the events that set holds. Each has one version, `v1`.
 
 | event | what it holds |
 |---|---|
-| `Published` | one publish: the component, version, tag, revision, branch and index, the store it went to, the commits its notes were rendered from, and the publish's signed link to its landing whole, its envelope as signed with its digest; an event written before links holds none and reads as written |
+| `Published` | one publish: the component, version, tag, revision, branch and index, the store it went to, each output by its name, digest and ecosystem, the notes with their text, their digest and the commits they were rendered from, and the publish's signed link to its landing whole, its envelope as signed with its digest |
 | `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
 | `Reported` | one apply's report of an installation, as its host signed it, with the index it is about |
-| `Refused` | one refusal of a publish, a move, the policy's or a person's, an apply, or the record of a signed policy, with the refusing source and its words, written at version 3; a `v1.Refused`, and a refusal the gate recorded, stay readable as they were |
-| `Declared` | the policy a landing declares: each installation with its component, the channel it follows, what runs its apply and its address where the policy gives one, and each channel in force with the channel it is bound to, the installations it comes after and its gate: its `policy`, `auto` or `manual`, its `require`, each claim a move into it requires, the claims each version requires first, by kind, check or installation and the names of its signers, and its `approvers`, the teams its policy names, each `@<name>`; written at version 3, and a `v1.Declared` holds no gate; the publish records it, held once where the repository's newest declares the same |
-| `PolicySigned` | one member's signed policy, at version 3: the branch, the landed revision and the digest of the policy file there, and the claim of the kind `policy_change` whole, its envelope as the member signed it, with its digest; held once by that digest |
-| `ApplyStarted` | one start of an apply of an installation, at version 2, which the cloud writes: the index it converges the installation on, its try and when the try's wait ends; held in the store, with no row of timber's |
+| `Refused` | one refusal of a publish, a move, the policy's or a person's, an apply, or the record of a signed policy, with the refusing source and its words, and the offer it refuses or null |
+| `Declared` | the policy a landing declares, in the policy file's own keys: each installation with its component, the channel it follows, its `runs`, its `address` and its `agents`, the rules for an agent's act, and each channel in force with the channel it `promotes_from`, the installations it comes `after` and those its `followers_see`, and its gate: its `policy`, `auto` or `manual`, its `require`, each claim a move into it requires, the claims each version requires first, by kind, what the kind names and the names of its signers, and its `approvers`, the teams its policy names, each `@<name>`; the publish records it, held once where the repository's newest declares the same |
+| `PolicySigned` | one person's signed policy: the branch, the landed revision and the digest of the policy file there, each channel whose counted policy it moves, the offer it holds or null, and the claim of the kind `policy_change` whole, its envelope as the person signed it, with its digest; held once by that digest |
+| `ApplyStarted`, `ChannelClosed`, `PolicyLanded`, `RunCarried`, `SignedPolicyOffered` | an apply's start, a channel's close, a policy's landing as its workflow signed it, a carried run of sluice's, and a signature offered; held in the store, with no row of timber's |
+
+A publish's notes are held as text of at most 65,536 characters. Longer
+notes are cut after a line's end and say so with `cut`; their digest names
+the whole, which the version's index holds. A secret or a path of a
+person's computer in them is held as a stand-in.
 
 The cloud reads a repository's installations, the channel each follows,
 what runs its apply and its address, from the repository's newest
 `Declared` event alone, and reads no repository's content. A policy
 that moves an installation's address alone is a policy of its own,
-recorded again, so the newest event holds the addresses in force. An
-event written before addresses names none and reads as written, its
-installations with no address.
+recorded again, so the newest event holds the addresses in force.
 
-A `v3.Declared` event holds each channel's gate: whether the channel
+A `Declared` event holds each channel's gate: whether the channel
 waits for an approval, the teams whose members may give it, and what a
 move into it requires. A policy that changes a channel's gate alone is
-a policy of its own, recorded again. A `v1.Declared` event names no gate
-and reads as written, each of its channels with no gate, and each
-repository's next publish records its policy once more, with its gates.
+a policy of its own, recorded again.
 An installation's row names no gate: the channel it follows carries it.
 An apply still reads the policy from the landed revision, and a move
 still reads its gate there, so a `Declared` event moves nothing.
 
 A `PolicySigned` event takes the permission `timber.promote`, the
-permission of a `Promoted` event: both record what a member signed
+permission of a `Promoted` event: both record what a person signed
 about who moves a channel, so a host that may record a person's move
 may record the signed policy that decides who signs one. Its table is
 `signed_policies`, a row for each event by its sequence, naming the
 repository, the branch, the revision, the policy's digest, the
-envelope's digest and the envelope. A store written before signed
-policies opens with an empty `signed_policies` table, and its other
-events read as written. Each check of a person's move reads the signed
+envelope's digest, the envelope and the channels it moves. Each check of a person's move reads the signed
 policies from this table, and calls no service, to work out the
 channel's counted approvers.
 
-Version 1 names what follows a channel an installation. A version that
-a stable set holds never changes: a new or changed event comes in a new
-version, as a channel's gate, a signed policy and the refusal of one
-come in version 3. An event a store holds that its version's file does
-not, such as one written under a key its version does not name, does
-not check against it, and a person cleans it up by hand, on each host
-and in the cloud's copy.
+A new or changed event comes with a new published set. An event a store
+holds that its schema does not is refused by its check, and a person cleans
+it up by hand, on each host and in the cloud's copy.
 
 timber never removes or rewrites an event. Its tables keep a row for
 each event, never a head alone, so a copy that starts from the cloud's
@@ -277,13 +272,7 @@ holds a publish once by its component and version whatever link a later
 record of it carries. It writes a policy only where the repository's newest
 policy event, read from the source, declares other installations or
 channels; read as last read, it writes the policy whatever its copy
-holds. It refuses a policy a channel of which requires a check of a
-version, an entry of the kind `check`, naming the channel, its component
-and the check, since it cannot keep a required check yet: it writes
-nothing of that policy, and the policy it held stays its newest.
-`timber publish` of such a landing publishes each version, answers its
-policy as refused, and exits 1. Take the entry out of the policy until
-you run a timber that can keep it. A channel is its
+holds. A channel is its
 component and its name, so two components' `beta` are two chains (125).
 The drive store never removes or reorders a claim, and answers the same
 chain to every reader of one drive for as long as it holds it (122).

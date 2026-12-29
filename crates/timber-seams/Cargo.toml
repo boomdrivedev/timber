@@ -12,6 +12,10 @@ semver = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# Reads a git remote as the repository's address.
+url.workspace = true
+# Reads a soak time and an access as lengths of time.
+weir-duration.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

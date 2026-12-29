@@ -26,7 +26,7 @@ names the profiles a host binds.
   The [stores](/guides/integrations/stores/) guide lists them.
 - **A signer you hold.** A key in a key service your host's cloud
   identity may use and never export, a key file on the host as sluice's
-  signers keep theirs, or, in main's CI job, the job's own workflow
+  signers keep theirs, or, in a workflow's job, the job's own workflow
   identity, a short-lived certificate Sigstore issues for it at each
   signature. The [signers](/guides/integrations/signers/)
   guide says which fits where.
@@ -34,17 +34,19 @@ names the profiles a host binds.
   revision says what the repository publishes and through which
   projections, the signers and what each may claim, what each audience
   requires, the channels, and the installations with their targets.
-- **Moves signed by whoever makes them.** There is no gate: main's CI
-  job runs `timber follow` as a step of its own after `timber publish`,
-  moving `beta` signed by main's workflow identity, which the policy
-  names among its promoters, only for a version main's workflow built;
-  and a member of your account signs the move of `stable` that
-  `timber promote` asks with their passkey, a member the policy lets
-  claim a promotion under the root it names, and `timber promote
+- **Moves signed by whoever makes them.** There is no gate: a
+  host that signs as one of `beta`'s promoters, a computer of your own or
+  a workflow, runs `timber follow` as a step of its own after `timber
+  publish`, moving `beta` only to a landed version that one of the
+  promoters built;
+  and a person signs the move of `stable` that `timber promote` asks
+  with their own passkey or security key, a person the policy lets claim
+  a promotion under the trust domain it pins, and `timber promote
   --signed` records it.
   No key on a host stands for a person.
-  Every apply checks the move it runs. A machine an agent runs on writes
-  the cache and quarantine, and moves no channel.
+  Every apply checks the move it runs. A machine whose key the policy
+  does not let claim a promotion writes the cache and quarantine, and
+  moves no channel.
 - **sluice beside it.** timber reads sluice's refs for the landed
   revision and its signed verdicts; sluice does not know timber exists.
   A branch sluice does not run is landed by its history alone, with no
@@ -69,13 +71,12 @@ with any file reader (118). A host needs none: the file is for pointing
 a host at a registry or a key service. It names the store, the landing
 and the signer, and nothing the repository binds (92). It names no store of
 timber's own records: those are timber's store for the command's drive
-(see [timber's store](/guides/integrations/ledgers/)), and a
-`[ledger]` table, which once named a git ref or the store's claims, is
-gone and is unreadable, naming it. It names no gate either: a `[gate]`
-table is unreadable, naming it, since no gate accepts a version. And it
-names no credential: a `[credentials]` table is unreadable, naming
-SecretSpec, through which an apply gets each one from
-[its installation's own place](#each-installations-credentials):
+(see [timber's store](/guides/integrations/ledgers/)). It names no
+gate, since no gate accepts a version. And it names no credential: an apply
+gets each one through SecretSpec from
+[its installation's own place](#each-installations-credentials). A table
+that the file does not bind is unreadable, naming it and the tables that
+the file binds:
 
 ```toml
 [store]
@@ -91,7 +92,7 @@ signer = "laptop"
 key = "~/.config/timber/signing"
                                  # or a key in AWS KMS, C.7, alone:
                                  # kms = "arn:aws:kms:<region>:<account>:key/<key id>"
-                                 # or, in main's CI job, its workflow identity, C.9:
+                                 # or, in a workflow's job, its workflow identity, C.9:
                                  # signer = "main"
                                  # workflow = "github-actions"
 
@@ -129,9 +130,9 @@ to the given ones (118):
   nothing written, and a drive an account's `host.toml` names syncs
   through Boomdrive Cloud.
 - **The signer**: for a publish, a follow or an apply, the
-  host key at
-  `timber/host/signing.key` under the same data directory, made by the
-  first claim it signs, its public half beside it as `signing.key.pub`,
+  host key that timber makes for the first claim it signs and keeps in the
+  system's key store, the macOS keychain or a Linux user's `systemd-creds`,
+  its public half at `timber/host/signing.key.pub` under the same data directory,
   signing as the host's short name, which that public half fixes (C.8;
   see [signers](/guides/integrations/signers/)). Every other
   command signs nothing, `timber promote` among them.
@@ -230,7 +231,8 @@ the repository's own refs. An empty file is no file.
   at each signature and kept nowhere (64). A table naming `kms` with
   `signer` or `key` is refused, naming `[signing]`.
 - `[signing]` with `signer` and `workflow = "github-actions"` is a
-  GitHub Actions job's workflow identity, for main's CI job: each claim
+  GitHub Actions job's workflow identity, for a job of a workflow that
+  the policy names: each claim
   and each move is signed as `signer` with a certificate Sigstore issues
   for the job's ID token, asked at that signature, and the table names
   no key (C.9). `workflow` reads `github-actions` alone, needs a
@@ -251,28 +253,27 @@ the repository's own refs. An empty file is no file.
   policy lists, makes no key, and needs only a copy of the layout and a
   clone of the repository. Every host binds every signer profile, the
   one its `[signing]` names signing and the others verify-only, the
-  passkey profile last, so it tells a host key's, a KMS key's, a
-  workflow identity's and a member's claims alike; a workflow identity's
-  and a member's reaching no service. No `[signing]` names a member: a
-  `passkey` key in it is refused, naming the file and `[signing]`, since
-  a member signs on their own device.
+  profile of a person's key last, so it tells a host key's, a KMS key's,
+  a workflow identity's and a person's claims alike. A workflow
+  identity's reaches no service, and a person's asks the ledger of the
+  domain the policy pins, as this host holds it. No `[signing]` names a
+  person: a `passkey` key in it is refused, naming the file and
+  `[signing]`, since a person signs with their own key.
 - `timber follow` signs with the host's `[signing]`, or the given key
   where the file names none, and appends to the chain in timber's store
   for the drive; `timber promote` signs nothing, neither `[signing]` nor
-  the given key read for it, and appends only the move a member signed;
-  neither makes the layout. Main's CI job runs `timber follow <version>`
+  the given key read for it, and appends only the move a person signed;
+  neither makes the layout. A host that signs as one of the channel's
+  promoters runs `timber follow <version>`
   after `timber publish`, as a step of its own, and `timber follow` with
   no version where a channel an `after` makes is to move; a person asks
-  with `timber promote`, signs with their passkey, and records with
+  with `timber promote`, signs with their own key, and records with
   `timber promote --signed`. No ref under
   `refs/timber/ledger/`, which held a chain before the store did, is
   read or written.
-- `[credentials]` binds nothing, and a file that holds one is unreadable,
-  saying so, for every command, since a file that seemed to work would
-  apply with no credential. Keep each credential in the place of the
-  installation that uses it, under the SecretSpec name its target gives,
-  as [each installation's credentials](#each-installations-credentials)
-  says, and remove the table and the files it named.
+- The file binds no credential. Keep each in the place of the installation
+  that uses it, under the SecretSpec name its target gives, as
+  [each installation's credentials](#each-installations-credentials) says.
 - The build and the projections are the repository's to bind, not the
   host's: moon is the build, and the policy file names each output's task
   and the projection that packs it. A `[build]` or `[projections]` table
@@ -435,22 +436,6 @@ A credential needs to write only where its job writes:
 So a credential scoped to one component's repository makes that
 component's versions and moves its channels and no other component's.
 
-#### A store from before
-
-A store written before each repository kept its own root keeps every
-byte it holds, and nothing carries it (record 0041):
-
-- **Read by nothing now:** its undeclared component's version and
-  channel tags in the root itself; its declared components'
-  repositories, `<root>/<component>`; its cache, `<root>/cache/<build>`,
-  where an entry gone is a build again (54); and the claims held in the
-  root alone.
-- **Where they were:** its artifact names, `<root>/artifact/…`, which a
-  consumer still resolves; their claims stay where they were written.
-- **Before following anything there**, a host binds a new root, or
-  publishes and promotes again under the old one, so each version's
-  names, channels and claims are written where they are read now.
-
 #### When a repository moves
 
 A repository renamed or moved to another owner gets a new remote
@@ -481,6 +466,45 @@ address, and every checkout following it binds a new root (C.1; record
   whose entry the new root lacks, after the carry is done; the pool's
   next run pushes to the new root, and the publish after it goes on
   (54, 135).
+
+- **What the old address signed counts still.** A claim that names the
+  earlier address counts where timber's store for the drive holds a link or
+  a move that names it, under the root that the address ends in. So each
+  channel keeps its version, an apply of it counts, and the next move names
+  the new address. A channel's follower, and a layout on another drive,
+  can't see that store: publish the version again under the new address, and
+  move the channel to it, for them to take it.
+
+#### The repository that each claim names
+
+Each claim that timber signs names its repository's address and its
+component ([signers](/guides/integrations/signers/#what-each-claim-names)),
+so what one key signs for one project counts for nothing in another.
+
+- **Write the forge's own host in the remote.** The address is the landing's
+  remote as the checkout's git configuration writes it, and each checkout of
+  the repository signs the same one: `https://github.com/acme/shop.git` or
+  `git@github.com:acme/shop.git`. An SSH alias, as in
+  `git@work:acme/shop.git`, names the host `work`, so its claims are another
+  repository's. A mirror that git's `insteadOf` puts in the address's place
+  changes nothing.
+- **A version with no address moves no channel.** A repository with no
+  remote still publishes, for a trial on one computer. Give the repository
+  its remote and publish the version again at the same revision: timber
+  signs each claim again beside the one there, and channels take it.
+
+A refusal over the names gives the claim's digest and kind, what it names
+and what it was read for:
+
+| The claim | What to do |
+| --- | --- |
+| names the repository `<address>`, and it was read for another | It was made for the other project, or in a checkout whose remote is written another way. Correct the remote with `git remote set-url origin <address>`. Then publish the version again, ask for the move again or apply again. |
+| names the component `<name>`, and it was read for another | It is about another component's version. Name the right one with `--component`, or publish the version of this one. |
+| says that its repository has no address | Give the repository a remote, and publish the version again. |
+| names no repository: a build record or a link | Publish the version again. A layout asks it of the version's publisher. |
+
+Where timber's store can't be read, a check that needs it is unreadable, and
+nothing is refused. Run it again once the store answers.
 
 #### On GitHub's registry
 
@@ -551,7 +575,7 @@ services.timber = {
   settings = {
     store.registry = "123456789012.dkr.ecr.us-east-1.amazonaws.com/timber";
     signing.kms = "arn:aws:kms:us-east-1:123456789012:key/<key id>";
-    # or, for main's CI job: signing = { signer = "main"; workflow = "github-actions"; };
+    # or, for a workflow's job: signing = { signer = "main"; workflow = "github-actions"; };
     # and, for another Sigstore instance, sigstore.root and sigstore.signing.
   };
 };
@@ -564,7 +588,7 @@ services.timber = {
   from them. The module declares no `ledger`, `gate` or `credentials`: a
   `ledger` set fails evaluation, naming it, since each chain is kept in
   timber's store for the drive; a `gate` set fails naming it, since
-  main's CI job runs `timber follow`; and a `credentials` set fails
+  one of a channel's promoters runs `timber follow`; and a `credentials` set fails
   naming it, since each credential comes through SecretSpec from its
   installation's own store. A
   table or key left unset is left out of the file, so the given binding
@@ -609,6 +633,27 @@ and builds nothing again:
 services.timber.package =
   timber.packages.${pkgs.stdenv.hostPlatform.system}.default.withVersion "<version>";
 ```
+
+### Update timber
+
+Take a release on the repository's release workflow first, and then on each
+computer that moves its channels:
+
+1. **The repository's release workflow.** Each release run reads the
+   repository's earlier records, so timber's action has to run a timber that
+   reads what the computers sign. A workflow at `boomdrivedev/timber-action@v1`
+   gets a release once `v1` is at it. Where the policy's `[workflow] action`
+   names a commit, name one of that release, run `timber init actions --force`,
+   and land both files.
+2. **The computers that move its channels.** Install the release on each
+   computer where someone runs `timber promote`, `timber follow` or
+   `timber apply` for the repository. `timber --version` says what a computer
+   has.
+
+timber reads one form of record, the one that [Claims](/claims/) gives whole. A
+record in any other form is no claim of timber's and counts for nothing.
+[What each claim names](#the-repository-that-each-claim-names) says what the names
+in it are for.
 
 ## The host's serving process
 
@@ -728,15 +773,15 @@ checks = ["cli:dist"]            # by the landing's names (116)
 ssh = "ssh-ed25519 QQQQ…"
 kinds = ["test"]
 
-[signers.main]                   # main's CI job, by its workflow identity
+[signers.main]                   # a workflow on main, by its identity
 workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
 kinds = ["provenance", "promotion"]
 
-[roots.acme]                     # the account's trusted root, committed
-trusted_root = ".config/timber/roots/acme.json"
+[roots.acme]                     # the account's trust domain, pinned
+domain = "sha256:4c1f…"
 
-[signers.chuck]                  # a person: a member under acme, by passkey
-passkey = "mbr_7Q2@acme"
+[signers.chuck]                  # a person of acme, by their principal's id
+key = "sha256:7c2f…@acme"
 kinds = ["promotion"]
 
 [acceptance]                     # the claims each version requires
@@ -787,15 +832,14 @@ write the line and merge it. It counts for the merges after that one (see
 
 A signer's one key besides `kinds` and `checks` is what its signer
 profile verifies it by: for a host key, its public key as ssh-keygen
-lists one; for a key in AWS KMS, `kms = "<key ARN>"`; for main's CI job,
-`workflow = "<its workflow identity>"`; for a person, `passkey`, a member
-under a root, below. No signer claims
-`acceptance`, and no `require` names it: timber signs no acceptance, and
-each check of a move works out from a version's claims whether it
-carries what `[acceptance]` requires, so `acceptance` written in a
-`kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
+lists one; for a key in AWS KMS, `kms = "<key ARN>"`; for a workflow,
+`workflow = "<its workflow identity>"`; for a person, `key`, their
+principal's id under a root, below. A word that is no kind, written in a
+`kinds` or a `require`, is unreadable naming its table. Each check of a move
+works out from a version's claims whether it carries what `[acceptance]`
+requires, and no signer claims that it does. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
-names `bound_to`. The policy is read at the landed revision, never from
+names `promotes_from`. The policy is read at the landed revision, never from
 a checkout (65), but by two commands: `timber check`, which judges the
 checkout's, and `timber init actions`, which writes the workflow from it.
 
@@ -811,49 +855,73 @@ is required under `[upstream]` alone: no version of the owner's carries
 one, so a `fetch` in `[acceptance]`, `[layout]` or a channel's table is
 unreadable naming its table.
 
-### Roots and members
+### Roots and people
 
-A person is a member of an account, and signs with a passkey on their
-own device; no key on a host stands for them. The policy names the
-account's trusted root, and lists each person as a member under it
-(143):
+A person signs with a key they hold: a passkey or a security key, a
+touch each time, or a plain SSH key, which signs with none. No host's
+key stands for them. The policy pins the trust domain whose ledger holds
+their keys, and lists each person under it (143):
 
 ```toml
 [roots.acme]
-trusted_root = ".config/timber/roots/acme.json"
+domain = "sha256:4c1f…"
 
 [signers.chuck]
-passkey = "mbr_7Q2@acme"
+key = "sha256:7c2f…@acme"
 kinds = ["promotion"]
 ```
 
-`[roots.<name>]` names one trusted root by `trusted_root`, the path,
-from the repository's top, of a file in Sigstore's trusted root form
-that names the account's certificate authority and its log. Commit the
-file under `.config/timber/roots/`, beside the policy: timber reads it
-with git from the same landed revision as the policy, never from a
-checkout, so a root changed in a checkout alone changes nothing (65).
-The table names `trusted_root` alone. One naming no `trusted_root`,
-another key, a path that leaves the repository, a file the revision
-does not hold, or one that is no trusted root naming an authority and a
-log, makes the policy unreadable naming the table.
+`[roots.<name>]` pins a trust domain by `domain`, the domain's digest:
+`sha256:` and the lowercase hex of the leaf of its ledger's first entry.
+An account of Boomdrive Cloud has one domain, whose ledger every
+attached host holds a copy of. A host with no cloud makes its own with
+`timber init --key`, which prints the table that pins it
+([the signers guide](/guides/integrations/signers/#a-local-trust-domain)).
+Land the table through the merge gate like any change to the policy.
+The pin is read at the landed revision, so one changed in a checkout
+alone changes nothing (65), and `timber policy` shows each root that
+pins a domain beneath the keeping time.
 
-`passkey = "<member id>@<root>"` lists one member: the member id the
-root's authority certifies, then the name of a `[roots]` table. Each
-check of a person's move verifies the member's signature under that
-root, as the landed revision holds it, and reaches no service (142).
-A value with no `@`, or naming a root no `[roots]` table holds, is
-unreadable naming the signer's table. When the account rotates its
-authority, its root keeps the old one with an end to its validity, so a
-move signed before the rotation keeps counting: commit the new root,
-and each check tells a signature under the root as it stood when it
-was signed (143).
+A root may instead name a file in Sigstore's trusted root form, by
+`trusted_root`, its path from the repository's top, read with git from
+the same landed revision as the policy. No person and no machine is
+listed under such a root. A root's table names one of the two: one
+naming both or neither, another key, a path that leaves the repository,
+a file the revision does not hold, one that is no trusted root naming an
+authority and a log, or a `domain` that is not `sha256:` and 64
+lowercase hexadecimal digits, makes the policy unreadable naming the
+table.
 
-A member signs a person's move alone. A member is never a promoter, so
-no member signs the policy's move of any channel, whatever its line
-names; and only a member signs a person's move. A channel's `approvers`
-names teams of the account, never a member. timber never signs as a
-member: a member's yes is their own passkey's signature over the move.
+`key = "<principal id>@<root>"` lists one person: the id of their
+principal, the leaf of their first key event in the domain's ledger,
+then the name of a `[roots]` table that pins that domain. It names no
+key, so a person who adds a key or revokes one is listed as before. A
+value with no `@`, an id of another form, or a root that no `[roots]`
+table holds or that pins no domain is unreadable naming the signer's
+table; so is a table that names `passkey`, saying how a person is
+listed.
+
+Each check of a person's move asks the domain's ledger, as this host
+holds it, whose key made the signature. A host that holds no ledger of
+the domain answers unreadable, naming the signer, the root and the
+domain. A CI job holds none, since the cloud gives a job no ledger, so a
+job cannot apply an installation whose channel's head is a person's
+move: apply it from a host attached to the account. A job's publish and
+its `timber follow` check claims that hosts and CI jobs signed, and ask
+for no ledger.
+
+A person who loses a key revokes it. A move they signed before keeps
+counting where a signed head of the store that holds it entered the
+ledger before the revocation, and counts for nothing otherwise, whatever
+time it names
+([when a yes counts](/guides/integrations/signers/#when-a-yes-counts)).
+
+A person signs a person's move alone. A person is never a promoter, so
+none signs the policy's move of any channel, whatever its line names;
+and only a person listed so signs a person's move. A channel's
+`approvers` names teams of the account, never a person. timber never
+signs as a person: a person's yes is their own key's signature over the
+move.
 
 ### The channels
 
@@ -866,7 +934,7 @@ policy = "auto"
 
 [channels.stable]           # manual: a person's move,
 policy = "manual"
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 ```
 
 So every component has `beta` and `stable` with no line written,
@@ -877,8 +945,8 @@ each branch and for each line, never a single `alpha` or `lts`, and they
 come with pattern channels.
 Each given channel in force requires no claim of its own beyond the
 claims each version requires, and its promoters, who may sign the
-policy's move of it, are the signers but members `[signers]` lets claim
-a `promotion`; with no `approvers` named, every member `[signers]` lets
+policy's move of it, are the signers but people `[signers]` lets claim
+a `promotion`; with no `approvers` named, every person `[signers]` lets
 claim a `promotion` may sign a person's move of it (32).
 
 Writing a held given's table, empty or with lines, is the one switch,
@@ -896,7 +964,7 @@ require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]
 policy = "auto"
 
 [channels.stable]           # the same line rebinds stable to edge
-bound_to = "edge"
+promotes_from = "edge"
 
 [channels.beta]             # beta takes prereleases too
 prereleases = true
@@ -908,8 +976,8 @@ policy = "auto"
 ```
 
 A channel's table spells its gate with `require`, `policy` and
-`approvers`, beside `bound_to` and `prereleases`, the words every tool
-of the family spells a gate with. `policy` is `auto` or `manual`, and
+`approvers`, beside `promotes_from`, the channel whose versions it takes,
+and `prereleases`: the words every tool of the family spells a gate with. `policy` is `auto` or `manual`, and
 `auto` where the table in force writes none, as an installation's is:
 an auto channel moves at `timber follow` once the claims it requires
 are there, and a manual one waits for a person's move. Any other word
@@ -923,25 +991,23 @@ makes, and prereleases too only where its line says
 `prereleases = true`; `prereleases` under a manual channel, or under one
 bound to another, is unreadable naming the table and the key, since
 such a channel takes no version from a publish of its own choosing (37).
-`on_each_publish`, the key of before, is unreadable naming the table and
-saying that `policy` takes its place: write `policy = "auto"` for a
-channel that took each publish, and `policy = "manual"` for one that
-waited for a person. A line never
+Write `policy = "auto"` for a channel that takes each publish, and
+`policy = "manual"` for one that waits for a person. A line never
 widens who signs a given channel's move: a signer it names for a
 promotion is a claim the version must carry, and the promoters stay the
-signers but members `[signers]` lets claim one. Bindings that come round to where they began are unreadable
+signers but people `[signers]` lets claim one. Bindings that come round to where they began are unreadable
 naming a table, since no version could reach the channel.
 
 `approvers` under a manual channel names the teams of the account whose
 members alone may sign a person's move of it, each written `@<name>`;
-with none named, any member `[signers]` lets claim a `promotion` may
+with none named, any person `[signers]` lets claim a `promotion` may
 (129). A file names a team and never a person, so an approver that is
-no team, a `[signers]` name or a member id, is unreadable naming the
+no team, a `[signers]` name or a principal's id, is unreadable naming the
 table and the name. timber reads no team's members, so a channel that
-names teams counts no member's signature, and a person's move of it is
+names teams counts no person's signature, and a person's move of it is
 refused naming its teams. `approvers` under an auto channel is
 unreadable naming the table and the key, since only a manual channel
-waits for an approval: any member that may claim a promotion signs a
+waits for an approval: any person who may claim a promotion signs a
 person's move of an auto channel, the way a wrong move is undone (34).
 You write it on the channel you mean, or on a manual installation for
 the channel that installation makes, never under a channel an
@@ -979,9 +1045,18 @@ require = [
 ]
 ```
 
-A soak time is a whole number from 1 and `m`, `h` or `d`, such as
-`30m`, `48h` or `2d`, a day 24 hours, and is shown as written; `48`,
-`0h` or `1w` is unreadable naming the table and the value. A `report`
+A soak time is a length of time, which every key of the file writes the
+same way: a whole number and one unit, `s`, `m`, `h`, `d`, a day of 24
+hours, or `w`, a week of 7 days, such as `90s`, `48h` or `1w`. A soak time
+is `1s` or more with no greatest time, and is shown as written. A value of
+another form is refused with the one to write, so an hour and a half is
+`90m`:
+
+```text
+[channels.stable] soak_time: `1h30m` has more than one part: write `90m`
+```
+
+A `report`
 naming no `soak_time` is unreadable naming the table, the report and
 `soak_time`: an installation's report is required as a soak, or by the
 channel an `after` makes. The installation a test or a soak names is
@@ -1008,7 +1083,7 @@ policy = "auto"             # moves on each release, at timber follow
 
 [channels.next]
 policy = "manual"           # a person's move,
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 
 [channels.rc]               # a person's move, to any version
 policy = "manual"
@@ -1019,10 +1094,10 @@ policy = "auto"             # moves on each version,
 prereleases = true          # prereleases too
 ```
 
-A channel declared by hand is promoted by the signers but members its
+A channel declared by hand is promoted by the signers but people its
 `require` names that may claim `promotion`, as `main` may above. A table
 that names no `policy` is auto, so a channel that waits for a person
-names `policy = "manual"`. A table naming both `bound_to` and
+names `policy = "manual"`. A table naming both `promotes_from` and
 `prereleases` is unreadable, since a bound channel takes no version
 from a publish of its own choosing (37).
 
@@ -1064,12 +1139,12 @@ after = ["us"]              # makes eu, auto and bound to us
 ```
 
 These are listed like a channel of your own and are promoted by the
-signers but members `[signers]` lets claim a promotion, as a given
+signers but people `[signers]` lets claim a promotion, as a given
 channel is. Who
 may say yes to a manual installation is its own `approvers`, which the
 channel it makes takes as who may sign a person's move of it. A line
 under a made channel adds claims and may restate its `policy` and its
-`bound_to`; one that names another policy or binding, `prereleases`, or
+`promotes_from`; one that names another policy or binding, `prereleases`, or
 `approvers` is unreadable naming its table, since the installation's
 words say how it moves and who may say yes.
 
@@ -1128,8 +1203,7 @@ unreadable. `timber status` is the publisher's own read, and shows
 every installation, listed or not.
 
 The drive's store records the list with each channel of a landing's
-policy once timber writes version 3 of its store. Until then the store
-holds no list, so no follower sees one.
+policy.
 
 The policy lists a repository's channels, each with its component, its
 policy, its binding and the installations its followers see, read the
@@ -1149,7 +1223,7 @@ kinds = ["verdict"]
 checks = ["shop:load-test", "shop:accessibility"]
 
 [channels.live]
-bound_to = "beta"
+promotes_from = "beta"
 policy = "manual"
 require = [
   { kind = "check", check = "shop:load-test", signers = ["ci"] },
@@ -1178,12 +1252,6 @@ require = [
   name, since a signed result names tasks and never a tag: write an entry
   for each task instead. An entry naming no `check`, or naming a suite, an
   installation or a soak time, is unreadable naming the table and the key.
-
-timber's store cannot keep a required check yet. A `timber publish` of a
-landing whose policy names one publishes each version, answers that the
-store refused the policy, naming the channel, its component and the
-check, and exits 1. Take the entry out of the policy until you run a
-timber that can keep it.
 
 `timber status` shows, under the line of each channel that requires
 checks, how each one stands: `passed` or `failed` by its signer, or
@@ -1251,7 +1319,7 @@ A channel can say when its checks are asked for, beside the checks:
 
 ```toml
 [channels.live]
-bound_to = "beta"
+promotes_from = "beta"
 policy = "manual"
 check_schedule = "0 2 * * *"      # 02:00 each night
 timezone = "America/New_York"
@@ -1299,29 +1367,29 @@ policy it counts for that channel, never simply the landed head's, so a
 commit alone never widens who signs.
 
 The counted policy starts at the repository's first policy: the oldest
-revision on the branch's first-parent line whose policy lets a member
+revision on the branch's first-parent line whose policy lets a person
 claim a promotion. Its approvers count as it lands; before it, no
 person's move of any channel counts. A side branch's commit counts only
 through the merge that brings it onto the line.
 
 A later policy counts for a channel as it lands where its approvers of
 that channel are the counted ones: the same teams in any order, or,
-where the channel names none, the same members in any order, each
-listed by the same member id under a root of the same name whose file
-holds the same bytes. Otherwise the change waits until a member among
-the counted approvers signs it. A member added or removed, one listed
-by another member id, a root file of a member replaced, and a team
+where the channel names none, the same people in any order, each
+listed by the same principal's id under a root of the same name that
+pins the same domain. Otherwise the change waits until a person among
+the counted approvers signs it. A person added or removed, one listed
+by another principal's id, a root that pins another domain, and a team
 added or removed are each such a change. A channel that names no
-approvers has the members the policy lets claim a promotion as its
+approvers has the people the policy lets claim a promotion as its
 approvers, and so does a channel a policy does not declare, so a
 channel declared later with teams of its own is a change too. Counted
 approvers that are teams hold no member timber reads, so no signed
 change moves them. With `stable` naming no approvers and `chuck` its
-one member:
+one approver:
 
 ```toml
 [signers.alice]             # a commit lets alice claim a promotion,
-passkey = "mbr_4K8@acme"    # counted once chuck signs the change
+key = "sha256:a11c…@acme"   # counted once chuck signs the change
 kinds = ["promotion"]
 ```
 
@@ -1332,11 +1400,14 @@ naming the change that waits and who may sign it; a move `chuck` signs
 counts. `timber policy` shows each channel's counted approvers as who
 signs for a person, and beneath the channels each change that waits:
 the head's revision, the policy's digest, who it adds, removes or
-changes, and who may sign it. A member signs the change as they sign a
-move, with their passkey, and `timber policy --signed` records it (see
-the signers' page). Signed changes count in the order timber's store
+changes, and who may sign it. A person signs the change as they sign a
+move, with their own key, and `timber policy --signed` records it (see
+[the signers guide](/guides/integrations/signers/#signing-a-change-of-the-policy)).
+A signed change counts on the host while it waits for its store's head,
+and counts for nothing once its key is revoked before that head, when
+the change waits again. Signed changes count in the order timber's store
 for the drive holds them, each over a landed revision after the counted
-one; each check reads them from the store and calls no service.
+one; each check reads them from the store.
 
 Every other part of the policy counts as it lands: a claim a channel
 requires, a binding, a promoter, an installation and the channel it
@@ -1351,7 +1422,7 @@ require, then every channel in force, with its policy, `auto` or
 claims its versions must carry, its promoters
 and who may sign a person's move of it: the teams it names, whose
 members timber does not read, so none counts, or, where it names none,
-any member that may claim a promotion. Beneath them, under `held off`, it shows each
+any person listed who may claim one. Beneath them, under `held off`, it shows each
 given you have not switched on, with how it would move and the line that
 switches it on, so a channel left off is seen one line away (C.10). The
 fragment timber ships holds none off, so it shows no `held off` part. The
@@ -1402,34 +1473,39 @@ is refused naming both, before the policy is read.
 
 ### The policy's move
 
-There is no gate. Main's CI job runs `timber follow <version>` as a step
+There is no gate. A host that signs as one of the channel's promoters runs
+`timber follow <version>` as a step
 of its own after `timber publish`, and that is the policy's move: it
 moves `beta`, and every auto channel of yours, of the version's
 component and of no other, a prerelease only those
-that take prereleases, each signed by the host's signer, main's CI
-job's workflow identity, which the channel's policy must name among its
-promoters (125, C.9, C.10). A publish moves no channel and tells
+that take prereleases, each signed by the host's signer, a host key, a key
+in a key service or a workflow's identity, which the channel's policy must
+name among its promoters (125, C.7 to C.10). A publish moves no channel and tells
 nothing to move one.
 
 An auto channel bound to another moves in the same run, after the
-channel it is bound to, to the version where that channel's chain holds
-it, prerelease or not: an auto `stable` bound to `beta` moves to each
-version `beta` takes, once the claims `stable` requires are there.
-Where the bound channel's chain never held the version, as a manual
+channel it is bound to, to the version where a move that counts took that
+channel to it, prerelease or not: an auto `stable` bound to `beta` moves to
+each version `beta` takes, once the claims `stable` requires are there.
+Where the bound channel's chain names no move to the version, as a manual
 `stable` no person has moved to it, the channel is left unanswered and
 nothing is recorded of it; a later `timber follow` of that version moves
-it once the bound channel holds it. A manual channel never moves at
+it once the bound channel holds it. Where the chain names one and none
+counts, the channel is refused, naming the move and why it does not count.
+A manual channel never moves at
 `timber follow`.
 
 `timber follow` with no version is the policy's move on the reports and
-the requirements, which main's CI job, or a schedule of the
-repository's, runs whenever a requirement may have come to hold. Beside
+the requirements, which one of the channel's promoters, on a schedule or
+after a publish, runs whenever a requirement may have come to hold. Beside
 each channel an `after` makes, it moves each auto channel bound to
 another to the newest version its bound channel held whose every
 requirement holds: the versions the bound channel's chain moved to that
 are newer than the channel's head are judged newest first, as of the
 moment it runs, and the first that counts is moved to, never one older
-than the channel's head. Its promotion names `ci` and as its cause the
+than the channel's head. A head that does not count, such as one that no
+promoter signed, holds back no version: each version of the bound channel
+is judged. The promotion names `ci` and as its cause the
 requirements: the bound channel's promotion to the version, then each
 claim that met a requirement of the channel's own, in the policy's
 order, a soak by the report that started it. An auto `stable` bound to
@@ -1479,17 +1555,21 @@ move reads the results from the landing itself: where the landing answers
 them as last fetched, the channel is unreadable with the landing's words,
 and nothing moves.
 
-The policy's move counts only where main's workflow made it and built
-the version. Its own signature must be made in a run on the governed
-branch, and each artifact of the version must carry a provenance of the
-version's revision that one of the channel's promoters made in a run on
-that branch at that revision: the version's build record. It is checked
+The policy's move counts only where one of the channel's promoters made it,
+and one of them built the version, which landed on the governed branch. A
+promoter that the policy lists by a key signs both on any host that holds
+the key. One that it lists by a workflow signs its move in a run on that
+branch, and its provenance in a run there at the version's revision. That
+provenance on each artifact is the version's build record. It is checked
 once the index is read and the revision's landing checked, before the
 claims the policy requires are judged, and the first artifact wanting
-refuses the channel, naming it and why: no promoter's provenance, one
-made in no run, as a key's is, or one made on another branch or at
-another revision. A key's move, and a version built on a laptop or on
-another branch, move no channel.
+refuses the channel, naming it and why: no promoter's provenance of the
+revision, or a workflow's made in no run, on another branch or at
+another revision. Where the landing commit names the signed result of the
+check that made an output, the output's provenance must name that result and
+a file that it pushed, or the refusal names the result that was asked. See
+[signers](/guides/integrations/signers/#what-a-signer-may-claim) for what the
+policy's trust in a key means.
 
 Each move is checked before anything is signed, against the parts of
 the policy, each read where it binds (107):
@@ -1533,12 +1613,11 @@ artifact against the claims each version requires, `[acceptance]`'s
 `require`, and then the channel's own, in the policy's order; the first
 found wanting refuses that channel, naming the artifact and the claim
 (28), and the others move on their own. Nothing records that a version
-carries every claim, and an acceptance a store still holds from before
-counts for nothing.
+carries every claim.
 
 Each artifact is asked only the claims asked of artifacts made its way
 (134). A version's notes are rendered from its history with no build
-behind them, and carry the publisher's provenance naming no build: they
+behind them, and carry the publisher's provenance of the notes' build type: they
 are asked that provenance and the claims about the version as a whole,
 and never a verdict, a test, a review or a rebuild, which the policy
 file asks of built artifacts alone. The check tells the notes are
@@ -1583,14 +1662,57 @@ promotion chain, before the channel's name moves; a move no apply would count,
 as one a host signs as a name whose identity it does not hold, is
 refused, and nothing is appended. A channel the host's signer may not
 promote is refused naming the signer and the promoters, before
-anything is signed. Run again, a channel already at the version
-appends nothing.
+anything is signed. Run again, a channel already at the version by a
+move that counts appends nothing. Where the move at its head does not
+count, the channel is moved anew, to the same version too.
 
-A laptop offers and moves no channel by `timber follow`: its key's move
-is made in no run, so it is refused naming the first artifact's build
-record. A person's move of a channel bound to no other asks the same
-build record, so a version built on the laptop moves no channel at all;
-its channels move once main's CI job builds and publishes. The laptop
+#### One computer that builds, moves and applies
+
+One computer can do the whole of it, with no workflow and no forge. The
+policy lists its key for what it signs:
+
+```toml
+[signers.studio]
+ssh = "ssh-ed25519 AAAA… studio"
+kinds = ["verdict", "provenance", "promotion", "report"]
+checks = ["site:release"]
+
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["studio"] },
+  { kind = "verdict", check = "site:release", signers = ["studio"] },
+]
+
+[installations.production]
+channel = "beta"
+
+[installations.production.target.cloudflare_workers]
+folder = "site"
+credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }
+```
+
+Its `[signing]` names `signer = "studio"` and the key. After each landing it
+runs three commands:
+
+```sh
+timber publish <the landed commit>
+timber follow <version>
+timber apply production
+```
+
+`publish` offers the version, `follow` moves `beta` to it, and `apply` runs
+it. An apply of this repository on any other host counts the same move, by the
+same line of the policy. A layout in another repository, and a drive that
+follows `beta`, count only a workflow's moves. Whatever runs as that computer's user can make these moves. So give
+`promotion` only to a computer whose every process you trust, and put a
+manual channel, which a person moves, before what must wait for one.
+
+#### A computer that only offers
+
+A laptop whose key the policy lists for provenance alone offers versions,
+and its `timber follow` is refused naming the channel's promoters. A version
+that it built moves `beta` by no one until a promoter builds it. A person's
+move of a channel bound to no other asks the same build record. The laptop
 lists its key for provenance, so what it publishes reads as its own:
 
 ```toml
@@ -1618,7 +1740,7 @@ no promoter.
 
 ### Promoting
 
-A person's move is asked, signed by a member, and recorded.
+A person's move is asked, signed by them, and recorded.
 
 `timber promote 0.2.0 --to stable` asks the move of `stable` to 0.2.0
 of the one component, or of the one `--component` names, under the
@@ -1630,17 +1752,19 @@ each version requires, as its judging revision holds them, and then every
 claim the channel requires at the merged head, the
 first found wanting named with the signers that may make it (31, 58);
 a channel bound to another, as `stable` is to `beta`, takes only a
-version `beta` has held, now or before (37); and for a channel bound to
-no other, the version must carry main's CI job's build record, as for
+version that a move which counts took `beta` to, now or before (37); and for
+a channel bound to
+no other, the version must carry a promoter's build record, as for
 the policy's move. A channel an `after` makes takes no person's move,
-and a channel whose policy names no approver and lets no member claim a
+and a channel whose policy names no approver and lets no person claim a
 promotion is refused naming it, before the version is read (C.10).
 Where the channel requires checks of the version, they are judged before
 any artifact, and a refusal names each one not met, as missing or as
 failed, with the signers whose results count. The answer to a move that
 is not refused is the move: where `stable` moves from and to, the move it
 follows, the policy's revision with the claims that satisfied it, and,
-with `--json`, the statement a member signs. It signs nothing and
+with `--json`, the statement a person signs and, in `signs`, the bytes
+to sign. It signs nothing and
 appends nothing, and asked again it answers the same move but for its
 moment.
 
@@ -1663,80 +1787,52 @@ deploy of the version. A check
 that a landed policy comes to require after the move is asked of the
 version at its next deploy.
 
-A member signs the statement with their passkey on their own device,
-a member the policy lets claim a promotion, under the root the policy
-names (see Roots and members above); a channel whose approvers are
-teams counts no member's signature, and its ask is refused naming its
-teams. Their signature is a Sigstore bundle.
+The statement is signed with a person's own key, a passkey, a security
+key or a plain SSH key, by a person the policy lets claim a promotion
+under the domain it pins (see Roots and people above); a channel whose
+approvers are teams counts no person's signature, and its ask is refused
+naming its teams. The signed file is a DSSE envelope, and [the signers
+guide](/guides/integrations/signers/#signing-at-the-machine) gives the
+commands that sign it with `ssh-keygen` and build it.
 
-`timber promote --signed yes.sigstore.json` records it. It checks the
-signed move as each apply would, its signature through the channel's
-counted approvers under the root at the merged head, a member's alone, made in
-no CI job's run, and judges the version as the ask did, the channel's
-claims and each signer read at the merged head, so a change of either
-that merged after the ask binds it; a move a key signed for a person is
-refused naming the signer, saying a person's move is signed by a member
-(9, 32). It then appends the bundle's move to the chain as the member
-made it, before `stable`'s name moves in the store (33), and prints the
-move with the member who signed it. Nothing countersigns it, and the
-host's own key signs nothing.
+`timber promote --signed yes.json` records it. It checks the signed move
+as each apply would, its signature through the channel's counted
+approvers under the domain at the landed head, a person's alone, made in
+no CI job's run, and judges the version as the ask did, the
+channel's claims and each signer read at the landed head, so a change of
+either that landed after the ask binds it; a move that a host's, a key
+service's or a CI job's key signed for a person is refused naming the
+signer (9, 32). It then appends the move to the chain as the person made
+it (33), and prints the move with who signed it and how it stands.
+Nothing countersigns it: the host's own key signs the store's head alone,
+and no claim.
+
+The move is recorded at once, and `stable`'s name in the store moves
+once the move counts for good: once a signed head of the store that
+holds it is in the domain's ledger, with the key not revoked before it.
+timber writes that head right after the move, signed by the host's key,
+where the domain holds that key for a machine
+([each store's head](/guides/integrations/signers/#each-stores-head));
+only a head that a machine's key signed, and whose root is that of the
+store as it is now, counts.
+Until then the answer says that it waits, the exit is 0, and an apply of
+it is refused saying the same. Ask `timber promote 0.2.0 --to stable`
+again after the head, and the name moves with nothing signed.
 
 `--from 0.1.0` says where you expect `stable` when you ask, and a
 channel that has moved since is refused naming where it is (35); a
 signed move whose predecessor is no longer the chain's head, as when
 another move was recorded between the ask and the record, is refused
-naming the head, never retried, and the member signs a move asked
+naming the head, never retried, and the person signs a move asked
 again. `timber promote --back --to stable` asks the move back to the
 version `stable` moved from, one more promotion (34).
 
 ## After a landing
 
-timber starts nothing of its own after a landing. A push puts the files
-that the checks made in the store's cache, and whatever learns that the
-work landed publishes it from there.
-
-### Which push your sluice needs
-
-There are two ways to push, and the landing commits of your sluice say
-which one is yours. After a landing, read the newest commit of the branch:
-
-```sh
-git fetch origin main
-git log -1 origin/main
-```
-
-- Where its message has no line that starts with `Sluice-Signed-Result:`,
-  push after the landing.
-- Where it has one, end each run with the push.
-
-Before your first landing, set up the push after the landing. Read the
-commit once the work has landed, and change over where it has the line: a
-publish of such a landing takes the signed results that the line names, and
-the push after the landing writes none.
-
-**Push after the landing.** sluice runs each candidate's checks in a place
-of its own, and the push runs in that place, the checkout that ran the
-checks. The repository's `.config/sluice.toml` names it as the release
-command, which sluice runs in the place once it has landed. The place holds
-the candidate's revision, so the command fetches and names the landed one:
-
-```toml
-[tests]
-release = "git fetch -q origin main && timber push origin/main"
-```
-
-`timber push <revision>` writes, as cache entries, the archives of each
-task that both the landing's passing verdicts and that checkout's own run
-name, and answers every other absent, naming the checkout. In a checkout
-whose run left nothing, it writes nothing. sluice may run a release more
-than once, and a push that is repeated writes nothing. A branch with a
-hold, whose places sluice releases before the landing, names
-`timber push --left` there instead, which writes what the checkout's own
-run left and asks no landing.
-
-**End each run with the push.** Where the landing commits have the line,
-the repository's `.config/sluice.toml` names the push as the end of each
-run, the same on a machine of your own and in a pool:
+timber starts nothing of its own after a landing: each run of the merge
+queue ends with the push of what its checks made, and whatever learns
+that the work landed publishes it. The repository's `.config/sluice.toml`
+names the push:
 
 ```toml
 [cache]
@@ -1748,16 +1844,42 @@ the run's signed result, and runs the command with the folder's path in
 place of `{folder}`. timber writes each file as a cache entry and the
 signed result last. The command exits 0 only once the store holds each
 one, and no pass counts before that. A push that is repeated writes only
-what is missing. This way needs no `[tests] release` that pushes.
+what is missing. The command is the same on a machine of your own and in a
+pool.
+
+### Which sluice timber needs
+
+timber needs a sluice later than 0.150.1, whose landing commits name their
+signed results. To see whether yours is, read the newest commit of the
+branch after a landing:
+
+```sh
+git fetch origin main
+git log -1 origin/main
+```
+
+Its message has a line that starts with `Sluice-Signed-Result:`. Where it
+has none, an older sluice made the landing, and timber can read no result
+of it: `timber push <revision>` refuses it, and `timber sync` renders no
+cache entry of it. Update sluice, and land again.
+
+### Two pushes by hand
+
+Two other forms are for you to run by hand, in the checkout that ran the
+checks. `timber push <revision>` writes the archives of each task that
+both the landing's passing verdicts and that checkout's own run name, and
+answers every other absent, naming the checkout. `timber push --left`
+writes what the checkout's own run left, and asks no landing.
 
 ### The publish
 
 Which of two ways to publish is yours depends on where your checks run.
 
 **You land from your own machines.** sluice runs the checks on hosts you
-keep, and either push signs in as the host does: on a host attached to an
-account, with the host's key at the cloud's own registry, and for a drive
-of no account, with the login of the registry that the host's file names.
+keep, and the push that ends each run signs in as the host does: on a host
+attached to an account, with the host's key at the cloud's own registry,
+and for a drive of no account, with the login of the registry that the
+host's file names.
 
 Whatever submitted the work waits for it: crew, or `wt submit` waiting.
 Once it learns the work landed, it publishes, on the host that ran the
@@ -1773,53 +1895,17 @@ version, naming the output and its task hash, when the store holds no
 entry for one (118, C.16).
 
 **Your checks run on sluice's Actions pool.** No runner keeps what the
-checks built, so each run pushes its files before the landing is decided,
-and a workflow of the repository's own publishes after the landing.
+checks built, so the push that ends each run is the one way its files
+reach the store, and a workflow of the repository's own publishes after
+the landing.
 
 ### The run job's push
 
-Here too the landing commits say which push is yours (see
-[which push your sluice needs](#which-push-your-sluice-needs)).
-
-**With no `Sluice-Signed-Result` line,** the push is a step of your own in
-the `checks` job of the pool's workflow, between its two `# sluice:` lines.
-It runs `timber push --left` in the checkout that the checks ran in,
-whether they passed or not, since only the tasks that passed are pushed.
-The step installs `timber` from its GitHub release, names the registry and
-nothing else in its bindings file, and reaches the registry through
-Docker's credential helper for ECR. The job holds no identity token, so the
-credential is an access key kept as repository secrets, not a role assumed
-by OIDC, and it may write cache entries alone:
-
-```yaml
-# In the checks job, between the two `# sluice:` lines.
-- name: Push what the run left
-  env:
-    AWS_ACCESS_KEY_ID: ${{ secrets.TIMBER_CACHE_KEY_ID }}
-    AWS_SECRET_ACCESS_KEY: ${{ secrets.TIMBER_CACHE_SECRET_KEY }}
-    AWS_REGION: us-east-1
-    GH_TOKEN: ${{ github.token }}
-  run: |
-    tag=$(gh release view --repo boomdrivedev/timber --json tagName --jq .tagName)
-    gh release download "$tag" --repo boomdrivedev/timber \
-      --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
-    printf '%s\n' "${tag#v}" > "$RUNNER_TEMP/timber.version"
-    sudo apt-get install -y amazon-ecr-credential-helper
-    mkdir -p ~/.docker ~/.config/timber
-    echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
-      > ~/.docker/config.json
-    printf '[store]\nregistry = "%s"\n' \
-      123456789012.dkr.ecr.us-east-1.amazonaws.com/timber > ~/.config/timber/config.toml
-    # The checkout that the checks ran in.
-    cd "$SLUICE_CHECKOUT"
-    "$RUNNER_TEMP/timber" push --left --json
-```
-
-**With the line,** the push is the same
-`[cache] push = "timber push {folder}"` as on a machine of your own, and the
-pool's workflow takes no step of yours for it. The job that runs the checks
-holds no key and no credential that writes a registry, so no check can read
-one. The push runs apart from the checks, and the run gives it two settings:
+The push is the same `[cache] push = "timber push {folder}"`, and the
+pool's workflow takes no step of yours for it. The job that runs the
+checks holds no key and no credential that writes a registry, so no check
+can read one. The push runs apart from the checks, and the run gives it
+two settings:
 
 - `SLUICE_REGISTRY` is the registry's address, `<host>/<root>`, such as
   `123456789012.dkr.ecr.us-east-1.amazonaws.com/timber`.
@@ -2010,7 +2096,7 @@ $ timber check
   [`check`](#checks-a-channel-requires-of-a-version).
 - **Cache entries are kept for at least 14 days.** An earlier pass answers
   a check for 7 days, and its files have to outlive it. Write
-  `keep_days = 14` or more in `[cache]`, or leave it out for the given 30.
+  `expire_after = "14d"` or more in `[cache]`, or leave it out for the given `30d`.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A
@@ -2043,8 +2129,8 @@ yet, so look at each by hand:
 
 - that the runner has the task that `[build.outputs]` names;
 - that a component's paths hold every file its outputs are built from;
-- that the files of each run's checks are pushed to the store, by
-  [the push that your sluice needs](#which-push-your-sluice-needs).
+- that each run of the merge queue ends with the push that
+  `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`.
 
 **The task.** A repository runs the check from a task of its own. Pin
 timber with the repository's other tools, and give the task the tag
@@ -2248,10 +2334,7 @@ do so, whatever `credential` the table names
 ([what GitHub shows](/guides/integrations/targets/#deployments-on-github)).
 
 So the first release of a repository changes the file, and so do the first
-`deployments` of GitHub and the
-move of a table that named a `credential` under `[installations]`
-([how to move it](/guides/integrations/targets/#from-the-table-under-installations)):
-run `timber init actions --force` in the same change.
+`deployments` of GitHub: run `timber init actions --force` in the same change.
 
 Keep no variable `SECRETSPEC_PROVIDER` and no secret `TIMBER_SIGN_IN_*` of
 the whole repository or organization: a job of an installation with none of
@@ -2526,22 +2609,32 @@ it, and the next landing publishes.
 
 Every landing's run pushes its cache entries, so a store grows with
 every landing until they are removed. A repository's entries are kept
-thirty days from their push unless its policy file says otherwise, in
-whole days from 0 (145):
+thirty days from their push unless its policy file says otherwise (145):
 
 ```toml
 [cache]
-keep_days = 14
+expire_after = "14d"
 ```
 
-`timber check` refuses fewer than 14 days, and no prune does.
+`expire_after` is a whole number and one unit, `s`, `m`, `h`, `d` or `w`,
+from `"0s"`, which keeps none, with no greatest time.
+`timber check` refuses less than 14 days, and no prune does.
 
-`timber prune` removes each entry pushed longer ago than that, read
+`timber prune` removes each entry and each signed result pushed longer
+ago than that, read
 from the policy at the branch's landed head, and nothing else: no
 version, claim or channel's name, no tag of the repository and no
-promotion chain (54, 22, 34). timber starts nothing, so a scheduled workflow of
-the repository's own runs it, with a full checkout of the branch and the
-landing's records, as the publish workflow has. On GitHub's registry
+promotion chain (54, 22, 34). What a branch's newest landing names stays,
+and so does what any landing within the keeping time names: the signed
+results and every file in them (see
+[stores](/guides/integrations/stores/#keeping-cache-entries)).
+
+timber starts nothing, so a scheduled workflow of
+the repository's own runs it. The job needs the whole history, which
+`fetch-depth: 0` gives, and every branch: with `[landing]` `remote`, as
+below, timber brings each branch and tag of the remote itself. It refuses a
+shallow clone, a partial clone and, with no `remote` named, a clone that
+lacks a branch of its remote, and then removes nothing. On GitHub's registry
 the job's own token removes the entries:
 
 ```yaml
@@ -2591,7 +2684,8 @@ jobs:
 On GitHub's registry the token may delete a cache package's versions
 only where the repository holds the admin role on that package: an
 administrator of the organization gives the repository the admin role
-on each of its cache packages, `<root>/<owner>/<name>/cache/<build>`,
+on each of its cache packages, `<root>/<owner>/<name>/cache/<build>` and
+`<root>/<owner>/<name>/cache/runs`, which holds the signed results,
 and nothing on its components' or its artifacts' packages, which the
 publishing host makes (record 0040). timber deletes each entry's cache
 manifest through GitHub's API there, as GitHub documents no other way.
@@ -2624,7 +2718,7 @@ The first prune removes every entry pushed before cache entries said
 when they were pushed, but each that a branch's newest landing names.
 An entry that a passing verdict of a branch's newest landing names, on
 main or on a bolt, is kept however old, so a bolt held longer than
-`keep_days` still publishes from its entries when it lands; once the
+`expire_after` still publishes from its entries when it lands; once the
 branch lands again or is deleted, the entries no newest landing names
 go at their time. A landing whose entries are gone otherwise is refused
 naming the output, and the next landing's run fills the cache again
@@ -2634,12 +2728,13 @@ naming the output, and the next landing's run fills the cache again
 
 A team needs a registry its hosts share and a signer bound to each
 identity rather than a file that travels. There is no gate to host:
-main's CI job holds the key the policy names among the promoters of
-`beta`, and runs `timber follow` after its publish; a person holds a
-passkey the policy lists as a member that may claim a promotion, and
-moves `stable` with `timber promote`. Each developer's laptop and each agent host pushes to
-quarantine with a signer the policy admits for that, and none of them
-moves a channel. Installations subscribe to the channels and converge
+a workflow, or a computer of the team's, signs as one of the promoters
+that the policy names for `beta`, and runs `timber follow` after its
+publish; a person holds a passkey or a security key in the domain the
+policy pins, is listed as one who may claim a promotion, and moves
+`stable` with `timber promote`. Each developer's laptop and each agent host pushes to
+quarantine with a signer the policy admits for that, and moves a channel
+only where the policy lets its signer claim a promotion. Installations subscribe to the channels and converge
 through the [targets](/guides/integrations/targets/) the
 repository binds, each apply checking the move it runs.
 

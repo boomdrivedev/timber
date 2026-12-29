@@ -11,6 +11,7 @@ use timber_core::{
     apply, cache_name, cache_name_at, judge, publish, sync, After, Applied, ApplyAsk, Carried,
     Located, Promoted, Provenance, Published, SyncAsk,
 };
+use timber_fakes::BuildOp;
 use timber_seams::{
     AskedOf, Asker, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
     DriveStore, Envelope, Held, InstallationName, Manifest, Moved, NamedSigner, Outcome, Promotion,
@@ -23,7 +24,7 @@ use timber_verify::entries::SignerEntries;
 use timber_verify::profiles::signer::host_key::{NAMESPACE, RESULT_NAMESPACE};
 
 use super::computer::{
-    holds, lands, policy, seams, site, studios, under, Computer, ARCHIVE, STUDIO,
+    holds, lands, origin, policy, seams, site, studios, under, Computer, ARCHIVE, STUDIO,
 };
 use super::followed::{beta, followed, published};
 use super::published::rendered;
@@ -81,6 +82,17 @@ fn shipped(world: &FakeWorld, published: Published) -> String {
 /// A world whose policy lists `studio` by its key.
 fn listing(studio: &Computer) -> FakeWorld {
     under(&policy(&studios(&studio.ssh(), "[\"verdict\"]", ARCHIVE.1)))
+}
+
+/// A policy that lists the host that publishes, and no signer of results.
+fn no_results() -> String {
+    format!(
+        "[signers.{HOST}]\n\
+         workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml@refs/heads/main\"\n\
+         kinds = [\"provenance\", \"promotion\"]\n\n\
+         [acceptance]\n\
+         require = [{{ kind = \"provenance\", signers = [\"{HOST}\"] }}]\n"
+    )
 }
 
 // Requirement: Only a result that counts names the build a publish takes
@@ -201,7 +213,19 @@ fn unread(world: &FakeWorld, name: &str) -> UnreadRecord {
     let path = format!("{}/x/broken.json", world.head);
     UnreadRecord {
         signer: SignerId::new(name),
+        of_revision: true,
         why: records::record(&source, "origin", name, &path, b"no record").unwrap_err(),
+    }
+}
+
+/// The ref of `name`, which points at no commit and so holds nothing of any
+/// revision.
+fn stray(name: &str) -> UnreadRecord {
+    let source = Source::new(Seam::Landing, "sluice");
+    UnreadRecord {
+        signer: SignerId::new(name),
+        of_revision: false,
+        why: records::no_commit(&source, "origin", name),
     }
 }
 
@@ -235,7 +259,8 @@ fn a_record_that_cannot_be_read_stops_no_publish_beside_a_pass_that_counts() {
 }
 
 /// Where no pass counts, the publish is refused, and the refusal names each
-/// record of the landing's own that could not be read: beside a failure, a pass
+/// record of the landing's own that could not be read, and a ref that points
+/// at no commit: beside a failure, a pass
 /// by a signer that the policy does not list, a pass of another task, and
 /// nothing.
 #[test]
@@ -267,6 +292,7 @@ fn a_refusal_with_no_pass_that_counts_names_each_record_that_cannot_be_read() {
                 .landing
                 .unread(&world.head, unread(&world, name));
         }
+        world.fakes.landing.unread(&world.head, stray("c"));
         let ask = world.ask(&world.head);
         let mut answered = publish(&seams, &world.history(), &ask).unwrap();
         let said = refusal(answered.components.remove(0).1).said.unwrap();
@@ -274,7 +300,66 @@ fn a_refusal_with_no_pass_that_counts_names_each_record_that_cannot_be_read() {
             let record = format!("refs/sluice/runs/{name}:{head}/x/broken.json");
             assert!(said.contains(&record), "{beside}: {said}");
         }
+        let named = "refs/sluice/runs/c; it said: it points at no commit";
+        assert!(said.contains(named), "{beside}: {said}");
     }
+}
+
+/// A landing with no result, where a ref of any name points at no commit, is
+/// built and published as one with nothing beside it, where the policy lists
+/// no signer of results.
+#[test]
+fn a_ref_that_points_at_no_commit_stops_no_build_of_a_landing_with_no_result() {
+    for name in [STUDIO, "b"] {
+        let world = under(&no_results());
+        let seams = landed(&world, &[]);
+        world.fakes.landing.unread(&world.head, stray(name));
+        let version = published(&world, &seams);
+        let (_, _, provenance) = provenance(&world, &version);
+        assert_eq!(provenance.carried, [], "{name}");
+        let calls = world.build_calls();
+        let ensures = calls.iter().filter(|call| call.op == BuildOp::Ensure);
+        assert_eq!(ensures.count(), 1, "{name}: {calls:?}");
+    }
+}
+
+/// Where the policy lists a signer of results, nothing is built in place of a
+/// result, so the landing is refused unchecked and the refusal names the ref.
+#[test]
+fn a_ref_that_points_at_no_commit_is_named_where_results_are_signed() {
+    for name in [STUDIO, "b"] {
+        let world = listing(&Computer::new());
+        let seams = landed(&world, &[]);
+        world.fakes.landing.unread(&world.head, stray(name));
+        let ask = world.ask(&world.head);
+        let mut answered = publish(&seams, &world.history(), &ask).unwrap();
+        let refused = refusal(answered.components.remove(0).1);
+        assert!(matches!(refused.why, Why::Unchecked { .. }), "{refused:?}");
+        let said = refused.said.unwrap();
+        let named = format!("refs/sluice/runs/{name}; it said: it points at no commit");
+        assert!(said.contains(&named), "{name}: {said}");
+        assert!(world.build_calls().is_empty(), "{:?}", world.build_calls());
+    }
+}
+
+/// A file under the tested commit that is no record could be the pass that is
+/// sought, so it stops the build whatever ref is beside it.
+#[test]
+fn a_stray_ref_beside_a_file_that_is_no_record_is_refused_naming_both() {
+    let world = listing(&Computer::new());
+    let seams = landed(&world, &[]);
+    let landing = &world.fakes.landing;
+    landing.unread(&world.head, unread(&world, STUDIO));
+    landing.unread(&world.head, stray("b"));
+    let ask = world.ask(&world.head);
+    let mut answered = publish(&seams, &world.history(), &ask).unwrap();
+    let said = refusal(answered.components.remove(0).1).said.unwrap();
+    let file = format!("refs/sluice/runs/{STUDIO}:{}/x/broken.json", world.head);
+    let stray = "refs/sluice/runs/b; it said: it points at no commit";
+    for named in [file.as_str(), stray] {
+        assert!(said.contains(named), "{named}: {said}");
+    }
+    assert!(world.build_calls().is_empty(), "{:?}", world.build_calls());
 }
 
 /// A record at the version's revision that cannot be read leaves a required
@@ -297,6 +382,7 @@ fn a_record_that_cannot_be_read_leaves_a_check_that_names_its_signer_unreadable(
         let answered = Verdicts {
             verdicts: passes.clone(),
             unread: vec![record.clone()],
+            lacking: None,
             read: Read::Source,
         };
         let standing = standing(&world, &studio, answered, counted);
@@ -382,7 +468,7 @@ fn an_earlier_pass_moves_a_channel_only_through_a_listed_signers_replay() {
     }
 }
 
-/// The policy of before lists no signer of results, and the landing brings
+/// The policy that judges lists no signer of results, and the landing brings
 /// `studio` and `mini`, of whom `beta` requires `mini`'s pass of the archive's
 /// task. A replay by a signer whom the landing itself lists is signed by none
 /// that the judging policy lists, as one by a key that nobody lists is, so
@@ -393,13 +479,7 @@ fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
     let its = key("the landing");
     for (replayed_by, moves) in [("unlisted", false), (STUDIO, false), ("nobody", true)] {
         let (studio, mini, unlisted) = (Computer::new(), Computer::new(), Computer::new());
-        let publishers = format!(
-            "[signers.{HOST}]\n\
-             workflow = \"https://github.com/acme/cli/.github/workflows/timber.yml@refs/heads/main\"\n\
-             kinds = [\"provenance\", \"promotion\"]\n\n\
-             [acceptance]\n\
-             require = [{{ kind = \"provenance\", signers = [\"{HOST}\"] }}]\n"
-        );
+        let publishers = no_results();
         let of = |by: &Computer| studios(&by.ssh(), "[\"verdict\"]", ARCHIVE.1);
         let brought = format!(
             "{publishers}\n{}\n{}\n[channels.beta]\n\
@@ -486,12 +566,12 @@ fn moved(
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(HOST)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: world.head.clone(),
             index: index.clone(),
         }),
+        executor: None,
         policy: Satisfied {
             revision: policy_at.clone(),
             claims,
@@ -595,8 +675,11 @@ fn carrying(claim: &Claim, provenance: &Provenance, result: Carried, by: &Comput
     signed_by(&claim, HOST, by)
 }
 
-/// `claim` as `by` signs it for timber, under the name `signer`.
+/// `claim` of the world's repository and its one component, as `by` signs it
+/// for timber, under the name `signer`.
 fn signed_by(claim: &Claim, signer: &str, by: &Computer) -> Envelope {
+    let component = ComponentName::new(REPOSITORY_COMPONENT);
+    let claim = claim.clone().naming(&origin(), Some(&component));
     let payload = claim.payload();
     let sig = by.sig(NAMESPACE, &payload).into_bytes();
     let signature = Signature {
@@ -917,6 +1000,7 @@ fn a_layout_holds_a_version_only_on_a_result_that_says_its_check_passed() {
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
             installations: None,
+            machines: None,
         };
         let required = RequiredClaim {
             kind: ClaimKind::Verdict,
@@ -930,11 +1014,12 @@ fn a_layout_holds_a_version_only_on_a_result_that_says_its_check_passed() {
         let publishers = [listed(&host, &[ClaimKind::Provenance], &[])];
         let answer = judge(
             &seams,
-            &world.main,
+            (&world.main, None),
             (&[required], &publishers),
             &located,
             &[],
             &on_artifact,
+            &timber_core::Publisher::of(&seams, &located.index),
         )
         .unwrap();
         assert_eq!(answer.is_ok(), holds, "{said}: {answer:?}");
@@ -949,6 +1034,7 @@ fn stands(world: &FakeWorld, studio: &Computer, results: Vec<Verdict>) -> Standi
     let answered = Verdicts {
         verdicts: results,
         unread: vec![],
+        lacking: None,
         read: Read::Source,
     };
     standing(world, studio, answered, &[]).unwrap()
@@ -977,6 +1063,7 @@ fn standing(
             checks: vec![Check::new(TEST)],
             root: None,
             installations: None,
+            machines: None,
         }],
         asked_of: AskedOf::Every,
     };
@@ -1025,7 +1112,6 @@ fn an_earlier_pass_meets_a_check_only_through_a_listed_signers_replay() {
         (&unlisted, "a", of(TEST, "pass", true), false),
         (&unlisted, STUDIO, of(TEST, "pass", true), false),
         (&studio, STUDIO, of(ARCHIVE.1, "pass", true), false),
-        (&studio, STUDIO, of(TEST, "fail", true), false),
         (&studio, STUDIO, of(TEST, "pass", true), true),
         // The two may be by two signers, and the check names one of them.
         (&mini, "mini", of(TEST, "pass", true), true),

@@ -6,8 +6,10 @@
 //! module outside (the-core-names-no-outside-system).
 
 pub mod build;
+pub mod domain;
 pub mod drive_store;
 pub(crate) mod jira;
+pub mod keys;
 pub mod landing;
 #[cfg(test)]
 pub(crate) mod loopback;

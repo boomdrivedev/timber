@@ -1,9 +1,10 @@
 # timber's own cloudflare_workers adapter: a site deployed to a Worker
 # with static files and no script, at the version's revision, from the
 # site's folder, where its lockfile and its Wrangler configuration are
-# (timber-ships-an-adapter-for-each-place-a-site-is-served). The apply
-# installs the site's packages from the lockfile, so wrangler is the
-# version the lockfile fixes; unpacks the version's archive, the file of
+# (timber-ships-an-adapter-for-each-place-a-site-is-served). The
+# site's packages are installed from the lockfile before the apply and
+# before the read, so wrangler is the version the lockfile fixes. The
+# apply unpacks the version's archive, the file of
 # the one output that `archive` names, into a folder of the operation's
 # own; and deploys it with the version as the tag and the index as the
 # message. The configuration names the Worker and each
@@ -20,22 +21,17 @@
 # is the index. The read answers the index and the time of a latest
 # deployment that holds the mark, and refuses any other, so an unfinished
 # deploy, or a change made in Cloudflare's dashboard, is deployed again.
-# A read may be asked where nothing is installed, so it installs from the
-# lockfile first, with no install script run. Each script is one run of
+# Each script is one run of
 # bun, which asks the site's own wrangler and prints its words unchanged.
 
 [adapters.cloudflare_workers]
 at_revision = true
 folder = "{{folder}}"
+packages = "bun"
 credentials = "value"
 drop = ["CLOUDFLARE_*", "CF_*", "WRANGLER_*"]
 env = { XDG_CONFIG_HOME = "{{scratch}}/config", WRANGLER_SEND_METRICS = "false" }
 apply = [
-  [
-    "bun",
-    "install",
-    "--frozen-lockfile",
-  ],
   [
     "mkdir",
     "{{scratch}}/site",
@@ -112,12 +108,6 @@ archive = { type = "output", default = "{{component}}.tar.gz" }
 
 [adapters.cloudflare_workers.read]
 run = [
-  [
-    "bun",
-    "install",
-    "--frozen-lockfile",
-    "--ignore-scripts",
-  ],
   [
     "bun",
     "-e",

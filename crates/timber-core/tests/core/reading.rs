@@ -403,7 +403,7 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
         Audience::Channel(channel("stable")),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },

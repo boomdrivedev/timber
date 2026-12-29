@@ -13,13 +13,12 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
-use timber_core::{follow, Followed};
 use timber_fakes::FakeDriveStore;
 use timber_seams::{
     cache_name, result_name, upstream_name, Artifact, ArtifactMeta, BuildId, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Ecosystem, EcosystemName,
-    Envelope, Held, IndexMeta, Manifest, Name, Pushed, Revision, Seam, SeamError, SeamResult,
-    Signature, SignerId, Store, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
+    Envelope, Held, IndexMeta, Manifest, Name, Origin, Pushed, Revision, Seam, SeamError,
+    SeamResult, Signature, SignerId, Store, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 
 use crate::seams::unreadable;
@@ -188,22 +187,40 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
             run: a_manifest_put_as_a_copy_at_a_digest_that_is_no_forms,
         },
         Scenario {
+            name: "the bytes of what was put",
+            plays: None,
+            cites: &[1, 2, 72],
+            run: the_bytes_of_what_was_put,
+        },
+        Scenario {
             name: "a signed result read back by its name",
             plays: None,
             cites: &[1, 72],
             run: a_signed_result_read_back_by_its_name,
         },
         Scenario {
-            name: "a signed result listed as no cache entry",
+            name: "a signed result listed under its own name",
             plays: None,
             cites: &[145],
-            run: a_signed_result_listed_as_no_cache_entry,
+            run: a_signed_result_listed_under_its_own_name,
+        },
+        Scenario {
+            name: "a signed result removed as it was listed",
+            plays: None,
+            cites: &[145, 54],
+            run: a_signed_result_removed_as_it_was_listed,
         },
         Scenario {
             name: "a cache entry named again where it is",
             plays: None,
             cites: &[145],
             run: a_cache_entry_named_again_where_it_is,
+        },
+        Scenario {
+            name: "a cache entry pushed again and removed as it was listed",
+            plays: None,
+            cites: &[145, 54, 100],
+            run: a_cache_entry_pushed_again_and_removed_as_it_was_listed,
         },
     ]
 }
@@ -319,6 +336,35 @@ fn the_same_bytes_put_twice(rig: &dyn StoreRig) {
         ),
         held => panic!("read of bytes put answered {held:?}"),
     }
+}
+
+fn the_bytes_of_what_was_put(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let bytes = Digest::of(BYTES);
+    let artifact = artifact(store, "1.0.0");
+    let index = IndexMeta::new(
+        ComponentName::new(REPOSITORY_COMPONENT),
+        Version::new("1.0.0"),
+        vec![Artifact {
+            digest: artifact.clone(),
+            meta: meta("1.0.0"),
+        }],
+    );
+    let index = Manifest::Index(index.expect("an index of one artifact"));
+    let index = ok(store.put_artifact(&index), "put-artifact of an index").digest;
+    for (what, digest) in [("bytes", bytes), ("artifact", artifact), ("index", index)] {
+        let answered = ok(store.bytes_of(&digest), "bytes-of");
+        assert_eq!(
+            Digest::of(&answered),
+            digest,
+            "bytes-of the {what} put answered bytes of another digest"
+        );
+    }
+    let absent = store.bytes_of(&Digest::of(NEVER_PUT));
+    assert!(
+        is_absent(&absent),
+        "bytes-of a digest never put answered {absent:?}"
+    );
 }
 
 fn an_artifact_read_back(rig: &dyn StoreRig) {
@@ -492,6 +538,7 @@ fn a_store_that_cannot_be_reached(rig: &dyn StoreRig) {
     let words = rig.unreachable();
     let store = rig.store();
     unreadable(store.read(&digest), Seam::Store, &words, "read");
+    unreadable(store.bytes_of(&digest), Seam::Store, &words, "bytes-of");
     unreadable(store.claims_of(&digest), Seam::Store, &words, "claims-of");
     unreadable(
         store.resolve(&Name::new("site-v1")),
@@ -588,6 +635,7 @@ fn promotion(subject: &Digest) -> Envelope {
         build: None,
         body: json!({ "channel": "stable" }),
     };
+    let claim = claim.naming(&Origin::NONE, None);
     let payload = claim.payload();
     let sig = Digest::of(&payload).as_str().as_bytes().to_vec();
     Envelope::signed(
@@ -749,18 +797,24 @@ fn a_name_moved_from_a_stale_place_repaired_from_the_promotion_chain(rig: &dyn S
         &[None, Some(&left), Some(&head), Some(&stale)],
     );
 
-    let followed = ok(
-        follow(store, &drive_store, &channel, &name, Some(&head)),
-        "the repair from the promotion chain",
-    );
-    let to = match &followed {
-        Followed::Moved { to } | Followed::LostRace { to, .. } => to,
-        Followed::There { at } => at,
-    };
-    assert_eq!(
-        to, &head,
-        "the repair answered {followed:?}, not the digest the chain's head is about"
-    );
+    let chain = ok(drive_store.chain(&channel), "the promotion chain").claims;
+    let to = chain.last().and_then(Claim::from_envelope);
+    let to = to.expect("the chain's head is a claim").subject;
+    assert_eq!(to, head, "the chain's head is about another digest");
+    // One move from where the name is expected and, where the store tells
+    // another place, one from there.
+    match store.name(&name, &to, Some(&head)) {
+        Ok(()) => {}
+        Err(SeamError::Refused(r)) => match r.why {
+            Why::NameAt { at } if at.as_ref() == Some(&to) => {}
+            Why::NameAt { at } => ok(
+                store.name(&name, &to, at.as_ref()),
+                "the repair from the promotion chain",
+            ),
+            why => panic!("the repair from the promotion chain was refused {why:?}"),
+        },
+        answer => panic!("the repair from the promotion chain answered {answer:?}"),
+    }
     assert_eq!(
         ok(
             settled(
@@ -819,14 +873,93 @@ fn a_signed_result_read_back_by_its_name(rig: &dyn StoreRig) {
     );
 }
 
-/// A signed result is no build's entry, so a prune's listing has none.
-fn a_signed_result_listed_as_no_cache_entry(rig: &dyn StoreRig) {
+/// A store holding the entry of `b7e1` and a signed result, both at `BYTES`:
+/// the bytes' digest, and what the result is listed as.
+fn an_entry_and_a_result(rig: &dyn StoreRig) -> (BuildId, Digest, BuildId) {
     let build = BuildId::new("b7e1");
     let bytes = cache_entry(rig, &build);
     named(rig, &result_name(&bytes), &bytes);
+    let result = BuildId::new(format!("runs/sha256-{}", bytes.hex()));
+    (build, bytes, result)
+}
+
+/// A signed result is listed beside a build's entry, under `runs/` and its
+/// digest, with its push moment.
+fn a_signed_result_listed_under_its_own_name(rig: &dyn StoreRig) {
+    let before = rig.now();
+    let (build, bytes, result) = an_entry_and_a_result(rig);
+    let after = rig.now();
     let entries = ok(rig.store().cache_entries(), "cache-entries");
-    let builds: Vec<&BuildId> = entries.iter().map(|(build, _)| build).collect();
-    assert_eq!(builds, [&build], "the listing holds more than the entry");
+    assert_eq!(entries.len(), 2, "one entry and one result: {entries:?}");
+    for of in [&build, &result] {
+        let pushed = ok(listed(rig.store(), of), "the listed entry");
+        assert_eq!(pushed.digest, bytes, "{of} is listed at other bytes");
+        assert!(
+            pushed.at.is_some_and(|at| before <= at && at <= after),
+            "{of} is listed pushed at {:?}, not between {before} and {after}",
+            pushed.at
+        );
+    }
+}
+
+/// A signed result removed as it was listed names nothing, and the entry of
+/// the same bytes still resolves.
+fn a_signed_result_removed_as_it_was_listed(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let (build, bytes, result) = an_entry_and_a_result(rig);
+    let pushed = ok(listed(store, &result), "the listed result");
+    ok(
+        store.remove_cache_entry(&result, &pushed),
+        "remove-cache-entry of the result",
+    );
+    let name = result_name(&bytes);
+    let gone = settled(
+        store,
+        rig.settles_within(),
+        &|wait| rig.pause(wait),
+        &name,
+        &Digest::of(NEVER_PUT),
+        &[Some(&bytes)],
+    );
+    assert!(
+        is_absent(&gone),
+        "{name} resolves after its removal: {gone:?}"
+    );
+    assert_eq!(
+        store.resolve(&cache_name(&build)).as_ref(),
+        Ok(&bytes),
+        "the build's entry went with it"
+    );
+}
+
+/// An entry named again where it is, after it was listed, is not removed as
+/// it was listed: the removal is refused naming the later moment, and the
+/// entry stays
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+fn a_cache_entry_pushed_again_and_removed_as_it_was_listed(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let build = BuildId::new("b7e1");
+    let bytes = cache_entry(rig, &build);
+    let first = ok(listed(store, &build), "the entry");
+    rig.later();
+    ok(
+        store.name(&cache_name(&build), &bytes, Some(&bytes)),
+        "the entry named again",
+    );
+    let again = ok(listed(store, &build), "the entry named again");
+    match store.remove_cache_entry(&build, &first) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::PushedAgain { at: again.at },
+            "the removal was refused naming another moment"
+        ),
+        other => panic!("a removal of an entry pushed again answered {other:?}"),
+    }
+    assert_eq!(
+        listed(store, &build),
+        Ok(again),
+        "the entry is not listed as it was pushed again"
+    );
 }
 
 /// A cache entry named at the digest that it is at starts its keeping time
@@ -906,8 +1039,9 @@ fn a_cache_entry_removed_its_bytes_other_names_left(rig: &dyn StoreRig) {
         Held::Bytes(held) => held,
         held => panic!("read of the bytes before the removal answered {held:?}"),
     };
+    let pushed = ok(listed(store, &removed), "the listed entry");
     ok(
-        store.remove_cache_entry(&removed, &bytes),
+        store.remove_cache_entry(&removed, &pushed),
         "remove-cache-entry",
     );
     let name = cache_name(&removed);
@@ -955,7 +1089,11 @@ fn a_cache_entrys_removal_from_where_it_is_not(rig: &dyn StoreRig) {
     let store = rig.store();
     let build = BuildId::new("b7e1");
     let bytes = cache_entry(rig, &build);
-    match store.remove_cache_entry(&build, &Digest::of(NEVER_PUT)) {
+    let elsewhere = Pushed {
+        digest: Digest::of(NEVER_PUT),
+        ..ok(listed(store, &build), "the listed entry")
+    };
+    match store.remove_cache_entry(&build, &elsewhere) {
         Err(SeamError::Refused(r)) => assert_eq!(
             r.why,
             Why::NameAt {
@@ -976,7 +1114,11 @@ fn a_cache_entrys_removal_from_where_it_is_not(rig: &dyn StoreRig) {
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn a_removal_of_no_cache_entry(rig: &dyn StoreRig) {
     let store = rig.store();
-    let answer = store.remove_cache_entry(&BuildId::new("never-made"), &Digest::of(BYTES));
+    let pushed = Pushed {
+        digest: Digest::of(BYTES),
+        at: None,
+    };
+    let answer = store.remove_cache_entry(&BuildId::new("never-made"), &pushed);
     assert!(
         is_absent(&answer),
         "a removal of no cache entry answered {answer:?}"

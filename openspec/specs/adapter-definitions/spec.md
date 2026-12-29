@@ -11,8 +11,8 @@ names an adapter and its settings and never a command line.
 ### Requirement: A definition holds its keys and no other
 
 A target's definition SHALL be a table whose keys are `settings`, `credentials`,
-`credential`, `drop`, `env`, `at_revision`, `folder`, `apply`, `asking`,
-`read`, `code` and `runs`. It SHALL name `apply` where it names no `code`. Any
+`credential`, `drop`, `env`, `at_revision`, `folder`, `packages`,
+`apply`, `asking`, `read`, `code` and `runs`. It SHALL name `apply` where it names no `code`. Any
 other key, or a key of another form, SHALL make the definition
 unreadable, naming the definition's table, where it is written, and the
 key (C.12, `timber-meets-each-system-through-an-adapter`).
@@ -201,7 +201,8 @@ variable's name or a prefix ending `*`, and those named as a credential
 of the installation; then the definition's `env`; then
 the credentials; then, for an apply's run, `TIMBER_INDEX`,
 `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`, set to
-the values of their placeholders (118, `timber-keeps-no-credential`).
+the values of their placeholders, and `TIMBER_PROOF` (118,
+`timber-keeps-no-credential`).
 
 #### Scenario: A host's own setting dropped
 
@@ -234,6 +235,64 @@ operation unreadable naming `folder`, and no program SHALL be run.
 
 - **WHEN** an installation gives `folder = "../elsewhere"` to that definition
 - **THEN** apply answers unreadable naming `folder`, and no program is run
+
+### Requirement: A definition's packages are installed from the program's lockfile
+
+A definition MAY name `packages = "bun"`. Before the first run of its
+read and of its apply, timber SHALL then run `bun install
+--frozen-lockfile --ignore-scripts` where the program's lockfile is: in
+the folder the runs run in, or in the nearest folder above it in the
+checkout whose `bun.lock` holds that folder as a workspace. So each
+package is as it is locked, and no install script runs. Any other
+`packages`, or one beside `code`, SHALL make the definition unreadable
+naming it.
+
+#### Scenario: Packages before the runs
+
+- **WHEN** a definition names `packages = "bun"`, and its program's folder holds `package.json` and `bun.lock` and no `node_modules`
+- **THEN** an apply runs `bun` with `install`, `--frozen-lockfile` and `--ignore-scripts` in that folder, and then its own runs
+
+#### Scenario: A program of a workspace
+
+- **WHEN** the program's folder `workers/app` holds no lockfile, and the `bun.lock` of the checkout's root holds the workspace `workers/app`
+- **THEN** the install runs in the checkout's root
+
+### Requirement: Packages with no lockfile that fits are refused
+
+Where no lockfile fixes the program's packages, or the lockfile does not
+fit the packages that `package.json` names, the operation SHALL be
+refused, naming the folder and saying to run `bun install` there and
+commit the lockfile. No run of the definition SHALL be run.
+
+#### Scenario: No lockfile
+
+- **WHEN** a version is applied whose program's folder holds `package.json`, with no `bun.lock` there or above that holds it
+- **THEN** the apply is refused saying to run `bun install` and commit `bun.lock`, and no program is run, `bun` among them
+
+#### Scenario: A lockfile that does not fit
+
+- **WHEN** `package.json` names a package that `bun.lock` does not hold
+- **THEN** the apply is refused saying to run `bun install` and commit the lockfile, and no run of the apply is run
+
+### Requirement: An install is handed no key and says why it failed
+
+The install SHALL see what a read's run sees, less every credential of
+the installation, by its variable and by its name, and SHALL have no
+terminal. One that fails SHALL answer unreadable in the last 20 lines of
+its standard error, and no run of the definition SHALL be run. In them
+each credential, the value of each of the host's variables whose name
+says it holds a secret, and the user and password of an address SHALL be
+hidden (`an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run`).
+
+#### Scenario: The installer's variables
+
+- **WHEN** an installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`, and the host sets both variables
+- **THEN** the install sees neither, and each run of the apply sees `CLOUDFLARE_API_TOKEN`
+
+#### Scenario: A registry that refuses
+
+- **WHEN** the install exits 1 saying `GET https://ci:pa55@npm.example.com/a - 401`
+- **THEN** the apply answers unreadable carrying `GET https://[hidden]@npm.example.com/a - 401`, and no run of the apply is run
 
 ### Requirement: An apply at the version's revision needs the checkout there
 
@@ -366,14 +425,14 @@ and never a digest (119).
 
 ### Requirement: An operation's folders are removed after it
 
-The folders an operation makes, `{{scratch}}` and an apply's
-`{{files}}`, SHALL be removed once its last run exits, whatever it
-answers.
+The folders an operation makes, `{{scratch}}`, an apply's `{{files}}`
+and the one that holds its proof, SHALL be removed once its last run
+exits, whatever it answers.
 
 #### Scenario: A failed apply's folders
 
 - **WHEN** an apply's run fails
-- **THEN** neither its `{{scratch}}` nor its `{{files}}` folder remains
+- **THEN** neither its `{{scratch}}` nor its `{{files}}` folder remains, nor the file that `TIMBER_PROOF` named
 
 ### Requirement: The repository's definition stands over the host's, and the host's over timber's own
 
@@ -544,7 +603,7 @@ program SHALL be run (134).
 - **WHEN** a definition's apply names `["tool", "--notes-file", "{{notes}}"]`, and the version applied holds its notes
 - **THEN** `tool` is given `--notes-file` and a file holding the notes' bytes, which is gone once the apply ends
 
-#### Scenario: A version published before notes
+#### Scenario: A version whose index names no notes
 
 - **WHEN** the version's index names no artifact of the ecosystem `notes`
 - **THEN** apply is refused naming the version and its notes, and no program is run
@@ -746,3 +805,32 @@ the policy unreadable naming the table and the key.
 
 - **WHEN** the table names `credentials = "value"` and `credential = "TIMBER_TOKEN"`, or a `credential` and no `credentials`
 - **THEN** the policy is unreadable naming the table and `credential`
+
+### Requirement: An apply hands its runs the version's proof
+
+Before its first run, an apply SHALL write the proof that the verified version
+carries (`version-proof`) to a file in a folder of the apply's own, apart from
+`{{files}}`. `TIMBER_PROOF` SHALL name that file by its absolute path, the same
+for each run of the apply. The runs of timber's own code by role SHALL see it
+too.
+
+#### Scenario: The proof in an apply's run
+
+- **WHEN** an apply of `1.2.0` has two runs
+- **THEN** each sees `TIMBER_PROOF` naming one file whose `indexes` holds the digest in `TIMBER_INDEX`, and `TIMBER_FILES` names a folder that holds the version's files alone
+
+#### Scenario: A read and an install
+
+- **WHEN** a definition names a `read` and an `install`, and `TIMBER_PROOF` is set where timber runs
+- **THEN** neither the read's run nor the installer sees a `TIMBER_PROOF`
+
+### Requirement: An apply with no proof runs no program
+
+Where the verified version carries an unread answer in its proof's place, or
+the proof cannot be written, the apply SHALL answer unreadable, naming the
+version's proof and carrying that answer's words, with no program run.
+
+#### Scenario: A proof that could not be read
+
+- **WHEN** the store could not answer the claims of one file of `1.2.0`
+- **THEN** the apply answers unreadable naming the proof of `1.2.0`, with the store's words, and no program is run

@@ -10,8 +10,8 @@ beta (app) 1.2.0 sha256:aaaaaaaaaaaa, auto, prereleases too
     
     - feat: the pane
     - fix: the [1mkeys[0m
-  notes of 1.1.0 sha256:999999999999: refused — the landing (branch, origin) refused: not landed: branch main, revision 2222222222222222222222222222222222222222
-stable (app) refused — the drive store (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+  notes of 1.1.0 sha256:999999999999: refused — the landing (branch, origin) refused: main has not landed 2222222222222222222222222222222222222222
+stable (app) refused — the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor
   error: two claims name one predecessor
    see the drive store's [31mlog[0m
 edge (app) empty, manual, bound to beta, as last read 2026-10-26T07:33:50Z
@@ -27,7 +27,7 @@ drive local, store timber_local: connected, 2 events waiting to go
 
 installations: 0 running what they should · 0 behind · 0 waiting on a person · 2 cannot be read
 prod cannot be read · follows app stable
-  runs and should run: refused — the drive store (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+  runs and should run: refused — the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor
     error: two claims name one predecessor
      see the drive store's [31mlog[0m
 web cannot be read · follows app beta

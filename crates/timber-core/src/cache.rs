@@ -364,6 +364,9 @@ pub struct Synced {
     /// not taken, in the landing's order, with why: none of its entries is
     /// among `entries`.
     pub not_taken: Vec<(Check, SeamError)>,
+    /// Why the landing gives no result, where the merge queue that made it is
+    /// too old for its results to be read: `entries` is then empty.
+    pub lacking: Option<SeamError>,
     /// Each key that timber does not know and that the policy of an older
     /// judging revision was read without, where its signers were asked
     /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
@@ -396,6 +399,9 @@ impl Serialize for Synced {
         if !self.not_taken.is_empty() {
             value["not_taken"] = not_taken_json(&self.not_taken);
         }
+        if let Some(lacking) = &self.lacking {
+            value["lacking"] = lacking_json(lacking);
+        }
         if !self.unknown_keys.is_empty() {
             value["unknown_keys"] = json!(self.unknown_keys);
         }
@@ -416,6 +422,11 @@ pub(crate) fn not_taken_json(not_taken: &[(Check, SeamError)]) -> Value {
         .collect()
 }
 
+/// Why a landing gives no result, as a program reads it.
+pub(crate) fn lacking_json(lacking: &SeamError) -> Value {
+    answer_json(&Err::<(), _>(lacking.clone()))
+}
+
 /// The cache entries `ask.revision`'s passing verdicts name, each
 /// rendered by itself at `ask.at` through every bound projection that
 /// packs cache entries. The landing is asked first, and a revision its
@@ -429,7 +440,8 @@ pub(crate) fn not_taken_json(not_taken: &[(Check, SeamError)]) -> Value {
 /// verdicts are what a publish takes from them, and one that is not taken is
 /// answered beside the entries and stops no other; one that says nothing of
 /// them after a landing that does, or that a later landing of its push names
-/// them, is refused. Sync asks the store only to resolve, and the
+/// them, is refused. A landing whose merge queue is too old for its results to
+/// be read has no entry, and the answer says so. Sync asks the store only to resolve, and the
 /// policy only for its signers at the judging revision, where a pass names
 /// a file (only-a-publish-makes-an-artifact-of-a-cache-entry,
 /// a-pass-names-the-digest-of-each-file-its-check-made).
@@ -440,12 +452,17 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let listed = Listed::at(asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
     let mut not_taken = Vec::new();
+    let mut lacking = None;
     let verdicts = match seams.landing.results_of(landed.revision(), None)? {
         LandedResults::Named(named) => results::each(seams, &listed, &landed, &named)
             .into_iter()
             .filter_map(|(check, answer)| answer.map_err(|not| not_taken.push((check, not))).ok())
             .collect(),
-        LandedResults::Before => seams.landing.verdicts_of(landed.revision())?.verdicts,
+        LandedResults::Before => {
+            let recorded = seams.landing.verdicts_of(landed.revision())?;
+            lacking = recorded.lacking;
+            recorded.verdicts
+        }
         LandedResults::Silent { earlier } => {
             return Err(results::silent(landed.revision(), earlier))
         }
@@ -453,7 +470,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
             return Err(results::before_the_last(landed.revision(), later))
         }
         LandedResults::OfOthers => Vec::new(),
-        LandedResults::Unread { why } => return Err(why),
+        LandedResults::Unread { why, .. } => return Err(why),
     };
     for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {
@@ -491,6 +508,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
         revision: ask.revision.clone(),
         entries,
         not_taken,
+        lacking,
         unknown_keys,
     })
 }

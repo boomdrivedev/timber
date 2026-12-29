@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReports, InstallationName, Publish, Read, Record, RepositoryName, Seam, SeamError,
@@ -130,7 +131,11 @@ pub struct Client {
     reached: Arc<AtomicBool>,
     /// Whether each act lets the way go at its end.
     each_act: bool,
+    also: Option<LetGo>,
 }
+
+/// What a command lets go of beside its store, run at each let go.
+pub type LetGo = Arc<dyn Fn() + Send + Sync>;
 
 impl Clone for Client {
     fn clone(&self) -> Client {
@@ -151,6 +156,7 @@ impl Clone for Client {
             way: self.way.clone(),
             reached: self.reached.clone(),
             each_act: self.each_act,
+            also: self.also.clone(),
         }
     }
 }
@@ -222,7 +228,7 @@ impl Client {
         start: Starter,
     ) -> Client {
         let synced = job.is_none()
-            && accounts.is_some_and(|folder| Accounts::at(folder, state).naming(drive).is_some());
+            && accounts.is_some_and(|folder| Accounts::at(folder).naming(drive).is_some());
         Client {
             state: state.to_path_buf(),
             drive: drive.clone(),
@@ -240,6 +246,7 @@ impl Client {
             way: Arc::new(Mutex::new(None)),
             reached: Arc::new(AtomicBool::new(false)),
             each_act: false,
+            also: None,
         }
     }
 
@@ -287,6 +294,14 @@ impl Client {
     /// The client that says to `say` what it says on standard error.
     pub fn saying(mut self, say: Say) -> Client {
         self.reaching = self.reaching.saying(say);
+        self
+    }
+
+    /// The client that lets go with `also` whenever it lets its store go,
+    /// as the command's reads of the ledgers go, so an act after a wait on
+    /// a person reads them again.
+    pub fn letting_go(mut self, also: LetGo) -> Client {
+        self.also = Some(also);
         self
     }
 
@@ -506,12 +521,20 @@ impl Client {
         Ok(way)
     }
 
+    /// The way to the store let go, but in a job, whose command keeps its
+    /// store for its own length.
+    fn let_way_go(&self) {
+        if self.job.is_none() {
+            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+
     /// `ask` answered ([`Client::answer`]), and the way to the store let go
     /// then where the client holds it for each act alone.
     fn ask<T: DeserializeOwned>(&self, writes: bool, ask: Ask) -> SeamResult<T> {
         let answer = self.answer(writes, ask);
         if self.each_act {
-            self.let_go();
+            self.let_way_go();
         }
         answer
     }
@@ -685,6 +708,15 @@ impl DriveStore for Client {
         self.ask(false, Ask::Refusals)
     }
 
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.ask(
+            false,
+            Ask::Taken {
+                of: repository.clone(),
+            },
+        )
+    }
+
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.ask(false, Ask::Policies)
     }
@@ -697,8 +729,30 @@ impl DriveStore for Client {
         self.ask(false, Ask::Sync)
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.ask(
+            false,
+            Ask::Place {
+                envelope: envelope.clone(),
+            },
+        )
+    }
+
     fn read(&self) -> SeamResult<Read> {
         self.ask(false, Ask::Read)
+    }
+
+    fn tree(&self) -> SeamResult<Tree> {
+        self.ask(false, Ask::Tree)
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.ask(
+            false,
+            Ask::Roots {
+                sizes: sizes.to_vec(),
+            },
+        )
     }
 
     fn across(&self, roots: &[RepositoryName]) {
@@ -712,8 +766,9 @@ impl DriveStore for Client {
     /// its store alone with the job's sync for its own length, and no one
     /// in a job is waited on, so in a job nothing is let go.
     fn let_go(&self) {
-        if self.job.is_none() {
-            *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.let_way_go();
+        if let Some(also) = self.also.as_ref().filter(|_| self.job.is_none()) {
+            also();
         }
     }
 }
@@ -766,6 +821,7 @@ mod tests {
             store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
             notes: None,
             link: None,
+            outputs: vec![],
         }
     }
 
@@ -784,17 +840,21 @@ mod tests {
                 installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                machine: None,
                 address: None,
+                agents: timber_seams::AgentRules::default(),
             }],
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
                 channel: ChannelName::new("beta"),
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 policy: None,
                 require: vec![],
                 approvers: vec![],
+                followers_see: vec![],
             }],
+            waits: vec![],
         }
     }
 
@@ -815,6 +875,8 @@ mod tests {
                     material: None,
                 },
             ),
+            channels: vec![beta()],
+            installations: vec![],
         }
     }
 
@@ -1003,6 +1065,12 @@ mod tests {
         };
         client.record(&Record::Refusal(refused.clone())).unwrap();
         assert_eq!(client.refusals().unwrap(), [refused]);
+        let tree = client.tree().unwrap();
+        assert_eq!(
+            (tree.store.as_str(), tree.drive.as_str(), tree.size),
+            ("timber", "local", 4),
+            "the serving process answered another tree"
+        );
         assert!(matches!(
             client.signed_policies(),
             Err(SeamError::Absent(_))
@@ -1068,9 +1136,16 @@ mod tests {
         client.record(&Record::SignedPolicy(signed())).unwrap();
         assert!(client.holds_alone());
         assert_eq!(starts.load(Ordering::SeqCst), 0);
+        let tree = client.tree().unwrap();
+        assert_eq!(tree.size, 3, "the store held alone answered {tree:?}");
         drop(client);
         let (start, _) = counting();
         let again = Client::new(state.path(), &local(), &app(), &[], None, None, start);
+        assert_eq!(
+            again.tree().unwrap(),
+            tree,
+            "the store opened again answered another tree"
+        );
         assert_eq!(again.published(None).unwrap(), [linked("0.2.0")]);
         assert_eq!(again.policies().unwrap(), [policy()]);
         assert_eq!(again.signed_policies().unwrap().signed, [signed()]);

@@ -5,7 +5,7 @@
 //! scenarios leave: what the core hands the build and each pack, the
 //! refusals that keep an incomplete or unsigned version from being
 //! offered, a name another index holds, a repeat that finishes a stopped
-//! publish or a store an earlier timber wrote and signs nothing twice,
+//! publish or a store with no record of it and signs nothing twice,
 //! and the answer and records other programs read.
 
 use crate::computer::{self, Computer};
@@ -16,10 +16,9 @@ use serde_json::Value;
 use timber_core::{
     answer_json, publish, Ask, Attached, Declares, Publish, Published, BOUND, NOTES,
 };
-use timber_fakes::form::signed_in;
 use timber_fakes::{
-    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, Form, LandingOp, PolicyOp,
-    Recording, SignerOp, StoreOp, Times, NOW,
+    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, LandingOp, PolicyOp, Recording,
+    SignerOp, StoreOp, Times, NOW,
 };
 use timber_seams::DriveStore as _;
 use timber_seams::{
@@ -671,7 +670,7 @@ fn a_lost_result_of_a_check_that_the_policy_requires_refuses_the_release() {
     }];
     let of_a_channel = Required::Channel {
         claims: claims.clone(),
-        bound_to: None,
+        promotes_from: None,
         promoted_by: Vec::new(),
         approvers: Approvers::NoneNamed(Vec::new()),
     };
@@ -874,6 +873,32 @@ fn a_publish_builds_nothing_where_the_policy_lists_a_signer_of_results() {
         assert_eq!(world.repo.tags(None), tags, "a tag was claimed");
         none_offered_since(&world, since);
     }
+}
+
+/// The sluice to take is named beside the refusal where results are signed,
+/// and beside the build's own failure where none are.
+#[test]
+fn a_publish_of_an_older_sluices_landing_says_which_sluice_it_needs() {
+    let needs = "timber needs a sluice later than 0.150.1";
+    let world = World::new();
+    world.fakes.landing.older(&world.head);
+    world.fakes.policy.signers(&a_signer_of_results());
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-pack", &[]));
+    let said = r.said.unwrap();
+    assert!(said.contains(needs), "{said}");
+
+    let world = World::new();
+    world.fakes.landing.older(&world.head);
+    let fault = Fault::Unreadable("no moon".into());
+    let build = &world.fakes.build;
+    build.fault(BuildOp::Ensure, fault, Times::UntilHealed);
+    let Err(SeamError::Unreadable(u)) = world.publish_one(&world.ask_for("lib")) else {
+        panic!("a build that cannot be asked made the outputs")
+    };
+    let said = u.said.unwrap();
+    assert!(said.starts_with("no moon; "), "{said}");
+    assert!(said.contains(needs), "{said}");
 }
 
 /// The landing's own policy says the other thing each time.
@@ -1657,7 +1682,7 @@ fn breaking_elsewhere_in_the_repository_is_not_said_of_a_component() {
 
 // Requirement: A repeat publish leaves what the index says of a break
 
-/// A version published before indexes said it, whose revision holds a
+/// A version whose index does not say it, whose revision holds a
 /// break, is published again to the same index, which still says nothing.
 #[test]
 fn breaking_is_not_written_by_a_repeat_publish() {
@@ -1769,6 +1794,7 @@ fn required(kind: ClaimKind, signer: &str) -> RequiredClaim {
             checks: vec![],
             root: None,
             installations: None,
+            machines: None,
         }],
         asked_of: AskedOf::Every,
     }
@@ -1806,7 +1832,7 @@ fn layout(world: &World, claims: Vec<RequiredClaim>, given: bool) {
 #[test]
 fn a_publish_with_no_layout_line_attaches_nothing_of_the_given() {
     let world = World::new();
-    layout(&world, vec![required(ClaimKind::Acceptance, "gate")], true);
+    layout(&world, vec![required(ClaimKind::Test, "gate")], true);
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     assert_eq!(layout_policies(&world, &published), []);
     let (_, index) = version_of(&published);
@@ -1927,6 +1953,17 @@ impl timber_seams::Signer for LockedForLinks {
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.0.reads(listing)
     }
+
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        self.0.lists_a_key(listing)
+    }
+
+    fn public_half(
+        &self,
+        listing: &NamedSigner,
+    ) -> SeamResult<Option<timber_seams::domain::KeyLine>> {
+        self.0.public_half(listing)
+    }
 }
 
 #[test]
@@ -1987,7 +2024,7 @@ fn a_version_named_before_its_link_takes_one_on_a_repeat() {
     assert_eq!(
         links(&world, &first),
         [],
-        "the store before links holds one"
+        "the store with no link holds one"
     );
     let calls = world.fakes.store.calls().len();
 
@@ -2172,7 +2209,9 @@ fn named(installation: &DeclaredInstallation) -> PolicyInstallation {
         installation: installation.name.clone(),
         channel: installation.channel.name.clone(),
         applied_by: installation.applied_by.clone(),
+        machine: None,
         address: None,
+        agents: AgentRules::default(),
     }
 }
 
@@ -2191,29 +2230,14 @@ fn a_publish_of_one_component_records_the_whole_policy() {
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
 }
 
-/// The drive store refuses the landed policy, whose `stable` requires a
-/// check: that is the publish's policy, `lib` is published and recorded
+/// The drive store refuses the landed policy: that is the publish's policy, `lib` is published and recorded
 /// as it would be otherwise, and no refusal of an act is recorded.
 #[test]
-fn a_policy_the_store_refuses_for_a_check_stops_no_component() {
+fn a_policy_the_store_refuses_stops_no_component() {
     let world = World::new();
-    world.fakes.policy.require(
-        Audience::Channel(lib("stable")),
-        Required::Channel {
-            claims: vec![world::required_check(world::TOOLS)],
-            bound_to: Some(ChannelName::new("beta")),
-            promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![]),
-        },
-    );
-    let why = Why::CheckNotKept {
-        component: ComponentName::new("lib"),
-        channel: ChannelName::new("stable"),
-        check: Check::new(world::TOOLS),
-    };
     world.fakes.drive_store.fault_recording(
         Recording::Policy,
-        Fault::Refused(why.to_string()),
+        Fault::Refused("the store takes no policy now".into()),
         Times::UntilHealed,
     );
     world.made_at(&world.head, &LIB);
@@ -2223,9 +2247,7 @@ fn a_policy_the_store_refuses_for_a_check_stops_no_component() {
     };
     assert_eq!(refusal.source.seam, Seam::DriveStore);
     let words = publish.policy.as_ref().unwrap_err().to_string();
-    for named in ["stable of lib", world::TOOLS, "take the entry out"] {
-        assert!(words.contains(named), "{named} is not in {words}");
-    }
+    assert!(words.contains("the store takes no policy now"), "{words}");
     let [(component, Ok(published))] = publish.components.as_slice() else {
         panic!("{:?}", publish.components)
     };
@@ -2248,6 +2270,7 @@ fn keyed(id: &str, kind: ClaimKind) -> NamedSigner {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -2287,7 +2310,7 @@ fn a_publish_records_each_channels_gate() {
                 signers: vec![keyed("qa", ClaimKind::Review)],
                 asked_of: AskedOf::Every,
             }],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::Named(vec![Team::new("@release")]),
         },
@@ -2320,13 +2343,15 @@ fn a_publish_records_each_channels_gate() {
         check: Some(Check::new("test")),
         installation: None,
         signers: vec![SignerId::new(world::LANDING)],
+        suite: None,
+        soak_time: None,
     };
     assert_eq!(
         policy.channels,
         [PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new("stable"),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             after: vec![],
             policy: Some(PromotionPolicy::Manual),
             require: vec![
@@ -2336,9 +2361,12 @@ fn a_publish_records_each_channels_gate() {
                     check: None,
                     installation: None,
                     signers: vec![SignerId::new("qa")],
+                    suite: None,
+                    soak_time: None,
                 },
             ],
             approvers: vec![Team::new("@release")],
+            followers_see: vec![],
         }]
     );
 }
@@ -2354,7 +2382,7 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
         Audience::Channel(lib("beta")),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -2367,11 +2395,12 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
         [PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new("beta"),
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             policy: Some(PromotionPolicy::Auto),
             require: vec![],
             approvers: vec![],
+            followers_see: vec![],
         }]
     );
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
@@ -2531,6 +2560,7 @@ fn record_elsewhere(world: &World, revision: &Revision) {
             store: Source::new(Seam::Store, "registry ghcr.io/acme/before"),
             notes: None,
             link: None,
+            outputs: vec![],
         }))
         .unwrap();
 }
@@ -2964,7 +2994,7 @@ fn declarations_refused_are_recorded_as_one_refusal_of_the_publish() {
 /// not read it.
 fn layout_at(world: &World, at: &Revision) {
     judged_at_the_start(world);
-    layout(world, vec![required(ClaimKind::Acceptance, "gate")], true);
+    layout(world, vec![required(ClaimKind::Test, "gate")], true);
     world.fakes.policy.require_at(
         at,
         Audience::Layout,
@@ -3083,89 +3113,245 @@ fn unknown_key_in_an_older_policy_is_named_beside_its_publish() {
     assert_eq!(json.get("unknown_keys"), None, "{json}");
 }
 
-// Requirement: A repeat publish takes a claim of either form as made
+// Requirement: A repeat publish takes a claim already made
 
-/// `lib` published by a timber that signs in `form`, with the landing's
-/// verdicts on each output's build and a layout line.
-fn published_in(form: Form) -> (World, Published) {
-    signed_in(form, || {
-        let world = World::new();
-        for o in ["lib-pack", "lib-docs"] {
-            let build = world::build_of(o, &world.head);
-            for check in ["test", "lint"] {
-                world.verdict(check, &build, timber_seams::Outcome::Pass, world::LANDING);
-            }
+/// `lib` published with the landing's verdicts on each output's build and a
+/// layout line.
+fn published_for_repeats() -> (World, Published) {
+    let world = World::new();
+    for o in ["lib-pack", "lib-docs"] {
+        let build = world::build_of(o, &world.head);
+        for check in ["test", "lint"] {
+            world.verdict(check, &build, timber_seams::Outcome::Pass, world::LANDING);
         }
-        world.tasks_passed(&["lib-pack", "lib-docs"]);
-        world.pushed(&["lib-pack", "lib-docs"]);
-        layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
-        let published = world.publish_one(&world.ask_for("lib")).unwrap();
-        (world, published)
-    })
+    }
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
+    world.pushed(&["lib-pack", "lib-docs"]);
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    (world, published)
 }
 
-/// A version published in either form and published again in the other
-/// carries one link and one layout policy, and the answer names that link.
+/// A version published again carries one link and one layout policy, and the
+/// answer names that link.
 #[test]
 fn claim_form_repeat_publish_signs_neither_the_link_nor_the_layout_policy_again() {
-    for (first_as, again_as) in [
-        (Form::Before, Form::Stays),
-        (Form::Stays, Form::Before),
-        (Form::Stays, Form::Stays),
-    ] {
-        let (world, published) = published_in(first_as);
-        let (_, index) = version_of(&published);
-        let held = world.fakes.store.claims_of(index).unwrap();
-        let signs = || {
-            let calls = world.fakes.signer.calls();
-            calls.iter().filter(|c| c.op == SignerOp::Sign).count()
-        };
-        let before = signs();
+    let (world, published) = published_for_repeats();
+    let (_, index) = version_of(&published);
+    let held = world.fakes.store.claims_of(index).unwrap();
+    let before = signs(&world);
 
-        let again = signed_in(again_as, || world.publish_one(&world.ask_for("lib"))).unwrap();
-        assert_eq!(signs(), before, "{first_as:?} then {again_as:?}");
-        assert_eq!(world.fakes.store.claims_of(index).unwrap(), held);
-        assert_eq!(layout_policies(&world, &again).len(), 1);
-        let [(envelope, link)] = <[_; 1]>::try_from(links(&world, &again)).unwrap();
-        assert!(!link.verdicts.is_empty(), "the link names no verdict");
-        assert_eq!(answered_link(&again).envelope, envelope.digest());
-        assert_eq!(answered_link(&again), answered_link(&published));
-    }
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(signs(&world), before);
+    assert_eq!(world.fakes.store.claims_of(index).unwrap(), held);
+    assert_eq!(layout_policies(&world, &again).len(), 1);
+    let [(envelope, link)] = <[_; 1]>::try_from(links(&world, &again)).unwrap();
+    assert!(!link.verdicts.is_empty(), "the link names no verdict");
+    assert_eq!(answered_link(&again).envelope, envelope.digest());
+    assert_eq!(answered_link(&again), answered_link(&published));
 }
 
 /// A layout policy that requires other claims is no such policy: the
 /// repeat signs its own.
 #[test]
 fn claim_form_repeat_publish_signs_a_layout_policy_of_other_claims() {
-    for form in Form::ALL {
-        let (world, _) = published_in(form);
-        layout(&world, vec![required(ClaimKind::Review, "desk")], false);
-        let again = world.publish_one(&world.ask_for("lib")).unwrap();
-        assert_eq!(layout_policies(&world, &again).len(), 2, "{form:?}");
+    let (world, _) = published_for_repeats();
+    layout(&world, vec![required(ClaimKind::Review, "desk")], false);
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(layout_policies(&world, &again).len(), 2);
+}
+
+/// The drive's record rebuilt from the store takes the link that it holds.
+#[test]
+fn claim_form_repeat_record_takes_the_link_held() {
+    let (world, published) = published_for_repeats();
+    let anew = FakeDriveStore::new();
+    let mut seams = world.fakes.seams();
+    seams.drive_store = Box::new(anew.clone());
+    timber_core::rebuild(
+        &seams,
+        &world.history(),
+        &timber_core::RebuildAsk {
+            branch: world.main.clone(),
+            revision: world.head.clone(),
+            store: world::store(),
+        },
+    )
+    .unwrap();
+    let [(envelope, _)] = <[_; 1]>::try_from(links(&world, &published)).unwrap();
+    let recorded = anew.published(Some(&ComponentName::new("lib"))).unwrap();
+    let version = recorded.last().expect("the version is recorded");
+    assert_eq!(version.link.as_ref(), Some(&envelope));
+}
+
+// Requirement: Each claim that timber signs names its repository
+
+/// Each claim held on the version that `published` is, on its index and on
+/// each artifact it names.
+fn claims_held(world: &World, published: &Published) -> Vec<(Envelope, Claim)> {
+    let (_, index) = version_of(published);
+    let meta = index_meta(world, published);
+    let mut on = vec![index.clone()];
+    on.extend(meta.artifacts().iter().map(|a| a.digest.clone()));
+    on.sort_unstable();
+    on.dedup();
+    on.iter()
+        .flat_map(|digest| world.fakes.store.claims_of(digest).unwrap())
+        .map(|envelope| {
+            let claim = Claim::from_envelope(&envelope).unwrap();
+            (envelope, claim)
+        })
+        .collect()
+}
+
+/// The claims signed so far.
+fn signs(world: &World) -> usize {
+    let calls = world.fakes.signer.calls();
+    calls.iter().filter(|c| c.op == SignerOp::Sign).count()
+}
+
+fn at(address: &str) -> timber_seams::NamedRepository {
+    timber_seams::NamedRepository::At(timber_seams::Address::parse(address).unwrap())
+}
+
+/// `lib` and `web` published of one landing: each build record, link and
+/// layout policy names the repository and its own component, the build records
+/// and the links the branch too.
+#[test]
+fn names_signed_for_two_components_of_one_landing_tell_them_apart() {
+    let world = World::new();
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    let revision = world.next_touching("feat: both grow", &["crates/lib", "site"]);
+    for component in ["lib", "web"] {
+        let ask = Ask {
+            revision: revision.clone(),
+            ..world.ask_for(component)
+        };
+        let published = world.publish_one(&ask).unwrap();
+        let claims = claims_held(&world, &published);
+        for kind in [
+            ClaimKind::Provenance,
+            ClaimKind::Link,
+            ClaimKind::LayoutPolicy,
+        ] {
+            assert!(claims.iter().any(|(_, c)| c.kind == kind), "no {kind:?}");
+        }
+        for (_, claim) in &claims {
+            assert_eq!(claim.names(), at(world::APP), "{claim:?}");
+            assert_eq!(
+                claim.names_component(),
+                Some(ComponentName::new(component)),
+                "{claim:?}"
+            );
+            if claim.kind != ClaimKind::LayoutPolicy {
+                let source = format!("git+{}@refs/heads/main", world::APP);
+                assert!(claim.body.to_string().contains(&source), "{claim:?}");
+            }
+        }
     }
 }
 
-/// The drive's record rebuilt from the store takes a link of either form.
+/// A repository with no remote publishes, and each claim says that it has no
+/// address.
 #[test]
-fn claim_form_repeat_record_takes_a_link_of_each_form() {
-    for form in Form::ALL {
-        let (world, published) = published_in(form);
-        let anew = FakeDriveStore::new();
-        let mut seams = world.fakes.seams();
-        seams.drive_store = Box::new(anew.clone());
-        timber_core::rebuild(
-            &seams,
-            &world.history(),
-            &timber_core::RebuildAsk {
-                branch: world.main.clone(),
-                revision: world.head.clone(),
-                store: world::store(),
-            },
-        )
-        .unwrap();
-        let [(envelope, _)] = <[_; 1]>::try_from(links(&world, &published)).unwrap();
-        let recorded = anew.published(Some(&ComponentName::new("lib"))).unwrap();
-        let version = recorded.last().expect("the version is recorded");
-        assert_eq!(version.link.as_ref(), Some(&envelope), "{form:?}");
+fn names_signed_with_no_address_say_that_there_is_none() {
+    let world = World::new();
+    world.is_at(None);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let claims = claims_held(&world, &published);
+    assert!(!claims.is_empty());
+    for (_, claim) in claims {
+        let none = timber_seams::NamedRepository::NoAddress;
+        assert_eq!(claim.names(), none, "{claim:?}");
+        assert_eq!(claim.names_component(), Some(ComponentName::new("lib")));
     }
+}
+
+// Requirement: Each provenance names the policy that judged the version
+
+/// The policy file at `revision` holds `text`; its digest.
+fn policy_file(world: &World, revision: &Revision, text: &str) -> Digest {
+    let policy = Digest::of(text.as_bytes());
+    let over = timber_seams::SignedOver {
+        policy: policy.clone(),
+        ..timber_seams::SignedOver::nothing()
+    };
+    world.fakes.policy.signs_over(revision, over);
+    policy
+}
+
+/// A landing that names its judging revision, or names none: every build
+/// record of the version, the notes' among them, is in SLSA's layout and names
+/// one policy, the file at the revision that the publish read its declarations
+/// at, asked for once.
+#[test]
+fn names_lasting_policy_that_judged_the_version_is_in_every_build_record() {
+    for judged in [true, false] {
+        let world = World::new();
+        let start = policy_file(&world, &world.start, "the judging revision's policy");
+        let head = policy_file(&world, &world.head, "the version's own policy");
+        if judged {
+            judged_at_the_start(&world);
+        }
+        let published = world.publish_one(&world.ask_for("lib")).unwrap();
+        let policy = if judged { start } else { head };
+        let held = claims_held(&world, &published);
+        let records = held.iter().filter(|(_, c)| c.kind == ClaimKind::Provenance);
+        let mut read = 0;
+        for (envelope, claim) in records {
+            let statement: Value = serde_json::from_slice(&envelope.payload).unwrap();
+            assert_eq!(statement["predicateType"], "https://slsa.dev/provenance/v1");
+            assert_eq!(claim.revision, world.head);
+            let named = timber_verify::provenance::policies(claim);
+            assert_eq!(named, [Some(policy.clone())], "judged elsewhere: {judged}");
+            read += 1;
+        }
+        assert_eq!(read, 3, "the two outputs' and the notes'");
+        let asked = world.fakes.policy.calls();
+        let asked = asked.iter().filter(|c| c.op == PolicyOp::SignedOver);
+        assert_eq!(asked.count(), 1);
+    }
+}
+
+/// A policy whose digest cannot be read stops the version before its name
+/// is claimed and before anything is offered.
+#[test]
+fn names_lasting_policy_that_cannot_be_read_claims_no_version() {
+    let world = World::new();
+    world.fakes.policy.fault(
+        PolicyOp::SignedOver,
+        Fault::Unreadable("the file is locked".into()),
+        Times::Once,
+    );
+    let not = world.publish_one(&world.ask_for("lib")).unwrap_err();
+    assert!(not.to_string().contains("the file is locked"), "{not}");
+    nothing_offered(&world);
+}
+
+// Requirement: A repeat publish signs again what does not count
+
+/// A version published with no address and then with a remote has each claim
+/// signed again beside the one that counts for nothing, and once.
+#[test]
+fn names_repeat_with_a_remote_signs_each_claim_again_once() {
+    let world = World::new();
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    world.is_at(None);
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let held = claims_held(&world, &first);
+
+    world.is_at(Some(world::APP));
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&again), version_of(&first));
+    let both = claims_held(&world, &again);
+    assert_eq!(both.len(), 2 * held.len());
+    let named = both.iter().filter(|(_, c)| c.names() == at(world::APP));
+    let named: Vec<Digest> = named.map(|(envelope, _)| envelope.digest()).collect();
+    assert_eq!(named.len(), held.len());
+    assert!(named.contains(&answered_link(&again).envelope));
+
+    let before = signs(&world);
+    let third = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(signs(&world), before, "a third publish signed again");
+    assert_eq!(answered_link(&third), answered_link(&again));
 }

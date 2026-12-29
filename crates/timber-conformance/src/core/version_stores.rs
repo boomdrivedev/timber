@@ -17,7 +17,7 @@ use timber_seams::{
 };
 
 use crate::core::publish::{landed, one};
-use crate::world::{FakeWorld, HOST, REBUILDER, STABLE, TARGET, WHEN};
+use crate::world::{rebuilt, FakeWorld, HOST, REBUILDER, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "version_stores";
@@ -150,7 +150,7 @@ fn published_into(world: &FakeWorld, name: &str, revision: &Revision) -> Digest 
         kind: ClaimKind::Rebuild,
         revision: revision.clone(),
         build: None,
-        body: json!({ "matched": true }),
+        body: rebuilt(revision, true),
     };
     let envelope = ok(theirs.sign(&rebuild, &id), "the rebuild's sign");
     ok(into.attach(&index, &envelope), "the rebuild's attach");
@@ -179,7 +179,7 @@ fn held(world: &FakeWorld, name: &str) -> FakeStore {
 /// claims, or a version's name resolved.
 fn read_a_version(store: &FakeStore) -> bool {
     store.calls().iter().any(|c| match c.op {
-        StoreOp::Read | StoreOp::ClaimsOf => true,
+        StoreOp::Read | StoreOp::BytesOf | StoreOp::ClaimsOf => true,
         StoreOp::Resolve => c.given["name"]
             .as_str()
             .is_some_and(|name| !name.starts_with("channel/") && name != STABLE),
@@ -368,6 +368,7 @@ fn recorded_nowhere(world: &FakeWorld, named: &str) -> Digest {
             store: store(named),
             notes: None,
             link: None,
+            outputs: vec![],
         })),
         "the record",
     );

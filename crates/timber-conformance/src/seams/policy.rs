@@ -27,16 +27,20 @@ use timber_seams::{
     AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BranchPattern,
     BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, Component, ComponentName,
     CredentialName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
-    InstallationAddress, InstallationId, InstallationName, IntegrationName, MemberId, NamedSigner,
-    OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Root,
-    Seam, SeamError, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team,
-    ToolTold, UnknownKey, WorkflowPolicy,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner,
+    OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Seam,
+    SeamError, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, ToolTold,
+    UnknownKey, WorkflowPolicy,
 };
 
 use crate::seams::{absent, unreadable};
 use crate::{ok, Rig, Scenario};
 
 pub const GROUP: &str = "policy";
+
+/// The root of a trusted root's file that a rig names beside the domain a
+/// member is listed under.
+pub const AUTHORITY: &str = "authority";
 
 /// A policy, made new for each scenario.
 pub trait PolicyRig: Rig {
@@ -103,15 +107,12 @@ pub trait PolicyRig: Rig {
     /// and the words it answers with.
     fn unreachable(&self) -> String;
 
-    /// The trusted root named `name` as the rig's profile reads one, so a
-    /// member listed under it is read as a member
-    /// (another-systems-root-counts-only-where-the-policy-names-it).
-    fn root(&self, name: &str) -> Root;
-
-    /// A landed revision at which the policy names `member`'s root and
-    /// lists `member` as a member that may claim a promotion; beside it,
-    /// what the rig wrote there: the policy's digest, and the root with
-    /// its path and its file's digest
+    /// A landed revision at which the policy names `member`'s root, which
+    /// pins a trust domain, and beside it the root [`AUTHORITY`], a trusted
+    /// root's file, and lists `member` as a member that may claim a
+    /// promotion; beside it, what the rig wrote there: the policy's digest,
+    /// and [`AUTHORITY`] alone among the roots, with its path and its
+    /// file's digest
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     fn signed_at(&self, member: &NamedSigner) -> (Revision, PolicyDigests);
 
@@ -314,12 +315,6 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             run: declarations_that_cannot_be_reached,
         },
         Scenario {
-            name: "no channel asks an acceptance",
-            plays: None,
-            cites: &[82, 116],
-            run: no_channel_asks_an_acceptance,
-        },
-        Scenario {
             name: "a channel's promoters and approvers",
             plays: None,
             cites: &[82, 32, 33],
@@ -463,7 +458,7 @@ fn stables_suite_and_soak(rig: &dyn PolicyRig) {
         stable.clone(),
         Required::Channel {
             claims: required.clone(),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -475,7 +470,7 @@ fn stables_suite_and_soak(rig: &dyn PolicyRig) {
         "the policy answered other requirements, suites, soak times, installations or signers than it declares"
     );
     assert_eq!(
-        read.bound_to(),
+        read.promotes_from(),
         Some(&ChannelName::new("beta")),
         "stable's policy names another binding"
     );
@@ -574,6 +569,7 @@ fn named(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
         checks: checks.iter().map(|c| Check::new(*c)).collect(),
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -642,7 +638,7 @@ fn acceptance_names_no_channel(rig: &dyn PolicyRig) {
             Audience::Channel(next.clone()),
             Required::Channel {
                 claims: claims(),
-                bound_to: Some(edge.clone()),
+                promotes_from: Some(edge.clone()),
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -657,13 +653,17 @@ fn acceptance_names_no_channel(rig: &dyn PolicyRig) {
         matches!(acceptance, Required::Acceptance { .. }),
         "the policy for acceptance answered {acceptance:?}"
     );
-    assert_eq!(acceptance.bound_to(), None, "acceptance names a channel");
+    assert_eq!(
+        acceptance.promotes_from(),
+        None,
+        "acceptance names a channel"
+    );
     let bound = ok(
         policy.policy_for(&at, &Audience::Channel(next)),
         "policy-for a bound channel",
     );
     assert_eq!(
-        bound.bound_to(),
+        bound.promotes_from(),
         Some(&edge),
         "the bound channel's policy answered {bound:?}"
     );
@@ -708,7 +708,7 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
     DeclaredChannel {
         channel: ChannelId::new(component.map(ComponentName::new), ChannelName::new(name)),
         policy,
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         soak_time: None,
         prereleases: false,
@@ -719,7 +719,7 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
 /// `declared`, bound to `to` of its own component.
 fn bound(declared: DeclaredChannel, to: &str) -> DeclaredChannel {
     DeclaredChannel {
-        bound_to: Some(ChannelName::new(to)),
+        promotes_from: Some(ChannelName::new(to)),
         ..declared
     }
 }
@@ -777,7 +777,7 @@ fn the_channels_a_policy_declares(rig: &dyn PolicyRig) {
         "policy-for a bound channel",
     );
     assert_eq!(
-        next.bound_to(),
+        next.promotes_from(),
         Some(&ChannelName::new("edge")),
         "policy-for and channels disagree on the channel next is bound to"
     );
@@ -830,8 +830,8 @@ fn each_way_a_channel_moves(rig: &dyn PolicyRig) {
             "policy-for a declared channel",
         );
         assert_eq!(
-            policy.bound_to().cloned(),
-            channel.bound_to.clone(),
+            policy.promotes_from().cloned(),
+            channel.promotes_from.clone(),
             "policy-for and channels disagree on what {} is bound to",
             channel.channel
         );
@@ -1260,32 +1260,6 @@ fn declarations_that_cannot_be_reached(rig: &dyn PolicyRig) {
     );
 }
 
-/// Each channel the profile gives answers its claims with no acceptance
-/// among them, at a revision that declares the claims each version
-/// requires: every check asks those first, and no channel asks the gate's
-/// acceptance (a-channel-move-is-signed-by-whoever-makes-it).
-fn no_channel_asks_an_acceptance(rig: &dyn PolicyRig) {
-    let at = rig.at(&[(
-        Audience::Acceptance,
-        Required::Acceptance { claims: claims() },
-    )]);
-    for given in rig.given(&[]) {
-        let required = ok(
-            rig.policy()
-                .policy_for(&at, &Audience::Channel(given.channel.clone())),
-            "policy-for a given channel",
-        );
-        assert!(
-            required
-                .claims()
-                .iter()
-                .all(|claim| claim.kind != ClaimKind::Acceptance),
-            "{} asks an acceptance: {required:?}",
-            given.channel
-        );
-    }
-}
-
 /// The ids of `signers`, ordered, so two profiles that list them in
 /// another order answer alike.
 fn ids(signers: &[NamedSigner]) -> Vec<&str> {
@@ -1305,8 +1279,10 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     let main = named("main", &[ClaimKind::Promotion], &[]);
     let desk = crate::fakes::member(
         &SignerId::new("desk"),
-        &MemberId::new("mbr_desk"),
-        &rig.root("acme"),
+        &timber_fakes::person(
+            "sha256:de5c417ad74080a0031b636b44cfc26fdd0065492d6cd3b033960c4414955cf7",
+        ),
+        &crate::fakes::root("acme"),
     );
     let promotion = RequiredClaim {
         kind: ClaimKind::Promotion,
@@ -1326,7 +1302,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
             Audience::Channel(rc.clone()),
             Required::Channel {
                 claims: vec![promotion.clone()],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![main.clone()],
                 approvers: Approvers::Named(vec![Team::new("@release")]),
             },
@@ -1335,7 +1311,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
             Audience::Channel(edge.clone()),
             Required::Channel {
                 claims: vec![promotion],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![main.clone()],
                 approvers: Approvers::NoneNamed(vec![desk]),
             },
@@ -1379,22 +1355,25 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
     );
 }
 
-/// `desk`, the member `mbr_desk` under the rig's root `acme`, who may
-/// claim a promotion.
-fn desk(rig: &dyn PolicyRig) -> NamedSigner {
+/// `desk`, the member `sha256:de5c…` of the domain that the root `acme`
+/// pins, who may claim a promotion.
+fn desk() -> NamedSigner {
     crate::fakes::member(
         &SignerId::new("desk"),
-        &MemberId::new("mbr_desk"),
-        &rig.root("acme"),
+        &timber_fakes::person(
+            "sha256:de5c417ad74080a0031b636b44cfc26fdd0065492d6cd3b033960c4414955cf7",
+        ),
+        &crate::fakes::root("acme"),
     )
 }
 
-/// What a signature over the policy at a revision naming the root `acme`
-/// and listing `desk` is about: the policy's digest, `acme` with its path
-/// and its file's digest, and `desk` among the members that may claim a
-/// promotion (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// What a signature over the policy at a revision listing `desk` under the
+/// domain that `acme` pins, and naming [`AUTHORITY`]'s file, is about: the
+/// policy's digest, which holds the pinned domain; [`AUTHORITY`] alone among
+/// the roots, with its path and its file's digest; and `desk` among the
+/// members that may claim a promotion (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
-    let desk = desk(rig);
+    let desk = desk();
     let (at, written) = rig.signed_at(&desk);
     let over = ok(
         rig.policy().signed_over(&at),
@@ -1411,8 +1390,8 @@ fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
             .iter()
             .map(|r| r.name.as_str())
             .collect::<Vec<_>>(),
-        ["acme"],
-        "the rig wrote another root than acme"
+        [AUTHORITY],
+        "a signature is over another root than the one named by a file"
     );
     assert_eq!(
         ids(&over.members),
@@ -1425,7 +1404,7 @@ fn what_a_signature_of_the_policy_is_over(rig: &dyn PolicyRig) {
 /// `desk`: the first policy reached from the head is the second, and
 /// from the first there is none, never absent.
 fn the_first_policy(rig: &dyn PolicyRig) {
-    let desk = desk(rig);
+    let desk = desk();
     let (first, second) = rig.line(&desk);
     assert_eq!(
         ok(

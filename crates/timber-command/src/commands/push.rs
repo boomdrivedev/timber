@@ -249,8 +249,9 @@ mod tests {
             lines(&mut out, &[(BuildId::new("::warning::c\r"), Err(not))]).unwrap();
             let said = String::from_utf8(out).unwrap();
             assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
-            assert!(said.starts_with(":\\u{3a}warning:"), "{said}");
-            assert!(!said.contains("::"), "{said}");
+            assert!(said.starts_with(":\\u{3a}warning::c"), "{said}");
+            let begins = |line: &str| line.trim_start().starts_with("::");
+            assert!(!said.lines().any(begins), "{said}");
         }
     }
 

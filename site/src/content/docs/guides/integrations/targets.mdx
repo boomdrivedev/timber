@@ -5,6 +5,10 @@ sidebar:
   order: 7
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import oneFile from '../../../../../public/examples/version-proof/one-file.opened.json?raw';
+import openedProof from '../../../../../public/examples/version-proof/opened.json?raw';
+
 A target is where an installation runs. An installation is a target, a
 channel it subscribes to, a policy, `auto` or `manual`, and a reconciler,
 push or pull; the target answers what the installation wants, what it
@@ -28,9 +32,26 @@ target.nix_cache = { attic = "fleet:example", build = "packages", list = "exampl
 
 ## What runs an installation's apply
 
+At a terminal, `timber apply` shows what it changes and asks before it puts
+the version live:
+
+```text
+web.live   v0.4.0 -> v0.5.0
+built by   studio, not sealed, 27 December 10:41 PM
+timber.toml, 2 lines changed since v0.4.0
+  + [signers.studio]
+  - policy = "manual"
+Put v0.5.0 live? [y/N]
+```
+
+Every check runs before the question. `--yes` prints the same lines and
+doesn't ask, so a script that runs in a terminal gives it. With `--json`, in
+a job or with no terminal, it applies at once.
+
 An installation converges when something runs `timber apply` for it. Its
 table names what that is with `runs`, a table of exactly one key, `ci`,
-`kind` or `schedule`, whose value is a name:
+`kind`, `schedule` or `preview`. The key says how the apply is run, and
+its value names what runs it:
 
 ```toml
 [installations.control-plane.production]
@@ -43,13 +64,15 @@ runs = { ci = "github-actions" }    # or { kind = "timber/apply" } or { schedule
 | `{ ci = "github-actions" }` | the repository's CI: the cloud starts the job that timber's setup writes |
 | `{ kind = "timber/apply" }` | a kind: the cloud offers a launch of the kind, and any host of the drive that can take it runs the apply |
 | `{ schedule = "dagu" }` | a scheduler, such as Dagu, cron or a systemd timer, which runs `timber apply` on its own clock; nothing starts it |
+| `{ preview = "sluice" }` | a preview: the program named runs the version on a host that a member picks, and the cloud starts no apply |
 
 `github-actions` is the one CI service `ci` takes, since it is the one
 whose job the cloud starts. Another CI service, such as GitLab or
 Buildkite, runs as a `schedule`, by a scheduled pipeline of its own. A
-kind's name and a scheduler's are carried as written: flume reads a
-kind's name when the cloud offers its launch, and a scheduler's name is
-for a person to read.
+kind's name, a scheduler's and a preview's are carried as written, and
+timber holds no list of them: flume reads a kind's name when the cloud
+offers its launch, a scheduler's name is for a person to read, and a
+preview's is that of the program that runs it.
 
 An installation whose `runs` names `ci` names the setup of its job with
 `setup`: one name, or a list of names in the order of their install,
@@ -74,7 +97,7 @@ timber carries the names as written and judges only their form, and
 
 A binding names no workflow, token or host: there is no key to write one
 under. A `runs` that is no table, that names no key or two, that names a
-key but `ci`, `kind` and `schedule`, or whose value is no name or is
+key but `ci`, `kind`, `schedule` and `preview`, or whose value is no name or is
 empty, makes the policy unreadable, naming the installation's table and
 the key; so does a `ci` that names another service. A `setup` that is no
 name and no list, an empty name, a list holding anything but names or
@@ -156,7 +179,7 @@ access    = "1h"
 |---|---|
 | `policy` | `auto`, an act that goes at once, or `manual`, an act that waits for an approver's yes; `manual` where it is unwritten |
 | `approvers` | the teams whose members may say yes, each `@<name>`, as every gate names its approvers; the installation's own `approvers` where it is unwritten |
-| `access` | the longest temporary access that a yes may grant: a whole number from 1 and `m` or `h`, such as `"30m"` or `"1h"`, at most one hour; one hour where it is unwritten |
+| `access` | the longest temporary access that a yes may grant: a whole number and one of `s`, `m`, `h`, `d` and `w`, in whole minutes, from `"1m"` to `"1h"`, such as `"30m"`; one hour where it is unwritten |
 
 `approvers` and `access` belong to a manual rule alone, since no one
 says yes to an act that goes at once. An inline table,
@@ -325,6 +348,7 @@ at = "/timber/at"
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
+| `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
 | `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer |
 | `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
@@ -453,6 +477,25 @@ changed, naming both revisions or the checkout. The apply's runs then
 read the repository's own files at the version's revision, as a program
 such as an Alchemy stack's must.
 
+### A program's packages
+
+Where a definition names `packages = "bun"`, as `alchemy` and
+`cloudflare_workers` do, timber installs the program's packages before
+the read and before the apply, so a fresh checkout needs nothing
+prepared by hand. It runs `bun install --frozen-lockfile
+--ignore-scripts` where the program's lockfile is: in the folder the runs
+run in, or in the nearest folder above it in the checkout whose
+`bun.lock` holds that folder as a workspace. Each package is as it is
+locked, and no install script of any package runs.
+
+A program whose packages came from another installer needs a `bun.lock`
+too, and the host needs `bun`. With no `bun.lock`, or with one that does
+not fit `package.json`, the apply is refused: run `bun install` in the folder that the answer names,
+commit the lockfile, and publish a version of that commit. An install
+that fails applies nothing, and the answer is bun's own last lines, with
+each secret that timber knows of hidden. The installer sees none of the
+installation's credentials.
+
 ### What a run sees
 
 Each run sees the host's variables less those `drop` names, less every
@@ -467,16 +510,308 @@ for an apply, the verified version:
 | `TIMBER_TAG` | the version's tag |
 | `TIMBER_FILES` | a folder of the apply's own holding each file artifact of the version, under its name |
 | `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
+| `TIMBER_PROOF` | a file holding [the version's proof](#the-versions-proof), what was signed for it, the same for every run |
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
 read. Where a definition names `{{notes}}`, the apply writes the
 version's notes, read by digest, to `notes.md` in a folder of its own,
 and refuses, before any run, a version whose index names no notes or
-whose notes are not UTF-8. The scratch folder, the version's files and
-its notes are removed once the operation ends, whatever it answers. The runs of an apply run in order, and the first
+whose notes are not UTF-8. The scratch folder, the version's files, its
+notes and its proof are removed once the operation ends, whatever it answers. The runs of an apply run in order, and the first
 that exits other than zero stops it, its standard error the answer
 (59, 90).
+
+### The version's proof
+
+The file that `TIMBER_PROOF` names never says whom to trust. It holds what
+was signed for the version, so a deploy tool can check the version by itself,
+with no network, against a policy of its own. No part of that policy comes
+from the file, which anyone could have written.
+
+It is one JSON object with four members:
+
+```json
+{
+  "format":  "timber-proof/1",
+  "indexes": { "sha256:4c1f…": "eyJzY2hlbWFWZXJzaW9uIjoy…" },
+  "claims":  ["eyJwYXlsb2FkIjoi…", "eyJwYXlsb2FkIjoi…"],
+  "moves":   ["eyJwYXlsb2FkIjoi…"]
+}
+```
+
+| member | what |
+|---|---|
+| `format` | the file's form. A later form has a greater number, and a reader refuses one that it does not know |
+| `indexes` | the version's index alone, its exact bytes in base64 under its digest, which is the one in `TIMBER_INDEX` |
+| `claims` | every claim beside the index, and then every one beside each of its artifacts, in the index's order: build records, results and any other, whoever signed them and whatever the publisher's policy asks for |
+| `moves` | the signed moves of the installation's channel, oldest first, up to the one that this apply judged |
+
+Each entry of `claims` and `moves` is one envelope, as its signer made it: its
+JSON in base64. timber signs neither the file nor anything for it. A person's
+yes is the move that they signed, with their own signature in it. Any DSSE or
+in-toto library opens an entry once its base64 is decoded, since the envelope is
+in [DSSE's own JSON form](/claims/#the-envelope). This is one opened, its long
+values cut short:
+
+```json
+{
+  "payload": "eyJfdHlwZSI6…",
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+      "sig": "LS0tLS1CRUdJ…",
+      "signer": "host"
+    }
+  ]
+}
+```
+
+| member | what |
+|---|---|
+| `payload` | the bytes that were signed, an in-toto statement, in base64 |
+| `payloadType` | `application/vnd.in-toto+json` |
+| `signatures` | each signature: `sig`, its bytes in base64, and `keyid`, left out where the signer's kind has none. timber adds `signer`, and `material` where the key alone does not verify the signature |
+
+A reader passes over a member of an envelope that it does not know, as DSSE
+asks, and so a library passes over `signer` and `material`.
+
+`moves` begins with the channel's latest move to the version that the
+installation runs. Where `site/production` runs `1.0.0`, and its channel moved
+on to `1.1.0` and then to `1.2.0`, it holds those three moves. It holds every
+move of the channel where nothing runs, where what runs cannot be read, as with
+an adapter that has no `read`, and where the channel never moved to what runs.
+
+The last move alone can be judged, since the file holds the index and the claims
+of its version and of no other. The moves before it show where the channel came
+from. A tool that lists them says of each `before the last, not judged`, and
+never that it counts.
+
+Its reader needs these beside it, each from a place that the deploy cannot
+write:
+
+- the public keys, or the trusted root, of each signer that it trusts, and what
+  each may sign: a build, a result or a move;
+- the repository, the component and the channel that it deploys;
+- the version that it was last told to run, to compare the moves' start with.
+
+#### Checking it with timber
+
+A deploy tool that can run timber leaves the check to it. The host needs the
+program and the reader's own policy file, and nothing else of timber's: no
+drive, store, checkout or bindings file, and no network.
+
+```sh
+timber verify --proof "$TIMBER_PROOF" \
+  --policy-file /etc/deploy/policy.toml --policy channel:beta \
+  --repository https://github.com/acme/shop --component shop \
+  --from sha256:8b335c68…
+```
+
+| argument | what its reader gives |
+|---|---|
+| `--policy-file` | a policy file of their own, in the form of `.config/timber.toml`: the component, the signers that they trust, what a version must have, and the channel's own lines where it has any. Each root file that it names is read from the folder that it is in |
+| `--policy` | the channel that they follow |
+| `--repository` | the repository's address, in any way that git writes it |
+| `--component` | the component that they deploy |
+| `--from` | the index that runs now. Without it the answer says `start not compared` |
+| `--branch` | the governed branch, `main` where it is not given |
+| `--json` | the same answer as one JSON document |
+
+Take none of these from the proof, nor from whoever handed it over. It answers
+for the case `signed-by-a-workflow` [below](#proofs-to-test-a-tool-with):
+
+```text
+proof of 1.0.0, index sha256:fc34a96c…, for shop of https://github.com/acme/shop
+  starts at the channel's first move to 1.0.0, start not compared
+  web.tar.gz  provenance by ci  counts
+  move to 1.0.0 by ci           counts; no person's signature
+as of 2026-12-22T00:00:00Z
+```
+
+Each claim and the last move is answered with one of three words, which
+`--json` gives as `answer`, with the reason of the last two at `why`:
+
+| text | `answer` | what |
+|---|---|---|
+| `counts` | `counts` | it holds under the policy given |
+| `refused` | `refused` | it does not: another signer, repository or component, or a claim that the policy asks for lacks |
+| `not checked` | `not_checked` | no file can show it, so timber says neither yes nor no |
+
+| exit | when |
+|---|---|
+| 0 | the last move counts, and nothing is not checked |
+| 1 | the proof or its last move is refused, or something is not checked |
+| 2 | the arguments are wrong, and no file is read |
+| 3 | the proof or the policy file cannot be read |
+| 4 | the proof or the policy file is not there |
+
+Deploy on 0 alone. A claim that is refused and that the policy does not ask for
+is told, and stops nothing.
+
+Two steps are left to the deploy tool, since timber sees only the proof:
+
+1. compare `TIMBER_INDEX` with the index in the answer's first line, `index` in
+   the JSON;
+2. compare the SHA-256 of each file that it installs with the one that the
+   file's build record names.
+
+#### Reading it in another language
+
+- **The payload type** is `application/vnd.in-toto+json`, and a reader refuses an
+  envelope of any other. It is signed with the payload.
+- **What is signed** is the envelope's DSSE pre-authentication encoding, PAE, and
+  never the payload alone: the ASCII text `DSSEv1`, the length of
+  `payloadType`, `payloadType`, the length of the payload, and the payload, with
+  one space between each two. The payload is `payload` once its base64 is
+  decoded, and each length is the number of bytes, in decimal.
+  Verify the bytes as they stand, and parse them only then.
+- **A host's key or a person's plain SSH key** signs the PAE as `ssh-keygen -Y
+  sign` does, in the namespace `timber-claim`. `sig` decodes to the armored text that
+  begins `-----BEGIN SSH SIGNATURE-----`. sluice signs a check's result so, in
+  the namespace `sluice-run`.
+- **A key in AWS KMS** signs with ECDSA on P-256 over the SHA-256 of the PAE.
+  `sig` decodes to the signature's DER bytes, with no text around them. KMS does not
+  promise a low `S`, so a library that takes only a low one needs it made low
+  first. The public half is in no part of the file: get it once with `aws kms
+  get-public-key`, and keep it with your policy.
+- **A workflow identity's** `material` holds its certificate and its entry in the
+  log, as a Sigstore bundle writes them.
+- **`keyid` is a hint, and so is `signer`.** Neither is signed, so anyone can write
+  another name there. The key that verifies the signature says who signed.
+- **`predecessor`** in a move is `sha256:` and the SHA-256 of the envelope before
+  it, over the bytes that the entry in `moves` holds once its base64 is decoded.
+  Hash those bytes, never JSON written again. It is `null` in a channel's first
+  move alone. In every other proof the first entry of `moves` names a move that
+  the file does not hold.
+- **Going back is a new move.** A channel that returns to an earlier version gets
+  a move of its own at the end of the chain, which names the move before it. So
+  an old proof given again is no way back: its moves begin before the version
+  that runs, which only the reader can tell.
+- **Addresses are compared without case**: `https://github.com/Acme/Shop` and
+  `https://github.com/acme/shop` are one repository.
+
+#### An example
+
+At its simplest a proof has one file, one build record and one move. Here
+`acme/shop` published `1.0.0` of its component `shop`, and its channel `beta`
+moved to it. The proof is opened for reading: each base64 text, each payload
+and each signature stands as what it holds. A program reads
+<a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a>,
+and verifies a signature over the payload's bytes, never over this form.
+
+timber signs each record, and writes the index, in this form.
+
+<Code code={oneFile} lang="json" title="one-file.json, opened" />
+
+A version that timber publishes has more. In
+<a href="/examples/version-proof/proof.json" download>`proof.json`</a> `shop`
+`1.1.0` has the files `api.tar.gz` and `web.tar.gz`, and the installation runs
+`1.0.0`. `claims` holds the version's link to its landing, the build record of
+each file, a test of `web.tar.gz`, and the record of the version's notes, which
+the index names beside the files. The result of the check `shop:test` is in each
+file's build record, at `runDetails.byproducts`: `content` is a whole envelope of
+the merge queue's in base64, with a signature of its own. `moves` holds the move of `beta` to `1.0.0` and the one to `1.1.0`.
+
+<details>
+<summary>The proof of 1.1.0, opened</summary>
+
+<Code code={openedProof} lang="json" title="proof.json, opened" />
+
+</details>
+
+<a href="/examples/version-proof/allowed_signers" download>`allowed_signers`</a>
+holds the public keys of every example here, as `ssh-keygen -Y verify` reads
+them: `host`, which publishes and moves the channel, `queue`, the merge queue,
+and `ada`, a person. Each key is made for these files, and anyone can make its
+private half, so trust none of them outside a test.
+
+#### Proofs to test a tool with
+
+These proofs are right, or wrong in one thing alone. timber's own tests make
+them and read the same files, and each version of this site gives them.
+<a href="/examples/version-proof/cases/cases.json" download>`cases.json`</a>
+lists them: each case's `proof`; `from`, the index that the reader knows to run,
+`null` where nothing does; `wrong`, `null` where nothing is; `timber`, what
+`timber verify --proof` answers; and `sigstore`, the trusted root that a
+workflow's signature is told under, `null` where keys signed. The reader is
+the same in each, `reader`, and its policy is
+<a href="/examples/version-proof/cases/policy.toml" download>`policy.toml`</a>.
+
+| case | the file | what a tool finds | `timber` |
+|---|---|---|---|
+| `one-file` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the channel's first move | `not_checked` |
+| `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: `1.1.0` runs, and a person moved the channel back to `1.0.0` | `not_checked` |
+| `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it | `refused` |
+| `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` | `refused` |
+| `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file | `refused` |
+| `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under | `refused` |
+| `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and `1.1.0` runs, where the moves do not begin | `refused` |
+| `signed-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the first move, and each record signed by a run of `timber.yml` on `main` | `counts` |
+
+`one-file` and `going-back` are right, and timber says `not_checked` of them. A
+key signed their build records, and no file shows that what a key signed landed
+on `main`. A workflow's certificate names the branch that its run was on, so
+`signed-by-a-workflow` counts. In `going-back` nothing shows either that ada's
+key is a person's.
+
+The certificates of `signed-by-a-workflow` are of an instance made for that
+case, whose root is
+<a href="/examples/version-proof/cases/sigstore.json" download>`sigstore.json`</a>.
+Trust it in no place but a test. The timber program tells every workflow under
+Sigstore's public root and takes no other, so it says `refused` of this case;
+`timber` gives what it answers under the root beside it, as its own tests ask.
+
+#### The names in a record
+
+Each record names the repository and the component that it is of, so a record of
+another project signed by the same key counts for nothing here. Each path is in
+the statement's `predicate`:
+
+| record, and its `predicateType` | the repository | the component |
+|---|---|---|
+| a move, `https://timber.dev/claim/promotion/v1` | `repository` | `component` |
+| a build record, and the notes', `https://slsa.dev/provenance/v1` | `buildDefinition.resolvedDependencies`, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` |
+| the link, `https://in-toto.io/attestation/link/v0.3` | `materials`, at `uri` of the entry named `source` | `annotations.component` of that entry |
+| a test, `https://in-toto.io/attestation/test-result/v0.1` | `configuration`, at `uri` of the entry named `source` | `annotations.component` of that entry |
+
+An entry keeps the bytes that it was written in, and `predecessor` names a move
+by the SHA-256 of them.
+
+The index has its own names, `dev.timber.…` and `application/vnd.timber.…`. Every time in a record is RFC 3339 text in
+UTC, as a move's `at` is.
+
+A repository with no address on a forge says so with `null`: at `repository` in a
+move, and at `annotations.repository` of the entry `source`, which then has no
+`uri`, in the others. That is not the same as a record that says nothing: a move,
+a build record of timber's or a link that names no repository counts for nothing.
+
+#### What a proof cannot show
+
+The file cannot show that nothing was left out of it, so a newer move is not
+seen. `timber verify --proof` says `as of` with the time of the last move, and
+never that the version is the newest.
+
+Some of what a policy can ask for is in no file. Where the policy given asks for
+one of these, the answer names it `not checked`, the last move does not count,
+and the exit is 1:
+
+- a soak, since reports are in the drive;
+- a check that the channel requires, `kind = "check"`;
+- that the channel it is bound to, `promotes_from`, held the version;
+- that what a listed key signed landed on the governed branch;
+- a signature by a key of a key service whose public half is not at hand;
+- whether a key is a person's, which the ledger of the trust domain says.
+
+A publisher's own policy often asks for some of them, so a copy of it never
+exits 0. Leave them out of the reader's: list what the proof can show, the
+signers and the claims, each build signed by a workflow's identity.
+
+An apply whose version's
+proof cannot be read answers unreadable, naming the proof, and runs no program.
+No run of the read sees `TIMBER_PROOF`, nor does the installer of a program's
+packages.
 
 ### In a terminal and in a job
 
@@ -609,11 +944,18 @@ commits name no issue, nor where they cannot be read, which the run says.
 shows the same line. It holds no word of the target's program, which may say
 a key: those words are in the output of the run, where `TIMBER_RUN` leads.
 
+`TIMBER_PROOF` names the file with [the version's proof](#the-versions-proof) at
+`started`, `succeeded` and `failed`, the same file for each, and it is removed
+once the tool is told the last state. It is not set at `inactive`. Nor is it
+set where the apply ended before it gathered the proof, or could not read it:
+the program is run all the same, and for a proof that was not read the run says
+once why.
+
 Once `1.2.0` succeeded on `site/production`, the program is told `inactive`
 for the version that ran there before from the same channel, such as `1.1.0`.
 `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_INDEX` and `TIMBER_ISSUES` are then
-those of `1.1.0`, `TIMBER_FILES` is not set, and nothing names `1.2.0`. The
-version before is the one that the installation's newest report names, so a
+those of `1.1.0`, `TIMBER_FILES` and `TIMBER_PROOF` are not set, and nothing
+names `1.2.0`. The version before is the one that the installation's newest report names, so a
 version whose deploy failed is none. A first deploy tells no `inactive`, nor
 does the same version applied again. A tool that has no such state can exit
 zero for it.
@@ -743,7 +1085,9 @@ the version's index names, with no change to a tracked file, and is
 refused otherwise, naming both revisions or the checkout. What runs the
 apply checks the version's revision out first.
 
-`alchemy` is found on `PATH`, as `gh` and `clan` are: `timber apply`
+The program's own packages are installed from its `bun.lock` first; see
+[a program's packages](#a-programs-packages). `alchemy` is found on
+`PATH`, as `gh` and `clan` are: `timber apply`
 runs in the repository's shell, which pins the Alchemy the program is
 tested with. Each credential is read from the installation's store and
 handed by value, in the variable the installation names, to that
@@ -756,7 +1100,8 @@ variable of the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is dropped,
 `ALCHEMY_HOME` is the operation's own empty folder, so no profile of the
 host's is read, and `ALCHEMY_TELEMETRY_DISABLED` is `1`. The credentials
 the installation names are set after, then the version's `TIMBER_INDEX`,
-`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`.
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES`, `TIMBER_AT` and
+`TIMBER_PROOF`, the file with [the version's proof](#the-versions-proof).
 
 ### What the stage runs
 
@@ -857,11 +1202,11 @@ components, `--branch` for a governed branch other than `main`, and
 branch's landed head and the channel's head from its chain, and checks
 the head's move before the target is asked anything: its signer is one
 the channel's policy names for its kind of move, the promoters for the
-policy's move and the counted approvers' members for a person's; the policy's move was
-made by main's workflow in a run on the governed branch, and a person's
-in no CI job's run; it moves from where the move before it left the
-channel; for the policy's move, main's workflow built each artifact of
-its version on that branch at the version's revision; and its version
+policy's move and the counted approvers for a person's, which counts for good; a workflow's
+move was made in a run on the governed branch, a key's asks no run, and a
+person's was made in no run; it moves from where the move before it left the
+channel; for the policy's move, one of the promoters built each artifact
+of its version at the version's revision, which landed on that branch; and its version
 carries every claim each version requires and every claim the channel
 requires (42). The
 first check that fails refuses the apply naming why, recorded as a
@@ -1211,11 +1556,10 @@ names what a move into it requires; `soak_time` on one naming no
 A yes moves `first`'s channel, and `second`'s stays where it is. Then
 `timber apply first --component boxes` switches `box-1` and signs its
 report, and moves no channel. `second`'s channel moves at the policy's
-move: main's CI job runs `timber follow --component boxes`, which moves
+move: a host that signs as one of its promoters runs `timber follow
+--component boxes`, which moves
 every channel an `after` makes to the version its installations last
-reported, signed by main's workflow in a run on the governed branch, one
-the channel's policy names among its promoters, for a version main's
-workflow built there:
+reported, for a version that one of the promoters built:
 
 ```text
 the reports:
@@ -1484,32 +1828,6 @@ timber refuses these, naming the table and the key:
 - a component that the file does not declare, and an adapter that neither
   timber nor the repository defines;
 - a release whose name an `[installations]` table of the same component has.
-
-### From the table under `[installations]`
-
-A GitHub release was an installation with a target of its own before, and
-that table still reads:
-
-```toml
-[installations.cli.github]
-channel = "stable"
-runs = { ci = "github-actions" }
-target.github_release = { credential = "CLI_RELEASES", assets = ["cli-x86_64-linux.tar.gz"] }
-```
-
-To move a repository from it:
-
-1. Name the table `[integrations.github.releases.cli]`. Its installation
-   keeps its name, so its reports go on.
-2. Write `files` for `assets`, in the table itself and not under `target`.
-3. Remove `runs` and `credential`, where `github-actions` runs it.
-4. Run `timber init actions --force`, and land both files in one change.
-
-The setting `files` was named `assets`. Under `[installations]`, `assets`
-reads as `files`, unless the repository defines `github_release` itself, and
-a table that names both is refused. A release's table takes `files` alone. A
-definition of a host's or a repository's that names
-`code = "github_release"` names the setting `files`.
 
 ### Deployments on GitHub
 

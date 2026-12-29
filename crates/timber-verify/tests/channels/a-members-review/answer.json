@@ -1,22 +1,33 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:ff226d3ad8906db5c32883744bf70caf093147a24f84ed465ea7da96d0d2c12a",
+    "record": "sha256:5832257af72af43cbccea81ac4f903aeb44fad30a393699d8faafcdda4e2ed18",
     "revision": "0000000000000000000000000000000000000001",
-    "policy": "sha256:a9fd15eeef60255f6169e2e6b6ba049a4eb32528222dc245b2dd9d64736abfee",
+    "policy": "sha256:5e6125cd3b7dbba4592451171b68d7b7fa9b41cb337a5777ba05492b64f52675",
     "moves": [
       {
-        "answer": "ok",
-        "value": {
-          "claims": [
-            "sha256:d77ae2c2b2e37c68b16200d183bc5ad0227eab5e90d8942607e3be88ef399918",
-            "sha256:055d8310f1e9e3cb8f71a160bec3eb641f171db7881aa80f0ef123bc378b6cce",
-            "sha256:445de79c9fa64ef4529b39bbdf1b1c8bd76cd1c12e6c8e50e3e3267d0f4daf76"
-          ]
+        "error": {
+          "kind": "refused",
+          "message": "the policy (bound) refused: no review counts under the policy, which lets chuck make it\nthe artifact sha256:8859561c10eefaa543c564497a2cb09de1002ee03731ef9ee483637b4e2de833 of 0.1.0 lacks review: no claim attached counts for it",
+          "next": [],
+          "source": {
+            "seam": "policy",
+            "profile": "bound"
+          },
+          "why": {
+            "wanting": {
+              "kind": "review",
+              "check": null,
+              "signers": [
+                "chuck"
+              ]
+            }
+          },
+          "said": "the artifact sha256:8859561c10eefaa543c564497a2cb09de1002ee03731ef9ee483637b4e2de833 of 0.1.0 lacks review: no claim attached counts for it"
         },
-        "claim": "sha256:bfadf27206b531906c8f06fe78146488b7939550d0c1dd046d1e023011c0df18",
+        "claim": "sha256:0a2895f3a4361b4f79112232fac779f9dc522333fd344c592ab30c1d53f35a4a",
         "version": "0.1.0",
-        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
+        "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       }
     ]
   }

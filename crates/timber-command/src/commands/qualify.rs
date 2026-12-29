@@ -59,7 +59,7 @@ pub fn run(
     let drive = binding.as_ref().ok().map(|b| &b.drive);
     let answer = ask(args, binding, at);
     let _ = if args.json {
-        render::json_in(out, &answer, drive)
+        render::json_warned(out, &answer, drive, &[])
     } else {
         text(out, &answer).and_then(|()| render::drive_line(out, drive))
     };

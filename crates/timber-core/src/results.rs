@@ -7,9 +7,11 @@
 //! that the policy names for the check made it
 //! (a-claim-counts-only-through-a-signer-the-policy-names), and it is then a
 //! verdict as any other. A prune and a push of a landed revision ask whose it
-//! is of no one, as they ask of no verdict.
+//! is of no one, as they ask of no verdict. A prune asks nothing of the line
+//! but the hash: each build and file of every check of the result is one that
+//! the landing names ([`gives`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::{
     cache_name, cache_name_at, printable, result_name, Branch, BuildId, Check, Digest, Envelope,
@@ -40,17 +42,7 @@ pub(crate) fn said(
     bytes: &[u8],
     read: SeamResult<SignedResult>,
 ) -> SeamResult<Said> {
-    let gives = Digest::of(bytes);
-    if gives != named.digest {
-        return Err(not_taken(named, format!("its bytes give {gives}")));
-    }
-    let result = read.map_err(|not| {
-        SeamError::unreadable(
-            &Source::new(Seam::Landing, BOUND),
-            format!("{}'s signed result {}", named.check, named.digest),
-            Some(not.to_string()),
-        )
-    })?;
+    let result = result_of(named, bytes, read)?;
     if result.system != named.system {
         return Err(not_taken(
             named,
@@ -80,6 +72,77 @@ pub(crate) fn said(
         files: ran.files,
         envelope: result.envelope,
     })
+}
+
+/// The result that `bytes` hold, which the landing read as `read`; refused
+/// naming both hashes where they are other bytes than `named` names, and
+/// unreadable naming the check and the hash where the landing cannot read
+/// them.
+fn result_of(
+    named: &LandedResult,
+    bytes: &[u8],
+    read: SeamResult<SignedResult>,
+) -> SeamResult<SignedResult> {
+    let gives = Digest::of(bytes);
+    if gives != named.digest {
+        return Err(not_taken(named, format!("its bytes give {gives}")));
+    }
+    read.map_err(|not| {
+        SeamError::unreadable(
+            &Source::new(Seam::Landing, BOUND),
+            format!("{}'s signed result {}", named.check, named.digest),
+            Some(not.to_string()),
+        )
+    })
+}
+
+/// Build identities, each with the digest of each file named for it.
+pub(crate) type Builds = BTreeMap<BuildId, BTreeSet<Digest>>;
+
+/// Each build that `bytes`, read by the landing as `read`, give for any check,
+/// passed or not, with the files that it made. Of what the line of `named`
+/// says, the hash alone is held against them; refused and unreadable as
+/// [`result_of`] is.
+pub(crate) fn gives(
+    named: &LandedResult,
+    bytes: &[u8],
+    read: SeamResult<SignedResult>,
+) -> SeamResult<Builds> {
+    let mut builds = Builds::new();
+    for ran in result_of(named, bytes, read)?.checks {
+        builds.entry(ran.build).or_default().extend(ran.files);
+    }
+    Ok(builds)
+}
+
+/// The results that a prune's landings name, each read once by its hash,
+/// however many landings name it, whoever signed it.
+pub(crate) struct Given<'a> {
+    landing: &'a dyn Landing,
+    store: &'a dyn Store,
+    read: BTreeMap<Digest, Option<Builds>>,
+}
+
+impl<'a> Given<'a> {
+    pub fn new(landing: &'a dyn Landing, store: &'a dyn Store) -> Given<'a> {
+        Given {
+            landing,
+            store,
+            read: BTreeMap::new(),
+        }
+    }
+
+    /// What the result of `named` gives, none where the store lacks it.
+    pub fn of(&mut self, named: &LandedResult) -> SeamResult<Option<&Builds>> {
+        if !self.read.contains_key(&named.digest) {
+            let given = match held(self.store, named)? {
+                Some(bytes) => Some(gives(named, &bytes, self.landing.read_result(&bytes))?),
+                None => None,
+            };
+            self.read.insert(named.digest.clone(), given);
+        }
+        Ok(self.read[&named.digest].as_ref())
+    }
 }
 
 /// The refusal of a result that is not taken, with `why`.
@@ -171,9 +234,10 @@ pub(crate) fn read(landing: &dyn Landing, named: &LandedResult, bytes: &[u8]) ->
 
 /// The verdict of the check that `named` names, from its `bytes`: a pass of
 /// its build with the files that it made, by the signer that the policy names
-/// for what verifies it, whose id its envelope's signatures take; found by
-/// the store name it was read by. Refused naming the check and the hash where
-/// no signer that the policy names for the check made it
+/// for what verifies it, its envelope as it was written; found by the store
+/// name it was read by. Refused naming the check and the hash where no signer
+/// that the policy names for the check made it, and where one of its
+/// signatures names another than the one that did
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
 fn verdict(
     seams: &Seams,
@@ -182,10 +246,11 @@ fn verdict(
     bytes: &[u8],
 ) -> SeamResult<Verdict> {
     let said = read(seams.landing.as_ref(), named, bytes)?;
-    // Its bytes name no signer, and nobody recorded it under a name.
-    let nobody = SignerId::new("");
+    let signatures = &said.envelope.signatures;
+    let by = signatures.first().map(|signature| signature.signer.clone());
+    let by = by.unwrap_or_else(|| SignerId::new(""));
     let result = Recorded {
-        signer: &nobody,
+        signer: &by,
         check: &named.check,
         build: &said.build,
         outcome: Outcome::Pass,
@@ -200,16 +265,17 @@ fn verdict(
             return Err(not_taken(named, why));
         }
     };
-    let mut envelope = said.envelope;
-    for signature in &mut envelope.signatures {
-        signature.signer = signer.clone();
+    if let Some(other) = signatures.iter().find(|one| one.signer != signer) {
+        let other = printable(other.signer.as_str());
+        let why = format!("its signature names the signer {other}, and {signer} made it");
+        return Err(not_taken(named, why));
     }
     Ok(Verdict {
         check: named.check.clone(),
         build: said.build,
         outcome: Outcome::Pass,
         signer,
-        envelope,
+        envelope: said.envelope,
         found: result_name(&named.digest).to_string(),
         files: said.files,
         replays: Vec::new(),
@@ -563,6 +629,43 @@ mod tests {
                 envelope: result.envelope,
             })
         );
+    }
+
+    #[test]
+    fn a_result_gives_a_prune_the_files_of_every_check_whatever_its_line_says() {
+        let result = result(
+            "another-system",
+            vec![
+                ran("web:lint", Outcome::Fail, &[]),
+                ran("web:sign", Outcome::Pass, &["one.sig", "two.sig"]),
+            ],
+        );
+        let files = |names: &[&str]| -> BTreeSet<Digest> {
+            names.iter().map(|n| Digest::of(n.as_bytes())).collect()
+        };
+        assert_eq!(
+            gives(&line(), BYTES, Ok(result)),
+            Ok(Builds::from([
+                (BuildId::new("web:docs's build"), files(&["docs.tar"])),
+                (BuildId::new("web:lint's build"), files(&[])),
+                (
+                    BuildId::new("web:sign's build"),
+                    files(&["one.sig", "two.sig"])
+                ),
+            ]))
+        );
+    }
+
+    #[test]
+    fn other_bytes_under_a_named_hash_refuse_a_prune_naming_both() {
+        let answer = gives(&line(), b"other bytes", Ok(result("x86_64-linux", vec![])));
+        let Err(not @ SeamError::Refused(_)) = answer else {
+            panic!("other bytes were read")
+        };
+        let said = not.to_string();
+        for digest in [line().digest, Digest::of(b"other bytes")] {
+            assert!(said.contains(digest.as_str()), "{said}");
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
 # The times of a channel's checks written in words.
 [channels.live]
-bound_to = "beta"
+promotes_from = "beta"
 check_schedule = "every night"

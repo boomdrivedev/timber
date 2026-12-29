@@ -329,6 +329,10 @@ impl Store for Unmade {
         self.layout()?.read(digest)
     }
 
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.layout()?.bytes_of(digest)
+    }
+
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.layout()?.versions(ecosystem, name)
     }
@@ -337,8 +341,8 @@ impl Store for Unmade {
         self.layout()?.cache_entries()
     }
 
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.layout()?.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.layout()?.remove_cache_entry(build, listed)
     }
 }
 
@@ -396,6 +400,24 @@ mod tests {
         let put = store.put_bytes(b"abc").unwrap();
         assert_eq!(cache.read(&put.digest), Ok(Held::Bytes(b"abc".to_vec())));
         assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
+    }
+
+    /// The layout is made at the first operation, and then answers as one
+    /// that was made does.
+    #[test]
+    fn bytes_of_a_layout_not_made_are_answered_once_it_is() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = Unmade {
+            path: dir.path().join("layout"),
+            layout: OnceLock::new(),
+        };
+        let digest = Digest::of(b"abc");
+        assert_eq!(
+            store.bytes_of(&digest),
+            Layout::open(&store.path).unwrap().bytes_of(&digest)
+        );
+        store.put_bytes(b"abc").unwrap();
+        assert_eq!(store.bytes_of(&digest), Ok(b"abc".to_vec()));
     }
 
     #[test]

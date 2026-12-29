@@ -1,5 +1,5 @@
-//! The landing seam bound to sluice's landings: landed, and the revision
-//! whose gate judged it, from the landing commit that sluice writes on the
+//! The landing seam bound to sluice's landings: landed, the revision whose
+//! gate judged it and the signed results that it names, from the landing commit that sluice writes on the
 //! branch, verdicts-of from the signed run records of the combination that
 //! landed the revision, and checks-at from those of the revision itself,
 //! which sluice writes of a check it runs once a revision has landed, each
@@ -35,59 +35,15 @@
 //! The signed results that a landing names are in its landing commit, so
 //! they are read from the repository's commits alone: no remote and no ref
 //! of sluice's is asked for them, and the result's bytes are the store's to
-//! give ([`records::result`] reads them).
+//! give ([`records::result`] reads them). The recent landings that name
+//! results are read from every branch and tag, by every parent, since a landed
+//! bolt's own landings are on the second; so they are answered from a whole
+//! clone alone, as [`whole`] says.
 
 mod asks;
 mod commit;
-mod dsse;
 mod newest;
 mod records;
-
-/// sluice's run records as its signers wrote them, each in one of its two
-/// forms, kept byte for byte.
-#[cfg(test)]
-mod fixtures {
-    /// A host's record in sluice v0.37.0's shape, a bare DSSE envelope: an
-    /// in-toto statement of one result, signed by `ssh-keygen -Y sign -n
-    /// sluice-run` over DSSE's pre-authentication encoding, the key named
-    /// by its fingerprint.
-    pub const HOST: &str = include_str!("fixtures/host-record-linux-x64.json");
-
-    /// A pool's record, a Sigstore bundle, as sluice's GitHub Actions pool
-    /// signed it for timber's main on 2026-12-17: the file
-    /// `7e96a39b4169f63c9da4733a544925a65a9270d1/linux-arm64/df32f393ebcd5fc4.json`
-    /// of `refs/sluice/runs/forge` at bf3c5deb7e76, which timber v0.16.1's
-    /// publish refused as no DSSE envelope.
-    pub const POOL: &str = include_str!("fixtures/pool-record-linux-arm64.json");
-
-    /// sluice 0.135.0's pool records, as sluice's GitHub Actions pool
-    /// signed them for the combination
-    /// `5307e627d375c13ea6f473bd1393a643affd32b2`, which landed as c04db597
-    /// on boomdrivedev/sluice's main: the files
-    /// `linux-x64/4a273cee9eb3422e.json` and
-    /// `linux-arm64/2dfdd7a9cfa05c0c.json` under it in
-    /// `refs/sluice/runs/forge`, which the publish of 0.135.0 counted and
-    /// its follow to beta refused.
-    pub const SLUICE_X64: &str = include_str!("fixtures/sluice-0.135.0-linux-x64.json");
-    pub const SLUICE_ARM64: &str = include_str!("fixtures/sluice-0.135.0-linux-arm64.json");
-
-    /// sluice's example of a signed run that names its files, the envelope
-    /// as a signer's ref holds it, byte for byte: `signed-run.json` of
-    /// `crates/sluice/tests/signing/run-with-files/`, the folder that
-    /// sluice's change `sluice-reads-a-signed-run-that-names-its-files`
-    /// adds, as its commit 905d7231a fixes it.
-    pub const NAMED: &str = include_str!("fixtures/run-with-files/signed-run.json");
-
-    /// The statement that [`NAMED`] holds, decoded, byte for byte:
-    /// `statement.json` of the same folder
-    /// `crates/sluice/tests/signing/run-with-files/`, change and commit
-    /// 905d7231a of sluice.
-    pub const NAMED_STATEMENT: &str = include_str!("fixtures/run-with-files/statement.json");
-
-    /// The public key of the signer of [`NAMED`].
-    pub const NAMED_KEY: &str =
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKsPoRE1n3H/52LTPidFwYDcHGgPs2xXBYxBVWai5Qp6";
-}
 
 #[cfg(test)]
 mod computer;
@@ -106,12 +62,14 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    AsksAnswered, Branch, Check, Envelope, IsLanded, LandedResults, Landing, Newest, NoAsk, Read,
-    Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord, Verdict, Verdicts,
+    AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, Newest, NoAsk, Read,
+    RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord,
+    Verdict, Verdicts, Why,
 };
 
 use super::copy::{self, Refs, HEADS};
 use super::remote::Remote;
+use super::whole;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use commit::{Commit, Named};
 
@@ -153,14 +111,6 @@ pub struct Sluice {
 
 fn source() -> Source {
     Source::new(Seam::Landing, "sluice")
-}
-
-/// `envelope` as sluice wrote its run record: for a verdict's envelope,
-/// the bytes of the record it was found in, a host's bare DSSE envelope
-/// in DSSE's own form and a pool's Sigstore bundle as its signature
-/// carries it (timber-signs-only-what-its-own-party-observed).
-pub fn as_written(envelope: &Envelope) -> Vec<u8> {
-    dsse::write(envelope)
 }
 
 impl Sluice {
@@ -382,12 +332,14 @@ impl Landing for Sluice {
     /// Landed only where the revision is one of sluice's landing commits
     /// on the first-parent line of the branch's head, the head among
     /// them; with a yes, the judging revision its `Sluice-Judged-At`
-    /// trailer names, or none where it carries none
+    /// trailer names, or none where it carries none, and each result that
+    /// its `Sluice-Signed-Result` trailers name
     /// (timber-reads-each-landing-from-its-landing-commit-alone,
     /// the-policy-is-read-from-a-landed-revision).
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
         let opened = self.open(Some(branch))?;
-        let (landed, judging) = match self.landed_over(&opened, revision)? {
+        let read = self.landed_over(&opened, revision)?;
+        let (landed, judging) = match read {
             commit::Read::NotLanded => (false, None),
             commit::Read::Landed(judging) => (true, judging),
         };
@@ -402,13 +354,20 @@ impl Landing for Sluice {
     /// on the remote, of the combination the revision's `Sluice-Tested`
     /// trailer names. With no remote bound, sluice signed nothing, and a
     /// revision no trailer names was landed on no verdict: both answer
-    /// an empty set.
+    /// an empty set. Where the set is empty and an older sluice made the
+    /// landing, the answer says so.
     fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
         let opened = self.open(None)?;
         let (verdicts, unread) = self.verdicts_over(&opened, revision)?;
+        let lacking = if verdicts.is_empty() {
+            self.by_an_older_sluice(revision)?
+        } else {
+            None
+        };
         Ok(Verdicts {
             verdicts,
             unread,
+            lacking,
             read: opened.read,
         })
     }
@@ -419,6 +378,45 @@ impl Landing for Sluice {
     /// remote does not answer, each as last answered from it.
     fn newest(&self) -> SeamResult<Newest> {
         self.each_newest()
+    }
+
+    /// The landing commits dated after `since` that name results, among the
+    /// commits that any branch or tag of the remote reaches, or of the
+    /// repository where none is bound, by every parent. git's own `--since` is
+    /// not asked for: it stops at the first older commit. git passes over a
+    /// tag that names no commit. `branch` landed those on the first-parent
+    /// line of its head.
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
+        let refs = whole::every_ref(&self.git, &self.repository, self.remote.as_deref())?;
+        // git reads the history of `HEAD` where it is given nothing.
+        if refs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let format = commit::line_format();
+        let mut args = vec![OsStr::new("-C"), self.repository.as_os_str()];
+        args.extend(["log", "--no-show-signature"].map(OsStr::new));
+        args.extend(commit::MAY_BE_LANDINGS.map(OsStr::new));
+        args.extend([format.as_str(), "--stdin"].map(OsStr::new));
+        let objects: String = refs.values().map(|object| format!("{object}\n")).collect();
+        let ran = self
+            .git
+            .fed(None, &args, GIT_REPOSITORY_ENV, &[], objects.as_bytes())?;
+        if ran.code != Some(0) {
+            return Err(self.git.failed(&args, &ran));
+        }
+        let commits = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+        let own = match refs.get(&format!("{HEADS}{branch}")) {
+            Some(head) => {
+                let mut args = vec!["log", "--first-parent", "--no-show-signature"];
+                args.extend(commit::MAY_BE_LANDINGS);
+                args.extend(["--format=%H", head.as_str()]);
+                let ran = self.git(&args, &[0])?;
+                let ids = String::from_utf8_lossy(&ran.stdout);
+                ids.lines().map(str::to_string).collect()
+            }
+            None => BTreeSet::new(),
+        };
+        Ok(commit::recent(&commits, &own, since))
     }
 
     /// The results that the `Sluice-Signed-Result` lines of the revision's
@@ -432,9 +430,8 @@ impl Landing for Sluice {
         of: Option<&BTreeSet<Check>>,
     ) -> SeamResult<LandedResults> {
         let id = self.held_commit(revision)?;
-        let format = commit::format();
-        let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
-        match Commit::of(&id, &String::from_utf8_lossy(&ran.stdout)).results(of) {
+        let commit = self.read_commit(&id)?;
+        match commit.results(of) {
             Some(Ok(LandedResults::LaterEntry { .. })) => {
                 let later = self.last_of_its_push(&id)?;
                 return Ok(LandedResults::LaterEntry { later });
@@ -443,7 +440,11 @@ impl Landing for Sluice {
             Some(Err(why)) => {
                 let what = format!("{} of {id}", commit::SIGNED_RESULT);
                 let why = SeamError::unreadable(self.source(), what, Some(why));
-                return Ok(LandedResults::Unread { why });
+                let named = commit.each_line().0;
+                let named = named.into_iter();
+                let named = named.filter(|n| of.is_none_or(|of| of.contains(&n.check)));
+                let named = named.collect();
+                return Ok(LandedResults::Unread { why, named });
             }
             None => {}
         }
@@ -489,6 +490,7 @@ impl Landing for Sluice {
         Ok(Verdicts {
             verdicts,
             unread,
+            lacking: None,
             read: opened.read,
         })
     }
@@ -526,8 +528,8 @@ impl Landing for Sluice {
 
 impl Sluice {
     /// `revision` read as a landing of the branch whose head `opened`
-    /// holds; a branch with no head, and a revision the repository does
-    /// not hold, have landed nothing.
+    /// holds; a branch with no head, and a revision the repository does not
+    /// hold, have landed nothing.
     fn landed_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<commit::Read> {
         let Some(head) = &opened.head else {
             return Ok(commit::Read::NotLanded);
@@ -548,11 +550,8 @@ impl Sluice {
             }
         }
         landing.read(&named).map_err(|why| {
-            SeamError::unreadable(
-                self.source(),
-                format!("{} of {id}", commit::JUDGED_AT),
-                Some(why),
-            )
+            let what = format!("{} of {id}", commit::JUDGED_AT);
+            SeamError::unreadable(self.source(), what, Some(why))
         })
     }
 
@@ -599,6 +598,28 @@ impl Sluice {
         };
         let commit = self.held_commit(revision)?;
         self.recorded(opened, remote, &commit)
+    }
+
+    /// The commit `id` by its parents and its trailers.
+    fn read_commit(&self, id: &str) -> SeamResult<Commit> {
+        let format = commit::format();
+        let ran = self.git(&["log", "-1", "--no-show-signature", &format, id], &[0])?;
+        Ok(Commit::of(id, &String::from_utf8_lossy(&ran.stdout)))
+    }
+
+    /// That an older sluice made `revision`, where it is a landing commit with
+    /// no `Sluice-Signed-Result` line: a sluice that writes them writes one on
+    /// each landing, `none` among them.
+    fn by_an_older_sluice(&self, revision: &Revision) -> SeamResult<Option<SeamError>> {
+        let Some(id) = self.commit(revision.as_str())? else {
+            return Ok(None);
+        };
+        let commit = self.read_commit(&id)?;
+        let older = commit.is_a_landing() && commit.signed_results.is_empty();
+        Ok(older.then(|| {
+            let landing = revision.clone();
+            SeamError::refused(self.source(), Why::OlderSluice { landing }, None)
+        }))
     }
 
     /// The full id of the commit `revision` names, absent naming it where

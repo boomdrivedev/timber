@@ -45,10 +45,11 @@ index, or that it is empty (31, 101).
 Beside a channel's version, status SHALL show every promotion of its
 chain, newest first, each with the version and index it moved to and
 from (none for the first), its claim's digest and its predecessor's,
-who asked, or for a person's move that names no one the member its
-signature names, the policy revision it was judged under with the claims
-that satisfied it, and when (33, 105). Status SHALL reach no signer to
-show it.
+who asked, which is the signer that its envelope names or, for a person's
+move, the fingerprint of the key that its signature carries, the policy
+revision it was judged
+under with the claims that satisfied it, and when (33, 105). Status
+SHALL reach no signer and no ledger to show it.
 
 #### Scenario: A move and a move back
 
@@ -57,13 +58,13 @@ show it.
 
 #### Scenario: A member's move
 
-- **WHEN** the head of `stable`'s chain is a person's move whose body names no one who asked, and whose signature names the member `mbr_7Q2`
-- **THEN** status shows that promotion asked by `mbr_7Q2`, and no signer profile is asked to verify anything
+- **WHEN** the head of `stable`'s chain is a person's move whose signature carries the key `SHA256:q1Zr…`
+- **THEN** status shows that promotion signed with `SHA256:q1Zr…`, and neither a signer profile nor the keys' seam is asked anything
 
 ### Requirement: Every reader gets one answer as of when it read
 
-Status SHALL say when it asked, in seconds since the Unix epoch and as
-a person reads a time in UTC, and every reader of one drive's store
+Status SHALL say when it asked, as a time in UTC, `asked_at` in its JSON,
+and every reader of one drive's store
 SHALL see one version per channel (36). Where the drive store answers a
 chain as last read, status SHALL show that chain, saying when it was
 read and carrying the store's own words verbatim, and SHALL never show
@@ -77,7 +78,7 @@ it as refused or as empty (36, 60, 61).
 #### Scenario: The ledger's remote cannot be reached
 
 - **WHEN** the landing answers the branch's head landed, and the drive store answers a chain as last read at a moment with its sync's words
-- **THEN** the channel is shown at the version of the chain as last read, with that moment and those words, and nothing is shown refused
+- **THEN** the channel is shown at the version of the chain as last read, with that moment, `read_at` in the JSON, and those words, and nothing is shown refused
 
 #### Scenario: The landing cannot be read
 
@@ -158,8 +159,7 @@ or the installations' part's own answer where it gives no counts (132,
 
 The channels' part of status SHALL say how the landing of the branch's
 head was read: from the landing itself, or from the host's copy as last
-fetched, with when it was fetched, as seconds since the Unix epoch and
-as a person reads a time in UTC, and the remote's words verbatim; the
+fetched, with when it was fetched, as a time in UTC, and the remote's words verbatim; the
 channels SHALL then be shown as for a landing read from its remote, on
 the command line, in its JSON and on the host's page alike (36, 56, 57,
 60, 77).
@@ -479,3 +479,50 @@ version's store for this (`offering-is-never-trusting`).
 
 - **WHEN** the signer seam cannot read what it tells the move's signature by
 - **THEN** `live`'s checks are unreadable with its words, and the rest of status is answered
+
+### Requirement: Status and verify count a move as an apply does
+
+Where `timber status` or `timber verify` counts what a recorded move
+counted, it SHALL count the move by the tests that an apply makes of it, its
+key's standing in the ledger among them, the ledger and the signed policies
+as last read. Where a check could not see a revocation, the answer of each,
+and of `timber sync`, SHALL warn, as text and as `warnings` of its JSON
+document.
+
+#### Scenario: A head whose key was revoked first
+
+- **WHEN** the head of `live`'s chain counted a pass, and its key was revoked before any head held it
+- **THEN** `timber status` tells `live`'s checks without what that move counted
+
+#### Scenario: A host with no copy of the ledger
+
+- **WHEN** the policy pins a domain whose ledger the host lacks, and `studio`'s listed key moved `live`
+- **THEN** `timber status`, `timber verify` and `timber sync` each warn that a revocation of `studio`'s key can't be seen
+
+### Requirement: Status prints each version of a move on one line
+
+As text, status SHALL print each version that it reads from a move or from an
+installation's report as a command prints a name from outside: the version a
+channel is at, the versions a promotion moved it to and from, the version an
+installation should run or waits for, and the version it runs. The page and
+the JSON document SHALL hold each as they write every string.
+
+#### Scenario: A channel at a version that holds a line's end
+
+- **WHEN** the version of a channel's newest move is `1.0.0`, a line's end and then `::error::x`
+- **THEN** status prints the channel's line and the promotion's line each as one line, with the line's end as `\n`, and no line begins with `::`
+
+#### Scenario: A move from such a version
+
+- **WHEN** a channel moved from that version to `1.0.1`
+- **THEN** the promotion's line names `1.0.1` and then that version on the same line, with the line's end as `\n`
+
+#### Scenario: An installation of such a version
+
+- **WHEN** an installation runs that version by its report, and follows a channel at it
+- **THEN** the installation's line is one line that names the version twice, each with the line's end as `\n`
+
+#### Scenario: A version that holds nothing to escape
+
+- **WHEN** the version is `0.61.0-rc.1+build.5`
+- **THEN** status prints it character for character

@@ -12,14 +12,14 @@ use timber_core::{
     cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
     Publish, Published, RecordAsk, NOTES,
 };
-use timber_fakes::form::{ran, run, signed_by};
+use timber_fakes::form::{self, ran, run, signed_by};
 use timber_fakes::{FakeLanding, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     result_name, Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
     ComponentName, Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta,
-    LandedResult, LandedResults, Layout, Manifest, MemberId, Miss, Name, NamedSigner, Outcome,
-    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Put, RanCheck, Range, Rendered,
-    Report, Request, RequiredClaim, Requirement, Response, Revision, Root, Seam, SeamResult, Seams,
+    LandedResult, LandedResults, Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output,
+    OutputName, PackAt, Packed, Pin, Pinned, Projection, Put, RanCheck, Range, Rendered, Report,
+    Request, RequiredClaim, Requirement, Response, Revision, Root, Seam, SeamResult, Seams,
     Signature, SignedAs, SignedResult, Signer, SignerId, Source, Store, Upstream, Verdict, Version,
 };
 
@@ -126,6 +126,26 @@ pub fn declarations_of(policy: &str) -> Declarations {
     }
 }
 
+/// The repository that the fakes are bound for, whose store holds no other
+/// address of it: what a check reads each claim for where a test asks it
+/// by itself.
+pub fn at_home() -> impl timber_core::names::Repository {
+    timber_verify::names::Own::of((
+        || Ok(Some(timber_fakes::address())),
+        || Ok(timber_seams::Taken::default()),
+    ))
+}
+
+/// A claim read for `repository` alone, whatever its component.
+pub fn read_for(
+    repository: &dyn timber_core::names::Repository,
+) -> timber_core::names::ReadFor<'_> {
+    timber_core::names::ReadFor {
+        repository,
+        component: None,
+    }
+}
+
 pub const HOST: &str = "host";
 pub const LANDING: &str = "landing";
 
@@ -143,6 +163,7 @@ fn maker(declared: &Declarations) -> NamedSigner {
         checks: tasks.map(|task| Check::new(task.as_str())).collect(),
         root: None,
         installations: None,
+        machines: None,
     }
 }
 
@@ -186,14 +207,14 @@ pub fn build_of(output: &str, revision: &Revision) -> BuildId {
 /// `acme`, whom the fake signer tells as [`MEMBER`].
 pub const CHUCK: &str = "chuck";
 
-/// The member id the account certifies `chuck` as.
-pub const MEMBER: &str = "mbr_7Q2";
+/// The id of `chuck`'s principal.
+pub const MEMBER: &str = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
 /// The root `acme`, as a policy over the fakes holds it.
 pub fn acme() -> Root {
     Root {
         name: "acme".into(),
-        bytes: b"acme's trusted root".to_vec(),
+        domain: Digest::of(b"acme's first entry"),
     }
 }
 
@@ -206,22 +227,25 @@ pub fn chuck() -> NamedSigner {
         checks: vec![],
         root: Some(acme()),
         installations: None,
+        machines: None,
     }
 }
 
 /// The person a change of the approvers adds: a member under `acme`,
-/// whom the fake signer tells as `mbr_alice` once a test makes her one.
+/// whom the fake signer tells as `sha256:a11c…` once a test makes her one.
 pub const ALICE: &str = "alice";
 
-/// `alice`, listed as `mbr_alice` under `acme`, who may claim a promotion.
+/// `alice`, listed as `sha256:a11c…` under `acme`, who may claim a promotion.
 pub fn alice() -> NamedSigner {
     NamedSigner {
         id: SignerId::new(ALICE),
-        verified_by: "mbr_alice@acme".into(),
+        verified_by: "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90@acme"
+            .into(),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
         root: Some(acme()),
         installations: None,
+        machines: None,
     }
 }
 
@@ -233,12 +257,12 @@ pub fn naming(
     match required {
         timber_seams::Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             ..
         } => timber_seams::Required::Channel {
             claims: claims.clone(),
-            bound_to: bound_to.clone(),
+            promotes_from: promotes_from.clone(),
             promoted_by: promoted_by.clone(),
             approvers: timber_seams::Approvers::NoneNamed(approvers),
         },
@@ -337,6 +361,17 @@ impl Signer for Keyed {
 
     fn reads(&self, listing: &NamedSigner) -> bool {
         self.inner.reads(listing)
+    }
+
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        self.inner.lists_a_key(listing)
+    }
+
+    fn public_half(
+        &self,
+        listing: &NamedSigner,
+    ) -> SeamResult<Option<timber_seams::domain::KeyLine>> {
+        self.inner.public_half(listing)
     }
 
     /// The key that `under` gives the envelope, for a result alone.
@@ -439,6 +474,7 @@ pub fn verdicts_by(signer: &str, checks: Vec<Check>) -> NamedSigner {
         kinds: vec![ClaimKind::Verdict],
         checks,
         root: None,
+        machines: None,
         installations: None,
     }
 }
@@ -448,8 +484,8 @@ impl World {
     /// held: the first policy at `start`, landed, whose policy for the
     /// channel is the one every revision answers, and at the head
     /// `required` naming `chuck` and `alice`, a member the fake signer
-    /// tells; a signature over the head is about its own digest and
-    /// `acme`'s file
+    /// tells; a signature over the head is about the digest that a version
+    /// published at it names
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(
         &self,
@@ -457,9 +493,13 @@ impl World {
         required: &timber_seams::Required,
     ) {
         self.fakes.landing.land(&self.main, &self.start);
-        self.fakes
-            .signer
-            .member(&SignerId::new(ALICE), &MemberId::new("mbr_alice"), &acme());
+        self.fakes.member(
+            &SignerId::new(ALICE),
+            &timber_fakes::person(
+                "sha256:a11c06c97f0e00af1a1fc3328fa763a9269723c8db8fac4f93af71db186d6e90",
+            ),
+            &acme(),
+        );
         self.fakes.policy.first_policy(&self.start);
         self.fakes.policy.require_at(
             &self.head,
@@ -469,12 +509,8 @@ impl World {
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
-                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
-                roots: vec![timber_seams::RootFile {
-                    name: "acme".into(),
-                    path: ".config/timber/roots/acme.json".into(),
-                    digest: Digest::of(&acme().bytes),
-                }],
+                policy: timber_seams::SignedOver::nothing().policy,
+                roots: vec![],
                 members: vec![chuck(), alice()],
             },
         );
@@ -495,6 +531,8 @@ impl World {
             revision: at.clone(),
             policy: over.policy,
             envelope: device.sign(&claim, &SignerId::new(signer)).unwrap(),
+            channels: vec![],
+            installations: vec![],
         }
     }
 
@@ -577,9 +615,11 @@ impl World {
         fakes.landing.land(&self.main, &self.head);
         fakes.signer.hold(&SignerId::new(HOST));
         fakes.signer.in_run(&SignerId::new(HOST), Some(&self.main));
-        fakes
-            .signer
-            .member(&SignerId::new(CHUCK), &MemberId::new(MEMBER), &acme());
+        fakes.member(
+            &SignerId::new(CHUCK),
+            &timber_fakes::person(MEMBER),
+            &acme(),
+        );
         fakes.projection(&eco("eco-a"));
         fakes.projection(&eco("eco-b"));
         for o in ["lib-pack", "lib-docs", "site"] {
@@ -868,7 +908,7 @@ pub fn resolved_since(store: &FakeStore, since: usize) -> Vec<String> {
 }
 
 /// A store that puts as its fake does, but an index with no artifact of
-/// the notes' ecosystem, as a publisher before notes put it.
+/// the notes' ecosystem, as a publisher that names none put it.
 pub struct BeforeNotes(pub FakeStore);
 
 impl Store for BeforeNotes {
@@ -906,6 +946,9 @@ impl Store for BeforeNotes {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.0.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.0.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
@@ -921,14 +964,14 @@ impl Store for BeforeNotes {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.0.remove_cache_entry(build, at)
+        self.0.remove_cache_entry(build, listed)
     }
 }
 
 /// A store that holds as its fake does but drops each link attached to
-/// it, as a store a publish before links left holds none.
+/// it, as a store that a publish with no link left.
 pub struct BeforeLinks(pub FakeStore);
 
 impl Store for BeforeLinks {
@@ -963,6 +1006,9 @@ impl Store for BeforeLinks {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.0.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.0.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
@@ -978,13 +1024,13 @@ impl Store for BeforeLinks {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.0.remove_cache_entry(build, at)
+        self.0.remove_cache_entry(build, listed)
     }
 }
 
-/// `world`'s `lib` published by a publisher before links: its index
+/// `world`'s `lib` published by a publisher that signs no link: its index
 /// carries no link, whatever its publish recorded.
 pub fn published_before_links(world: &World) -> Published {
     let history = world.history();
@@ -994,7 +1040,7 @@ pub fn published_before_links(world: &World) -> Published {
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// `world`'s `lib` published by a publisher before notes: its index names
+/// `world`'s `lib` published by a publisher that makes no notes: its index names
 /// the two outputs' artifacts and no notes, and its publish recorded
 /// through the drive store names no notes' commits, as that publisher recorded
 /// it.
@@ -1007,7 +1053,7 @@ pub fn published_before_notes(world: &World) -> Published {
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// The drive store of a publisher before notes: each publish recorded naming
+/// The drive store of a publisher that makes no notes: each publish recorded naming
 /// no notes' commits.
 struct NoNotes(timber_fakes::FakeDriveStore);
 
@@ -1060,7 +1106,17 @@ impl timber_seams::DriveStore for NoNotes {
     fn sync(&self) -> SeamResult<timber_seams::StoreSync> {
         self.0.sync()
     }
+    fn tree(&self) -> SeamResult<timber_seams::domain::Tree> {
+        self.0.tree()
+    }
 
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<timber_seams::domain::Root>>> {
+        self.0.roots(sizes)
+    }
+
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.0.place(envelope)
+    }
     fn read(&self) -> SeamResult<timber_seams::Read> {
         self.0.read()
     }
@@ -1088,7 +1144,131 @@ pub fn required_check(check: &str) -> RequiredClaim {
             checks: vec![Check::new(check)],
             root: None,
             installations: None,
+            machines: None,
         }],
         asked_of: AskedOf::Version,
+    }
+}
+
+/// The address of the repository that the fakes are bound for.
+pub const APP: &str = "https://github.com/acme/app";
+
+/// The address of another repository, whose policy lists the same signers.
+pub const SITE: &str = "https://github.com/acme/site";
+
+impl World {
+    /// The checkout's repository is at `address` from now, none for one with
+    /// no address, and so is that of each claim that a test leaves unnamed.
+    pub fn is_at(&self, address: Option<&str>) {
+        let address = address.map(|at| timber_seams::Address::parse(at).unwrap());
+        self.fakes.roots.set_address(address.clone());
+        self.fakes.signer.at(address);
+    }
+
+    /// How often the drive store was asked for the addresses that it holds.
+    pub fn takens_asked(&self) -> usize {
+        let calls = self.fakes.drive_store.calls();
+        let taken = |c: &&timber_fakes::Call<timber_fakes::DriveStoreOp>| {
+            c.op == timber_fakes::DriveStoreOp::Taken
+        };
+        calls.iter().filter(taken).count()
+    }
+}
+
+/// `claim` with the repository that the fakes are bound for, as every claim
+/// that timber signs names one.
+pub fn at_app(claim: Claim) -> Claim {
+    let origin = timber_seams::Origin {
+        address: Some(timber_fakes::address()),
+        branch: None,
+    };
+    claim.naming(&origin, None)
+}
+
+/// timber's build record of `artifact`, an output made at `revision` from
+/// the build `b7e1`, which names no check that made it and carries nothing.
+pub fn build_record(artifact: &Digest, revision: &Revision) -> Claim {
+    let provenance = timber_core::provenance::Provenance {
+        output: OutputName::new("site"),
+        ecosystem: Ecosystem::new("file"),
+        name: timber_seams::EcosystemName::new("site"),
+        version: Version::new("0.2.0"),
+        outcome: Outcome::Pass,
+        made_by: None,
+        executor: None,
+        carried: vec![],
+    };
+    provenance.claim(artifact.clone(), revision.clone(), BuildId::new("b7e1"))
+}
+
+/// The revision that the index `subject` names, the world's head for an
+/// artifact.
+fn made_at(world: &World, subject: &Digest) -> Revision {
+    match world.fakes.store.read(subject) {
+        Ok(Held::Manifest(Manifest::Index(meta))) => meta.revision().cloned(),
+        _ => None,
+    }
+    .unwrap_or_else(|| world.head.clone())
+}
+
+/// `claim` signed by `signer` on a device of its own and attached to what it
+/// is about.
+pub fn attached(world: &World, signer: &str, claim: &Claim) {
+    let (device, id) = (FakeSigner::new(), SignerId::new(signer));
+    device.hold(&id);
+    let envelope = device.sign(claim, &id).unwrap();
+    world.fakes.store.attach(&claim.subject, &envelope).unwrap();
+}
+
+/// A test of `subject` that passed, attached as `signer` signs it.
+pub fn tested_by(world: &World, subject: &Digest, signer: &str) {
+    let claim = form::tested(subject.clone(), made_at(world, subject));
+    attached(world, signer, &claim);
+}
+
+/// A rebuild of `subject`, whose digest came out the same where `matched`,
+/// attached as `signer` signs it.
+pub fn rebuilt_by(world: &World, subject: &Digest, signer: &str, matched: bool) {
+    let revision = made_at(world, subject);
+    let body = timber_seams::catalogue::rebuild(&timber_seams::catalogue::Rebuild {
+        revision: revision.clone(),
+        build: None,
+        matched,
+        at: timber_fakes::NOW,
+        artifact: "pkg:generic/lib@0.2.0".into(),
+        provenances: vec![],
+    });
+    let claim = Claim {
+        subject: subject.clone(),
+        kind: ClaimKind::Rebuild,
+        revision,
+        build: None,
+        body,
+    };
+    attached(world, signer, &claim);
+}
+
+/// The claim over whose names `answer` is a refusal.
+pub fn misnamed<T: std::fmt::Debug>(answer: SeamResult<T>) -> timber_seams::MisnamedClaim {
+    use timber_seams::{SeamError, Unbuilt, Why};
+    let refused = match answer {
+        Err(SeamError::Refused(refused)) => refused,
+        other => panic!("answered {other:?}, not a refusal"),
+    };
+    match refused.why {
+        Why::Misnamed(claim)
+        | Why::BuildRecord {
+            why: Unbuilt::Misnamed(claim),
+            ..
+        } => claim,
+        other => panic!("refused over no names: {other:?}"),
+    }
+}
+
+/// That a claim names [`SITE`] and is read for [`APP`].
+pub fn of_site() -> timber_seams::Misnamed {
+    timber_seams::Misnamed::Repository {
+        named: timber_seams::Address::parse(SITE).unwrap(),
+        read_for: APP.into(),
     }
 }

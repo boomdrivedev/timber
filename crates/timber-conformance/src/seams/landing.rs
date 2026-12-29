@@ -11,8 +11,8 @@
 
 use timber_seams::{
     AskState, AskedCheck, Branch, BuildId, Check, Digest, LandedResult, LandedResults, Landing,
-    NewestLanding, Outcome, RanCheck, Read, Revision, Seam, SeamError, SignerId, Verdict, Why,
-    IN_TOTO,
+    NewestLanding, Outcome, RanCheck, Read, RecentLanding, Revision, Seam, SeamError, SignerId,
+    Verdict, Why, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -88,6 +88,20 @@ pub trait LandingRig: Rig {
     /// landing names; or why the rig's landing names no signed result, as a
     /// plain branch's does.
     fn landed_by(&self, results: &[LandedResult]) -> Result<Revision, &'static str>;
+
+    /// A new revision that `branch`, made where the repository does not hold it
+    /// yet, has landed by `results`, its landing dated `at`, in seconds since the
+    /// Unix epoch; or the reason of [`LandingRig::landed_by`].
+    fn landed_at(
+        &self,
+        branch: &Branch,
+        at: u64,
+        results: &[LandedResult],
+    ) -> Result<Revision, &'static str>;
+
+    /// [`LandingRig::branch`] lands `branch`, whose newest landing is
+    /// `landed`, so that it reaches each landing of `branch` from here on.
+    fn lands(&self, branch: &Branch, landed: &Revision);
 
     /// A new revision that the branch has landed, whose landing says nothing
     /// of signed results.
@@ -192,6 +206,12 @@ pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
             plays: None,
             cites: &[77, 78],
             run: the_signed_results_a_landing_names,
+        },
+        Scenario {
+            name: "the recent landings that name results",
+            plays: None,
+            cites: &[59, 77],
+            run: the_recent_landings_that_name_results,
         },
         Scenario {
             name: "a landing that says nothing after one that names its results",
@@ -744,6 +764,32 @@ fn the_signed_results_a_landing_names(rig: &dyn LandingRig) {
             "{revision} was answered other results than its landing names"
         );
     }
+}
+
+/// The landings dated after a moment that name results are answered newest
+/// first, each with its date and its results: one of a deleted branch that
+/// the rig's own branch landed among them, and none dated at or before the
+/// moment, none that names no result.
+fn the_recent_landings_that_name_results(rig: &dyn LandingRig) {
+    const SINCE: u64 = 1_790_000_000;
+    let (branch, bolt) = (rig.branch(), Branch::new("bolt/x"));
+    let results = two_results();
+    let land = |on: &Branch, at: u64, results: &[LandedResult]| RecentLanding {
+        revision: given(rig.landed_at(on, at, results)),
+        at: Some(at),
+        of_branch: on == &branch,
+        results: results.to_vec(),
+        unread: vec![],
+    };
+    land(&branch, SINCE, &results);
+    let on_the_bolt = land(&bolt, SINCE + 1, &results[..1]);
+    rig.lands(&bolt, &on_the_bolt.revision);
+    rig.delete(&bolt);
+    let last = land(&branch, SINCE + 2, &results);
+    land(&branch, SINCE + 3, &[]);
+    let asked = |since| ok(rig.landing().naming_since(&branch, since), "naming-since");
+    assert_eq!(asked(SINCE), [last, on_the_bolt]);
+    assert_eq!(asked(SINCE + 2), [], "a landing at the moment was answered");
 }
 
 /// A landing that says nothing is told from one that names no result: it

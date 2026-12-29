@@ -57,7 +57,10 @@
 //! publish never offers what its own host built in their place
 //! (a-publish-runs-no-build-tool,
 //! a-publish-with-verdicts-asks-the-build-seam-for-nothing,
-//! a-host-pushes-only-the-cache-entries-of-its-own-tasks). A landing
+//! a-host-pushes-only-the-cache-entries-of-its-own-tasks). Where the
+//! landing commit names signed results, each provenance names the check that
+//! made its output, and the result and the file that the output came from
+//! (a-policys-move-counts-only-for-a-version-that-landed-on-its-branch). A landing
 //! with no verdicts builds on the publishing host only where the policy at
 //! the judging revision lists no signer of results: the build ensures every
 //! output and reports each. Where that policy lists one, an output with no
@@ -73,6 +76,7 @@
 //! outputs are offered. A publish offers and does nothing more: it never
 //! accepts, promotes, moves a channel or reaches a target.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
@@ -80,26 +84,31 @@ use serde_json::{json, Value};
 use timber_seams::cause::Cause;
 use timber_seams::{
     artifact_name, printable, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
-    Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName, Declarations,
-    DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Held, IndexMeta, LandedResult,
-    LandedResults, Link, Manifest, Mark, Name, Outcome, Output, OutputName, OutputTask, PackAt,
-    Policy, Projection, Record, Report, RepositoryName, Required, Revision, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict, Version, Why,
+    BuildTask, Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName,
+    Declarations, DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Executor, Held,
+    IndexMeta, LandedResult, LandedResults, Link, Manifest, Mark, Name, Origin, Outcome, Output,
+    OutputName, OutputTask, PackAt, Policy, Projection, Record, Report, RepositoryName, Required,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey,
+    UnreadRecord, Verdict, Version, VersionNotes, VersionOutput, Why,
 };
+
+use timber_verify::provenance::{self, Notes};
 
 use crate::cache::{fill, find, two_tasks, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::check;
+use crate::heads;
 use crate::moved::{moved, Moved};
+use crate::names;
 use crate::notes::{self, Rendered};
 use crate::results;
 use crate::stored;
 use crate::{
     also, answer_json, channels_at, claim, declared_judged, derive, layout_policy_body,
     layout_policy_claims, noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At,
-    Carried, DeclaredAt, Derived, History, Judging, Landed, Provenance, Refusing, Requirement, Tag,
-    Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
+    Carried, DeclaredAt, Derived, FromResult, History, Judging, Landed, MadeBy, Provenance,
+    Refusing, Requirement, Tag, Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -177,8 +186,8 @@ pub enum Published {
         /// (every-publish-signs-a-link-to-its-landing).
         link: Attached,
         artifacts: Vec<PublishedArtifact>,
-        /// The notes the index names; none for an index offered before
-        /// notes were carried
+        /// The notes the index names; none for an index that
+        /// names none
         /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
         #[serde(skip_serializing_if = "Option::is_none")]
         notes: Option<PublishedNotes>,
@@ -227,7 +236,10 @@ pub struct Said {
 pub struct Taken {
     #[serde(flatten)]
     pub takes: Takes,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "crate::an_error",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub unread: Option<SeamError>,
 }
 
@@ -235,6 +247,7 @@ pub struct Taken {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Unmerged {
     pub revision: Revision,
+    #[serde(serialize_with = "crate::one_error")]
     pub why: SeamError,
 }
 
@@ -354,7 +367,7 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
         component: ask.component.clone(),
         ..Refusing::of(Act::Publish, ask.at)
     };
-    recorded(seams.drive_store.as_ref(), answer, refusing)
+    recorded(seams, answer, refusing)
 }
 
 /// The publish `ask` names, its whole refusal unrecorded.
@@ -385,7 +398,7 @@ fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish
     let declared = match root.declared {
         Some(declared) => Ok(declared),
         None => recorded(
-            seams.drive_store.as_ref(),
+            seams,
             declared_judged(judged.policy(), &judging),
             Refusing {
                 branch: Some(ask.branch.clone()),
@@ -466,6 +479,8 @@ fn components(
         layout: None,
         repository: None,
         takers: Takers::new(seams.stores.as_ref()),
+        own: names::own(seams),
+        judged_by: OnceCell::new(),
     };
     Ok(versions
         .into_iter()
@@ -480,11 +495,7 @@ fn components(
                     version: last.as_ref().map(|t| Version::new(t.version.to_string())),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(
-                    seams.drive_store.as_ref(),
-                    unchanged(seams, &component, last),
-                    refusing,
-                );
+                let answer = recorded(seams, unchanged(seams, &component, last), refusing);
                 (component, answer)
             }
             Derived::Versioned(versioned) => {
@@ -495,11 +506,7 @@ fn components(
                     version: Some(versioned.version.clone()),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(
-                    seams.drive_store.as_ref(),
-                    run.component(&versioned),
-                    refusing,
-                );
+                let answer = recorded(seams, run.component(&versioned), refusing);
                 (versioned.component, answer)
             }
         })
@@ -597,6 +604,7 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
         |channel| asked.policy_for(revision, &Audience::Channel(channel.clone())),
     )?;
     seams.drive_store.record(&Record::Policy(policy.clone()))?;
+    heads::after(seams);
     Ok(policy)
 }
 
@@ -631,6 +639,12 @@ struct Run<'a> {
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
     takers: Takers<'a>,
+    /// The repository that each claim is signed for, and that one already
+    /// made is read for.
+    own: names::Own<'a>,
+    /// The policy file that judged each version, which each of its
+    /// provenances names.
+    judged_by: OnceCell<SeamResult<Digest>>,
 }
 
 /// The verdicts of the landed revision, and, where its landing commit names
@@ -643,13 +657,41 @@ struct Run<'a> {
 struct Read {
     verdicts: Vec<Verdict>,
     named: Vec<LandedResult>,
+    /// Whether the landing commit names a signed result of any check.
+    names_results: bool,
     unread: Vec<UnreadRecord>,
+    /// Why the landing gives no result, where the merge queue that made it is
+    /// too old for its results to be read.
+    lacking: Option<SeamError>,
 }
 
 impl Read {
-    /// Each record of the landing's own that could not be read, as a refusal
-    /// where no pass counts names it; none where each was read.
+    /// Why no pass counts, beside a refusal that says so: the merge queue too
+    /// old for its results to be read, and each record of the landing's own
+    /// that could not be; none where each was read.
     fn unread(&self) -> Option<String> {
+        let lacking = self.lacking.as_ref().map(|not| not.to_string());
+        let words: Vec<String> = lacking.into_iter().chain(self.records()).collect();
+        (!words.is_empty()).then(|| words.join("; "))
+    }
+
+    /// `not`, the build's own answer, with why it was asked to make what the
+    /// landing gives no result of, where an older merge queue is why.
+    fn asked_for(&self, mut not: SeamError) -> SeamError {
+        let said = match &mut not {
+            SeamError::Refused(refused) => &mut refused.said,
+            SeamError::Unreadable(unreadable) => &mut unreadable.said,
+            SeamError::Absent(_) => return not,
+        };
+        if let Some(lacking) = &self.lacking {
+            let words = said.take().into_iter().chain([lacking.to_string()]);
+            *said = Some(words.collect::<Vec<_>>().join("; "));
+        }
+        not
+    }
+
+    /// Each record of the landing's own that could not be read.
+    fn records(&self) -> Option<String> {
         let words: Vec<String> = self
             .unread
             .iter()
@@ -666,16 +708,22 @@ impl Read {
 
 /// The build that an output came from, the task that made it, whose passes
 /// alone choose the build and its files, and every verdict naming the build.
-type Built = (BuildId, Check, Vec<Verdict>);
+struct Built {
+    build: BuildId,
+    check: Check,
+    naming: Vec<Verdict>,
+}
 
 /// An output with what the build reported or restored of it, the
 /// ecosystem and projection that pack it, and the verdicts naming its
-/// build that its provenance carries ([`Listed::carried`]).
+/// build that its provenance carries ([`Listed::carried`]), and what its
+/// provenance says that its file came from ([`Run::made_by`]).
 struct Judged<'a> {
     name: OutputName,
     report: Report,
     ecosystem: Ecosystem,
     projection: &'a dyn Projection,
+    made_by: Option<MadeBy>,
     verdicts: Vec<Verdict>,
 }
 
@@ -762,12 +810,15 @@ impl<'a> Run<'a> {
         let read = match self.seams.landing.results_of(revision, Some(&checks)) {
             Ok(LandedResults::Before) => return self.recorded(),
             Ok(LandedResults::Named(named)) => self.taken(named),
-            Ok(LandedResults::OfOthers) => Ok(Read::default()),
+            Ok(LandedResults::OfOthers) => Ok(Read {
+                names_results: true,
+                ..Read::default()
+            }),
             Ok(LandedResults::Silent { earlier }) => Err(results::silent(revision, earlier)),
             Ok(LandedResults::LaterEntry { later }) => {
                 Err(results::before_the_last(revision, later))
             }
-            Ok(LandedResults::Unread { why }) | Err(why) => Err(why),
+            Ok(LandedResults::Unread { why, .. }) | Err(why) => Err(why),
         };
         self.named.insert(checks, read.clone());
         read
@@ -781,6 +832,7 @@ impl<'a> Run<'a> {
             Ok(Read {
                 verdicts: recorded.verdicts,
                 unread: recorded.unread,
+                lacking: recorded.lacking,
                 ..Read::default()
             })
         });
@@ -793,8 +845,37 @@ impl<'a> Run<'a> {
         let verdicts = results::verdicts(self.seams, &self.listed, self.landed, &named, roots)?;
         Ok(Read {
             verdicts,
+            names_results: !named.is_empty(),
             named,
             ..Read::default()
+        })
+    }
+
+    /// What the provenance of an output that `task` makes says its file came
+    /// from: the check, and `from`, the result that the landing commit names
+    /// for it and the file taken from that. None where the commit names no
+    /// signed result of any check, so such a version is published as it was.
+    fn made_by(read: &Read, task: Option<&BuildTask>, from: Option<FromResult>) -> Option<MadeBy> {
+        if !read.names_results {
+            return None;
+        }
+        Some(MadeBy {
+            check: Check::new(task?.as_str()),
+            from,
+        })
+    }
+
+    /// The signed result of `read` that gives `entry`, the file taken for
+    /// `built`; none where the landing recorded the verdict itself.
+    fn from_result(built: &Built, entry: &CacheEntry, read: &Read) -> Option<FromResult> {
+        let mut named = read.named.iter().zip(&read.verdicts);
+        let (result, _) = named.find(|(_, verdict)| {
+            (&verdict.build, &verdict.check) == (&built.build, &built.check)
+                && verdict.files.contains(&entry.digest)
+        })?;
+        Some(FromResult {
+            result: result.digest.clone(),
+            file: entry.digest.clone(),
         })
     }
 
@@ -805,7 +886,11 @@ impl<'a> Run<'a> {
     /// output and the build, with why each pass that names files of it does
     /// not count.
     fn not_stored(&self, output: &OutputTask, built: &Built, read: &Read) -> SeamError {
-        let (build, check, naming) = built;
+        let Built {
+            build,
+            check,
+            naming,
+        } = built;
         let from = read
             .named
             .iter()
@@ -837,7 +922,12 @@ impl<'a> Run<'a> {
     /// their passes give it other bytes, since a build is one task's. The store
     /// is asked only to resolve
     /// (only-a-publish-makes-an-artifact-of-a-cache-entry).
-    fn entry(&mut self, (build, check, naming): &Built) -> SeamResult<Option<CacheEntry>> {
+    fn entry(&mut self, built: &Built) -> SeamResult<Option<CacheEntry>> {
+        let Built {
+            build,
+            check,
+            naming,
+        } = built;
         let (seams, listed) = (self.seams, &self.listed);
         let found = || match find(seams, listed, (build, check), naming) {
             Ok(digest) => Ok(Some(digest)),
@@ -876,14 +966,17 @@ impl<'a> Run<'a> {
     fn ensured(
         &self,
         outputs: Vec<(OutputTask, Ecosystem, &'a dyn Projection)>,
+        read: &Read,
     ) -> SeamResult<Vec<Judged<'a>>> {
         let (build, revision) = (&self.seams.build, self.landed.revision());
         let handed: Vec<OutputTask> = outputs.iter().map(|(h, _, _)| h.clone()).collect();
-        build.ensure(revision, &handed)?;
+        let ensured = build.ensure(revision, &handed);
+        ensured.map_err(|not| read.asked_for(not))?;
         let mut judged = Vec::new();
         for (handed, ecosystem, projection) in outputs {
             let report = build.report(revision, &handed)?;
             judged.push(Judged {
+                made_by: Self::made_by(read, handed.task.as_ref(), None),
                 name: handed.output,
                 report,
                 ecosystem,
@@ -926,7 +1019,7 @@ impl<'a> Run<'a> {
             let Some(entry) = entry else {
                 return Err(self.not_stored(&handed, &built, read));
             };
-            let verdicts = self.listed.carried(self.seams, built.2.clone())?;
+            let verdicts = self.listed.carried(self.seams, built.naming.clone())?;
             checked.push(Checked {
                 handed,
                 ecosystem,
@@ -969,6 +1062,11 @@ impl<'a> Run<'a> {
                 report: build.restore(revision, &output.handed, &output.entry)?,
                 ecosystem: output.ecosystem.clone(),
                 projection: output.projection,
+                made_by: Self::made_by(
+                    read,
+                    output.handed.task.as_ref(),
+                    Self::from_result(&output.built, &output.entry, read),
+                ),
                 verdicts: output.verdicts.clone(),
             })
         });
@@ -1036,12 +1134,11 @@ impl<'a> Run<'a> {
         let Some(passing) = self.listed.first_counted(self.seams, &passes)? else {
             return Err(self.none_counts(output, &first.check, &passes, read));
         };
-        let naming = verdicts
-            .iter()
-            .filter(|v| v.build == passing.build)
-            .cloned()
-            .collect();
-        Ok((passing.build.clone(), first.check.clone(), naming))
+        Ok(Built {
+            build: passing.build.clone(),
+            check: first.check.clone(),
+            naming: naming(verdicts, &passing.build),
+        })
     }
 
     /// The refusal of a version whose `output` is made by the task `check`,
@@ -1108,6 +1205,16 @@ impl<'a> Run<'a> {
             .clone()
     }
 
+    /// The digest of the policy file that this publish read its declarations
+    /// from, the judging revision's, by the read that a check of a move holds
+    /// each provenance to, and read once
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    fn judged_by(&self) -> SeamResult<Digest> {
+        self.judged_by
+            .get_or_init(|| Ok(self.policy.signed_over(self.judging.revision())?.policy))
+            .clone()
+    }
+
     /// The layout line the repository's file writes at the judging
     /// revision (the-policy-is-read-from-a-landed-revision), signed as the
     /// party running the publish about `index`,
@@ -1120,8 +1227,8 @@ impl<'a> Run<'a> {
     /// file attach nothing: a consumer lays the given beneath itself. A
     /// policy that cannot be read stops the publish before the name
     /// moves. An index already carrying a layout-policy claim that requires
-    /// the same claims, in either form, has nothing signed.
-    fn layout_policy(&mut self, index: &Digest) -> SeamResult<()> {
+    /// the same claims has nothing signed.
+    fn layout_policy(&mut self, index: &Digest, component: &ComponentName) -> SeamResult<()> {
         let (seams, landed, judging) = (self.seams, self.landed, self.judging);
         let policy = self.policy;
         let required = self
@@ -1134,22 +1241,15 @@ impl<'a> Run<'a> {
             Err(not) => return Err(not),
         };
         let body = layout_policy_body(required.claims());
-        let carried = seams
-            .store
-            .claims_of(index)?
-            .iter()
-            .filter_map(Claim::from_envelope)
-            .any(|c| {
+        for envelope in seams.store.claims_of(index)? {
+            let carried = Claim::from_envelope(&envelope).is_some_and(|c| {
                 c.subject == *index
                     && layout_policy_claims(&c).is_some_and(|claims| claims == required.claims())
             });
-        if carried {
-            return Ok(());
+            if carried && names::is_for(&envelope, &self.read_for(component))? {
+                return Ok(());
+            }
         }
-        let signer = seams
-            .signers
-            .first()
-            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
         let claim = Claim {
             subject: index.clone(),
             kind: ClaimKind::LayoutPolicy,
@@ -1157,9 +1257,33 @@ impl<'a> Run<'a> {
             build: None,
             body,
         };
-        let envelope = signer.sign(&claim, &self.ask.signer)?;
+        let envelope = self.sign(claim, component)?;
         seams.store.attach(index, &envelope)?;
         Ok(())
+    }
+
+    /// What a claim about a version of `component` is read for.
+    fn read_for<'r>(&'r self, component: &'r ComponentName) -> names::ReadFor<'r> {
+        names::ReadFor {
+            repository: &self.own,
+            component: Some(component),
+        }
+    }
+
+    /// `claim`, about a version of `component`, signed as the party running
+    /// the publish, for this repository on the landed branch.
+    fn sign(&self, claim: Claim, component: &ComponentName) -> SeamResult<Envelope> {
+        let origin = Origin {
+            address: self.own.present()?.cloned(),
+            branch: Some(self.landed.branch().clone()),
+        };
+        names::sign(
+            self.seams,
+            claim,
+            &origin,
+            Some(component),
+            &self.ask.signer,
+        )
     }
 
     /// The publish's link to its landing, about `index`, made for
@@ -1178,6 +1302,7 @@ impl<'a> Run<'a> {
     fn link(
         &self,
         index: &Digest,
+        component: &ComponentName,
         revision: &Revision,
         read: &Read,
     ) -> SeamResult<(Envelope, Attached)> {
@@ -1193,19 +1318,15 @@ impl<'a> Run<'a> {
             envelope,
             on: index.clone(),
         };
-        let carried = seams.store.claims_of(index)?.into_iter().find(|envelope| {
-            envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
-                && Claim::from_envelope(envelope).and_then(|c| Link::of(&c)) == Some(link.clone())
-        });
-        if let Some(envelope) = carried {
-            let digest = envelope.digest();
-            return Ok((envelope, attached(digest)));
+        for envelope in seams.store.claims_of(index)? {
+            let carried = envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
+                && Claim::from_envelope(&envelope).and_then(|c| Link::of(&c)) == Some(link.clone());
+            if carried && names::is_for(&envelope, &self.read_for(component))? {
+                let digest = envelope.digest();
+                return Ok((envelope, attached(digest)));
+            }
         }
-        let signer = seams
-            .signers
-            .first()
-            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
-        let envelope = signer.sign(&link.claim(), &self.ask.signer)?;
+        let envelope = self.sign(link.claim(), component)?;
         let put = seams.store.attach(index, &envelope)?;
         Ok((envelope, attached(put.digest)))
     }
@@ -1262,7 +1383,7 @@ impl<'a> Run<'a> {
         // link names each, so nothing is claimed where one cannot be had.
         let read = self.verdicts(component)?;
         let (mut outputs, checked) = if !handed.is_empty() && self.made_here(&read)? {
-            (self.ensured(handed)?, Vec::new())
+            (self.ensured(handed, &read)?, Vec::new())
         } else {
             (Vec::new(), self.checked(handed, &read)?)
         };
@@ -1274,6 +1395,10 @@ impl<'a> Run<'a> {
         // packed, so a configuration that cannot be read offers
         // nothing.
         let repository = self.repository()?;
+        // And the address that each claim names, for the same reason.
+        self.own.present()?;
+        // And the policy file that each provenance names.
+        self.judged_by()?;
 
         // The name claimed after judging and before any pack
         // (the-version-is-derived-and-claimed-before-anything-is-packed),
@@ -1360,10 +1485,16 @@ impl<'a> Run<'a> {
 
         let (artifacts, (notes, answered)) = match held {
             Some((index, meta, artifacts)) => {
-                let (artifacts, notes) =
-                    self.again(versioned, &outputs, &packed, &rendered, &artifacts)?;
-                self.layout_policy(&index)?;
-                let link = self.link(&index, &claimed.revision, &read)?;
+                let (artifacts, notes) = self.again(
+                    versioned,
+                    &claimed.revision,
+                    &outputs,
+                    &packed,
+                    &rendered,
+                    &artifacts,
+                )?;
+                self.layout_policy(&index, &component.name)?;
+                let link = self.link(&index, &component.name, &claimed.revision, &read)?;
                 self.name_artifacts(&index, &packed)?;
                 if unnamed {
                     self.seams.store.name(&name, &index, None)?;
@@ -1374,6 +1505,7 @@ impl<'a> Run<'a> {
                     &claimed.revision,
                     index,
                     link,
+                    VersionOutput::all_of(&meta),
                     artifacts,
                     notes,
                     named_in(&meta),
@@ -1408,13 +1540,14 @@ impl<'a> Run<'a> {
         .caused(caused)
         .says_breaking(Some(versioned.breaking()));
         said.causes = meta.causes().to_vec();
+        let outputs = VersionOutput::all_of(&meta);
         let index = self
             .seams
             .store
             .put_artifact(&Manifest::Index(meta))?
             .digest;
-        self.layout_policy(&index)?;
-        let link = self.link(&index, &claimed.revision, &read)?;
+        self.layout_policy(&index, &component.name)?;
+        let link = self.link(&index, &component.name, &claimed.revision, &read)?;
         self.name_artifacts(&index, &packed)?;
         self.seams.store.name(&name, &index, None)?;
         let artifacts = artifacts.into_iter().map(|(_, a)| a).collect();
@@ -1424,6 +1557,7 @@ impl<'a> Run<'a> {
             &claimed.revision,
             index,
             link,
+            outputs,
             artifacts,
             Some(answered),
             said,
@@ -1567,12 +1701,14 @@ impl<'a> Run<'a> {
     /// A repeat publish's packs, and the notes rendered again, compared
     /// with what the index holds, before anything is put; all the same,
     /// the artifacts as the index names them with the claims this host
-    /// attached to them, read and not signed again. An index naming no
-    /// notes was offered before notes were carried, and none are added
+    /// attached to them, read and not signed again but where none counts for
+    /// this repository and the component ([`Run::records`]). None are added to an
+    /// index that names no notes
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     fn again(
         &self,
         versioned: &Versioned,
+        revision: &Revision,
         outputs: &[Judged],
         packed: &[PackedArtifact],
         rendered: &Rendered,
@@ -1629,12 +1765,16 @@ impl<'a> Run<'a> {
 
         let mut artifacts = Vec::new();
         for (output, packed, digest, bytes) in same {
-            let claims = self.ours(&digest)?;
+            let claims = self.records(&versioned.component, &digest, || {
+                self.record_of(versioned, output, &packed.meta, &digest, revision)
+            })?;
             artifacts.push(answered(output, packed, digest, bytes, claims));
         }
         let notes = match notes {
             Some(digest) => Some(PublishedNotes {
-                claims: self.ours(&digest)?,
+                claims: self.records(&versioned.component, &digest, || {
+                    self.notes_record(versioned, &digest, revision)
+                })?,
                 digest,
                 bytes: now,
                 text: rendered.text.clone(),
@@ -1644,15 +1784,30 @@ impl<'a> Run<'a> {
         Ok((artifacts, notes))
     }
 
-    /// The provenance claims this host attached to `digest`, as the store
-    /// holds them.
-    fn ours(&self, digest: &Digest) -> SeamResult<Vec<Attached>> {
+    /// The provenance claims this host attached to `digest`, an artifact of a
+    /// version of `component`, as the store holds them, each
+    /// that counts for this repository and the component. Where none does and
+    /// no other host's does in their place, as for a version published with no
+    /// address, `sign` makes one beside those there.
+    fn records(
+        &self,
+        component: &ComponentName,
+        digest: &Digest,
+        sign: impl FnOnce() -> SeamResult<Attached>,
+    ) -> SeamResult<Vec<Attached>> {
         let mut claims = Vec::new();
+        let (mut signed, mut by_another) = (false, false);
         for envelope in self.seams.store.claims_of(digest)? {
-            let ours = envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
-                && Claim::from_envelope(&envelope)
-                    .is_some_and(|c| c.kind == ClaimKind::Provenance && c.subject == *digest);
-            if ours {
+            let is_record = Claim::from_envelope(&envelope)
+                .is_some_and(|c| c.kind == ClaimKind::Provenance && c.subject == *digest);
+            if !is_record {
+                continue;
+            }
+            let ours = envelope.sole().is_some_and(|s| s.signer == self.ask.signer);
+            let counts = names::is_for(&envelope, &self.read_for(component))?;
+            signed |= ours;
+            by_another |= counts && !ours;
+            if ours && counts {
                 claims.push(Attached {
                     kind: ClaimKind::Provenance,
                     signer: self.ask.signer.clone(),
@@ -1661,7 +1816,78 @@ impl<'a> Run<'a> {
                 });
             }
         }
+        if claims.is_empty() && (signed || !by_another) {
+            claims.push(sign()?);
+        }
         Ok(claims)
+    }
+
+    /// `claim`, a build record of the version of `component`, signed and
+    /// attached beside what it is about.
+    fn attached(&self, claim: Claim, component: &ComponentName) -> SeamResult<Attached> {
+        let on = claim.subject.clone();
+        let envelope = self.sign(claim, component)?;
+        let attached = self.seams.store.attach(&on, &envelope)?;
+        Ok(Attached {
+            kind: ClaimKind::Provenance,
+            signer: self.ask.signer.clone(),
+            envelope: attached.digest,
+            on,
+        })
+    }
+
+    /// The provenance of `output`, packed as the artifact `digest` that `meta`
+    /// says.
+    fn record_of(
+        &self,
+        versioned: &Versioned,
+        output: &Judged,
+        meta: &ArtifactMeta,
+        digest: &Digest,
+        revision: &Revision,
+    ) -> SeamResult<Attached> {
+        let provenance = Provenance {
+            output: output.name.clone(),
+            ecosystem: meta.ecosystem().clone(),
+            name: meta.name().clone(),
+            version: versioned.version.clone(),
+            outcome: output.report.outcome,
+            made_by: output.made_by.clone(),
+            executor: Some(Executor::open(&self.ask.signer)),
+            carried: output
+                .verdicts
+                .iter()
+                .map(|v| Carried::from_landing(v, self.landed.revision()))
+                .collect(),
+        };
+        let claim = provenance.claim(
+            digest.clone(),
+            revision.clone(),
+            output.report.build.clone(),
+        );
+        self.attached(
+            provenance::judged_by(claim, &self.judged_by()?),
+            &versioned.component,
+        )
+    }
+
+    /// The notes' claim, the publisher's own, naming the revision and
+    /// the commits they were rendered from and no build, since no
+    /// build made them
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
+    /// timber-signs-only-what-its-own-party-observed,
+    /// every-claim-names-its-revision-and-its-build).
+    fn notes_record(
+        &self,
+        versioned: &Versioned,
+        notes: &Digest,
+        revision: &Revision,
+    ) -> SeamResult<Attached> {
+        let claim = notes_said(versioned, &self.ask.signer).claim(notes.clone(), revision.clone());
+        self.attached(
+            provenance::judged_by(claim, &self.judged_by()?),
+            &versioned.component,
+        )
     }
 
     /// `bytes` put and checked against their own digest, then an artifact
@@ -1705,7 +1931,6 @@ impl<'a> Run<'a> {
         rendered: &Rendered,
         revision: &Revision,
     ) -> SeamResult<Offered> {
-        let store = &self.seams.store;
         let mut put = Vec::new();
         for packed in packed {
             put.push(self.put(&packed.bytes, &packed.meta)?);
@@ -1713,38 +1938,10 @@ impl<'a> Run<'a> {
         let meta = notes_meta(versioned)?;
         let (notes, notes_bytes) = self.put(rendered.bytes(), &meta)?;
 
-        let signer = self
-            .seams
-            .signers
-            .first()
-            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
         let mut artifacts = Vec::new();
         for ((output, packed), (digest, bytes)) in outputs.iter().zip(packed).zip(put) {
-            let provenance = Provenance {
-                output: output.name.clone(),
-                ecosystem: packed.meta.ecosystem().clone(),
-                name: packed.meta.name().clone(),
-                version: versioned.version.clone(),
-                outcome: output.report.outcome,
-                carried: output
-                    .verdicts
-                    .iter()
-                    .map(|v| Carried::from_landing(v, self.landed.revision()))
-                    .collect(),
-            };
-            let claim = provenance.claim(
-                digest.clone(),
-                revision.clone(),
-                output.report.build.clone(),
-            );
-            let envelope = signer.sign(&claim, &self.ask.signer)?;
-            let attached = store.attach(&digest, &envelope)?;
-            let claims = vec![Attached {
-                kind: ClaimKind::Provenance,
-                signer: self.ask.signer.clone(),
-                envelope: attached.digest,
-                on: digest.clone(),
-            }];
+            let claims =
+                vec![self.record_of(versioned, output, &packed.meta, &digest, revision)?];
             artifacts.push((
                 Artifact {
                     digest: digest.clone(),
@@ -1754,27 +1951,7 @@ impl<'a> Run<'a> {
             ));
         }
 
-        // The notes' claim, the publisher's own, naming the revision and
-        // the commits they were rendered from and no build, since no
-        // build made them
-        // (a-versions-notes-are-rendered-by-the-version-rules-tool,
-        // timber-signs-only-what-its-own-party-observed,
-        // every-claim-names-its-revision-and-its-build).
-        let claim = Claim {
-            subject: notes.clone(),
-            kind: ClaimKind::Provenance,
-            revision: revision.clone(),
-            build: None,
-            body: notes_body(versioned),
-        };
-        let envelope = signer.sign(&claim, &self.ask.signer)?;
-        let attached = store.attach(&notes, &envelope)?;
-        let claims = vec![Attached {
-            kind: ClaimKind::Provenance,
-            signer: self.ask.signer.clone(),
-            envelope: attached.digest,
-            on: notes.clone(),
-        }];
+        let claims = vec![self.notes_record(versioned, &notes, revision)?];
         Ok((
             artifacts,
             (
@@ -1794,8 +1971,9 @@ impl<'a> Run<'a> {
 
     /// The publish recorded through the drive store, the last write, then the
     /// answer, each naming the store as the host's bindings name it
-    /// (the-host-binds-its-seams-in-one-file); the record names the
-    /// notes' commits exactly when the index names notes, and carries the
+    /// (the-host-binds-its-seams-in-one-file); the record names each output
+    /// as the index does, carries the notes' text and names their commits and
+    /// their artifact exactly when the index names notes, and carries the
     /// link whole, the envelope attached beside the index
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
     /// timber-signs-only-what-its-own-party-observed,
@@ -1811,6 +1989,7 @@ impl<'a> Run<'a> {
         revision: &Revision,
         index: Digest,
         (envelope, link): (Envelope, Attached),
+        outputs: Vec<VersionOutput>,
         artifacts: Vec<PublishedArtifact>,
         notes: Option<PublishedNotes>,
         caused: Said,
@@ -1826,10 +2005,20 @@ impl<'a> Run<'a> {
                 branch: self.ask.branch.clone(),
                 index: index.clone(),
                 store: store.clone(),
-                notes: notes.as_ref().map(|_| noted_of(versioned)),
+                outputs,
+                notes: notes.as_ref().map(|notes| {
+                    VersionNotes {
+                        from: noted_of(versioned),
+                        text: notes.text.clone(),
+                        cut: false,
+                        digest: notes.digest.clone(),
+                    }
+                    .kept()
+                }),
                 link: Some(envelope),
             }))
             .map_err(|not| self.unrecorded(versioned, revision, not))?;
+        heads::after(self.seams);
         Ok(Published::Version {
             component: component.name.clone(),
             version: versioned.version.clone(),
@@ -1906,6 +2095,15 @@ type Offered = (
     (Artifact, PublishedNotes),
 );
 
+/// Every one of `verdicts` that names `build`.
+fn naming(verdicts: &[Verdict], build: &BuildId) -> Vec<Verdict> {
+    verdicts
+        .iter()
+        .filter(|v| v.build == *build)
+        .cloned()
+        .collect()
+}
+
 /// The notes' metadata: the ecosystem reserved for them, named by the
 /// component, at the version.
 fn notes_meta(versioned: &Versioned) -> SeamResult<ArtifactMeta> {
@@ -1917,18 +2115,19 @@ fn notes_meta(versioned: &Versioned) -> SeamResult<ArtifactMeta> {
     .map_err(|bad| SeamError::refused(&bound(Seam::Projection), Why::Said, Some(bad.to_string())))
 }
 
-/// The body of the notes' claim: the component, the version, the last
+/// What the notes' provenance says: the component, the version, the last
 /// release tag and every commit the notes were rendered from, by its full
-/// revision.
-fn notes_body(versioned: &Versioned) -> Value {
-    json!({
-        "notes": {
-            "component": versioned.component,
-            "version": versioned.version,
-            "last": versioned.last.as_ref().map(|t| &t.name),
-            "commits": versioned.since.iter().map(|c| &c.revision).collect::<Vec<_>>(),
-        }
-    })
+/// revision; and the executor that made the claim, `signer`'s, as each
+/// output's provenance states it
+/// (a-channels-policy-says-which-executors-it-trusts).
+fn notes_said(versioned: &Versioned, signer: &SignerId) -> Notes {
+    Notes {
+        component: versioned.component.clone(),
+        version: versioned.version.clone(),
+        last: versioned.last.as_ref().map(|t| t.name.clone()),
+        commits: versioned.since.iter().map(|c| c.revision.clone()).collect(),
+        executor: Some(Executor::open(signer)),
+    }
 }
 
 fn answered(

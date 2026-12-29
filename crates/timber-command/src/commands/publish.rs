@@ -11,8 +11,8 @@
 //! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
 //! A publish offers and does nothing more: it moves no channel and tells
-//! nothing to move one. Main's CI job runs `timber follow` as a step of
-//! its own after it (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
+//! nothing to move one. A host that signs as one of a channel's promoters
+//! runs `timber follow` as a step of its own after it (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
 //! the-core-starts-nothing-after-an-offer-or-a-landing,
 //! a-channel-move-is-signed-by-whoever-makes-it).
 //!
@@ -79,12 +79,32 @@ pub fn run(
 ) -> i32 {
     let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
-    let _ = if args.json {
-        json(out, &answer, drive)
-    } else {
-        text(out, &answer).and_then(|()| render::drive_line(out, drive))
-    };
+    let _ = rendered(
+        out,
+        args.json,
+        &answer,
+        drive,
+        &render::warnings_of(binding),
+    );
     exit(&answer)
+}
+
+/// The answer as text or as one JSON document, with the words of each
+/// store's head its writes left out of the ledger.
+fn rendered(
+    out: &mut dyn Write,
+    json_wanted: bool,
+    answer: &SeamResult<Publish>,
+    drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
+) -> io::Result<()> {
+    if json_wanted {
+        json(out, answer, drive, warnings)
+    } else {
+        text(out, answer)
+            .and_then(|()| render::warning_lines(out, warnings))
+            .and_then(|()| render::drive_line(out, drive))
+    }
 }
 
 /// The exit of a publish: the worst of its components' answers, its
@@ -157,9 +177,11 @@ fn json(
     out: &mut dyn Write,
     answer: &SeamResult<Publish>,
     drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
 ) -> io::Result<()> {
     let mut value = answer_json(answer);
     render::in_drive(&mut value, drive);
+    render::with_warnings(&mut value, warnings);
     render::document(out, &value)
 }
 
@@ -414,6 +436,7 @@ mod tests {
             revision: Revision::new("4f2a9c1"),
             installations: vec![],
             channels: vec![],
+            waits: vec![],
         }
     }
 
@@ -472,6 +495,51 @@ mod tests {
                 last: Some("lib-v0.1.0".into()),
             }),
         )
+    }
+
+    /// A publish whose head was left out of the ledger warns of it after
+    /// its answer and before its drive's line as text, and as JSON names
+    /// it among the document's `warnings`; one whose writes left none out
+    /// names no warning in either (store-heads: The host's machine key
+    /// signs each head).
+    #[test]
+    fn a_heads_warning_is_written_after_the_answer_as_text_and_as_json() {
+        let publish = Publish {
+            rooted: None,
+            moved: None,
+            policy: Ok(nothing()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
+            components: vec![unchanged()],
+        };
+        let warning = "the head of timber_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber init --key <owner key>";
+        let drive = weir_resident::store::DriveId::new("local").unwrap();
+        let shown = |json_wanted: bool, warnings: &[String]| {
+            let mut out = Vec::new();
+            rendered(
+                &mut out,
+                json_wanted,
+                &Ok(publish.clone()),
+                Some(&drive),
+                warnings,
+            )
+            .unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let warned = [warning.to_string()];
+        let text = shown(false, &warned);
+        assert!(
+            text.ends_with(&format!("warning: {warning}\ndrive local\n")),
+            "{text}"
+        );
+        assert!(text.starts_with(&written(publish.clone())), "{text}");
+        let value: serde_json::Value = serde_json::from_str(&shown(true, &warned)).unwrap();
+        assert_eq!(value["warnings"], serde_json::json!([warning]));
+        assert_eq!(value["drive"], "local");
+
+        assert!(!shown(false, &[]).contains("warning:"));
+        let quiet: serde_json::Value = serde_json::from_str(&shown(true, &[])).unwrap();
+        assert_eq!(quiet.get("warnings"), None, "{quiet}");
     }
 
     #[test]
@@ -645,16 +713,19 @@ mod tests {
             installation: InstallationName::new(name),
             channel: ChannelName::new("beta"),
             applied_by: None,
+            machine: None,
             address: None,
+            agents: timber_seams::AgentRules::default(),
         };
         let channel = |name: &str| PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new(name),
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             policy: None,
             require: vec![],
             approvers: vec![],
+            followers_see: vec![],
         };
         let policy = DeclaredPolicy {
             installations: vec![installation("srv"), installation("web")],
@@ -751,20 +822,15 @@ mod tests {
         assert_eq!(exit(&Ok(publish)), render::code(&unreadable));
     }
 
-    /// A policy the drive store refuses for a check it requires prints the
-    /// channel, the check and the reason in text and in JSON, and exits 1
-    /// though each component was published
+    /// A policy the drive store refuses prints the store's reason in text and
+    /// in JSON, and exits 1 though each component was published
     /// (absent-refused-and-unreadable-are-three-answers).
     #[test]
-    fn a_policy_refused_for_a_check_prints_its_reason_and_exits_1() {
+    fn a_policy_refused_prints_its_reason_and_exits_1() {
         let refused = SeamError::refused(
             &Source::new(Seam::DriveStore, "drive"),
-            timber_seams::Why::CheckNotKept {
-                component: ComponentName::new("lib"),
-                channel: ChannelName::new("stable"),
-                check: timber_seams::Check::new("cli:test-tools"),
-            },
-            None,
+            timber_seams::Why::Said,
+            Some("the store takes no policy now".into()),
         );
         let publish = Publish {
             rooted: None,
@@ -776,19 +842,15 @@ mod tests {
         };
         let text = written(publish.clone());
         for named in [
-            "stable of lib requires the check cli:test-tools",
-            "timber's store cannot keep a required check yet; take the entry out of the policy until a timber that can",
+            "the store takes no policy now",
             "\nlib unchanged since lib-v0.1.0\n",
         ] {
             assert!(text.contains(named), "{named} is not in {text}");
         }
         let json = answer_json(&Ok(publish.clone()));
         let policy = &json["value"]["policy"];
-        assert_eq!(policy["answer"], "refused", "{json}");
-        assert_eq!(
-            policy["refused"]["why"]["check_not_kept"]["check"], "cli:test-tools",
-            "{json}"
-        );
+        assert_eq!(policy["error"]["kind"], "refused", "{json}");
+        assert_eq!(policy["error"]["why"], "said", "{json}");
         assert_eq!(exit(&Ok(publish)), 1);
     }
 

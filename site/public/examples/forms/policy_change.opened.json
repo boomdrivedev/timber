@@ -1,0 +1,32 @@
+{
+  "payload": {
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+      {
+        "digest": {
+          "sha256": "ae736021d08ad5e19d9afc5c9c8b9f34c1bfd61d2a37bb745fd9722da2e1b18b"
+        }
+      }
+    ],
+    "predicateType": "https://timber.dev/claim/policy_change/v1",
+    "predicate": {
+      "roots": [
+        {
+          "name": "acme",
+          "path": ".config/acme.json",
+          "digest": "sha256:47bbab504716c868f1727c1002d25febf26016172b4622aeb7e772204b5a54a5"
+        }
+      ],
+      "repository": "https://github.com/acme/shop",
+      "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819"
+    }
+  },
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:zbv/nU7iZdO0fB0DalMI70dP6/yFD8sctXvvW4+OokY",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg7UkoxijRwsbq6QM4kFmVYSlZJz\npcY/k2NsFGFKyHN9EAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQLvPVYqEnuHopby6weesWZtFH3CCfveisUBMlWqRjbyws1qaZ5AEwk\nt0XZQF+3kWhqtyB87ruiEUdcX1Hs8GVwI=\n-----END SSH SIGNATURE-----\n",
+      "signer": "ada"
+    }
+  ]
+}

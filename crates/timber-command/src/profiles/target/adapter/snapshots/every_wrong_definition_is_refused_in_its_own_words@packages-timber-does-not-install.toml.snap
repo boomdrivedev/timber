@@ -1,0 +1,6 @@
+---
+source: crates/timber-command/src/profiles/target/adapter/definition.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber-command/src/profiles/target/adapter/wrong/definitions/packages-timber-does-not-install.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names packages = "npm", and packages is "bun", which installs the program's packages from its bun.lock before any run

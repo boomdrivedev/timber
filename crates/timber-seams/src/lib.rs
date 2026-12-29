@@ -12,6 +12,16 @@
 //! | a target | [`Target`] | |
 //! | the drive store | [`DriveStore`] | |
 //!
+//! Beside them, the trust domain's ledger is one interface of its own,
+//! [`domain::Ledger`], holding `entries` and `append`, declared as the
+//! module [`domain`] and not re-exported here
+//! (each-account-has-one-ledger-of-its-keys-and-its-stores-heads).
+//!
+//! The keys of the ledgers that the host holds, its own and its copy of
+//! each account's, are another, [`keys::LedgerKeys`], holding `holder` and
+//! `standing`, declared as the module [`keys`]
+//! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation).
+//!
 //! The core is handed them as one [`Seams`]
 //! (the-host-binds-its-seams-in-one-file). A profile implements one of
 //! these traits and nothing of the core, and the core reaches every seam
@@ -54,6 +64,7 @@ macro_rules! text {
     };
 }
 
+pub mod address;
 pub mod artifact;
 pub mod bind;
 pub mod build;
@@ -63,25 +74,34 @@ pub mod claim;
 pub mod credential;
 pub mod declarations;
 pub mod digest;
+pub mod domain;
 pub mod drive_store;
+pub mod envelope;
 pub mod error;
+pub mod executor;
 pub mod issue;
 pub mod kept;
+pub mod keys;
 pub mod landing;
 pub mod merge;
+pub mod misnamed;
 pub mod moment;
+pub mod naming;
 pub mod policy;
 pub mod printed;
 pub mod projection;
+pub mod proof;
 pub mod root;
 pub mod secrets;
 pub mod shared;
 pub mod signer;
 pub mod standing;
 pub mod store;
+pub mod taken;
 pub mod target;
 pub mod tool;
 
+pub use address::*;
 pub use artifact::*;
 pub use bind::*;
 pub use build::*;
@@ -91,20 +111,26 @@ pub use credential::*;
 pub use declarations::*;
 pub use digest::*;
 pub use drive_store::*;
+pub use envelope::*;
 pub use error::*;
+pub use executor::*;
 pub use issue::*;
 pub use kept::*;
 pub use landing::*;
 pub use merge::*;
+pub use misnamed::*;
+pub use naming::{NamedRepository, Origin};
 pub use policy::*;
-pub use printed::printable;
+pub use printed::{moves_text, printable};
 pub use projection::*;
+pub use proof::Proof;
 pub use root::*;
 pub use secrets::*;
 pub use shared::*;
 pub use signer::*;
 pub use standing::*;
 pub use store::*;
+pub use taken::*;
 pub use target::*;
 pub use tool::*;
 

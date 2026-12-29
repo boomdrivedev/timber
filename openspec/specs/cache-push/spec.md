@@ -50,6 +50,23 @@ written (77).
 - **WHEN** the push is asked for a revision its branch has not landed
 - **THEN** it is refused naming the branch and the revision, and the store and every projection are asked nothing
 
+### Requirement: A push after an older sluice's landing says which sluice it needs
+
+Where a landing has no verdict because an older sluice made it, the push
+SHALL be refused naming the landing and the sluice that timber needs, and
+SHALL write nothing. It SHALL NOT answer with no entry, which reads as a push
+that is done (`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: An older sluice's landing with no result
+
+- **WHEN** the landing commit has no `Sluice-Signed-Result` line, no verdict of it can be read, and the push is asked for it
+- **THEN** it is refused saying that timber needs a sluice later than 0.150.1, and the store is asked to put nothing
+
+#### Scenario: A landing that records no verdict
+
+- **WHEN** the landing is a plain branch's, and the push is asked for it
+- **THEN** the push answers no entry, and is no refusal
+
 ### Requirement: Each build identity is answered on its own
 
 The push SHALL answer each build identity it is asked on its own:
@@ -100,17 +117,18 @@ by its verdicts and the store (61).
 
 ### Requirement: A landing on one host replays on another
 
-A landing whose checks moon ran on one host, and whose cache entries were
-pushed there, SHALL replay on a second host that shares the store and syncs
-the landed revision: moon on the second host SHALL answer every task the
-landing ran from the cache (52, C.3). On a sluice host the push is the
-command that `.config/sluice.toml` names in `[cache]`, which ends the run
-(`a-run-ends-with-the-push-of-its-cache-entries`).
+A landing whose checks moon ran on one host SHALL replay on a second host
+that shares the store and syncs the landed revision: moon there SHALL
+answer every task whose entry was pushed from the cache (52, C.3). On a
+sluice host the push is the one that `[cache]` of `.config/sluice.toml`
+names. It gets the files that checks made
+(`a-run-ends-with-the-push-of-its-cache-entries`), so a task that declares
+no output runs again.
 
-#### Scenario: Every task the landing ran replays
+#### Scenario: Every task that made a file replays
 
 - **WHEN** sluice lands a revision on one host whose checks run moon tasks with and without declared outputs, the push runs there, and a clone on a second host sharing the store runs `timber sync` for that revision and then moon over the same tasks
-- **THEN** moon's run report on the second host names every task the landing ran as cached, and each declared output holds the bytes the first host's build wrote
+- **THEN** moon's run report on the second host names each task with declared outputs as cached and no other, and each declared output holds the bytes the first host's build wrote
 
 ### Requirement: A push before the landing writes what the checkout's run left
 
@@ -160,7 +178,7 @@ second host that holds none of the outputs offer them from the store
 
 #### Scenario: Pushed from a job, published from another runner
 
-- **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, sluice lands the candidate with verdicts naming the same task hashes (76), and a fresh clone on a second host sharing the store publishes the landed revision
+- **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, the candidate lands with signed verdicts naming the same task hashes (76) in a commit that says nothing of signed results, as none before it does, and a fresh clone on a second host sharing the store publishes the landed revision
 - **THEN** the publish offers the version, every output's bytes are those the first clone's build wrote, and moon on the second host ran no task's command
 
 ### Requirement: A push of a folder writes each file a run hands over

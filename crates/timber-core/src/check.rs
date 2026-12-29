@@ -15,17 +15,240 @@
 
 use std::cell::OnceCell;
 
+use timber_seams::domain::KeyLine;
+use timber_seams::keys::{Holder, Standing};
 use timber_seams::{
-    ActRefused, Branch, Chain, ChannelId, Check, Component, ComponentName, Digest, DriveStore,
-    Envelope, Held, HeldReports, IndexMeta, InstallationName, Manifest, Moved, Read, Required,
-    Revision, Satisfied, Seam, SeamError, SeamResult, Seams, Source, Verdicts, Version, Why,
+    ActRefused, Asker, Branch, Chain, ChannelId, Check, Component, ComponentName, DeclaredChannel,
+    Digest, DriveStore, Envelope, Held, HeldReports, IndexMeta, InstallationName, Made, Manifest,
+    Moved, NamedSigner, Promotion, Read, Required, Revision, Satisfied, Seam, SeamError,
+    SeamResult, Seams, SignedAs, SignerId, Source, Verdicts, Version, Why,
 };
-use timber_verify::checking::{Chains, Checking, Versions};
+use timber_verify::checking::{Bound, Chains, Checking, Versions};
 
+use crate::moves::Counting;
+use crate::names;
+use crate::standing::{placed as place_of, stands, OwnTrees, Stands};
 use crate::stored::{self, Stored};
 use crate::{landed, History, Landed, BOUND, LOCAL};
 
 pub use timber_verify::check::*;
+
+/// A move told by its signature ([`signed`]): its asker's kind, what the
+/// signer seam told of the signature, and, for a person's move, how it
+/// stands; none for the policy's move, which asks no ledger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Signed {
+    pub asker: Asker,
+    pub made: Made,
+    pub stands: Option<Stands>,
+}
+
+impl Signed {
+    /// The move counts where it is recorded or read back in a chain: the
+    /// policy's as told, and a person's for good or while it waits
+    /// ([`Stands::counts`]).
+    pub fn counts(&self) -> SeamResult<()> {
+        self.stands.as_ref().map_or(Ok(()), Stands::counts)
+    }
+}
+
+/// `envelope`, a move of `channel` holding `promotion`, told by its
+/// signature as every check of a move tells it
+/// ([`timber_verify::check::signed`]). How a person's move stands is asked
+/// of the ledger that the member's root pins ([`stands`]) and answered
+/// beside, for each caller to count: one that records or reads back by
+/// [`Signed::counts`], and a gate only for good
+/// (a-release-moves-only-on-a-yes-that-counts-for-good). The policy's move
+/// asks no ledger.
+pub fn signed(
+    seams: &Seams,
+    channel: &DeclaredChannel,
+    required: &Required,
+    envelope: &Envelope,
+    promotion: &Promotion,
+    said: Option<String>,
+) -> SeamResult<Signed> {
+    let (asker, made) =
+        timber_verify::check::signed(&seams.signers, channel, required, envelope, promotion, said)?;
+    let stands = match asker {
+        Asker::Person => {
+            let cause = promotion.cause.as_ref();
+            let signers = signers_for(channel, required, &made.signer, asker, cause)?;
+            Some(stands(seams, signers, &made, &envelope.digest())?)
+        }
+        Asker::Ci => None,
+    };
+    Ok(Signed {
+        asker,
+        made,
+        stands,
+    })
+}
+
+/// `made`, the signature of a move that is being made, is one of a signer
+/// whose listing has not ended: a lapsed signer's older signatures count,
+/// and it makes no new one (a-lapsed-signers-signature-is-made-and-expired).
+pub fn not_lapsed(made: &Made) -> SeamResult<()> {
+    if !made.expired {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Policy, BOUND),
+        Why::Said,
+        Some(format!(
+            "the listing [signers.{}] has ended, and an ended listing signs no new move; what \
+             it signed before counts still",
+            made.signer
+        )),
+    ))
+}
+
+/// When the move that a check judges was made: now, by the act that checks
+/// it, or earlier, as each move that a chain holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MadeAt {
+    Now,
+    Earlier,
+}
+
+/// The policy's move in `envelope`, told as `signed` through `listings`,
+/// was signed by a key that still stands and is no person's. The policy
+/// says whom a channel trusts, and the ledger whether that key still
+/// stands, for an SSH key and a key in KMS alike:
+///
+/// - a key that a trust domain pinned at `policy_at` holds for an owner or a
+///   member is refused naming the signer, its key and the person
+///   (who-signed-is-read-from-the-key);
+/// - a key that such a domain holds as revoked signs no new move, refused
+///   [`Why::KeyRevoked`], and an earlier one counts only where a head of the
+///   store's own tree holds it before the revocation;
+/// - a key that no pinned domain holds counts by the policy alone. So does
+///   one on a host that holds no ledger of the domain, as in a CI job, and
+///   the act's answer says there that a revocation can't be seen. A ledger
+///   that the host holds and can't read is unreadable.
+///
+/// A person's move, and one by a signer that no key lists, asks no ledger.
+pub fn by_a_standing_key(
+    seams: &Seams,
+    policy_at: Option<&Revision>,
+    listings: &[NamedSigner],
+    envelope: &Envelope,
+    signed: &Signed,
+    made_at: MadeAt,
+) -> SeamResult<()> {
+    let signer = &signed.made.signer;
+    if signed.asker != Asker::Ci || !by_key(&seams.signers, listings, signer) {
+        return Ok(());
+    }
+    let refused = |why, said| SeamError::refused(&Source::new(Seam::Policy, BOUND), why, said);
+    let pinned = match policy_at {
+        Some(revision) => seams.policy.domains(revision)?,
+        None => Vec::new(),
+    };
+    if pinned.is_empty() {
+        return Ok(());
+    }
+    let keys = signing_keys(seams, listings, envelope, signer)?;
+    for pinned in pinned {
+        if let Some(why) = seams.keys.unheld(&pinned.domain)? {
+            seams.heads.unseen(format!(
+                "a revocation of the key that [signers.{signer}] lists can't be seen on this \
+                 host, which holds no ledger of the domain {} of the root {}: {why}",
+                pinned.domain, pinned.root,
+            ));
+            continue;
+        }
+        for key in &keys {
+            let Holder::Held {
+                principal,
+                kind,
+                revoked,
+                ..
+            } = seams.keys.holder(&pinned.domain, key)?
+            else {
+                continue;
+            };
+            let fingerprint = crate::domain::fingerprint(key);
+            if kind.is_person() {
+                return Err(refused(
+                    Why::Said,
+                    Some(format!(
+                        "[signers.{signer}] lists the key {fingerprint} as a computer's, and the \
+                         domain of the root {} holds it for the {kind} {principal}: a person's \
+                         key signs no move of the policy, so list another key",
+                        pinned.root,
+                    )),
+                ));
+            }
+            let Some(entry) = revoked else { continue };
+            if made_at == MadeAt::Earlier {
+                let act = envelope.digest();
+                let (place, _) = place_of(seams.drive_store.as_ref(), &act)?;
+                let trees = OwnTrees::of(seams.drive_store.as_ref());
+                let standing = seams.keys.standing(
+                    &pinned.domain,
+                    key,
+                    &principal,
+                    place.as_ref(),
+                    &|heads| trees.own(heads),
+                )?;
+                // A head that holds the move before the key's registration
+                // is before its revocation too, and the policy alone trusted
+                // the key then.
+                if matches!(standing, Standing::ForGood { .. } | Standing::NeverHeld) {
+                    continue;
+                }
+            }
+            return Err(refused(
+                Why::KeyRevoked {
+                    signer: signer.clone(),
+                    key: fingerprint,
+                    entry,
+                },
+                None,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The key that `signer`, which `listings` list by a key, signed `envelope`
+/// with, as a ledger holds it: the line that the signature gives, or, for a
+/// key service's, whose signature gives none, the public half of each
+/// listing of `signer` that tells it. Unreadable where no bound profile
+/// answers one, since a revocation would go unseen.
+fn signing_keys(
+    seams: &Seams,
+    listings: &[NamedSigner],
+    envelope: &Envelope,
+    signer: &SignerId,
+) -> SeamResult<Vec<KeyLine>> {
+    let mut profiles = seams.signers.iter();
+    if let Some(line) = profiles.find_map(|p| p.listing_of(envelope, SignedAs::Claim)) {
+        return Ok(vec![KeyLine::new(line)]);
+    }
+    let own: Vec<&NamedSigner> = listings.iter().filter(|l| l.id == *signer).collect();
+    let mut keys = Vec::new();
+    for profile in &seams.signers {
+        for listing in &own {
+            let tells = || {
+                let alone = std::slice::from_ref(*listing);
+                profile.verify(envelope, alone, SignedAs::Claim).is_ok()
+            };
+            if profile.lists_a_key(listing) && (own.len() == 1 || tells()) {
+                keys.extend(profile.public_half(listing)?);
+            }
+        }
+    }
+    if keys.is_empty() {
+        return Err(SeamError::unreadable(
+            &Source::new(Seam::Signer, BOUND),
+            format!("the public half of the key that [signers.{signer}] lists"),
+            None,
+        ));
+    }
+    Ok(keys)
+}
 
 /// What a check judges: a version by its name, resolved in the store
 /// before anything of it is read
@@ -117,6 +340,8 @@ pub struct Gathered<'a> {
     history: &'a History,
     asked: Asked<'a>,
     chains: Chained<'a>,
+    /// The repository that each claim is read for.
+    own: names::Own<'a>,
     located: OnceCell<Located<'a>>,
 }
 
@@ -127,6 +352,7 @@ impl<'a> Gathered<'a> {
             history,
             asked: *asked,
             chains: Chained(seams.drive_store.as_ref()),
+            own: names::own(seams),
             located: OnceCell::new(),
         }
     }
@@ -136,6 +362,8 @@ impl<'a> Gathered<'a> {
         Checking {
             versions: self,
             chains: &self.chains,
+            repository: &self.own,
+            bound: self,
             policy: self.seams.policy.as_ref(),
             signers: &self.seams.signers,
         }
@@ -155,6 +383,7 @@ impl<'a> Gathered<'a> {
         let located = self.located()?;
         Ok(Found {
             revision: located.landed.revision().clone(),
+            results: located.landed.results(self.seams.landing.as_ref())?,
             store: located.stored.name.clone(),
         })
     }
@@ -181,6 +410,26 @@ impl<'a> Gathered<'a> {
                 acted: self.asked.acted,
             },
         )
+    }
+}
+
+impl Bound for Gathered<'_> {
+    /// What `bound` held ([`Counting`]), its policy read at the landed head
+    /// for a new move, and for a recorded head, whose claims are given as
+    /// counted, at the revision that the head names
+    /// (each-check-of-a-move-works-out-the-acceptance).
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+        let at_head = self.asked.at_head;
+        let counting = Counting::of(self.seams, self.history, at_head);
+        let named = self.asked.counted.map(|satisfied| &satisfied.revision);
+        let landed = match named {
+            Some(named) if named != at_head.revision() => self.landed(named)?,
+            _ => None,
+        };
+        match &landed {
+            Some(landed) => counting.read_at(landed).held(bound, index),
+            None => counting.held(bound, index),
+        }
     }
 }
 

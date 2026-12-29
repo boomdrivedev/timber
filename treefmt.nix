@@ -58,6 +58,8 @@
     # compared byte for byte
     # (wrong-input-is-one-table-of-cases-for-each-input).
     "crates/*/src/**/wrong/**"
+    # OpenSSH's published signatures, each byte as it signed it.
+    "crates/timber-core/tests/core/openssh/**"
     "crates/*/src/**/snapshots/*.snap"
     # The snapshots insta writes of an integration test's answers, such as
     # the core's whole workflow text, compared byte for byte.
@@ -68,17 +70,28 @@
     # answer.
     "crates/timber-verify/tests/exports/**"
     "crates/timber-verify/tests/channels/**"
+    # The example of a version's proof that the site shows, which the same
+    # crate's tests compare byte for byte with the one that they make.
+    "site/public/examples/**"
     # sluice's run records, a host's bare envelope and a pool's Sigstore
     # bundle, kept as sluice's signers wrote them: the sluice landing's
     # tests compare each with what it writes back, byte for byte
     # (timber-signs-only-what-its-own-party-observed).
     "crates/timber-command/src/profiles/landing/sluice/fixtures/**"
+    # The cloud's table of the changes of a policy that a reader takes and
+    # refuses, copied byte for byte.
+    "crates/timber-command/src/profiles/drive_store/drive/cases.json"
     # timber's events as `weir schema gen` writes them from the published
     # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and
     # command:test compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
     "crates/timber-verify/src/events/**"
+    # The trust domain's ledger's events, as `weir schema gen` writes them
+    # from the published set's stores/ledger/, which command:test
+    # compares byte for byte with what weir writes
+    # (each-stores-events-have-one-schema-and-one-generator).
+    "crates/timber-command/src/profiles/domain/events/**"
   ];
 
   programs.rustfmt.enable = true;

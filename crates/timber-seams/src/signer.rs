@@ -6,15 +6,19 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Branch, Claim, Envelope, MemberId, NamedSigner, Revision, SeamResult, SignerId};
+use crate::domain::KeyLine;
+use crate::{
+    Branch, Claim, Envelope, Member, NamedSigner, Revision, Seam, SeamError, SeamResult, SignerId,
+    Source, Why, BOUND,
+};
 
 /// Which of the signers given made an attestation, whether its identity
 /// has expired since (a-lapsed-signers-signature-is-made-and-expired),
 /// the run of a CI job it was made in where its profile tells one (13,
 /// a-channel-move-is-signed-by-whoever-makes-it): none for a signature
 /// made in no run, as a key's is; and the member it was made by where its
-/// profile tells one, the member id its certificate names: none for a
-/// key's or a workflow identity's
+/// profile tells one, the principal who holds the key: none for a host's
+/// key's, a key service's or a workflow identity's
 /// (a-yes-that-moves-a-channel-is-the-members-signed-ask).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
@@ -23,7 +27,7 @@ pub struct Made {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ran: Option<Ran>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub member: Option<MemberId>,
+    pub member: Option<Member>,
 }
 
 /// The run of a CI job a signature was made in, as the forge signed it:
@@ -107,4 +111,119 @@ pub trait Signer {
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). It reads the
     /// listing's text alone: no file, no key and no service.
     fn reads(&self, listing: &NamedSigner) -> bool;
+
+    /// Whether `listing` names a key, whose signatures are made in no run:
+    /// yes for a listing of a key's own form alone, and never for one under
+    /// a root. A profile that does not say answers no, so a workflow's
+    /// signature that names no run is never taken for a key's
+    /// (`a-channels-policy-says-which-executors-it-trusts`). It reads the
+    /// listing alone, as [`Signer::reads`] does.
+    fn lists_a_key(&self, _listing: &NamedSigner) -> bool {
+        false
+    }
+
+    /// The public half of the key that `listing` lists, as the line by which
+    /// a trust domain's ledger holds it, for a profile whose signatures give
+    /// no such line ([`Signer::listing_of`]): the half that the listing
+    /// carries, or as its key service answers it now. None for a listing
+    /// that is not of this profile's keys, and for a profile that answers by
+    /// the signature.
+    fn public_half(&self, _listing: &NamedSigner) -> SeamResult<Option<KeyLine>> {
+        Ok(None)
+    }
+
+    /// The kind of the key this profile signs with, as a refusal of a
+    /// note names it: its OpenSSH type, or the words of a key of none.
+    fn key_kind(&self) -> String {
+        "a key that signs no note".into()
+    }
+
+    /// The public half, in OpenSSH's form, of the key that signs a note as
+    /// `identity`, read at the moment of use, reading no secret into the
+    /// answer and making no key; absent naming `identity` where no such
+    /// key is at hand. A profile whose key is no Ed25519 key refuses,
+    /// naming its key's kind, by this default
+    /// (each-store-writes-its-signed-head-into-the-ledger).
+    fn note_key(&self, identity: &SignerId) -> SeamResult<KeyLine> {
+        let _ = identity;
+        Err(note_refused(&self.key_kind()))
+    }
+
+    /// `text` as a C2SP signed note, signed as `identity`: the text and
+    /// one Ed25519 signature under the key name that is its first line. A
+    /// profile whose key is no Ed25519 key refuses, naming its key's kind,
+    /// and signs nothing, by this default.
+    fn sign_note(&self, identity: &SignerId, text: &str) -> SeamResult<String> {
+        let _ = (identity, text);
+        Err(note_refused(&self.key_kind()))
+    }
+}
+
+/// The refusal of a note by a signer whose key is of `kind`, no Ed25519
+/// key: a C2SP note's signature is Ed25519.
+pub fn note_refused(kind: &str) -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Signer, BOUND),
+        Why::Said,
+        Some(format!(
+            "its key is {kind}, and a C2SP note is signed by an Ed25519 key alone"
+        )),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    use super::*;
+    use crate::{arbitrary, round_trip, Digest};
+
+    proptest! {
+        /// Each answer of verify reads back from its JSON as written, its
+        /// member and its run among it where it has one.
+        #[test]
+        fn each_answer_of_verify_reads_back_as_written(made in arbitrary::made()) {
+            round_trip(made);
+        }
+    }
+
+    /// A member's answer names the principal's id, the key and the touch,
+    /// and a host key's names the signer and no member (seam-contracts:
+    /// verify names the member a signature was made by).
+    #[test]
+    fn a_members_answer_names_its_principal_its_key_and_its_touch() {
+        let made = Made {
+            signer: SignerId::new("chuck"),
+            expired: false,
+            ran: None,
+            member: Some(Member {
+                principal: Digest::of(b"chuck's first key event"),
+                key: KeyLine::new("sk-ssh-ed25519@openssh.com AAAA"),
+                touch: true,
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&made).unwrap(),
+            json!({
+                "signer": "chuck",
+                "expired": false,
+                "member": {
+                    "principal": Digest::of(b"chuck's first key event"),
+                    "key": "sk-ssh-ed25519@openssh.com AAAA",
+                    "touch": true,
+                },
+            })
+        );
+        round_trip(made.clone());
+        let host = Made {
+            member: None,
+            ..made
+        };
+        assert_eq!(
+            serde_json::to_value(&host).unwrap(),
+            json!({ "signer": "chuck", "expired": false })
+        );
+        round_trip(host);
+    }
 }

@@ -44,6 +44,9 @@ use timber_seams::{
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use report::{Declared, RunReport, RUN_REPORT};
 
+/// The variable that says where moon fetches its own plugins from.
+const PLUGINS_FROM: &str = "MOON_BUILTIN_REGISTRY_NAMESPACE";
+
 /// The build seam bound to moon over the repository at a path.
 #[derive(Clone, Debug)]
 pub struct Moon {
@@ -143,11 +146,19 @@ impl Moon {
 
     /// moon run in `checkout` with `args`, with no variable of
     /// timber's own environment that names moon's settings or points
-    /// git elsewhere, whatever it exits with.
+    /// git elsewhere, whatever it exits with. Of the `MOON_*` variables
+    /// it keeps `MOON_BUILTIN_REGISTRY_NAMESPACE` alone, which says where
+    /// moon's own plugins come from and sets nothing of the repository's:
+    /// a computer that holds no plugin yet cannot fetch one without it.
     fn moon<S: AsRef<OsStr>>(&self, checkout: &Path, args: &[S]) -> SeamResult<Ran> {
         let mut env_drop = vec!["MOON_*"];
         env_drop.extend(GIT_REPOSITORY_ENV);
-        self.moon.ran(Some(checkout), args, &env_drop, &[])
+        let plugins_from = std::env::var_os(PLUGINS_FROM);
+        let kept: Vec<(&str, &OsStr)> = plugins_from
+            .iter()
+            .map(|value| (PLUGINS_FROM, value.as_os_str()))
+            .collect();
+        self.moon.ran(Some(checkout), args, &env_drop, &kept)
     }
 
     /// Where `target` says its outputs are, from `moon task <target>
@@ -392,6 +403,7 @@ pub(super) mod tests {
     use super::report::tests::{APP_TEST, RAN, WEB_BUILD};
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::under_env;
 
     /// A git repository in a temporary directory, made and committed to
     /// in the test's own process under a fixed author and date.
@@ -1116,6 +1128,37 @@ pub(super) mod tests {
             !asked.iter().any(|a| a.contains("web:lint")),
             "moon ran the file's task: {asked:?}"
         );
+    }
+
+    #[test]
+    fn moon_is_told_where_its_plugins_come_from_and_no_other_setting() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = repo.commit("one commit");
+        let stub = StubMoon::new(&[]);
+        let moon = repo.moon().moon_program(stub.program());
+        let hosts = [
+            ("MOON_BUILTIN_REGISTRY_NAMESPACE", "a-maker"),
+            ("MOON_HOME", "/a/host/s/moon"),
+            ("MOON_CACHE", "off"),
+        ];
+        under_env(&hosts, || {
+            let _ = moon.ensure(&Revision::new(landed), &[handed("site", Some("web:build"))]);
+        });
+        let asked = stub.asked();
+        assert!(
+            asked.iter().any(|a| a.starts_with("exec web:build ")),
+            "moon ran no web:build: {asked:?}"
+        );
+        for call in stub.moon.calls() {
+            let named: Vec<_> = call
+                .env
+                .iter()
+                .filter(|(name, _)| name.to_string_lossy().starts_with("MOON_"))
+                .map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap()))
+                .collect();
+            assert_eq!(named, [hosts[0]], "{:?}", call.args_text());
+        }
     }
 
     #[test]

@@ -11,10 +11,10 @@ signature on each of timber's steps (142; weir 115).
 ### Requirement: An export holds one document for each store
 
 A drive's export SHALL be a folder of JSON documents, one for each store
-of the drive. Each document SHALL name the store's id and its object's
-class, and hold the store's events in their order, its signed heads, and
-the proofs that tie them. `verify` SHALL read each `.json` document of
-the folder, and nothing else of it.
+of the drive. Each document SHALL name its format, the store's id and its
+object's class, and hold the store's events in their order, its signed
+heads, and the proofs that tie them. `verify` SHALL read each `.json`
+document of the folder, and nothing else of it.
 
 #### Scenario: Two stores
 
@@ -28,26 +28,26 @@ the folder, and nothing else of it.
 
 #### Scenario: A document that does not read
 
-- **WHEN** a document of the export is not JSON, or lacks the store's id, its class, its events or its heads
+- **WHEN** a document of the export is not JSON, or lacks its format, the store's id, its class, its events or its heads
 - **THEN** `verify` answers that document unreadable, naming its file, and answers each other store
 
 ### Requirement: A document's members are named
 
-A store's document SHALL be one JSON object with the members `store`,
-the store's id; `class`, its object's class; `events`, its run of
-events in their order; `heads`, the text of each signed head; and, where
-it holds them, `before`, the subtrees before its first event;
-`consistency`, each consistency proof with its two sizes; and
-`included`, each event held alone with its size and inclusion proof.
+A store's document SHALL be one JSON object with the members `format`,
+the form it is in; `store`, the store's id; `class`, its object's class;
+`events`, its run of events in their order; `heads`, the text of each
+signed head; and, where it holds them, `before`, the subtrees before its
+first event; `consistency`, each consistency proof with its two sizes;
+and `included`, each event held alone with its size and inclusion proof.
 
 #### Scenario: A whole log
 
-- **WHEN** a document holds `store`, `class`, `events` from event 1 and `heads`, and no other member
+- **WHEN** a document holds `format`, `store`, `class`, `events` from event 1 and `heads`, and no other member
 - **THEN** `verify` reads it, and needs no `before`, `consistency` or `included`
 
 #### Scenario: A member of no form
 
-- **WHEN** a document holds a member that the form does not name
+- **WHEN** a document of the format that `verify` reads holds a member that the form does not name
 - **THEN** `verify` answers that document unreadable, naming the member
 
 ### Requirement: An event is held in the form of its store's log
@@ -257,17 +257,22 @@ alone, by the name that the store's own definition gives it, the one
 the store writes it under. An event whose name is none of the store's
 events that `verify` reads SHALL fail as a step, naming its event and
 its name, and SHALL never be passed over. An event of the store that
-carries no claim, a policy declared, an act refused or an apply's
-start, SHALL be no step.
+carries no claim, a policy declared, an act refused, an apply's start, a
+channel closed or a signed policy offered, SHALL be no step.
 
 #### Scenario: A signed policy under a name the store writes none under
 
-- **WHEN** timber's store holds an event `v1.PolicySigned`, which no version of the store's schema holds
+- **WHEN** timber's store holds an event `v2.PolicySigned`, which the store's schema does not hold
 - **THEN** the step fails, naming its event and its name, and the store does not hold
+
+#### Scenario: A carried run
+
+- **WHEN** timber's store holds a `v1.RunCarried` event, whose signature is sluice's and which `verify` does not read
+- **THEN** the step fails, naming its event and its name
 
 #### Scenario: An event that carries no claim
 
-- **WHEN** timber's store holds a `v2.ApplyStarted` event
+- **WHEN** timber's store holds a `v1.ApplyStarted` event
 - **THEN** it is no step, and the store holds where every other check holds
 
 ### Requirement: A promotion's predecessor is held before it
@@ -387,7 +392,7 @@ and no head is unproved.
 
 ### Requirement: A signed policy's step holds the digests it names
 
-For each `v3.PolicySigned` event of timber's store, `verify` SHALL check
+For each `v1.PolicySigned` event of timber's store, `verify` SHALL check
 that the digest the event names is its envelope's digest. It SHALL check
 that the envelope holds a claim of timber's form of the kind
 `policy_change`, and that the claim's subject is the policy digest the
@@ -396,18 +401,30 @@ event. Its signature SHALL be told as each step's is.
 
 #### Scenario: A signed policy as signed
 
-- **WHEN** a `v3.PolicySigned` event holds an envelope, its digest, and the policy digest that its claim is about
+- **WHEN** a `v1.PolicySigned` event holds an envelope, its digest, and the policy digest that its claim is about
 - **THEN** the step's digests hold, and its signature is told by the signers that the trusted root gives
 
 #### Scenario: A signed policy over another policy
 
-- **WHEN** a `v3.PolicySigned` event names a policy digest that is not its claim's subject
+- **WHEN** a `v1.PolicySigned` event names a policy digest that is not its claim's subject
 - **THEN** the step fails, naming its event and both digests
 
 #### Scenario: A move held as a signed policy
 
-- **WHEN** a `v3.PolicySigned` event holds the envelope of a promotion, under that envelope's digest
+- **WHEN** a `v1.PolicySigned` event holds the envelope of a promotion, under that envelope's digest
 - **THEN** the step fails, naming the claim's kind and its event's
+
+### Requirement: A policy's landing holds the digests it names
+
+For each `v1.PolicyLanded` event of timber's store, `verify` SHALL hold the
+event's digests as it holds a signed policy's, its claim of the kind
+`policy_landing`, and SHALL tell its signature as each step's is
+(`a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it`).
+
+#### Scenario: A policy's landing as signed
+
+- **WHEN** a `v1.PolicyLanded` event holds an envelope, its digest, and the policy digest that its claim is about
+- **THEN** the step's digests hold, and its signature is told by the signers that the trusted root gives
 
 ### Requirement: A trusted root's signer may name installations
 
@@ -445,3 +462,92 @@ give the crate the domain of each head's origin, `boomdrive.dev`.
 
 - **WHEN** the native build and the WebAssembly module replay each example export
 - **THEN** each answer is the example's text, which was written before timber took weir's crate
+
+### Requirement: A step's claim names the repository of its event
+
+A step of timber's store whose claim names a repository SHALL hold only where
+that address ends in the owner and name that its event gives, without case. A
+step whose claim says that its repository has no address SHALL fail. The
+failure SHALL name both.
+
+#### Scenario: A move under another repository's event
+
+- **WHEN** a promotion event of `acme/site` carries a move that names `https://github.com/acme/shop`
+- **THEN** the step fails, naming `acme/site` and that address
+
+#### Scenario: A repository that moved
+
+- **WHEN** an export holds moves under `acme/shop` that name its address, and later ones under `acme/store` that name that one's
+- **THEN** each step holds
+
+### Requirement: A step without a repository fails
+
+A step whose claim names no repository SHALL fail.
+
+#### Scenario: A link that names none
+
+- **WHEN** a publish of `acme/shop` carries a link that names no repository
+- **THEN** its step fails, saying that it names no repository
+
+### Requirement: A document's format is read before its other members
+
+`verify` SHALL read a document's `format` before it judges any other
+member, wherever in the document the member stands. It SHALL read a
+document whose `format` is `boomdrive-export/1`, and no other. A document
+of another format, or of none, SHALL be answered unreadable for its
+format alone, naming its file, and each other store SHALL be answered.
+
+#### Scenario: A format that verify reads
+
+- **WHEN** a document's `format` is `boomdrive-export/1` and its other members are of that form
+- **THEN** `verify` reads it and answers its store
+
+#### Scenario: A later format with members of its own
+
+- **WHEN** a document's `format` is `boomdrive-export/2`, and it holds a member that `boomdrive-export/1` does not name and lacks `heads`
+- **THEN** its answer names `boomdrive-export/2`, and neither the member nor `heads`
+
+#### Scenario: The format as the last member
+
+- **WHEN** a document of `boomdrive-export/2` holds `format` after every other member
+- **THEN** its answer is the one it has with `format` first
+
+#### Scenario: A later format beside one that reads
+
+- **WHEN** an export holds `timber_d1.json` of `boomdrive-export/2` and `boom_d1.json` of `boomdrive-export/1`
+- **THEN** `verify` answers `timber_d1.json` unreadable and answers `boom_d1`, and the export does not hold
+
+### Requirement: A later format is answered as needing a newer timber
+
+Where a document's `format` is `boomdrive-export/` and a whole number
+above the one that `verify` reads, the answer SHALL name that format and
+the one that this timber reads, and SHALL say that a newer timber is
+needed to read the export.
+
+#### Scenario: The next format
+
+- **WHEN** a document's `format` is `boomdrive-export/2`
+- **THEN** the answer names `boomdrive-export/2` and `boomdrive-export/1`, and says to check the export with a newer timber
+
+#### Scenario: A number of many digits
+
+- **WHEN** a document's `format` is `boomdrive-export/100000000000000000000`
+- **THEN** the answer names it whole, and says to check the export with a newer timber
+
+### Requirement: A format of no export is answered with what to write
+
+Where a document has no `format`, or one that is not `boomdrive-export/`
+and a whole number above 0 with no leading zero, the answer SHALL say so,
+naming the value where there is one, and SHALL give the member that a
+document holds, `"format": "boomdrive-export/1"`. It SHALL NOT say that a
+newer timber is needed.
+
+#### Scenario: No format
+
+- **WHEN** a document holds every member of its form but `format`
+- **THEN** the answer says that the document names no format, and gives `"format": "boomdrive-export/1"`
+
+#### Scenario: A format of something else
+
+- **WHEN** a document's `format` is `acme/1`, `boomdrive-export/0`, `boomdrive-export/01` or the number 1
+- **THEN** the answer names that value and gives `"format": "boomdrive-export/1"`, and does not name a newer timber

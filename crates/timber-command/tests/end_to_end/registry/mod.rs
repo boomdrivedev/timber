@@ -356,8 +356,8 @@ pub fn run_prefix() -> String {
 
 /// A registry store whose every name carries the run's prefix in the
 /// space it is in: an artifact's on its name, so each run lists a
-/// repository of its own, a cache entry's on its build identity, and
-/// every other name before it.
+/// repository of its own, a cache entry's on its build identity, a signed
+/// result's in the digest that names it, and every other name before it.
 pub struct Prefixed {
     pub registry: Registry,
     pub prefix: String,
@@ -368,14 +368,20 @@ impl Prefixed {
         if let Some((ecosystem, artifact, version)) = name.as_artifact() {
             return timber_seams::artifact_name(&ecosystem, &self.artifact(&artifact), &version);
         }
-        // A run's result is named by its bytes, which hold the prefix.
-        if name.as_str().starts_with(timber_seams::RUNS) {
-            return name.clone();
+        if let Some(result) = name.as_str().strip_prefix(timber_seams::RUNS) {
+            return self.result(result);
         }
         match name.as_str().strip_prefix("cache/") {
             Some(identity) => Name::new(format!("cache/{}{identity}", self.prefix)),
             None => Name::new(format!("{}{name}", self.prefix)),
         }
+    }
+
+    /// The name of the signed result `sha256-<hex>`: its shape is all that
+    /// the registry reads of it, so the prefix goes in by a digest of both.
+    fn result(&self, result: &str) -> Name {
+        let own = Digest::of(format!("{}{result}", self.prefix).as_bytes());
+        timber_seams::result_name(&own)
     }
 
     fn artifact(&self, name: &timber_seams::EcosystemName) -> timber_seams::EcosystemName {
@@ -408,6 +414,9 @@ impl Store for Prefixed {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.registry.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.registry.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
@@ -416,7 +425,8 @@ impl Store for Prefixed {
         self.registry.versions(ecosystem, &self.artifact(name))
     }
     /// The entries whose build identity carries the run's prefix, listed
-    /// without it, so a scenario sees its own entries alone.
+    /// without it, and the signed results that [`Prefixed::result`] named,
+    /// listed under their own, so a scenario sees its own entries alone.
     fn cache_entries(
         &self,
     ) -> SeamResult<Vec<(timber_seams::BuildId, SeamResult<timber_seams::Pushed>)>> {
@@ -425,16 +435,29 @@ impl Store for Prefixed {
             .cache_entries()?
             .into_iter()
             .filter_map(|(build, entry)| {
-                let own = build.as_str().strip_prefix(&self.prefix)?;
+                let own = match (build.as_str().strip_prefix("runs/"), &entry) {
+                    (Some(_), Err(_)) => return None,
+                    (Some(_), Ok(pushed)) => {
+                        let result = format!("sha256-{}", pushed.digest.hex());
+                        let named = self.result(&result);
+                        (named == timber_seams::cache_name(&build))
+                            .then(|| format!("runs/{result}"))?
+                    }
+                    (None, _) => build.as_str().strip_prefix(&self.prefix)?.to_string(),
+                };
                 Some((timber_seams::BuildId::new(own), entry))
             })
             .collect())
     }
-    fn remove_cache_entry(&self, build: &timber_seams::BuildId, at: &Digest) -> SeamResult<()> {
-        self.registry.remove_cache_entry(
-            &timber_seams::BuildId::new(format!("{}{build}", self.prefix)),
-            at,
-        )
+    fn remove_cache_entry(
+        &self,
+        build: &timber_seams::BuildId,
+        listed: &timber_seams::Pushed,
+    ) -> SeamResult<()> {
+        let name = self.named(&timber_seams::cache_name(build));
+        let held = name.as_str().strip_prefix(timber_seams::CACHE).unwrap();
+        self.registry
+            .remove_cache_entry(&timber_seams::BuildId::new(held), listed)
     }
 }
 
@@ -532,6 +555,43 @@ pub fn store_group_against(repository: &str) {
     assert_eq!(report.ran, store::scenarios().len());
     let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
     assert_eq!(not, ["a name moved from where it is not"], "{report}");
+}
+
+/// The signed results' own repository in a root that no run used before,
+/// under the live rig's repository, which a registry's creation templates
+/// cover: listed before any push made it, so the registry is asked once what
+/// it answers for a repository that was never there; and then one result
+/// pushed, listed and removed as it was listed.
+pub fn signed_results(repository: &str) {
+    let root = format!("{repository}/{}/{}/{}", LIVE.0, LIVE.1, run_prefix());
+    let store = live(&root)
+        .bound_for("moon", true)
+        .with_clock(Box::new(|| PUT_AT));
+    assert_eq!(
+        store.cache_entries(),
+        Ok(vec![]),
+        "the listing of a root where nothing was pushed"
+    );
+    let digest = store.put_bytes(b"a signed result").unwrap().digest;
+    let name = timber_seams::result_name(&digest);
+    store.name(&name, &digest, None).unwrap();
+    let within = store.bound();
+    let shown = |to: &Digest, was: &[Option<&Digest>]| {
+        settled(&store, within, &std::thread::sleep, &name, to, was)
+    };
+    assert_eq!(shown(&digest, &[None]).as_ref(), Ok(&digest));
+    let listed = timber_seams::BuildId::new(format!("runs/sha256-{}", digest.hex()));
+    let pushed = timber_seams::Pushed {
+        digest: digest.clone(),
+        at: Some(PUT_AT),
+    };
+    assert_eq!(
+        store.cache_entries(),
+        Ok(vec![(listed.clone(), Ok(pushed.clone()))])
+    );
+    assert_eq!(store.remove_cache_entry(&listed, &pushed), Ok(()));
+    let gone = shown(&Digest::of(b"bytes no name names"), &[Some(&digest)]);
+    assert!(matches!(gone, Err(SeamError::Absent(_))), "{gone:?}");
 }
 
 /// One request a [`Proxy`] passed: its method, its path, and the status
@@ -653,7 +713,7 @@ pub const PUT_AT: u64 = 1_793_000_000;
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub fn cache_manifest(bytes: &[u8], name: &str, at: u64) -> Vec<u8> {
     format!(
-        r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"application/vnd.agentplot.timber.cache.v1","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{}","size":2}},"layers":[{{"mediaType":"application/octet-stream","digest":"{}","size":{}}}],"annotations":{{"io.github.agentplot.timber.store-name":"{name}","org.opencontainers.image.created":"{}"}}}}"#,
+        r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"application/vnd.timber.cache.v1","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{}","size":2}},"layers":[{{"mediaType":"application/octet-stream","digest":"{}","size":{}}}],"annotations":{{"dev.timber.store-name":"{name}","org.opencontainers.image.created":"{}"}}}}"#,
         Digest::of(b"{}"),
         Digest::of(bytes),
         bytes.len(),

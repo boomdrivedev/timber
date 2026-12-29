@@ -42,12 +42,14 @@ impl Computer {
             checks: checks.iter().map(|c| Check::new(*c)).collect(),
             root: None,
             installations: None,
+            machines: None,
         }
     }
 
-    /// `claim` signed by the key in the signing name `namespace`.
+    /// `claim`, of the fakes' repository, signed by the key in the signing
+    /// name `namespace`.
     pub fn signed(&self, namespace: &str, claim: &Claim) -> Envelope {
-        self.sealed(namespace, claim.payload())
+        self.sealed(namespace, crate::world::at_app(claim.clone()).payload())
     }
 
     fn sealed(&self, namespace: &str, payload: Vec<u8>) -> Envelope {

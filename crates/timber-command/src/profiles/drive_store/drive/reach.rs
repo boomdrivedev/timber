@@ -124,7 +124,7 @@ impl Asking {
             Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return Ok(None),
             Err(e) => return Err(e.to_string()),
         }
-        // One that ended has no user to give, and said so above.
+        // One that closed before its `hello` was answered as none above.
         if user.is_none() {
             return Err(
                 "the system does not give the user of its process, so nothing was sent to it"
@@ -251,7 +251,12 @@ fn limited<T>(
     read: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<T> {
     // No wait at all is no limit to the system, so the least is a moment.
-    stream.set_read_timeout(wait.map(|wait| wait.max(Duration::from_millis(1))))?;
+    match stream.set_read_timeout(wait.map(|wait| wait.max(Duration::from_millis(1)))) {
+        // macOS takes no limit on a stream whose other end has closed. What
+        // that end wrote is still there, and a read of it waits for nothing.
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+        set => set?,
+    }
     let read = read();
     let _ = stream.set_read_timeout(None);
     read

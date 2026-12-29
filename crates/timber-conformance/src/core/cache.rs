@@ -8,8 +8,8 @@
 //! checkout's run left with the landing asked nothing, for a host that
 //! holds none of it to publish; and prune, which removes each entry once
 //! the keeping time the policy gives at a landed revision has passed
-//! since its push, but each that a passing verdict of a branch's newest
-//! landing names, however old, reads those landings before the store,
+//! since its push, but each that a branch's newest landing, or one within the
+//! keeping time, names, however old, reads those landings before the store,
 //! removes nothing where they were read as last fetched, and removes nothing accepted or released, no record of a claimed
 //! version and no drive store
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
@@ -27,15 +27,16 @@ use timber_core::{
     cache_name, prune, push, push_left, sync, write, Fate, Filled, LeftAsk, MovedEntry, PruneAsk,
     Pruned, Published, Push, PushAsk, PushedLeft, SyncAsk, Synced, Verified,
 };
-use timber_fakes::FakeStore;
 use timber_fakes::{
     DriveStoreOp, Fault, LandingOp, PolicyOp, ProjectionOp, SignerOp, StoreOp, Times,
 };
+use timber_fakes::{FakeLanding, FakeStore};
 use timber_seams::{
-    Approvers, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, ClaimKind, ComponentName,
-    Contents, Digest, Ecosystem, Fetched, Held, Layout, Left, Miss, Name, NamedSigner, Outcome,
-    Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, Range, Refusal, Rendered, Request,
-    Required, RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignerId,
+    result_name, Approvers, Artifact, AskedOf, Audience, Branch, BuildId, CacheEntry, Check,
+    ClaimKind, ComponentName, Contents, Digest, Ecosystem, Fetched, Held, LandedResult,
+    LandedResults, Layout, Left, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt,
+    Packed, Pin, Pinned, Projection, RanCheck, Range, Refusal, Rendered, Request, Required,
+    RequiredClaim, Requirement, Response, Revision, SeamError, SeamResult, SignedResult, SignerId,
     Store, Upstream, Verdict, Version, Why,
 };
 
@@ -203,6 +204,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[52, 145, 77],
             run: one_landings_verdicts_read_as_last_fetched,
+        },
+        Scenario {
+            name: "what a recent landing names kept past its time",
+            plays: None,
+            cites: &[145, 77, 54],
+            run: what_a_recent_landing_names_kept_past_its_time,
         },
     ]
 }
@@ -406,6 +413,7 @@ fn acceptance() -> Required {
                 checks: vec![],
                 root: None,
                 installations: None,
+                machines: None,
             }],
             asked_of: AskedOf::Every,
         }],
@@ -769,6 +777,7 @@ fn a_push_offers_and_keeps_nothing(world: &FakeWorld) {
                 store: world.store(),
                 notes: None,
                 link: None,
+                outputs: vec![],
             }),
         ),
         "the record's entry",
@@ -1021,8 +1030,8 @@ fn an_entry_past_its_keeping_time_removed_one_within_kept(world: &FakeWorld) {
     let (site, server) = pushed_at(world, Some(old), Some(recent));
     let pruned = pruned(world, &world.head);
     assert_eq!(
-        (pruned.keeping.days, pruned.keeping.given),
-        (30, true),
+        (pruned.keeping.seconds, pruned.keeping.given),
+        (30 * DAY, true),
         "the givens' thirty days were not the keeping time"
     );
     assert_eq!(
@@ -1072,13 +1081,13 @@ fn an_entry_with_no_push_moment_removed(world: &FakeWorld) {
 fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
     let at = NOW - 8 * DAY;
     let (site, server) = pushed_at(world, Some(at), Some(at));
-    world.fakes.policy.keeps_at(&world.head, 7);
-    world.fakes.policy.keeps_at(&world.start, 60);
+    world.fakes.policy.keeps_at(&world.head, 7 * DAY);
+    world.fakes.policy.keeps_at(&world.start, 60 * DAY);
     let tags = (world.repo().tags(), world.shared().tags());
     let pruned = pruned(world, &world.head);
     assert_eq!(
-        (pruned.keeping.days, pruned.keeping.given),
-        (7, false),
+        (pruned.keeping.seconds, pruned.keeping.given),
+        (7 * DAY, false),
         "the time written at the landed revision was not read"
     );
     for build in [&site, &server] {
@@ -1112,7 +1121,8 @@ fn the_keeping_time_read_at_the_landed_revision(world: &FakeWorld) {
 /// `beta` by the policy's move reads back whole once prune has
 /// removed those entries: every name outside `cache/` at the digest it
 /// was, every claim as it was, the chain as it was and the history's
-/// tags too; and prune asked the store only to list and remove cache
+/// tags too; and prune asked the store only to read the signed result that
+/// the newest landing names, and to list and remove cache
 /// entries, and nothing of the drive store or a signer
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// the-version-is-derived-and-claimed-before-anything-is-packed,
@@ -1126,6 +1136,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         checks: vec![],
         root: None,
         installations: None,
+        machines: None,
     };
     let (site, server) = pushed_at(world, Some(NOW - 40 * DAY), None);
     let policy = &world.fakes.policy;
@@ -1134,7 +1145,7 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
         Audience::Channel(beta.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![host.clone()],
             approvers: Approvers::NoneNamed(vec![host]),
         },
@@ -1179,6 +1190,11 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     )
     .claims;
     let tags = (world.repo().tags(), world.shared().tags());
+    let newest = Revision::new(format!("{:040x}", 0x1a7e6));
+    world.land(&newest, &[]);
+    let (line, [result, file]) = signed_result(world, NOW - 40 * DAY);
+    let landing = &world.fakes.landing;
+    landing.results(&newest, LandedResults::Named(vec![line]));
     let counts = (
         world.fakes.store.calls().len(),
         world.fakes.drive_store.calls().len(),
@@ -1193,11 +1209,14 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
     assert_eq!(
         store_ops,
         [
+            StoreOp::Resolve,
+            StoreOp::Read,
             StoreOp::CacheEntries,
             StoreOp::RemoveCacheEntry,
             StoreOp::RemoveCacheEntry
         ],
-        "prune asked the store otherwise than to list and remove cache entries"
+        "prune asked the store otherwise than to read the named result and to list and remove \
+         cache entries"
     );
     let drive_store: Vec<DriveStoreOp> = world.fakes.drive_store.calls()[counts.1..]
         .iter()
@@ -1219,7 +1238,9 @@ fn a_released_version_read_back_whole_after_prune(world: &FakeWorld) {
             fate(&pruned, build)
         );
     }
-    assert!(listed(world).is_empty(), "an entry is still listed");
+    let mut kept = vec![result, file];
+    kept.sort();
+    assert_eq!(listed(world), kept, "the store lists otherwise");
 
     for (name, at) in &names {
         assert_eq!(
@@ -1311,6 +1332,7 @@ fn an_entry_a_bolts_newest_landing_names_kept_past_its_time(world: &FakeWorld) {
         &Ok(Fate::Named {
             pushed: Some(NOW - 90 * DAY),
             branches: vec![bolt.clone()],
+            landing: None,
         }),
         "the entry bolt/x's newest landing names was not kept"
     );
@@ -1333,6 +1355,94 @@ fn an_entry_a_bolts_newest_landing_names_kept_past_its_time(world: &FakeWorld) {
         pruned.landings
     );
     assert_eq!(listed(world), [held], "the store lists otherwise");
+}
+
+/// A signed result of a run that made one file, held in the world's store
+/// with the file, both pushed at `at`: the line that names it, and the two
+/// entries as the store lists them, the result's and the file's.
+fn signed_result(world: &FakeWorld, at: u64) -> (LandedResult, [BuildId; 2]) {
+    let store = &world.fakes.store;
+    let build = BuildId::new("a-run");
+    let held = |name: &dyn Fn(&Digest) -> Name, bytes: &[u8]| {
+        let digest = ok(store.put_bytes(bytes), "the put").digest;
+        let name = name(&digest);
+        ok(store.name(&name, &digest, None), "the name");
+        let entry = BuildId::new(name.as_str().trim_start_matches("cache/"));
+        store.pushed(&entry, Some(at));
+        (entry, digest)
+    };
+    let (file, made) = held(
+        &|digest| timber_core::cache_name_at(&build, digest),
+        b"the file that the run made",
+    );
+    let verdict = world.verdict(&world.head, "site:make", &build, Outcome::Pass, LANDING);
+    let bytes = FakeLanding::written(&SignedResult {
+        envelope: verdict.envelope,
+        system: "linux-x64".into(),
+        checks: vec![RanCheck {
+            check: verdict.check.clone(),
+            build: build.clone(),
+            outcome: Outcome::Pass,
+            files: vec![made],
+        }],
+    });
+    let (result, digest) = held(&result_name, &bytes);
+    let line = LandedResult {
+        check: Check::new("site:make"),
+        system: "linux-x64".into(),
+        digest,
+    };
+    (line, [result, file])
+}
+
+/// The policy's thirty days given: `bolt/x` landed ten days before prune
+/// runs by a signed result pushed forty days before, `main` reaches that
+/// landing, and the bolt is deleted: the result and its file are kept, named
+/// by that landing. Once it is thirty days old they are removed
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+fn what_a_recent_landing_names_kept_past_its_time(world: &FakeWorld) {
+    let pushed = NOW - 40 * DAY;
+    let (line, mut entries) = signed_result(world, pushed);
+    let (bolt, landed) = (
+        Branch::new("bolt/x"),
+        Revision::new(format!("{:040x}", 0xb0172)),
+    );
+    world.land(&world.head, &[]);
+    let landing = &world.fakes.landing;
+    landing.land(&bolt, &landed);
+    landing.results(&landed, LandedResults::Named(vec![line]));
+    landing.dated(&landed, NOW - 10 * DAY);
+    landing.reached(&landed);
+    landing.delete(&bolt);
+
+    let kept = pruned(world, &world.head);
+
+    for entry in &entries {
+        assert_eq!(
+            fate(&kept, entry),
+            &Ok(Fate::Named {
+                pushed: Some(pushed),
+                branches: vec![],
+                landing: Some(landed.clone()),
+            }),
+            "{entry}, which a recent landing names, was not kept"
+        );
+    }
+    entries.sort();
+    assert_eq!(listed(world), entries, "the store lists otherwise");
+
+    landing.dated(&landed, NOW - 30 * DAY);
+    let gone = pruned(world, &world.head);
+    for entry in &entries {
+        assert_eq!(
+            fate(&gone, entry),
+            &Ok(Fate::Removed {
+                pushed: Some(pushed)
+            }),
+            "{entry}, which a landing past the keeping time names, was not removed"
+        );
+    }
+    assert!(listed(world).is_empty(), "an entry is still listed");
 }
 
 /// Where the landing answers the newest landings unreadable, prune

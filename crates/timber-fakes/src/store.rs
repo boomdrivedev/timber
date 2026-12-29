@@ -12,9 +12,10 @@ use serde_json::json;
 use timber_seams::{
     artifact_name, cache_name, canonical, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
     Held, Manifest, Name, Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store,
-    Stores, Version, Why, BOUND, CACHE, RUNS,
+    Stores, Version, Why, BOUND, CACHE,
 };
 
+use crate::script::InText;
 use crate::{Fake, NOW, PROFILE};
 
 /// The fake store's operations, as its record and its faults name them.
@@ -28,6 +29,7 @@ pub enum StoreOp {
     Name,
     Resolve,
     Read,
+    BytesOf,
     Versions,
     CacheEntries,
     RemoveCacheEntry,
@@ -188,7 +190,7 @@ impl Store for FakeStore {
     }
 
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
-        let given = json!({ "subject": subject, "attestation": attestation });
+        let given = json!({ "subject": subject, "attestation": attestation.to_string() });
         self.ask(
             StoreOp::Attach,
             given,
@@ -219,9 +221,10 @@ impl Store for FakeStore {
                 if !s.held.contains_key(digest) {
                     return Err(SeamError::absent(source, digest.to_string()));
                 }
-                Ok(s.attached.get(digest).cloned().unwrap_or_default())
+                Ok(InText(s.attached.get(digest).cloned().unwrap_or_default()))
             },
         )
+        .map(|InText(claims)| claims)
     }
 
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
@@ -273,6 +276,33 @@ impl Store for FakeStore {
         )
     }
 
+    /// The bytes put, or the canonical JSON over which a manifest's digest
+    /// is computed.
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.ask(
+            StoreOp::BytesOf,
+            json!({ "digest": digest }),
+            format!("the bytes of {digest}"),
+            |s, source| {
+                let bytes = match s.held.get(digest) {
+                    Some(Held::Bytes(bytes)) => bytes.clone(),
+                    Some(Held::Manifest(manifest)) => canonical(manifest),
+                    None => return Err(SeamError::absent(source, digest.to_string())),
+                };
+                let answered = Digest::of(&bytes);
+                if answered != *digest {
+                    let expected = digest.clone();
+                    return Err(SeamError::refused(
+                        source,
+                        Why::OtherBytes { expected, answered },
+                        None,
+                    ));
+                }
+                Ok(bytes)
+            },
+        )
+    }
+
     /// The version of every name it holds that reads back as an
     /// artifact's of `ecosystem` and `name`, in the order of its names
     /// (an-artifacts-name-points-at-its-versions-index).
@@ -294,8 +324,8 @@ impl Store for FakeStore {
         )
     }
 
-    /// Every name under `cache/`, in the order of its names, with the
-    /// digest it is at and its moment, none where it has none
+    /// Every name under `cache/`, a signed result's among them, in the
+    /// order of its names, with the digest it is at and its moment, none where it has none
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.ask(
@@ -305,7 +335,6 @@ impl Store for FakeStore {
             |s, _| {
                 Ok(s.names
                     .iter()
-                    .filter(|(name, _)| !name.as_str().starts_with(RUNS))
                     .filter_map(|(name, digest)| {
                         let build = name.as_str().strip_prefix(CACHE)?;
                         let pushed = Pushed {
@@ -319,26 +348,29 @@ impl Store for FakeStore {
         )
     }
 
-    /// The name of `build`'s entry removed where it is at `at`, its
-    /// moment with it, and the bytes it named kept
+    /// The name of `build`'s entry removed where it is at the digest and
+    /// has the moment `listed`, its moment with it, and the bytes it named kept
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
         let name = cache_name(build);
-        let given = json!({ "build": build, "at": at });
+        let given = json!({ "build": build, "at": listed.digest, "pushed": listed.at });
         self.ask(
             StoreOp::RemoveCacheEntry,
             given,
             format!("the name {name}"),
-            |s, source| match s.names.get(&name) {
-                None => Err(SeamError::absent(source, format!("cache entry {build}"))),
-                Some(held) if held != at => Err(SeamError::refused(
+            |s, source| match (s.names.get(&name), s.pushed.get(&name).copied()) {
+                (None, _) => Err(SeamError::absent(source, format!("cache entry {build}"))),
+                (Some(held), _) if *held != listed.digest => Err(SeamError::refused(
                     source,
                     Why::NameAt {
                         at: Some(held.clone()),
                     },
                     None,
                 )),
-                Some(_) => {
+                (Some(_), at) if at != listed.at => {
+                    Err(SeamError::refused(source, Why::PushedAgain { at }, None))
+                }
+                (Some(_), _) => {
                     s.names.remove(&name);
                     s.pushed.remove(&name);
                     Ok(())
@@ -460,12 +492,80 @@ impl<S: Store + Clone + 'static> Stores for OneStore<S> {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::result_name;
+    use timber_seams::{result_name, Artifact, ArtifactMeta, ComponentName, IndexMeta};
 
     use super::*;
+    use crate::{Fault, Times};
+
+    // Requirement: The store answers the bytes that it holds under a digest
+
+    /// The bytes put, an artifact's manifest and an index's each have the
+    /// digest that its put answered.
+    #[test]
+    fn bytes_of_what_was_put_have_its_digest() {
+        let store = FakeStore::new();
+        let version = Version::new("1.2.0");
+        let meta = ArtifactMeta::new(
+            Ecosystem::new("file"),
+            EcosystemName::new("site"),
+            version.clone(),
+        )
+        .unwrap();
+        let layer = store.put_bytes(b"the site").unwrap().digest;
+        let artifact = Manifest::Artifact {
+            meta: meta.clone(),
+            layers: vec![layer.clone()],
+        };
+        let artifact = store.put_artifact(&artifact).unwrap().digest;
+        let names = vec![Artifact {
+            digest: artifact.clone(),
+            meta,
+        }];
+        let index = IndexMeta::new(ComponentName::new("site"), version, names).unwrap();
+        let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+        assert_eq!(store.bytes_of(&layer), Ok(b"the site".to_vec()));
+        for digest in [layer, artifact, index] {
+            assert_eq!(Digest::of(&store.bytes_of(&digest).unwrap()), digest);
+        }
+    }
 
     #[test]
-    fn a_signed_result_is_listed_as_no_entry_and_its_moment_is_read() {
+    fn bytes_of_a_digest_not_held_are_absent() {
+        let digest = Digest::of(b"never put");
+        let answer = FakeStore::new().bytes_of(&digest);
+        assert!(matches!(answer, Err(SeamError::Absent(_))), "{answer:?}");
+    }
+
+    #[test]
+    fn bytes_of_a_corrupted_digest_are_refused_naming_both() {
+        let store = FakeStore::new();
+        let expected = store.put_bytes(b"the site").unwrap().digest;
+        store.corrupt(&expected, b"another");
+        let Err(SeamError::Refused(refused)) = store.bytes_of(&expected) else {
+            panic!("other bytes were answered");
+        };
+        let answered = Digest::of(b"another");
+        assert_eq!(refused.why, Why::OtherBytes { expected, answered });
+    }
+
+    /// It fails alone: a read of the same digest still answers.
+    #[test]
+    fn bytes_of_fails_alone_where_a_test_says_so() {
+        let store = FakeStore::new();
+        let digest = store.put_bytes(b"the site").unwrap().digest;
+        let away = Fault::Unreadable("the store is away".into());
+        store.fault(StoreOp::BytesOf, away, Times::Once);
+        let answer = store.bytes_of(&digest);
+        assert!(
+            matches!(answer, Err(SeamError::Unreadable(_))),
+            "{answer:?}"
+        );
+        assert!(store.read(&digest).is_ok());
+        assert!(store.bytes_of(&digest).is_ok());
+    }
+
+    #[test]
+    fn a_signed_result_is_listed_beside_an_entry_and_its_moment_is_read() {
         let store = FakeStore::new();
         let bytes = store.put_bytes(b"a signed result").unwrap().digest;
         let (result, entry) = (result_name(&bytes), cache_name(&BuildId::new("b7e1")));
@@ -473,9 +573,41 @@ mod tests {
         store.name(&result, &bytes, None).unwrap();
         store.name(&entry, &bytes, None).unwrap();
         let entries = store.cache_entries().unwrap();
-        let builds: Vec<&str> = entries.iter().map(|(build, _)| build.as_str()).collect();
-        assert_eq!(builds, ["b7e1"]);
+        let pushed = Pushed {
+            digest: bytes.clone(),
+            at: Some(NOW + 60),
+        };
+        let listed = BuildId::new(format!("runs/sha256-{}", bytes.hex()));
+        assert_eq!(
+            entries,
+            [
+                (BuildId::new("b7e1"), Ok(pushed.clone())),
+                (listed.clone(), Ok(pushed.clone()))
+            ]
+        );
         assert_eq!(store.made_at(&result), Some(NOW + 60));
         assert_eq!(store.made_at(&Name::new("cache/c9d2")), None);
+
+        store.remove_cache_entry(&listed, &pushed).unwrap();
+        assert!(matches!(store.resolve(&result), Err(SeamError::Absent(_))));
+        assert_eq!(store.resolve(&entry), Ok(bytes));
+    }
+
+    #[test]
+    fn an_entry_named_again_is_not_removed_as_it_was_listed() {
+        let store = FakeStore::new();
+        let bytes = store.put_bytes(b"a cache entry").unwrap().digest;
+        let entry = cache_name(&BuildId::new("b7e1"));
+        store.name(&entry, &bytes, None).unwrap();
+        let (build, listed) = store.cache_entries().unwrap().remove(0);
+        store.clock(NOW + 60);
+        store.name(&entry, &bytes, Some(&bytes)).unwrap();
+        match store.remove_cache_entry(&build, &listed.unwrap()) {
+            Err(SeamError::Refused(r)) => {
+                assert_eq!(r.why, Why::PushedAgain { at: Some(NOW + 60) })
+            }
+            other => panic!("an entry pushed again answered {other:?}"),
+        }
+        assert_eq!(store.resolve(&entry), Ok(bytes));
     }
 }

@@ -266,7 +266,7 @@ core.19).
 
 The binding SHALL bind every signer profile on every host: the one
 `[signing]` names first, signing as its signer, and the others
-verify-only, the passkey profile last, so a claim made by any kind of
+verify-only, the profile of a person's key last, so a claim made by any kind of
 signer is told on any host whatever it signs with (80, 92). A host whose
 file names no `[signing]` SHALL bind the given host key first, signing
 as the host's name, for publish and follow, and every profile
@@ -275,27 +275,27 @@ verify-only for every other command.
 #### Scenario: A host key host
 
 - **WHEN** a host whose `[signing]` names a host key is bound for verify
-- **THEN** the signers bound are the host key, signing as its signer, then the key service signer, the workflow identity signer and the passkey profile, each verify-only
+- **THEN** the signers bound are the host key, signing as its signer, then the key service signer, the workflow identity signer and the profile of a person's key, each verify-only
 
 #### Scenario: A key service host
 
 - **WHEN** a host whose `[signing]` names a KMS key ARN is bound for publish
-- **THEN** the binding's signer is that ARN, and the signers bound are the key service signer bound to that key, then the host key, the workflow identity signer and the passkey profile, each verify-only
+- **THEN** the binding's signer is that ARN, and the signers bound are the key service signer bound to that key, then the host key, the workflow identity signer and the profile of a person's key, each verify-only
 
 #### Scenario: A CI job's host
 
 - **WHEN** a host whose `[signing]` names the signer `main` and a workflow identity is bound for follow
-- **THEN** the binding's signer is `main`, and the signers bound are the workflow identity signer, signing as `main`, then the host key, the key service signer and the passkey profile, each verify-only
+- **THEN** the binding's signer is `main`, and the signers bound are the workflow identity signer, signing as `main`, then the host key, the key service signer and the profile of a person's key, each verify-only
 
 #### Scenario: A host that names no signer, publishing
 
 - **WHEN** a host whose file names no `[signing]` is bound for publish
-- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the passkey profile, each verify-only, and no key is read or made in binding them
+- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the profile of a person's key, each verify-only, and no key is read or made in binding them
 
 #### Scenario: A host that names no signer, following
 
 - **WHEN** a host whose file names no `[signing]` is bound for follow
-- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the passkey profile, each verify-only
+- **THEN** the binding's signer is the host's name, and the signers bound are the given host key, signing as it, then the key service signer, the workflow identity signer and the profile of a person's key, each verify-only
 
 #### Scenario: A host that signs nothing
 
@@ -390,8 +390,8 @@ both, since no given path can be placed.
 Each of `[store]`, `[landing]` and `[signing]` the file names SHALL bind
 what it names, exactly as written; each it leaves out SHALL bind its
 given binding (118): the store the given layout (C.2); the signer the
-given host key at `timber/host/signing.key` under that layout's data
-directory (C.8).
+given host key, which lies in weir's store of keys, its public half at
+`timber/host/signing.key.pub` under that layout's data directory (C.8).
 
 #### Scenario: A registry and nothing else
 
@@ -406,26 +406,26 @@ directory (C.8).
 #### Scenario: The data directory set
 
 - **WHEN** `XDG_DATA_HOME` names a directory and the file names no `[store]` and no `[signing]`
-- **THEN** the store is the layout at `timber/layout` under that directory, and a publish's given host key is `timber/host/signing.key` under it
+- **THEN** the store is the layout at `timber/layout` under that directory, and the public half of a publish's given host key is `timber/host/signing.key.pub` under it
 
 #### Scenario: A promote with no ledger table
 
-- **WHEN** the file names no `[ledger]` and `timber promote --signed` records a move a member signed, in a checkout whose one remote is `origin`
+- **WHEN** `timber promote --signed` records a move a member signed, in a checkout whose one remote is `origin`
 - **THEN** the move is appended to the channel's chain in the drive's store, and nothing is fetched from or pushed to `origin` for it
 
 #### Scenario: A checkout with no remote and no ledger table
 
-- **WHEN** the file names no `[ledger]` and `timber promote` runs in a checkout with no remote
+- **WHEN** `timber promote` runs in a checkout with no remote
 - **THEN** the promotion is unreadable naming the landing's remote, since every event of the drive's store names its repository by it, and nothing is appended or pushed
 
 #### Scenario: A written landing with no remote
 
-- **WHEN** the file names `[landing] branch = {}` and no `[ledger]`, in a checkout whose remote is `origin`
+- **WHEN** the file names `[landing] branch = {}`, in a checkout whose remote is `origin`
 - **THEN** the landing reads the repository's own branches, `origin` is not read, and the drive store answers each operation unreadable naming the landing's remote, which names no repository
 
 #### Scenario: A written landing's remote carries the given ledger
 
-- **WHEN** the file names a `[landing]` whose `remote` is `upstream`, and no `[ledger]`
+- **WHEN** the file names a `[landing]` whose `remote` is `upstream`
 - **THEN** each channel's chain is read from and appended to the drive's store, and no ref is fetched from or pushed to `upstream` or `origin` for it
 
 ### Requirement: The given landing is sluice where the repository is set up for it
@@ -663,7 +663,7 @@ the root's cache entries and signed results too.
 
 #### Scenario: A root left with the git ref ledger
 
-- **WHEN** a host whose file names no `[ledger]` binds the root left `acme/app`
+- **WHEN** a host binds the root left `acme/app`
 - **THEN** its drive store reads the chains of `acme/app` in the drive's store, and no ref under `refs/timber/ledger/` of the repository is read
 
 #### Scenario: The signed results of a root left
@@ -674,70 +674,20 @@ the root's cache entries and signed results too.
 ### Requirement: Prune binds the landing, the policy and the store's cache alone
 
 The binding for prune SHALL hold the landing and the policy as the file
-names them or as given, and the store bound for the build profile's
-cache repository as a push's is, a layout opened and never made. The
-drive store, the signers, the projections and the targets SHALL each be
-absent naming the binding, and no signer reached (145, 135).
+names them or as given, and the store bound for the build profile's cache
+repository and for `cache/runs` as a push's is, a layout opened and never
+made. The drive store, the signers, the projections and the targets SHALL
+each be absent naming the binding, and no signer reached (145, 135).
 
 #### Scenario: A registry's binding for prune
 
 - **WHEN** a host whose file names a registry is bound for prune
-- **THEN** the store lists the cache repository of the bound build profile and asks nothing of the repository's own
+- **THEN** the store lists the cache repository of the bound build profile and `cache/runs`, and asks nothing of the repository's own
 
 #### Scenario: A host with no layout
 
 - **WHEN** a host whose given store is a layout that does not exist is bound for prune
 - **THEN** no layout is made, and the store's answers say the layout is not there
-
-### Requirement: A ledger table is unreadable
-
-A `[ledger]` table SHALL be unreadable naming it, saying that each
-chain is kept in timber's store for the drive, and every command bound
-by the file SHALL answer so before anything it binds is read or written.
-Status SHALL still answer its record's part and the store's sync from
-the drive's store, as it does for any file it cannot read
-(every-record-is-readable-with-no-timber-process-running).
-
-#### Scenario: A file that still names a git ref ledger
-
-- **WHEN** the bindings file names `[ledger] git_ref = { remote = "origin" }`
-- **THEN** every command bound by the file answers unreadable naming `[ledger]`, and no ref, remote or bound store is read or written
-
-#### Scenario: Status with a ledger table
-
-- **WHEN** the bindings file names `[ledger]` and `timber status` runs
-- **THEN** its channels' part is unreadable naming `[ledger]`, and its record's part and the store's sync are answered from the drive's store
-
-### Requirement: A file that writes `[gate]` is unreadable
-
-A `[gate]` table SHALL be unreadable naming it, saying that no gate is
-told and that main's CI job runs `timber follow`, and every command
-bound by the file SHALL answer so before anything it binds is read or
-written, binding nothing given in its place. Status
-SHALL still answer its record's part and the store's sync from the
-drive's store, as it does for any file it cannot read
-(every-record-is-readable-with-no-timber-process-running,
-a-channel-move-is-signed-by-whoever-makes-it).
-
-#### Scenario: A file that still names the host's own publish
-
-- **WHEN** the bindings file names `[gate] publish = {}`
-- **THEN** every command bound by the file answers unreadable naming `[gate]` and saying main's CI job runs `timber follow`, nothing is read or written, and the layout the file names is not made
-
-#### Scenario: A file that still names a job
-
-- **WHEN** the bindings file names `[gate] job = "the release job a push to main wakes"`
-- **THEN** every command bound by the file answers unreadable naming `[gate]`, and nothing of timber starts or reaches that job
-
-#### Scenario: A gate table naming no key
-
-- **WHEN** the bindings file names `[gate]` holding no key
-- **THEN** publish and verify answer unreadable naming the file and `[gate]`, and nothing is written
-
-#### Scenario: Status with a gate table
-
-- **WHEN** the bindings file names `[gate]` and `timber status` runs
-- **THEN** its channels' part is unreadable naming `[gate]`, and its record's part and the store's sync are answered from the drive's store
 
 ### Requirement: `timber follow` binds the host's signer to sign each move
 
@@ -901,24 +851,6 @@ nothing in its place (`a-bindings-table-left-out-is-bound-to-its-given`).
 - **WHEN** the file's `[adapters.fly]` names `command = "flyctl deploy"`
 - **THEN** every command bound by the file answers unreadable naming the file, `[adapters.fly]` and `command`, and nothing is read or written
 
-### Requirement: Every host binds the passkey profile for verify
-
-The binding SHALL bind the passkey profile on every host and for every
-command that binds a signer profile, verify-only and after the others,
-so a member's signature is told on any host whatever it signs with (80,
-92). Binding it SHALL read, make and reach nothing: a member's root
-comes with the policy's listing.
-
-#### Scenario: A host key host verifying
-
-- **WHEN** a host whose `[signing]` names a host key is bound for verify
-- **THEN** the signers bound end with the passkey profile, verify-only, and nothing is read for it
-
-#### Scenario: Status
-
-- **WHEN** a host is bound for status
-- **THEN** the passkey profile is bound verify-only beside the others, and the binding names no signer
-
 ### Requirement: No `[signing]` names a member
 
 A `[signing]` table that names `passkey` SHALL be unreadable naming the
@@ -931,18 +863,19 @@ host signs as one, and nothing SHALL be read or written
 - **WHEN** the file's `[signing]` names `passkey = "mbr_7Q2@acme"`
 - **THEN** publish, promote and follow answer unreadable naming the file and `[signing]`, and nothing is read or written
 
-### Requirement: Promote binds no signer to sign
+### Requirement: Promote binds the host's signer to sign its store's head alone
 
-`timber promote`, asked or recording a signed move, SHALL bind no
-signer to sign: every signer profile verify-only, `[signing]` and the
-given host key neither read nor made for it, beside the landing, the
-policy, the store opened and never made, and the drive store of the drive's
-store (`only-the-gate-accepts-or-promotes`).
+`timber promote`, asked or recording a signed move, SHALL bind the
+host's signer, the one `[signing]` names or else the given host key, to
+sign its store's head alone, never a claim, and SHALL make no host key,
+beside the landing, the policy, the store opened and never made, and the
+drive store of the drive's store; every other signer profile verify-only
+(`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A host with no bindings file records a member's move
 
 - **WHEN** `timber promote --signed` runs on a host with no bindings file, given a move a member signed
-- **THEN** it is appended to the chain in the drive's store, no host key is read or made, and no layout is made
+- **THEN** it is appended to the chain in the drive's store, no claim is signed, no host key is made, and no layout is made
 
 ### Requirement: Apply binds the host's signer to sign an installation's report
 
@@ -1208,24 +1141,25 @@ configuration's.
 - **WHEN** a job's trade answer's `registry` is `{ "name": "ghcr.io/acme-inc", "path": "shop", "hosted": false }`
 - **THEN** no store of the binding signs in as the job, and each reaches its credential through the Docker configuration
 
-### Requirement: A `[credentials]` table is unreadable
+### Requirement: A table that the file does not bind is unreadable
 
-A file that holds `[credentials]` SHALL make every command bound by the
-file unreadable, naming the file and `[credentials]` and saying that
-each credential comes through SecretSpec from the installation's own
-store, and SHALL bind nothing (rule core.53). No name or value of the
-table SHALL be in its words, and no file it names SHALL be opened
-(`timber-keeps-no-credential@9f1fbdd83602`).
+A file that holds a table of a name it does not bind SHALL make every
+command bound by the file unreadable, naming the file, the table and the
+tables that the file binds, and SHALL bind nothing. No name or value of the
+table SHALL be in its words, so a credential written there is not repeated
+(`timber-keeps-no-credential@9f1fbdd83602`). Status SHALL still answer its
+record's part and the store's sync from the drive's store
+(every-record-is-readable-with-no-timber-process-running).
 
-#### Scenario: A file of before
-
-- **WHEN** the file names `[credentials] dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"`
-- **THEN** every command bound by the file answers unreadable naming the file, `[credentials]` and SecretSpec, and nothing is read or written
-
-#### Scenario: A credential's text in the table
+#### Scenario: A credential's text in a table
 
 - **WHEN** the file names `[credentials] dash0 = "auth_abc"`
-- **THEN** the answer's words hold no `auth_abc`
+- **THEN** every command bound by the file answers unreadable naming the file and `[credentials]`, the words hold no `auth_abc`, and nothing is read or written
+
+#### Scenario: Status with a table that the file does not bind
+
+- **WHEN** the bindings file names `[deploy]` and `timber status` runs
+- **THEN** its channels' part is unreadable naming `[deploy]`, and its record's part and the store's sync are answered from the drive's store
 
 ### Requirement: Qualify binds as status does, with a landing that can ask
 
@@ -1244,6 +1178,52 @@ saying that timber runs in a CI job.
 
 - **WHEN** `GITHUB_ACTIONS` is `true`, the binding is made for `timber qualify`, and a check is asked for
 - **THEN** the ask is refused saying that timber runs in a CI job, no `sluice` is run, and landed answers as on a host
+
+### Requirement: Every host binds the profile of a person's key for verify
+
+The binding SHALL bind the profile of a person's key on every host and
+for every command that binds a signer profile, verify-only and after the
+others, so a person's signature is told on any host whatever it signs
+with (80, 92). Binding it SHALL read, make and reach nothing.
+
+#### Scenario: A host key host verifying
+
+- **WHEN** a host whose `[signing]` names a host key is bound for verify
+- **THEN** the signers bound end with the profile of a person's key, verify-only, and nothing is read for it
+
+#### Scenario: Status
+
+- **WHEN** a host is bound for status
+- **THEN** the profile of a person's key is bound verify-only beside the others, and the binding names no signer
+
+### Requirement: The binding holds the keys of the host's ledgers
+
+The core's one binding SHALL hold the keys' seam, bound to the host's own
+domain's ledger and to the copy of each account's ledger that the serving
+process keeps. Binding it SHALL open no ledger and start no process; in a
+CI job it SHALL hold no account's ledger.
+
+#### Scenario: A binding that opens nothing
+
+- **WHEN** a host attached to an account is bound for apply
+- **THEN** no copy of the ledger is opened, no serving process is started, and `ledger_local` is not read
+
+#### Scenario: A CI job's binding
+
+- **WHEN** a GitHub Actions job is bound for publish
+- **THEN** the keys' seam holds no account's ledger, and nothing is read for it
+
+### Requirement: Each command that writes the drive's store binds the host's signer for its head
+
+publish, apply, follow, promote, rebuild and a signed policy's record SHALL bind the host's
+signer, the one `[signing]` names or else the given host key, to sign
+their store's head, and the given host key SHALL never be made for a
+head (`each-store-writes-its-signed-head-into-the-ledger`).
+
+#### Scenario: A rebuild on a host with no bindings file
+
+- **WHEN** `timber rebuild` re-records a publish on a host with no bindings file whose given host key is there and stands for a machine of the domain
+- **THEN** the store's head is signed by the given host key, and no other key is read
 
 ### Requirement: An attached host binds the registry of an account's drive
 

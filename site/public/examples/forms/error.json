@@ -1,0 +1,26 @@
+{
+  "error": {
+    "kind": "refused",
+    "message": "the policy (file) refused: eve may not ask for shop/stable; ask one of ada: a person's move is signed by a member",
+    "next": [
+      "timber policy"
+    ],
+    "source": {
+      "seam": "policy",
+      "profile": "file"
+    },
+    "why": {
+      "not_approver": {
+        "channel": {
+          "component": "shop",
+          "name": "stable"
+        },
+        "asker": "eve",
+        "approvers": [
+          "ada"
+        ]
+      }
+    },
+    "said": null
+  }
+}

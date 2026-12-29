@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    utc, ChannelName, Claim, ClaimKind, ComponentName, CredentialName, Digest, Envelope,
+    moment, utc, ChannelName, Claim, ClaimKind, ComponentName, CredentialName, Digest, Envelope,
     Fingerprint, HeldReport, HeldReports, InstallationName, Read, Revision, Seam, SeamError,
     SeamResult, Source, Version, BOUND,
 };
@@ -21,13 +21,11 @@ use crate::checking::Chains;
 /// digest the target reported it runs and the time the target says it
 /// converged, and `at`, the moment of the apply that made it, in seconds
 /// since the Unix epoch, by which an installation's newest report is
-/// ordered; it reads as RFC 3339 text too, and is written as seconds. `credentials` names the fingerprint of each credential the
-/// apply used, by its name, and is left out where the apply used none, so
-/// a report with none is as one made before it
+/// ordered. A claim holds both times as RFC 3339 text. `credentials` names the fingerprint of each credential
+/// the apply used, by its name, and is left out where the apply used none
 /// (each-report-names-a-fingerprint-of-each-credential-it-used).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reported {
-    #[serde(alias = "environment")] // boom: allow environment
     pub installation: InstallationName,
     pub component: ComponentName,
     pub channel: ChannelName,
@@ -55,14 +53,16 @@ impl Reported {
 
     /// The claim about the index applied, made for `revision`, the
     /// revision the index names, with no build identity, which a report
-    /// has none of (every-claim-names-its-revision-and-its-build).
+    /// has none of (every-claim-names-its-revision-and-its-build), its moment
+    /// as RFC 3339 text in UTC
+    /// (a-recorded-time-is-rfc-3339-in-a-field-named-at).
     pub fn claim(&self, revision: Revision) -> Claim {
         Claim {
             subject: self.index.clone(),
             kind: ClaimKind::Report,
             revision,
             build: None,
-            body: serde_json::to_value(self).expect("a report is plain data"),
+            body: moment::timed(self, "at", self.at),
         }
     }
 }
@@ -72,6 +72,7 @@ impl Reported {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReportClaim {
     pub index: Digest,
+    #[serde(with = "timber_seams::envelope::text")]
     pub envelope: Envelope,
     pub report: Reported,
 }
@@ -165,20 +166,18 @@ mod tests {
         Digest::of(b"index")
     }
 
-    /// A report's body as a host signed it, naming its installation under
-    /// `key`.
-    fn body(key: &str) -> serde_json::Value {
-        let mut body = json!({
+    /// A report's body as a host signs it.
+    fn body() -> serde_json::Value {
+        json!({
+            "installation": "srv",
             "component": "lib",
             "channel": "stable",
             "version": "1.3.0",
             "index": index(),
             "runs": Digest::of(b"runs"),
             "converged_at": "2026-12-10T09:00:00Z",
-            "at": 1_700_000_000,
-        });
-        body[key] = json!("srv");
-        body
+            "at": "2023-11-14T22:13:20Z",
+        })
     }
 
     fn report_of(body: serde_json::Value) -> Claim {
@@ -191,34 +190,21 @@ mod tests {
         }
     }
 
-    // Requirement: A report signed under the key of before reads as made
-    #[test]
-    fn reported_of_a_body_of_before_names_its_installation() {
-        let before = report_of(body("environment")); // boom: allow environment
-        let reported = Reported::of(&before).expect("a report of before reads as made");
-        assert_eq!(reported.installation, InstallationName::new("srv"));
-        assert_eq!(
-            Reported::of(&report_of(body("installation"))),
-            Some(reported)
-        );
-    }
-
-    /// A report's moment reads as text in any zone and as seconds, and is
-    /// written as seconds, byte for byte as before; a member added is
-    /// passed over.
+    /// A report's moment reads as text in any zone, and is signed as text in
+    /// UTC; a member added is passed over.
     #[test]
     fn claim_form_reads_a_reports_moment_and_passes_over_a_member() {
-        let signed = report_of(body("installation"));
-        let reported = Reported::of(&signed).expect("a report of before");
+        let signed = report_of(body());
+        let reported = Reported::of(&signed).expect("a report");
         assert_eq!(reported.at, 1_700_000_000);
         for at in ["2023-11-14T22:13:20Z", "2023-11-15T00:13:20+02:00"] {
-            let mut later = body("installation");
+            let mut later = body();
             later["at"] = json!(at);
             later["added_later"] = json!({ "says": "more" });
-            let read = Reported::of(&report_of(later)).expect("a report of the form that stays");
+            let read = Reported::of(&report_of(later)).expect("a report");
             assert_eq!(read, reported, "{at}");
             let written = read.claim(Revision::new("4f2a9c1"));
-            assert_eq!(written.body["at"], 1_700_000_000);
+            assert_eq!(written.body["at"], "2023-11-14T22:13:20Z");
             assert_eq!(
                 written.payload(),
                 reported.claim(Revision::new("4f2a9c1")).payload()
@@ -228,16 +214,10 @@ mod tests {
 
     #[test]
     fn claim_form_reads_no_report_whose_moment_is_no_time() {
-        let mut other = body("installation");
-        other["at"] = json!("yesterday");
-        assert_eq!(Reported::of(&report_of(other)), None);
-    }
-
-    #[test]
-    fn reported_writes_installation() {
-        let reported = Reported::of(&report_of(body("installation"))).unwrap();
-        let written = reported.claim(Revision::new("4f2a9c1")).body;
-        assert_eq!(written["installation"], "srv", "{written}");
-        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
+        for at in [json!("yesterday"), json!(1_700_000_000)] {
+            let mut other = body();
+            other["at"] = at;
+            assert_eq!(Reported::of(&report_of(other)), None);
+        }
     }
 }

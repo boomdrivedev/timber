@@ -326,6 +326,7 @@ fn a_build_whose_run_pushed_its_files_is_synced_only_at_a_digest_that_its_pass_n
         checks: vec![Check::new("test")],
         root: None,
         installations: None,
+        machines: None,
     }]);
     // Another run's bytes under the build's own name are no entry of it.
     written(write(&fakes.seams(), &site(), &b7e1()));
@@ -450,6 +451,30 @@ fn a_sync_of_a_landing_that_says_nothing_after_one_that_does_is_refused() {
         ),
         other => panic!("answered {other:?}"),
     }
+}
+
+#[test]
+fn a_sync_of_an_older_sluices_landing_says_why_it_has_no_entry() {
+    let fakes = landed_with(&[], &["b7e1"]);
+    assert_eq!(synced(&fakes).lacking, None);
+    fakes.landing.older(&landed());
+    let answer = synced(&fakes);
+    assert_eq!(answer.entries, []);
+    let landing = landed();
+    assert!(
+        matches!(&answer.lacking, Some(SeamError::Refused(r))
+            if r.why == Why::OlderSluice { landing }),
+        "{answer:?}"
+    );
+    let json = serde_json::to_value(&answer).unwrap();
+    let why = &json["lacking"]["error"]["why"];
+    assert_eq!(why["older_sluice"]["landing"], json!(landed()), "{json}");
+
+    fakes
+        .landing
+        .verdict(&landed(), verdict("b7e1", Outcome::Pass));
+    let answer = synced(&fakes);
+    assert_eq!((answer.entries.len(), answer.lacking), (1, None));
 }
 
 // Requirement: A computer's pass gives the digests of the files a publish

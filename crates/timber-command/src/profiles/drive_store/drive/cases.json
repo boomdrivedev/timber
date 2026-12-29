@@ -1,0 +1,283 @@
+{
+  "about": [
+    "One table of cases for whoever reads a policy's changes that wait, in the form that schema/v1/Declared.schema.json gives: timber, and the cloud's store, Planning and pages (a-changed-policy-counts-once-an-approver-signs-it). Copy it byte for byte.",
+    "`policy`: the arguments of a `v1.Declared` in which nothing waits. Each case is this policy with the case's `waits`.",
+    "`waits`: `taken` says whether a reader takes the policy. It holds three points that the schema can't: a change names exactly one of `channel` and `installation`; a line gives at least one of `from` and `to`; and neither is null.",
+    "`production` follows `stable` in the counted policy, and this policy points it at `alpha`. So the approvers of `stable` may sign that change, and never those of `alpha`."
+  ],
+  "policy": {
+    "repository": "acme/shop",
+    "branch": "main",
+    "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
+    "installations": [
+      {
+        "installation": "production",
+        "component": "shop",
+        "channel": "alpha",
+        "runs": {
+          "ci": "github-actions"
+        },
+        "agents": {
+          "policy": "manual",
+          "approvers": ["@owners"]
+        }
+      }
+    ],
+    "channels": [
+      {
+        "component": "shop",
+        "channel": "alpha",
+        "after": [],
+        "policy": "manual",
+        "approvers": ["@ops"]
+      },
+      {
+        "component": "shop",
+        "channel": "stable",
+        "after": [],
+        "policy": "auto",
+        "approvers": ["@owners"]
+      }
+    ],
+    "at": "2026-12-28T12:00:00Z"
+  },
+  "waits": [
+    {
+      "case": "a change of a channel",
+      "taken": true,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"],
+              "from": "manual",
+              "to": "auto"
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a change of an installation that stands, which the approvers of the channel it leaves may sign",
+      "taken": true,
+      "waits": [
+        {
+          "component": "shop",
+          "installation": "production",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["installations", "production", "channel"],
+              "from": "stable",
+              "to": "alpha"
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a new key, which gives `to` alone",
+      "taken": true,
+      "waits": [
+        {
+          "component": "shop",
+          "installation": "preview",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["installations", "preview"],
+              "to": {
+                "channel": "alpha",
+                "runs": {
+                  "preview": "sluice"
+                }
+              }
+            }
+          ],
+          "may_sign": ["@ops"]
+        }
+      ]
+    },
+    {
+      "case": "a gone key, which gives `from` alone",
+      "taken": true,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "confined"],
+              "from": true
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "values that are empty, false or zero, which are no null",
+      "taken": true,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "approvers"],
+              "from": ["@owners"],
+              "to": []
+            },
+            {
+              "key": ["channels", "stable", "confined"],
+              "from": true,
+              "to": false
+            },
+            {
+              "key": ["channels", "stable", "soak"],
+              "from": 1,
+              "to": 0
+            },
+            {
+              "key": ["channels", "stable", "note"],
+              "from": "",
+              "to": "open"
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a change that names a channel and an installation",
+      "taken": false,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "installation": "production",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"],
+              "from": "manual",
+              "to": "auto"
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a change that names neither",
+      "taken": false,
+      "waits": [
+        {
+          "component": "shop",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"],
+              "from": "manual",
+              "to": "auto"
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a line that gives neither `from` nor `to`",
+      "taken": false,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"]
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a line whose `from` is null",
+      "taken": false,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"],
+              "from": null,
+              "to": "auto"
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a line whose `to` is null",
+      "taken": false,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"],
+              "from": "manual",
+              "to": null
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    },
+    {
+      "case": "a second change that breaks a rule after one that keeps them",
+      "taken": false,
+      "waits": [
+        {
+          "component": "shop",
+          "channel": "stable",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"],
+              "from": "manual",
+              "to": "auto"
+            }
+          ],
+          "may_sign": ["@owners"]
+        },
+        {
+          "component": "shop",
+          "counted": "9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a",
+          "changes": [
+            {
+              "key": ["channels", "stable", "policy"],
+              "from": "manual",
+              "to": "auto"
+            }
+          ],
+          "may_sign": ["@owners"]
+        }
+      ]
+    }
+  ]
+}

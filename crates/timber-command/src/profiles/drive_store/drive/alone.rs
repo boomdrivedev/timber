@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::path::Path;
 
+use timber_seams::domain::{Root, Tree};
 use timber_seams::{
     ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
     HeldReports, InstallationName, Publish, Read, Record, RepositoryName, SeamResult, StoreSync,
@@ -136,6 +137,10 @@ impl DriveStore for Alone {
         self.with_drive_store(|drive_store| drive_store.refusals())
     }
 
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.with_drive_store(|drive_store| drive_store.taken(repository))
+    }
+
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.with_drive_store(|drive_store| drive_store.policies())
     }
@@ -148,8 +153,19 @@ impl DriveStore for Alone {
         self.with_drive_store(|drive_store| drive_store.sync())
     }
 
+    fn place(&self, envelope: &Digest) -> SeamResult<timber_seams::Placed> {
+        self.with_drive_store(|drive_store| drive_store.place(envelope))
+    }
     fn read(&self) -> SeamResult<Read> {
         self.with_drive_store(|drive_store| drive_store.read_now())
+    }
+
+    fn tree(&self) -> SeamResult<Tree> {
+        self.with_drive_store(|drive_store| drive_store.tree())
+    }
+
+    fn roots(&self, sizes: &[u64]) -> SeamResult<Vec<Option<Root>>> {
+        self.with_drive_store(|drive_store| drive_store.roots(sizes))
     }
 
     fn across(&self, roots: &[RepositoryName]) {

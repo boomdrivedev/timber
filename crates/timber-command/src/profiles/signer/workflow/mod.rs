@@ -80,7 +80,7 @@ const WAITS: usize = 4;
 /// from 2^(n-1) seconds up to twice that, and the waits add up to thirty
 /// seconds at most.
 #[derive(Clone, Copy, Debug)]
-pub struct Retry(ExponentialBuilder);
+pub struct Retry(pub(crate) ExponentialBuilder);
 
 impl Default for Retry {
     /// The family's policy: from one second, twice as long after each
@@ -566,6 +566,12 @@ impl Signer for Workflow {
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`).
     fn reads(&self, listing: &NamedSigner) -> bool {
         means_workflow(&listing.verified_by)
+    }
+
+    /// A workflow identity signs with a key its certificate binds for one
+    /// run, and no note.
+    fn key_kind(&self) -> String {
+        "a workflow identity's key".into()
     }
 }
 

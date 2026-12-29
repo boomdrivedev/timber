@@ -11,11 +11,11 @@ program.
 ### Requirement: Each command calls the one core and renders its answer
 
 `timber publish`, `timber verify`, `timber status`, `timber
-sync`, `timber push`, `timber rebuild`, `timber promote` and
-`timber policy` SHALL each turn their arguments into one question to
-the core and render the core's answer; no command SHALL read a seam, a
-file of the record or the history itself, or compute a version, a
-digest, a signer or a channel of its own (56, core.31).
+sync`, `timber push`, `timber rebuild`, `timber promote`,
+`timber policy` and `timber init` SHALL each turn their arguments into
+one question to the core and render the core's answer; no command SHALL
+read a seam, a file of the record or the history itself, or compute a
+version, a digest, a signer or a channel of its own (56, core.31).
 
 #### Scenario: The same answer through the command line
 
@@ -24,14 +24,22 @@ digest, a signer or a channel of its own (56, core.31).
 
 ### Requirement: Every answer is readable by a program on request
 
-Each command SHALL print, with `--json`, its answer as one JSON document
-naming which of the four answers it is and, for an answer, the digests,
-versions and claims in the statement's words (57).
+Each command SHALL print, with `--json`, its answer as one JSON document:
+for an answer, `answer` `"ok"` and `value`, with the digests, versions and
+claims in the statement's words (57); otherwise `error`, one object whose
+`kind` is `absent`, `refused` or `unreadable`, and no `answer`
+(`every-tool-prints-an-error-in-one-json-form`). A part, a row or an entry
+that is answered on its own SHALL take the same two forms.
 
 #### Scenario: A refusal as JSON
 
 - **WHEN** a publish of a revision not landed is asked with `--json`
-- **THEN** the output is one JSON document saying refused, naming the branch, the revision and the landing as the source
+- **THEN** the output is one JSON document whose `error` has the `kind` `refused` and names the branch, the revision and the landing as the source, and it holds no `answer`
+
+#### Scenario: One part that cannot be read
+
+- **WHEN** `timber status --json` answers, and the chain of `beta` is unreadable with the words `connection reset`
+- **THEN** the document's `answer` is `ok`, the `at` of `beta` holds an `error` of the `kind` `unreadable` with those words, and every other channel's `at` holds `answer` `ok`
 
 ### Requirement: Absent, refused and unreadable are three exits
 
@@ -49,8 +57,8 @@ words verbatim beside timber's (58, 59, core.19).
 
 A command SHALL print each name that it reads from a ref, a tag or a record,
 such as a record's path, a check or a build, with each control character
-escaped, a line's end among them, and with no `::` and no `##`, so no part of
-a name begins a line or is a command of a CI job that reads the output. So
+escaped, a line's end among them, with no `##`, and with no `::` at its
+beginning, so no part of a name begins a line or is a command of a CI job. So
 SHALL each line that names a record that could not be read be printed, the
 parser's words among it. A document that `--json` prints SHALL hold each name
 as JSON writes it.
@@ -58,7 +66,22 @@ as JSON writes it.
 #### Scenario: A record's path that holds a line's end
 
 - **WHEN** a file that is no record is at a path that holds a line's end and then `::warning::`
-- **THEN** the command names it on one line, with the line's end as `\n` and no `::`
+- **THEN** the command names it on one line, with the line's end as `\n`, and no line that it prints begins with `::`
+
+#### Scenario: A name that begins as a command
+
+- **WHEN** a build whose name is `::warning::c`, or that name after spaces, begins a line of an answer
+- **THEN** the line's first `::` is printed with its second character escaped, and the rest of the name as it is
+
+### Requirement: A name from outside turns no line
+
+A command SHALL print each of the twelve marks that set a text's
+direction, and U+2028 and U+2029, in a name from outside as its escape.
+
+#### Scenario: A name that holds a direction mark
+
+- **WHEN** a name that holds U+202E is printed on a line of an answer
+- **THEN** the line holds `\u{202e}` in its place, and the rest of the name as it is
 
 ### Requirement: Publish and verify take what the statement gives them
 
@@ -471,9 +494,9 @@ form, and the record's part SHALL still answer. Status SHALL exit 0
 whenever it answers, each part carrying its own answer, and exit with
 the code of its answer only where it cannot read the repository at all.
 
-#### Scenario: A ledger that cannot be bound
+#### Scenario: A bindings file that cannot be read
 
-- **WHEN** `timber status --json` runs on a host whose bindings file names a `[ledger]` that cannot be bound, in a repository whose host record holds one entry
+- **WHEN** `timber status --json` runs on a host whose bindings file names a table that the file does not bind, in a repository whose host record holds one entry
 - **THEN** the channels' part is that binding's answer, the record's part names the entry, and the exit is 0
 
 ### Requirement: A default that cannot be made binds nothing
@@ -505,18 +528,18 @@ with the worst code among them (51, 54, 57, 99).
 - **WHEN** `timber sync` runs over the fakes for a revision whose verdicts name one build identity the store holds no entry for, in a checkout whose lockfile pins one version the store names nothing of
 - **THEN** it answers the entry and the pin absent, and exits 0
 
-### Requirement: Promote is bound by the host's bindings and signs nothing
+### Requirement: Promote is bound by the host's bindings and signs nothing but its store's head
 
 `timber promote` SHALL be bound by the host's bindings file or the
 givens: the landing, the policy, the store opened and never made, the
-drive store of the drive's store, and every signer profile verify-only. It
-SHALL sign nothing, and SHALL read and make no host key (118,
-`only-the-gate-accepts-or-promotes`).
+drive store of the drive's store, the host's signer to sign its store's
+head alone, and every other signer profile verify-only. It SHALL sign no
+claim, and SHALL make no host key (118, `only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A promote with a ledger and a signer written
 
 - **WHEN** `timber promote --signed` runs with a move a member signed on a host whose file names a `[signing]` signer
-- **THEN** the move is appended to the chain in the drive's store, that signer signs nothing, and the store it is bound to is not made
+- **THEN** the move is appended to the chain in the drive's store, that signer signs no claim, and the store it is bound to is not made
 
 ### Requirement: Promote prints the move
 
@@ -812,30 +835,6 @@ among it, value for value (57).
 - **WHEN** `timber promote 0.2.0 --to stable` runs over the fakes for a version every claim counts for, while `stable` is at 0.1.0
 - **THEN** it prints `stable`, 0.2.0 and 0.1.0 with their indexes, the head's digest as the predecessor and the policy's revision, the exit is 0, and the chain holds nothing new
 
-### Requirement: Promote records a signed move given as a Sigstore bundle
-
-`timber promote --signed <path>` SHALL read the file at `path`, a
-Sigstore bundle holding the member's signed move as a DSSE envelope,
-and hand it to the core to record, taking `--branch`, `--drive` and
-`--json` beside it and no version, `--to`, `--back`, `--from` or
-`--component`. A file that cannot be read or is no such bundle SHALL
-be unreadable naming the path, and the core SHALL not be asked.
-
-#### Scenario: A signed move recorded
-
-- **WHEN** `timber promote --signed yes.sigstore.json --json` runs over the fakes with a move `chuck` signed
-- **THEN** the printed JSON is the core's answer value for value, naming the claim's digest, and the exit is 0
-
-#### Scenario: A signed move and a version together
-
-- **WHEN** `timber promote 0.2.0 --signed yes.sigstore.json` is run
-- **THEN** it exits 2 naming the arguments it cannot take together, and the core is not asked
-
-#### Scenario: A file that is no bundle
-
-- **WHEN** `timber promote --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
-- **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
-
 ### Requirement: Apply converges one installation
 
 `timber apply <installation>` SHALL ask the core's apply for that
@@ -859,6 +858,54 @@ core.31). Absent, refused and unreadable SHALL be three exits (58).
 
 - **WHEN** `timber apply` runs on a host with no bindings file and no given layout
 - **THEN** the given layout is not made
+
+### Requirement: Apply asks at a terminal before it puts a version live
+
+Where its stdin and its stdout are a terminal, and it runs in no CI job,
+`timber apply` SHALL print what the apply changes, each name and each line of
+the policy on one line, and ask before the version is put live. `y` and `yes`
+SHALL be a yes. Any other answer, or none, SHALL be a no, which exits as a
+refusal.
+
+#### Scenario: The question
+
+- **WHEN** `timber apply live` runs at a terminal, `web.live` runs `0.4.0`, and its channel is at `0.5.0`, built by `studio`
+- **THEN** it prints:
+
+```
+web.live   v0.4.0 -> v0.5.0
+built by   studio, not sealed, 27 December 10:41 PM
+timber.toml, 2 lines changed since v0.4.0
+  + [signers.studio]
+  - policy = "manual"
+Put v0.5.0 live? [y/N]
+```
+
+#### Scenario: An unchanged policy
+
+- **WHEN** the policy did not change since `0.4.0`
+- **THEN** it prints `timber.toml unchanged since v0.4.0`
+
+#### Scenario: A first release
+
+- **WHEN** nothing ran on `web.live` yet
+- **THEN** it prints `first release, v0.5.0`, and the whole tables of `web.live` and of its channel
+
+### Requirement: Apply asks nothing with yes or with no terminal
+
+`timber apply --yes` at a terminal SHALL print the lines of the question and
+ask nothing. With `--json`, in a job or with no terminal, with `--yes` or
+without, `timber apply` SHALL print and ask nothing before its answer.
+
+#### Scenario: No terminal
+
+- **WHEN** `timber apply live` runs with no terminal
+- **THEN** it puts the version live and prints its answer alone
+
+#### Scenario: Yes beside the command
+
+- **WHEN** `timber apply live --yes` runs at a terminal
+- **THEN** it prints the lines, asks nothing and puts the version live
 
 ### Requirement: Follow prints one line for each channel its answer names
 
@@ -962,31 +1009,6 @@ the core's answer, the statement to sign among it.
 - **WHEN** `timber policy` runs at a head whose approvers of each channel are its counted approvers
 - **THEN** it shows no change that waits
 
-### Requirement: Policy records a signed policy given as a Sigstore bundle
-
-`timber policy --signed <path>` SHALL read the file at `path`, a Sigstore
-bundle that holds a member's signed policy as a DSSE envelope, and SHALL
-hand it to the core to record. It SHALL take `--branch`, `--drive` and
-`--json` beside it. A file that cannot be read, or is no such bundle,
-SHALL be unreadable naming the path, and the core SHALL not be asked. It
-SHALL print the revision, the policy's digest, the member and each channel
-that the signed policy counts for.
-
-#### Scenario: A signed policy recorded
-
-- **WHEN** `timber policy --signed yes.sigstore.json` runs over the fakes with a signed policy that `chuck`, `stable`'s counted approver, signed over the head
-- **THEN** it prints the head's revision, the policy's digest, `chuck` and `stable`, and the exit is 0
-
-#### Scenario: A signed policy refused
-
-- **WHEN** `timber policy --signed yes.sigstore.json` runs with a signed policy that `alice`, who is no counted approver, signed
-- **THEN** it exits 1, naming `alice` and, for `stable`, `chuck` as who may sign
-
-#### Scenario: A file that is no bundle
-
-- **WHEN** `timber policy --signed notes.txt` runs, and `notes.txt` holds no Sigstore bundle
-- **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
-
 ### Requirement: Sync names where each public package came from
 
 Sync's answer SHALL name each public package held as fetched from its
@@ -1089,22 +1111,33 @@ source's own words, and exit as that answer does.
 
 ### Requirement: Init actions' answer is readable by a program
 
-With `--json`, `timber init actions` SHALL print one JSON document
-naming which of the four answers it is: for an answer, the file's path,
+With `--json`, `timber init actions` SHALL print one JSON document,
+an answer or an `error`: for an answer, the file's path,
 whether it was written or left as timber writes it, and each
 installation applied in CI with the credentials its store holds; for a
 refusal, its words, a file left as it is naming its path and the line it
-is left for.
+is left for. For a file left, its `next` and its words SHALL name the
+command that writes the file asked for, with the branch as it was asked.
 
 #### Scenario: A written file as JSON
 
 - **WHEN** `timber init actions --json` writes the file for a policy whose installation `cache-darwin` applied in CI names `CACHIX_BOOMDRIVE`
-- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `CACHIX_BOOMDRIVE`
+- **THEN** it prints one JSON document whose `answer` is `ok`, with the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `CACHIX_BOOMDRIVE`
 
 #### Scenario: A file left as JSON
 
 - **WHEN** `timber init actions --json` leaves a file that differs at its line 3
-- **THEN** it prints one JSON document naming refused, the path, and line 3 with what it holds and what timber writes there, and exits 1
+- **THEN** it prints one JSON document whose `error` has the `kind` `refused`, the `next` `["timber init actions --force"]`, and `left` with the path, and line 3 with what it holds and what timber writes there, and exits 1
+
+#### Scenario: A file left for another branch
+
+- **WHEN** `timber init actions --branch trunk` leaves a file that differs, with `--json` and without
+- **THEN** `next` is `["timber init actions --branch=trunk --force"]`, the text names that command, and running it writes the file that `timber init actions --branch trunk` writes where there is none
+
+#### Scenario: A file left for a branch whose name starts with a dash
+
+- **WHEN** `timber init actions --branch=-x` leaves a file that differs
+- **THEN** `next` is `["timber init actions --branch=-x --force"]`, and running it writes the file that `timber init actions --branch=-x` writes where there is none
 
 ### Requirement: Publish prints the cache entries it carried
 
@@ -1120,8 +1153,8 @@ its `--json` SHALL carry the move as `moved` (57).
 
 ### Requirement: Init sets up each installation
 
-`timber init` with no subcommand SHALL set up each installation of the
-policy, and take `--branch` (by default `main`), `--drive` and `--json`.
+`timber init` with no subcommand and no key of an owner's SHALL set up each
+installation of the policy, and take `--branch` (by default `main`), `--drive` and `--json`.
 Its drive SHALL be `--drive`, else `TIMBER_DRIVE`, else `local`. It SHALL
 write no file of the checkout, and `timber init actions` SHALL stay a
 command of its own
@@ -1380,3 +1413,378 @@ exit SHALL be as it is with no note.
 
 - **WHEN** the same command runs again with `--json`
 - **THEN** the one document holds that note, and names nothing as applied
+
+### Requirement: An address in a reason is printed as it is
+
+A command SHALL print each part of a name or a reason that ends no line,
+moves no terminal and is no command of a CI job unchanged. A `::` within the
+text, as an IPv6 address holds it, SHALL be printed as it is, since a CI job
+reads one only at the beginning of a line.
+
+#### Scenario: A reason that names an IPv6 address
+
+- **WHEN** a store at `https://[::1]:5000/v2/` cannot be read, and the reason names that address
+- **THEN** the command prints `https://[::1]:5000/v2/` in the reason, character for character
+
+### Requirement: Policy shows the trust domains it pins
+
+`timber policy` SHALL show, beneath the keeping time, each root that
+pins a trust domain, with its name and the domain's digest, or that the
+policy pins none, and its JSON SHALL carry them as `domains`, value for
+value with the core's answer
+(`a-policy-pins-its-trust-domain-by-its-first-entry`).
+
+#### Scenario: A pinned domain shown
+
+- **WHEN** `timber policy` runs at a head whose policy file holds `[roots.local]` with `domain = "sha256:9be0…"`
+- **THEN** it shows the root `local` pinning `sha256:9be0…`, and with `--json` the document's `domains` names `local` with that digest, and the exit is 0
+
+#### Scenario: No domain pinned
+
+- **WHEN** `timber policy --json` runs at a head whose policy file pins no domain
+- **THEN** the document's `domains` answers `ok` with an empty list as its value, in the form of `cache` and `channels` beside it
+
+### Requirement: Init with an owner's key takes no repository and no drive
+
+`timber init` given `--key` or `--second-key` SHALL set up no installation,
+take `--json` beside them and refuse `--branch` and `--drive`, read no
+repository and no landing, and make or answer the host's local trust
+domain whatever folder it runs in and whatever drive `TIMBER_DRIVE`
+names.
+
+#### Scenario: init outside any repository
+
+- **WHEN** the built binary runs `timber init --second-key <file>` in a folder that is no git repository, on a host whose ledger holds no entry
+- **THEN** it is refused naming `--key` and exits 1, and reads no repository
+
+### Requirement: Policy shows each signer of every machine under its root
+
+`timber policy` SHALL show, beneath each root that pins a trust domain,
+each signer of every machine that names that root, saying that every
+machine of the domain reports through it. Its JSON SHALL carry each such
+signer among the layout's signers with its root and the domain's
+digest, value for value with the core's answer
+(`a-policy-signer-names-every-machine-of-its-domain-for-reports`).
+
+#### Scenario: Every machine of local shown
+
+- **WHEN** `timber policy` runs at a head whose policy file holds `[roots.local]` with `domain = "sha256:9be0…"`, and `[signers.machines]` with `machines = "local"` and `kinds = ["report"]`
+- **THEN** it shows `local` pinning `sha256:9be0…` and, beneath it, every machine of it reporting through `machines`, and with `--json` the layout's signer `machines` names the root `local` and that digest, and the exit is 0
+
+#### Scenario: A pinned root no signer names
+
+- **WHEN** `timber policy` runs at a head whose policy file pins `sha256:9be0…` under `[roots.local]` and names no signer of every machine
+- **THEN** it shows `local` pinning `sha256:9be0…` and nothing beneath it, as before
+
+### Requirement: Promote records a signed move given as a DSSE envelope
+
+`timber promote --signed <path>` SHALL read the file at `path`, a DSSE
+envelope in JSON with one signature, and hand it to the core to record,
+taking `--branch`, `--drive` and `--json` beside it and no version,
+`--to`, `--back`, `--from` or `--component`. A file that cannot be read
+or is no such envelope SHALL be unreadable naming the path, and the core
+SHALL not be asked.
+
+#### Scenario: A signed move recorded
+
+- **WHEN** `timber promote --signed yes.json --json` runs over the fakes with a move `chuck` signed
+- **THEN** the printed JSON is the core's answer value for value, naming the claim's digest, and the exit is 0
+
+#### Scenario: A signed move and a version together
+
+- **WHEN** `timber promote 0.2.0 --signed yes.json` is run
+- **THEN** it exits 2 naming the arguments it cannot take together, and the core is not asked
+
+#### Scenario: A Sigstore bundle
+
+- **WHEN** `timber promote --signed yes.sigstore.json` runs, and the file holds a Sigstore bundle
+- **THEN** it exits 3 naming the file, saying a signed move is a DSSE envelope, and the core is not asked
+
+### Requirement: Policy records a signed policy given as a DSSE envelope
+
+`timber policy --signed <path>` SHALL read the file at `path` as
+`timber promote --signed` reads one, and hand it to the core to record,
+taking `--branch`, `--drive` and `--json` beside it. It SHALL print the
+revision, the policy's digest, the person who signed and each channel and
+each installation that the signed policy counts for.
+
+#### Scenario: A signed policy recorded
+
+- **WHEN** `timber policy --signed yes.json` runs over the fakes with a signed policy that `chuck`, `stable`'s counted approver, signed over the head
+- **THEN** it prints the head's revision, the policy's digest, `chuck` and `stable`, and the exit is 0
+
+#### Scenario: A signed policy refused
+
+- **WHEN** `timber policy --signed yes.json` runs with a signed policy that `alice`, who is no counted approver, signed
+- **THEN** it exits 1, naming `alice` and, for `stable`, `chuck` as who may sign
+
+#### Scenario: A file that is no envelope
+
+- **WHEN** `timber policy --signed notes.txt` runs, and `notes.txt` holds no DSSE envelope
+- **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
+
+### Requirement: A signed file is DSSE's JSON as the cloud's page writes it
+
+The file SHALL hold `payloadType`, `payload` in standard base64, and
+`signatures` with one entry, whose `sig` is the standard base64 of the
+`SSHSIG` blob and whose `keyid`, where it names one, is the key's
+fingerprint. timber SHALL take the key from the signature, and SHALL
+refuse a `keyid` that names another.
+
+#### Scenario: The page's committed vector
+
+- **WHEN** the envelope of the cloud's committed vector is read
+- **THEN** its payload, its one signature and its key's fingerprint are the vector's
+
+#### Scenario: Two signatures
+
+- **WHEN** the file's `signatures` holds two entries
+- **THEN** it is unreadable naming the path, saying a person's act holds one signature
+
+#### Scenario: A key id of another key
+
+- **WHEN** the file's `keyid` is not the fingerprint of the key that its signature carries
+- **THEN** it is unreadable naming the path and both fingerprints
+
+### Requirement: The asks give the bytes to sign
+
+The JSON of `timber promote`'s ask, and of each change that waits in
+`timber policy`, SHALL carry beside the statement the bytes that a person
+signs, in base64: the DSSE encoding of the statement's payload type and
+the statement.
+
+#### Scenario: Signed at the machine
+
+- **WHEN** the bytes of an ask's JSON are decoded into a file, `ssh-keygen -Y sign -n timber-claim` signs it with a security key that the ledger holds for `chuck`, and the envelope of the statement and that signature is given to `timber promote --signed`
+- **THEN** the move is recorded as `chuck`'s
+
+### Requirement: A command says how a person's act stands
+
+`timber promote --signed`, `timber promote`, `timber policy --signed` and
+`timber apply` SHALL say, for the person's act they answer, whether it
+counts for good, with the ledger's entry, or waits for its store's head.
+A move recorded that waits SHALL exit 0. An apply of a move that waits
+SHALL exit as a refusal.
+
+#### Scenario: A move that waits
+
+- **WHEN** `timber promote --signed yes.json` records `chuck`'s move of `stable` to `0.2.0`, and no head that holds it is in the ledger
+- **THEN** it prints that the move is recorded and waits for its store's head before `stable` moves, and the exit is 0
+
+#### Scenario: An apply of it
+
+- **WHEN** `timber apply prod` runs, `prod` following `stable`, before that head is in the ledger
+- **THEN** it prints that the move waits for its store's head, and exits as a refusal
+
+### Requirement: Verify checks a proof with what it is given alone
+
+`timber verify --proof <file>` SHALL take `--policy-file`, `--policy
+channel:<name>`, `--repository` and `--component`, and SHALL not start without
+each of them. It MAY take `--from`, `--branch` and `--json`. It SHALL take no
+version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
+
+#### Scenario: No repository
+
+- **WHEN** `timber verify --proof <file>` is run with no `--repository`
+- **THEN** it exits 2 naming `--repository`, and the file is not read
+
+#### Scenario: An audience that is no channel
+
+- **WHEN** it is run with `--policy acceptance`, or with no `--policy`
+- **THEN** it exits 2, saying that a proof is checked for a channel
+
+#### Scenario: A repository that is no address
+
+- **WHEN** it is run with `--repository acme/shop`
+- **THEN** it exits 2, showing the form `https://<host>/<path>`
+
+#### Scenario: Another way to write the address
+
+- **WHEN** it is run with `--repository https://github.com/acme/shop.git`
+- **THEN** it answers as for `https://github.com/acme/shop`
+
+### Requirement: Verify of a proof exits 0 only where all of it counts
+
+`timber verify --proof` SHALL exit 0 where the last move counts and nothing is
+not checked, 1 where a check is refused or a claim or the last move is not
+checked, 3 where the proof or the policy file cannot be read, and 4 where
+either is absent (58).
+
+#### Scenario: A soak that no file shows
+
+- **WHEN** everything but a soak counts
+- **THEN** it exits 1, and its text names the soak as not checked
+
+#### Scenario: A file that is no proof
+
+- **WHEN** the file is no JSON
+- **THEN** it exits 3 naming the file
+
+### Requirement: Verify of a proof says each answer apart
+
+The text SHALL have a line for the index, each claim, each move and each thing
+not checked. In the JSON, `counts`, `refused` and `not_checked` SHALL be three
+values of `answer`, so no reader takes one for another (57).
+
+#### Scenario: Three answers in the JSON
+
+- **WHEN** one claim counts, one is refused and one asks what no file can show
+- **THEN** `--json` gives the three `answer` values `counts`, `refused` and `not_checked`, with the reason beside each of the last two
+
+### Requirement: An error's message is the reason in timber's words and the source's
+
+`message` SHALL be the reason for a person: timber's own words, then on a
+new line the words of the store, the signer,
+the registry or other source that answered, unchanged, where it gave any
+(`absent-refused-and-unreadable-are-three-answers`). Where the drive's store
+could not record a refusal, `message` SHALL say so last, with the store's
+words.
+
+#### Scenario: A store's words
+
+- **WHEN** a verify is asked with `--json` while the store cannot be read, and the store says `connection refused`
+- **THEN** `message` names the store and what could not be read, and its next line is `connection refused`
+
+#### Scenario: The same reason in text
+
+- **WHEN** a publish of a revision not landed is asked with `--json` and without
+- **THEN** `message` is the text that the command prints without `--json`, before the line that names the drive
+
+### Requirement: An error names the commands that help
+
+`next` SHALL be a list of commands, each written as a person types it. It
+SHALL name `timber policy` where the policy declares no such channel or
+installation, or says who may sign, and `timber status` where a channel is
+not at the version that the question expected. It SHALL be empty where timber
+knows no command that helps.
+
+#### Scenario: A channel that the policy does not declare
+
+- **WHEN** `timber promote 0.2.0 --to stabel --json` is asked, and the policy declares no `stabel`
+- **THEN** `kind` is `absent` and `next` is `["timber policy"]`
+
+#### Scenario: No command helps
+
+- **WHEN** a verify is asked with `--json` while the store cannot be read
+- **THEN** `next` is `[]`
+
+### Requirement: An error's further members stand beside its message
+
+An `error` SHALL hold, beside `kind`, `message` and `next`, its `source`,
+with `what` for an absence or an unreadable answer and `why` for a refusal,
+and `said` and `unrecorded` where there are any. What one command adds to an
+error SHALL stand in `error` too: `file`, `entry` and `claim` of a rule that
+`timber check` refuses, and `left` of `timber init actions`.
+
+#### Scenario: A program tells one refusal from another
+
+- **WHEN** a publish of a revision not landed is asked with `--json`
+- **THEN** `error` holds the `source` with the seam `landing`, and a `why` whose one key is `not_landed`, with the branch and the revision
+
+#### Scenario: A broken rule of timber check
+
+- **WHEN** `timber check --json` refuses one rule of a release
+- **THEN** the refusal's `error` holds `file`, `entry` and `claim` beside its `kind`, `message` and `next`
+
+### Requirement: A command line that does not read prints its usage as text
+
+Where timber cannot read its arguments, it SHALL print what is wrong and the
+command's usage as text on standard error, print nothing on standard output,
+and exit 2, with `--json` among the arguments too.
+
+#### Scenario: An unknown argument beside --json
+
+- **WHEN** the built binary runs `timber status --json --colour`
+- **THEN** standard error names `--colour` and the usage as text, standard output is empty, and it exits 2
+
+### Requirement: Each time in an answer is text in UTC
+
+Each time that `--json` prints SHALL be RFC 3339 text in UTC, in a field
+whose name ends in `_at`, and so SHALL each time of the serving process's
+JSON (`a-recorded-time-is-rfc-3339-in-a-field-named-at`). A signed claim, a
+statement to sign and an entry of the trust domain's ledger SHALL be given in
+the form in which they are signed, whose own time is text in `at`.
+
+#### Scenario: A move in status
+
+- **WHEN** `timber status --json` answers `beta` moved at 2026-01-01T00:00:02Z
+- **THEN** the promotion at `beta`'s head holds `moved_at` `2026-01-01T00:00:02Z` and no `at`, and the answer's `asked_at` is text in UTC
+
+#### Scenario: A cache entry kept
+
+- **WHEN** `timber prune --json` keeps an entry pushed at 2026-01-01T00:00:00Z for thirty days
+- **THEN** its value holds `pushed_at` `2026-01-01T00:00:00Z` and `expires_at` `2026-01-31T00:00:00Z`
+
+#### Scenario: A move to sign
+
+- **WHEN** `timber promote 0.2.0 --to stable --json` answers with a move for a member to sign
+- **THEN** its `promotion` holds `moved_at` as text, and the `payload` of its `statement` holds the claim with the same time as text in `at`, as the claim is signed
+
+### Requirement: A keeping time is shown as a whole number and one unit
+
+The text of `timber policy` and of `timber prune` SHALL show the keeping
+time as a whole number and the largest of `d`, `h`, `m` and `s` that
+holds it whole, so what a person reads is what the policy file takes.
+
+#### Scenario: Thirty days
+
+- **WHEN** `timber policy` runs where the file writes no keeping time
+- **THEN** its text says that cache entries are kept `30d` from their push, given
+
+#### Scenario: A day and a half
+
+- **WHEN** `timber prune` runs where the file writes `expire_after = "36h"`
+- **THEN** its text says that cache entries are kept `36h` from their push, written
+
+### Requirement: The text of a prune says why each entry stays
+
+The text of `timber prune` SHALL name, for an entry that a recent landing
+alone names, that landing's revision, and for one pushed again since it was
+listed, its new moment. It SHALL have a line for each lost result with its
+check, its system, its hash and the landing that names it. None of these
+SHALL change the exit, and `--json` SHALL carry each (57).
+
+#### Scenario: An entry that a recent landing names
+
+- **WHEN** prune keeps a file that only the landing `1a2d` of ten days ago names
+- **THEN** its line says that it is kept, named by the landing `1a2d`, and the exit is 0
+
+#### Scenario: An entry pushed again
+
+- **WHEN** an entry was pushed again between the listing and its removal
+- **THEN** its line says that it is kept, pushed again, with the moment, and the exit is 0
+
+#### Scenario: A lost result
+
+- **WHEN** a landing names a result that the store lacks
+- **THEN** a line names the check, the system, the hash and the landing, the JSON holds the same under `lost`, and the exit is 0
+
+### Requirement: The text of a prune says each line that cannot be read
+
+The text of `timber prune` SHALL have a line for each line of a landing that
+prune answers as one that cannot be read, with the landing and the line, its
+control characters escaped, and SHALL say of one in a form that is not known
+that no signed result is removed for it. A signed result kept for it SHALL
+name that landing. Neither SHALL change the exit, and `--json` SHALL carry
+each, the lines under `unread` (57).
+
+#### Scenario: A form that is not known
+
+- **WHEN** the landing `1a2d` has a line in a form that is not known, and a signed result is past its time
+- **THEN** one line names `1a2d` and the line and says that no signed result is removed, the result's line says that it is kept since `1a2d` may name it, and the exit is 0
+
+#### Scenario: A broken line
+
+- **WHEN** the landing `0b1c` has a plainly broken line
+- **THEN** a line names `0b1c` and the line and says that it names no signed result, and the exit is 0
+
+### Requirement: A prune in a clone that is not whole exits refused
+
+`timber prune` in a clone that is shallow, partial or without a branch of
+its remote SHALL exit as a refusal does, and its words SHALL say what the
+clone lacks and how to make it whole (57).
+
+#### Scenario: A shallow clone
+
+- **WHEN** `timber prune` runs in a clone made with a depth of one
+- **THEN** it exits 1, says that the clone is shallow and names `git fetch --unshallow`, and every entry is still in the store

@@ -77,6 +77,18 @@ projection that packs none SHALL be passed over (52, C.3).
 - **WHEN** sync is asked for a revision its branch has not landed
 - **THEN** it is refused naming the branch and the revision, and the store is asked nothing
 
+### Requirement: Sync says that an older sluice's landing gives no result
+
+Where a landing has no verdict because an older sluice made it, a sync SHALL
+answer no entry and, beside that, name the landing and the sluice that timber
+needs. It SHALL still render the checkout's layouts, and that answer alone
+SHALL leave the exit 0.
+
+#### Scenario: An older sluice's landing with no result
+
+- **WHEN** the landing commit has no `Sluice-Signed-Result` line, no verdict of it can be read, and sync is asked for it
+- **THEN** the answer has no entry and says that timber needs a sluice later than 0.150.1, in its text and as `lacking` in its JSON, and each layout is rendered
+
 ### Requirement: A pushed file is read only at the digest its pass names
 
 Where a trusted pass of a build names the files that its run pushed, a

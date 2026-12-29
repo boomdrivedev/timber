@@ -11,8 +11,8 @@
 
 use timber_seams::{
     Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
-    IsLanded, Landing, Policy, PolicyChannels, Read, Required, Revision, Seam, SeamError,
-    SeamResult, Source, UnknownKey, Why, BOUND,
+    IsLanded, LandedResult, LandedResults, Landing, Policy, PolicyChannels, Read, Required,
+    Revision, Seam, SeamError, SeamResult, Source, UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the
@@ -32,6 +32,8 @@ pub struct Landed {
     branch: Branch,
     revision: Revision,
     judging: Option<Revision>,
+    /// Whether the landing itself said so, and no policy record in its place.
+    asked: bool,
     read: Read,
 }
 
@@ -60,6 +62,7 @@ impl Landed {
                 branch: branch.clone(),
                 revision: revision.clone(),
                 judging,
+                asked: true,
                 read,
             }),
             IsLanded {
@@ -94,12 +97,14 @@ impl Landed {
     /// says it: signed by the timber workflow in a run on `branch`, which
     /// records a policy only once it landed
     /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
-    /// A record names no judging revision, so this names none.
+    /// A record names no judging revision and no signed result, so this
+    /// names none of the first and says that the second is not known.
     pub(crate) fn recorded(branch: &Branch, revision: &Revision) -> Landed {
         Landed {
             branch: branch.clone(),
             revision: revision.clone(),
             judging: None,
+            asked: false,
             read: Read::Source,
         }
     }
@@ -110,6 +115,32 @@ impl Landed {
 
     pub fn revision(&self) -> &Revision {
         &self.revision
+    }
+
+    /// Whether the landing itself said that the revision landed, and no
+    /// policy record in its place.
+    pub fn is_asked(&self) -> bool {
+        self.asked
+    }
+
+    /// The signed results that the landing commit names, asked of `landing`
+    /// and empty where it names none; none where no landing said that the
+    /// revision landed, as where a policy record says it, so what the commit
+    /// names is not known. A line that cannot be read is the answer: it is
+    /// never a commit that names no result
+    /// (absent-refused-and-unreadable-are-three-answers).
+    pub fn results(&self, landing: &dyn Landing) -> SeamResult<Option<Vec<LandedResult>>> {
+        if !self.asked {
+            return Ok(None);
+        }
+        match landing.results_of(&self.revision, None)? {
+            LandedResults::Named(named) => Ok(Some(named)),
+            LandedResults::Unread { why, .. } => Err(why),
+            LandedResults::Before
+            | LandedResults::Silent { .. }
+            | LandedResults::OfOthers
+            | LandedResults::LaterEntry { .. } => Ok(Some(Vec::new())),
+        }
     }
 
     /// How the landing read the revision as landed: from itself, or from
@@ -291,7 +322,7 @@ mod tests {
             DeclaredChannel {
                 channel: canary.clone(),
                 policy: PromotionPolicy::Manual,
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 soak_time: None,
                 prereleases: false,

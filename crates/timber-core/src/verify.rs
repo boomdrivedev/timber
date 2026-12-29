@@ -5,10 +5,7 @@
 //! a-claim-counts-only-through-a-signer-the-policy-names,
 //! a-lapsed-signers-signature-is-made-and-expired), and the notes the
 //! index names, read from the store
-//! (a-versions-notes-are-rendered-by-the-version-rules-tool). An
-//! acceptance a store holds from before timber signed none is named as
-//! made and counted for no check
-//! (verify-answers-a-claim-signed-under-timbers-old-type). It writes
+//! (a-versions-notes-are-rendered-by-the-version-rules-tool). It writes
 //! nothing.
 
 use serde::{Serialize, Serializer};
@@ -20,7 +17,7 @@ use timber_seams::{
 
 use crate::promotion::listed;
 use crate::{
-    also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, stored, tell,
+    also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, names, stored,
     tell_carried, At, History, Landed, Names, Provenance, SignerEntries, Told, Vouchers, Vouching,
     BOUND, LOCAL, NOTES,
 };
@@ -104,7 +101,10 @@ fn local() -> Source {
 /// the-policy-is-read-from-a-landed-revision,
 /// every-act-resolves-a-name-to-a-digest-first,
 /// a-lapsed-signers-signature-is-made-and-expired,
-/// a-claim-counts-only-through-a-signer-the-policy-names).
+/// a-claim-counts-only-through-a-signer-the-policy-names). A claim that names
+/// another repository, another component or none is listed with its signer and
+/// why it does not count
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
 pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<Verified> {
     // The component, as the branch's head declares it.
     let head = history.head(&ask.branch)?;
@@ -184,6 +184,11 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
             Some(format!("{index} holds no index")),
         ));
     };
+    let own = names::own(seams);
+    let read_for = names::ReadFor {
+        repository: &own,
+        component: Some(&component.name),
+    };
     let mut claims = Vec::new();
     let mut vouchers: Option<Vouchers> = None;
     let subjects =
@@ -191,12 +196,13 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
     for subject in subjects {
         for envelope in store.claims_of(&subject)? {
             let claim = Claim::from_envelope(&envelope);
-            let told = tell(
+            let (told, _) = names::tell_for(
                 &seams.signers,
                 &entries.of(names, &envelope),
                 &subject,
                 &envelope,
                 claim.as_ref().map(|c| c.kind),
+                &read_for,
             )?;
             claims.push(told);
             let Some(provenance) = claim.as_ref().and_then(Provenance::of) else {
@@ -236,6 +242,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
                 revision: &revision,
                 envelope: &envelope,
                 claim,
+                read_for,
             };
             for (carried, carrier) in vouching.each(&provenance.carried)? {
                 let of = (&entries, names);
@@ -351,7 +358,7 @@ fn counted_entries(
 /// artifact of one layer there, or bytes that are not text
 /// (absent-refused-and-unreadable-are-three-answers,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
-fn notes_at(read: &dyn Store, digest: &Digest) -> SeamResult<VerifiedNotes> {
+pub(crate) fn notes_at(read: &dyn Store, digest: &Digest) -> SeamResult<VerifiedNotes> {
     let store = Source::new(Seam::Store, BOUND);
     let what = format!("the notes {digest}");
     let layer = match read.read(digest)? {
