@@ -9,8 +9,8 @@ use timber_core::release::{run, Acting, Caller, Follow, Followed, ReleaseAsk, Re
 use timber_core::{answer_json, After, PromoteAsk, Promoted, Published, To};
 use timber_seams::{
     channel_name, Act, Approvers, Audience, Branch, ChannelId, ChannelName, Claim, ComponentName,
-    Digest, DriveStore, Landing, Outcome, Promotion, Report, Required, Revision, Seam, SeamError,
-    SeamResult, SignerId, Source, Store, Version, Why, BOUND,
+    Digest, DriveStore, Landing, Outcome, Promotion, Publish, Report, Required, Revision, Seam,
+    SeamError, SeamResult, SignerId, Source, Store, Version, Why, BOUND,
 };
 
 use crate::follow::on_publish::{follows, host, of};
@@ -62,7 +62,7 @@ impl Caller for Noting<'_> {
             ),
         };
         let refused = self.refuses.is_some_and(|start| act.starts_with(start));
-        let recorded = self.world.fakes.drive_store.published(None).unwrap().len();
+        let recorded = recorded(self.world).len();
         let moves = chain(self.world).len();
         self.asked.borrow_mut().push((act, moves, recorded));
         if refused {
@@ -73,6 +73,15 @@ impl Caller for Noting<'_> {
             ));
         }
         Ok(())
+    }
+}
+
+/// Each publish that the drive store holds; none where it answers absent, as
+/// it does until a first one is recorded.
+fn recorded(world: &World) -> Vec<Publish> {
+    match world.fakes.drive_store.published(None) {
+        Err(SeamError::Absent(_)) => Vec::new(),
+        held => held.unwrap(),
     }
 }
 
@@ -203,7 +212,7 @@ fn release_of_a_landing_as_last_fetched_is_unreadable_in_its_words() {
     assert!(not.what.contains("the newest landing of main"), "{not:?}");
     assert_eq!(released.follow, []);
     assert_eq!(caller.acts(), [""; 0], "an act was begun");
-    assert_eq!(world.fakes.drive_store.published(None).unwrap(), []);
+    assert_eq!(recorded(&world), []);
 }
 
 #[test]
@@ -280,7 +289,7 @@ fn release_started_again_makes_the_move_that_failed() {
 
     let second = released(&world);
     assert_eq!(answer(&second, "lib"), answer(&first, "lib"));
-    assert_eq!(world.fakes.drive_store.published(None).unwrap().len(), 1);
+    assert_eq!(recorded(&world).len(), 1);
     assert!(moved(on_version(&second, &beta())), "{second:?}");
     let (_, index) = version_of(answer(&second, "lib").as_ref().unwrap());
     assert_eq!(named(&world).as_ref(), Some(index));
@@ -324,7 +333,7 @@ fn release_started_twice_publishes_and_moves_once() {
         "{second:?}"
     );
     assert_eq!(world.shared.tags(None), tags);
-    assert_eq!(world.fakes.drive_store.published(None).unwrap().len(), 1);
+    assert_eq!(recorded(&world).len(), 1);
     assert_eq!(chain(&world).len(), 1);
     assert_eq!(world.fakes.drive_store.refusals_recorded(), []);
 }
@@ -431,6 +440,6 @@ fn release_that_its_caller_refuses_publishes_and_moves_nothing() {
     let released = released_by(&world, &refusing);
     assert!(released.publish.is_err(), "{released:?}");
     assert_eq!(released.follow, []);
-    assert_eq!(world.fakes.drive_store.published(None).unwrap(), []);
+    assert_eq!(recorded(&world), []);
     assert_eq!(chain(&world), []);
 }
