@@ -629,6 +629,8 @@ fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
     site.repo().commit("feat: the site and its adapter");
     site.repo().push();
     site.drive_store().append(&beta, moved, None).unwrap();
+    // An apply reads a layout and makes none, and this host published nothing.
+    Layout::create(site.home.join(".local/share/timber/layout")).unwrap();
     let (code, refused) = site.timber(&["apply", "unasked", "--json"]);
     assert_ne!(code, Some(0), "{refused}");
     assert_eq!(refused["error"]["kind"], "refused", "{refused}");
