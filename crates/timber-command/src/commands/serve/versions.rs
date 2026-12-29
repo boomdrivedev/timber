@@ -282,9 +282,9 @@ mod tests {
         LandingOp, StoreOp, Times,
     };
     use timber_seams::{
-        AgentRules, Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind,
-        DeclaredInstallation, Envelope, InstallationName, InstallationReport, NamedSigner, Record,
-        Required, Revision, Signer as _, SignerId, Store, Stores, Version,
+        AgentRules, Approvers, Audience, ChannelId, ChannelName, ClaimKind, DeclaredInstallation,
+        Envelope, InstallationName, InstallationReport, NamedSigner, Record, Required, Revision,
+        Signer as _, SignerId, Store, Stores, Version,
     };
 
     use super::super::drive_store::tests::attached;
@@ -754,13 +754,7 @@ mod tests {
         };
         let theirs = FakeSigner::new();
         theirs.hold(&deployer);
-        let claim = Claim {
-            subject: index(2),
-            kind: ClaimKind::Report,
-            revision: app.head().clone(),
-            build: None,
-            body: serde_json::to_value(&report).unwrap(),
-        };
+        let claim = report.claim(app.head().clone());
         let envelope = theirs.sign(&claim, &deployer).unwrap();
         app.fakes.store.attach(&index(2), &envelope).unwrap();
         hosting.record(

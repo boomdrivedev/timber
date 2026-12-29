@@ -70,12 +70,23 @@ fn claim(kind: ClaimKind) -> Claim {
         };
         return link.claim();
     }
+    // A build record of timber's own type, since another builder's is asked
+    // no name.
+    let body = match kind {
+        ClaimKind::Provenance => json!({
+            "buildDefinition": {
+                "buildType": OUTPUT_BUILD,
+                "resolvedDependencies": [timber_seams::catalogue::source(&revision)],
+            },
+        }),
+        _ => json!({}),
+    };
     Claim {
         subject: index(),
         kind,
         revision,
         build: None,
-        body: json!({}),
+        body,
     }
 }
 

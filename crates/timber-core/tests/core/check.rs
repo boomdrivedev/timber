@@ -4494,7 +4494,7 @@ fn claim_form_counts_no_summary_of_another_policy() {
             &json!({
                 "verificationResult": "PASSED",
                 "policy": { "uri": "https://example.com/policy" },
-                "https://timber.dev/rebuild/v1": { "revision": world.head },
+                "https://timber.dev/rebuild/v1": { "repository": crate::world::APP, "revision": world.head },
             }),
         );
     }

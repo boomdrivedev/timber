@@ -5,7 +5,6 @@
 //! a key service's signature made here with a P-256 key.
 
 use p256::ecdsa::signature::Signer as _;
-use serde_json::json;
 use timber_seams::{
     Branch, BuildId, Cause, ChannelName, Check, ClaimKind, Outcome, PromotionPolicy, Ran,
     Signature, SignerId, Unbuilt, IN_TOTO,
@@ -371,14 +370,8 @@ fn a_verdict_under_a_key_services_key_is_unreadable_naming_the_key() {
     world.signer.not_read(GATE);
     let one = world.publishes("0.1.0", 1);
     let build = BuildId::new("build of 0.1.0");
-    let payload = Claim {
-        subject: Digest::of(build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: one.revision.clone(),
-        build: Some(build.clone()),
-        body: json!({ "check": "cli:test", "outcome": "pass" }),
-    }
-    .payload();
+    let passed = [("cli:test", Outcome::Pass)];
+    let payload = timber_fakes::form::ran(one.revision.as_str(), build.as_str(), &passed);
     let key = p256::ecdsa::SigningKey::from_bytes(&[7; 32].into()).unwrap();
     let sig: p256::ecdsa::Signature = key.sign(&pae(IN_TOTO, &payload));
     let envelope = Envelope::signed(
@@ -652,16 +645,21 @@ fn names_that_a_follower_counts_the_publishers_own_check_counts() {
     at(&world, SITE);
     let fourth = moved_later(&mut world, &two, (&third, &one));
 
-    let root = RepositoryName {
+    // The store holds the first move under the name of its day.
+    let [store, shop] = ["store", "shop"].map(|name| RepositoryName {
         owner: "acme".into(),
-        name: "shop".into(),
-    };
+        name: name.into(),
+    });
     let moves = &world.records.moves;
     let own = Own::of((
         || Ok(Address::parse(super::super::world::SHOP)),
         || {
             Ok(Taken::of(moves.iter().map(|envelope| Took {
-                root: &root,
+                root: if envelope.digest() == first {
+                    &store
+                } else {
+                    &shop
+                },
                 kind: ClaimKind::Promotion,
                 envelope,
             })))
@@ -698,6 +696,6 @@ fn names_that_a_follower_counts_the_publishers_own_check_counts() {
     }
     assert_eq!(
         told,
-        [(true, true), (true, true), (true, true), (false, false)]
+        [(true, false), (true, true), (true, false), (false, false)]
     );
 }

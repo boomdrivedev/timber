@@ -7,39 +7,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::json;
-
-use crate::world;
+use crate::world::{self, verdict_at};
 use timber_core::{named_in, LostResult, NamedLanding};
-use timber_fakes::{FakeLanding, FakeSigner, FakeStore, Fault, LandingOp, Times, NOW};
+use timber_fakes::{FakeLanding, FakeStore, Fault, LandingOp, Times, NOW};
 use timber_seams::{
-    utc, Branch, BuildId, Check, Claim, ClaimKind, Digest, LandedResult, LandedResults, Outcome,
-    Revision, Seam, SeamError, Signer, SignerId, Source, Verdict,
+    utc, Branch, BuildId, Digest, LandedResult, LandedResults, Outcome, Revision, Seam, SeamError,
+    Source, Verdict,
 };
 
 /// A verdict of `test` on `build` at `revision`, signed as the landing
 /// signs.
 fn verdict(revision: &Revision, build: &str, outcome: Outcome) -> Verdict {
-    let id = SignerId::new("landing");
-    let theirs = FakeSigner::new();
-    theirs.hold(&id);
-    let claim = Claim {
-        subject: Digest::of(build.as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: revision.clone(),
-        build: Some(BuildId::new(build)),
-        body: json!({ "check": "test", "outcome": outcome }),
-    };
-    Verdict {
-        check: Check::new("test"),
-        build: BuildId::new(build),
-        outcome,
-        signer: id.clone(),
-        envelope: theirs.sign(&claim, &id).unwrap(),
-        found: format!("the fake landing's record of test on {build}"),
-        files: Vec::new(),
-        replays: vec![],
-    }
+    let build = BuildId::new(build);
+    verdict_at(revision, &[("test", outcome)], &build, "landing").remove(0)
 }
 
 /// Each build of `names`, no file named for it.

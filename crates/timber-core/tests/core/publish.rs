@@ -3157,8 +3157,13 @@ fn at(address: &str) -> timber_seams::NamedRepository {
 fn names_signed_for_two_components_of_one_landing_tell_them_apart() {
     let world = World::new();
     layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    let revision = world.next_touching("feat: both grow", &["crates/lib", "site"]);
     for component in ["lib", "web"] {
-        let published = world.publish_one(&world.ask_for(component)).unwrap();
+        let ask = Ask {
+            revision: revision.clone(),
+            ..world.ask_for(component)
+        };
+        let published = world.publish_one(&ask).unwrap();
         let claims = claims_held(&world, &published);
         for kind in [
             ClaimKind::Provenance,

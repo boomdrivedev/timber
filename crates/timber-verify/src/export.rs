@@ -1563,12 +1563,21 @@ mod tests {
         let fake = FakeSigner::new();
         let id = SignerId::new(signer);
         fake.hold(&id);
-        let claim = Claim {
-            subject: index.clone(),
-            kind,
-            revision: Revision::new("4f2a9c1"),
-            build: None,
-            body: json!({"of": index}),
+        let revision = Revision::new("4f2a9c1");
+        let claim = match kind {
+            ClaimKind::Link => timber_seams::Link {
+                index: index.clone(),
+                revision,
+                verdicts: vec![],
+            }
+            .claim(),
+            _ => Claim {
+                subject: index.clone(),
+                kind,
+                revision,
+                build: None,
+                body: json!({"of": index}),
+            },
         };
         fake.sign(&claim, &id).unwrap()
     }

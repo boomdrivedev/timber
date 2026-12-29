@@ -3,7 +3,7 @@
 
 use p256::ecdsa::signature::Signer as _;
 use timber_seams::{
-    Address, Asker, Cause, Misnamed, Signature, TestOutcome, TestResult, Why, IN_TOTO,
+    Address, Asker, Cause, Misnamed, Origin, Signature, TestOutcome, TestResult, Why, IN_TOTO,
 };
 
 use super::*;
@@ -511,7 +511,12 @@ fn unshown_key_of_a_key_service_is_named_and_the_move_does_not_count() {
     );
     let one = case.world.accepted("1.0.0", 1);
     let promotion = case.world.promotion("beta", &one, None);
-    let payload = promotion.claim(one.revision.clone()).payload();
+    let origin = Origin {
+        address: Address::parse(case.repository),
+        branch: None,
+    };
+    let claim = promotion.claim(one.revision.clone()).naming(&origin, None);
+    let payload = claim.payload();
     let key = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
     let sig: p256::ecdsa::Signature = key.sign(&payload);
     case.world.records.moves.push(Envelope::signed(

@@ -1585,7 +1585,7 @@ pub(crate) fn reported_converged(
         index,
         signer,
         timber_seams::ClaimKind::Report,
-        serde_json::to_value(&report).unwrap(),
+        report.claim(world.head.clone()).body,
     );
     world
         .fakes

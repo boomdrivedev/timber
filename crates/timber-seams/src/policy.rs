@@ -1551,7 +1551,7 @@ mod tests {
         let read: Required = serde_json::from_value(json!({
             "layout": { "claims": [
                 { "kind": "verdict", "check": "test", "signers": [] },
-                { "kind": "acceptance", "check": null, "signers": [] },
+                { "kind": "provenance", "check": null, "signers": [] },
             ] }
         }))
         .unwrap();

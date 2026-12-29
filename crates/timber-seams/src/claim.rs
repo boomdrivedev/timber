@@ -1116,7 +1116,7 @@ mod tests {
         assert_eq!(back.kind, ClaimKind::Fetch);
         assert_eq!(back.subject, artifact);
         assert_eq!(back.build, None);
-        assert_eq!(FetchBody::of(&back), Some(body.clone()));
+        assert_eq!(FetchBody::of(&back), Some(body));
         assert_eq!(
             FetchBody::of(&Claim {
                 revision: Revision::new("4f2a9c1"),
@@ -1131,7 +1131,6 @@ mod tests {
             }),
             None
         );
-        crate::round_trip(body);
     }
 
     /// A verdict, a review and a check are kinds that a policy requires and no

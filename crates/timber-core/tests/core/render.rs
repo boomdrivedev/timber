@@ -266,12 +266,7 @@ fn promoted_as(
         },
         at: 1_793_000_000,
     };
-    signed_on(
-        theirs,
-        (index, ClaimKind::Promotion),
-        serde_json::to_value(&promotion).unwrap(),
-        signer,
-    )
+    claim_on(theirs, &promotion.claim(released()), signer)
 }
 
 /// The component that the index `located` names is of.

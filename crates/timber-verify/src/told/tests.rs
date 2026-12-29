@@ -312,7 +312,7 @@ fn tell_counts_a_claim_only_on_the_subject_that_its_statement_names() {
             kind,
             revision: revision(),
             build: None,
-            body: json!({}),
+            body: json!({ "repository": null }),
         };
         let envelope = sealed(&key, NAMESPACE, claim.payload());
         let listed = [NamedSigner {

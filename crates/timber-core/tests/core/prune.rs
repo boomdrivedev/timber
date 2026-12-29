@@ -9,16 +9,15 @@
 //! suite's scenario.
 
 use crate::common::Fixture;
-use crate::world::{file_in, line, misspelled, passed, result_in, signed_run, World};
+use crate::world::{file_in, line, misspelled, passed, result_in, signed_run, verdict_at, World};
 use proptest::prelude::*;
 use serde_json::json;
 use timber_core::{cache_name, cache_name_at, prune, Fate, LineUnread, LostResult, PruneAsk};
-use timber_fakes::{FakeSigner, FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
+use timber_fakes::{FakeStore, Fakes, Fault, LandingOp, PolicyOp, StoreOp, Times};
 use timber_seams::{
-    result_name, Branch, BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName,
-    Envelope, Held, Keeping, LandedResult, LandedResults, Manifest, Name, NewestLanding, Outcome,
-    Pushed, Put, Revision, Seam, SeamError, SeamResult, Signer, SignerId, Source, Store,
-    TargetProfile, UnreadLine, Verdict, Version, Why,
+    result_name, utc, Branch, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Keeping,
+    LandedResult, LandedResults, Manifest, Name, NewestLanding, Outcome, Pushed, Put, Revision,
+    Seam, SeamError, SeamResult, Source, Store, TargetProfile, UnreadLine, Verdict, Version, Why,
 };
 
 /// The moment every prune here runs at.
@@ -108,26 +107,7 @@ fn namer() -> impl Strategy<Value = Option<&'static str>> {
 /// A passing verdict of `test` on `build` at `revision`, signed as the
 /// landing signs.
 fn passing(revision: &Revision, build: &BuildId) -> Verdict {
-    let id = SignerId::new("landing");
-    let theirs = FakeSigner::new();
-    theirs.hold(&id);
-    let claim = Claim {
-        subject: Digest::of(build.as_str().as_bytes()),
-        kind: ClaimKind::Verdict,
-        revision: revision.clone(),
-        build: Some(build.clone()),
-        body: json!({ "check": "test", "outcome": Outcome::Pass }),
-    };
-    Verdict {
-        check: Check::new("test"),
-        build: build.clone(),
-        outcome: Outcome::Pass,
-        signer: id.clone(),
-        envelope: theirs.sign(&claim, &id).unwrap(),
-        found: format!("the fake landing's record of test on {build}"),
-        files: Vec::new(),
-        replays: vec![],
-    }
+    verdict_at(revision, &[("test", Outcome::Pass)], build, "landing").remove(0)
 }
 
 fn keep() -> impl Strategy<Value = Keep> {
@@ -833,7 +813,10 @@ fn a_result_pushed_again_since_the_listing_stays() {
     };
     assert_eq!(fate(&pruned, &result), again);
     let json = serde_json::to_value(&again).unwrap();
-    assert_eq!(json, json!({ "fate": "pushed_again", "pushed": AGAIN }));
+    assert_eq!(
+        json,
+        json!({ "fate": "pushed_again", "pushed_at": utc(AGAIN) })
+    );
     assert!(world.fakes.store.resolve(&result).is_ok());
     assert!(world.fakes.store.resolve(&file).is_err());
 }

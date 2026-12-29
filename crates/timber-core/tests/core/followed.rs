@@ -252,6 +252,7 @@ impl Publisher {
             policy = policy.replace(workflow, "ssh = \"ssh-ed25519 BBBB\"");
         }
         let mut world = World::with_declared(&policy, world::declarations_of(world::POLICY));
+        world.is_at(Some("https://github.com/acme/shop"));
         world.fakes.target(&TargetProfile::new("fake"));
         let publisher = Publisher {
             store: AsARegistry {

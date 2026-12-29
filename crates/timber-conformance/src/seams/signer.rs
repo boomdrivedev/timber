@@ -8,8 +8,8 @@
 
 use serde_json::json;
 use timber_seams::{
-    catalogue, Claim, ClaimKind, Digest, Envelope, Made, Member, NamedSigner, Ran, Revision, Seam,
-    SeamError, SignedAs, Signer, SignerId, Why,
+    catalogue, Claim, ClaimKind, Digest, Envelope, Made, Member, NamedSigner, Origin, Ran,
+    Revision, Seam, SeamError, SignedAs, Signer, SignerId, Why,
 };
 
 use crate::seams::{absent, unreadable};
@@ -174,11 +174,13 @@ fn claim(says: &str) -> Claim {
         build: None,
         body: json!({
             "buildDefinition": {
+                "buildType": "https://example.com/build/v1",
                 "resolvedDependencies": [catalogue::source(&Revision::new(REVISION))],
             },
             "says": says,
         }),
     }
+    .naming(&Origin::NONE, None)
 }
 
 fn signed(rig: &dyn SignerRig) -> Envelope {

@@ -613,13 +613,13 @@ fn a_landed_revision_published(world: &FakeWorld) {
         panic!("the layout policy was not attached next to the index: {writes:?}")
     };
     let policy = Claim::from_envelope(envelope).expect("a claim of timber's form");
+    // Beside the policy, the claim names its repository and its component.
+    let mut body = layout_policy_body(&required);
+    body["repository"] = serde_json::json!("https://github.com/acme/app");
+    body["component"] = serde_json::json!(REPOSITORY_COMPONENT);
     assert_eq!(
         (subject, policy.kind, &policy.body),
-        (
-            index,
-            ClaimKind::LayoutPolicy,
-            &layout_policy_body(&required)
-        ),
+        (index, ClaimKind::LayoutPolicy, &body),
         "another claim was attached next to the index"
     );
     let Some(Write::Attach { subject, envelope }) = writes.get(at + 2) else {

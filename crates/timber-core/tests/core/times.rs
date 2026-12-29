@@ -104,9 +104,9 @@ fn time_form_of_a_versions_entry_is_text_under_each_name() {
 }
 
 /// The move a member is asked to sign shows its moment as text, and the
-/// claim, whose bytes the statement holds, keeps it in seconds.
+/// claim, whose bytes the statement holds, names it `at`, as text too.
 #[test]
-fn time_form_of_a_move_to_sign_is_text_and_its_claim_keeps_seconds() {
+fn time_form_of_a_move_to_sign_is_text_and_so_is_its_claims() {
     let promotion::Two { world, .. } = promotion::two();
     let answer = promotion::asked(&world, &promotion::ask(promotion::to("0.1.0")));
     let mut json = answer_json(&answer);
@@ -116,12 +116,7 @@ fn time_form_of_a_move_to_sign_is_text_and_its_claim_keeps_seconds() {
     assert!(value["promotion"].get("at").is_none());
     assert_eq!(times(&json), names(["moved_at"]), "{json}");
     let signed: Value = serde_json::from_str(statement["payload"].as_str().unwrap()).unwrap();
-    assert!(
-        signed
-            .to_string()
-            .contains(&format!("\"at\":{}", promotion::AT)),
-        "{signed}"
-    );
+    assert_eq!(signed["predicate"]["at"], utc(promotion::AT), "{signed}");
     assert!(!signed.to_string().contains("moved_at"), "{signed}");
 }
 

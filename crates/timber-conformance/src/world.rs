@@ -1125,7 +1125,7 @@ impl FakeWorld {
     /// commit it was built from, and nothing else.
     pub fn built(&self) -> Value {
         let source = catalogue::source(&self.start);
-        json!({ "buildDefinition": { "resolvedDependencies": [source] } })
+        json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [source] } })
     }
 
     /// The body of a promotion of `beta` to `version` at `index`, naming
@@ -1153,7 +1153,7 @@ impl FakeWorld {
             },
             at: PROMOTED,
         };
-        serde_json::to_value(&promotion).expect("a promotion is plain data")
+        promotion.claim(self.start.clone()).body
     }
 
     /// The component that `index` is of, which a move to it names; that of a

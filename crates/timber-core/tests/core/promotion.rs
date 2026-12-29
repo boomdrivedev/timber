@@ -3160,6 +3160,7 @@ fn names_of_the_policys_move_hold_the_address() {
     let Two { world, .. } = two();
     world.fakes.policy.auto(&stable(), false);
     let gate = SignerId::new(GATE);
+    world.fakes.signer.in_run(&gate, Some(&world.main));
     world.fakes.signer.hold(&gate);
     follow_publish(
         &world.fakes.seams(),
