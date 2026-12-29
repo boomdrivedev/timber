@@ -365,8 +365,8 @@ policy.
 
 The store's tables SHALL keep a row of `policies` for each `Declared`
 event, by its sequence, naming the repository, the branch, the
-revision, the installations and channels as the event holds them, and
-the moment, so the repository's newest policy event is its row of the
+revision, the installations, the channels and the changes that wait as
+the event holds them, and the moment, so the repository's newest policy event is its row of the
 greatest sequence.
 
 #### Scenario: Two policies of one repository
@@ -504,6 +504,64 @@ read a `machine` with no `ci` beside it.
 
 - **WHEN** the store holds a `v1.Declared` event whose `srv` has `runs` `{ "kind": "timber/apply", "machine": "macos-15" }`
 - **THEN** the drive store's policies are unreadable, saying that an installation's runs name a machine with no `ci` beside it
+
+### Requirement: A Declared event names each line of the policy that waits
+
+Each entry of a `Declared` event's `waits` SHALL be a change of one channel
+or one installation that waits for an approver's signature
+(`a-changed-policy-counts-once-an-approver-signs-it`), naming the
+revision that counts for it, its lines and the teams that may sign it. A
+publish SHALL write no `waits`, since timber does not compare a landed
+policy with the counted one yet.
+
+#### Scenario: A channel that a merge lets move on its own
+
+- **WHEN** a policy is recorded whose `stable` of `shop` waits with `channels.stable.policy` changed from `manual` to `auto`, which `@owners` may sign
+- **THEN** its `v1.Declared` event holds in `waits` the `channel` `stable` with `changes` `[{ "key": ["channels", "stable", "policy"], "from": "manual", "to": "auto" }]` and `may_sign` `["@owners"]`, and no `installation`
+
+#### Scenario: A policy whose waiting changes alone differ
+
+- **WHEN** a policy is recorded that declares what the newest one does, and nothing waits any more
+- **THEN** the store holds one more `v1.Declared` event, with no `waits`
+
+#### Scenario: A new installation
+
+- **WHEN** a policy is recorded whose new installation `preview` waits
+- **THEN** its `v1.Declared` event holds in `waits` the `installation` `preview` with one line, the key `["installations", "preview"]`, its whole table as `to` and no `from`
+
+### Requirement: A line that waits gives its key and its values
+
+Each line of a waiting change SHALL give its `key` in the policy file, from
+the file's top, one name an entry, and at least one of `from`, the counted
+policy's value, and `to`, the landed one's. Each SHALL be the file's own
+value as JSON, or the digest of a file that the policy names.
+
+#### Scenario: A root's file that changed
+
+- **WHEN** a policy is recorded whose `stable` waits with another file as the `trusted_root` of the root `acme`
+- **THEN** the line's `key` is `["roots", "acme", "trusted_root"]`, and its `from` and `to` are the two files' digests
+
+### Requirement: The drive store holds what the schema of waits cannot say
+
+The drive store SHALL write no waiting change with a null value. It SHALL
+answer the policies as unreadable where an event's change names both or
+neither of `channel` and `installation`, or has a line with neither `from`
+nor `to`. A null beside a value reads as left out.
+
+#### Scenario: A change of both a channel and an installation
+
+- **WHEN** the store holds a `v1.Declared` event with a change that names `channel` and `installation`
+- **THEN** the drive store's policies are unreadable, saying that a change names not exactly one of them
+
+#### Scenario: A line with no value
+
+- **WHEN** the store holds a `v1.Declared` event with a line that has neither `from` nor `to`
+- **THEN** the drive store's policies are unreadable, saying that a line has neither
+
+#### Scenario: A line whose value is null
+
+- **WHEN** the drive store is given a policy with a waiting line whose `to` is null
+- **THEN** it writes no event, saying that a line's value is null
 
 ### Requirement: Each event names an installation by one key
 

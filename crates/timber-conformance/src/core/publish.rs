@@ -1867,6 +1867,7 @@ fn a_landings_policy_recorded(world: &FakeWorld) {
         revision: world.head.clone(),
         installations: vec![srv_named()],
         channels: vec![],
+        waits: vec![],
     };
     assert_eq!(
         world.records_given(),

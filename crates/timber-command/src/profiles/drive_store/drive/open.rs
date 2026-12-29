@@ -125,7 +125,10 @@ pub fn spoken() -> Spoken {
 /// each event of the store: a long name with a digit there is no
 /// secret, and only a path under a home, a temporary folder or a volume is
 /// one. Each envelope, statement and signature is among them, since its base64 is
-/// a long run too.
+/// a long run too. A line that waits holds a value of the policy file whole,
+/// which is named down to four parts within it, as deep as a new channel's
+/// `require/0/signers/0`; a text deeper than that is held to each form of
+/// secret.
 const REPOSITORY_NAMES: &[(&str, &str)] = &[
     ("v1.ApplyStarted", "/component"),
     ("v1.ApplyStarted", "/installation"),
@@ -156,8 +159,18 @@ const REPOSITORY_NAMES: &[(&str, &str)] = &[
     ("v1.Declared", "/channels/*/require/*/signers/*"),
     ("v1.Declared", "/waits/*/component"),
     ("v1.Declared", "/waits/*/channel"),
-    ("v1.Declared", "/waits/*/adds/*"),
-    ("v1.Declared", "/waits/*/removes/*"),
+    ("v1.Declared", "/waits/*/installation"),
+    ("v1.Declared", "/waits/*/changes/*/key/*"),
+    ("v1.Declared", "/waits/*/changes/*/from"),
+    ("v1.Declared", "/waits/*/changes/*/from/*"),
+    ("v1.Declared", "/waits/*/changes/*/from/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/from/*/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/from/*/*/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/to"),
+    ("v1.Declared", "/waits/*/changes/*/to/*"),
+    ("v1.Declared", "/waits/*/changes/*/to/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/to/*/*/*"),
+    ("v1.Declared", "/waits/*/changes/*/to/*/*/*/*"),
     ("v1.Declared", "/waits/*/may_sign/*"),
     ("v1.Declared", "/withdrawn/*/component"),
     ("v1.Declared", "/withdrawn/*/version"),
@@ -590,6 +603,7 @@ pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("revision"))
         .column(Column::json("installations"))
         .column(Column::json("channels"))
+        .column(Column::json("waits"))
         .column(Column::text("at"))
 });
 
@@ -653,6 +667,7 @@ pub fn schema() -> SchemaBuilder {
                     ("revision", json!(e.revision.0)),
                     ("installations", json!(e.installations)),
                     ("channels", json!(e.channels)),
+                    ("waits", json!(e.waits)),
                     ("at", json!(e.at)),
                 ],
             )

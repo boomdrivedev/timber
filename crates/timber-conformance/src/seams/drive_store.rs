@@ -885,6 +885,7 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
             agents: AgentRules::default(),
         }],
         channels: declared,
+        waits: vec![],
     }
 }
 

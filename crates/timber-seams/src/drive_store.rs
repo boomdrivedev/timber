@@ -13,6 +13,7 @@
 //! (a-refused-push-waits-on-its-copy-and-is-shown).
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::domain::{Root, Tree};
 use crate::keys::Place;
@@ -388,16 +389,67 @@ pub struct ActRefused {
 /// The policy a landed revision declares, as the publish of the landing
 /// hands it to the drive store: the branch and the revision, each installation
 /// the policy declares and each channel in force, in the order the
-/// policy answers them (timbers-records-are-events-of-its-store-for-each-drive).
-/// It carries no target's settings and acts on nothing: an apply reads
-/// the policy from the landed revision
-/// (the-policy-is-read-from-a-landed-revision).
+/// policy answers them (timbers-records-are-events-of-its-store-for-each-drive),
+/// and each change of the policy that waits for an approver's signature, the
+/// channels' first and then the installations'
+/// (a-changed-policy-counts-once-an-approver-signs-it). It carries no
+/// target's settings and acts on nothing: an apply reads the policy from the
+/// landed revision (the-policy-is-read-from-a-landed-revision).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeclaredPolicy {
     pub branch: Branch,
     pub revision: Revision,
     pub installations: Vec<PolicyInstallation>,
     pub channels: Vec<PolicyChannel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<WaitingChange>,
+}
+
+/// A change of the policy that waits for an approver's signature: the one
+/// channel or installation of `component` that it is of, the revision whose
+/// policy counts for it, each line that waits, and the teams that may sign
+/// it, the counted policy's approvers of the channel, or of the channel that
+/// the installation follows, none where it names none
+/// (a-changed-policy-counts-once-an-approver-signs-it). A line that several
+/// use, such as a signer, stands in the change of each.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingChange {
+    pub component: ComponentName,
+    #[serde(flatten)]
+    pub of: ChangeOf,
+    pub counted: Revision,
+    pub changes: Vec<WaitingLine>,
+    pub may_sign: Vec<Team>,
+}
+
+/// What a waiting change is of: a channel or an installation, exactly one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeOf {
+    Channel(ChannelName),
+    Installation(InstallationName),
+}
+
+/// A line of the policy file that waits: where it stands, from the file's
+/// top, one name an entry as the file writes them, the deepest key whose
+/// value differs, and its values.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingLine {
+    pub key: Vec<String>,
+    #[serde(flatten)]
+    pub values: LineValues,
+}
+
+/// A line's value in the counted policy, `from`, and in the landed one,
+/// `to`, so at least one stands: each the file's own value as JSON, a list
+/// or a table whole and never null, or the digest of a file that the policy
+/// names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LineValues {
+    Changed { from: Value, to: Value },
+    Gone { from: Value },
+    New { to: Value },
 }
 
 /// An installation of a declared policy: its component, the channel it
@@ -497,8 +549,9 @@ impl DeclaredPolicy {
     /// policy, `acceptance`, the claims each version requires, and then
     /// the claims of its own policy, which `policy_for` answers, and each
     /// team its policy names as its approvers
-    /// (a-stores-gate-records-use-the-gates-words). A given held off is
-    /// not in force and is left out. The first answer of `policy_for` that
+    /// (a-stores-gate-records-use-the-gates-words). It names no change that
+    /// waits, since timber does not compare the landed policy with the
+    /// counted one yet. A given held off is not in force and is left out. The first answer of `policy_for` that
     /// is no policy is the answer.
     pub fn of(
         branch: Branch,
@@ -549,19 +602,23 @@ impl DeclaredPolicy {
                 })
                 .collect(),
             channels,
+            waits: vec![],
         })
     }
 
     /// Whether `other` declares the same installations and channels as
-    /// this policy; the branch and the revision are not compared.
+    /// this policy, and the same changes wait; the branch and the revision
+    /// are not compared.
     pub fn declares_the_same(&self, other: &DeclaredPolicy) -> bool {
-        self.installations == other.installations && self.channels == other.channels
+        self.installations == other.installations
+            && self.channels == other.channels
+            && self.waits == other.waits
     }
 
-    /// Whether the policy declares no installation and no channel, which
-    /// a drive store holding no policy takes as the one it holds.
+    /// Whether the policy declares no installation and no channel, and no
+    /// change waits, which a drive store holding no policy takes as the one it holds.
     pub fn declares_nothing(&self) -> bool {
-        self.installations.is_empty() && self.channels.is_empty()
+        self.installations.is_empty() && self.channels.is_empty() && self.waits.is_empty()
     }
 }
 
@@ -1445,6 +1502,7 @@ mod tests {
                 agents: AgentRules::default(),
             }],
             channels: vec![],
+            waits: vec![],
         };
         let written =
             serde_json::to_value(Record::Policy(at(Some("https://srv.acme.example")))).unwrap();

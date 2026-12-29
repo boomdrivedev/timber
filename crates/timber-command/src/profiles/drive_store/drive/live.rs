@@ -49,13 +49,14 @@ use serde_json::{Map, Value};
 use timber_seams::domain::{Root, Tree};
 use timber_seams::keys::Place;
 use timber_seams::{
-    utc, utc_seconds, AccessTime, Act, ActRefused, AgentRules, AppliedBy, Branch, Chain, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest,
-    Ecosystem, EcosystemName, Envelope, HeldReport, HeldReports, HeldSignedPolicies,
-    InstallationAddress, InstallationName, NotesFrom, Placed, PolicyChannel, PolicyClaim,
-    PolicyInstallation, Promotion, PromotionPolicy, Publish, PushRefusal, Read, Record,
-    RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy, SignerId, SoakTime,
-    Source, StoreSync, Suite, SyncFailure, Team, Version, VersionNotes, VersionOutput, Why,
+    utc, utc_seconds, AccessTime, Act, ActRefused, AgentRules, AppliedBy, Branch, Chain, ChangeOf,
+    ChannelId, ChannelName, Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy,
+    Digest, Ecosystem, EcosystemName, Envelope, HeldReport, HeldReports, HeldSignedPolicies,
+    InstallationAddress, InstallationName, LineValues, NotesFrom, Placed, PolicyChannel,
+    PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish, PushRefusal, Read,
+    Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy, SignerId,
+    SoakTime, Source, StoreSync, Suite, SyncFailure, Team, Version, VersionNotes, VersionOutput,
+    WaitingChange, WaitingLine, Why,
 };
 use timber_seams::{Taken, Took};
 use timber_verify::export::{self, chain_of, Document, TreeHash};
@@ -1171,7 +1172,7 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
 /// from and the installations its followers see, each left out where there
 /// is none, and its gate in the gate's words, its `policy`, its `require` and its
 /// `approvers`, the teams its policy names, the two lists empty where
-/// there are none
+/// there are none, and each change that waits
 /// (a-stores-gate-records-use-the-gates-words,
 /// every-gate-names-its-approvers-as-members).
 fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> Result<v1::Declared, String> {
@@ -1222,7 +1223,11 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> Result<v1::Declar
             })
             .collect::<Result<_, String>>()?,
         channels,
-        waits: vec![],
+        waits: policy
+            .waits
+            .iter()
+            .map(change_written)
+            .collect::<Result<_, _>>()?,
         withdrawn: vec![],
         statement: None,
         at: utc(now()),
@@ -1445,6 +1450,88 @@ fn runs_written(
     Ok(Some(runs))
 }
 
+/// Why a change that waits is neither written nor read, each a rule that the
+/// store's schema cannot say.
+const CHANGE_OF_NOT_ONE: &str =
+    "a change of the policy that waits names not exactly one of channel and installation";
+const LINE_WITH_NO_VALUE: &str =
+    "a change of the policy that waits holds a line with neither from nor to";
+const LINE_WITH_NULL: &str = "a change of the policy that waits holds a line whose value is null";
+
+/// A change of the policy that waits as the event writes it
+/// (a-changed-policy-counts-once-an-approver-signs-it). A line whose value
+/// is null is refused: a policy file holds none.
+fn change_written(change: &WaitingChange) -> Result<v1::DeclaredWaitsItem, String> {
+    let (channel, installation) = match &change.of {
+        ChangeOf::Channel(name) => (Some(v1::Channel(name.to_string())), None),
+        ChangeOf::Installation(name) => (None, Some(v1::Installation(name.to_string()))),
+    };
+    let changes = change
+        .changes
+        .iter()
+        .map(|line| {
+            let (from, to) = match &line.values {
+                LineValues::Changed { from, to } => (Some(from), Some(to)),
+                LineValues::Gone { from } => (Some(from), None),
+                LineValues::New { to } => (None, Some(to)),
+            };
+            if from.into_iter().chain(to).any(Value::is_null) {
+                return Err(LINE_WITH_NULL.to_string());
+            }
+            Ok(v1::DeclaredWaitsItemChangesItem {
+                key: line.key.clone(),
+                from: from.cloned(),
+                to: to.cloned(),
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(v1::DeclaredWaitsItem {
+        component: v1::Component(change.component.to_string()),
+        channel,
+        installation,
+        counted: v1::Revision(change.counted.to_string()),
+        changes,
+        may_sign: teams_written(&change.may_sign),
+    })
+}
+
+/// A change that waits read back from the event, or why it does not read:
+/// the store takes one that names both or neither of a channel and an
+/// installation, or a line with no value. A null beside a value reads as
+/// left out, since the event's generated type holds the two alike.
+fn change_read(written: &v1::DeclaredWaitsItem) -> Result<WaitingChange, String> {
+    let of = match (&written.channel, &written.installation) {
+        (Some(channel), None) => ChangeOf::Channel(ChannelName::new(channel.0.as_str())),
+        (None, Some(installation)) => {
+            ChangeOf::Installation(InstallationName::new(installation.0.as_str()))
+        }
+        _ => return Err(CHANGE_OF_NOT_ONE.into()),
+    };
+    let changes = written
+        .changes
+        .iter()
+        .map(|line| {
+            let values = match (line.from.clone(), line.to.clone()) {
+                (Some(from), Some(to)) => LineValues::Changed { from, to },
+                (Some(from), None) => LineValues::Gone { from },
+                (None, Some(to)) => LineValues::New { to },
+                (None, None) => return Err(LINE_WITH_NO_VALUE.to_string()),
+            };
+            Ok(WaitingLine {
+                key: line.key.clone(),
+                values,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(WaitingChange {
+        component: ComponentName::new(written.component.0.as_str()),
+        of,
+        counted: Revision::new(written.counted.0.as_str()),
+        changes,
+        may_sign: teams_read(&written.may_sign),
+    })
+}
+
 /// Why `runs` with a machine and no `ci` is neither written nor read.
 const MACHINE_ALONE: &str = "an installation's runs name a machine with no ci beside it";
 
@@ -1486,11 +1573,12 @@ fn json_column<T: serde::de::DeserializeOwned>(
 }
 
 /// The policy a row of `policies` holds: each installation with what runs
-/// it, its address and its rules for an agent's act, and each channel with
-/// its gate, a part that the event leaves out read as none.
+/// it, its address and its rules for an agent's act, each channel with
+/// its gate, and each change that waits, a part that the event leaves out read as none.
 fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
     let installations: Vec<v1::DeclaredInstallationsItem> = json_column(row, "installations")?;
     let channels: Vec<v1::DeclaredChannelsItem> = json_column(row, "channels")?;
+    let waits: Vec<v1::DeclaredWaitsItem> = json_column(row, "waits")?;
     Ok(DeclaredPolicy {
         branch: Branch::new(text_of(row, "branch")?),
         revision: Revision::new(text_of(row, "revision")?),
@@ -1538,6 +1626,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                 })
             })
             .collect::<Result<_, String>>()?,
+        waits: waits.iter().map(change_read).collect::<Result<_, _>>()?,
     })
 }
 
@@ -1830,6 +1919,7 @@ mod tests {
                 require: vec![],
                 approvers: vec![],
             }],
+            waits: vec![],
         }
     }
 
@@ -2668,6 +2758,175 @@ mod tests {
         ] {
             let written = serde_json::from_value(runs).unwrap();
             assert_eq!(runs_read(&written).unwrap_err(), MACHINE_ALONE);
+        }
+    }
+
+    /// A line of the policy file at `key`, with `values`.
+    fn line(key: &[&str], values: LineValues) -> WaitingLine {
+        WaitingLine {
+            key: key.iter().map(ToString::to_string).collect(),
+            values,
+        }
+    }
+
+    /// `policy` with two changes that wait: of the channel `stable`, a line
+    /// changed, one gone and a root's file by its digest, and of the
+    /// installation `preview`, which is new.
+    fn waiting(policy: DeclaredPolicy) -> DeclaredPolicy {
+        let change = |of, changes| WaitingChange {
+            component: ComponentName::new("lib"),
+            of,
+            counted: Revision::new("8d1e07b"),
+            changes,
+            may_sign: vec![Team::new("@owners")],
+        };
+        DeclaredPolicy {
+            waits: vec![
+                change(
+                    ChangeOf::Channel(ChannelName::new("stable")),
+                    vec![
+                        line(
+                            &["channels", "stable", "approvers"],
+                            LineValues::Changed {
+                                from: serde_json::json!(["@owners"]),
+                                to: serde_json::json!(["@owners", "@ops"]),
+                            },
+                        ),
+                        line(
+                            &["channels", "stable", "confined"],
+                            LineValues::Gone {
+                                from: serde_json::json!(true),
+                            },
+                        ),
+                        line(
+                            &["roots", "acme.example/ci", "trusted_root"],
+                            LineValues::Changed {
+                                from: serde_json::json!(Digest::of(b"one root").to_string()),
+                                to: serde_json::json!(Digest::of(b"another").to_string()),
+                            },
+                        ),
+                    ],
+                ),
+                change(
+                    ChangeOf::Installation(InstallationName::new("preview")),
+                    vec![line(
+                        &["installations", "preview"],
+                        LineValues::New {
+                            to: serde_json::json!({
+                                "channel": "alpha/*",
+                                "runs": { "preview": "sluice" },
+                            }),
+                        },
+                    )],
+                ),
+            ],
+            ..policy
+        }
+    }
+
+    // Requirement: A Declared event names each line of the policy that waits
+
+    /// Each change is written in the event's own form, a key's names apart
+    /// and the side that is not there left out, and reads back the same. The
+    /// store takes it, its URLs and digests among it.
+    #[test]
+    fn each_line_that_waits_is_written_by_its_key_and_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let mut made = waiting(policy("4f2a9c1", "srv", None));
+            made.waits[0].changes.push(line(
+                &["signers", "forge", "workflow"],
+                LineValues::Changed {
+                    from: serde_json::json!(
+                        "https://github.com/acme/app/.github/workflows/sluice.yml@refs/heads/main"
+                    ),
+                    to: serde_json::json!(
+                        "https://github.com/acme/app/.github/workflows/other.yml@refs/heads/main"
+                    ),
+                },
+            ));
+            let event =
+                serde_json::to_value(declared(v1::Repository("acme/app".into()), &made).unwrap())
+                    .unwrap();
+            let stable = &event["waits"][0];
+            assert_eq!(stable["channel"], "stable", "{event}");
+            assert!(stable.get("installation").is_none(), "{event}");
+            assert_eq!(
+                stable["changes"][1],
+                serde_json::json!({ "key": ["channels", "stable", "confined"], "from": true }),
+            );
+            assert_eq!(
+                event["waits"][1],
+                serde_json::json!({
+                    "component": "lib",
+                    "installation": "preview",
+                    "counted": "8d1e07b",
+                    "changes": [{
+                        "key": ["installations", "preview"],
+                        "to": { "channel": "alpha/*", "runs": { "preview": "sluice" } },
+                    }],
+                    "may_sign": ["@owners"],
+                }),
+            );
+            recorded(&kit, &store, std::slice::from_ref(&made)).await;
+            assert_eq!(held(&kit, &store), Ok(vec![made]));
+        });
+    }
+
+    /// A signature or a later landing that leaves nothing waiting writes the
+    /// policy again, though it declares the same installations and channels.
+    #[test]
+    fn a_policy_whose_waiting_changes_alone_differ_is_written_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = [
+                waiting(policy("4f2a9c1", "srv", None)),
+                policy("7b0e3d9", "srv", None),
+            ];
+            recorded(&kit, &store, &made).await;
+            assert_eq!(held(&kit, &store), Ok(made.to_vec()));
+        });
+    }
+
+    /// What the store's schema cannot say, the reader and the writer hold.
+    #[test]
+    fn a_change_outside_the_rules_its_schema_cannot_say_is_neither_written_nor_read() {
+        let right = serde_json::json!({
+            "component": "lib",
+            "channel": "stable",
+            "counted": "8d1e07b",
+            "changes": [{ "key": ["channels", "stable", "policy"], "to": "auto" }],
+            "may_sign": [],
+        });
+        let read = |written: Value| change_read(&serde_json::from_value(written).unwrap());
+        assert!(read(right.clone()).is_ok());
+        let mut both = right.clone();
+        both["installation"] = serde_json::json!("srv");
+        assert_eq!(read(both).unwrap_err(), CHANGE_OF_NOT_ONE);
+        let mut neither = right.clone();
+        neither.as_object_mut().unwrap().remove("channel");
+        assert_eq!(read(neither).unwrap_err(), CHANGE_OF_NOT_ONE);
+        for value in [
+            serde_json::json!({ "key": ["channels"] }),
+            serde_json::json!({ "key": ["channels"], "from": null, "to": null }),
+        ] {
+            let mut no_value = right.clone();
+            no_value["changes"] = serde_json::json!([value]);
+            assert_eq!(read(no_value).unwrap_err(), LINE_WITH_NO_VALUE);
+        }
+
+        for values in [
+            LineValues::New { to: Value::Null },
+            LineValues::Gone { from: Value::Null },
+            LineValues::Changed {
+                from: serde_json::json!("manual"),
+                to: Value::Null,
+            },
+        ] {
+            let mut made = waiting(policy("4f2a9c1", "srv", None));
+            made.waits[0].changes[0].values = values;
+            let refused = declared(v1::Repository("acme/app".into()), &made).unwrap_err();
+            assert_eq!(refused, LINE_WITH_NULL);
         }
     }
 

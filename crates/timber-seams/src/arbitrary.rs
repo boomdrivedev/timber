@@ -1131,13 +1131,49 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         revision(),
         prop::collection::vec(installation, 0..3),
         prop::collection::vec(channel, 0..3),
+        prop::collection::vec(waiting_change(), 0..3),
     )
         .prop_map(
-            |(branch, revision, installations, channels)| DeclaredPolicy {
+            |(branch, revision, installations, channels, waits)| DeclaredPolicy {
                 branch,
                 revision,
                 installations,
                 channels,
+                waits,
+            },
+        )
+}
+
+/// A change of a policy that waits, of a channel or an installation, with a
+/// line of each kind among its lines.
+fn waiting_change() -> impl Strategy<Value = WaitingChange> {
+    let value = || json().prop_filter("a policy file holds no null", |value| !value.is_null());
+    let line = (
+        prop::collection::vec(words(), 1..4),
+        prop_oneof![
+            (value(), value()).prop_map(|(from, to)| LineValues::Changed { from, to }),
+            value().prop_map(|from| LineValues::Gone { from }),
+            value().prop_map(|to| LineValues::New { to }),
+        ],
+    )
+        .prop_map(|(key, values)| WaitingLine { key, values });
+    (
+        component(),
+        prop_oneof![
+            channel_name().prop_map(ChangeOf::Channel),
+            installation().prop_map(ChangeOf::Installation),
+        ],
+        revision(),
+        prop::collection::vec(line, 1..3),
+        prop::collection::vec(team(), 0..2),
+    )
+        .prop_map(
+            |(component, of, counted, changes, may_sign)| WaitingChange {
+                component,
+                of,
+                counted,
+                changes,
+                may_sign,
             },
         )
 }
