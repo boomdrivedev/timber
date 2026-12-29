@@ -19,6 +19,18 @@ starts a publish (`a-publish-names-what-runs-it-as-an-apply-does`).
 - **WHEN** the policy names `github-actions` again, and `timber init actions --force` runs
 - **THEN** the file is the one that a policy with no `[publish]` gives
 
+### Requirement: The workflow serves the installations of its own service
+
+The workflow, and the answer of `timber init actions`, SHALL hold only the
+installations whose `runs` names `ci = "github-actions"`. One that names
+`codebuild` SHALL be no part of either: neither its credentials nor its joined
+name counts there, and its target is asked nothing.
+
+#### Scenario: One installation on GitHub and one in AWS
+
+- **WHEN** `live` names `github-actions` and the credential `CF_PRODUCTION`, and `staging` names `codebuild` and the credential `CF_STAGING`
+- **THEN** the answer names `live` with `CF_PRODUCTION` alone, and neither it nor the file names `staging` or `CF_STAGING`
+
 ## MODIFIED Requirements
 
 ### Requirement: The workflow runs on a push of the governed branch and of each branch a channel pattern names

@@ -25,27 +25,6 @@ none of each, never absent. It SHALL carry them and act on neither
 - **WHEN** the answer is written in its machine-readable form and read back
 - **THEN** it is the same answer, the binding written as one key, as the policy file writes `runs`
 
-### Requirement: A signer's listing may carry its key's public half
-
-A signer as a policy names it SHALL carry the public half of its key where the
-policy gives one beside the key's name, and none where it gives none. A listing
-with none SHALL write none.
-
-#### Scenario: A half given
-
-- **WHEN** the policy names a key service's key with its public half, and the signers are asked
-- **THEN** the signer's listing carries the key's name and that half, and reads back the same
-
-### Requirement: A signed result carries the repository that it names
-
-A signed result as the landing reads it SHALL carry the address of the
-repository that the result's own statement names, or none where it names none.
-
-#### Scenario: A pool's result
-
-- **WHEN** the statement's executor names `https://github.com/acme/shop`
-- **THEN** the result carries that address
-
 ## MODIFIED Requirements
 
 ### Requirement: The policy answers what it declares for timber's workflow

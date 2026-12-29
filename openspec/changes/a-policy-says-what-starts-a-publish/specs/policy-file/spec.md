@@ -1,42 +1,11 @@
 # Spec Delta
 
-## ADDED Requirements
-
-### Requirement: A key service signer's table may carry its key's public half
-
-A `[signers.<name>]` that names `kms` MAY name `public`, the key's public half
-as AWS gives it, a P-256 key in base64 of its DER form, and the signer's listing
-SHALL then carry it
-(`verify-reads-a-key-service-signers-public-half-from-the-policy`). A `public`
-beside another verifier, or that is no such key, SHALL make the policy
-unreadable, naming the signer's table and `public`.
-
-#### Scenario: A key with its half
-
-- **WHEN** `[signers.release]` names `kms` with a key ARN and `public` with that key's public half
-- **THEN** the signer is answered with the ARN as its verifier and that half
-
-#### Scenario: A key with no half
-
-- **WHEN** `[signers.release]` names `kms` alone
-- **THEN** the signer is answered as it was, with no half
-
-#### Scenario: A half beside a host's key
-
-- **WHEN** `[signers.desk]` names `ssh` and `public`
-- **THEN** the policy is unreadable naming `[signers.desk]` and `public`
-
-#### Scenario: A half of another sort of key
-
-- **WHEN** `public` holds an Ed25519 key, or text that is no base64
-- **THEN** the policy is unreadable naming `[signers.release]` and `public`, and saying that it takes a P-256 key
-
 ## MODIFIED Requirements
 
 ### Requirement: A `ci` binding names a CI service the cloud starts
 
 A `ci` binding SHALL name `github-actions`, whose job the cloud starts, or
-`codebuild`, a build that a computer of the drive starts. Any other SHALL make the channels and the installations
+`codebuild`, a build in the team's own AWS account. Any other SHALL make the channels and the installations
 unreadable, naming the installation's table and the service, and saying
 that a CI service that nothing here starts is bound as a `schedule`
 (`an-apply-runs-wherever-the-operator-binds-it`).

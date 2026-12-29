@@ -185,3 +185,26 @@ SHALL make no move.
 
 - **WHEN** the branch's head is a commit that was not landed
 - **THEN** the document holds the refusal, and no channel is moved
+
+### Requirement: timber starts no build in AWS, and does not take its place
+
+Where the policy at the branch's landed head names `ci = "codebuild"` for the
+publish, `timber publish` SHALL be refused, with a revision or none; where it
+names it for an installation, `timber apply` of that one SHALL. The refusal SHALL
+name the table and the project, say that this timber starts no build in AWS, and
+come before anything is signed, pushed, deployed or asked of AWS.
+
+#### Scenario: A publish that a build runs
+
+- **WHEN** `[publish]` names `codebuild`, and `timber publish` runs, and then `timber publish` with the landed revision
+- **THEN** each exits 1 naming `[publish]` and `acme-pool-release`, and no version, record or tag is made
+
+#### Scenario: An apply that a build runs
+
+- **WHEN** `staging` names `codebuild`, and `timber apply staging` runs at a terminal
+- **THEN** it exits 1 naming `staging`'s table and `acme-pool-release`, the person is asked nothing, and no target is asked
+
+#### Scenario: Any other binding
+
+- **WHEN** `[publish]` names a kind, a scheduler, `github-actions` or nothing, and `timber publish` runs on a computer
+- **THEN** the computer publishes
