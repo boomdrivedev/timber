@@ -336,6 +336,37 @@ fn told_of_a_run(origin: Option<&Origin>, repository: &dyn Repository) -> Told {
     .unwrap()
 }
 
+/// A result counts only for a move that names the same address: an earlier
+/// address of the repository, which counts in a move and a build record, is
+/// none of a result's, but beside a move that names that same address.
+#[test]
+fn a_merge_queues_result_of_an_earlier_address_counts_beside_that_address_alone() {
+    let mut moved = claim(ClaimKind::Promotion);
+    moved = moved.naming(&at(SHOP), Some(&web()));
+    let store = || Ok(holds("shop", &[&moved]));
+    let renamed = Own::of((|| Ok(Some(address(STORE))), store));
+    assert_eq!(renamed.has(&address(SHOP)), Ok(true));
+
+    let told = told_of_a_run(Some(&at(SHOP)), &renamed);
+    assert!(!told.counts);
+    let another = |named: &str, read_for: &str| {
+        Some(Misnamed::Repository {
+            named: address(named),
+            read_for: read_for.into(),
+        })
+    };
+    assert_eq!(told.misnamed, another(SHOP, STORE));
+    assert!(told_of_a_run(Some(&at(STORE)), &renamed).counts);
+
+    let before = Beside::of(&renamed, NamedRepository::At(address(SHOP)));
+    assert!(told_of_a_run(Some(&at(SHOP)), &before).counts);
+    let told = told_of_a_run(Some(&at(STORE)), &before);
+    assert_eq!(told.misnamed, another(STORE, SHOP));
+    // A move that names another project takes no result with it.
+    let foreign = Beside::of(&renamed, NamedRepository::At(address(SITE)));
+    assert!(!told_of_a_run(Some(&at(SITE)), &foreign).counts);
+}
+
 #[test]
 fn a_merge_queues_result_counts_for_its_own_repository_alone() {
     let own = shop_that_holds(Taken::default());

@@ -242,7 +242,9 @@ repository that is read for. The refusal SHALL say so.
 A claim that names another address than the repository's present one SHALL
 count where that address ends in the owner and name of a root of the
 repository's history, and a link or a move that timber's store holds under
-that root names it. Any other address SHALL be another repository's.
+that root names it. Any other address SHALL be another repository's. No policy
+SHALL name an earlier address. A test result is held to one address alone, as
+"A test result counts only for a move that names the same address" has it.
 
 #### Scenario: A repository renamed
 
@@ -253,6 +255,32 @@ that root names it. Any other address SHALL be another repository's.
 
 - **WHEN** a move read for `acme/store` names `https://github.com/acme/other`
 - **THEN** it counts for nothing
+
+### Requirement: A test result counts only for a move that names the same address
+
+A test result, the merge queue's or a test that timber signs, SHALL count only
+for a move that names the same address. So a move that is made after the
+repository had a new address, a publish and a sync SHALL count results of the
+present address alone, and a move that was made before SHALL count by the
+results of the address that it names. A result that a build record carries as
+the origin of its file SHALL name the address that the record names. A person's
+statement that names an earlier address SHALL be recorded no more, since its
+move would be made after.
+
+#### Scenario: A channel that moved before the rename
+
+- **WHEN** `stable` moved to `0.1.0` by a pass of `web:test` in `acme/shop`, the repository is renamed `acme/store`, and an installation of `stable` is applied
+- **THEN** the apply counts the move and the pass, which both name `https://github.com/acme/shop`
+
+#### Scenario: The old result under a new move
+
+- **WHEN** after that rename `stable` is asked to move to `0.2.0`, whose one pass of `web:test` names `https://github.com/acme/shop`
+- **THEN** the move is refused, naming that address and `https://github.com/acme/store`, until the check has run once more
+
+#### Scenario: A statement signed before the rename
+
+- **WHEN** a person signed a move's statement that names `https://github.com/acme/shop`, and it is given to be recorded in `acme/store`
+- **THEN** it is refused, naming both addresses, and the person asks for the statement again
 
 ### Requirement: A claim that names no repository counts for nothing
 

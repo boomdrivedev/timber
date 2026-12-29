@@ -119,6 +119,10 @@ impl Repository for Reader {
         Ok(*named == self.address)
     }
 
+    fn has_result(&self, named: &Address) -> SeamResult<bool> {
+        self.has(named)
+    }
+
     fn has_none(&self) -> SeamResult<bool> {
         Ok(false)
     }

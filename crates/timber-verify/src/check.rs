@@ -58,7 +58,7 @@ use crate::checking::{Bound, Checking};
 use crate::checks::{self, Requiring};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::landed::{also, as_of, policy_at, At, Landed};
-use crate::names::{self, tell_for, ReadFor, Repository};
+use crate::names::{self, tell_for, Beside, ReadFor, Repository};
 use crate::provenance::{self, Provenance};
 use crate::run::Run;
 use crate::soak::{self, Soak, Soaking};
@@ -974,7 +974,7 @@ pub struct Reading<'a> {
 /// The head of a channel's chain, a move whose signer is told
 /// ([`signed`]), as [`head`] checks it: the landed head the policy is read
 /// at, the channel as the policy lists it and the policy for it, the
-/// move's maker, its promotion and the revision its claim names, the
+/// move's envelope and maker, its promotion and the revision its claim names, the
 /// promotion before it in the chain, none where it is the first, and where
 /// its version is found, asked once the check comes to the version.
 #[derive(Clone, Copy)]
@@ -983,6 +983,7 @@ pub struct Head<'a> {
     pub listed: &'a DeclaredChannel,
     pub required: &'a Required,
     pub asker: Asker,
+    pub envelope: &'a Envelope,
     pub made: &'a timber_seams::Made,
     pub promotion: &'a Promotion,
     pub revision: &'a Revision,
@@ -1041,7 +1042,9 @@ pub fn placed(
 /// the moment the move names, a claim the move counted counting though its
 /// signer has since expired or the head lists it no longer, through its
 /// entry at the revision the move names ([`Judging::judge`],
-/// [`for_cause`], [`SignerEntries`]). An apply
+/// [`for_cause`], [`SignerEntries`]). A test result counts where it names the
+/// address that the move names ([`Beside`]), so a move that was made before
+/// its repository had a new address counts by the results it was made on. An apply
 /// and a follower's check both ask it, so neither judges a move by rules
 /// of its own
 /// (a-reconciler-verifies-before-every-apply,
@@ -1050,6 +1053,11 @@ pub fn placed(
 /// each-check-of-a-move-works-out-the-acceptance,
 /// a-lapsed-signers-signature-is-made-and-expired).
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
+    let beside = Beside::claim(checking.repository, head.envelope);
+    let checking = &Checking {
+        repository: &beside,
+        ..*checking
+    };
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
     let promoters = head.required.promoted_by();
     let governed = (branch, Reads::at(head.at_head));
@@ -2255,7 +2263,9 @@ fn unbuilt(
 /// - Where `results` is none, the check has no landing to read. A provenance
 ///   that names a signed result is held to that one in the same way, and one
 ///   that names none is asked none.
-/// - The signed result that it carries is of `repository` ([`names::of_result`]).
+/// - The signed result that it carries is of `repository` and names the same
+///   address as the provenance, which may be an earlier one of a build
+///   ([`names::of_result`], [`Beside`]).
 ///
 /// It says what the promoter signed for and no more: no artifact's bytes are
 /// read
@@ -2305,7 +2315,8 @@ fn off_the_result(
     };
     let run = Run::read(result).ok();
     if let Some(run) = &run {
-        if let Some(misnamed) = names::of_result(result, run, repository)? {
+        let beside = Beside::of(repository, claim.names());
+        if let Some(misnamed) = names::of_result(result, run, &beside)? {
             return Ok(Some(Unbuilt::Misnamed(misnamed)));
         }
     }

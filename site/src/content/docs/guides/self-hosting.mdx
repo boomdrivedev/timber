@@ -471,7 +471,10 @@ address, and every checkout following it binds a new root (C.1; record
   earlier address counts where timber's store for the drive holds a link or
   a move that names it, under the root that the address ends in. So each
   channel keeps its version, an apply of it counts, and the next move names
-  the new address. A channel's follower, and a layout on another drive,
+  the new address. A test result counts only for a move that names the same
+  address. So a channel that moved before keeps the results it moved on, and
+  each check runs once more before a move or a publish after it. A person's
+  statement that was signed before is asked for again. A channel's follower, and a layout on another drive,
   can't see that store: publish the version again under the new address, and
   move the channel to it, for them to take it.
 

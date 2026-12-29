@@ -151,6 +151,7 @@ impl<'a> Judge<'a> {
                 listed,
                 required: &required,
                 asker,
+                envelope,
                 made: &made,
                 promotion,
                 revision,

@@ -578,6 +578,7 @@ fn applying(
                 listed,
                 required,
                 asker,
+                envelope: &head_move.envelope,
                 made,
                 promotion: &head_move.promotion,
                 revision: &head_move.revision,

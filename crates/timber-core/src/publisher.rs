@@ -141,6 +141,12 @@ impl Repository for Publisher<'_> {
         Ok(is_it)
     }
 
+    /// One address in all that is read of a version, so a result names the
+    /// same as the version's own claims.
+    fn has_result(&self, named: &Address) -> SeamResult<bool> {
+        self.has(named)
+    }
+
     fn has_none(&self) -> SeamResult<bool> {
         Ok(match self.said()? {
             Of::Index { repository, .. } => repository.is_none(),

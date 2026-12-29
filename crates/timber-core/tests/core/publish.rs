@@ -1970,6 +1970,47 @@ fn a_result_of_another_repository_publishes_nothing_and_is_carried_nowhere() {
     assert_eq!(link.verdicts, own);
 }
 
+/// A repository with a new address publishes nothing and syncs no build by a
+/// result that names the address before it, though the store holds that the
+/// repository had that one; the checks that ran once more count.
+#[test]
+fn a_result_of_an_earlier_address_publishes_nothing_and_gives_no_build() {
+    let world = World::new();
+    world.pushed(&LIB);
+    world.tasks_passed(&LIB);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let roots = ["app", "site"].map(|name| timber_seams::RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    });
+    world.fakes.drive_store.across(&roots);
+    world.is_at(Some(world::SITE));
+
+    let not = refused(world.publish_one(&world.ask_for("lib")));
+    let said = SeamError::Refused(not).to_string();
+    let synced = || {
+        let ask = timber_core::SyncAsk {
+            branch: world.main.clone(),
+            revision: world.head.clone(),
+            at: ".".into(),
+        };
+        timber_core::sync(&world.fakes.seams(), &world.history(), &ask).unwrap()
+    };
+    let answer = synced();
+    assert!(answer.entries.is_empty(), "{answer:?}");
+    assert_eq!(answer.not_taken.len(), LIB.len(), "{answer:?}");
+    let words = answer.not_taken.iter().map(|(_, not)| not.to_string());
+    for said in words.chain([said]) {
+        for address in [world::APP, world::SITE] {
+            assert!(said.contains(address), "{address} is not in: {said}");
+        }
+    }
+
+    world.tasks_passed(&LIB);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(synced().entries.len(), LIB.len());
+}
+
 /// The link `published` answers.
 fn answered_link(published: &Published) -> &Attached {
     match published {

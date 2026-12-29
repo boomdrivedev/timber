@@ -415,6 +415,10 @@ impl Repository for Own<'_> {
         Ok(named == self.0)
     }
 
+    fn has_result(&self, named: &Address) -> SeamResult<bool> {
+        self.has(named)
+    }
+
     fn has_none(&self) -> SeamResult<bool> {
         Ok(false)
     }
@@ -983,6 +987,7 @@ impl Checker<'_> {
                 listed: self.listed,
                 required,
                 asker,
+                envelope: link.envelope,
                 made,
                 promotion,
                 revision: &link.revision,

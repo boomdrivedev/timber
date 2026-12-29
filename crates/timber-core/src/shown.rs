@@ -262,9 +262,10 @@ impl Checked<'_, '_> {
 }
 
 /// When the last check that passed on the build of `claim`, a provenance,
-/// ran, as the runs of `repository` that it carries say; none where it carries
-/// none.
+/// ran, as the runs of `repository` that it carries say, each naming the address
+/// that `claim` names; none where it carries none.
 fn ran_at(claim: &Claim, repository: &dyn names::Repository) -> SeamResult<Option<u64>> {
+    let repository = &names::Beside::of(repository, claim.names());
     let mut last = None;
     for carried in Provenance::of(claim).into_iter().flat_map(|p| p.carried) {
         if carried.outcome != Outcome::Pass || Some(&carried.build) != claim.build.as_ref() {
