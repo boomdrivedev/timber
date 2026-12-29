@@ -24,7 +24,7 @@ use timber_seams::{
     Promotion, Revision, RootFile, Satisfied, Seam, Signature, Signer, SignerId, Version, IN_TOTO,
 };
 use timber_verify::followed::{Bytes, Records};
-use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
+use timber_verify::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 use timber_verify::provenance::{Carried, Found, Provenance};
 use weir_sign::soft::{Made, SoftKey};
@@ -326,20 +326,20 @@ impl Shop {
         let index = serde_json::to_vec(&ImageIndex {
             schema_version: 2,
             media_type: IMAGE_INDEX.into(),
-            artifact_type: Names::BEFORE.index.into(),
+            artifact_type: names::INDEX.into(),
             manifests: vec![Descriptor {
                 media_type: "application/vnd.oci.image.manifest.v1+json".into(),
                 digest: artifact.clone(),
                 size: 7,
                 artifact_type: None,
                 annotations: BTreeMap::from([
-                    named(Names::BEFORE.ecosystem, "file"),
-                    named(Names::BEFORE.name, "shop"),
+                    named(names::ECOSYSTEM, "file"),
+                    named(names::NAME, "shop"),
                     named(VERSION, version),
                 ]),
             }],
             annotations: BTreeMap::from([
-                named(Names::BEFORE.component, "shop"),
+                named(names::COMPONENT, "shop"),
                 named(VERSION, version),
                 named(REVISION, revision(n).as_str()),
             ]),

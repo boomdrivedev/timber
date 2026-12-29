@@ -33,7 +33,18 @@ use timber_seams::{
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
-const ENVELOPE: &str = "application/vnd.agentplot.timber.envelope.v1+json";
+/// timber's names as a registry holds them, each written out here, so the
+/// profile's own are not what these tests compare it with.
+const CLAIM: &str = "application/vnd.timber.claim.v1";
+const ENVELOPE: &str = "application/vnd.dsse.envelope.v1+json";
+const INDEX: &str = "application/vnd.timber.index.v1";
+const ARTIFACT: &str = "application/vnd.timber.artifact.npm.v1";
+const META: &str = "application/vnd.timber.meta.v1+json";
+const CACHE: &str = "application/vnd.timber.cache.v1";
+const COMPONENT: &str = "dev.timber.component";
+const ECOSYSTEM: &str = "dev.timber.ecosystem";
+const NAME: &str = "dev.timber.name";
+const STORE_NAME: &str = "dev.timber.store-name";
 const EMPTY: &str = "application/vnd.oci.empty.v1+json";
 const COSIGN: &str = "application/vnd.dev.cosign.artifact.sig.v1+json";
 
@@ -225,7 +236,7 @@ fn another_tools_referrer_is_not_answered_and_is_left() {
             .any(|e| e["digest"] == theirs.as_str() && e["artifactType"] == COSIGN));
         let timbers: Vec<&Value> = entries
             .iter()
-            .filter(|e| e["artifactType"] == ENVELOPE)
+            .filter(|e| e["artifactType"] == CLAIM)
             .collect();
         assert_eq!(timbers.len(), 2, "{index}");
         if kind == Kind::Distribution {
@@ -443,20 +454,6 @@ fn each_registry_is_reached_behind_a_credential_helper_and_nothing_is_written() 
     }
 }
 
-/// timber's names as a registry holds them, each written out here, so the
-/// profile's own table is not what these tests compare it with.
-struct Spelled {
-    index: &'static str,
-    artifact: &'static str,
-    meta: &'static str,
-    envelope: &'static str,
-    cache: &'static str,
-    component: &'static str,
-    ecosystem: &'static str,
-    name: &'static str,
-    store_name: &'static str,
-}
-
 /// `bytes` pushed by HTTP as a blob of the repository whose API is at
 /// `api`; its descriptor as `media_type`.
 fn push_blob(server: &Server, api: &str, media_type: &str, bytes: &[u8]) -> Value {
@@ -487,10 +484,10 @@ fn push_manifest(api: &str, tag: Option<&str>, manifest: &Value) -> (Digest, usi
     (digest, bytes.len())
 }
 
-/// `site` 1.3.0 pushed by HTTP under `names` to the repository whose API is
-/// at `api`: an artifact over the bytes `site`, and the version's index,
+/// `site` 1.3.0 pushed by HTTP to the repository whose API is at
+/// `api`: an artifact over the bytes `site`, and the version's index,
 /// tagged `tag`; the digest of each, and the index's size.
-fn push_version(server: &Server, api: &str, names: &Spelled, tag: &str) -> (Digest, Digest, usize) {
+fn push_version(server: &Server, api: &str, tag: &str) -> (Digest, Digest, usize) {
     let meta = br#"{"ecosystem":"npm","name":"site","version":"1.3.0"}"#;
     let (artifact, size) = push_manifest(
         api,
@@ -498,8 +495,8 @@ fn push_version(server: &Server, api: &str, names: &Spelled, tag: &str) -> (Dige
         &json!({
             "schemaVersion": 2,
             "mediaType": IMAGE_MANIFEST,
-            "artifactType": names.artifact,
-            "config": push_blob(server, api, names.meta, meta),
+            "artifactType": ARTIFACT,
+            "config": push_blob(server, api, META, meta),
             "layers": [push_blob(server, api, "application/octet-stream", b"site")],
         }),
     );
@@ -509,20 +506,20 @@ fn push_version(server: &Server, api: &str, names: &Spelled, tag: &str) -> (Dige
         &json!({
             "schemaVersion": 2,
             "mediaType": IMAGE_INDEX,
-            "artifactType": names.index,
+            "artifactType": INDEX,
             "manifests": [{
                 "mediaType": IMAGE_MANIFEST,
                 "digest": artifact,
                 "size": size,
-                "artifactType": names.artifact,
+                "artifactType": ARTIFACT,
                 "annotations": {
-                    names.ecosystem: "npm",
-                    names.name: "site",
+                    ECOSYSTEM: "npm",
+                    NAME: "site",
                     "org.opencontainers.image.version": "1.3.0",
                 },
             }],
             "annotations": {
-                names.component: "repository",
+                COMPONENT: "repository",
                 "org.opencontainers.image.version": "1.3.0",
             },
         }),
@@ -530,13 +527,12 @@ fn push_version(server: &Server, api: &str, names: &Spelled, tag: &str) -> (Dige
     (artifact, index, index_size)
 }
 
-/// `envelope` pushed by HTTP under `names` as a referrer of `subject`, an
+/// `envelope` pushed by HTTP as a referrer of `subject`, an
 /// index `size` bytes long, and listed in the subject's referrers tag where
 /// the registry answers no referrers API.
 fn push_referrer(
     server: &Server,
     api: &str,
-    names: &Spelled,
     (subject, size): (&Digest, usize),
     envelope: &Envelope,
     kind: Kind,
@@ -547,9 +543,9 @@ fn push_referrer(
         &json!({
             "schemaVersion": 2,
             "mediaType": IMAGE_MANIFEST,
-            "artifactType": names.envelope,
+            "artifactType": CLAIM,
             "config": push_blob(server, api, EMPTY, b"{}"),
-            "layers": [push_blob(server, api, names.envelope, envelope.written())],
+            "layers": [push_blob(server, api, ENVELOPE, envelope.written())],
             "subject": {"mediaType": IMAGE_INDEX, "digest": subject, "size": size},
         }),
     );
@@ -564,7 +560,7 @@ fn push_referrer(
                     "mediaType": IMAGE_MANIFEST,
                     "digest": referrer,
                     "size": referrer_size,
-                    "artifactType": names.envelope,
+                    "artifactType": CLAIM,
                 }],
             }),
         );
@@ -572,19 +568,20 @@ fn push_referrer(
 }
 
 /// On each registry, a version, a claim on it and a cache entry pushed by
-/// HTTP under `names` are resolved, read and listed through the store.
-fn reads_what_was_pushed_under(names: &Spelled) {
+/// HTTP are resolved, read and listed through the store.
+#[test]
+fn reads_what_was_pushed_to_a_real_registry() {
     const MOMENT: &str = "2026-07-01T00:00:00Z";
     for kind in [Kind::Zot, Kind::Distribution] {
         let server = Server::start(kind);
         let store = server.store().bound_for("moon", false);
         let api = own(&store);
-        let (artifact, index, size) = push_version(&server, &api, names, "v1.3.0");
+        let (artifact, index, size) = push_version(&server, &api, "v1.3.0");
         let first = attestation(&index, "it passed");
         let second = attestation(&index, "it passed again");
-        push_referrer(&server, &api, names, (&index, size), &first, kind);
+        push_referrer(&server, &api, (&index, size), &first, kind);
         let listed = format!("{}artifact/npm/site/", store.base());
-        assert_eq!(push_version(&server, &listed, names, "1.3.0").1, index);
+        assert_eq!(push_version(&server, &listed, "1.3.0").1, index);
         let cache = format!("{api}cache/moon/");
         let layer = push_blob(&server, &cache, "application/octet-stream", b"built");
         push_manifest(
@@ -593,11 +590,11 @@ fn reads_what_was_pushed_under(names: &Spelled) {
             &json!({
                 "schemaVersion": 2,
                 "mediaType": IMAGE_MANIFEST,
-                "artifactType": names.cache,
+                "artifactType": CACHE,
                 "config": push_blob(&server, &cache, EMPTY, b"{}"),
                 "layers": [layer],
                 "annotations": {
-                    names.store_name: "cache/b7e1",
+                    STORE_NAME: "cache/b7e1",
                     "org.opencontainers.image.created": MOMENT,
                 },
             }),
@@ -661,34 +658,4 @@ fn reads_what_was_pushed_under(names: &Spelled) {
             "{at}"
         );
     }
-}
-
-#[test]
-fn named_before_reads_from_a_real_registry() {
-    reads_what_was_pushed_under(&Spelled {
-        index: "application/vnd.agentplot.timber.index",
-        artifact: "application/vnd.agentplot.timber.artifact.npm",
-        meta: "application/vnd.agentplot.timber.meta.v1+json",
-        envelope: "application/vnd.agentplot.timber.envelope.v1+json",
-        cache: "application/vnd.agentplot.timber.cache.v1",
-        component: "io.github.agentplot.timber.component",
-        ecosystem: "io.github.agentplot.timber.ecosystem",
-        name: "io.github.agentplot.timber.name",
-        store_name: "io.github.agentplot.timber.store-name",
-    });
-}
-
-#[test]
-fn named_timber_reads_from_a_real_registry() {
-    reads_what_was_pushed_under(&Spelled {
-        index: "application/vnd.timber.index.v1",
-        artifact: "application/vnd.timber.artifact.npm.v1",
-        meta: "application/vnd.timber.meta.v1+json",
-        envelope: "application/vnd.timber.envelope.v1+json",
-        cache: "application/vnd.timber.cache.v1",
-        component: "dev.timber.component",
-        ecosystem: "dev.timber.ecosystem",
-        name: "dev.timber.name",
-        store_name: "dev.timber.store-name",
-    });
 }

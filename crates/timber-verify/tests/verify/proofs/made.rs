@@ -24,7 +24,7 @@ use timber_seams::{
     Promotion, Proof, Revision, Satisfied, Seam, Signature, SignerId, Suite, TestOutcome,
     TestResult, Version, IN_TOTO, NOTES,
 };
-use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
+use timber_verify::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
 use timber_verify::provenance::{Carried, Found, MadeBy, Notes, Provenance};
 
@@ -237,13 +237,13 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
     let index = canonical(&ImageIndex {
         schema_version: 2,
         media_type: IMAGE_INDEX.into(),
-        artifact_type: Names::TIMBER.index.into(),
+        artifact_type: names::INDEX.into(),
         manifests,
         annotations: annotated([
-            (Names::TIMBER.component, "shop"),
+            (names::COMPONENT, "shop"),
             (VERSION, version),
             (REVISION, revision.as_str()),
-            (Names::TIMBER.repository, repository),
+            (names::REPOSITORY, repository),
         ]),
     });
     let digest = Digest::of(&index);
@@ -286,10 +286,10 @@ fn described(
         media_type: "application/vnd.oci.image.manifest.v1+json".into(),
         digest: artifact.clone(),
         size: 702,
-        artifact_type: Some(Names::TIMBER.artifact(ecosystem)),
+        artifact_type: Some(names::artifact(ecosystem)),
         annotations: annotated([
-            (Names::TIMBER.ecosystem, ecosystem),
-            (Names::TIMBER.name, name),
+            (names::ECOSYSTEM, ecosystem),
+            (names::NAME, name),
             (VERSION, version),
         ]),
     });

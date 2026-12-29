@@ -51,7 +51,7 @@ answered held already and not put again (5).
 
 ### Requirement: An attestation is a referrer of its subject
 
-attach SHALL push a referrer of timber's envelope type whose subject
+attach SHALL push a referrer of timber's claim type whose subject
 is the digest and whose one layer is the envelope, with the statement's
 predicate type annotated, and answer the envelope's own digest;
 claims-of SHALL answer every envelope so attached, byte for byte (8,
@@ -61,7 +61,7 @@ finds in no repository it asks, and attach SHALL write nothing then.
 #### Scenario: Two attestations read back
 
 - **WHEN** two attestations are attached to one artifact
-- **THEN** claims-of answers both envelopes byte for byte, and the registry lists two referrers of the artifact, each of the envelope type and annotated with its statement's predicate type
+- **THEN** claims-of answers both envelopes byte for byte, and the registry lists two referrers of the artifact, each of the claim type and annotated with its statement's predicate type
 
 #### Scenario: The same attestation attached twice
 
@@ -145,7 +145,7 @@ answer it as one, and claims-of SHALL never list it (53, core.30).
 #### Scenario: A cache entry named and resolved
 
 - **WHEN** bytes are put and a name is made from nothing at their digest
-- **THEN** resolve answers the bytes' digest, and the tag is at a manifest of the cache-entry type whose one layer is those bytes, annotated `io.github.agentplot.timber.store-name` with the name and `org.opencontainers.image.created` with the moment the store put it
+- **THEN** resolve answers the bytes' digest, and the tag is at a manifest of the cache-entry type whose one layer is those bytes, annotated `dev.timber.store-name` with the name and `org.opencontainers.image.created` with the moment the store put it
 
 #### Scenario: The same bytes named twice
 
@@ -655,7 +655,7 @@ the bound build profile's cache repository (72, 138, C.1, core.20).
 ### Requirement: A claim is held beside its subject in every repository holding it
 
 Where the store holds a manifest in a name's repository, it SHALL hold
-there each attestation of timber's envelope type attached to that
+there each attestation of timber's claim type attached to that
 manifest and to each manifest it names. attach SHALL write the
 attestation into the repository's own, each repository the subject was
 reached in, and, for an index, its component's and each of its
@@ -884,70 +884,49 @@ or, where the registry declines the mount, uploaded (3, 8, C.1).
 - **WHEN** a store bound for `acme/app` puts `left-pad` 1.3.0's bytes and artifact, attaches a fetch claim to the artifact, and makes `upstream/npm/left-pad@1.3.0` at it
 - **THEN** `<root>/upstream/npm/left-pad` holds the tag `1.3.0` at the artifact, its config and layer blobs and the fetch claim, and a store bound for `acme/site` resolves the name and reads each from there
 
-### Requirement: An attestation is found under either name
+### Requirement: An attestation is found through the referrers API and tag alike
 
-claims-of SHALL answer each envelope of timber's on a digest once, whether
-its referrer has the type `application/vnd.timber.envelope.v1+json` or
-`application/vnd.agentplot.timber.envelope.v1+json`, from the referrers API
-and from the referrers tag alike. A copy of a name into another repository
-SHALL carry both.
+claims-of SHALL answer each envelope on a digest once, from a referrer of
+the type `application/vnd.timber.claim.v1` whose one layer has the media
+type `application/vnd.dsse.envelope.v1+json`. It SHALL read the referrers
+API, and the referrers tag where a registry has none. A referrer of any
+other type, another tool's record of an envelope among them, SHALL be
+passed over.
 
-#### Scenario: A subject with both
+#### Scenario: A subject of two attestations
 
-- **WHEN** a digest has one attestation pushed under each name, on a registry with a referrers API and on one with none
+- **WHEN** a digest has two attestations, on a registry with a referrers API and on one with none
 - **THEN** claims-of answers both, byte for byte, on each
 
-#### Scenario: A registry that filters by the type asked
+#### Scenario: Another tool's record
 
-- **WHEN** a registry answers a referrers request that names an artifact type with that type's referrers alone
-- **THEN** claims-of still answers the attestations of both types
+- **WHEN** a digest also has a referrer of the type `application/vnd.dsse.envelope.v1+json`
+- **THEN** claims-of does not answer it
 
-#### Scenario: One envelope pushed under both names
-
-- **WHEN** one envelope is held as two referrers of a digest, one under each name
-- **THEN** claims-of answers it once
-
-### Requirement: An attestation held under either name is not pushed again
+### Requirement: An attestation held is not pushed again
 
 attach SHALL answer held already where the subject has the envelope as a
-referrer under either name, and SHALL push no second referrer for it.
+referrer, and SHALL push no second referrer for it.
 
-#### Scenario: Attached again by another timber
+#### Scenario: Attached again
 
-- **WHEN** an attestation pushed under one name is attached again to its digest, for each of the two names
+- **WHEN** an attestation is attached again to its digest
 - **THEN** the answer is held already, no manifest is put, and the registry lists one referrer
 
-### Requirement: A cache entry is read under either type
+### Requirement: A cache entry is a manifest of its own type
 
 resolve, the listing of cache entries and the removal of one SHALL read a
-cache manifest of the type `application/vnd.timber.cache.v1` as one of
-`application/vnd.agentplot.timber.cache.v1`.
+cache manifest of the type `application/vnd.timber.cache.v1`.
 
-#### Scenario: Entries of both types
+#### Scenario: Entries listed
 
-- **WHEN** a cache repository holds one entry of each type, each with the moment it was put
+- **WHEN** a cache repository holds two entries, each with the moment it was put
 - **THEN** resolve answers each entry's bytes' digest, and the listing answers both with their moments
 
 #### Scenario: An entry removed
 
-- **WHEN** the cache entry of either type is removed at the digest its name is at
+- **WHEN** a cache entry is removed at the digest its name is at
 - **THEN** its cache manifest is deleted, and the other entry still resolves
-
-### Requirement: A version is listed and read under either set of names
-
-The listing of a name's versions SHALL answer each version whatever names
-its index carries, and a read by digest SHALL answer an index and an
-artifact of either set of names.
-
-#### Scenario: One name, a version of each
-
-- **WHEN** an artifact's name has the version 1.0.0 pushed under the names of before and 1.1.0 pushed under the names that stay
-- **THEN** the listing answers both, and a read of each version's index by its digest answers its component, version and artifacts
-
-#### Scenario: A claim on a version of each
-
-- **WHEN** a claim is attached to the index of each of the two versions
-- **THEN** it is held in the component's repository and in each artifact name's repository, for both
 
 ### Requirement: No answer repeats a registry's credential
 
@@ -1059,7 +1038,7 @@ form SHALL be unreadable in both, with no helper run.
 - **WHEN** `DOCKER_CONFIG` is set and empty
 - **THEN** the credential is that of `.docker/config.json` under `HOME`, whether or not the read has an end
 
-### Requirement: The lasting envelope type holds DSSE's form alone
+### Requirement: An envelope is DSSE's form alone
 
 Each envelope SHALL be in DSSE's own form, and SHALL be attached, held and
 answered byte for byte. A layout on disk SHALL hold to the same.

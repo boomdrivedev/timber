@@ -23,7 +23,7 @@ use timber_seams::{
 
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
-const SUBJECT: &str = "io.github.agentplot.timber.subject";
+const SUBJECT: &str = "dev.timber.subject";
 
 /// The moment every layout's clock answers in these scenarios.
 const AT: u64 = 1_793_000_000;
@@ -309,7 +309,7 @@ fn an_artifact_a_registry_can_read() {
     assert_eq!(json["mediaType"], IMAGE_MANIFEST);
     assert_eq!(
         json["artifactType"],
-        "application/vnd.agentplot.timber.artifact.npm"
+        "application/vnd.timber.artifact.npm.v1"
     );
     let named: Vec<&Value> = std::iter::once(&json["config"])
         .chain(json["layers"].as_array().unwrap())
@@ -323,7 +323,7 @@ fn an_artifact_a_registry_can_read() {
     }
     assert_eq!(
         json["config"]["mediaType"],
-        "application/vnd.agentplot.timber.meta.v1+json"
+        "application/vnd.timber.meta.v1+json"
     );
     assert_eq!(json["layers"][0]["digest"], Digest::of(b"site").as_str());
     assert_eq!(
@@ -332,7 +332,7 @@ fn an_artifact_a_registry_can_read() {
             "mediaType": IMAGE_MANIFEST,
             "digest": put.digest,
             "size": bytes.len(),
-            "artifactType": "application/vnd.agentplot.timber.artifact.npm",
+            "artifactType": "application/vnd.timber.artifact.npm.v1",
         })]
     );
 }

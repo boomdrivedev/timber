@@ -104,7 +104,7 @@ use timber_seams::{
 use ureq::http::{Method, StatusCode};
 
 use super::oci::{
-    self, Descriptor, Names, Naming, Referrers, EMPTY_JSON, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
+    self, Descriptor, Naming, Referrers, EMPTY_JSON, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
 };
 use super::End;
 use client::{encoded, Address, Answered, Client};
@@ -810,7 +810,7 @@ impl Registry {
         digest: &Digest,
         size: u64,
     ) -> SeamResult<Vec<u8>> {
-        let bytes = oci::cache(&Names::BEFORE, digest, size, name, (self.clock)());
+        let bytes = oci::cache(digest, size, name, (self.clock)());
         let at = Digest::of(&bytes);
         if self.manifest_head(repository, at.as_str())?.is_none() {
             self.put_bytes_in(repository, EMPTY_JSON)?;
@@ -1514,8 +1514,7 @@ impl Registry {
     }
 
     /// The attestation of `subject` held in `repository`, which holds the
-    /// subject: nothing put where the repository holds it under either set
-    /// of names, `referrer` or `other`, and otherwise `referrer`, its
+    /// subject: nothing put where the repository holds it, and otherwise its
     /// config and layer put, the referrer put by its digest, and listed in
     /// the subject's referrers tag where the put answers no `OCI-Subject`;
     /// where one is held already, that one listed in the tag where the
@@ -1526,19 +1525,16 @@ impl Registry {
         repository: &str,
         subject: &Digest,
         referrer: &oci::Referrer,
-        other: &oci::Referrer,
     ) -> SeamResult<bool> {
         let descriptor = referrer.descriptor();
-        for held in [&descriptor, &other.descriptor()] {
-            if self
-                .manifest_head(repository, held.digest.as_str())?
-                .is_some()
-            {
-                return Ok(match self.referrers_api(repository, subject)? {
-                    Some(_) => true,
-                    None => !self.tag_referrer(repository, subject, held)?,
-                });
-            }
+        if self
+            .manifest_head(repository, descriptor.digest.as_str())?
+            .is_some()
+        {
+            return Ok(match self.referrers_api(repository, subject)? {
+                Some(_) => true,
+                None => !self.tag_referrer(repository, subject, &descriptor)?,
+            });
         }
         self.put_bytes_in(repository, &referrer.config)?;
         self.put_bytes_in(repository, &referrer.layer)?;
@@ -1727,8 +1723,8 @@ impl Registry {
         }
     }
 
-    /// The referrers of `subject` in `repository` of an envelope's type,
-    /// of either set of names, as the referrers API answers them, every
+    /// The referrers of `subject` in `repository` that hold a claim of
+    /// timber's, as the referrers API answers them, every
     /// page of it; none where the registry answers no referrers API. The
     /// request names no type, since a registry may answer the one type
     /// asked for alone.
@@ -1894,18 +1890,13 @@ impl Store for Registry {
     fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
         let own = self.own()?;
         let component = self.component_of(manifest)?;
-        let written = oci::write(
-            manifest,
-            &Names::BEFORE,
-            &self.source,
-            &self.size_in(own, manifest),
-        )?;
+        let written = oci::write(manifest, &self.source, &self.size_in(own, manifest))?;
         self.put_written(own, component, written)
     }
 
-    /// The manifest written under the set of names whose bytes are
-    /// `digest`'s, and held as [`Registry::put_artifact`] holds one;
-    /// refused before anything is put where neither set's are.
+    /// The manifest written and held as [`Registry::put_artifact`] holds
+    /// one; refused before anything is put where its bytes are not
+    /// `digest`'s.
     fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
         let own = self.own()?;
         let component = self.component_of(manifest)?;
@@ -1924,7 +1915,7 @@ impl Store for Registry {
     /// upstream space's repository is among those it was reached in, and
     /// a claim on it is written there too
     /// (timber-reads-public-packages-through-a-pull-through-cache). Each is written only
-    /// where the attestation is missing under either set of names, and listed in the subject's
+    /// where the attestation is missing, and listed in the subject's
     /// referrers tag where the registry answers the push with no
     /// `OCI-Subject`. Held already only where every holder held it, so an
     /// attach again after one that failed partway writes what the first
@@ -1951,8 +1942,7 @@ impl Store for Registry {
             artifact_type: None,
             annotations: Default::default(),
         };
-        let referrer = oci::referrer(described.clone(), attestation, &Names::BEFORE);
-        let other = oci::referrer(described, attestation, &Names::TIMBER);
+        let referrer = oci::referrer(described, attestation);
         let mut held_already = true;
         let mut asked: Vec<&String> = Vec::new();
         for repository in &holders {
@@ -1965,7 +1955,7 @@ impl Store for Registry {
             {
                 continue;
             }
-            held_already &= self.attach_in(repository, subject, &referrer, &other)?;
+            held_already &= self.attach_in(repository, subject, &referrer)?;
         }
         Ok(Put {
             digest: attestation.digest(),
@@ -1973,9 +1963,8 @@ impl Store for Registry {
         })
     }
 
-    /// Every envelope a referrer of an envelope's type holds for `digest`,
-    /// each once though it is held under both sets of names, in the repository a read finds it in, from the referrers
-    /// API or, where the registry answers none, the referrers tag;
+    /// Every envelope that a claim of timber's holds for `digest`, in the
+    /// repository a read finds it in, from the referrers API or, where the registry answers none, the referrers tag;
     /// another tool's referrers are never answered, and bytes, which
     /// attach never makes a subject, have none.
     fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
@@ -1986,14 +1975,10 @@ impl Store for Registry {
                 None => Err(SeamError::absent(&self.source, digest.to_string())),
             };
         };
-        let mut envelopes: Vec<Envelope> = Vec::new();
-        for referrer in self.referrers(&repository, digest)? {
-            let envelope = self.envelope(&repository, &referrer)?;
-            if !envelopes.contains(&envelope) {
-                envelopes.push(envelope);
-            }
-        }
-        Ok(envelopes)
+        self.referrers(&repository, digest)?
+            .iter()
+            .map(|referrer| self.envelope(&repository, referrer))
+            .collect()
     }
 
     /// The name's tag read first and moved only from `expected`, by that
@@ -2269,8 +2254,10 @@ mod tests {
         IN_TOTO,
     };
 
+    use super::oci::names;
     use super::stub::{Behaviour, Stub};
     use super::*;
+    use serde_json::{json, Value};
 
     /// What a version a store holds is: its index, its artifacts, and
     /// the bytes and configs they name.
@@ -3043,7 +3030,7 @@ mod tests {
         );
         let created = format!(
             r#"{{"artifactType":"{}","layers":[{layer}],"annotations":{{"{}":"SAID"}}}}"#,
-            Names::BEFORE.cache,
+            names::CACHE,
             oci::CREATED
         );
         let index = r#"{"schemaVersion":2,"mediaType":"SAID","manifests":[]}"#;
@@ -3181,7 +3168,7 @@ mod tests {
     ) {
         let held = format!(
             r#"{{"artifactType":"{}","layers":[{{"mediaType":"{OCTETS}","digest":"{}","size":1}}]}}"#,
-            Names::BEFORE.cache,
+            names::CACHE,
             Digest::of(b"built")
         );
         let port = served::serve(move |request| {
@@ -3282,7 +3269,7 @@ mod tests {
     /// connection. Beside them, that origin and the paths it was asked.
     fn told_of(header: &str, given: &str, closes: bool) -> (String, String, Vec<String>) {
         const IN: &str = "acme/store/acme/site";
-        let typeless = format!(r#"{{"artifactType":"{}"}}"#, Names::BEFORE.index);
+        let typeless = format!(r#"{{"artifactType":"{}"}}"#, names::INDEX);
         let manifest = Digest::of(typeless.as_bytes());
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let (paths, kind, given) = (asked.clone(), header.to_string(), given.to_string());
@@ -4274,15 +4261,10 @@ mod tests {
         let own = "acme/store/acme/site";
         let tag = tag::referrers(index.hex());
         let read = referrers_in(&stub, own, &index).unwrap().bytes();
-        let ours = oci::referrer(
-            subject_of(&site, own, &index),
-            &claim("it passed"),
-            &Names::BEFORE,
-        );
+        let ours = oci::referrer(subject_of(&site, own, &index), &claim("it passed"));
         let second = oci::referrer(
             subject_of(&site, own, &index),
             &claim("the gate accepted it"),
-            &Names::BEFORE,
         );
         let theirs = second.descriptor().digest;
         let (gate, over, first) = (store(&stub), tag.clone(), std::cell::Cell::new(true));
@@ -4336,11 +4318,7 @@ mod tests {
         let own = "acme/store/acme/site";
         let tag = tag::referrers(index.hex());
         let read = referrers_in(&stub, own, &index).unwrap().bytes();
-        let ours = oci::referrer(
-            subject_of(&site, own, &index),
-            &claim("it passed"),
-            &Names::BEFORE,
-        );
+        let ours = oci::referrer(subject_of(&site, own, &index), &claim("it passed"));
         let (gate, over) = (store(&stub), tag.clone());
         site.between_put_and_read_back(move |at| {
             if at == over {
@@ -4441,11 +4419,8 @@ mod tests {
             artifact_type: None,
             annotations: Default::default(),
         };
-        let referrer = oci::referrer(described.clone(), &acceptance, &Names::BEFORE);
-        let other = oci::referrer(described, &acceptance, &Names::TIMBER);
-        assert!(!site
-            .attach_in(own, &version.index, &referrer, &other)
-            .unwrap());
+        let referrer = oci::referrer(described, &acceptance);
+        assert!(!site.attach_in(own, &version.index, &referrer).unwrap());
         let listed = |repository: &str| {
             referrers_in(&stub, repository, &version.index)
                 .unwrap()
@@ -5197,38 +5172,8 @@ mod tests {
         }
     }
 
-    // Requirement: An attestation is found under either name
-
     /// The path of `acme/site`'s own repository.
     const OWN: &str = "acme/store/acme/site";
-
-    /// `envelope` pushed under `names` as a referrer of `subject` in the
-    /// repository `at`, whatever it holds, as a timber writing them pushes
-    /// it; the referrer's digest.
-    fn pushed_under(
-        store: &Registry,
-        at: &str,
-        names: &Names,
-        subject: &Digest,
-        envelope: &Envelope,
-    ) -> Digest {
-        let referrer = oci::referrer(subject_of(store, at, subject), envelope, names);
-        let descriptor = referrer.descriptor();
-        store.put_bytes_in(at, &referrer.config).unwrap();
-        store.put_bytes_in(at, &referrer.layer).unwrap();
-        let put = store
-            .put_manifest(
-                at,
-                descriptor.digest.as_str(),
-                IMAGE_MANIFEST,
-                &referrer.bytes,
-            )
-            .unwrap();
-        if !put.lists_subject() {
-            store.tag_referrer(at, subject, &descriptor).unwrap();
-        }
-        descriptor.digest
-    }
 
     /// A stub that answers the referrers API, filtered by the type a request
     /// names, or that answers none, each beside whether it does.
@@ -5243,8 +5188,8 @@ mod tests {
     }
 
     /// An index of the version `version` of `component`, with one artifact
-    /// `site`, put into `store` under `names`.
-    fn version_under(store: &Registry, names: &Names, component: &str, version: &str) -> Digest {
+    /// `site`, put into `store`.
+    fn a_version(store: &Registry, component: &str, version: &str) -> Digest {
         let own = store.own().unwrap();
         let meta = ArtifactMeta::new(
             Ecosystem::new("eco"),
@@ -5254,7 +5199,7 @@ mod tests {
         .unwrap();
         let put = |manifest: &Manifest| {
             let size = store.size_in(own, manifest);
-            let written = oci::write(manifest, names, &store.source, &size).unwrap();
+            let written = oci::write(manifest, &store.source, &size).unwrap();
             let component = store.component_of(manifest).unwrap();
             store.put_written(own, component, written).unwrap().digest
         };
@@ -5274,81 +5219,68 @@ mod tests {
         put(&Manifest::Index(index.unwrap()))
     }
 
-    /// A subject with one claim under each name answers both, byte for byte,
-    /// from a registry with a referrers API, which would leave out what is
-    /// not of a type asked for, and from a tag.
+    /// A subject with two claims answers both, byte for byte, from a
+    /// registry with a referrers API, which would leave out what is not of
+    /// a type asked for, and from a tag; and neither is pushed again.
     #[test]
-    fn named_a_subject_with_a_claim_under_each_name_answers_both() {
+    fn a_subject_with_two_claims_answers_both_and_takes_neither_again() {
         for (api, stub) in with_and_without_the_api() {
             let site = store(&stub);
-            let index = version_under(&site, &Names::BEFORE, REPOSITORY_COMPONENT, "1.3.0");
-            let (first, second) = (claim("it passed"), claim("the gate accepted it"));
-            pushed_under(&site, OWN, &Names::BEFORE, &index, &first);
-            pushed_under(&site, OWN, &Names::TIMBER, &index, &second);
+            let index = a_version(&site, REPOSITORY_COMPONENT, "1.3.0");
+            let claims = [claim("it passed"), claim("the gate accepted it")];
+            for claim in &claims {
+                assert!(!site.attach(&index, claim).unwrap().held_already);
+            }
             let answered = store(&stub).claims_of(&index).unwrap();
             assert_eq!(answered.len(), 2, "with the API: {api}");
-            assert!(answered.contains(&first) && answered.contains(&second));
+            assert!(claims.iter().all(|claim| answered.contains(claim)));
             let asked = stub.asked();
             let mut referrers = asked.iter().filter(|a| a.path.contains("/referrers/"));
             assert!(referrers.all(|a| !a.path.contains('?')), "a type was asked");
+            let since = asked.len();
+            for claim in &claims {
+                assert!(store(&stub).attach(&index, claim).unwrap().held_already);
+            }
+            assert_eq!(writes(&stub, since), Vec::<String>::new());
         }
     }
 
+    /// Another tool's record of the same envelope, a referrer of the
+    /// envelope's own media type, is never taken for timber's.
     #[test]
-    fn named_one_claim_under_both_names_is_answered_once() {
+    fn another_tools_referrer_of_an_envelope_is_no_claim() {
         for (api, stub) in with_and_without_the_api() {
             let site = store(&stub);
-            let index = version_under(&site, &Names::TIMBER, REPOSITORY_COMPONENT, "1.3.0");
-            let claim = claim("it passed");
-            let referrers = Names::ALL.map(|names| pushed_under(&site, OWN, names, &index, &claim));
-            assert_ne!(referrers[0], referrers[1]);
-            assert_eq!(site.referrers(OWN, &index).unwrap().len(), 2);
-            assert_eq!(
-                store(&stub).claims_of(&index),
-                Ok(vec![claim]),
-                "with the API: {api}"
-            );
-        }
-    }
-
-    // Requirement: An attestation held under either name is not pushed
-    // again
-
-    #[test]
-    fn named_a_claim_held_under_either_name_is_not_pushed_again() {
-        for held_as in Names::ALL {
-            for (api, stub) in with_and_without_the_api() {
-                let site = store(&stub);
-                let index = version_under(&site, held_as, REPOSITORY_COMPONENT, "1.3.0");
-                let held = pushed_under(&site, OWN, held_as, &index, &claim("it passed"));
-                let since = stub.asked().len();
-                let again = store(&stub).attach(&index, &claim("it passed")).unwrap();
-                assert!(again.held_already, "with the API: {api}");
-                assert_eq!(writes(&stub, since), Vec::<String>::new());
-                let listed: Vec<Digest> = site
-                    .referrers(OWN, &index)
-                    .unwrap()
-                    .into_iter()
-                    .map(|r| r.digest)
-                    .collect();
-                assert_eq!(listed, [held]);
+            let index = a_version(&site, REPOSITORY_COMPONENT, "1.3.0");
+            let referrer = oci::referrer(subject_of(&site, OWN, &index), &claim("it passed"));
+            let mut theirs: Value = serde_json::from_slice(&referrer.bytes).unwrap();
+            theirs["artifactType"] = json!(names::ENVELOPE);
+            let bytes = serde_json::to_vec(&theirs).unwrap();
+            let descriptor = Descriptor {
+                digest: Digest::of(&bytes),
+                size: bytes.len() as u64,
+                artifact_type: Some(names::ENVELOPE.into()),
+                ..referrer.descriptor()
+            };
+            site.put_bytes_in(OWN, &referrer.config).unwrap();
+            site.put_bytes_in(OWN, &referrer.layer).unwrap();
+            let at = descriptor.digest.as_str();
+            let put = site.put_manifest(OWN, at, IMAGE_MANIFEST, &bytes).unwrap();
+            if !put.lists_subject() {
+                site.tag_referrer(OWN, &index, &descriptor).unwrap();
             }
+            assert_eq!(store(&stub).claims_of(&index), Ok(vec![]), "API: {api}");
         }
     }
 
-    /// A claim held under the name that stays and listed in no tag, as one
-    /// whose push was cut short, is listed there by the next attach, which
+    /// A claim held and listed in no tag, as one whose push was cut short, is listed there by the next attach, which
     /// puts no second referrer.
     #[test]
-    fn named_a_claim_held_and_not_listed_is_listed_under_its_own_name() {
+    fn a_claim_held_and_not_listed_is_listed() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let site = store(&stub);
-        let index = version_under(&site, &Names::TIMBER, REPOSITORY_COMPONENT, "1.3.0");
-        let referrer = oci::referrer(
-            subject_of(&site, OWN, &index),
-            &claim("it passed"),
-            &Names::TIMBER,
-        );
+        let index = a_version(&site, REPOSITORY_COMPONENT, "1.3.0");
+        let referrer = oci::referrer(subject_of(&site, OWN, &index), &claim("it passed"));
         let held = referrer.descriptor().digest;
         site.put_bytes_in(OWN, &referrer.config).unwrap();
         site.put_bytes_in(OWN, &referrer.layer).unwrap();
@@ -5367,189 +5299,43 @@ mod tests {
         assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
     }
 
-    /// A name made at an index carries its claims of both names into the
-    /// name's repository.
-    #[test]
-    fn named_a_carry_into_a_names_repository_takes_both() {
-        for (api, stub) in with_and_without_the_api() {
-            let site = store(&stub);
-            let index = version_under(&site, &Names::BEFORE, REPOSITORY_COMPONENT, "1.3.0");
-            let claims = [claim("it passed"), claim("the gate accepted it")];
-            let mut pushed: Vec<Digest> = Names::ALL
-                .iter()
-                .zip(&claims)
-                .map(|(names, claim)| pushed_under(&site, OWN, names, &index, claim))
-                .collect();
-            site.name(&named("eco", "site", "1.3.0"), &index, None)
-                .unwrap();
-            let mut carried: Vec<Digest> = site
-                .referrers("acme/store/artifact/eco/site", &index)
-                .unwrap()
-                .into_iter()
-                .map(|r| r.digest)
-                .collect();
-            pushed.sort();
-            carried.sort();
-            assert_eq!(carried, pushed, "with the API: {api}");
-        }
-    }
-
-    // Requirement: A cache entry is read under either type
-
-    /// A cache repository holding one entry of each type, `b7e1` of before
-    /// and `c8f2` of the type that stays, put at [`AT`]; and the digest of
-    /// each entry's bytes.
-    fn a_cache_entry_of_each(stub: &Stub) -> (Registry, [Digest; 2]) {
-        let site = store(stub).bound_for("moon", false);
-        let entries = ["cache/b7e1", "cache/c8f2"].map(Name::new);
-        let bytes = [&b"before"[..], &b"stays"[..]].map(|b| site.put_bytes(b).unwrap().digest);
-        site.name(&entries[0], &bytes[0], None).unwrap();
-        let place = site.place(&entries[1]).unwrap();
-        site.mount(&place.repository, &bytes[1], OWN).unwrap();
-        let manifest = oci::cache(&Names::TIMBER, &bytes[1], 5, &entries[1], AT);
-        site.put_manifest(&place.repository, &place.tag, IMAGE_MANIFEST, &manifest)
-            .unwrap();
-        (store(stub).bound_for("moon", false), bytes)
-    }
-
-    #[test]
-    fn named_either_cache_entry_resolves_and_is_listed_with_its_moment() {
-        let stub = Stub::start(Behaviour::default(), &[]);
-        let (site, bytes) = a_cache_entry_of_each(&stub);
-        for (entry, digest) in ["cache/b7e1", "cache/c8f2"].iter().zip(&bytes) {
-            assert_eq!(site.resolve(&Name::new(*entry)), Ok(digest.clone()));
-        }
-        let mut listed: Vec<(BuildId, Pushed)> = site
-            .cache_entries()
-            .unwrap()
-            .into_iter()
-            .map(|(build, pushed)| (build, pushed.unwrap()))
-            .collect();
-        listed.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-        let [before, stays] = bytes.map(|digest| Pushed {
-            digest,
-            at: Some(AT),
-        });
-        assert_eq!(
-            listed,
-            [
-                (BuildId::new("b7e1"), before),
-                (BuildId::new("c8f2"), stays)
-            ]
-        );
-    }
-
-    #[test]
-    fn named_either_cache_entry_is_removed_alone() {
-        let entries = ["b7e1", "c8f2"];
-        for (gone, left) in [(0, 1), (1, 0)] {
-            let stub = Stub::start(Behaviour::default(), &[]);
-            let (site, bytes) = a_cache_entry_of_each(&stub);
-            let name = |at: usize| Name::new(format!("cache/{}", entries[at]));
-            let repository = site.place(&name(gone)).unwrap().repository;
-            assert_eq!(stub.held(&repository).unwrap().manifests.len(), 2);
-            site.remove_cache_entry(&BuildId::new(entries[gone]), &bytes[gone])
-                .unwrap();
-            assert_eq!(stub.held(&repository).unwrap().manifests.len(), 1);
-            assert!(matches!(
-                site.resolve(&name(gone)),
-                Err(SeamError::Absent(_))
-            ));
-            assert_eq!(site.resolve(&name(left)), Ok(bytes[left].clone()));
-        }
-    }
-
-    // Requirement: A version is listed and read under either set of names
-
-    /// One artifact's name with a version of each set of names: both are
-    /// listed, each index reads as it was put, and a claim on each is held
-    /// in the repository's own, the component's and the artifact's name's.
-    #[test]
-    fn named_either_version_is_listed_read_and_claimed() {
-        for (api, stub) in with_and_without_the_api() {
-            let site = store(&stub);
-            let versions = [("1.0.0", &Names::BEFORE), ("1.1.0", &Names::TIMBER)];
-            let mut indexes = Vec::new();
-            for (version, names) in versions {
-                let index = version_under(&site, names, "web", version);
-                site.name(&named("eco", "site", version), &index, None)
-                    .unwrap();
-                indexes.push(index);
-            }
-            let site = store(&stub);
-            let mut listed = site
-                .versions(&Ecosystem::new("eco"), &EcosystemName::new("site"))
-                .unwrap();
-            listed.sort_by(|a, b| a.as_str().cmp(b.as_str()));
-            assert_eq!(listed, [Version::new("1.0.0"), Version::new("1.1.0")]);
-            for ((version, _), at) in versions.iter().zip(&indexes) {
-                let Held::Manifest(Manifest::Index(meta)) = store(&stub).read(at).unwrap() else {
-                    panic!("{version}'s index was read as another thing")
-                };
-                assert_eq!(meta.component().as_str(), "web");
-                assert_eq!(meta.version().as_str(), *version);
-                let [artifact] = meta.artifacts() else {
-                    panic!("{version} has other artifacts")
-                };
-                assert!(matches!(
-                    store(&stub).read(&artifact.digest),
-                    Ok(Held::Manifest(Manifest::Artifact { .. }))
-                ));
-
-                let site = store(&stub);
-                assert!(!site.attach(at, &claim("it passed")).unwrap().held_already);
-                for repository in [
-                    OWN.to_string(),
-                    format!("{OWN}/web"),
-                    "acme/store/artifact/eco/site".to_string(),
-                ] {
-                    let held = site.referrers(&repository, at).unwrap();
-                    assert_eq!(held.len(), 1, "{version} in {repository}, API: {api}");
-                }
-            }
-        }
-    }
-
     // Requirement: The store holds a copied manifest under the digest it has
 
-    /// The index and the artifact of a version of either set of names, read
-    /// from one repository and put as copies into another, are held at their
+    /// The index and the artifact of a version, read from one repository and put as copies into another, are held at their
     /// digests in the bytes they had.
     #[test]
-    fn named_copy_of_either_set_is_held_in_a_registry_at_its_digest() {
-        for names in Names::ALL {
-            let stub = Stub::start(Behaviour::default(), &[]);
-            let (from, to) = (store(&stub), store_for(&stub, "acme", "copy"));
-            let index = version_under(&from, names, "web", "1.3.0");
-            let Held::Manifest(manifest @ Manifest::Index(_)) = from.read(&index).unwrap() else {
-                panic!("the index was read as another thing")
-            };
-            let Manifest::Index(meta) = &manifest else {
-                unreachable!()
-            };
-            let at = meta.artifacts()[0].digest.clone();
-            let Held::Manifest(artifact) = from.read(&at).unwrap() else {
-                panic!("the artifact was read as bytes")
-            };
-            to.put_bytes(b"1.3.0").unwrap();
-            for (manifest, digest) in [(&artifact, &at), (&manifest, &index)] {
-                let put = to.put_copy(manifest, digest).unwrap();
-                assert_eq!((&put.digest, put.held_already), (digest, false));
-                assert!(to.put_copy(manifest, digest).unwrap().held_already);
-                let held =
-                    |repository: &str| stub.held(repository).unwrap().manifests[digest].1.clone();
-                assert_eq!(held("acme/store/acme/copy"), held(OWN));
-            }
-            let component = stub.held("acme/store/acme/copy/web").unwrap();
-            assert!(component.manifests.contains_key(&index));
+    fn copy_is_held_in_a_registry_at_its_digest() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (from, to) = (store(&stub), store_for(&stub, "acme", "copy"));
+        let index = a_version(&from, "web", "1.3.0");
+        let Held::Manifest(manifest @ Manifest::Index(_)) = from.read(&index).unwrap() else {
+            panic!("the index was read as another thing")
+        };
+        let Manifest::Index(meta) = &manifest else {
+            unreachable!()
+        };
+        let at = meta.artifacts()[0].digest.clone();
+        let Held::Manifest(artifact) = from.read(&at).unwrap() else {
+            panic!("the artifact was read as bytes")
+        };
+        to.put_bytes(b"1.3.0").unwrap();
+        for (manifest, digest) in [(&artifact, &at), (&manifest, &index)] {
+            let put = to.put_copy(manifest, digest).unwrap();
+            assert_eq!((&put.digest, put.held_already), (digest, false));
+            assert!(to.put_copy(manifest, digest).unwrap().held_already);
+            let held =
+                |repository: &str| stub.held(repository).unwrap().manifests[digest].1.clone();
+            assert_eq!(held("acme/store/acme/copy"), held(OWN));
         }
+        let component = stub.held("acme/store/acme/copy/web").unwrap();
+        assert!(component.manifests.contains_key(&index));
     }
 
     #[test]
-    fn named_copy_of_neither_set_is_refused_by_a_registry_with_nothing_written() {
+    fn copy_at_another_digest_is_refused_by_a_registry_with_nothing_written() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let site = store(&stub);
-        let index = version_under(&site, &Names::BEFORE, "web", "1.3.0");
+        let index = a_version(&site, "web", "1.3.0");
         let Held::Manifest(manifest) = site.read(&index).unwrap() else {
             panic!("the index was read as bytes")
         };
@@ -5567,19 +5353,18 @@ mod tests {
         assert_eq!(writes(&stub, since), Vec::<String>::new());
     }
 
-    // Requirement: A copy keeps the names a version was pushed under
+    // Requirement: A copy keeps each digest of a version
 
-    use super::super::layout::tests::{fresh, put_under, put_with_an_unread_annotation};
+    use super::super::layout::tests::{fresh, put_with_an_unread_annotation};
 
-    /// An artifact of `site` held in `layout` under `names`, and the index
-    /// of the version 1.3.0 naming it, not put.
-    fn site_in(layout: &super::super::Layout, names: &Names) -> (Digest, Manifest) {
+    /// An artifact of `site` held in `layout`, and the index of the version 1.3.0 naming it, not put.
+    fn site_in(layout: &super::super::Layout) -> (Digest, Manifest) {
         let layer = layout.put_bytes(b"site").unwrap().digest;
         let artifact = Manifest::Artifact {
             meta: meta("eco", "site"),
             layers: vec![layer],
         };
-        let digest = put_under(layout, names, &artifact);
+        let digest = layout.put_artifact(&artifact).unwrap().digest;
         let index = IndexMeta::new(
             ComponentName::new(REPOSITORY_COMPONENT),
             Version::new("1.3.0"),
@@ -5609,26 +5394,23 @@ mod tests {
         )
     }
 
-    /// A version that a layout holds under either set of names is copied
-    /// into a registry at the layout's digests, with its claim.
+    /// A version that a layout holds is copied into a registry at the layout's digests, with its claim.
     #[test]
-    fn named_version_of_either_set_is_copied_at_its_digests() {
-        for names in Names::ALL {
-            let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
-            let site = store(&stub);
-            let (artifact, index) = site_in(&layout, names);
-            let index = put_under(&layout, names, &index);
-            layout.attach(&index, &claim("it passed")).unwrap();
-            layout.name(&Name::new("v1.3.0"), &index, None).unwrap();
+    fn version_is_copied_at_its_digests() {
+        let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
+        let site = store(&stub);
+        let (artifact, index) = site_in(&layout);
+        let index = layout.put_artifact(&index).unwrap().digest;
+        layout.attach(&index, &claim("it passed")).unwrap();
+        layout.name(&Name::new("v1.3.0"), &index, None).unwrap();
 
-            assert_eq!(copied(&layout, &site).unwrap().index, index);
-            let held = stub.held(OWN).unwrap();
-            assert!(held.manifests.contains_key(&artifact));
-            assert!(held.manifests.contains_key(&index));
-            assert_eq!(site.resolve(&Name::new("v1.3.0")), Ok(index.clone()));
-            assert_eq!(site.read(&index), layout.read(&index));
-            assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
-        }
+        assert_eq!(copied(&layout, &site).unwrap().index, index);
+        let held = stub.held(OWN).unwrap();
+        assert!(held.manifests.contains_key(&artifact));
+        assert!(held.manifests.contains_key(&index));
+        assert_eq!(site.resolve(&Name::new("v1.3.0")), Ok(index.clone()));
+        assert_eq!(site.read(&index), layout.read(&index));
+        assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
     }
 
     // Requirement: The store answers the bytes that it holds under a digest
@@ -5639,8 +5421,8 @@ mod tests {
     fn bytes_of_an_index_with_an_unread_annotation_are_the_registrys_own() {
         let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
         let site = store(&stub);
-        let (artifact, index) = site_in(&layout, &Names::BEFORE);
-        let at = put_with_an_unread_annotation(&layout, &Names::BEFORE, &index);
+        let (artifact, index) = site_in(&layout);
+        let at = put_with_an_unread_annotation(&layout, &index);
         let layer = site.put_bytes(b"site").unwrap().digest;
         let ours = Manifest::Artifact {
             meta: meta("eco", "site"),
@@ -5663,13 +5445,13 @@ mod tests {
     /// not copied: the refusal names its digest and the one that timber
     /// would write, and the registry holds no index.
     #[test]
-    fn named_version_whose_index_holds_an_unread_annotation_is_refused() {
+    fn version_whose_index_holds_an_unread_annotation_is_refused() {
         let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
         let site = store(&stub);
-        let (artifact, index) = site_in(&layout, &Names::BEFORE);
-        let at = put_with_an_unread_annotation(&layout, &Names::BEFORE, &index);
+        let (artifact, index) = site_in(&layout);
+        let at = put_with_an_unread_annotation(&layout, &index);
         layout.name(&Name::new("v1.3.0"), &at, None).unwrap();
-        let ours = put_under(&layout, &Names::BEFORE, &index);
+        let ours = layout.put_artifact(&index).unwrap().digest;
         match copied(&layout, &site) {
             Err(SeamError::Refused(r)) => assert_eq!(
                 r.why,
@@ -5678,7 +5460,7 @@ mod tests {
                     answered: ours
                 }
             ),
-            answer => panic!("an index of neither form answered {answer:?}"),
+            answer => panic!("an index of another form answered {answer:?}"),
         }
         let held = stub.held(OWN).unwrap();
         assert_eq!(held.manifests.keys().collect::<Vec<_>>(), [&artifact]);

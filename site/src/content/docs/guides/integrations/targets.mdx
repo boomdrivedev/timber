@@ -698,9 +698,7 @@ and each signature stands as what it holds. A program reads
 <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a>,
 and verifies a signature over the payload's bytes, never over this form.
 
-timber signs each record in this form. The index is the one part that timber
-does not write so yet: it writes one with the names of before, which stand
-[below](#the-names-in-a-record).
+timber signs each record, and writes the index, in this form.
 
 <Code code={oneFile} lang="json" title="one-file.json, opened" />
 
@@ -778,9 +776,7 @@ the statement's `predicate`:
 An entry keeps the bytes that it was written in, and `predecessor` names a move
 by the SHA-256 of them.
 
-The index has its own names, `dev.timber.…` and `application/vnd.timber.…`, which
-timber writes before this form as `io.github.agentplot.timber.…` and
-`application/vnd.agentplot.timber.…`. Every time in a record is RFC 3339 text in
+The index has its own names, `dev.timber.…` and `application/vnd.timber.…`. Every time in a record is RFC 3339 text in
 UTC, as a move's `at` is.
 
 A repository with no address on a forge says so with `null`: at `repository` in a

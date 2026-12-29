@@ -87,20 +87,19 @@ source's digest.
 - **WHEN** a version whose index says yes is copied into an empty store
 - **THEN** the target holds the index under the source's digest, and its read says yes
 
-### Requirement: A copy keeps the names a version was pushed under
+### Requirement: A copy keeps the bytes a version was pushed in
 
 Copying a version SHALL hold its index and each artifact in the target in
-the bytes the source holds, under either set of timber's names. A
-manifest that no set of names writes in the source's digest SHALL be
-refused naming both digests, and SHALL NOT be written
-(`bytes-are-written-only-under-their-own-digest`).
+the bytes the source holds. A manifest that timber does not write in the
+source's digest SHALL be refused naming both digests, and SHALL NOT be
+written (`bytes-are-written-only-under-their-own-digest`).
 
-#### Scenario: A version of each set copied into a registry
+#### Scenario: A version copied into a registry
 
-- **WHEN** a version held in a layout, with an attestation on its index, is copied into an empty registry, once for each set of names
+- **WHEN** a version held in a layout, with an attestation on its index, is copied into an empty registry
 - **THEN** the registry holds the index and each artifact under the layout's digests, and claims-of answers the attestation byte for byte
 
-#### Scenario: A manifest of neither form
+#### Scenario: A manifest that timber does not write
 
 - **WHEN** a layout holds an index whose bytes carry one annotation more than timber reads, and its version is copied
 - **THEN** the copy is refused naming the source's digest and the digest that timber would write, and the target holds no index

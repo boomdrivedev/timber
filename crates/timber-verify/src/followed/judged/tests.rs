@@ -424,13 +424,13 @@ fn a_verdict_under_a_key_services_key_is_unreadable_naming_the_key() {
 /// though it names one under a name that is none of timber's.
 #[test]
 fn claim_form_an_index_that_lacks_an_annotation_is_unreadable_naming_it() {
-    use crate::index::Names;
+    use crate::index::names;
     let mut world = World::under(POLICY);
     let mut one = world.accepted("0.1.0", 1);
     let held = world.records.indexes.remove(&one.to.index).unwrap();
     let mut index: serde_json::Value = serde_json::from_slice(&held.0).unwrap();
     let annotations = index["annotations"].as_object_mut().unwrap();
-    let component = annotations.remove(Names::TIMBER.component).unwrap();
+    let component = annotations.remove(names::COMPONENT).unwrap();
     annotations.insert("com.example.component".into(), component);
     let bytes = serde_json::to_vec(&index).unwrap();
     one.to.index = Digest::of(&bytes);
@@ -442,7 +442,7 @@ fn claim_form_an_index_that_lacks_an_annotation_is_unreadable_naming_it() {
     match world.answer(&claim) {
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
-            assert!(said.contains(Names::TIMBER.component), "{said}");
+            assert!(said.contains(names::COMPONENT), "{said}");
         }
         other => panic!("an index with no component answered {other:?}"),
     }
