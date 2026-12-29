@@ -1586,13 +1586,19 @@ SHALL exit as a refusal.
 
 `timber verify --proof <file>` SHALL take `--policy-file`, `--policy
 channel:<name>`, `--repository` and `--component`, and SHALL not start without
-each of them. It MAY take `--from`, `--branch` and `--json`. It SHALL take no
+each of them, nor without one of `--from` and `--first-use`. It MAY take
+`--earlier-repository`, any number of times, `--branch` and `--json`. It SHALL take no
 version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
 
 #### Scenario: No repository
 
 - **WHEN** `timber verify --proof <file>` is run with no `--repository`
 - **THEN** it exits 2 naming `--repository`, and the file is not read
+
+#### Scenario: Neither a move nor a first use
+
+- **WHEN** it is run with neither `--from` nor `--first-use`
+- **THEN** it exits 2, its words name both, and no file is read
 
 #### Scenario: An audience that is no channel
 
@@ -1628,7 +1634,7 @@ either is absent (58).
 
 ### Requirement: Verify of a proof says each answer apart
 
-The text SHALL have a line for the index, each file, the last move's digest, each claim, each move and each thing
+The text SHALL have a line for the index, each file, the last move's digest, each claim, each move, each record of an unknown type and each thing
 not checked. In the JSON, `counts`, `refused` and `not_checked` SHALL be three
 values of `answer`, so no reader takes one for another (57).
 

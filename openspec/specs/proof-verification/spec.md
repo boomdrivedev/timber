@@ -93,6 +93,35 @@ each by its digest.
 - **WHEN** the proof holds a manifest that the index does not name
 - **THEN** the check is refused naming that manifest
 
+### Requirement: What is no plain file is refused by its name
+
+The check SHALL refuse a proof whose index names an artifact that is no plain
+file, naming it, since no answer tells its bytes. The version's notes, which
+timber writes and nobody installs, SHALL be named apart in the answer.
+
+#### Scenario: A package beside the files
+
+- **WHEN** the index names `web.tar.gz` and the npm package `shop`
+- **THEN** the check is refused naming the npm package `shop` and its manifest
+
+#### Scenario: A version with notes
+
+- **WHEN** the index names `web.tar.gz` and the version's notes
+- **THEN** the answer names the file, and the notes by their manifest's digest
+
+### Requirement: A record of an unknown type is told as not checked
+
+The answer SHALL name each record of `claims` that holds no claim that timber
+knows, once, by its statement's `predicateType`, or by its payload's type where
+it holds no statement, and SHALL say `not_checked` of it. It SHALL change neither
+the last move's answer nor the exit
+(`timbers-verify-checks-its-own-steps-and-tells-another-tools-as-not-checked@3d2bad7947aa`).
+
+#### Scenario: A type of a later timber
+
+- **WHEN** `claims` holds a record of the type `https://later.example/withdrawn/v1`, and the last move counts
+- **THEN** the answer names that type as not checked, and the exit is 0
+
 ### Requirement: Each claim of the version is told
 
 The answer SHALL name each claim of the proof whose kind it knows, with the
@@ -149,10 +178,10 @@ whether that move is the channel's first.
 
 ### Requirement: A proof holds the move that the reader last took
 
-The reader MAY give the digest of the move that they last took, as a move's
-`predecessor` names one. The check SHALL refuse a proof that does not hold that
-move, naming it and the moves held, and SHALL take it at any place of the
-proof. Where the reader gives none, the answer SHALL say so.
+The reader SHALL give the move that they last took, by the SHA-256 of its signed
+payload, or SHALL say that this is their first use. The check SHALL refuse a
+proof that does not hold that move, naming it and the moves held, and SHALL take
+it at any place of the proof. Where it is a first use, the answer SHALL say so.
 
 #### Scenario: The move as given
 
@@ -169,15 +198,39 @@ proof. Where the reader gives none, the answer SHALL say so.
 - **WHEN** the reader gives the proof's last move
 - **THEN** the proof is judged as any other
 
-#### Scenario: No move given
+#### Scenario: A first use
 
-- **WHEN** the reader gives none, and every other check holds
-- **THEN** the answer says `last move taken not given`, and the exit is 0
+- **WHEN** the reader says that it is their first use, and every other check holds
+- **THEN** the answer says `first use, compared with no move`, and the exit is 0
 
-### Requirement: The answer gives the last move's digest
+### Requirement: An earlier address counts for the moves before the new one
 
-The answer SHALL give the digest of the proof's last move, in the text and as
-`move` in the JSON, for the reader to give the next time.
+The reader MAY give each address that the repository had before. A move before the
+last that names one SHALL count as the repository's own where no move before it
+names the present address, and the answer SHALL say which address it names. An
+earlier address SHALL count for nothing else: not for the last move, a claim or
+a result.
+
+#### Scenario: A renamed repository
+
+- **WHEN** the first of two moves names `https://github.com/acme/store`, the last names `https://github.com/acme/shop`, and the reader gives the first as an earlier address
+- **THEN** the proof is judged as any other, and the answer names the earlier address beside the first move
+
+#### Scenario: The earlier address again
+
+- **WHEN** a move of `https://github.com/acme/store` follows one of `https://github.com/acme/shop`
+- **THEN** it is refused naming both addresses
+
+### Requirement: The answer gives the last move by what was signed
+
+The answer SHALL give the SHA-256 of the signed payload of the proof's last move,
+in the text and as `move` in the JSON, for the reader to give the next time. An
+envelope that was written another way, with the same payload, SHALL give the same.
+
+#### Scenario: A space added on the way
+
+- **WHEN** whoever hands on a proof adds a space to its last envelope, outside the payload
+- **THEN** the signature counts as before, `move` is the same, and the next proof, which holds the envelope as it was signed, holds that move
 
 #### Scenario: The next proof
 

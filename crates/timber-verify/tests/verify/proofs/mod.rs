@@ -181,10 +181,18 @@ fn proof_with_an_entry_that_is_no_dsse_envelope_does_not_read() {
     assert!(words.contains("an envelope that does not read"), "{words}");
 }
 
-/// What of a case does not hold, read as the guide's rules tell a reader in
-/// any language, with nothing of timber's own check, for a reader who last
-/// took the move `from`.
-fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>) -> Vec<String> {
+/// A key of the reader's list, and what it may sign now.
+struct Listed {
+    key: PublicKey,
+    builds: bool,
+    moves: bool,
+    ended: bool,
+}
+
+/// What of `case` does not hold, read as the guide's rules tell a reader in
+/// any language, with nothing of timber's own check.
+fn faults(proof: &Proof, keys: &[Listed], reader: &Value, case: &Value) -> Vec<String> {
+    let from = case["from"].as_str();
     let mut faults = Vec::new();
     let mut fault = |holds: bool, what: &str| {
         if !holds && !faults.iter().any(|named| named == what) {
@@ -196,10 +204,22 @@ fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>)
         |envelope: &Envelope| -> Value { serde_json::from_slice(&envelope.payload).unwrap() };
 
     // Each entry's signature.
-    for envelope in proof.claims.iter().chain(&proof.moves) {
-        let made = keys.iter().any(|key| verifies(envelope, key, NAMESPACE));
-        fault(made, "key");
+    let made_by = |envelope: &Envelope| {
+        let mut keys = keys.iter();
+        keys.find(|listed| verifies(envelope, &listed.key, NAMESPACE))
+    };
+    for envelope in &proof.claims {
+        let key = made_by(envelope);
+        fault(key.is_some(), "key");
+        fault(key.is_none_or(|key| key.builds), "what a key may sign");
     }
+    for envelope in &proof.moves {
+        let key = made_by(envelope);
+        fault(key.is_some(), "key");
+        fault(key.is_none_or(|key| key.moves), "what a key may sign");
+    }
+    let key = made_by(proof.moves.last().unwrap());
+    fault(key.is_none_or(|key| !key.ended), "a key's time");
 
     // The index, and the manifests that it names.
     let (held, bytes) = proof.indexes.first_key_value().unwrap();
@@ -216,6 +236,8 @@ fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>)
                 manifest.is_some_and(|(held, bytes)| Digest::of(&bytes.0) == *held),
                 "manifest",
             );
+            let ecosystem = &named["annotations"]["dev.timber.ecosystem"];
+            fault(ecosystem == "file" || ecosystem == "notes", "file");
             subjects.push(digest.trim_start_matches("sha256:").to_string());
         }
         fault(subjects.len() == proof.manifests.len(), "manifest");
@@ -235,7 +257,21 @@ fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>)
         let predecessor = &after["predicate"]["predecessor"];
         fault(*predecessor == before.digest().as_str(), "moves");
     }
-    let mut taken = proof.moves.iter().map(|envelope| envelope.digest());
+    let earlier = case["earlier"].as_array().unwrap();
+    let mut renamed = false;
+    for before in &moves[..moves.len() - 1] {
+        let named = &before["predicate"]["repository"];
+        renamed |= named == repository;
+        fault(
+            named == repository || (!renamed && earlier.contains(named)),
+            "an earlier move's repository",
+        );
+    }
+    // By the signed payload, never by the bytes around it.
+    let mut taken = proof
+        .moves
+        .iter()
+        .map(|envelope| Digest::of(&envelope.payload));
     let holds = |from: &str| taken.any(|digest| digest.as_str() == from);
     fault(from.is_none_or(holds), "the move last taken");
 
@@ -259,12 +295,20 @@ fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>)
         let named = source.strip_prefix("git+").unwrap().split_once('@');
         fault(named.unwrap().0 == repository, "repository");
         let queue = allowed("queue", RESULT_NAMESPACE);
+        let build = &record["predicate"]["runDetails"]["metadata"]["invocationId"];
         let carried = &record["predicate"]["runDetails"]["byproducts"];
         for result in carried.as_array().unwrap() {
             let result = STANDARD.decode(result["content"].as_str().unwrap());
             let result = Envelope::read(&result.unwrap()).unwrap();
             fault(verifies(&result, &queue, RESULT_NAMESPACE), "key");
-            let run = &statement(&result)["predicate"];
+            let result = statement(&result);
+            let mut ran = result["subject"].as_array().unwrap().iter();
+            let ran = ran.find(|check| check["name"] == "shop:test@x86_64-linux");
+            fault(
+                ran.unwrap()["digest"]["sha256"] == *build,
+                "a result's build",
+            );
+            let run = &result["predicate"];
             let entries = run["configuration"].as_array().unwrap();
             let executor = entries.iter().find(|entry| entry["name"] == "executor");
             let named = &executor.unwrap()["annotations"]["repository"];
@@ -283,7 +327,19 @@ fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>)
 #[test]
 fn proof_cases_are_wrong_in_one_thing_each() {
     let cases: Value = serde_json::from_slice(&kept("cases/cases.json")).unwrap();
-    let keys = [allowed("host", NAMESPACE), allowed("ada", NAMESPACE)];
+    let ended = format!("{NAMESPACE}\",valid-before=\"20261201Z");
+    let keys = [
+        ("host", NAMESPACE, true, true),
+        ("ada", NAMESPACE, false, true),
+        ("builder", NAMESPACE, true, false),
+        ("former", &ended, false, true),
+    ]
+    .map(|(signer, namespace, builds, moves)| Listed {
+        key: allowed(signer, namespace),
+        builds,
+        moves,
+        ended: signer == "former",
+    });
     let reader = &cases["reader"];
     let told: Vec<(&str, Vec<String>)> = cases["cases"]
         .as_array()
@@ -293,8 +349,11 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         .map(|case| {
             let file = format!("cases/{}", case["proof"].as_str().unwrap());
             let proof: Proof = serde_json::from_slice(&kept(&file)).unwrap();
-            let faults = faults(&proof, &keys, reader, case["from"].as_str());
+            let faults = faults(&proof, &keys, reader, case);
             assert_eq!(faults.is_empty(), case["wrong"].is_null(), "{case}");
+            let last = Digest::of(&proof.moves.last().unwrap().payload);
+            let remembers = faults.is_empty().then_some(last);
+            assert_eq!(case["move"], json!(remembers), "{case}");
             (case["case"].as_str().unwrap(), faults)
         })
         .collect();
@@ -325,12 +384,34 @@ fn proof_cases_are_wrong_in_one_thing_each() {
             "an-old-file-after-going-back",
             vec!["the move last taken".to_string()],
         ),
+        ("an-ended-key", vec!["a key's time".to_string()]),
+        (
+            "a-build-key-that-moves",
+            vec!["what a key may sign".to_string()],
+        ),
+        (
+            "a-result-of-another-build",
+            vec!["a result's build".to_string()],
+        ),
+        ("a-new-address", vec![]),
+        (
+            "a-new-address-not-given",
+            vec!["an earlier move's repository".to_string()],
+        ),
+        ("an-altered-last-envelope", vec![]),
     ];
     assert_eq!(told, expected);
+    // The next proof holds the move of the altered envelope as it was signed.
+    let named = |name: &str| {
+        let mut cases = cases["cases"].as_array().unwrap().iter();
+        cases.find(|case| case["case"] == name).unwrap()
+    };
+    let altered = named("an-altered-last-envelope");
+    assert_eq!(altered["move"], named("going-back")["from"]);
 }
 
 /// The policy of the cases' reader is one that this timber reads, and `beta`
-/// is moved by the two keys and the workflow that it lists.
+/// is moved by the three keys and the workflow that it lists for it.
 #[test]
 fn proof_cases_policy_reads() {
     let revision = Revision::new("4f2a9c1d5e6b7a8f9012345678901234567890ab");
@@ -349,7 +430,7 @@ fn proof_cases_policy_reads() {
         .map(|signer| signer.id.as_str())
         .collect();
     movers.sort_unstable();
-    assert_eq!(movers, ["ada", "ci", "host"]);
+    assert_eq!(movers, ["ada", "ci", "former", "host"]);
 }
 
 /// The type of each statement of the example, which a reader tells the records

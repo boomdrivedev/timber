@@ -10,6 +10,7 @@
 //! always the same.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -80,9 +81,25 @@ const STRANGER: Key = Key {
     seed: [9; 32],
 };
 
-/// The repository that the records are of, and another whose records the
-/// same host signs.
+/// A key whose time in the reader's policy is over.
+const FORMER: Key = Key {
+    signer: "former",
+    namespace: NAMESPACE,
+    seed: [4; 32],
+};
+const ENDS: &str = "20261201Z";
+
+/// A key that the reader trusts for builds alone.
+const BUILDER: Key = Key {
+    signer: "builder",
+    namespace: NAMESPACE,
+    seed: [5; 32],
+};
+
+/// The repository that the records are of, the address that it had before,
+/// and another whose records the same host signs.
 const SHOP: &str = "https://github.com/acme/shop";
+const STORE: &str = "https://github.com/acme/store";
 const SITE: &str = "https://github.com/acme/site";
 
 /// The files of a version of the example, and of each case.
@@ -168,6 +185,9 @@ struct Holds<'a> {
     /// What the result says of the check. The words that a build record puts
     /// beside it say that it passed, whatever it says itself.
     came_to: Outcome,
+    /// The version whose build the result is of, whatever the words beside it
+    /// say; its own where none.
+    ran_on: Option<&'static str>,
     /// Who publishes it.
     by: By<'a>,
     files: &'static [&'static str],
@@ -191,7 +211,7 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
     let result = QUEUE.signs(ran_for(
         Address::parse(holds.ran_for).as_ref(),
         revision.as_str(),
-        build.as_str(),
+        &key_of(holds.ran_on.unwrap_or(version)),
         &[("shop:test", holds.came_to)],
     ));
     let executor = Executor::open(&SignerId::new(holds.by.signer()));
@@ -360,6 +380,10 @@ enum By<'a> {
     Publish,
     /// The version's publish, as signed by a stranger in the host's name.
     Stranger,
+    /// The version's publish, as signed by a key whose time is over.
+    Former,
+    /// The version's publish, as signed by a key for builds alone.
+    Builder,
     /// A person.
     Ada,
     /// The version's publish, in a run of the workflow [`CI`].
@@ -374,6 +398,8 @@ impl By<'_> {
     fn signer(&self) -> &'static str {
         match self {
             By::Publish | By::Stranger => HOST.signer,
+            By::Former => FORMER.signer,
+            By::Builder => BUILDER.signer,
             By::Ada => ADA.signer,
             By::Workflow(_) => CI,
         }
@@ -384,6 +410,8 @@ impl By<'_> {
         match self {
             By::Publish => HOST.signs(statement),
             By::Stranger => STRANGER.signs(statement),
+            By::Former => FORMER.signs(statement),
+            By::Builder => BUILDER.signs(statement),
             By::Ada => ADA.signs(statement),
             By::Workflow(signs) => signs(revision, statement),
         }
@@ -525,6 +553,14 @@ kinds = ["provenance", "promotion"]
 ssh = "{}"
 kinds = ["promotion"]
 
+[signers.former]
+ssh = 'valid-before="{ENDS}" {}'
+kinds = ["promotion"]
+
+[signers.builder]
+ssh = "{}"
+kinds = ["provenance"]
+
 [signers.queue]
 ssh = "{}"
 kinds = ["verdict"]
@@ -538,6 +574,8 @@ require = [
 "#,
         HOST.public(),
         ADA.public(),
+        FORMER.public(),
+        BUILDER.public(),
         QUEUE.public()
     )
 }
@@ -550,6 +588,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         address,
         ran_for: address,
         came_to: Outcome::Pass,
+        ran_on: None,
         by: By::Publish,
         files: ONE,
         whole: false,
@@ -570,6 +609,14 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             ..of(SHOP)
         },
     );
+    let of_another_build = published(
+        0,
+        &Holds {
+            ran_on: Some("1.1.0"),
+            ..of(SHOP)
+        },
+    );
+    let before = published(0, &of(STORE));
     let publish = By::Publish;
 
     let one = proof(&first, chain(&[(&first, publish)]));
@@ -594,9 +641,16 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     let mut no_manifest = one.clone();
     no_manifest.manifests.clear();
     let back = chain(&[(&first, publish), (&second, publish), (&first, By::Ada)]);
-    let [to_first, to_second, went_back] = [0, 1, 2].map(|nth| back[nth].digest());
+    let [to_first, to_second, went_back] = [0, 1, 2].map(|nth| back[nth].payload_digest());
     let mut gap = chain(&[(&first, publish), (&second, publish), (&third, publish)]);
     gap.remove(1);
+    // The last envelope with one space more, which nobody signed.
+    let mut altered = back[..2].to_vec();
+    let mut written = altered[1].written().to_vec();
+    written.insert(1, b' ');
+    altered[1] = Envelope::read(&written).unwrap();
+    let renamed = chain(&[(&before, publish), (&second, publish)]);
+    let to_before = renamed[0].payload_digest();
 
     let files = [
         ("one-file.json", one.clone()),
@@ -633,7 +687,25 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ("a-changed-index.json", changed),
         ("a-changed-manifest.json", other_file),
         ("a-missing-manifest.json", no_manifest),
+        (
+            "an-ended-key.json",
+            proof(&first, chain(&[(&first, By::Former)])),
+        ),
+        (
+            "a-build-key-that-moves.json",
+            proof(&first, chain(&[(&first, By::Builder)])),
+        ),
+        (
+            "a-result-of-another-build.json",
+            proof(&of_another_build, chain(&[(&of_another_build, publish)])),
+        ),
+        ("a-new-address.json", proof(&second, renamed)),
+        ("an-altered-last-envelope.json", proof(&second, altered)),
     ];
+    let last_of = |file: &str| {
+        let (_, proof) = files.iter().find(|(named, _)| *named == file).unwrap();
+        proof.moves.last().unwrap().payload_digest()
+    };
     // What is right is not checked by timber where a key signed it, since no
     // file shows that what a key signed landed on the governed branch.
     let case = |name: &str, file: &str, from: Option<&Digest>, wrong: Option<&str>| {
@@ -641,12 +713,21 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             "case": name,
             "proof": file,
             "sigstore": null,
+            "earlier": [],
             "from": from,
+            "move": wrong.is_none().then(|| last_of(file)),
             "wrong": wrong,
             "timber": if wrong.is_some() { "refused" } else { "not_checked" },
         })
     };
     let [by_workflow, sigstore] = BY_WORKFLOW.map(|file| file.trim_start_matches("cases/"));
+    let mut new_address = case(
+        "a-new-address",
+        "a-new-address.json",
+        Some(&to_before),
+        None,
+    );
+    new_address["earlier"] = json!([STORE]);
     let listed = json!({
         "reader": {
             "policy": "policy.toml",
@@ -729,11 +810,44 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 Some(&went_back),
                 Some("the proof of 1.1.0 is given again after the move back to 1.0.0, which it lacks"),
             ),
+            case(
+                "an-ended-key",
+                "an-ended-key.json",
+                None,
+                Some("former signed the move, and its time in the reader's policy is over"),
+            ),
+            case(
+                "a-build-key-that-moves",
+                "a-build-key-that-moves.json",
+                None,
+                Some("builder signed the move, and the reader trusts it for builds alone"),
+            ),
+            case(
+                "a-result-of-another-build",
+                "a-result-of-another-build.json",
+                None,
+                Some("queue signed a pass of another build, and the words beside it name this one"),
+            ),
+            new_address,
+            case(
+                "a-new-address-not-given",
+                "a-new-address.json",
+                Some(&to_before),
+                Some("the first move names https://github.com/acme/store, and the reader gives no earlier address"),
+            ),
+            case(
+                "an-altered-last-envelope",
+                "an-altered-last-envelope.json",
+                Some(&to_first),
+                None,
+            ),
             {
                 "case": "signed-by-a-workflow",
                 "proof": by_workflow,
                 "sigstore": sigstore,
+                "earlier": [],
                 "from": null,
+                "move": kept_move(),
                 "wrong": null,
                 "timber": "counts",
             },
@@ -749,10 +863,21 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     kept
 }
 
+/// The last move of the kept case that a run of a workflow signed, by its
+/// signed payload.
+fn kept_move() -> Digest {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(KEPT)
+        .join(BY_WORKFLOW[0]);
+    let proof: Proof = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    proof.moves.last().unwrap().payload_digest()
+}
+
 /// The files of the case that a run of a workflow signed: its proof, and the
 /// trusted root that it is told under. A certificate's key is made anew for
 /// each signature, so these two are other bytes each time that they are made,
 /// and `cargo run -p timber-command --example workflow_proof` writes them.
+/// `cases.json` names the move of the kept one, so it is written after them.
 pub const BY_WORKFLOW: [&str; 2] = ["cases/signed-by-a-workflow.json", "cases/sigstore.json"];
 
 /// The proof of the case that a run of a workflow signed, each record by
@@ -766,6 +891,7 @@ pub fn by_workflow(signs: Workflow<'_>) -> Vec<u8> {
             address: SHOP,
             ran_for: SHOP,
             came_to: Outcome::Pass,
+            ran_on: None,
             by,
             files: ONE,
             whole: false,
@@ -782,6 +908,7 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
         address: SHOP,
         ran_for: SHOP,
         came_to: Outcome::Pass,
+        ran_on: None,
         by: By::Publish,
         files: TWO,
         whole: true,
@@ -789,7 +916,12 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
     let [first, second] = [0, 1].map(|nth| published(nth, &whole));
     let moves = chain(&[(&first, By::Publish), (&second, By::Publish)]);
     let proof = proof(&second, moves);
-    let allowed = [HOST, QUEUE, ADA].map(|key| key.allowed()).concat();
+    let mut allowed = [HOST, QUEUE, ADA, BUILDER]
+        .map(|key| key.allowed())
+        .concat();
+    let namespaces = "namespaces=\"timber-claim\"";
+    let ends = format!("{namespaces},valid-before=\"{ENDS}\"");
+    allowed += &FORMER.allowed().replace(namespaces, &ends);
     let mut files = vec![
         ("proof.json".to_string(), canonical(&proof)),
         ("opened.json".to_string(), read(&proof)),
@@ -810,6 +942,7 @@ pub fn forms() -> Vec<(String, Vec<u8>)> {
         address: SHOP,
         ran_for: SHOP,
         came_to: Outcome::Pass,
+        ran_on: None,
         by: By::Publish,
         files: ONE,
         whole: true,

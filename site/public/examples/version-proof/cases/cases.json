@@ -10,7 +10,9 @@
       "case": "one-file",
       "proof": "one-file.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
       "wrong": null,
       "timber": "not_checked"
     },
@@ -18,7 +20,9 @@
       "case": "going-back",
       "proof": "going-back.json",
       "sigstore": null,
-      "from": "sha256:6a01c7a45a68148424f8c1a6e7193bf5777377cc35256924155023895dbfddd2",
+      "earlier": [],
+      "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "move": "sha256:30e6f6114c1f73a32a5086576ad68cebf235b01771d8c7e6863187e793d64f3a",
       "wrong": null,
       "timber": "not_checked"
     },
@@ -26,7 +30,9 @@
       "case": "wrong-key",
       "proof": "wrong-key.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "the move names host as its signer, and another key signed it",
       "timber": "refused"
     },
@@ -34,7 +40,9 @@
       "case": "another-repository",
       "proof": "another-repository.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "host signed the build record and the move for https://github.com/acme/site",
       "timber": "refused"
     },
@@ -42,7 +50,9 @@
       "case": "another-repositorys-result",
       "proof": "another-repositorys-result.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "queue signed the check's result for https://github.com/acme/site",
       "timber": "refused"
     },
@@ -50,7 +60,9 @@
       "case": "a-failed-test",
       "proof": "a-failed-test.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "queue signed that the check failed, and the words beside it say that it passed",
       "timber": "refused"
     },
@@ -58,7 +70,9 @@
       "case": "a-move-of-another-channel",
       "proof": "a-move-of-another-channel.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "host signed the move, and it moves stable",
       "timber": "refused"
     },
@@ -66,7 +80,9 @@
       "case": "a-last-move-to-another-index",
       "proof": "a-last-move-to-another-index.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "the last move is to 1.1.0, and the index and its files are of 1.0.0",
       "timber": "refused"
     },
@@ -74,7 +90,9 @@
       "case": "a-gap-in-the-moves",
       "proof": "a-gap-in-the-moves.json",
       "sigstore": null,
-      "from": "sha256:16465d1004e24ba81a89169eab0ccce6aa9d42da23dc3bf7bffd90d86b61de28",
+      "earlier": [],
+      "from": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
+      "move": null,
       "wrong": "the move to 1.1.0 was taken out, and the move to 1.2.0 names it",
       "timber": "refused"
     },
@@ -82,7 +100,9 @@
       "case": "a-changed-index",
       "proof": "a-changed-index.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "one byte of the index was changed, so its digest is another",
       "timber": "refused"
     },
@@ -90,7 +110,9 @@
       "case": "a-changed-manifest",
       "proof": "a-changed-manifest.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "the file's manifest names other bytes, so its digest is another",
       "timber": "refused"
     },
@@ -98,7 +120,9 @@
       "case": "a-missing-manifest",
       "proof": "a-missing-manifest.json",
       "sigstore": null,
+      "earlier": [],
       "from": null,
+      "move": null,
       "wrong": "the index names the file's manifest, and the proof does not hold it",
       "timber": "refused"
     },
@@ -106,7 +130,9 @@
       "case": "an-old-file-again",
       "proof": "one-file.json",
       "sigstore": null,
-      "from": "sha256:6a01c7a45a68148424f8c1a6e7193bf5777377cc35256924155023895dbfddd2",
+      "earlier": [],
+      "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "move": null,
       "wrong": "the proof of 1.0.0 is given again after the move to 1.1.0, which it lacks",
       "timber": "refused"
     },
@@ -114,15 +140,81 @@
       "case": "an-old-file-after-going-back",
       "proof": "an-old-file-after-going-back.json",
       "sigstore": null,
-      "from": "sha256:3ae3938abf10c8fe2066c27ffedaea358b8bb1bf63f21ac55208766bbeb347bb",
+      "earlier": [],
+      "from": "sha256:30e6f6114c1f73a32a5086576ad68cebf235b01771d8c7e6863187e793d64f3a",
+      "move": null,
       "wrong": "the proof of 1.1.0 is given again after the move back to 1.0.0, which it lacks",
       "timber": "refused"
+    },
+    {
+      "case": "an-ended-key",
+      "proof": "an-ended-key.json",
+      "sigstore": null,
+      "earlier": [],
+      "from": null,
+      "move": null,
+      "wrong": "former signed the move, and its time in the reader's policy is over",
+      "timber": "refused"
+    },
+    {
+      "case": "a-build-key-that-moves",
+      "proof": "a-build-key-that-moves.json",
+      "sigstore": null,
+      "earlier": [],
+      "from": null,
+      "move": null,
+      "wrong": "builder signed the move, and the reader trusts it for builds alone",
+      "timber": "refused"
+    },
+    {
+      "case": "a-result-of-another-build",
+      "proof": "a-result-of-another-build.json",
+      "sigstore": null,
+      "earlier": [],
+      "from": null,
+      "move": null,
+      "wrong": "queue signed a pass of another build, and the words beside it name this one",
+      "timber": "refused"
+    },
+    {
+      "case": "a-new-address",
+      "proof": "a-new-address.json",
+      "sigstore": null,
+      "earlier": [
+        "https://github.com/acme/store"
+      ],
+      "from": "sha256:96637af47f03a784d90c56f16478a8d8121a594ff9d181aea3426b9d7b0c9901",
+      "move": "sha256:a3715c14f50414470d6be7aacb1206c63497dfbbb640142e8bd48e1ef2fc28aa",
+      "wrong": null,
+      "timber": "not_checked"
+    },
+    {
+      "case": "a-new-address-not-given",
+      "proof": "a-new-address.json",
+      "sigstore": null,
+      "earlier": [],
+      "from": "sha256:96637af47f03a784d90c56f16478a8d8121a594ff9d181aea3426b9d7b0c9901",
+      "move": null,
+      "wrong": "the first move names https://github.com/acme/store, and the reader gives no earlier address",
+      "timber": "refused"
+    },
+    {
+      "case": "an-altered-last-envelope",
+      "proof": "an-altered-last-envelope.json",
+      "sigstore": null,
+      "earlier": [],
+      "from": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
+      "move": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "wrong": null,
+      "timber": "not_checked"
     },
     {
       "case": "signed-by-a-workflow",
       "proof": "signed-by-a-workflow.json",
       "sigstore": "sigstore.json",
+      "earlier": [],
       "from": null,
+      "move": "sha256:ef9821755131d4e38b3a001efadea77504be3b3ecf334d2ec60195c0df84633d",
       "wrong": null,
       "timber": "counts"
     }

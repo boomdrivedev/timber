@@ -32,7 +32,9 @@ struct Case {
     channel: &'static str,
     repository: &'static str,
     component: &'static str,
+    /// The move last taken, by its signed payload's digest.
     from: Option<Digest>,
+    earlier: Vec<Address>,
     /// The signer asked after the fake, none where the fake is all.
     then: Option<fn() -> Box<dyn Signer>>,
 }
@@ -46,6 +48,7 @@ impl Case {
             repository: SHOP,
             component: "shop",
             from: None,
+            earlier: Vec::new(),
             then: None,
         }
     }
@@ -96,13 +99,22 @@ impl Case {
             component: &ComponentName::new(self.component),
             channel: &ChannelName::new(self.channel),
             branch: &Branch::new("main"),
-            from: self.from.as_ref(),
+            earlier: &self.earlier,
+            taken: self.from.as_ref().map_or(Taken::FirstUse, Taken::Move),
         };
         told_by(proof, &anchors, &signers)
     }
 
     fn checked(&self, version: &Published) -> SeamResult<Checked> {
         self.checks(&self.proof(version))
+    }
+
+    /// The move whose envelope has the digest `claim`, as a reader remembers
+    /// it: by its signed payload.
+    fn remembered(&self, claim: &Digest) -> Digest {
+        let mut moves = self.world.records.moves.iter();
+        let taken = moves.find(|envelope| envelope.digest() == *claim);
+        taken.unwrap().payload_digest()
     }
 
     /// A test of `version`'s file that passed, signed as `signer` and given.
@@ -162,7 +174,7 @@ fn moves_in_any_order_begin_at_the_one_whose_predecessor_lacks() {
     // An installation that runs 1.1.0 gets the moves from it on.
     let begins = case.world.records.moves.split_off(1);
     case.world.records.moves = begins.into_iter().rev().collect();
-    case.from = Some(second.clone());
+    case.from = Some(case.remembered(&second));
     let checked = case.checked(&three).unwrap();
     assert!(checked.holds, "{checked:?}");
     assert_eq!(checked.start.version, two.to.version);
@@ -177,7 +189,7 @@ fn moves_that_lack_the_one_last_taken_are_refused_naming_it_and_those_held() {
     let other = Digest::of(b"a move of another day");
     case.from = Some(other.clone());
     let said = said(case.checked(&two));
-    for named in [&other, &first, &second] {
+    for named in [&other, &case.remembered(&first), &case.remembered(&second)] {
         assert!(said.contains(named.as_str()), "{said}");
     }
 }
@@ -190,11 +202,33 @@ fn moves_hold_the_one_last_taken_at_any_place() {
     let three = case.world.accepted("1.2.0", 3);
     let third = case.world.moved("beta", &three, Some((&second, &two)));
     for taken in [&first, &second, &third] {
-        case.from = Some(taken.clone());
+        case.from = Some(case.remembered(taken));
         let checked = case.checked(&three).unwrap();
         assert!(checked.holds && checked.start.compared, "{checked:?}");
-        assert_eq!(checked.last_move, third);
+        assert_eq!(checked.last_move, case.remembered(&third));
+        assert_eq!(checked.last.claim, third);
     }
+}
+
+/// Whoever hands a proof on can write its last envelope another way, and the
+/// signature still verifies. The reader remembers the same move, so the next
+/// proof, which holds it as its signer made it, is taken.
+#[test]
+fn moves_last_taken_from_an_envelope_altered_on_the_way_are_held_by_the_next_proof() {
+    let (mut case, [_, two], [_, second]) = Case::moved();
+    let mut proof = case.proof(&two);
+    let mut written = proof.moves[1].written().to_vec();
+    written.insert(1, b' ');
+    proof.moves[1] = Envelope::read(&written).unwrap();
+    let altered = case.checks(&proof).unwrap();
+    assert!(altered.holds);
+    assert_ne!(altered.last.claim, second);
+    assert_eq!(altered.last_move, case.checked(&two).unwrap().last_move);
+
+    let three = case.world.accepted("1.2.0", 3);
+    case.world.moved("beta", &three, Some((&second, &two)));
+    case.from = Some(altered.last_move);
+    assert!(case.checked(&three).unwrap().start.compared);
 }
 
 /// A version runs again since its channel went back to it. The proof of the
@@ -205,7 +239,8 @@ fn moves_of_an_old_proof_after_a_way_back_are_refused() {
     let old = case.proof(&two);
     let mut back = case.world.promotion("beta", &one, Some((&second, &two)));
     back.cause = None;
-    case.from = Some(case.world.moves(&back, &one.revision, "main"));
+    let third = case.world.moves(&back, &one.revision, "main");
+    case.from = Some(case.remembered(&third));
     let said = said(case.checks(&old));
     assert!(
         said.contains(case.from.as_ref().unwrap().as_str()),
@@ -245,7 +280,7 @@ fn moves_with_a_gap_after_a_cut_start_are_refused_naming_the_gap() {
     // The second and the fourth are left.
     case.world.records.moves.remove(2);
     case.world.records.moves.remove(0);
-    case.from = Some(second.clone());
+    case.from = Some(case.remembered(&second));
     let lacks = Why::NoPredecessor {
         of: fourth,
         missing: third,
@@ -311,6 +346,61 @@ fn moves_before_the_last_of_another_repository_are_refused_naming_both() {
         panic!("{misnamed:?}");
     };
     assert_eq!((named.as_str(), read_for.as_str()), (SITE, SHOP));
+}
+
+/// `beta` moved to 1.0.0 and 1.1.0 of the repository at [`SITE`], which then
+/// had the address [`SHOP`], and to 1.2.0 there.
+fn renamed() -> (Case, Published, [Digest; 3]) {
+    let mut case = Case::new();
+    case.world.signer.at(Address::parse(SITE));
+    let one = case.world.accepted("1.0.0", 1);
+    let first = case.world.moved("beta", &one, None);
+    let two = case.world.accepted("1.1.0", 2);
+    let second = case.world.moved("beta", &two, Some((&first, &one)));
+    case.world.signer.at(Address::parse(SHOP));
+    let three = case.world.accepted("1.2.0", 3);
+    let third = case.world.moved("beta", &three, Some((&second, &two)));
+    case.earlier = vec![Address::parse(SITE).unwrap()];
+    (case, three, [first, second, third])
+}
+
+#[test]
+fn moves_before_a_new_address_count_where_the_reader_gives_the_earlier_one() {
+    let (mut case, three, [_, second, third]) = renamed();
+    case.from = Some(case.remembered(&second));
+    let checked = case.checked(&three).unwrap();
+    assert!(checked.holds && checked.start.compared, "{checked:?}");
+    let earlier = checked.earlier.iter().map(|told| told.repository.clone());
+    assert!(earlier.eq([Address::parse(SITE), Address::parse(SITE)]));
+
+    let four = case.world.accepted("1.3.0", 4);
+    case.world.moved("beta", &four, Some((&third, &three)));
+    let checked = case.checked(&four).unwrap();
+    assert_eq!(checked.earlier[2].repository, None);
+
+    case.earlier = vec![Address::parse("https://github.com/acme/other").unwrap()];
+    assert!(matches!(why(case.checked(&four)), Why::Misnamed(_)));
+}
+
+/// The earlier address counts for no move after one of the present address,
+/// not for the last move, and for no claim of the version.
+#[test]
+fn moves_of_the_earlier_address_after_the_present_one_are_refused() {
+    let (mut case, three, [_, _, third]) = renamed();
+    case.world.signer.at(Address::parse(SITE));
+    let four = case.world.accepted("1.3.0", 4);
+    let fourth = case.world.moved("beta", &four, Some((&third, &three)));
+    let checked = case.checked(&four).unwrap();
+    assert!(refusal(&checked.last.answer).contains(SITE));
+    refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
+
+    case.world.signer.at(Address::parse(SHOP));
+    let five = case.world.accepted("1.4.0", 5);
+    case.world.moved("beta", &five, Some((&fourth, &four)));
+    let Why::Misnamed(misnamed) = why(case.checked(&five)) else {
+        panic!("not refused for its names");
+    };
+    assert_eq!(misnamed.claim, fourth);
 }
 
 #[test]
@@ -487,6 +577,37 @@ fn files_are_told_by_the_sha_256_that_their_manifests_name() {
         digest: two.file.clone(),
     };
     assert_eq!(checked.files, [file]);
+    assert_eq!(checked.notes, None);
+}
+
+/// An index that names something beside the file, of `ecosystem`: what the
+/// proof's files are told as.
+fn files_beside(ecosystem: &str) -> SeamResult<(Vec<File>, Option<Digest>)> {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    let held = index::read(&proof.indexes[&two.to.index].0).unwrap();
+    let manifest = b"what the index names beside the file".to_vec();
+    let digest = Digest::of(&manifest);
+    proof.manifests.insert(digest.clone(), Bytes(manifest));
+    let kind = timber_seams::Ecosystem::new(ecosystem);
+    let name = EcosystemName::new("beside");
+    let meta = timber_seams::ArtifactMeta::new(kind, name, held.version().clone()).unwrap();
+    let mut artifacts = held.artifacts().to_vec();
+    artifacts.push(timber_seams::Artifact { digest, meta });
+    let index = IndexMeta::new(held.component().clone(), held.version().clone(), artifacts);
+    files(&proof, &index.unwrap())
+}
+
+#[test]
+fn files_that_are_no_plain_file_are_refused_by_name_and_notes_are_told() {
+    let not = said(files_beside("npm"));
+    assert!(
+        not.contains("npm beside") && not.contains("no plain file"),
+        "{not}"
+    );
+    let (files, notes) = files_beside("notes").unwrap();
+    let digest = Digest::of(b"what the index names beside the file");
+    assert_eq!((files.len(), notes), (1, Some(digest)));
 }
 
 #[test]
@@ -598,7 +719,7 @@ fn claims_carrying_a_result_that_is_not_of_the_repository_are_refused() {
 }
 
 #[test]
-fn claims_of_an_unknown_kind_are_passed_over_and_counted() {
+fn claims_of_an_unknown_kind_are_told_by_their_type_and_decide_nothing() {
     let (case, [_, two], _) = Case::moved();
     let mut proof = case.proof(&two);
     let statement = serde_json::json!({
@@ -608,11 +729,20 @@ fn claims_of_an_unknown_kind_are_passed_over_and_counted() {
         "predicate": {},
     });
     let payload = serde_json::to_vec(&statement).unwrap();
-    proof
-        .claims
-        .push(timber_fakes::form::signed_by("main", payload));
+    let record = timber_fakes::form::signed_by("main", payload);
+    let other = record.changed(|held| {
+        held.payload = b"no statement".to_vec();
+        held.payload_type = "text/plain".into();
+    });
+    proof.claims.extend([record.clone(), record.clone(), other]);
     let checked = case.checks(&proof).unwrap();
-    assert_eq!((checked.unknown, checked.holds), (1, true));
+    assert!(checked.holds);
+    let told = serde_json::json!(checked.unknown);
+    assert_eq!(told[0]["type"], "https://example.com/a-kind/v1");
+    assert_eq!(told[0]["claim"], record.digest().as_str());
+    assert_eq!(told[0]["answer"], "not_checked");
+    assert_eq!(told[1]["type"], "text/plain");
+    assert_eq!(checked.unknown.len(), 2, "each once");
 }
 
 #[test]

@@ -38,8 +38,12 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
         "--component",
         text(&reader["component"]),
     ];
-    if let Some(from) = case["from"].as_str() {
-        args.extend(["--from", from]);
+    match case["from"].as_str() {
+        Some(from) => args.extend(["--from", from]),
+        None => args.push("--first-use"),
+    }
+    for earlier in case["earlier"].as_array().unwrap() {
+        args.extend(["--earlier-repository", text(earlier)]);
     }
     let cli = Cli::try_parse_from(args).unwrap();
     let Command::Verify(args) = &cli.command else {
@@ -56,6 +60,9 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
     let mut out = Vec::new();
     let code = proof::run(args, &folder(), &root, &mut out);
     let answer: Value = serde_json::from_slice(&out).unwrap();
+    if !case["move"].is_null() {
+        assert_eq!(answer["value"]["move"], case["move"], "{}", case["case"]);
+    }
     // A proof that is refused whole judges no move.
     let told = answer["value"]["last"]["answer"].as_str();
     let told = told
