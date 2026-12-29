@@ -21,7 +21,8 @@ use timber_core::{
     answer_json, channel, follow_publish, promote, record_signed, After, Asked, Channel,
     FollowPublish, Followed, Mirrored, PromoteAsk, Promoted, Published, RecordAsk, Reported, To,
 };
-use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, SignerOp, StoreOp};
+use timber_fakes::form::signed_in;
+use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, Form, SignerOp, StoreOp};
 use timber_seams::domain::KeyLine;
 use timber_seams::keys::{HeldHead, PrincipalKind, Standing};
 use timber_seams::{
@@ -2753,6 +2754,45 @@ fn names_lasting_moves_follow_and_go_back_under_timbers_own_type() {
     assert_eq!(moves, [(&first, AT), (&second, AT + 1), (&first, AT + 2)]);
     for pair in chain.windows(2) {
         assert_eq!(pair[1].1.predecessor.as_ref(), Some(&pair[0].0));
+    }
+}
+
+/// A channel moved twice by a timber of before and then twice by this one: the
+/// first new move names the last old one by the digest of the bytes that it is
+/// held in, the old ones keep those bytes, and the chain counts whole.
+#[test]
+fn envelope_forms_make_one_chain_of_old_moves_and_new_ones() {
+    let Two { world, .. } = two();
+    let held = || world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let moved = |to: To, at: u64| {
+        claim_of(promoted(&world, &PromoteAsk { at, ..ask(to) }));
+    };
+    signed_in(Form::Before, || {
+        moved(to("0.1.0"), AT);
+        moved(to("0.2.0"), AT + 1);
+    });
+    let old = held();
+    moved(To::Back, AT + 2);
+    moved(to("0.2.0"), AT + 3);
+
+    let chain = held();
+    assert_eq!(chain[..2], old);
+    assert_eq!(
+        chain.iter().map(Envelope::is_dsse).collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
+    let Channel::At { chain: read, .. } = channel(&world.fakes.drive_store, &stable()).unwrap()
+    else {
+        panic!("a channel moved is empty")
+    };
+    assert_eq!(
+        read.iter().map(|(_, p)| p.at).collect::<Vec<_>>(),
+        [AT, AT + 1, AT + 2, AT + 3]
+    );
+    for (n, (digest, promotion)) in read.iter().enumerate() {
+        assert_eq!(*digest, Digest::of(chain[n].written()));
+        let before = n.checked_sub(1).map(|b| Digest::of(chain[b].written()));
+        assert_eq!(promotion.predecessor, before);
     }
 }
 

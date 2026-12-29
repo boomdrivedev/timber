@@ -340,6 +340,7 @@ impl Layout {
         subject: &Digest,
         attestation: &Envelope,
     ) -> SeamResult<Put> {
+        let names = oci::names_of(attestation, names);
         let marker = self.opened()?;
         self.blob_size(subject)?;
         let bytes = attestation.written();
@@ -390,7 +391,7 @@ impl Store for Layout {
         self.put_written(&marker, written)
     }
 
-    /// The envelope's canonical JSON held under its own digest, and one
+    /// The envelope's bytes held as they are under their digest, and one
     /// entry in `index.json` naming it, annotated with `subject`; absent
     /// when `subject` is not held, since an attestation is never kept
     /// where its digest is not
@@ -979,12 +980,43 @@ pub(super) mod tests {
             .unwrap()
             .digest;
         let held = (*claim("it passed")).clone();
-        let forms = [Envelope::before(held.clone()), Envelope::dsse(held)];
+        let forms = [Envelope::before(held.clone()), Envelope::of(held)];
         for envelope in &forms {
             let put = layout.attach(&subject, envelope).unwrap();
             assert_eq!((put.digest, put.held_already), (envelope.digest(), false));
         }
         assert_eq!(layout.claims_of(&subject), Ok(forms.to_vec()));
+    }
+
+    /// The lasting media type holds DSSE's own form alone: an envelope of
+    /// before that is attached under the lasting names is held under those of
+    /// before, and answered.
+    #[test]
+    fn envelope_of_before_is_never_held_under_the_lasting_media_type() {
+        let (_dir, layout) = fresh();
+        let subject = put_under(
+            &layout,
+            &Names::TIMBER,
+            &Manifest::Index(site_index(&layout)),
+        );
+        let now = claim("it passed");
+        let before = Envelope::before((*now).clone());
+        for envelope in [&before, &now] {
+            layout
+                .attach_under(&Names::TIMBER, &subject, envelope)
+                .unwrap();
+        }
+        let index: serde_json::Value =
+            serde_json::from_slice(&fs::read(layout.index_path()).unwrap()).unwrap();
+        for (envelope, names) in [(&before, &Names::BEFORE), (&now, &Names::TIMBER)] {
+            let entries = index["manifests"].as_array().unwrap();
+            let entry = entries
+                .iter()
+                .find(|entry| entry["digest"] == envelope.digest().as_str())
+                .unwrap();
+            assert_eq!(entry["mediaType"], names.envelope);
+        }
+        assert_eq!(layout.claims_of(&subject), Ok(vec![before, now]));
     }
 
     /// An attestation's entry is read by the set of its own media type.

@@ -15,7 +15,44 @@ in a signed [DSSE envelope](https://github.com/secure-systems-lab/dsse). Its
 a registry, the claim is a referrer of its subject, and the annotation
 `in-toto.io/predicate-type` repeats the type.
 
-Each example on this page is the `predicate` of a claim as timber writes it. A
+## The envelope
+
+The envelope is in DSSE's own JSON form, so a DSSE, in-toto or Sigstore library
+opens it as it is:
+
+```json
+{
+  "payload": "eyJfdHlwZSI6…",
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:CdVlctE2…",
+      "sig": "LS0tLS1CRUdJ…",
+      "signer": "main"
+    }
+  ]
+}
+```
+
+`payload` is the in-toto statement, and `sig` the signature, both in base64.
+timber adds two members beside DSSE's own, and a library passes over them:
+
+- `signer` is the name that the host or the job signed under;
+- `material` is what the signature is verified with where the key alone does
+  not do it: a CI job's certificate and its entry in the log, as a Sigstore
+  bundle writes them.
+
+`keyid` is the SHA-256 fingerprint of a computer's or a person's SSH key, or the
+ARN of a key in AWS KMS. It is left out of a CI job's signature. Like `signer`,
+it is a hint. What counts is the key that made the signature, and that the
+[policy file](/guides/integrations/signers/) lists it.
+
+An envelope's digest is the SHA-256 of its bytes as they were written. A claim
+that names another names it by that digest, so keep the bytes that you read.
+
+## The predicate
+
+Each example below is the `predicate` of a claim as timber writes it. A
 value that ends in `…` is cut short here, and so is a list that ends in `"…"`.
 A claim holds both whole.
 
@@ -112,7 +149,7 @@ The provenance of an artifact follows
       {
         "name": "test",
         "digest": { "sha256": "19537b87…" },
-        "content": "eyJwYXlsb2FkX3R5…",
+        "content": "eyJwYXlsb2FkIjoi…",
         "mediaType": "application/vnd.timber.envelope.v1+json",
         "annotations": {
           "build": "b7e1c0d2",
@@ -621,21 +658,13 @@ Its subject is the digest that the other party's claim is kept beside.
   "body": {
     "repository": "https://github.com/acme/shop",
     "found": "origin refs/runs/box:c0ffee",
-    "envelope": {
-      "payload_type": "application/vnd.in-toto+json",
-      "payload": [123, 34, 116, "…"],
-      "signatures": [
-        { "signer": "runner", "keyid": "SHA256:runner", "sig": [0, 1, 2, "…"] }
-      ]
-    }
+    "envelope": "eyJwYXlsb2FkIjoi…"
   }
 }
 ```
 
-`envelope` is that claim, with its `payload` and each signature's `sig` as lists
-of bytes. `found` is where it was. Both are always there. A signature leaves out
-`keyid` where its maker named no key, and has a `material` where a certificate or
-a log's entry is needed to verify it.
+`envelope` is that claim's envelope, whole and as it was signed, in base64.
+`found` is where it was. Both are always there.
 
 ### verdict
 
@@ -669,6 +698,10 @@ SLSA asks a verifier to refuse an unknown member of `externalParameters`. If
 yours does, the tables above list every one that timber writes.
 
 ## Claims signed before
+
+An older timber wrote the envelope in a JSON form of its own: `payload_type`,
+`payload` and `signatures`, with the payload and each `sig` as a list of numbers.
+Such an envelope keeps its bytes and its digest, and timber reads both forms.
 
 Claims signed by an older timber are under
 `https://agentplot.github.io/timber/claim/<kind>/v1`, for every kind. They have

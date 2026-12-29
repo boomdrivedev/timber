@@ -586,7 +586,7 @@ fn reads_what_was_pushed_under(names: &Spelled) {
         let api = own(&store);
         let (artifact, index, size) = push_version(&server, &api, names, "v1.3.0");
         let before = Envelope::before((*attestation(&index, "it passed")).clone());
-        let dsse = Envelope::dsse((*attestation(&index, "it passed in DSSE's form")).clone());
+        let dsse = Envelope::of((*attestation(&index, "it passed in DSSE's form")).clone());
         push_referrer(&server, &api, names, (&index, size), &before, kind);
         let listed = format!("{}artifact/npm/site/", store.base());
         assert_eq!(push_version(&server, &listed, names, "1.3.0").1, index);

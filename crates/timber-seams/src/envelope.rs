@@ -30,6 +30,7 @@ use crate::{canonical, Digest, SignerId};
 pub struct Envelope {
     held: Sealed,
     written: Vec<u8>,
+    dsse: bool,
 }
 
 /// What an envelope holds: the payload's type, the payload,
@@ -256,13 +257,8 @@ impl Envelope {
         })
     }
 
-    /// `held` in the form that timber writes, the one of before.
+    /// `held` in the form that timber writes, DSSE's own.
     pub fn of(held: Sealed) -> Envelope {
-        Envelope::before(held)
-    }
-
-    /// `held` in DSSE's own form.
-    pub fn dsse(held: Sealed) -> Envelope {
         let written = canonical(&Dsse {
             payload: STANDARD.encode(&held.payload),
             payload_type: held.payload_type.clone(),
@@ -277,13 +273,22 @@ impl Envelope {
                 })
                 .collect(),
         });
-        Envelope { held, written }
+        Envelope {
+            held,
+            written,
+            dsse: true,
+        }
     }
 
-    /// `held` in the form of before.
+    /// `held` in the form of before, which timber writes no more: what a
+    /// provenance of before holds one as.
     pub fn before(held: Sealed) -> Envelope {
         let written = canonical(&Before::from(&held));
-        Envelope { held, written }
+        Envelope {
+            held,
+            written,
+            dsse: false,
+        }
     }
 
     /// The envelope that `bytes` are, in either form, which it keeps as they
@@ -297,7 +302,14 @@ impl Envelope {
         Ok(Envelope {
             held,
             written: bytes.to_vec(),
+            dsse: told.dsse.is_some(),
         })
+    }
+
+    /// Whether it is in DSSE's own form, the only one that the lasting media
+    /// type `application/vnd.timber.envelope.v1+json` holds.
+    pub fn is_dsse(&self) -> bool {
+        self.dsse
     }
 
     /// Its bytes as they were written: what every store, event and export
@@ -417,8 +429,9 @@ mod tests {
     #[test]
     fn envelope_in_dsses_form_holds_the_same_claim() {
         let before = Envelope::read(BEFORE).unwrap();
-        let dsse = Envelope::dsse(before.held.clone());
+        let dsse = Envelope::of(before.held.clone());
         let read = Envelope::read(dsse.written()).unwrap();
+        assert!(read.is_dsse() && !before.is_dsse());
         assert_eq!(read.held, before.held);
         assert_ne!(read.digest(), before.digest());
         let claim = Claim::from_envelope(&read).unwrap();
@@ -441,13 +454,13 @@ mod tests {
             }],
         };
         assert_eq!(
-            std::str::from_utf8(Envelope::dsse(held.clone()).written()).unwrap(),
+            std::str::from_utf8(Envelope::of(held.clone()).written()).unwrap(),
             r#"{"payload":"cA==","payloadType":"t","signatures":[{"sig":"AQI=","signer":"host"}]}"#
         );
         held.signatures[0].keyid = "SHA256:studio".into();
         held.signatures[0].material = Some(serde_json::json!({ "log": 1 }));
         assert_eq!(
-            std::str::from_utf8(Envelope::dsse(held).written()).unwrap(),
+            std::str::from_utf8(Envelope::of(held).written()).unwrap(),
             r#"{"payload":"cA==","payloadType":"t","signatures":[{"keyid":"SHA256:studio","sig":"AQI=","signer":"host","material":{"log":1}}]}"#
         );
     }

@@ -395,7 +395,7 @@ impl Signer for HostKey {
             payload,
             Signature {
                 signer: signing.signer.clone(),
-                keyid: String::new(),
+                keyid: key.public_key().fingerprint(HashAlg::Sha256).to_string(),
                 sig: sig.into_bytes(),
                 material: None,
             },

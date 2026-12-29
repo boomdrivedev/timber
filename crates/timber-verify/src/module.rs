@@ -415,7 +415,7 @@ mod tests {
     /// the one of before, and its signature holds in each.
     #[test]
     fn envelope_forms_both_hold_in_an_export() {
-        for form in [Envelope::before, Envelope::dsse] {
+        for form in [Envelope::before, Envelope::of] {
             let json = answer(&verify(
                 &export(&[("timber_d1.json", timber_in(form, STAGE))]),
                 &trust(None),

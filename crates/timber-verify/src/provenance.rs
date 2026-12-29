@@ -476,10 +476,10 @@ mod tests {
         Claim::from_envelope(&envelope).expect("a provenance's claim")
     }
 
-    /// A verdict of the landing's own form, whose bytes the
+    /// A verdict carried before envelopes were in DSSE's own form, whose bytes the
     /// predicate below holds in base64.
     fn theirs(words: &str) -> Envelope {
-        Envelope::of(Sealed {
+        Envelope::before(Sealed {
             payload_type: "application/vnd.their-own+json".into(),
             payload: words.as_bytes().to_vec(),
             signatures: vec![Signature {
@@ -1026,7 +1026,8 @@ mod tests {
     }
 
     /// A landing's verdict in an envelope of its own form: any payload
-    /// type, any payload bytes, any signatures.
+    /// type, any payload bytes, any signatures, in DSSE's own form or the one of
+    /// before.
     fn verdict() -> impl Strategy<Value = Verdict> {
         (
             ("[a-z]{1,6}", "[a-z0-9]{1,8}", any::<bool>(), "[a-z]{1,8}"),
@@ -1034,15 +1035,19 @@ mod tests {
             prop::collection::vec(any::<u8>(), 0..32),
             prop::collection::vec(signature(), 0..3),
             "[ -~]{0,24}",
+            prop_oneof![
+                Just(Envelope::of as fn(Sealed) -> Envelope),
+                Just(Envelope::before as fn(Sealed) -> Envelope),
+            ],
         )
             .prop_map(
-                |((check, build, pass, signer), payload_type, payload, signatures, found)| {
+                |((check, build, pass, signer), payload_type, payload, signatures, found, form)| {
                     Verdict {
                         check: Check::new(check),
                         build: BuildId::new(build),
                         outcome: outcome(pass),
                         signer: SignerId::new(signer),
-                        envelope: Envelope::of(Sealed {
+                        envelope: form(Sealed {
                             payload_type,
                             payload,
                             signatures,

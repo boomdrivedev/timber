@@ -400,7 +400,7 @@ mod tests {
             br#"{ "payloadType": "t", "payload": "YSBtb3Zl", "signatures": [], "more": 1 }"#,
         )
         .unwrap();
-        for promotion in [Envelope::before(held.clone()), Envelope::dsse(held), spaced] {
+        for promotion in [Envelope::before(held.clone()), Envelope::of(held), spaced] {
             let ask = Ask::Append {
                 channel: ChannelId {
                     component: Some(ComponentName::new("lib")),

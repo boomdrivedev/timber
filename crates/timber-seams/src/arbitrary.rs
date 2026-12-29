@@ -267,7 +267,7 @@ pub(crate) fn envelope() -> impl Strategy<Value = Envelope> {
                 signatures,
             };
             match dsse {
-                true => Envelope::dsse(held),
+                true => Envelope::of(held),
                 false => Envelope::before(held),
             }
         })

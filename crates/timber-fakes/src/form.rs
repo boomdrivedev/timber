@@ -272,8 +272,8 @@ pub fn sealed(claim: &Claim, form: Form, signer: &str) -> Envelope {
 }
 
 /// `payload`, an in-toto statement, under `signature`, in the envelope that a
-/// timber that signs `form` writes: DSSE's own for the form that stays, and
-/// timber's own of today where none is asked.
+/// timber that signs `form` writes: DSSE's own but
+/// for the form of before.
 pub(crate) fn enveloped(payload: Vec<u8>, signature: Signature, form: Option<Form>) -> Envelope {
     let held = Sealed {
         payload_type: IN_TOTO.into(),
@@ -282,8 +282,7 @@ pub(crate) fn enveloped(payload: Vec<u8>, signature: Signature, form: Option<For
     };
     match form {
         Some(Form::Before) => Envelope::before(held),
-        Some(Form::Stays) => Envelope::dsse(held),
-        None => Envelope::of(held),
+        Some(Form::Stays) | None => Envelope::of(held),
     }
 }
 

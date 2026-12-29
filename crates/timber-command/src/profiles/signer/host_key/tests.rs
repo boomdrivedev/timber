@@ -15,7 +15,11 @@ use timber_seams::{
     SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
+use sigstore_types::DsseEnvelope;
+use timber_seams::Store as _;
+
 use super::*;
+use crate::profiles::store::layout::Layout;
 
 /// An Ed25519 key under the passphrase `a passphrase`, as ssh-keygen
 /// wrote it.
@@ -255,6 +259,34 @@ fn the_given_key_file_removed_after_a_signature_is_made_again() {
 /// Whether `bytes` holds `part` anywhere.
 fn holds(bytes: &[u8], part: &[u8]) -> bool {
     bytes.windows(part.len()).any(|w| w == part)
+}
+
+/// sigstore-types, the public library of Sigstore's own types, opens a claim
+/// that this profile signed and a store holds, from the bytes of its file: the
+/// payload is the claim's, the key id is the key's fingerprint, and the key
+/// made the signature over the encoding that the library gives.
+#[test]
+fn envelope_as_a_store_holds_it_opens_in_a_public_library() {
+    let dir = TempDir::new().unwrap();
+    let key = new_key();
+    let envelope = sign(&host(&written(dir.path(), "host", &key))).unwrap();
+    let layout = Layout::create(dir.path().join("layout")).unwrap();
+    let subject = layout.put_bytes(b"an index").unwrap().digest;
+    let held = layout.attach(&subject, &envelope).unwrap().digest;
+    let file = layout.root().join("blobs/sha256").join(held.hex());
+
+    let opened: DsseEnvelope = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(opened.payload_type, IN_TOTO);
+    assert_eq!(opened.payload.as_bytes(), claim().payload());
+    let public = key.public_key();
+    assert_eq!(
+        opened.signature.keyid.as_str(),
+        public.fingerprint(HashAlg::Sha256).to_string()
+    );
+    let signature = SshSig::from_pem(opened.signature.sig.as_bytes()).unwrap();
+    public
+        .verify(NAMESPACE, &opened.pae(), &signature)
+        .expect("the key signed what the library encodes");
 }
 
 #[test]
