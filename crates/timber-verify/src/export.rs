@@ -957,9 +957,11 @@ mod tests {
         let why = read_document(formats.as_bytes()).unwrap_err();
         assert!(why.contains("duplicate field `format`"), "{why}");
 
-        let later = whole
-            .replacen("export/1", "export/2", 1)
-            .replacen(r#""heads":"#, r#""heads":[],"heads":"#, 1);
+        let later = whole.replacen("export/1", "export/2", 1).replacen(
+            r#""heads":"#,
+            r#""heads":[],"heads":"#,
+            1,
+        );
         let why = read_document(later.as_bytes()).unwrap_err();
         assert!(why.contains("with a newer timber"), "{why}");
     }

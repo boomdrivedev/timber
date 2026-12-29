@@ -458,10 +458,10 @@ mod tests {
     use timber_fakes::form::{ran, signed_by};
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp};
     use timber_seams::{
-        AppliedBy, Artifact, ArtifactMeta, Asker, Audience, BuildId, Cause, ChannelId, ChannelName, Check,
-        CredentialName, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, LandedResult,
-        LandedResults, Manifest, Moved, Origin, Outcome, OutputName, Promotion, Revision,
-        Satisfied, Seams, Signer, SignerId, Store, Version,
+        AppliedBy, Artifact, ArtifactMeta, Asker, Audience, BuildId, Cause, ChannelId, ChannelName,
+        Check, CredentialName, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta,
+        LandedResult, LandedResults, Manifest, Moved, Origin, Outcome, OutputName, Promotion,
+        Revision, Satisfied, Seams, Signer, SignerId, Store, Version,
     };
     use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
