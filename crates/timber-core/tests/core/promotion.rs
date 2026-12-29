@@ -618,7 +618,16 @@ fn stable_asked_answers_the_move_to_sign_and_writes_nothing() {
     assert_eq!(statement.payload_type, timber_seams::IN_TOTO);
     assert_eq!(
         statement.payload.as_bytes(),
-        promotion.claim(world.head.clone()).payload(),
+        promotion
+            .claim(world.head.clone())
+            .naming(
+                &timber_seams::Origin {
+                    address: Some(timber_fakes::address()),
+                    branch: Some(world.main.clone()),
+                },
+                None
+            )
+            .payload(),
         "the statement is not the promotion claim's"
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
@@ -3302,5 +3311,109 @@ fn an_attached_move_by_a_revoked_key_is_brought_into_no_chain() {
             assert!(matches!(answer, Ok(Asked::Move { .. })), "{answer:?}");
         }
         assert_eq!(appended(&world), 0, "the drive store was appended to");
+    }
+}
+
+// Requirement: Each claim that timber signs names its repository
+
+/// The envelope at the head of `stable`'s chain, and its claim.
+fn head_of_stable(world: &World) -> (Envelope, Claim) {
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let head = chain.last().unwrap().clone();
+    let claim = Claim::from_envelope(&head).unwrap();
+    (head, claim)
+}
+
+fn at_app() -> timber_seams::NamedRepository {
+    timber_seams::NamedRepository::At(timber_seams::Address::parse(world::APP).unwrap())
+}
+
+#[test]
+fn names_of_the_policys_move_hold_the_address() {
+    let Two { world, .. } = two();
+    world.fakes.policy.auto(&stable(), false);
+    moved_anew(&follows_the_second(&world, GATE));
+    let (_, claim) = head_of_stable(&world);
+    assert_eq!(claim.names(), at_app());
+    assert_eq!(claim.names_component(), Some(ComponentName::new("lib")));
+}
+
+/// The statement holds the address, so what the person's key signs names it.
+/// A signed move without it, or for another project, is refused at its record
+/// and appends nothing.
+#[test]
+fn names_of_a_persons_move_are_in_its_statement_and_asked_at_its_record() {
+    let Two { world, .. } = two();
+    let answer = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let Asked::Move { statement, .. } = &answer else {
+        panic!("stable asked answered {answer:?}")
+    };
+    let words: serde_json::Value = serde_json::from_str(&statement.payload).unwrap();
+    assert_eq!(words["predicate"]["body"]["repository"], world::APP);
+
+    let promotion = the_move(&Ok(answer.clone())).clone();
+    let signed_by = |device: &FakeSigner| {
+        let chuck = SignerId::new(world::CHUCK);
+        device.hold(&chuck);
+        let claim = promotion.claim(world.head.clone());
+        device.sign(&claim, &chuck).unwrap()
+    };
+    let before = FakeSigner::new();
+    before.unnamed();
+    let refused = world::misnamed(record(&world, &signed_by(&before)));
+    assert_eq!(refused.kind, ClaimKind::Promotion);
+    let why = timber_seams::Misnamed::NotNamed {
+        read_for: world::APP.into(),
+    };
+    assert_eq!(refused.why, why);
+    let words = refused.to_string();
+    assert!(words.contains("ask for the statement again"), "{words}");
+
+    let site = FakeSigner::new();
+    site.at(timber_seams::Address::parse(world::SITE));
+    let refused = world::misnamed(record(&world, &signed_by(&site)));
+    assert_eq!(refused.why, world::of_site());
+    assert_eq!(appended(&world), 0, "a refused move was appended");
+
+    claim_of(record(&world, &world::signed_move(&answer, world::CHUCK)));
+    assert_eq!(head_of_stable(&world).1.names(), at_app());
+}
+
+/// A chain attached before the drive's store, with no names, is brought
+/// before the first append; one whose move names another project is not.
+#[test]
+fn names_of_an_attached_chain_count_from_before_the_first_append() {
+    for (site, counts) in [(false, true), (true, false)] {
+        let Two { world, first, .. } = two();
+        let device = chucks_device();
+        if site {
+            device.at(timber_seams::Address::parse(world::SITE));
+        } else {
+            device.unnamed();
+        }
+        let attached = attached_promotion(
+            &world,
+            &device,
+            (world::CHUCK, Some(Asker::Person)),
+            ("0.1.0", &first),
+            None,
+            None,
+        );
+        world.fakes.store.attach(&first, &attached).unwrap();
+        world
+            .fakes
+            .store
+            .name(&channel_name(&stable()), &first, None)
+            .unwrap();
+        let answer = promoted(&world, &ask(to("0.2.0")));
+        if counts {
+            claim_of(answer);
+            let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+            assert_eq!(chain.len(), 2);
+            assert_eq!(chain[0], attached);
+        } else {
+            assert_eq!(world::misnamed(answer).why, world::of_site());
+            assert_eq!(appended(&world), 0, "the drive store was appended to");
+        }
     }
 }

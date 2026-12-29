@@ -1032,3 +1032,61 @@ pub fn required_check(check: &str) -> RequiredClaim {
         asked_of: AskedOf::Version,
     }
 }
+
+/// The address of the repository that the fakes are bound for.
+pub const APP: &str = "https://github.com/acme/app";
+
+/// The address of another repository, whose policy lists the same signers.
+pub const SITE: &str = "https://github.com/acme/site";
+
+impl World {
+    /// The checkout's repository is at `address` from now, none for one with
+    /// no address, and so is that of each claim that a test leaves unnamed.
+    pub fn is_at(&self, address: Option<&str>) {
+        let address = address.map(|at| timber_seams::Address::parse(at).unwrap());
+        self.fakes.roots.set_address(address.clone());
+        self.fakes.signer.at(address);
+    }
+
+    /// What `act` signs is as a timber of before the names signs it.
+    pub fn before_the_names<T>(&self, act: impl FnOnce() -> T) -> T {
+        self.fakes.signer.naming(timber_fakes::Naming::Before);
+        let made = act();
+        self.fakes.signer.naming(timber_fakes::Naming::Kept);
+        made
+    }
+
+    /// How often the drive store was asked what it took before the names.
+    pub fn takens_asked(&self) -> usize {
+        let calls = self.fakes.drive_store.calls();
+        let taken = |c: &&timber_fakes::Call<timber_fakes::DriveStoreOp>| {
+            c.op == timber_fakes::DriveStoreOp::Taken
+        };
+        calls.iter().filter(taken).count()
+    }
+}
+
+/// The claim over whose names `answer` is a refusal.
+pub fn misnamed<T: std::fmt::Debug>(answer: SeamResult<T>) -> timber_seams::MisnamedClaim {
+    use timber_seams::{SeamError, Unbuilt, Why};
+    let refused = match answer {
+        Err(SeamError::Refused(refused)) => refused,
+        other => panic!("answered {other:?}, not a refusal"),
+    };
+    match refused.why {
+        Why::Misnamed(claim)
+        | Why::BuildRecord {
+            why: Unbuilt::Misnamed(claim),
+            ..
+        } => claim,
+        other => panic!("refused over no names: {other:?}"),
+    }
+}
+
+/// That a claim names [`SITE`] and is read for [`APP`].
+pub fn of_site() -> timber_seams::Misnamed {
+    timber_seams::Misnamed::Repository {
+        named: timber_seams::Address::parse(SITE).unwrap(),
+        read_for: APP.into(),
+    }
+}

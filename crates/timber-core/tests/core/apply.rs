@@ -5193,3 +5193,70 @@ fn a_refusal_and_a_version_that_runs_already_ask_nothing() {
     };
     assert_eq!((applied.applied, times), (false, 0));
 }
+
+// Requirement: Each claim that timber signs names its repository
+
+#[test]
+fn names_of_an_applys_report_hold_the_address_and_the_component() {
+    let Applying { world, second, .. } = applying();
+    assert!(applied(&world).unwrap().applied);
+    let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
+    let claim = Claim::from_envelope(&report).unwrap();
+    let app = timber_seams::Address::parse(crate::world::APP).unwrap();
+    assert_eq!(claim.names(), timber_seams::NamedRepository::At(app));
+    assert_eq!(claim.names_component(), Some(ComponentName::new("lib")));
+}
+
+// Requirement: A claim for another repository counts for nothing
+
+/// Who built the version shows no builder whose record is another project's,
+/// though the policy lets it claim one.
+#[test]
+fn names_of_another_repositorys_build_record_show_no_builder() {
+    let Applying { world, second, .. } = applying();
+    let store = &world.fakes.store;
+    let Ok(timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta))) = store.read(&second)
+    else {
+        panic!("no index at {second}")
+    };
+    let studio = SignerId::new("studio");
+    world.fakes.policy.signers_at(
+        &world.head,
+        &[
+            builder(),
+            named(GATE, &[ClaimKind::Promotion, ClaimKind::Report]),
+            named("studio", &[ClaimKind::Provenance]),
+        ],
+    );
+    let theirs = timber_fakes::FakeSigner::new();
+    theirs.hold(&studio);
+    theirs.naming(timber_fakes::Naming::Of(ComponentName::new("lib")));
+    let built_at = |address: &str| {
+        theirs.at(timber_seams::Address::parse(address));
+        for artifact in meta.artifacts() {
+            let record = store
+                .claims_of(&artifact.digest)
+                .unwrap()
+                .iter()
+                .filter_map(Claim::from_envelope)
+                .find(|c| c.kind == ClaimKind::Provenance)
+                .expect("0.2.0 carries a provenance");
+            let signed = theirs.sign(&record, &studio).unwrap();
+            store.attach(&artifact.digest, &signed).unwrap();
+        }
+        let mut built = vec![];
+        let (answer, times) = asked_of(&world, |_, shown| {
+            built = shown.built_by.iter().map(|by| by.signer.clone()).collect();
+            None
+        });
+        assert_eq!(times, 1);
+        assert!(matches!(answer, Ok(Answered::Declined(_))), "{answer:?}");
+        built.sort_unstable();
+        built
+    };
+    let host = SignerId::new(crate::world::HOST);
+    assert_eq!(built_at(crate::world::SITE), [host.clone()]);
+    let mut both = [host, studio.clone()];
+    both.sort_unstable();
+    assert_eq!(built_at(crate::world::APP), both);
+}

@@ -1379,3 +1379,38 @@ fn own_key_is_not_counted_by_verify() {
         }
     }
 }
+
+// Requirement: Verify says why a claim's names count for nothing
+
+/// The provenances of a version that was built for another project: none
+/// counts, and the answer says which repository each names and which it was
+/// read for. One that counts says nothing of its names.
+#[test]
+fn names_of_another_repository_are_told_with_both_in_the_answer() {
+    let (world, _) = published_after(&world::store().profile, |world| {
+        world.is_at(Some(world::SITE));
+    });
+    let misnamed = || {
+        let verified = verified(&world, &ask("0.2.0")).unwrap();
+        let provenances = provenances(&verified);
+        assert!(!provenances.is_empty());
+        for told in &provenances {
+            assert_eq!(told.counts, told.misnamed.is_none(), "{told:?}");
+        }
+        let json = serde_json::to_value(provenances).unwrap();
+        let claims = json.as_array().unwrap().clone();
+        claims
+            .into_iter()
+            .map(|claim| claim.get("misnamed").cloned())
+            .collect::<Vec<_>>()
+    };
+    assert!(misnamed().iter().all(Option::is_none));
+
+    world.is_at(Some(world::APP));
+    let both = json!({
+        "repository": { "named": world::SITE, "read_for": world::APP }
+    });
+    for why in misnamed() {
+        assert_eq!(why, Some(both.clone()));
+    }
+}

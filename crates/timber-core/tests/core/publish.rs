@@ -2518,3 +2518,130 @@ fn claim_form_repeat_record_takes_a_link_of_each_form() {
         assert_eq!(version.link.as_ref(), Some(&envelope), "{form:?}");
     }
 }
+
+// Requirement: Each claim that timber signs names its repository
+
+/// Each claim held on the version that `published` is, on its index and on
+/// each artifact it names.
+fn claims_held(world: &World, published: &Published) -> Vec<(Envelope, Claim)> {
+    let (_, index) = version_of(published);
+    let meta = index_meta(world, published);
+    let mut on = vec![index.clone()];
+    on.extend(meta.artifacts().iter().map(|a| a.digest.clone()));
+    on.sort_unstable();
+    on.dedup();
+    on.iter()
+        .flat_map(|digest| world.fakes.store.claims_of(digest).unwrap())
+        .map(|envelope| {
+            let claim = Claim::from_envelope(&envelope).unwrap();
+            (envelope, claim)
+        })
+        .collect()
+}
+
+/// The claims signed so far.
+fn signs(world: &World) -> usize {
+    let calls = world.fakes.signer.calls();
+    calls.iter().filter(|c| c.op == SignerOp::Sign).count()
+}
+
+fn at(address: &str) -> timber_seams::NamedRepository {
+    timber_seams::NamedRepository::At(timber_seams::Address::parse(address).unwrap())
+}
+
+/// `lib` and `web` published of one landing: each build record, link and
+/// layout policy names the repository and its own component, the build records
+/// and the links the branch too.
+#[test]
+fn names_signed_for_two_components_of_one_landing_tell_them_apart() {
+    let world = World::new();
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    for component in ["lib", "web"] {
+        let published = world.publish_one(&world.ask_for(component)).unwrap();
+        let claims = claims_held(&world, &published);
+        for kind in [
+            ClaimKind::Provenance,
+            ClaimKind::Link,
+            ClaimKind::LayoutPolicy,
+        ] {
+            assert!(claims.iter().any(|(_, c)| c.kind == kind), "no {kind:?}");
+        }
+        for (_, claim) in &claims {
+            assert_eq!(claim.names(), at(world::APP), "{claim:?}");
+            assert_eq!(
+                claim.names_component(),
+                Some(ComponentName::new(component)),
+                "{claim:?}"
+            );
+            if claim.kind != ClaimKind::LayoutPolicy {
+                let source = format!("git+{}@refs/heads/main", world::APP);
+                assert!(claim.body.to_string().contains(&source), "{claim:?}");
+            }
+        }
+    }
+}
+
+/// A repository with no remote publishes, and each claim says that it has no
+/// address.
+#[test]
+fn names_signed_with_no_address_say_that_there_is_none() {
+    let world = World::new();
+    world.is_at(None);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let claims = claims_held(&world, &published);
+    assert!(!claims.is_empty());
+    for (_, claim) in claims {
+        let none = timber_seams::NamedRepository::NoAddress;
+        assert_eq!(claim.names(), none, "{claim:?}");
+        assert_eq!(claim.names_component(), Some(ComponentName::new("lib")));
+    }
+}
+
+// Requirement: A repeat publish signs again what does not count
+
+/// A version published before the names is published already: nothing is
+/// signed again.
+#[test]
+fn names_repeat_of_a_version_from_before_them_signs_nothing() {
+    let world = World::new();
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    let first = world
+        .before_the_names(|| world.publish_one(&world.ask_for("lib")))
+        .unwrap();
+    let held = claims_held(&world, &first);
+    for (_, claim) in &held {
+        let unsaid = timber_seams::NamedRepository::NotSaid;
+        assert_eq!(claim.names(), unsaid, "{claim:?}");
+    }
+    let before = signs(&world);
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(signs(&world), before);
+    assert_eq!(claims_held(&world, &again), held);
+    assert_eq!(answered_link(&again), answered_link(&first));
+}
+
+/// A version published with no address and then with a remote has each claim
+/// signed again beside the one that counts for nothing, and once.
+#[test]
+fn names_repeat_with_a_remote_signs_each_claim_again_once() {
+    let world = World::new();
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    world.is_at(None);
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let held = claims_held(&world, &first);
+
+    world.is_at(Some(world::APP));
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&again), version_of(&first));
+    let both = claims_held(&world, &again);
+    assert_eq!(both.len(), 2 * held.len());
+    let named = both.iter().filter(|(_, c)| c.names() == at(world::APP));
+    let named: Vec<Digest> = named.map(|(envelope, _)| envelope.digest()).collect();
+    assert_eq!(named.len(), held.len());
+    assert!(named.contains(&answered_link(&again).envelope));
+
+    let before = signs(&world);
+    let third = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(signs(&world), before, "a third publish signed again");
+    assert_eq!(answered_link(&third), answered_link(&again));
+}

@@ -208,8 +208,18 @@ fn signed_of(
     body: serde_json::Value,
     signer: &str,
 ) -> Envelope {
+    signed_on(&FakeSigner::new(), (subject, kind), build, body, signer)
+}
+
+/// [`signed_of`] by `theirs`, which names what its test says.
+fn signed_on(
+    theirs: &FakeSigner,
+    (subject, kind): (&Digest, ClaimKind),
+    build: Option<BuildId>,
+    body: serde_json::Value,
+    signer: &str,
+) -> Envelope {
     let id = SignerId::new(signer);
-    let theirs = timber_fakes::FakeSigner::new();
     theirs.hold(&id);
     let claim = Claim {
         subject: subject.clone(),
@@ -223,12 +233,17 @@ fn signed_of(
 
 /// A promotion about `index`, of `asker`'s kind, none where it names
 /// none, signed as `signer`: the policy's move names the publish of
-/// `index` as its cause. A layout reads its index, its kind and its
-/// claim's revision alone.
-fn promoted_as(index: &Digest, asker: Option<Asker>, signer: &str) -> Envelope {
+/// `index` as its cause. A layout reads its index, its kind, its component and
+/// its claim's revision alone.
+fn promoted_as(
+    theirs: &FakeSigner,
+    (index, component): (&Digest, ComponentName),
+    asker: Option<Asker>,
+    signer: &str,
+) -> Envelope {
     let promotion = Promotion {
         channel: timber_seams::ChannelName::new("beta"),
-        component: ComponentName::new("pkg"),
+        component,
         to: Moved {
             version: Version::new("1.1.0"),
             index: index.clone(),
@@ -248,12 +263,21 @@ fn promoted_as(index: &Digest, asker: Option<Asker>, signer: &str) -> Envelope {
         },
         at: 1_793_000_000,
     };
-    signed(
-        index,
-        ClaimKind::Promotion,
+    signed_on(
+        theirs,
+        (index, ClaimKind::Promotion),
+        None,
         serde_json::to_value(&promotion).unwrap(),
         signer,
     )
+}
+
+/// The component that the index `located` names is of.
+fn component_of(store: &dyn Store, located: &Located) -> ComponentName {
+    match store.read(&located.index) {
+        Ok(timber_seams::Held::Manifest(Manifest::Index(meta))) => meta.component().clone(),
+        other => panic!("{} answered {other:?}", located.index),
+    }
 }
 
 /// The layout's governed branch, the branch its sync runs for.
@@ -276,12 +300,26 @@ fn on_main() -> Ran {
 /// provenance of that revision, made in the same run, attached to each
 /// artifact the index names, the version's build record. The promotion.
 fn counted(store: &dyn Store, located: &Located, signer: &str) -> Envelope {
+    let theirs = FakeSigner::new();
+    counted_by((&theirs, &theirs), store, located, signer)
+}
+
+/// [`counted`], the move signed on `mover` and each build record on
+/// `builder`, each naming what its test says.
+fn counted_by(
+    (mover, builder): (&FakeSigner, &FakeSigner),
+    store: &dyn Store,
+    located: &Located,
+    signer: &str,
+) -> Envelope {
     let ran = on_main();
-    let moves = promoted_as(&located.index, Some(Asker::Ci), signer);
+    let of = (&located.index, component_of(store, located));
+    let moves = promoted_as(mover, of, Some(Asker::Ci), signer);
     let moves = FakeSigner::forge_run(&moves, Some(&ran));
     store.attach(&located.index, &moves).unwrap();
     for artifact in &located.artifacts {
-        let built = signed(&artifact.digest, ClaimKind::Provenance, json!(null), signer);
+        let of = (&artifact.digest, ClaimKind::Provenance);
+        let built = signed_on(builder, of, None, json!(null), signer);
         let built = FakeSigner::forge_run(&built, Some(&ran));
         store.attach(&artifact.digest, &built).unwrap();
     }
@@ -775,7 +813,8 @@ fn moved_in(
     signer: &str,
     ran: Option<&Ran>,
 ) -> Envelope {
-    let moves = promoted_as(&located.index, Some(asker), signer);
+    let of = (&located.index, component_of(&fakes.store, located));
+    let moves = promoted_as(&FakeSigner::new(), of, Some(asker), signer);
     let moves = FakeSigner::forge_run(&moves, ran);
     fakes.store.attach(&located.index, &moves).unwrap();
     moves
@@ -2360,7 +2399,7 @@ mod pull_through {
         Upstream::new(UPSTREAM)
     }
 
-    fn left_pad() -> Pinned {
+    pub(super) fn left_pad() -> Pinned {
         pin("left-pad", "1.3.0")
     }
 
@@ -2380,7 +2419,7 @@ mod pull_through {
 
     /// A checkout whose host binds [`UPSTREAM`] for the ecosystem, signs
     /// as [`BOX`] and trusts it, the upstream serving `left-pad` 1.3.0.
-    fn pulling() -> Checkout {
+    pub(super) fn pulling() -> Checkout {
         let checkout = Checkout::new();
         checkout.fakes.signer.hold(&SignerId::new(BOX));
         checkout.projection.upstream_serves(
@@ -2397,7 +2436,7 @@ mod pull_through {
         /// The layout of `pins` asked on a host binding [`UPSTREAM`],
         /// signing a fetch as [`BOX`] and trusting it, the owner's own
         /// packages judged under a promotion by main's CI job, at `when`.
-        fn pulled(&self, pins: &[Pinned], when: u64) -> RenderAsk {
+        pub(super) fn pulled(&self, pins: &[Pinned], when: u64) -> RenderAsk {
             RenderAsk {
                 trusted: trusts(&[BOX]),
                 upstreams: BTreeMap::from([(eco(), upstream())]),
@@ -2407,7 +2446,7 @@ mod pull_through {
         }
 
         /// The layout `ask` names rendered.
-        fn rendered(&self, ask: &RenderAsk) -> Refreshed {
+        pub(super) fn rendered(&self, ask: &RenderAsk) -> Refreshed {
             render(&self.fakes.seams(), &self.layouts, ask).unwrap()
         }
 
@@ -2431,7 +2470,7 @@ mod pull_through {
     }
 
     /// The first pin's answer of `refreshed`.
-    fn first(refreshed: &Refreshed) -> &timber_core::PinAnswer {
+    pub(super) fn first(refreshed: &Refreshed) -> &timber_core::PinAnswer {
         &refreshed.pins[0]
     }
 
@@ -3219,4 +3258,174 @@ mod pull_through {
             ])
         );
     }
+}
+
+// Requirement: A layout counts a version's claims for the repository that its
+// index names
+
+/// `pkg 1.1.0` whose index names the repository `acme/<name>`.
+fn published_by(store: &dyn Store, name: &str) -> Located {
+    let ours = artifact(store, meta(ECO, "pkg", "1.1.0"));
+    let repository = RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    };
+    let index = IndexMeta::new(ComponentName::new("pkg"), Version::new("1.1.0"), vec![ours])
+        .unwrap()
+        .with(Some(released()), Some(repository));
+    let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+    let at = pin("pkg", "1.1.0");
+    let name = artifact_name(&eco(), &at.name, &at.version);
+    store.name(&name, &index, None).unwrap();
+    locate(store, &eco(), &at).unwrap().unwrap()
+}
+
+/// What signs for the repository at `address`.
+fn signs_at(address: &str) -> FakeSigner {
+    let signer = FakeSigner::new();
+    signer.at(timber_seams::Address::parse(address));
+    signer
+}
+
+/// A layout's answer to a version of `acme/app` whose move `mover` signed and
+/// whose build records `builder` did.
+fn answers(
+    fakes: &Fakes,
+    (mover, builder): (&FakeSigner, &FakeSigner),
+) -> Result<Vec<SignerId>, SeamError> {
+    let located = published_by(&fakes.store, "app");
+    counted_by((mover, builder), &fakes.store, &located, "main");
+    let required = files_given(fakes, &located, vec![main_workflow()]);
+    judged_for(fakes, "main", &required, &located)
+}
+
+#[test]
+fn names_hold_a_layouts_claims_to_the_indexs_repository() {
+    let app = signs_at(crate::world::APP);
+    assert_eq!(answers(&Fakes::new(), (&app, &app)), Ok(vec![]));
+    let site = signs_at(crate::world::SITE);
+    for signs in [(&site, &site), (&site, &app), (&app, &site)] {
+        let said = uncounted(answers(&Fakes::new(), signs), &["main"]);
+        assert!(said.contains(crate::world::SITE), "{said}");
+        assert!(said.contains("acme/app"), "{said}");
+    }
+}
+
+/// The index names no host: the first claim that counts gives it, and every
+/// other one names the same.
+#[test]
+fn names_of_a_layouts_claims_are_of_one_address() {
+    let app = signs_at(crate::world::APP);
+    let elsewhere = signs_at("https://git.example.com/acme/app");
+    assert_eq!(answers(&Fakes::new(), (&elsewhere, &elsewhere)), Ok(vec![]));
+    let said = uncounted(answers(&Fakes::new(), (&app, &elsewhere)), &["main"]);
+    assert!(said.contains("https://git.example.com/acme/app"), "{said}");
+    assert!(said.contains(crate::world::APP), "{said}");
+}
+
+#[test]
+fn names_of_a_layouts_claims_are_of_the_indexs_component() {
+    let app = signs_at(crate::world::APP);
+    let web = signs_at(crate::world::APP);
+    web.component("web");
+    let said = uncounted(answers(&Fakes::new(), (&app, &web)), &["main"]);
+    assert!(said.contains("names the component web"), "{said}");
+    assert!(said.contains("read for pkg"), "{said}");
+}
+
+/// Claims without the names count where the consumer's drive took the
+/// version's publish before them, by its records of the publisher; on another
+/// drive nothing shows it, and a drive that can't be read refuses nothing.
+#[test]
+fn names_missing_from_a_layouts_claims_count_by_the_drives_records() {
+    let before = signs_at(crate::world::APP);
+    before.unnamed();
+    let signs = (&before, &before);
+    let said = uncounted(answers(&Fakes::new(), signs), &["main"]);
+    assert!(said.contains("names no repository"), "{said}");
+
+    let taken = |index: Digest| {
+        let fakes = Fakes::new();
+        let app = RepositoryName {
+            owner: "acme".into(),
+            name: "app".into(),
+        };
+        let publish = timber_seams::Publish {
+            component: ComponentName::new("pkg"),
+            version: Version::new("1.1.0"),
+            tag: "pkg-v1.1.0".into(),
+            revision: released(),
+            branch: governed(),
+            index,
+            store: crate::world::store(),
+            notes: None,
+            link: None,
+        };
+        let record = timber_seams::Record::Publish(publish);
+        fakes.drive_store.record_beside(&app, &record);
+        fakes
+    };
+    let index = published_by(&Fakes::new().store, "app").index;
+    assert_eq!(answers(&taken(index), signs), Ok(vec![]));
+    let another = taken(Digest::of(b"another version"));
+    let said = uncounted(answers(&another, signs), &["main"]);
+    assert!(said.contains("publish the version again"), "{said}");
+
+    let fakes = Fakes::new();
+    fakes.drive_store.fault(
+        timber_fakes::DriveStoreOp::Taken,
+        Fault::Unreadable("the drive did not answer".into()),
+        Times::UntilHealed,
+    );
+    let located = published_by(&fakes.store, "app");
+    counted_by(signs, &fakes.store, &located, "main");
+    let required = files_given(&fakes, &located, vec![main_workflow()]);
+    let on_index = fakes.store.claims_of(&located.index).unwrap();
+    let answer = judge(
+        &fakes.seams(),
+        (&governed(), Some(&released())),
+        (&required, &provenance().signers),
+        &located,
+        &on_index,
+        &own_claims(&fakes, &located),
+        &Publisher::of(&fakes.seams(), &located.index),
+    );
+    let unread = matches!(
+        &answer,
+        Err(SeamError::Unreadable(_)) | Ok(Err(SeamError::Unreadable(_)))
+    );
+    assert!(unread, "{answer:?}");
+}
+
+// Requirement: A fetch says that it has no repository
+
+/// A public package fetched for one repository says none, and another
+/// repository's layout holds the same kept package with nothing fetched or
+/// signed again.
+#[test]
+fn names_fetch_of_no_repository_and_two_repositories_hold_it() {
+    use pull_through::{first, left_pad, pulling};
+    let checkout = pulling();
+    let ask = checkout.pulled(&[left_pad()], 1);
+    let held = first(&checkout.rendered(&ask)).answer.clone().unwrap();
+    let claims = checkout.fakes.store.claims_of(&held.artifact).unwrap();
+    let [fetch] = <[Envelope; 1]>::try_from(claims).unwrap();
+    let claim = Claim::from_envelope(&fetch).unwrap();
+    assert_eq!(claim.kind, ClaimKind::Fetch);
+    assert_eq!(claim.names(), timber_seams::NamedRepository::NoAddress);
+    assert!(!String::from_utf8_lossy(&fetch.payload).contains("acme"));
+
+    checkout
+        .fakes
+        .roots
+        .set_address(timber_seams::Address::parse(crate::world::SITE));
+    let dir = TempDir::new().unwrap();
+    let theirs = Layouts::open(dir.path().join("layouts"));
+    let tree = dir.path().join("checkout");
+    fs::create_dir_all(&tree).unwrap();
+    let ask = RenderAsk { tree, ..ask };
+    let refreshed = render(&checkout.fakes.seams(), &theirs, &ask).unwrap();
+    assert_eq!(first(&refreshed).answer, Ok(held.clone()));
+    let claims = checkout.fakes.store.claims_of(&held.artifact).unwrap();
+    assert_eq!(claims, [fetch]);
 }

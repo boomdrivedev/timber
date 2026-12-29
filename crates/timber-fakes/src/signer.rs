@@ -64,6 +64,20 @@ struct Names {
     /// None for a claim signed as its asker made it.
     origin: Option<Origin>,
     component: Option<ComponentName>,
+    /// What becomes of a name that the asker gave.
+    given: Naming,
+}
+
+/// What the fake signer makes of the names that a claim's asker gave it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Naming {
+    /// They stay as they are.
+    #[default]
+    Kept,
+    /// They are left out, as a timber of before the names signs the claim.
+    Before,
+    /// The claim is about this component in place of its own.
+    Of(ComponentName),
 }
 
 impl Default for Names {
@@ -74,6 +88,7 @@ impl Default for Names {
                 branch: Some(Branch::new("main")),
             }),
             component: None,
+            given: Naming::Kept,
         }
     }
 }
@@ -82,6 +97,18 @@ impl Names {
     /// `claim` named, where it is of a kind that a check holds to its names
     /// and names nothing yet.
     fn name(&self, claim: &Claim) -> Claim {
+        match &self.given {
+            Naming::Kept => self.name_unnamed(claim),
+            Naming::Before => unnamed(claim),
+            Naming::Of(component) => match &self.origin {
+                Some(origin) => claim.clone().naming(origin, Some(component)),
+                None => claim.clone(),
+            },
+        }
+    }
+
+    /// `claim` named, where its asker did not.
+    fn name_unnamed(&self, claim: &Claim) -> Claim {
         let held = matches!(
             claim.kind,
             ClaimKind::Provenance
@@ -99,6 +126,40 @@ impl Names {
             _ => claim.clone(),
         }
     }
+}
+
+/// `claim` with no name of a repository, and none of a component where its kind
+/// had no place for one before.
+fn unnamed(claim: &Claim) -> Claim {
+    let mut claim = claim.clone();
+    let without = |entries: &mut serde_json::Value| {
+        for source in entries.as_array_mut().into_iter().flatten() {
+            if source["name"] == timber_seams::catalogue::SOURCE {
+                let source = source.as_object_mut().expect("an entry");
+                source.remove("uri");
+                source.remove("annotations");
+            }
+        }
+    };
+    match claim.kind {
+        ClaimKind::Provenance => {
+            let definition = &mut claim.body["buildDefinition"];
+            if let Some(external) = definition["externalParameters"].as_object_mut() {
+                external.remove("component");
+            }
+            without(&mut definition["resolvedDependencies"]);
+        }
+        ClaimKind::Link => without(&mut claim.body["materials"]),
+        kind => {
+            if let Some(body) = claim.body.as_object_mut() {
+                body.remove("repository");
+                if kind == ClaimKind::LayoutPolicy {
+                    body.remove("component");
+                }
+            }
+        }
+    }
+    claim
 }
 
 /// The member whose principal's id is `principal`, `sha256:` and 64
@@ -192,6 +253,11 @@ impl FakeSigner {
     /// names is as a timber of before them signed it.
     pub fn unnamed(&self) {
         self.state().names.origin = None;
+    }
+
+    /// What becomes of the names that a claim's asker gave it, from now.
+    pub fn naming(&self, given: Naming) {
+        self.state().names.given = given;
     }
 
     /// The identity at hand signs each note with `key`, a plain key made
@@ -516,6 +582,45 @@ mod tests {
         signer.unnamed();
         for kind in [ClaimKind::Provenance, ClaimKind::Report] {
             assert_eq!(signed_for(&signer, kind).names(), NamedRepository::NotSaid);
+        }
+    }
+
+    #[test]
+    fn names_that_the_asker_gave_are_kept_left_out_or_of_another_component() {
+        let signer = FakeSigner::new();
+        let host = SignerId::new("host");
+        signer.hold(&host);
+        let shop = Origin {
+            address: Address::parse("https://github.com/acme/shop"),
+            branch: None,
+        };
+        let web = ComponentName::new("web");
+        for kind in [
+            ClaimKind::Provenance,
+            ClaimKind::LayoutPolicy,
+            ClaimKind::Promotion,
+        ] {
+            let claim = Claim {
+                subject: Digest::of(b"an index"),
+                kind,
+                revision: Revision::new("4f2a9c1"),
+                build: None,
+                body: json!({}),
+            }
+            .naming(&shop, Some(&web));
+            let read = |given| {
+                signer.naming(given);
+                let envelope = signer.sign(&claim, &host).unwrap();
+                Claim::from_envelope(&envelope).unwrap()
+            };
+            let kept = read(Naming::Kept);
+            assert_eq!((kept.names(), &kept), (claim.names(), &claim));
+            assert_eq!(read(Naming::Before).names(), NamedRepository::NotSaid);
+            if kind != ClaimKind::Promotion {
+                let lib = ComponentName::new("lib");
+                let of = read(Naming::Of(lib.clone()));
+                assert_eq!(of.names_component(), Some(lib));
+            }
         }
     }
 
