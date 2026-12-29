@@ -1432,6 +1432,11 @@ before a name is claimed.
 - **WHEN** the bytes give another hash, or say another system, no result of the check, a fail of it, or a pass of it with no file
 - **THEN** the publish is refused naming the check and the hash and saying which, and no tag is claimed
 
+#### Scenario: A run on no system that the policy names
+
+- **WHEN** the landing commit's line names `cli:build@any`, and the run signed `cli:build@` and names no system
+- **THEN** the result is on the system that the line names, and is taken
+
 #### Scenario: A signature that names another signer
 
 - **WHEN** the policy names the signer of a result `forge`, and the result's own signature names `box`

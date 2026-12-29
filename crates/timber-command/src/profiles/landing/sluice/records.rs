@@ -60,8 +60,14 @@ pub(super) fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamErro
     )
 }
 
+/// The system that a landing commit's line names where the run was on none that
+/// the policy names. The run's own statement then says none: its subjects end
+/// with their `@`.
+const ANY_SYSTEM: &str = "any";
+
 /// The signed result that `bytes`, read from the store, hold: the run's
-/// envelope as it was written, its system, and each result that ran in it
+/// envelope as it was written, its system as a landing commit's line says it
+/// ([`ANY_SYSTEM`] where the run says none), and each result that ran in it
 /// with the digests of the files that it names; a replayed result is no
 /// one's observation and is left out
 /// (a-replay-counts-only-through-a-trusted-pass-for-its-key). Unreadable
@@ -82,7 +88,10 @@ pub(super) fn result(source: &Source, bytes: &[u8]) -> SeamResult<SignedResult> 
     Ok(SignedResult {
         checks: run.results.iter().filter_map(ran).collect(),
         envelope,
-        system: run.system,
+        system: match run.system.as_str() {
+            "" => ANY_SYSTEM.into(),
+            _ => run.system,
+        },
     })
 }
 
@@ -658,6 +667,21 @@ pub(super) mod tests {
                 ran("cli:test", "4863a9af", Outcome::Fail, vec![]),
             ]
         );
+    }
+
+    /// The two forms are sluice's: `check@any` in the landing commit, and
+    /// `check@` with no system of the executor's in what the host signed.
+    #[test]
+    fn a_stored_result_on_no_system_reads_on_the_one_that_its_line_names() {
+        let results = [result("cli:build", "4863a9af", "pass", false)];
+        let mut on_none = statement("c0ffee", "", &results);
+        let executor = &mut on_none["predicate"]["configuration"][1]["annotations"];
+        executor.as_object_mut().unwrap().remove("system");
+        assert_eq!(on_none["subject"][0]["name"], "cli:build@");
+        let read = super::result(&source(), &signed(&on_none, "box")).unwrap();
+        assert_eq!(read.system, "any");
+        assert_eq!(read.checks[0].check.as_str(), "cli:build");
+        assert_eq!(read.checks[0].outcome, Outcome::Pass);
     }
 
     #[test]
