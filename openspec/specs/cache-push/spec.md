@@ -160,7 +160,7 @@ second host that holds none of the outputs offer them from the store
 
 #### Scenario: Pushed from a job, published from another runner
 
-- **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, sluice lands the candidate with verdicts naming the same task hashes (76), and a fresh clone on a second host sharing the store publishes the landed revision
+- **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, the candidate lands with signed verdicts naming the same task hashes (76) in a commit that says nothing of signed results, as none before it does, and a fresh clone on a second host sharing the store publishes the landed revision
 - **THEN** the publish offers the version, every output's bytes are those the first clone's build wrote, and moon on the second host ran no task's command
 
 ### Requirement: A push of a folder writes each file a run hands over
