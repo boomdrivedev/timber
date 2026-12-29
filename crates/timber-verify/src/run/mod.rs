@@ -33,13 +33,19 @@ const COMBINATION: &str = "combination";
 /// The entry of a run's configuration that says what ran it.
 const EXECUTOR: &str = "executor";
 
+/// What a statement is, read before the rest of it, so that one of another
+/// kind is told as that.
 #[derive(Deserialize)]
-struct Statement {
+struct Kind {
     #[serde(rename = "_type")]
     statement: String,
-    subject: Vec<Object<Subject>>,
     #[serde(rename = "predicateType")]
     predicate_type: String,
+}
+
+#[derive(Deserialize)]
+struct Statement {
+    subject: Vec<Object<Subject>>,
     predicate: Object<Tested<Entry>>,
 }
 
@@ -115,20 +121,22 @@ impl Run {
                 envelope.payload_type
             ));
         }
-        let Object(statement): Object<Statement> = serde_json::from_slice(&envelope.payload)
-            .map_err(|e| format!("the envelope holds no run's statement: {e}"))?;
-        if statement.statement != STATEMENT {
+        let none = |e| format!("the envelope holds no run's statement: {e}");
+        let Object(kind): Object<Kind> = serde_json::from_slice(&envelope.payload).map_err(none)?;
+        if kind.statement != STATEMENT {
             return Err(format!(
-                "the statement is {}, not {STATEMENT}",
-                statement.statement
+                "the statement is {}, and must be {STATEMENT}",
+                kind.statement
             ));
         }
-        if statement.predicate_type != TEST_RESULT {
+        if kind.predicate_type != TEST_RESULT {
             return Err(format!(
-                "the statement's predicate is {}, not a run",
-                statement.predicate_type
+                "the statement's predicate is {}, and a run's must be {TEST_RESULT}",
+                kind.predicate_type
             ));
         }
+        let Object(statement): Object<Statement> =
+            serde_json::from_slice(&envelope.payload).map_err(none)?;
         Run::of(&statement, &envelope.payload)
     }
 
@@ -137,7 +145,9 @@ impl Run {
         let Object(tested) = &statement.predicate;
         let combination: Combination = entry_of(payload, &tested.configuration, COMBINATION)?;
         let Object(Committed { git_commit }) = combination.digest;
-        let combination = git_commit.ok_or("the entry combination names no commit")?;
+        let combination = git_commit.ok_or(
+            "the entry combination has no gitCommit, and must give the commit that the run is for",
+        )?;
         let executor: Executor = entry_of(payload, &tested.configuration, EXECUTOR)?;
         let Object(ended) = executor.annotations;
         let mut outcomes = Outcomes::of(tested)?;
@@ -147,14 +157,19 @@ impl Run {
         for Object(subject) in &statement.subject {
             let (name, digest) = (&subject.name, &subject.digest.0.sha256);
             let Some((check, system)) = name.rsplit_once('@') else {
-                let made_by = results
-                    .last_mut()
-                    .ok_or_else(|| format!("the file {name} comes before any check"))?;
+                let made_by = results.last_mut().ok_or_else(|| {
+                    format!(
+                        "the file {name} comes before any check, and must follow the check that \
+                         made it"
+                    )
+                })?;
                 made_by.files.add(&made_by.check, name, digest)?;
                 continue;
             };
             if !named.insert(name) {
-                return Err(format!("two subjects are named {name}"));
+                return Err(format!(
+                    "two subjects are named {name}, and each must be named once"
+                ));
             }
             systems.insert(system);
             results.push(RunResult {
@@ -172,14 +187,16 @@ impl Run {
             TestOutcome::Passed
         };
         if tested.result != must {
-            return Err("the run's result is not the one that its checks make".into());
+            return Err(format!(
+                "result is {}, and must be {}, as failedTests names {} check",
+                word(tested.result),
+                word(must),
+                if failed { "a" } else { "no" }
+            ));
         }
         let systems: Vec<&str> = systems.into_iter().collect();
         let [system] = systems.as_slice() else {
-            return Err(format!(
-                "the run's checks name {} systems, and must name one",
-                systems.len()
-            ));
+            return Err(several(&systems));
         };
         let run = Run {
             results,
@@ -218,23 +235,52 @@ impl Run {
     }
 }
 
-/// Each check that a run lists, by its subject's name, with the outcome of
-/// the list that names it.
-struct Outcomes<'a>(BTreeMap<&'a str, Outcome>);
+/// `outcome` as a Test Result writes it.
+fn word(outcome: TestOutcome) -> &'static str {
+    match outcome {
+        TestOutcome::Passed => "PASSED",
+        TestOutcome::Warned => "WARNED",
+        TestOutcome::Failed => "FAILED",
+    }
+}
+
+/// Why `systems`, those that a run's checks name, are not the one that they
+/// must name.
+fn several(systems: &[&str]) -> String {
+    if systems.is_empty() {
+        return "the run names no check, and must have a subject <check>@<system> for each".into();
+    }
+    let named: Vec<&str> = systems
+        .iter()
+        .map(|system| if system.is_empty() { "\"\"" } else { system })
+        .collect();
+    format!(
+        "the run's checks name the systems {}, and must name one",
+        named.join(" and ")
+    )
+}
+
+/// Each check that a run lists, by its subject's name, with the list that
+/// names it and the list's outcome.
+struct Outcomes<'a>(BTreeMap<&'a str, (&'static str, Outcome)>);
 
 impl<'a> Outcomes<'a> {
     fn of(tested: &'a Tested<Entry>) -> Result<Outcomes<'a>, String> {
         if let Some(name) = tested.warned_tests.first() {
             return Err(format!(
-                "warnedTests names {name}, and a check passed or failed"
+                "warnedTests names {name}, and a check must be in passedTests or failedTests"
             ));
         }
-        let passed = tested.passed_tests.iter().map(|n| (n, Outcome::Pass));
-        let failed = tested.failed_tests.iter().map(|n| (n, Outcome::Fail));
+        let passed = tested.passed_tests.iter();
+        let failed = tested.failed_tests.iter();
+        let passed = passed.map(|name| (name, ("passedTests", Outcome::Pass)));
+        let failed = failed.map(|name| (name, ("failedTests", Outcome::Fail)));
         let mut listed = BTreeMap::new();
-        for (name, outcome) in passed.chain(failed) {
-            if listed.insert(name.as_str(), outcome).is_some() {
-                return Err(format!("{name} is listed twice, and came to one outcome"));
+        for (name, by) in passed.chain(failed) {
+            if listed.insert(name.as_str(), by).is_some() {
+                return Err(format!(
+                    "{name} is listed twice in passedTests and failedTests, and must be listed once"
+                ));
             }
         }
         Ok(Outcomes(listed))
@@ -244,17 +290,25 @@ impl<'a> Outcomes<'a> {
     /// outcome, or none where it was `replayed`.
     fn take(&mut self, name: &str, replayed: bool) -> Result<Option<Outcome>, String> {
         match (self.0.remove(name), replayed) {
-            (Some(outcome), false) => Ok(Some(outcome)),
+            (Some((_, outcome)), false) => Ok(Some(outcome)),
             (None, true) => Ok(None),
-            (None, false) => Err(format!("{name} has no outcome, and is not marked replayed")),
-            (Some(_), true) => Err(format!("{name} is marked replayed and has an outcome")),
+            (None, false) => Err(format!(
+                "{name} has no outcome, and must be in passedTests or failedTests, or be marked \
+                 replayed"
+            )),
+            (Some((list, _)), true) => Err(format!(
+                "{name} is marked replayed and is in {list}, and a replay must be in neither list"
+            )),
         }
     }
 
     /// Whether each listed name was a check's subject.
     fn all_taken(&self) -> Result<(), String> {
-        match self.0.keys().next() {
-            Some(name) => Err(format!("{name} has an outcome and is no check's subject")),
+        match self.0.first_key_value() {
+            Some((name, (list, _))) => Err(format!(
+                "{list} names {name}, which is no check's subject, and must name a subject \
+                 <check>@<system>"
+            )),
             None => Ok(()),
         }
     }
@@ -365,7 +419,7 @@ mod tests {
             ),
             (
                 &|s| s["subject"][0]["annotations"] = json!({ "replayed": true }),
-                "marked replayed and has an outcome",
+                "marked replayed and is in passedTests, and a replay must be in neither list",
             ),
             (
                 &|s| s["predicate"]["warnedTests"] = json!(["test@linux-x64"]),
@@ -377,15 +431,15 @@ mod tests {
             ),
             (
                 &|s| s["predicate"]["passedTests"] = json!(["test@linux-x64", "pack@linux-x64"]),
-                "no check's subject",
+                "passedTests names pack@linux-x64, which is no check's subject",
             ),
             (
                 &|s| s["predicate"]["result"] = json!("PASSED"),
-                "not the one that its checks make",
+                "result is PASSED, and must be FAILED, as failedTests names a check",
             ),
             (
                 &|s| s["predicate"]["configuration"][0]["digest"] = json!({}),
-                "names no commit",
+                "must give the commit that the run is for",
             ),
             (
                 &|s| s["predicate"]["configuration"][1]["name"] = json!("host"),
@@ -393,7 +447,8 @@ mod tests {
             ),
             (
                 &|s| s["predicateType"] = json!("https://example.com/run/v1"),
-                "not a run",
+                "is https://example.com/run/v1, and a run's must be \
+                 https://in-toto.io/attestation/test-result/v0.1",
             ),
         ] {
             let said = refused(change);
@@ -417,13 +472,57 @@ mod tests {
     /// A run passed or it failed: a warning is a result of neither.
     #[test]
     fn a_run_that_warned_with_nothing_failed_is_none() {
-        for (warned, failed) in [("pass", false), ("fail", true)] {
-            let checks = [json!({ "check": "test", "key": "a1", "outcome": warned })];
+        for (outcome, must) in [
+            ("pass", "PASSED, as failedTests names no check"),
+            ("fail", "FAILED, as failedTests names a check"),
+        ] {
+            let checks = [json!({ "check": "test", "key": "a1", "outcome": outcome })];
             let mut statement = run("c0ffee", "linux-x64", &checks);
-            assert!(read(&statement).is_ok(), "{failed}");
+            assert!(read(&statement).is_ok(), "{outcome}");
             statement["predicate"]["result"] = json!("WARNED");
-            assert!(read(&statement).is_err(), "{failed}");
+            let said = read(&statement).unwrap_err();
+            assert_eq!(said, format!("result is WARNED, and must be {must}"));
         }
+    }
+
+    /// The systems are named, and a run of no check says what it must name.
+    #[test]
+    fn a_run_on_two_systems_or_of_no_check_names_what_must_stand() {
+        let moved = |from: &str, to: &str| {
+            let text = two().to_string().replace(from, to);
+            read(&serde_json::from_str(&text).unwrap()).unwrap_err()
+        };
+        assert_eq!(
+            moved("lint@linux-x64", "lint@macos-arm64"),
+            "the run's checks name the systems linux-x64 and macos-arm64, and must name one"
+        );
+        assert_eq!(
+            moved("lint@linux-x64", "lint@"),
+            "the run's checks name the systems \"\" and linux-x64, and must name one"
+        );
+        assert_eq!(
+            read(&run("c0ffee", "linux-x64", &[])).unwrap_err(),
+            "the run names no check, and must have a subject <check>@<system> for each"
+        );
+    }
+
+    /// A statement of another kind is told as that, whatever its predicate
+    /// holds.
+    #[test]
+    fn a_statement_of_another_kind_names_the_kind_that_a_run_is() {
+        let provenance = json!({
+            "_type": STATEMENT,
+            "subject": [],
+            "predicateType": "https://slsa.dev/provenance/v1",
+            "predicate": { "buildDefinition": {} },
+        });
+        assert_eq!(
+            read(&provenance).unwrap_err(),
+            format!(
+                "the statement's predicate is https://slsa.dev/provenance/v1, and a run's must \
+                 be {TEST_RESULT}"
+            )
+        );
     }
 
     /// Where an object must stand, a list of what its members hold is

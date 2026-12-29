@@ -24,7 +24,9 @@ impl Files {
     /// signs them.
     pub(super) fn add(&mut self, check: &str, name: &str, digest: &str) -> Result<(), String> {
         if self.0.contains_key(name) {
-            return Err(format!("two subjects are named {name}"));
+            return Err(format!(
+                "two subjects are named {name}, and each must be named once"
+            ));
         }
         let last = self.0.last_key_value().map(|(last, _)| last.as_str());
         if let Some(last) = last.filter(|last| *last > name) {

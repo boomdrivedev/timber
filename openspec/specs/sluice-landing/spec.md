@@ -152,7 +152,8 @@ whose `digest.gitCommit` is the commit that the run is for, and the entry
 A record that is no DSSE envelope, a Sigstore bundle among them, and one whose
 statement is of another type, whose lists and subjects disagree, or whose
 `configuration` lacks an entry SHALL each be unreadable, naming the remote,
-the signer's ref and the record's path, and saying what is wrong with it
+the signer's ref and the record's path, and saying what is wrong with it and
+what must stand there
 (`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
 
 #### Scenario: A Sigstore bundle
@@ -170,6 +171,21 @@ the signer's ref and the record's path, and saying what is wrong with it
 - **WHEN** a subject marked replayed is in `passedTests`
 - **THEN** the record is unreadable, naming the record and the check
 
+#### Scenario: A statement of another kind
+
+- **WHEN** a record's statement is of the type `https://slsa.dev/provenance/v1`
+- **THEN** the record is unreadable, naming that type and `https://in-toto.io/attestation/test-result/v0.1`
+
+#### Scenario: Checks on two systems
+
+- **WHEN** a run's checks name `linux-x64` and `macos-arm64`
+- **THEN** the record is unreadable, naming both and saying that they must name one
+
+#### Scenario: A stray check in a list
+
+- **WHEN** `passedTests` names a check that is no subject
+- **THEN** the record is unreadable, naming `passedTests` and the check
+
 ### Requirement: A run is read strictly, and another tool's note is passed over
 
 A run's `result` SHALL be `FAILED` where a check of it failed and `PASSED`
@@ -182,7 +198,7 @@ and `executor`, SHALL be passed over in any shape.
 #### Scenario: A run that warned
 
 - **WHEN** a run's `result` is `WARNED`, and no check of it failed
-- **THEN** the record is unreadable, naming it
+- **THEN** the record is unreadable, naming `WARNED` and saying that it must be `PASSED`
 
 #### Scenario: A list for a mark
 
