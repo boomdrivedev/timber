@@ -195,7 +195,10 @@ the registry in one request, whatever its size. Where the registry names
 a largest part as it opens the upload, in `OCI-Chunk-Max-Length`, a
 larger file goes in parts that it takes, each a request of its own that
 names its byte range, and a last request names the file's digest. The
-cloud's own registry names one. A registry with a limit that it
+cloud's own registry names one. Where the largest part that a registry
+names is under 1 MiB, timber refuses a file that exceeds it and sends
+none of it. The refusal names the registry, its largest part, and the
+file by its digest and its size. A registry with a limit that it
 doesn't name refuses a larger file.
 
 zot and the reference distribution are proven in the gate, each started
