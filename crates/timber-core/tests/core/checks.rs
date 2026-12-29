@@ -324,18 +324,13 @@ fn a_counted_pass_meets_no_requirement_that_names_another_signer() {
     assert_eq!(standings[0].signers, [SignerId::new(BOX)]);
 }
 
-/// One record of a pass of one check and of a pass and a failure of
-/// another, counted for the first, counts for no other: the second stays
-/// failed.
+/// One record of a pass of one check and of a failure of another, counted for
+/// the first, counts for no other: the second stays failed.
 #[test]
 fn a_record_counted_for_one_check_meets_no_other_that_it_fails() {
     let record = verdict_at(
         &revision(),
-        &[
-            (E2E, Outcome::Pass),
-            (TOOLS, Outcome::Pass),
-            (TOOLS, Outcome::Fail),
-        ],
+        &[(E2E, Outcome::Pass), (TOOLS, Outcome::Fail)],
         &BuildId::new("x86_64-linux"),
         FORGE,
     );

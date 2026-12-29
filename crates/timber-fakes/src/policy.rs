@@ -58,10 +58,10 @@ use timber_seams::{
     Source, ToolTold, UnknownKey, WorkflowPolicy,
 };
 
-/// The givens' keeping time, which the fake answers where a test sets
-/// none
+/// The givens' keeping time, thirty days in seconds, which the fake answers
+/// where a test sets none
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-pub const GIVEN_KEEP_DAYS: u32 = 30;
+pub const GIVEN_KEEP_SECONDS: u64 = 30 * 86_400;
 
 use crate::Fake;
 
@@ -116,8 +116,8 @@ pub struct PolicyState {
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
     patterns: BTreeMap<(String, Option<ComponentName>), ChannelPattern>,
     installations: BTreeMap<Revision, Declared>,
-    keeps: Option<u32>,
-    keeps_at: BTreeMap<Revision, u32>,
+    keeps: Option<u64>,
+    keeps_at: BTreeMap<Revision, u64>,
     declares: Option<Declarations>,
     declares_at_revision: BTreeMap<Revision, Declarations>,
     pins: BTreeMap<String, PinnedDomain>,
@@ -371,17 +371,17 @@ impl FakePolicy {
             .insert(key, installation);
     }
 
-    /// Cache entries kept `days` at every revision, answered written
+    /// Cache entries kept `seconds` at every revision, answered written
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    pub fn keeps(&self, days: u32) {
-        self.state().keeps = Some(days);
+    pub fn keeps(&self, seconds: u64) {
+        self.state().keeps = Some(seconds);
     }
 
-    /// Cache entries kept `days` at `revision`, over the time at every
+    /// Cache entries kept `seconds` at `revision`, over the time at every
     /// revision, answered written
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-    pub fn keeps_at(&self, revision: &Revision, days: u32) {
-        self.state().keeps_at.insert(revision.clone(), days);
+    pub fn keeps_at(&self, revision: &Revision, seconds: u64) {
+        self.state().keeps_at.insert(revision.clone(), seconds);
     }
 
     /// The repository declares `declarations` at every revision
@@ -759,7 +759,7 @@ impl Policy for Asked<'_> {
                             .auto_at
                             .get(&(revision.clone(), channel.clone()))
                             .or_else(|| s.auto.get(channel));
-                        let after = match required.bound_to() {
+                        let after = match required.promotes_from() {
                             Some(_) => s.after.get(channel).cloned().unwrap_or_default(),
                             None => vec![],
                         };
@@ -771,7 +771,7 @@ impl Policy for Asked<'_> {
                         DeclaredChannel {
                             channel: channel.clone(),
                             policy,
-                            bound_to: required.bound_to().cloned(),
+                            promotes_from: required.promotes_from().cloned(),
                             soak_time: s.soaks.get(channel).filter(|_| !after.is_empty()).cloned(),
                             after,
                             prereleases: auto.copied().unwrap_or(false),
@@ -830,9 +830,12 @@ impl Policy for Asked<'_> {
             "the keeping time",
             |s, _| {
                 Ok(match s.keeps_at.get(revision).copied().or(s.keeps) {
-                    Some(days) => Keeping { days, given: false },
+                    Some(seconds) => Keeping {
+                        seconds,
+                        given: false,
+                    },
                     None => Keeping {
-                        days: GIVEN_KEEP_DAYS,
+                        seconds: GIVEN_KEEP_SECONDS,
                         given: true,
                     },
                 })
@@ -1277,7 +1280,7 @@ mod tests {
             Audience::Channel(edge.clone()),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: timber_seams::Approvers::Named(vec![]),
             },
@@ -1415,7 +1418,7 @@ mod tests {
             Audience::Channel(ChannelId::new(None, ChannelName::new("beta"))),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![listed("host", &[ClaimKind::Promotion])],
                 approvers: Approvers::NoneNamed(vec![]),
             },

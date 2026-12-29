@@ -16,10 +16,11 @@ use timber_seams::{Digest, SeamError, Why};
 use weir_resident::check::Unfit;
 use weir_resident::kit::{self, Setup};
 use weir_resident::store::{CommitError, SESSION};
+use weir_words::SecretForm;
 
 use super::events;
 use super::local::LocalLedger;
-use super::map::{FIRST, LATER, MACHINE_REGISTERED, MACHINE_REVOKED, OF_VERSION_2, REVOKED};
+use super::map::{FIRST, LATER, MACHINE_REGISTERED, MACHINE_REVOKED, REVOKED};
 use super::open::{self, leaf, STORE_ID};
 use super::MAKERS;
 use crate::profiles::drive_store::drive::open::folders;
@@ -88,19 +89,13 @@ fn example(name: &str, n: usize) -> Value {
 fn input(name: &str, args: Value) -> EventInput {
     match name {
         FIRST => {
-            EventInput::from(serde_json::from_value::<events::v4::LocalDomainMade>(args).unwrap())
+            EventInput::from(serde_json::from_value::<events::v1::LocalDomainMade>(args).unwrap())
         }
-        "v2.LocalDomainMade" => {
-            EventInput::from(serde_json::from_value::<events::v2::LocalDomainMade>(args).unwrap())
-        }
-        "v2.MachineKeyRegistered" => EventInput::from(
-            serde_json::from_value::<events::v2::MachineKeyRegistered>(args).unwrap(),
+        MACHINE_REGISTERED => EventInput::from(
+            serde_json::from_value::<events::v1::MachineKeyRegistered>(args).unwrap(),
         ),
         super::map::HEAD => {
             EventInput::from(serde_json::from_value::<events::v1::HeadWritten>(args).unwrap())
-        }
-        "v1.HourlyHeadWritten" => {
-            EventInput::from(serde_json::from_value::<events::v1::HourlyHeadWritten>(args).unwrap())
         }
         other => panic!("no test commits {other}"),
     }
@@ -263,26 +258,10 @@ fn an_event_its_check_refuses_is_refused_whole_naming_the_event() {
     });
 }
 
-/// The arguments of `name`, an event of members' plain keys, whose schema
-/// gives no example: those of version 1's, by keys that the test makes.
+/// The arguments of `name`, an event whose schema gives no example.
 fn made(name: &str) -> Value {
-    let public = |args: &mut Value| {
-        args["key"] = json!(key(7).line().as_str());
-        args["signature"] = json!(signed(&key(1), name).as_str());
-    };
     match name {
-        "v4.MemberKeyRegistered" => {
-            let mut args = example("v1.MemberKeyRegistered", 0);
-            public(&mut args);
-            args["possession"] = json!(signed(&key(7), "holds").as_str());
-            args
-        }
-        "v4.MemberKeyRevoked" => {
-            let mut args = example("v1.MemberKeyRevoked", 0);
-            public(&mut args);
-            args
-        }
-        "v4.PlainKeyPolicyChanged" => json!({
+        "v1.PlainKeyPolicyChanged" => json!({
             "setting": "allowed",
             "by": example("v1.MemberKeyRevoked", 0)["by"],
             "signature": signed(&key(1), name).as_str(),
@@ -308,9 +287,10 @@ fn examples(name: &str) -> Vec<Value> {
 }
 
 /// A person's public key, a signature and a tree's root are no secret: the
-/// ledger takes each example of each event of each version.
+/// ledger takes each example of each event, but a head that the cloud wrote,
+/// which a computer's own ledger has none of.
 #[test]
-fn every_example_of_every_event_is_committed() {
+fn every_example_is_committed_but_a_head_that_the_cloud_wrote() {
     kit::run(Setup::default(), |kit| async move {
         let tasks = kit.tasks();
         let store = open::open(
@@ -320,18 +300,105 @@ fn every_example_of_every_event_is_committed() {
         )
         .await
         .unwrap();
+        let mut clouds = 0;
         for name in events::NAMES {
             for (n, args) in examples(name).into_iter().enumerate() {
+                let by_the_cloud = args["writtenBy"]["is"] == "cloud";
                 let event = events::Event::write(name, args)
                     .unwrap_or_else(|why| panic!("example {n} of {name}: {why}"));
-                store
-                    .commit(vec![event.input().unwrap()])
-                    .await
-                    .unwrap_or_else(|why| panic!("example {n} of {name}: {why}"));
+                let committed = store.commit(vec![event.input().unwrap()]).await;
+                if !by_the_cloud {
+                    committed.unwrap_or_else(|why| panic!("example {n} of {name}: {why}"));
+                    continue;
+                }
+                clouds += 1;
+                let refused = committed.unwrap_err();
+                assert!(
+                    matches!(&refused, CommitError::Unfit { event, .. } if event == name),
+                    "{refused:?}"
+                );
+                let said = refused.to_string();
+                assert!(said.contains("/writtenBy/is"), "{said}");
+                assert!(said.contains("names the cloud"), "{said}");
             }
         }
+        assert!(clouds > 0, "no example is of a head that the cloud wrote");
         store.shut().await.unwrap();
     });
+}
+
+/// Each field of the ledger's events that says in `is` who stands for the
+/// event, by its event.
+const WHO_STANDS: [(&str, &str); 4] = [
+    ("v1.FirstKeyRegistered", "vouchedBy"),
+    ("v1.HeadWritten", "writtenBy"),
+    ("v1.HostKeyRevoked", "removedBy"),
+    ("v1.RoleGranted", "givenBy"),
+];
+
+/// An event says who stands for it in one field: one that lacks the field,
+/// or a property of its kind, or whose kind is none, or that holds a property
+/// of another kind, is refused.
+#[test]
+fn an_event_that_does_not_say_in_one_kind_who_stands_for_it_is_refused() {
+    for (name, field) in WHO_STANDS {
+        let kinds = examples(name);
+        // Each property that a kind of the field has, with a value of it.
+        let mut properties = serde_json::Map::new();
+        for args in &kinds {
+            properties.extend(args[field].as_object().unwrap().clone());
+        }
+        properties.insert("colour".into(), json!("red"));
+        for args in kinds {
+            events::check(name, &args).unwrap_or_else(|why| panic!("{name}: {why}"));
+            let refused = |change: &dyn Fn(&mut Value)| {
+                let mut changed = args.clone();
+                change(&mut changed);
+                assert!(
+                    events::check(name, &changed).is_err(),
+                    "{name} is taken: {changed}"
+                );
+            };
+            refused(&|args| {
+                args.as_object_mut().unwrap().remove(field);
+            });
+            refused(&|args| args[field] = Value::Null);
+            refused(&|args| args[field]["is"] = json!("script"));
+            for (property, value) in &properties {
+                if args[field].get(property).is_some() {
+                    refused(&|args| {
+                        args[field].as_object_mut().unwrap().remove(property);
+                    });
+                } else {
+                    refused(&|args| args[field][property] = value.clone());
+                }
+            }
+        }
+    }
+}
+
+/// An entry of the ledger with no `writtenBy`, or with a kind that is none,
+/// reads as no head, and one of an earlier version by its name alone, which
+/// the core refuses the ledger for.
+#[test]
+fn a_head_that_does_not_say_who_wrote_it_is_not_read() {
+    let domain = Digest::of(b"a domain");
+    let head = example(super::map::HEAD, 1);
+    let mut lacks = head.clone();
+    lacks.as_object_mut().unwrap().remove("writtenBy");
+    let mut other = head;
+    other["writtenBy"]["is"] = json!("script");
+    for args in [lacks, other] {
+        let why = super::map::key_event(super::map::HEAD, &args, &domain).unwrap_err();
+        assert!(why.contains("v1.HeadWritten cannot be read"), "{why}");
+    }
+    let earlier = "v4.LocalDomainMade";
+    assert_eq!(
+        super::map::key_event(earlier, &example(FIRST, 0), &domain).unwrap(),
+        KeyEvent::Unmapped {
+            name: earlier.into()
+        }
+    );
 }
 
 /// A private key's text is a secret in each field that holds a public value,
@@ -358,12 +425,13 @@ fn a_private_key_in_a_public_field_is_refused_naming_the_field_alone() {
                     &spoken, &fields, None, "client", None, name, &args,
                 )
                 .unwrap_err();
-                assert_eq!(
-                    refused,
-                    Unfit::Secret {
-                        field: (*field).to_string()
-                    },
-                    "{name}"
+                assert!(
+                    matches!(
+                        &refused,
+                        Unfit::Secret { field: named, form: SecretForm::PrivateKey, .. }
+                            if named == field
+                    ),
+                    "{name}: {refused:?}"
                 );
             }
             assert!(held > 0, "no example of {name} holds {field}");
@@ -400,9 +468,8 @@ fn a_first_entry_that_holds_a_private_key_is_refused_and_writes_nothing() {
     });
 }
 
-/// Every version of the schema is read for its public fields, and each shared
-/// type whose form takes base64 is one of the public ones, or names a drive
-/// or a store. So a new type of key fails here until someone says which it is.
+/// The schema is read for its public fields, and each shared type whose form
+/// takes base64 is one of the public ones, or names a store or its drive. So a new type of key fails here until someone says which it is.
 #[test]
 fn each_shared_type_that_can_look_like_a_secret_is_named_public_or_is_a_name() {
     let versions: Vec<u32> = super::fields::SCHEMAS.iter().map(|v| v.number).collect();
@@ -414,7 +481,7 @@ fn each_shared_type_that_can_look_like_a_secret_is_named_public_or_is_a_name() {
                 .as_str()
                 .is_some_and(|pattern| pattern.contains("A-Za-z0-9"));
             let known = super::fields::PUBLIC.contains(&name.as_str())
-                || ["drive", "store"].contains(&name.as_str());
+                || ["store_drive", "store_id"].contains(&name.as_str());
             assert!(!mixed || known, "v{}: {name}", version.number);
         }
     }
@@ -458,6 +525,7 @@ fn the_events_spoken_are_the_generated_ones_of_the_versions_marked_stable_or_bet
         .filter(|mark| mark["mark"] == "stable" || mark["mark"] == "beta")
         .map(|mark| u32::try_from(mark["version"].as_u64().unwrap()).unwrap())
         .collect();
+    assert_eq!(events::VERSIONS, [1], "the ledger has one version");
     assert_eq!(events::VERSIONS, offered.as_slice());
     assert_eq!(super::open::spoken().names, events::NAMES);
     assert!(MAKERS.is_empty());
@@ -493,23 +561,21 @@ fn the_check_names_the_generated_file_that_a_moved_pin_differs_from() {
     let pinned = check::schema().unwrap_or_else(|why| panic!("{why}"));
     let moved = tempfile::TempDir::new().unwrap();
     copied(&pinned, moved.path());
-    // The moved pin's version 2 holds an event that the committed Rust
-    // lacks.
+    // The moved pin holds an event that the committed Rust lacks.
     let mut event: Value = serde_json::from_slice(
-        &std::fs::read(moved.path().join("v2/LocalOwnerKeyRevoked.schema.json")).unwrap(),
+        &std::fs::read(moved.path().join("v1/LocalOwnerKeyRevoked.schema.json")).unwrap(),
     )
     .unwrap();
     event["title"] = json!("A local owner's key retired");
     std::fs::write(
-        moved.path().join("v2/LocalOwnerKeyRetired.schema.json"),
+        moved.path().join("v1/LocalOwnerKeyRetired.schema.json"),
         serde_json::to_vec_pretty(&event).unwrap(),
     )
     .unwrap();
-    // The version's file and the module that lists its events differ;
-    // version 1's file is as weir writes it.
+    // The version's file and the module that lists its events differ.
     let generated = check::generated();
     let named = check::differences(moved.path(), &generated).unwrap();
-    let files: Vec<String> = ["mod.rs", "v2.rs"]
+    let files: Vec<String> = ["mod.rs", "v1.rs"]
         .iter()
         .map(|file| {
             format!(
@@ -621,61 +687,6 @@ fn the_first_entry_and_a_later_key_read_back_as_written() {
     });
 }
 
-/// A domain whose entries are version 2's reads as the same key events,
-/// each published example of either version by its own name, and the
-/// profile writes version 4's.
-#[test]
-fn an_owners_entries_of_version_2_and_of_version_4_read_as_the_same_key_events() {
-    let domain = Digest::of(b"a domain's first entry");
-    let read = |name: &str| super::map::key_event(name, &example(name, 0), &domain).unwrap();
-    for (old, new) in OF_VERSION_2.into_iter().zip([FIRST, LATER, REVOKED]) {
-        let (before, now) = (read(old), read(new));
-        assert_eq!(
-            std::mem::discriminant(&before),
-            std::mem::discriminant(&now),
-            "{old} read as {before:?}"
-        );
-        for event in [before, now] {
-            let written = super::map::published(&event, Some(&domain)).unwrap();
-            assert_eq!(written.name(), new, "{event:?}");
-        }
-    }
-}
-
-#[test]
-fn a_ledger_whose_first_entry_is_version_2s_keeps_its_domain() {
-    kit::run(Setup::default(), |kit| async move {
-        let tasks = kit.tasks();
-        let store = open::open(
-            &folders(kit.state()),
-            tasks.tracker(),
-            tasks.token().child_token(),
-        )
-        .await
-        .unwrap();
-        let old = "v2.LocalDomainMade";
-        store
-            .commit(vec![input(old, example(old, 0))])
-            .await
-            .unwrap();
-        store.shut().await.unwrap();
-        drop(store);
-        let state = kit.state().to_path_buf();
-        let entries = tokio::task::spawn_blocking(move || {
-            LocalLedger::at(&folders(&state)).entries().unwrap()
-        })
-        .await
-        .unwrap();
-        let [one] = entries.as_slice() else {
-            panic!("the ledger holds {entries:?}");
-        };
-        let KeyEvent::First { key, .. } = &one.event else {
-            panic!("the first entry is {:?}", one.event);
-        };
-        assert_eq!(key.as_str(), example(old, 0)["key"]);
-    });
-}
-
 #[test]
 fn an_append_after_another_head_is_refused_naming_the_head() {
     in_kit(|state| {
@@ -707,7 +718,7 @@ fn a_later_key_of_another_owner_and_an_event_not_mapped_are_refused() {
         for event in [
             later(&stranger, &one.head(), 2),
             KeyEvent::Unmapped {
-                name: "v2.MachineKeyRegistered".into(),
+                name: MACHINE_REGISTERED.into(),
             },
         ] {
             let refused = ledger.append(Some(&one.head()), &event).unwrap_err();
@@ -734,10 +745,7 @@ fn an_event_the_profile_does_not_map_is_read_by_its_name() {
         store
             .commit(vec![
                 input(FIRST, example(FIRST, 0)),
-                input(
-                    "v2.MachineKeyRegistered",
-                    example("v2.MachineKeyRegistered", 0),
-                ),
+                input(MACHINE_REGISTERED, example(MACHINE_REGISTERED, 0)),
             ])
             .await
             .unwrap();
@@ -756,7 +764,7 @@ fn an_event_the_profile_does_not_map_is_read_by_its_name() {
         assert_eq!(
             entries[1].event,
             KeyEvent::Unmapped {
-                name: "v2.MachineKeyRegistered".into()
+                name: MACHINE_REGISTERED.into()
             }
         );
     });
@@ -1028,16 +1036,17 @@ fn a_head_appended_reads_back_as_written_once_the_ledger_is_opened_anew() {
     });
 }
 
-/// `v1.HourlyHeadWritten`, the store's object's in the cloud, is answered
-/// by its name, and `v1.HeadWritten`'s example reads as a head.
+/// A head that the cloud wrote is answered by its name, and one that a host
+/// wrote reads as a head.
 #[test]
-fn the_hourly_head_is_unmapped_and_the_published_head_reads_as_a_head() {
+fn a_head_reads_as_one_where_a_host_wrote_it() {
     let domain = Digest::of(b"a domain");
-    let hourly = example("v1.HourlyHeadWritten", 0);
+    let clouds = example(super::map::HEAD, 2);
+    assert_eq!(clouds["writtenBy"], json!({"is": "cloud"}));
     assert_eq!(
-        super::map::key_event("v1.HourlyHeadWritten", &hourly, &domain).unwrap(),
+        super::map::key_event(super::map::HEAD, &clouds, &domain).unwrap(),
         KeyEvent::Unmapped {
-            name: "v1.HourlyHeadWritten".into()
+            name: super::map::HEAD.into()
         }
     );
     let published = example(super::map::HEAD, 1);

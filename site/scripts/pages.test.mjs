@@ -71,10 +71,37 @@ const page = ({
 
 const kinds = (found) => found.map((f) => f.kind);
 
+// The errors page with one table of `kindRows` and one of `codeRows`.
+const errorsPath = "reference/errors/index.html";
+const kindRows = [
+  ["absent", "nothing there", "4"],
+  ["refused", "a rule said no", "1"],
+  ["unreadable", "nobody knows yet", "3"],
+];
+const codeRows = ["0", "1", "2", "3", "4"].map((code) => [code, "what it says"]);
+const table = (rows) =>
+  `<table><thead><tr><th>word</th></tr></thead><tbody>${rows
+    .map(([first, ...rest]) => {
+      const cells = [`<code>${first}</code>`, ...rest].map((words) => `<td>${words}</td>`);
+      return `<tr>${cells.join("")}</tr>`;
+    })
+    .join("")}</tbody></table>`;
+const errorsPage = (kindRows, codeRows) =>
+  page({ actions: "", body: `${table(kindRows)}${table(codeRows)}` });
+
 describe("faults", () => {
   test("a page with no fault has none", () => {
     expect(faults("index.html", page())).toEqual([]);
     expect(faults("how-it-works/index.html", page({ actions: "" }))).toEqual([]);
+  });
+
+  test("a page that sends its reader on at once to a page of the site needs no header", () => {
+    const sends = (content) =>
+      kinds(faults("claim/x/v1/index.html", `<meta http-equiv="refresh" content="${content}">`));
+    expect(sends("0;url=/claims/#x")).toEqual([]);
+    expect(sends("5;url=/claims/#x")).toEqual(["header"]);
+    expect(sends("0;url=https://example.com/")).toEqual(["header"]);
+    expect(sends("0;url=//example.com/")).toEqual(["header"]);
   });
 
   test("a canonical link outside timber.dev is an address", () => {
@@ -233,6 +260,40 @@ describe("faults", () => {
     expect(faults("how-it-works/index.html", page({ actions: "", routes: "" }))).toEqual([]);
   });
 
+  test("the errors page with each kind and each code has no fault", () => {
+    expect(faults(errorsPath, errorsPage(kindRows, codeRows))).toEqual([]);
+  });
+
+  test("an errors page that lacks a kind is errors, naming the page and the kind", () => {
+    const found = faults(errorsPath, errorsPage(kindRows.slice(0, 2), codeRows));
+    expect(kinds(found)).toEqual(["errors"]);
+    expect(found[0].message).toContain(errorsPath);
+    expect(found[0].message).toContain("unreadable");
+  });
+
+  test("an errors page whose kind has another code is errors", () => {
+    const wrong = [["absent", "nothing there", "3"], ...kindRows.slice(1)];
+    const found = faults(errorsPath, errorsPage(wrong, codeRows));
+    expect(kinds(found)).toEqual(["errors"]);
+    expect(found[0].message).toContain("absent");
+  });
+
+  test("an errors page that lacks a code is errors, naming it", () => {
+    const found = faults(
+      errorsPath,
+      errorsPage(
+        kindRows,
+        codeRows.filter(([code]) => code !== "2"),
+      ),
+    );
+    expect(kinds(found)).toEqual(["errors"]);
+    expect(found[0].message).toContain("exit code 2");
+  });
+
+  test("another page has no errors", () => {
+    expect(faults("design/index.html", errorsPage([], []))).toEqual([]);
+  });
+
   test("an amount of money in a page's words is a price, naming the page and the amount", () => {
     const body = "<p>Each runner costs $9 a seat a month.</p>";
     expect(faults("pricing/index.html", page({ body }))).toEqual([
@@ -290,6 +351,20 @@ const hrefs = (path, selector) => {
   return found;
 };
 
+// The addresses that a signed claim gives, whose pages only send a reader on.
+const claimAddresses = [
+  "claim/promotion/v1",
+  "claim/report/v1",
+  "claim/layout_policy/v1",
+  "claim/policy_change/v1",
+  "claim/policy_landing/v1",
+  "claim/fetch/v1",
+  "build/output/v1",
+  "build/notes/v1",
+  "publish/v1",
+  "rebuild/v1",
+];
+
 describe("the built site", () => {
   test("holds a start page and no CNAME", () => {
     expect(existsSync(join(dist, "index.html"))).toBe(true);
@@ -302,6 +377,24 @@ describe("the built site", () => {
 
   test("links Pricing and Sign up in every header", () => {
     expect(builtFaults("header")).toEqual([]);
+  });
+
+  // Each such page has no header, so what it leads to has to be there.
+  test("leads each address that a claim gives to its section of the claims page", () => {
+    const sections = new Set();
+    new HTMLRewriter()
+      .on("[id]", {
+        element(el) {
+          sections.add(`/claims/#${el.getAttribute("id")}`);
+        },
+      })
+      .transform(readFileSync(join(dist, "claims/index.html"), "utf8"));
+    for (const address of claimAddresses) {
+      const path = `${address}/index.html`;
+      const [to] = hrefs(path, "a[href]");
+      expect(sections).toContain(to);
+      expect(readFileSync(join(dist, path), "utf8")).toContain(`content="0;url=${to}"`);
+    }
   });
 
   test("links Get started and See pricing in the start page's hero", () => {
@@ -318,6 +411,12 @@ describe("the built site", () => {
 
   test("holds the start page's routes", () => {
     expect(builtFaults("routes")).toEqual([]);
+  });
+
+  test("holds each kind of error and each exit code", () => {
+    expect(existsSync(join(dist, errorsPath))).toBe(true);
+    expect(builtFaults("errors")).toEqual([]);
+    expect(hrefs("overview/index.html", "nav.sidebar a[href]")).toContain("/reference/errors/");
   });
 
   test("links the overview from the start page", () => {

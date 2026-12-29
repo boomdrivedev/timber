@@ -19,7 +19,53 @@ use timber_seams::{
 
 use crate::bindings::{self, Table};
 use layout::Layout;
-use registry::Registry;
+use registry::{Hosted, Registry};
+
+/// How each registry a binding builds signs in: through the host's Docker
+/// configuration, as the default signs in, or, at the host of the
+/// registry the cloud marks hosted, as the job, with its identity token for
+/// the cloud's origin, or as the attached host, with its registry statement
+/// (docker-credential-timber-signs-in-to-the-clouds-registry,
+/// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
+#[derive(Clone, Debug, Default)]
+pub struct SignIn {
+    hosted: Option<Hosted>,
+    run: Option<PathBuf>,
+}
+
+impl SignIn {
+    /// The sign-in as the job or the host at `hosted`'s host, and through the host's
+    /// Docker configuration at every other.
+    pub fn hosted(hosted: Hosted) -> SignIn {
+        SignIn {
+            hosted: Some(hosted),
+            run: None,
+        }
+    }
+
+    /// The sign-in of a run's push, at every registry with the login that
+    /// the Docker configuration in `folder` itself holds for its host, and
+    /// with no other (a-run-ends-with-the-push-of-its-cache-entries).
+    pub fn of_a_run(folder: PathBuf) -> SignIn {
+        SignIn {
+            hosted: None,
+            run: Some(folder),
+        }
+    }
+
+    /// The folder of the Docker configuration that a run gives its push.
+    pub fn run(&self) -> Option<&Path> {
+        self.run.as_deref()
+    }
+
+    /// The job's or the host's sign-in at `host`, where it is the hosted registry's
+    /// host; none at any other.
+    pub fn at(&self, host: &str) -> Option<&Hosted> {
+        self.hosted
+            .as_ref()
+            .filter(|hosted| hosted.host().eq_ignore_ascii_case(host))
+    }
+}
 
 /// When a store's reads end, where they have an end: each request to a
 /// registry, each run of a credential helper and each file of a layout is
@@ -97,13 +143,15 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
 /// `repository`, the checkout's as the binding answered it, whose own
 /// repository under the root holds its versions, channels and cache
 /// entries, and which a layout ignores
-/// (one-serving-process-answers-a-host); unreadable naming any other key.
+/// (one-serving-process-answers-a-host), signed in as `sign_in` says;
+/// unreadable naming any other key.
 pub fn bind(
     table: &Table,
     make: bool,
     repository: SeamResult<RepositoryName>,
+    sign_in: &SignIn,
 ) -> SeamResult<Box<dyn Store>> {
-    bind_for(table, make, None, false, repository)
+    bind_for(table, make, None, false, repository, sign_in)
 }
 
 /// The store `[store]` names as [`bind`] binds it, bound for the build
@@ -116,13 +164,16 @@ pub fn bind(
 /// `repository` all the same where the binding answered it absent or
 /// unreadable, that answer kept for every write and every name of the
 /// repository's own spaces. A layout holds every name as written,
-/// whatever it is bound for.
+/// whatever it is bound for. A registry signs in as `sign_in` says: as
+/// the job or the attached host at the cloud's own registry's host, and
+/// through the host's Docker configuration at every other.
 pub fn bind_for(
     table: &Table,
     make: bool,
     build: Option<&str>,
     push: bool,
     repository: SeamResult<RepositoryName>,
+    sign_in: &SignIn,
 ) -> SeamResult<Box<dyn Store>> {
     match table.key() {
         "layout" => {
@@ -136,28 +187,34 @@ pub fn bind_for(
             Ok(Box::new(Layout::open(&path)?))
         }
         "registry" => {
-            let registry = registry(table)?.for_repository(repository);
-            Ok(Box::new(match build {
-                Some(build) => registry.bound_for(build, push),
-                None => registry,
-            }))
+            let registry = registry(table)?
+                .for_repository(repository)
+                .signing_in(sign_in);
+            Ok(Box::new(registry.bound_for_any(build, push)?))
         }
         _ => Err(table.unknown(&KEYS)),
     }
 }
 
-/// The store `[store]` names as [`bind`] opens it, never made, each read of
-/// it over by `end`.
+/// The store `[store]` names as [`bind_for`] opens it for the build profile
+/// `build`, never made and put to by no push, a registry signing in as
+/// `sign_in` says, and each read of it over by `end`.
 fn opened(
     table: &Table,
+    build: Option<&str>,
     repository: SeamResult<RepositoryName>,
+    sign_in: &SignIn,
     end: End,
 ) -> SeamResult<Box<dyn Store>> {
     match table.key() {
         "layout" => Ok(Box::new(Layout::open(table.path()?)?.ending(end))),
-        "registry" => Ok(Box::new(
-            registry(table)?.for_repository(repository).ending(end),
-        )),
+        "registry" => {
+            let registry = registry(table)?
+                .for_repository(repository)
+                .signing_in(sign_in)
+                .ending(end);
+            Ok(Box::new(registry.bound_for_any(build, false)?))
+        }
         _ => Err(table.unknown(&KEYS)),
     }
 }
@@ -165,13 +222,16 @@ fn opened(
 /// The store `[store]` names bound for `from`, a root the repository left
 /// for `to`: on a registry, the same registry and root bound for `from`
 /// and carrying to `to`, so it reads and writes past a mark naming `to`
-/// and is refused naming any other; absent naming the table for a layout,
-/// which places no name by repository, and unreadable naming any other
-/// key.
+/// and is refused naming any other, its cache that of the build profile
+/// `build`, signed in as `sign_in` says; absent
+/// naming the table for a layout, which places no name by repository, and
+/// unreadable naming any other key.
 pub fn left(
     table: &Table,
     from: &RepositoryName,
     to: &RepositoryName,
+    build: &str,
+    sign_in: &SignIn,
 ) -> SeamResult<Box<dyn Store>> {
     match table.key() {
         "layout" => Err(table.absent(format!(
@@ -180,7 +240,9 @@ pub fn left(
         "registry" => Ok(Box::new(
             registry(table)?
                 .for_repository(Ok(from.clone()))
-                .carrying_to(to.clone()),
+                .carrying_to(to.clone())
+                .signing_in(sign_in)
+                .bound_for_any(Some(build), false)?,
         )),
         _ => Err(table.unknown(&KEYS)),
     }
@@ -267,6 +329,10 @@ impl Store for Unmade {
         self.layout()?.read(digest)
     }
 
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.layout()?.bytes_of(digest)
+    }
+
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.layout()?.versions(ecosystem, name)
     }
@@ -275,8 +341,8 @@ impl Store for Unmade {
         self.layout()?.cache_entries()
     }
 
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.layout()?.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.layout()?.remove_cache_entry(build, listed)
     }
 }
 
@@ -320,8 +386,8 @@ mod tests {
                 "repository",
             ))
         };
-        let store = bind(&table, true, unnamed()).unwrap();
-        let cache = bind(&table, true, unnamed()).unwrap();
+        let store = bind(&table, true, unnamed(), &SignIn::default()).unwrap();
+        let cache = bind(&table, true, unnamed(), &SignIn::default()).unwrap();
         assert!(!path.exists(), "binding made {}", path.display());
         assert!(matches!(
             cache.resolve(&Name::new("v0.1.0")),
@@ -333,7 +399,25 @@ mod tests {
         );
         let put = store.put_bytes(b"abc").unwrap();
         assert_eq!(cache.read(&put.digest), Ok(Held::Bytes(b"abc".to_vec())));
-        assert!(bind(&table, false, unnamed()).is_ok());
+        assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
+    }
+
+    /// The layout is made at the first operation, and then answers as one
+    /// that was made does.
+    #[test]
+    fn bytes_of_a_layout_not_made_are_answered_once_it_is() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = Unmade {
+            path: dir.path().join("layout"),
+            layout: OnceLock::new(),
+        };
+        let digest = Digest::of(b"abc");
+        assert_eq!(
+            store.bytes_of(&digest),
+            Layout::open(&store.path).unwrap().bytes_of(&digest)
+        );
+        store.put_bytes(b"abc").unwrap();
+        assert_eq!(store.bytes_of(&digest), Ok(b"abc".to_vec()));
     }
 
     #[test]
@@ -348,10 +432,14 @@ mod tests {
                 "repository",
             ))
         };
-        assert!(bind(&table, false, unnamed()).is_err(), "a read made it");
-        let store = bind(&table, true, unnamed()).expect("bound while half made");
+        assert!(
+            bind(&table, false, unnamed(), &SignIn::default()).is_err(),
+            "a read made it"
+        );
+        let store =
+            bind(&table, true, unnamed(), &SignIn::default()).expect("bound while half made");
         store.put_bytes(b"abc").expect("made whole and written");
-        assert!(bind(&table, false, unnamed()).is_ok());
+        assert!(bind(&table, false, unnamed(), &SignIn::default()).is_ok());
     }
 
     #[test]

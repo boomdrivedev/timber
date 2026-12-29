@@ -101,7 +101,7 @@ fn the_entries_the_signing_key_and_a_given_head_exit_4_on_a_host_with_no_ledger(
         assert_eq!(out.status.code(), Some(4), "{}", said(&out));
         let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(answer["version"], 1, "{answer}");
-        assert_eq!(answer["answer"], "absent", "{answer}");
+        assert_eq!(answer["error"]["kind"], "absent", "{answer}");
         assert!(said(&out).contains("timber init"), "{}", said(&out));
     }
     assert!(!ledger_local(&home).exists(), "a question made a ledger");

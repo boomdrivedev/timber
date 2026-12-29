@@ -9,6 +9,8 @@
 //! signed result that the landing records of it, and by nothing else
 //! (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -27,6 +29,7 @@ pub struct Verdict {
     pub build: BuildId,
     pub outcome: Outcome,
     pub signer: SignerId,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub found: String,
     /// The digest of each file that the check made, where its run pushed
@@ -50,6 +53,7 @@ pub struct Verdict {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Replay {
     pub signer: SignerId,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub found: String,
 }
@@ -58,29 +62,15 @@ pub struct Replay {
 /// names the judging revision, the one whose gate judged the landing, on
 /// the landed commit's first-parent line, or none where the landed commit
 /// names none; a no names none
-/// (the-policy-is-read-from-a-landed-revision). A yes names too each signed
-/// result that the landing commit names, none where it names none
-/// (timber-reads-each-landing-from-its-landing-commit-alone). The JSON
-/// leaves `judging` and `results` out where there is none, and reads back
-/// none where they are left out.
+/// (the-policy-is-read-from-a-landed-revision). The JSON
+/// leaves `judging` out where there is none, and reads back none where it
+/// is left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IsLanded {
     pub landed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judging: Option<Revision>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub results: Vec<NamedResult>,
     pub read: Read,
-}
-
-/// A signed result as a landing commit names it: its check, the system it
-/// ran on, and the digest of the whole signed result, by which alone it is
-/// known.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NamedResult {
-    pub check: Check,
-    pub system: String,
-    pub digest: Digest,
 }
 
 /// Every verdict the landing recorded for a revision, or every result
@@ -98,7 +88,120 @@ pub struct Verdicts {
     /// (absent-refused-and-unreadable-are-three-answers).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<UnreadRecord>,
+    /// Why there is no verdict, where the program that made the landing is too
+    /// old for its results to be read, naming the one it takes: a push is
+    /// refused with it, and a sync and a publish say it. None where there is a
+    /// verdict, and where the landing records none by its nature
+    /// (absent-refused-and-unreadable-are-three-answers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lacking: Option<SeamError>,
     pub read: Read,
+}
+
+/// A branch that the landing lands on and that the repository holds, and
+/// the newest revision that the landing landed there
+/// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewestLanding {
+    pub branch: Branch,
+    pub revision: Revision,
+}
+
+/// Each branch's newest landing, once each and ordered by branch, and how
+/// they were read; empty where the landing has landed nothing, which is
+/// neither absent nor unreadable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Newest {
+    pub landings: Vec<NewestLanding>,
+    pub read: Read,
+}
+
+/// A signed result that a landing commit names: the check it is of, the
+/// system it ran on, and the digest of the result's bytes, which the store
+/// holds under [`result_name`](crate::result_name).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandedResult {
+    pub check: Check,
+    pub system: String,
+    pub digest: Digest,
+}
+
+/// A landing commit that names signed results, or that has a line of them
+/// that cannot be read: its revision, the commit's date in seconds since the
+/// Unix epoch, or none where the commit gives none that can be read, and the
+/// results in its order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentLanding {
+    pub revision: Revision,
+    pub at: Option<u64>,
+    /// Whether the branch asked about landed it.
+    pub of_branch: bool,
+    pub results: Vec<LandedResult>,
+    /// Each of its lines that names no result and cannot be read.
+    pub unread: Vec<UnreadLine>,
+}
+
+/// A line of a landing commit that is to name a signed result and cannot be
+/// read, in the landing's own words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadLine {
+    pub line: String,
+    /// Whether the line has a form that the landing does not know, as one
+    /// from a newer program can: it may name a result. A line that is not so
+    /// is plainly broken, and names nothing.
+    pub unknown_form: bool,
+}
+
+/// What a landing says of the signed results that let it land.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandedResults {
+    /// The results that its landing commit names, in its order; empty where
+    /// it says that there is none.
+    Named(Vec<LandedResult>),
+    /// Neither it nor any landing of the branch before it says anything of
+    /// results.
+    Before,
+    /// It says nothing of results, and `earlier`, the newest landing before
+    /// it that does, says something.
+    Silent { earlier: Revision },
+    /// It names results, and none of a check that was asked about.
+    OfOthers,
+    /// It landed in one push with entries after it, and only the last of
+    /// them says what the results are: `later`, where the repository holds
+    /// it.
+    LaterEntry { later: Option<Revision> },
+    /// What it says is in no form of the landing's, `why` naming it as an
+    /// unreadable answer: never that it says nothing, and an answer apart
+    /// from the landing's own failure to be read, so a reader of every
+    /// branch can tell the two. `named` is what its lines that can be read
+    /// name, in its order.
+    Unread {
+        why: SeamError,
+        named: Vec<LandedResult>,
+    },
+}
+
+/// A check that ran in a signed run: its build identity, its outcome, and
+/// the digest of each file that it made.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RanCheck {
+    pub check: Check,
+    pub build: BuildId,
+    pub outcome: Outcome,
+    pub files: Vec<Digest>,
+}
+
+/// A signed result as the landing reads its bytes: its envelope whole, the
+/// system it ran on, and each check that ran in it. Its signatures are
+/// verified by no one yet: who made it is the policy's to say
+/// (a-claim-counts-only-through-a-signer-the-policy-names).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedResult {
+    #[serde(with = "crate::envelope::text")]
+    pub envelope: Envelope,
+    pub system: String,
+    pub checks: Vec<RanCheck>,
 }
 
 /// A signed record that could not be read, under the name of `signer`, whose
@@ -198,6 +301,55 @@ pub trait Landing {
     /// absent nor unreadable.
     fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts>;
 
+    /// Each branch that the landing lands on and that the repository
+    /// holds, once each and ordered by name, with the newest revision that
+    /// landed answers landed there. A branch with no such revision, or one
+    /// the repository no longer holds, is not answered (77, 61,
+    /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    fn newest(&self) -> SeamResult<Newest>;
+
+    /// Each landing commit dated after `since`, in seconds since the Unix
+    /// epoch, that a branch or a tag of the repository's remote reaches, or of
+    /// the repository itself where no remote is bound, and that names signed
+    /// results or has a line of them that cannot be read: once each and the
+    /// newest first, empty where there is none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). Each
+    /// says whether `branch` landed it. One whose date cannot be read is
+    /// answered too, after every other and with no date, since it may be
+    /// after `since`.
+    ///
+    /// What a clone does not hold, a landing can still name. So this question
+    /// alone is refused, saying what the clone lacks, in a shallow clone, in a
+    /// partial one, and in one that lacks a branch of its remote. It answers
+    /// nothing as last fetched: where the remote does not answer, it is
+    /// unreadable in the remote's words
+    /// (absent-refused-and-unreadable-are-three-answers).
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>>;
+
+    /// What the landing of `revision` says of its signed results, read from
+    /// the branch's commits alone, so it says no way it was read; absent
+    /// where the repository holds no such revision. A commit that names a
+    /// result in no form of the landing's is answered as that
+    /// ([`LandedResults::Unread`]), never as one that names no result
+    /// (absent-refused-and-unreadable-are-three-answers). Where `of` is
+    /// given, only what it says of those checks is read, so a result of
+    /// another check is neither answered nor a reason not to answer.
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults>;
+
+    /// The signed result that `bytes` hold, with no signature verified;
+    /// unreadable, with why, where they are in no form of
+    /// the landing's.
+    fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult>;
+
+    /// The whole command that makes the files and the signed result of
+    /// `check` again, for `revision` as `branch` landed it: a refusal gives
+    /// it as it is run, and the core names no landing's program.
+    fn again(&self, branch: &Branch, revision: &Revision, check: &Check) -> SeamResult<String>;
+
     /// Every signed result recorded at `revision` itself, before or after
     /// it landed, such as a check's that was asked for once it had, each as
     /// it was recorded and by its own signer; empty when none is, which is
@@ -244,9 +396,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::arbitrary;
+    use crate::{arbitrary, round_trip};
 
     proptest! {
+        /// Each branch's newest landing, as the landing answers it with
+        /// how it was read, reads back from its JSON.
+        #[test]
+        fn every_newest_answer_reads_back_from_its_json(newest in arbitrary::newest()) {
+            round_trip(newest);
+        }
+
         /// Every answer to an ask reads back from its JSON as made, each
         /// check beside its state's name, and `why` only where the landing
         /// gave one.
@@ -269,7 +428,6 @@ mod tests {
         let answer = IsLanded {
             landed: true,
             judging: Some(Revision::new("4f2a9c1")),
-            results: vec![],
             read: Read::Source,
         };
         let written = serde_json::to_value(&answer).unwrap();
@@ -282,46 +440,10 @@ mod tests {
         let answer = IsLanded {
             landed: true,
             judging: None,
-            results: vec![],
             read: Read::Source,
         };
         let written = serde_json::to_value(&answer).unwrap();
         assert_eq!(written.get("judging"), None, "{written}");
-        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
-    }
-
-    #[test]
-    fn a_landed_answer_reads_back_with_its_results() {
-        let digest = Digest::of(b"a signed result of site:release");
-        let answer = IsLanded {
-            landed: true,
-            judging: None,
-            results: vec![NamedResult {
-                check: Check::new("site:release"),
-                system: "darwin-arm64".into(),
-                digest: digest.clone(),
-            }],
-            read: Read::Source,
-        };
-        let written = serde_json::to_value(&answer).unwrap();
-        assert_eq!(
-            written["results"],
-            json!([{ "check": "site:release", "system": "darwin-arm64", "digest": digest }]),
-            "{written}"
-        );
-        assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
-    }
-
-    #[test]
-    fn an_answer_without_results_reads_back_as_none() {
-        let answer = IsLanded {
-            landed: true,
-            judging: None,
-            results: vec![],
-            read: Read::Source,
-        };
-        let written = serde_json::to_value(&answer).unwrap();
-        assert_eq!(written.get("results"), None, "{written}");
         assert_eq!(serde_json::from_value::<IsLanded>(written).unwrap(), answer);
     }
 }

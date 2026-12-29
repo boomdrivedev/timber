@@ -8,7 +8,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use serde_json::json;
 use timber_core::landed::listed;
 use timber_core::{
     channel, mirror, policy_at, Channel, Followed, Landed, Mirrored, PromoteAsk, Promoted,
@@ -18,8 +17,8 @@ use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeStore, Fault, StoreOp, Time
 use timber_seams::keys::Standing;
 use timber_seams::{
     channel_name, Approvers, Audience, Chain, ChannelId, ChannelName, Claim, ClaimKind,
-    ComponentName, Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Promotion, Read,
-    SeamError, SeamResult, Seams, Signature, SignerId, Store, Version, Why, IN_TOTO,
+    ComponentName, Digest, DriveStore, Envelope, IndexMeta, Manifest, Moved, Read, SeamError,
+    SeamResult, Seams, Signature, SignerId, Store, Version, Why, IN_TOTO,
 };
 
 use crate::core::publish::{one, passing};
@@ -388,13 +387,7 @@ fn two_versions(world: &FakeWorld) -> (Digest, Digest) {
         let Published::Version { index, .. } = published else {
             panic!("{revision} was not published: {published:?}")
         };
-        world.attach_as(
-            REBUILDER,
-            &index,
-            ClaimKind::Rebuild,
-            revision,
-            json!({ "matched": true }),
-        );
+        world.attach_rebuild(REBUILDER, &index, revision, true);
         indexes.push(index);
     }
     world.channel_policy(STABLE, true, None);
@@ -435,18 +428,15 @@ fn written(world: &FakeWorld) -> (usize, usize, usize) {
     )
 }
 
-/// The promotions of `channel`'s chain, in order.
-fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<Promotion> {
-    ok(world.fakes.drive_store.chain(channel), "the chain")
-        .claims
-        .iter()
-        .map(|e| {
-            Claim::from_envelope(e)
-                .as_ref()
-                .and_then(Promotion::of)
-                .expect("a promotion claim of timber's form")
-        })
-        .collect()
+/// The promotions of `channel`'s chain, in order, each with who asked it.
+fn chain_of(world: &FakeWorld, channel: &ChannelId) -> Vec<timber_core::AskedMove> {
+    match ok(
+        timber_core::channel(&world.fakes.drive_store, channel),
+        "the chain",
+    ) {
+        Channel::Empty { .. } => vec![],
+        Channel::At { chain, .. } => chain.into_iter().map(|(_, made)| made).collect(),
+    }
 }
 
 /// A drive store that records, when it is asked to append, how many writes the
@@ -557,7 +547,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
                 }],
                 asked_of: timber_seams::AskedOf::Every,
             }],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -642,8 +632,8 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
         (
             "0.2.0",
             &index,
-            &None,
-            Some(timber_seams::Asker::Person),
+            &Some(SignerId::new(CHUCK)),
+            timber_seams::Asker::Person,
             &None,
             WHEN
         )
@@ -753,7 +743,7 @@ fn a_bound_channel_takes_what_its_bound_channel_held(world: &FakeWorld) {
         ),
         Why::NeverHeld {
             channel: stable(),
-            bound_to: ChannelId::new(None, ChannelName::new(BETA)),
+            promotes_from: ChannelId::new(None, ChannelName::new(BETA)),
         },
         "a version beta never held reached stable"
     );
@@ -847,7 +837,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             timber_seams::Audience::Channel(stable()),
             timber_seams::Required::Channel {
                 claims,
-                bound_to: None,
+                promotes_from: None,
                 approvers: timber_seams::Approvers::NoneNamed(approvers),
                 promoted_by: vec![
                     named(GATE, &[ClaimKind::Promotion]),
@@ -1095,7 +1085,7 @@ fn given_stable(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![gate],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -1114,8 +1104,8 @@ fn stable_promoted_by_the_gates_signer(world: &FakeWorld) {
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, None);
-    assert_eq!(chain[0].asker, Some(timber_seams::Asker::Person));
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(CHUCK)));
+    assert_eq!(chain[0].asker, timber_seams::Asker::Person);
 
     let other = FakeWorld::new();
     given_stable(&other);
@@ -1193,7 +1183,7 @@ fn stable_asked_by(world: &FakeWorld, members: &[&str]) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![gate],
             approvers: timber_seams::Approvers::NoneNamed(if members.is_empty() {
                 vec![crate::world::chuck()]
@@ -1250,7 +1240,7 @@ fn an_asker_the_policy_does_not_let_sign(world: &FakeWorld) {
     );
     let chain = chain_of(world, &stable());
     assert_eq!(chain.len(), 1, "stable's chain holds other than the move");
-    assert_eq!(chain[0].asked_by, None);
+    assert_eq!(chain[0].asked_by, Some(SignerId::new(CHUCK)));
 }
 
 /// A channel whose approvers are a team counts no member's signature,
@@ -1264,7 +1254,7 @@ fn a_persons_move_of_a_channel_that_names_a_team(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![timber_seams::NamedSigner {
                 id: SignerId::new(GATE),
                 verified_by: format!("{GATE}'s key"),
@@ -1389,7 +1379,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![rebuild],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
             approvers: Approvers::NoneNamed(vec![named("desk")]),
         },
@@ -1486,7 +1476,7 @@ fn a_signed_move_recorded_after_another_move(world: &FakeWorld) {
     let dana = dana_a_member(world, "dana");
     let Required::Channel {
         claims,
-        bound_to,
+        promotes_from,
         promoted_by,
         ..
     } = ok(
@@ -1504,7 +1494,7 @@ fn a_signed_move_recorded_after_another_move(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers: Approvers::NoneNamed(vec![crate::world::chuck(), dana]),
         },
@@ -1592,10 +1582,12 @@ fn the_change_signed_then_the_move_recorded(world: &FakeWorld) {
         [stable()],
         "the signed policy counts for another channel"
     );
+    let recorded = world.fakes.drive_store.signed_recorded();
+    let moved: Vec<_> = recorded.iter().map(|signed| &signed.channels[..]).collect();
     assert_eq!(
-        world.fakes.drive_store.signed_recorded().len(),
-        1,
-        "the drive store does not hold the signed policy"
+        moved,
+        [&[stable()][..]],
+        "the drive store does not hold the one signed policy with the channel it moves"
     );
     match world.moved_by(&world.promote_ask(STABLE, to("0.2.0")), crate::world::ALICE) {
         Ok(Promoted::Moved { waits: None, .. }) => {}
@@ -1621,6 +1613,7 @@ fn a_signed_policy_by_an_approver_of_the_head_alone(world: &FakeWorld) {
             signer: SignerId::new(crate::world::ALICE),
             waiting: vec![timber_seams::Waiting {
                 channel: stable(),
+                installation: None,
                 may_sign: vec![SignerId::new(CHUCK)],
             }],
         },

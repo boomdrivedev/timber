@@ -394,7 +394,7 @@ mod tests {
                     asked_of: AskedOf::Every,
                 })
                 .collect(),
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![
                 named(HOST, &[ClaimKind::Promotion]),
                 named(BUILDER, &[ClaimKind::Provenance, ClaimKind::Promotion]),
@@ -534,7 +534,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: self.head.clone(),
                 build: None,
-                body: json!(null),
+                body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&self.head)] } }),
             };
             store
                 .attach(&digest, &signer.sign(&claim, &builder).unwrap())
@@ -574,8 +574,7 @@ mod tests {
                 to: moved(to),
                 from: after.map(|(from, _)| moved(from)),
                 predecessor: predecessor.cloned(),
-                asked_by: None,
-                asker: Some(timber_seams::Asker::Person),
+                asker: timber_seams::Asker::Person,
                 cause: None,
                 executor: None,
                 policy: Satisfied {
@@ -608,11 +607,17 @@ mod tests {
                 branch: Branch::new("main"),
                 index: index.clone(),
                 store: Source::new(Seam::Store, "fake"),
-                notes: Some(timber_seams::NotesFrom {
-                    last: None,
-                    commits: vec![Revision::new(commit.unwrap().to_string())],
+                notes: Some(timber_seams::VersionNotes {
+                    from: timber_seams::NotesFrom {
+                        last: None,
+                        commits: vec![Revision::new(commit.unwrap().to_string())],
+                    },
+                    text: format!("{message}\n"),
+                    cut: false,
+                    digest: Digest::of(message.as_bytes()),
                 }),
                 link: None,
+                outputs: vec![],
             };
             let record = timber_seams::Record::Publish(publish);
             self.fakes.drive_store.record(&record).unwrap();
@@ -748,9 +753,8 @@ mod tests {
 
     /// The source a JSON answer that is not `ok` names.
     fn source_of(printed: &Value) -> Value {
-        let answer = printed["answer"].as_str().expect("an answer");
-        assert_ne!(answer, "ok", "{printed}");
-        printed[answer]["source"].clone()
+        assert!(printed.get("answer").is_none(), "{printed}");
+        printed["error"]["source"].clone()
     }
 
     // Requirement: Apply converges one installation
@@ -824,7 +828,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: s.head.clone(),
                 build: None,
-                body: json!(null),
+                body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&s.head)] } }),
             };
             let envelope = key.sign(&claim, &studio).unwrap();
             s.fakes.store.attach(&artifact.digest, &envelope).unwrap();
@@ -838,8 +842,7 @@ mod tests {
             },
             from: None,
             predecessor: None,
-            asked_by: Some(studio.clone()),
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(timber_seams::Cause::Publish {
                 revision: s.head.clone(),
                 index: s.second.clone(),
@@ -1059,7 +1062,7 @@ mod tests {
         assert_eq!(code, render::REFUSED, "{printed}");
         let printed: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(
-            printed["refused"]["why"]["wanting"]["kind"], "rebuild",
+            printed["error"]["why"]["wanting"]["kind"], "rebuild",
             "{printed}"
         );
         assert!(!s.ops().contains(&TargetOp::Apply), "applied");
@@ -1237,7 +1240,7 @@ mod tests {
         s.fakes.policy.first_policy(&first);
         let Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers,
         } = requiring(&[(ClaimKind::Provenance, BUILDER)])
@@ -1257,7 +1260,7 @@ mod tests {
             Audience::Channel(of("beta")),
             Required::Channel {
                 claims,
-                bound_to,
+                promotes_from,
                 promoted_by,
                 approvers: Approvers::NoneNamed(listed),
             },

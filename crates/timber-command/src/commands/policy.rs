@@ -141,7 +141,7 @@ fn record(
 
 /// A signed policy recorded, as a person reads it: the revision and the
 /// policy's digest it is over, the member who signed it and each channel
-/// it counts for, how it stands beneath it, then each key that a policy it
+/// and each installation it counts for, how it stands beneath it, then each key that a policy it
 /// rests on was read without; or its refusal, naming who may sign each
 /// change that waits.
 fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
@@ -156,6 +156,11 @@ fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result
                 held.channels
                     .iter()
                     .map(ToString::to_string)
+                    .chain(
+                        held.installations
+                            .iter()
+                            .map(|installation| format!("the installation {installation}"))
+                    )
                     .collect::<Vec<_>>()
                     .join(", "),
                 held.stands
@@ -289,12 +294,7 @@ fn waiting(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
 /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 fn cache(out: &mut dyn Write, answer: &SeamResult<Keeping>) -> io::Result<()> {
     match answer {
-        Ok(Keeping { days, given }) => writeln!(
-            out,
-            "cache entries are kept {days} {} from their push ({})",
-            if *days == 1 { "day" } else { "days" },
-            if *given { "given" } else { "written" }
-        ),
+        Ok(keeping) => render::kept(out, keeping),
         Err(not) => {
             writeln!(out, "cache entries")?;
             render::not(out, "  ", not)
@@ -350,7 +350,7 @@ fn domains(
 /// (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
 fn moves(channel: &DeclaredChannel) -> String {
     let mut words = channel.policy.to_string();
-    if let Some(to) = &channel.bound_to {
+    if let Some(to) = &channel.promotes_from {
         words.push_str(&format!(", bound to {to}"));
     }
     if channel.prereleases {
@@ -552,7 +552,7 @@ mod tests {
 
     fn kept() -> SeamResult<Keeping> {
         Ok(Keeping {
-            days: 30,
+            seconds: 2_592_000,
             given: true,
         })
     }
@@ -609,13 +609,13 @@ mod tests {
     }
 
     #[test]
-    fn the_text_says_how_long_cache_entries_are_kept() {
+    fn length_of_time_keeping_is_in_the_text_beside_who_says_it() {
         let given = shown(Ok(Keeping {
-            days: 30,
+            seconds: 2_592_000,
             given: true,
         }));
         let (above, below) = given
-            .split_once("cache entries are kept 30 days from their push (given)\n")
+            .split_once("cache entries are kept 30d from their push (given)\n")
             .expect(&given);
         assert!(
             above.contains("acceptance") && above.contains("layout"),
@@ -624,18 +624,18 @@ mod tests {
         assert!(below.contains("channels"), "{given}");
 
         let written = shown(Ok(Keeping {
-            days: 1,
+            seconds: 129_600,
             given: false,
         }));
         assert!(
-            written.contains("cache entries are kept 1 day from their push (written)\n"),
+            written.contains("cache entries are kept 36h from their push (written)\n"),
             "{written}"
         );
 
         let not = SeamError::unreadable(
             &Source::new(Seam::Policy, "policy file"),
             ".config/timber.toml at 4f2a9c1",
-            Some("[cache] names keep, and [cache] holds keep_days alone".into()),
+            Some("[cache] names keep, and [cache] holds expire_after alone".into()),
         );
         let unread = shown(Err(not.clone()));
         let mut words = Vec::new();
@@ -663,7 +663,7 @@ mod tests {
     fn a_pinned_domain_is_shown_beneath_the_keeping_time() {
         let shown = shown_with(kept(), Ok(vec![local()]));
         let (_, below) = shown
-            .split_once("cache entries are kept 30 days from their push (given)\n")
+            .split_once("cache entries are kept 30d from their push (given)\n")
             .expect(&shown);
         assert!(
             below.starts_with(&format!("trust domains\n  local pins {LOCAL}\n")),
@@ -687,7 +687,7 @@ mod tests {
         let shown = shown_with(kept(), Ok(vec![]));
         assert!(
             shown.contains(
-                "cache entries are kept 30 days from their push (given)\npins no trust domain\n"
+                "cache entries are kept 30d from their push (given)\npins no trust domain\n"
             ),
             "{shown}"
         );
@@ -801,7 +801,12 @@ mod tests {
         over: &timber_seams::SignedOver,
         principal: &str,
     ) -> PathBuf {
-        signed_file(host, &counted::statement(head, over).payload, principal)
+        let origin = timber_seams::Origin {
+            address: Some(timber_fakes::address()),
+            branch: None,
+        };
+        let statement = counted::statement(head, over, &origin);
+        signed_file(host, &statement.payload, principal)
     }
 
     /// `chuck`, `stable`'s counted approver, signed the policy at the head

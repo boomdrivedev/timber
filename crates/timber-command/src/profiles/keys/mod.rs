@@ -229,6 +229,10 @@ impl HostKeys {
                     *asking = None;
                     return Err(unheld(&domain, self.reaching.unread(said).to_string()));
                 }
+                Put::Unread { why, .. } => {
+                    *asking = None;
+                    return Err(unheld(&domain, self.reaching.unread(why).to_string()));
+                }
                 Put::NotTaken => *asking = None,
             }
         }

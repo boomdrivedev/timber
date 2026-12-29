@@ -104,7 +104,7 @@ require = [
 [installations.timber.github]
 channel = "beta"
 runs = { ci = "github-actions" }
-target.github_release = { credential = "TIMBER_RELEASES", assets = [
+target.github_release = { credential = "TIMBER_RELEASES", files = [
   "timber-x86_64-linux.tar.gz",
   "timber-aarch64-linux.tar.gz",
   "timber-aarch64-darwin.tar.gz",

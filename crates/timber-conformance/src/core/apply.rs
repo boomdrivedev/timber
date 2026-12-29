@@ -19,7 +19,8 @@
 //! with one answer whether or not a tool takes anything
 //! (a-forges-entry-of-a-deploy-decides-nothing); and the issues that the
 //! version's commits name handed to the target and to each tool, or the
-//! unread answer in their place.
+//! unread answer in their place; and the version's proof, handed over and
+//! answered as its issues are.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -31,10 +32,11 @@ use timber_fakes::{
 };
 use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
-    ComponentName, CredentialName, DeclaredInstallation, Digest, Given, Head, Installation,
-    InstallationId, InstallationName, IntegrationName, IssueKey, NamedSigner, NotesFrom,
-    OutputSetting, Required, RequiredClaim, Revision, Running, Seam, SeamError, SeamResult,
-    SignerId, Target, TargetProfile, TargetTable, ToolTold, Verified, Version, Why,
+    ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Given, Head,
+    Installation, InstallationId, InstallationName, IntegrationName, IssueKey, NamedSigner,
+    NotesFrom, OutputSetting, Required, RequiredClaim, Revision, Running, Seam, SeamError,
+    SeamResult, SignerId, Store, Target, TargetProfile, TargetTable, ToolTold, Verified, Version,
+    Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -178,6 +180,18 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[88],
             run: the_version_before_told_as_inactive,
         },
+        Scenario {
+            name: "the proof of a version handed over",
+            plays: None,
+            cites: &[88],
+            run: the_proof_of_a_version_handed_over,
+        },
+        Scenario {
+            name: "a proof that cannot be read",
+            plays: None,
+            cites: &[88],
+            run: a_proof_that_cannot_be_read,
+        },
     ]
 }
 
@@ -255,13 +269,7 @@ fn applying(world: &FakeWorld) -> (Digest, Digest) {
         let Published::Version { index, .. } = published else {
             panic!("{revision} was not published: {published:?}")
         };
-        world.attach_as(
-            REBUILDER,
-            &index,
-            ClaimKind::Rebuild,
-            revision,
-            json!({ "matched": true }),
-        );
+        world.attach_rebuild(REBUILDER, &index, revision, true);
         indexes.push(index);
     }
     world.channel_policy(STABLE, true, None);
@@ -447,23 +455,16 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
         "desired was not handed the chain's head"
     );
     assert_eq!(
-        calls[2].given,
-        json!({
-            "installation": Installation {
-                name: cache(),
-                channel: channel(STABLE),
-                waits: false,
-                settings: settings(),
-            },
-            "version": Verified::new(
-                second.clone(),
-                Version::new("0.2.0"),
-                "v0.2.0",
-                world.store(),
-            ),
+        calls[2].given["installation"],
+        json!(Installation {
+            name: cache(),
+            channel: channel(STABLE),
+            waits: false,
+            settings: settings(),
         }),
-        "the target was handed another installation or version"
+        "the target was handed another installation"
     );
+    handed_the_head(world, &calls[2], &second);
     let at = at.get().expect("the target was asked to apply");
     let read = |range: &[Call<StoreOp>]| {
         range
@@ -525,7 +526,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
                 ClaimKind::Rebuild,
                 named("box", &[ClaimKind::Rebuild]),
             )],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate, crate::world::builder()],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -577,7 +578,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
 fn head_moved(
     world: &FakeWorld,
     signer: &str,
-    (asker, cause): (Option<timber_seams::Asker>, Option<timber_seams::Cause>),
+    (asker, cause): (timber_seams::Asker, Option<timber_seams::Cause>),
     from: Option<&Digest>,
     to: &Digest,
 ) {
@@ -601,7 +602,6 @@ fn head_moved(
             index: index.clone(),
         }),
         predecessor: predecessor.clone(),
-        asked_by: Some(SignerId::new(signer)),
         asker,
         cause,
         executor: None,
@@ -661,7 +661,7 @@ fn a_stolen_build_keys_move_stops_the_apply(world: &FakeWorld) {
     head_moved(
         world,
         "box",
-        (Some(timber_seams::Asker::Ci), Some(cause)),
+        (timber_seams::Asker::Ci, Some(cause)),
         Some(&second),
         &first,
     );
@@ -680,7 +680,7 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
     head_moved(
         world,
         crate::world::CHUCK,
-        (Some(timber_seams::Asker::Person), None),
+        (timber_seams::Asker::Person, None),
         Some(&first),
         &first,
     );
@@ -710,7 +710,7 @@ fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
     head_moved(
         world,
         crate::world::CHUCK,
-        (Some(timber_seams::Asker::Person), None),
+        (timber_seams::Asker::Person, None),
         Some(&second),
         &first,
     );
@@ -718,7 +718,7 @@ fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
         world,
         Why::NeverHeld {
             channel: channel(STABLE),
-            bound_to: channel("beta"),
+            promotes_from: channel("beta"),
         },
     );
 }
@@ -923,14 +923,21 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
         ],
         "the target was asked otherwise than for an installation naming nothing"
     );
+    handed_the_head(world, &asked(&target)[2], &second);
+}
+
+/// `apply` was handed 0.2.0 at `second`, with a proof of that index.
+fn handed_the_head(world: &FakeWorld, apply: &Call<TargetOp>, second: &Digest) {
+    let handed: Verified =
+        serde_json::from_value(apply.given["version"].clone()).expect("a verified version");
+    let proof = handed.proof().expect("a proof beside the version");
+    let proof = ok(proof.cloned(), "the proof");
+    let indexes: Vec<&Digest> = proof.indexes.keys().collect();
+    assert_eq!(indexes, [second], "the proof is of another index");
+    let (version, store) = (Version::new("0.2.0"), world.store());
     assert_eq!(
-        asked(&target)[2].given["version"],
-        json!(Verified::new(
-            second,
-            Version::new("0.2.0"),
-            "v0.2.0",
-            world.store()
-        )),
+        handed,
+        Verified::new(second.clone(), version, "v0.2.0", store).with_proof(Ok(proof)),
         "the target was handed another version than the head's"
     );
 }
@@ -941,7 +948,7 @@ fn a_keys_persons_move_at_an_apply(world: &FakeWorld) {
     head_moved(
         world,
         "desk",
-        (Some(timber_seams::Asker::Person), None),
+        (timber_seams::Asker::Person, None),
         Some(&second),
         &first,
     );
@@ -965,7 +972,7 @@ fn a_change_that_waits_at_an_apply(world: &FakeWorld) {
     head_moved(
         world,
         crate::world::ALICE,
-        (Some(Asker::Person), None),
+        (Asker::Person, None),
         Some(&second),
         &first,
     );
@@ -1143,6 +1150,12 @@ fn issues_handed(world: &FakeWorld, second: &Digest, commits: Vec<Revision>) -> 
         commits,
     };
     world.fakes.drive_store.noted_from(second, Some(noted));
+    versions_handed(world)
+}
+
+/// The version applied: the one that the target was asked to apply, and the
+/// one of each state that `tracker` was told.
+fn versions_handed(world: &FakeWorld) -> Vec<Verified> {
     let answer = ok(applied(world), "the apply");
     assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
     let applies = asked(&target(world)).into_iter();
@@ -1162,6 +1175,51 @@ fn the_issues_of_a_version_handed_over(world: &FakeWorld) {
     let issue: IssueKey = "SHOP-142".parse().expect("a key");
     for version in issues_handed(world, &second, vec![named, world.head.clone()]) {
         assert_eq!(version.issues(), Ok(&[issue.clone()][..]));
+    }
+}
+
+/// The target runs 0.1.0, which `stable` came back to before the head: the
+/// move to it and the head's own are in the one proof, and none before.
+fn the_proof_of_a_version_handed_over(world: &FakeWorld) {
+    let second = applying_told(world);
+    for version in ["0.1.0", "0.2.0"] {
+        let to = To::Version(Version::new(version));
+        let moved = world.promote(&world.promote_ask(STABLE, to));
+        assert!(
+            matches!(moved, Ok(Promoted::Moved { .. })),
+            "stable to {version} answered {moved:?}"
+        );
+    }
+    let claims = ok(world.fakes.store.claims_of(&second), "the head's claims");
+    let chain = ok(
+        world.fakes.drive_store.chain(&channel(STABLE)),
+        "stable's chain",
+    );
+    for version in versions_handed(world) {
+        let proof = version.proof().expect("a proof beside the version");
+        let proof = ok(proof, "the proof");
+        let indexes: Vec<&Digest> = proof.indexes.keys().collect();
+        assert_eq!(indexes, [&second], "the proof is of another index");
+        assert_eq!(Digest::of(&proof.indexes[&second].0), second);
+        assert_eq!(
+            proof.claims[..claims.len()],
+            claims,
+            "the index's claims are not the first"
+        );
+        assert_eq!(proof.moves, chain.claims[1..], "the proof has other moves");
+    }
+}
+
+fn a_proof_that_cannot_be_read(world: &FakeWorld) {
+    applying_told(world);
+    let fault = Fault::Unreadable("503".into());
+    let store = &world.fakes.store;
+    store.fault(StoreOp::BytesOf, fault, Times::Once);
+    for version in versions_handed(world) {
+        let Some(Err(SeamError::Unreadable(not))) = version.proof() else {
+            panic!("handed over with {:?}", version.proof())
+        };
+        assert_eq!(not.said.as_deref(), Some("503"));
     }
 }
 

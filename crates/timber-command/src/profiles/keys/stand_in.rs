@@ -10,6 +10,9 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
+use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use timber_core::domain::{ask_machine_key, origin, NAMESPACE};
@@ -48,6 +51,15 @@ pub(crate) const ANOTHER: &str = "hst-00000000000000000000000000000002";
 
 /// The attach code of each host's registration.
 const CODE: &str = "2a9d4f6c-3e1b-4a7d-8c5e-9f0b1d2e3c4a";
+
+/// The cloud's origin and the attach code's digest that each host's attach
+/// binds.
+const ORIGIN: &str = "https://cloud.example";
+const CODE_DIGEST: &str = "sha256:85bd7254a391e33fcc25fb2d7a9a3db401ad257d0f107b2f77a73afb41abd7f9";
+
+/// The seeds of the plain keys of the test's own host and of any other.
+const HOST_SEED: u8 = 9;
+const ANOTHER_SEED: u8 = 11;
 
 /// [`CHUCK`]'s key, of the one type that the schema of
 /// `v1.FirstKeyRegistered` takes. Its signature marks no touch
@@ -144,8 +156,9 @@ impl Log {
         self.events[usize::try_from(from - 1).unwrap()..].to_vec()
     }
 
-    /// Appends the first key of the member `of`, which the cloud registers
-    /// at their sign-in, and gives its entry.
+    /// Appends the first key of the member `of`, for which their sign-in five
+    /// minutes before it stands, and gives its entry. A sign-in stands for
+    /// one within ten minutes alone.
     pub(crate) fn first_key(&mut self, of: &str, key: &SoftKey) -> u64 {
         self.push_key(
             of,
@@ -154,7 +167,7 @@ impl Log {
                 "member": of,
                 "credential": "credential-1",
                 "key": key.line(),
-                "signedIn": "2026-12-14T08:00:00Z",
+                "vouchedBy": {"is": "sign_in", "signedIn": "2026-12-14T08:55:00Z"},
                 "at": "2026-12-14T09:00:00Z",
             }),
         )
@@ -162,8 +175,9 @@ impl Log {
 
     /// Appends the revocation of the member `of`'s `key` by themself,
     /// signed by `signer`, and gives its entry. No key of a test marks a
-    /// touch, so weir's reader refuses it: a revocation that counts is
-    /// [`Log::host_revoked`]'s.
+    /// touch, so weir's reader refuses it, as it does each revocation of an
+    /// account's ledger that a test can write
+    /// (no-gate-task-signs-with-a-persons-key).
     pub(crate) fn revoke(&mut self, of: &str, key: &SoftKey, signer: &SoftKey) -> u64 {
         let previous = self.last[of].clone();
         let line = key.line();
@@ -190,31 +204,17 @@ impl Log {
     }
 
     /// Appends the registration of the key of `host`, [`key_of`], as the
-    /// cloud writes it at the host's attach, and gives its entry.
+    /// cloud writes it at the host's attach, which the key signed, and gives
+    /// its entry.
     pub(crate) fn host_key(&mut self, host: &str) -> u64 {
         let args = json!({
             "host": host,
             "key": key_of(host).line(),
             "code": CODE,
+            "signed": attach_signed(host),
             "at": "2026-12-14T09:30:00Z",
         });
         self.push_key(host, "v1.HostKeyRegistered", args)
-    }
-
-    /// Appends the revocation of the key of `host` by a reset of a stage's
-    /// test drives, the one revocation that the ledger holds with no
-    /// member's signature, so weir's reader counts it here, and gives its
-    /// entry.
-    pub(crate) fn host_revoked(&mut self, host: &str) -> u64 {
-        let args = json!({
-            "host": host,
-            "key": key_of(host).line(),
-            "code": CODE,
-            "by": "test-drives:00000000-0000-4000-9000-0000000000ac",
-            "previous": self.last[host],
-            "at": "2026-12-14T11:00:00Z",
-        });
-        self.push_key(host, "v1.HostKeyRevoked", args)
     }
 
     /// Appends a head of timber's store in [`DRIVE`] at `size`, and gives
@@ -232,21 +232,25 @@ impl Log {
     /// Appends a head of timber's store in `drive`, which names `host`, at
     /// `size`, signed by `key`, and gives its entry.
     pub(crate) fn head_signed(&mut self, drive: &str, host: &str, size: u64, key: &SoftKey) -> u64 {
-        let args = head_args(host, (drive, size), checkpoint(key, drive, host, size));
+        let args = head_args(
+            json!({"is": "host", "host": host}),
+            (STORE, drive, size),
+            checkpoint(key, drive, host, size),
+        );
         self.push("v1.HeadWritten", args)
     }
 
-    /// Appends the hourly head of timber's store in [`DRIVE`] at `size`, as
-    /// the store's object writes it, signed by the key of `seed`, and gives
-    /// its entry. The cloud's heads are signed by the key of the
+    /// Appends the hourly head of timber's store in [`DRIVE`] at `size`, as the
+    /// store's object in the cloud writes it, signed by the key of `seed`,
+    /// and gives its entry. The cloud's heads are signed by the key of the
     /// kit's own seed.
     pub(crate) fn hourly_head(&mut self, size: u64, seed: [u8; 32]) -> u64 {
         self.hourly_head_of(TIMBER_STORE, STORE, size, seed)
     }
 
-    /// Appends the hourly head of the store `store` in [`DRIVE`], whose
-    /// object's class is `class`, at `size`, signed by the key of `seed`, and
-    /// gives its entry.
+    /// Appends the hourly head of the store `store` in [`DRIVE`], as its object,
+    /// whose class is `class`, writes it, at `size`, signed by the key of
+    /// `seed`, and gives its entry.
     pub(crate) fn hourly_head_of(
         &mut self,
         class: &str,
@@ -255,11 +259,12 @@ impl Log {
         seed: [u8; 32],
     ) -> u64 {
         let origin = format!("{DOMAIN}/{class}/{store}_{DRIVE}");
-        let mut args = head_args(HOST, (DRIVE, size), head_note(&origin, size, TREE, seed));
-        let fields = args.as_object_mut().unwrap();
-        fields.remove("host");
-        fields.insert("store".into(), json!(store));
-        self.push("v1.HourlyHeadWritten", args)
+        let args = head_args(
+            json!({"is": "cloud"}),
+            (store, DRIVE, size),
+            head_note(&origin, size, TREE, seed),
+        );
+        self.push("v1.HeadWritten", args)
     }
 }
 
@@ -498,16 +503,43 @@ const TREE: TreeHash = TreeHash([1; 32]);
 /// The key that signs each head that a stand-in writes: a plain one, as a
 /// host's is.
 pub(crate) fn host_key() -> SoftKey {
-    SoftKey::new(SoftType::Plain, 9)
+    SoftKey::new(SoftType::Plain, HOST_SEED)
+}
+
+/// The seed of the key of `host`.
+fn seed_of(host: &str) -> u8 {
+    match host {
+        HOST => HOST_SEED,
+        _ => ANOTHER_SEED,
+    }
 }
 
 /// The key of `host`, as an account's ledger holds it: [`host_key`] for the
 /// test's own host, and another for any other.
 pub(crate) fn key_of(host: &str) -> SoftKey {
-    match host {
-        HOST => host_key(),
-        _ => SoftKey::new(SoftType::Plain, 11),
+    SoftKey::new(SoftType::Plain, seed_of(host))
+}
+
+/// The `signed` of the attach of `host`, by its key: over the call's context,
+/// the origin, the code's digest and the key's 32 bytes, each after a NUL
+/// byte.
+fn attach_signed(host: &str) -> Value {
+    let key = SigningKey::from_bytes(&[seed_of(host); 32]);
+    let mut context = b"boomdrive.v1 attach".to_vec();
+    for field in [
+        ORIGIN.as_bytes(),
+        CODE_DIGEST.as_bytes(),
+        key.verifying_key().as_bytes(),
+    ] {
+        context.push(0);
+        context.extend_from_slice(field);
     }
+    json!({
+        "call": "attach",
+        "origin": ORIGIN,
+        "digest": CODE_DIGEST,
+        "signature": URL_SAFE_NO_PAD.encode(key.sign(&context).to_bytes()),
+    })
 }
 
 /// The checkpoint of timber's store in `drive` of `host` at `size`, signed
@@ -518,13 +550,17 @@ fn checkpoint(key: &SoftKey, drive: &str, host: &str, size: u64) -> String {
         .expect("a plain key signs a note")
 }
 
-/// The arguments of the head of timber's store in `drive` at `size`, as
-/// `host` writes it, with `checkpoint`.
-fn head_args(host: &str, (drive, size): (&str, u64), checkpoint: String) -> Value {
+/// The arguments of the head of `store` in `drive` at `size`, which
+/// `written_by` says who wrote, with `checkpoint`.
+fn head_args(
+    written_by: Value,
+    (store, drive, size): (&str, &str, u64),
+    checkpoint: String,
+) -> Value {
     json!({
-        "store": STORE,
+        "store": store,
         "drive": drive,
-        "host": host,
+        "writtenBy": written_by,
         "size": size,
         "root": ROOT,
         "checkpoint": checkpoint,

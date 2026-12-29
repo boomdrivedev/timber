@@ -11,8 +11,8 @@
 
 use timber_seams::{
     Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
-    IsLanded, Landing, NamedResult, Policy, PolicyChannels, Read, Required, Revision, Seam,
-    SeamError, SeamResult, Source, UnknownKey, Why, BOUND,
+    IsLanded, LandedResult, LandedResults, Landing, Policy, PolicyChannels, Read, Required,
+    Revision, Seam, SeamError, SeamResult, Source, UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the
@@ -23,8 +23,8 @@ pub trait At {
     fn revision(&self) -> &Revision;
 }
 
-/// A revision `branch` has landed, with the judging revision and the signed
-/// results its landing names. Only a yes makes one: the landing seam's, or, where a check has
+/// A revision `branch` has landed, with the judging revision its landing
+/// names. Only a yes makes one: the landing seam's, or, where a check has
 /// no repository, the governed branch's own workflow's in a policy record
 /// that counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,9 +32,8 @@ pub struct Landed {
     branch: Branch,
     revision: Revision,
     judging: Option<Revision>,
-    /// The signed results that the landing commit names, none where no
-    /// landing was asked, so what the commit names is not known.
-    results: Option<Vec<NamedResult>>,
+    /// Whether the landing itself said so, and no policy record in its place.
+    asked: bool,
     read: Read,
 }
 
@@ -58,13 +57,12 @@ impl Landed {
             IsLanded {
                 landed: true,
                 judging,
-                results,
                 read,
             } => Ok(Landed {
                 branch: branch.clone(),
                 revision: revision.clone(),
                 judging,
-                results: Some(results),
+                asked: true,
                 read,
             }),
             IsLanded {
@@ -106,7 +104,7 @@ impl Landed {
             branch: branch.clone(),
             revision: revision.clone(),
             judging: None,
-            results: None,
+            asked: false,
             read: Read::Source,
         }
     }
@@ -119,11 +117,30 @@ impl Landed {
         &self.revision
     }
 
-    /// The signed results that the landing commit names, empty where it
-    /// names none; none where they are not known, as for a revision that a
-    /// policy record says landed.
-    pub fn results(&self) -> Option<&[NamedResult]> {
-        self.results.as_deref()
+    /// Whether the landing itself said that the revision landed, and no
+    /// policy record in its place.
+    pub fn is_asked(&self) -> bool {
+        self.asked
+    }
+
+    /// The signed results that the landing commit names, asked of `landing`
+    /// and empty where it names none; none where no landing said that the
+    /// revision landed, as where a policy record says it, so what the commit
+    /// names is not known. A line that cannot be read is the answer: it is
+    /// never a commit that names no result
+    /// (absent-refused-and-unreadable-are-three-answers).
+    pub fn results(&self, landing: &dyn Landing) -> SeamResult<Option<Vec<LandedResult>>> {
+        if !self.asked {
+            return Ok(None);
+        }
+        match landing.results_of(&self.revision, None)? {
+            LandedResults::Named(named) => Ok(Some(named)),
+            LandedResults::Unread { why, .. } => Err(why),
+            LandedResults::Before
+            | LandedResults::Silent { .. }
+            | LandedResults::OfOthers
+            | LandedResults::LaterEntry { .. } => Ok(Some(Vec::new())),
+        }
     }
 
     /// How the landing read the revision as landed: from itself, or from
@@ -305,7 +322,7 @@ mod tests {
             DeclaredChannel {
                 channel: canary.clone(),
                 policy: PromotionPolicy::Manual,
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 soak_time: None,
                 prereleases: false,

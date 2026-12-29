@@ -51,8 +51,8 @@ use timber_command::profiles::store::layout::Layout;
 use timber_core::{origin, Provenance};
 use timber_fakes::Alone;
 use timber_seams::{
-    artifact_name, Artifact, BuildId, ComponentName, Ecosystem, IndexMeta, Manifest, Outcome,
-    Output, OutputName, Projection, Revision, SeamResult, Signer, SignerId, Store,
+    artifact_name, Artifact, BuildId, ComponentName, Ecosystem, IndexMeta, Manifest, Origin,
+    Outcome, Output, OutputName, Projection, Revision, SeamResult, Signer, SignerId, Store,
 };
 
 /// The publisher's signer, as the consumer's policy file names it.
@@ -198,6 +198,7 @@ impl Publisher {
                 carried: vec![],
             };
             let claim = provenance.claim(digest.clone(), Revision::new(self.repo().head()), build);
+            let claim = claim.naming(&Origin::NONE, Some(&ComponentName::new(package)));
             let envelope = signer.sign(&claim, &SignerId::new(PUBLISHER)).unwrap();
             layout.attach(&digest, &envelope).unwrap();
         }
@@ -600,7 +601,10 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
             (
                 a["name"].as_str().unwrap(),
                 a["version"].as_str().unwrap(),
-                a["answer"].as_str().unwrap(),
+                a.get("answer")
+                    .unwrap_or(&a["error"]["kind"])
+                    .as_str()
+                    .unwrap(),
             )
         })
         .collect();
@@ -613,7 +617,7 @@ fn npm_installs_the_family_from_the_hosts_process_alone_and_its_lockfile_names_n
         ],
         "{layout_answer:#}"
     );
-    let refusal = layout_answer["asked"][0]["refused"].to_string();
+    let refusal = layout_answer["asked"][0]["error"].to_string();
     assert!(
         refusal.contains("provenance") && refusal.contains(PUBLISHER),
         "the refusal names no claim found wanting: {refusal}"

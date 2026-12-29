@@ -115,7 +115,7 @@ pub fn following(
         .filter(|c| {
             c.moves_on_publish()
                 && c.channel.component_name() == *component
-                && (c.bound_to.is_some() || c.prereleases || !prerelease)
+                && (c.promotes_from.is_some() || c.prereleases || !prerelease)
         })
         .collect();
     let mut ordered = Vec::with_capacity(left.len());

@@ -122,13 +122,20 @@ require = [
 ]
 ```
 
-**`[cache]`.** `keep_days`, how long cache entries are kept, given 30.
+`timber check` refuses a verdict in `[acceptance]` of a check that makes
+no output, such as a lint: a landing names no signed result of it, so no
+release carries it.
+
+**`[cache]`.** `expire_after`, how long cache entries are kept from their
+push, a whole number and one of `s`, `m`, `h`, `d` and `w`, given `"30d"`.
+`timber check` refuses less than `"14d"`.
 
 **`[channels.<component>.<name>]`.** A channel of a component, or
 `[channels.<name>]` where no component is declared. timber gives each
 component `beta`, `auto`, and `stable`, `manual` and bound to beta. A
-table names `policy` (`auto` or `manual`), `bound_to`, `require`,
-`approvers` (teams, `@<name>`), `prereleases` and `followers_see`. One
+table names `policy` (`auto` or `manual`), `promotes_from`, the channel
+whose versions it takes, `require`, `approvers` (teams, `@<name>`),
+`prereleases` and `followers_see`. One
 that is bound to another channel and requires checks may name
 `check_schedule`, the times its checks are asked for in five-field cron,
 and `timezone`, their IANA time zone, UTC where it is left out. The two
@@ -254,10 +261,13 @@ deploy from `TIMBER_STATE` (`started`, `succeeded`, `failed` or `inactive`),
 `TIMBER_ADDRESS`, `TIMBER_RUN`, `TIMBER_WHY` and `TIMBER_ISSUES`, the keys of
 the version's issues with a space between, each unset where it has no value.
 `TIMBER_WHY` is a line of timber's own, the step that failed and how it ended: the words of the target's program are in the run's output alone.
+`TIMBER_PROOF` names a file with what was signed for the version, for a tool
+that checks it with a policy of its own: the file never says whom to trust. It
+is unset where the apply gathered no proof or could not read it.
 `inactive` comes after `succeeded`, for the version that ran before from the
 same channel: `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_INDEX` and
-`TIMBER_ISSUES` are that version's, and `TIMBER_FILES` is unset. A tool with
-no such state exits zero for it.
+`TIMBER_ISSUES` are that version's, and `TIMBER_FILES` and `TIMBER_PROOF` are
+unset. A tool with no such state exits zero for it.
 timber tries for a minute for each state, so the program must stand
 being run twice with the same variables. The version's files are read in a
 minute of their own before it: where they are not, the program is not run
@@ -324,6 +334,19 @@ where it is not
 4. Require `#check-timber` in each gate of the merge queue in the same
    change as the task. sluice lands no tree whose gate requires a check
    that no task gives (`a-gate-never-passes-on-a-check-that-nothing-gives`).
+5. End each run of the merge queue with the push of its cache entries.
+   Write into `.config/sluice.toml`, as it stands, on every machine and in
+   every pool:
+
+   ```toml
+   [cache]
+   push = "timber push {folder}"
+   ```
+
+   sluice hands it the files that the run's passed checks made, and signs
+   a pass only after it exits 0
+   (`a-run-ends-with-the-push-of-its-cache-entries`). Write no `[tests]`
+   command that fetches the branch and pushes after a landing.
 
 In moon, with timber pinned by devenv:
 
@@ -385,6 +408,14 @@ Each rule of a release that the check refuses, with its claim
   (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 - `[acceptance]` requires provenance, and the verdict of each output's own
   task (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+- No `require` has a `verdict` of a check that makes no file, one whose task
+  declares no `outputs`: take the line out, since the merge queue judges the
+  check before the landing
+  (`timber-carries-sluices-signed-results-into-its-store`). A publish and a
+  channel's move refuse it too. A channel requires a check that runs after
+  the release by an entry of the kind `check`.
+- `[cache]` keeps entries for at least 14 days, or writes no `expire_after`
+  (`prune-removes-each-cache-entry-once-its-keeping-time-has-passed`).
 - A workflow signer of provenance or promotions is `timber.yml`, one of
   verdicts is the workflow that a pool signs as, and a ref is
   `refs/heads/main` (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
@@ -399,7 +430,8 @@ say so when asked, and look at each by hand:
 
 - that the runner has the task that `[build.outputs]` names;
 - that a component's paths hold every file its outputs are built from;
-- that each run of the merge queue ends with `timber push --left`.
+- that each run of the merge queue ends with the push that
+  `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`.
 
 `timber apply` judges no rule of a release.
 

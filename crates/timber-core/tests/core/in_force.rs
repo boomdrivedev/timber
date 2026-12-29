@@ -35,10 +35,10 @@ fn acceptance() -> Required {
     }
 }
 
-fn channel_policy(bound_to: Option<&str>) -> Required {
+fn channel_policy(promotes_from: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![],
         approvers: Approvers::NoneNamed(vec![]),
     }
@@ -68,18 +68,18 @@ fn asked(world: &World, seams: &Seams) -> SeamResult<InForce> {
     in_force(seams, &world.history(), &ask(world))
 }
 
-/// `channel` of `policy`, bound to `bound_to` where it names one, coming
+/// `channel` of `policy`, bound to `promotes_from` where it names one, coming
 /// after no installation, taking prereleases where `prereleases`.
 fn gate(
     channel: ChannelId,
     policy: PromotionPolicy,
-    bound_to: Option<&str>,
+    promotes_from: Option<&str>,
     prereleases: bool,
 ) -> DeclaredChannel {
     DeclaredChannel {
         channel,
         policy,
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         after: vec![],
         soak_time: None,
         prereleases,
@@ -140,7 +140,7 @@ fn a_head_not_landed_is_refused_before_the_policy_is_asked() {
 fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let world = World::new();
     declare(&world.fakes.policy);
-    world.fakes.policy.keeps_at(&world.head, 7);
+    world.fakes.policy.keeps_at(&world.head, 604_800);
     let canary = of("lib", "canary");
     world.fakes.policy.holds(
         gate(canary.clone(), PromotionPolicy::Auto, None, true),
@@ -159,7 +159,7 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     assert_eq!(
         answer.cache,
         Ok(Keeping {
-            days: 7,
+            seconds: 604_800,
             given: false
         }),
         "the keeping time was not asked at the landed head"
@@ -199,10 +199,10 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     let json = answer_json(&Ok::<_, SeamError>(answer));
     let value = &json["value"];
     assert_eq!(value["acceptance"]["answer"], "ok", "{json}");
-    assert_eq!(value["layout"]["answer"], "absent", "{json}");
+    assert_eq!(value["layout"]["error"]["kind"], "absent", "{json}");
     assert_eq!(
         value["cache"],
-        serde_json::json!({ "answer": "ok", "value": { "days": 7, "given": false } }),
+        serde_json::json!({ "answer": "ok", "value": { "seconds": 604_800, "given": false } }),
         "{json}"
     );
     let channels = &value["channels"]["value"];
@@ -210,11 +210,11 @@ fn the_policy_in_force_at_the_landed_head_shows_each_part() {
     assert_eq!(first["channel"]["name"], "beta", "{json}");
     assert_eq!(first["channel"]["component"], "lib", "{json}");
     assert_eq!(first["policy"], "auto", "{json}");
-    assert!(first.get("bound_to").is_none(), "{json}");
+    assert!(first.get("promotes_from").is_none(), "{json}");
     assert_eq!(first["required"]["answer"], "ok", "{json}");
     let stable = &channels["in_force"][2];
     assert_eq!(stable["policy"], "manual", "{json}");
-    assert_eq!(stable["bound_to"], "beta", "{json}");
+    assert_eq!(stable["promotes_from"], "beta", "{json}");
     let held = &channels["held"][0];
     assert_eq!(held["channel"]["name"], "canary", "{json}");
     assert_eq!(held["switch"], "[channels.lib.canary]", "{json}");

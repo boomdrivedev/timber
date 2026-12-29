@@ -9,14 +9,14 @@
 use crate::world::{self, World, CHUCK, MEMBER};
 use timber_core::counted::{self, Counted, PolicyHeld, SignedPolicyAsk};
 use timber_core::{promote, Asked, Landed, PromoteAsk, Promoted, Promotion, To};
-use timber_fakes::form::signed_in;
-use timber_fakes::{FakeSigner, Form};
+use timber_fakes::FakeSigner;
 use timber_seams::keys::Standing;
 use timber_seams::{
-    Act, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind, ComponentName,
-    DeclaredChannel, Digest, Envelope, Moved, NamedSigner, PolicyChange, PromotionPolicy, Record,
-    Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult, Seams,
-    SignedOver, SignedPolicy, Signer, SignerId, Team, Version, Waiting, Why,
+    Act, AgentRules, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
+    ComponentName, DeclaredChannel, DeclaredInstallation, Digest, Envelope, InstallationId,
+    InstallationName, Moved, NamedSigner, PolicyChange, PromotionPolicy, Record, Required,
+    RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult, Seams, SignedOver,
+    SignedPolicy, Signer, SignerId, Team, Version, Waiting, Why,
 };
 
 const ALICE: &str = "alice";
@@ -68,7 +68,7 @@ fn replaced() -> Root {
 fn naming(members: &[NamedSigner], claims: Vec<RequiredClaim>) -> Required {
     Required::Channel {
         claims,
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![],
         approvers: Approvers::NoneNamed(members.to_vec()),
     }
@@ -142,7 +142,7 @@ impl Line {
     fn naming_teams(&self, teams: &[&str], members: &[NamedSigner]) -> Revision {
         let required = Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::Named(teams.iter().map(|t| Team::new(*t)).collect()),
         };
@@ -186,15 +186,24 @@ impl Line {
     /// The statement of the policy at `at`, signed by `signer` on a device
     /// of its own.
     fn signed(&self, at: &Revision, signer: &str) -> Envelope {
+        self.signed_on(&FakeSigner::new(), at, signer)
+    }
+
+    /// [`Line::signed`] on `device`.
+    fn signed_on(&self, device: &FakeSigner, at: &Revision, signer: &str) -> Envelope {
         let over = self.seams.policy.signed_over(at).unwrap();
         let claim = PolicyChange { roots: over.roots }.claim(over.policy, at.clone());
-        let device = FakeSigner::new();
         device.hold(&SignerId::new(signer));
         device.sign(&claim, &SignerId::new(signer)).unwrap()
     }
 
     /// `signer`'s signed policy over `at`, held by the drive store.
     fn holds(&self, at: &Revision, signer: &str) {
+        self.holds_as(at, self.signed(at, signer));
+    }
+
+    /// `envelope`, a signed policy over `at`, held by the drive store.
+    fn holds_as(&self, at: &Revision, envelope: Envelope) {
         let over = self.seams.policy.signed_over(at).unwrap();
         self.seams
             .drive_store
@@ -202,7 +211,9 @@ impl Line {
                 branch: self.world.main.clone(),
                 revision: at.clone(),
                 policy: over.policy,
-                envelope: self.signed(at, signer),
+                envelope,
+                channels: vec![],
+                installations: vec![],
             }))
             .unwrap();
     }
@@ -225,8 +236,7 @@ impl Line {
             },
             from: None,
             predecessor: None,
-            asked_by: None,
-            asker: Some(Asker::Person),
+            asker: Asker::Person,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -243,7 +253,7 @@ impl Line {
         let listed = DeclaredChannel {
             channel: channel.clone(),
             policy: PromotionPolicy::Manual,
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -313,7 +323,7 @@ fn the_first_policy_is_the_first_that_lists_a_member() {
             stable(),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![main],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -338,7 +348,7 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
             stable(),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -351,7 +361,7 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
     let listed = DeclaredChannel {
         channel: stable(),
         policy: PromotionPolicy::Manual,
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         soak_time: None,
         prereleases: false,
@@ -756,7 +766,7 @@ fn a_channel_declared_later_with_no_approvers_counts_as_it_lands() {
                 edge(),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: None,
+                    promotes_from: None,
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![chuck()]),
                 },
@@ -852,17 +862,14 @@ fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
     let statement: serde_json::Value = serde_json::from_str(&once.payload).unwrap();
     assert_eq!(
         statement["predicateType"],
-        ClaimKind::PolicyChange.predicate_type()
+        "https://timber.dev/claim/policy_change/v1"
     );
     assert_eq!(statement["predicate"]["revision"], head.as_str());
     assert_eq!(
         statement["subject"][0]["digest"]["sha256"],
         Digest::of(format!("the policy at {head}").as_bytes()).hex()
     );
-    assert_eq!(
-        statement["predicate"]["body"]["roots"][0]["name"],
-        "authority"
-    );
+    assert_eq!(statement["predicate"]["roots"][0]["name"], "authority");
     assert_eq!(once.payload.as_bytes(), line.signed(&head, CHUCK).payload);
 }
 
@@ -923,6 +930,7 @@ fn a_signed_policy_by_a_signer_who_is_no_counted_approver_is_refused_and_recorde
                 signer: SignerId::new(ALICE),
                 waiting: vec![Waiting {
                     channel: stable(),
+                    installation: None,
                     may_sign: vec![SignerId::new(CHUCK)],
                 }],
             }
@@ -1048,6 +1056,7 @@ fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_is_refus
                 signer: SignerId::new(CHUCK),
                 waiting: vec![Waiting {
                     channel: stable(),
+                    installation: None,
                     may_sign: vec![SignerId::new(CHUCK)],
                 }],
             }
@@ -1095,6 +1104,7 @@ fn a_signed_policy_over_a_revision_before_one_that_counted_as_it_landed_for_one_
                 signer: SignerId::new(CHUCK),
                 waiting: vec![Waiting {
                     channel: edge(),
+                    installation: None,
                     may_sign: vec![SignerId::new(CHUCK)],
                 }],
             }
@@ -1184,8 +1194,7 @@ fn a_signed_move_given_as_a_signed_policy_is_refused_naming_its_kind() {
         },
         from: None,
         predecessor: None,
-        asked_by: None,
-        asker: Some(Asker::Person),
+        asker: Asker::Person,
         cause: None,
         executor: None,
         policy: Satisfied {
@@ -1285,7 +1294,7 @@ fn moving() -> (World, ChannelId) {
     };
     let required = Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![builder],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     };
@@ -1354,27 +1363,261 @@ fn unknown_key_at_the_head_moves_nothing() {
     assert!(chain.map_or(true, |c| c.claims.is_empty()));
 }
 
-// Requirement: A claim counts alike in either form
-
-/// `chuck`, the counted approver, signs the policy that adds `alice`, in
-/// either form: the signature is over that policy, is held, and `alice`'s
-/// move counts.
+/// `chuck`, the counted approver, signs the policy that adds `alice`: the
+/// signature is over that policy, is held, and `alice`'s move counts.
 #[test]
-fn claim_form_counts_a_signed_policy_in_each_form() {
-    for form in Form::ALL {
-        let line = Line::new();
-        line.first(&[chuck()]);
-        let head = line.at(&[chuck(), alice()]);
-        assert!(line.counted(&head).waits.is_some());
-        let envelope = signed_in(form, || line.signed(&head, CHUCK));
-        let over = line.seams.policy.signed_over(&head).unwrap();
-        assert!(counted::is_over(&envelope, &head, &over), "{form:?}");
+fn claim_form_counts_a_signed_policy() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    assert!(line.counted(&head).waits.is_some());
+    let envelope = line.signed(&head, CHUCK);
+    let over = line.seams.policy.signed_over(&head).unwrap();
+    let own = timber_core::names::own(&line.seams);
+    assert_eq!(counted::is_over(&own, &envelope, &head, &over), Ok(true));
 
-        let answer = line.record(envelope);
-        assert!(answer.is_ok(), "{form:?}: {answer:?}");
-        let counted = line.counted(&head);
-        assert_eq!(counted.waits, None, "{form:?}");
-        assert_eq!(counted.revision, head);
-        line.moves(&stable(), &counted, &head, ALICE).unwrap();
+    let answer = line.record(envelope);
+    assert!(answer.is_ok(), "{answer:?}");
+    let counted = line.counted(&head);
+    assert_eq!(counted.waits, None);
+    assert_eq!(counted.revision, head);
+    line.moves(&stable(), &counted, &head, ALICE).unwrap();
+}
+
+// Requirement: A claim for another repository counts for nothing
+
+/// A device that signs for the repository at `address`.
+fn device_at(address: &str) -> FakeSigner {
+    let device = FakeSigner::new();
+    device.at(timber_seams::Address::parse(address));
+    device
+}
+
+/// `chuck`'s signed policy that adds `alice`, made for another repository
+/// whose policy file has the same bytes and held by the drive's store: the
+/// change waits, and `alice` is no approver.
+#[test]
+fn names_of_another_repositorys_signed_policy_count_for_no_approver() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let other = line.signed_on(&device_at(world::SITE), &head, CHUCK);
+    line.holds_as(&head, other.clone());
+    let counted = line.counted(&head);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert_eq!(counted.waits.map(|w| w.revision), Some(head.clone()));
+
+    let refused = world::misnamed(line.record(other));
+    assert_eq!(refused.kind, ClaimKind::PolicyChange);
+    assert_eq!(refused.why, world::of_site());
+
+    line.holds(&head, CHUCK);
+    assert_eq!(ids(line.counted(&head).approvers.signers()), [ALICE, CHUCK]);
+}
+
+// Requirement: A person's statement names the repository
+
+/// The statement of a change that waits holds the repository's address, and
+/// what is signed with no address is refused at its record, which says to ask
+/// for the statement again.
+#[test]
+fn names_statement_of_a_policys_change_holds_the_address_and_its_record_asks_it() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let waits = line.counted(&head).waits.unwrap();
+    let statement: serde_json::Value = serde_json::from_str(&waits.statement.payload).unwrap();
+    assert_eq!(statement["predicate"]["repository"], world::APP);
+
+    let nowhere = FakeSigner::new();
+    nowhere.at(None);
+    let refused = world::misnamed(line.record(line.signed_on(&nowhere, &head, CHUCK)));
+    let why = timber_seams::Misnamed::NoAddress {
+        read_for: world::APP.into(),
+    };
+    assert_eq!(refused.why, why);
+    let words = refused.to_string();
+    assert!(words.contains("ask for the statement again"), "{words}");
+    assert_eq!(line.held(), vec![]);
+
+    line.record(line.signed(&head, CHUCK)).unwrap();
+}
+
+// Requirement: A signed policy names each installation it moves
+
+fn alpha() -> ChannelId {
+    ChannelId::new(None, ChannelName::new("alpha"))
+}
+
+/// The installation `name`, following `channel`.
+fn follows(name: &str, channel: ChannelId) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
+        channel,
+        waits: false,
+        approvers: vec![],
+        target: None,
+        applied_by: None,
+        setup: vec![],
+        address: None,
+        agents: AgentRules::default(),
+    }
+}
+
+fn installation(name: &str) -> InstallationId {
+    InstallationId {
+        component: None,
+        name: InstallationName::new(name),
+    }
+}
+
+impl Line {
+    /// A revision landed whose `stable` is approved by `stables` and whose
+    /// `alpha` by `alphas`, declaring `installations`.
+    fn deploys(
+        &self,
+        stables: &[NamedSigner],
+        alphas: &[NamedSigner],
+        installations: &[DeclaredInstallation],
+    ) -> Revision {
+        let at = self.landing(
+            &[
+                (stable(), naming(stables, vec![])),
+                (alpha(), naming(alphas, vec![])),
+            ],
+            &[chuck(), alice(), dana()],
+        );
+        for declared in installations {
+            self.world.fakes.policy.declares_at(&at, declared.clone());
+        }
+        at
+    }
+
+    /// `production` follows `stable`, which `chuck` approves, and `alice`
+    /// approves `alpha`; `chuck` signed the policy, which let `dana` approve
+    /// `stable` too.
+    fn production_on_stable(&self) -> Revision {
+        let production = [follows("production", stable())];
+        let first = self.deploys(&[chuck()], &[alice()], &production);
+        self.world.fakes.policy.first_policy(&first);
+        let signed = self.deploys(&[chuck(), dana()], &[alice()], &production);
+        let held = self.record(self.signed(&signed, CHUCK)).unwrap();
+        assert_eq!(held.channels, [stable()]);
+        assert_eq!(held.installations, [installation("production")]);
+        signed
+    }
+}
+
+/// A merge points `production` from `stable` at `alpha`. `alice`, who
+/// approves `alpha`, signs it: her signature moves `alpha`, whose approvers
+/// the merge changes too, and never `production`, which waits for `chuck` or
+/// `dana`, who approve the channel that it follows in the signed policy.
+/// `chuck`'s signature of the same policy then moves `production`.
+#[test]
+fn an_installation_that_stands_moves_by_the_approvers_of_the_channel_it_leaves() {
+    let line = Line::new();
+    let counted = line.production_on_stable();
+    let head = line.deploys(
+        &[chuck()],
+        &[alice(), dana()],
+        &[follows("production", alpha())],
+    );
+
+    let by_alice = line.record(line.signed(&head, ALICE)).unwrap();
+    assert_eq!(by_alice.channels, [alpha()]);
+    assert_eq!(by_alice.installations, []);
+    let waits = counted::installations_waiting(
+        &line.seams,
+        &line.world.history(),
+        &line.head(&head),
+        &line.held(),
+    )
+    .unwrap();
+    let [production] = waits.as_slice() else {
+        panic!("{waits:?}")
+    };
+    assert_eq!(production.installation, installation("production"));
+    assert_eq!(production.counted, counted);
+    assert_eq!(production.channel, stable());
+    assert_eq!(ids(production.approvers.signers()), [CHUCK, DANA]);
+
+    let by_chuck = line.record(line.signed(&head, CHUCK)).unwrap();
+    assert_eq!(by_chuck.channels, [stable()]);
+    assert_eq!(by_chuck.installations, [installation("production")]);
+    assert_eq!(
+        line.held().last().unwrap().installations,
+        [installation("production")]
+    );
+}
+
+/// Where the merge changes nothing but where `production` points, `alice`'s
+/// signature is refused, naming `production` and who may sign it, and
+/// `dana`'s is held, moving `production` and no channel.
+#[test]
+fn a_signature_that_moves_an_installation_alone_is_held() {
+    let line = Line::new();
+    line.production_on_stable();
+    let head = line.deploys(
+        &[chuck(), dana()],
+        &[alice()],
+        &[follows("production", alpha())],
+    );
+    match line.record(line.signed(&head, ALICE)) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(ALICE),
+                waiting: vec![Waiting {
+                    channel: stable(),
+                    installation: Some(InstallationName::new("production")),
+                    may_sign: vec![SignerId::new(CHUCK), SignerId::new(DANA)],
+                }],
+            }
+        ),
+        other => panic!("alice's signed policy answered {other:?}"),
+    }
+    let held = line.record(line.signed(&head, DANA)).unwrap();
+    assert_eq!(held.channels, []);
+    assert_eq!(held.installations, [installation("production")]);
+}
+
+/// A new installation moves by the approvers of the channel that it follows
+/// in the landed policy, and one that the merge removes by those of the
+/// channel that it followed.
+#[test]
+fn a_new_installation_and_a_removed_one_each_move_by_their_own_channels_approvers() {
+    let line = Line::new();
+    line.production_on_stable();
+    let head = line.deploys(
+        &[chuck(), dana()],
+        &[alice()],
+        &[follows("preview", alpha())],
+    );
+    let by_alice = line.record(line.signed(&head, ALICE)).unwrap();
+    assert_eq!(by_alice.installations, [installation("preview")]);
+    let by_chuck = line.record(line.signed(&head, CHUCK)).unwrap();
+    assert_eq!(by_chuck.installations, [installation("production")]);
+}
+
+/// A merge points `production` at `alpha` and a later one points it back.
+/// The later one left nothing waiting, so a signature over the first is
+/// refused.
+#[test]
+fn a_signature_over_a_change_of_an_installation_that_was_taken_back_is_refused() {
+    let line = Line::new();
+    line.production_on_stable();
+    let approvers = [chuck(), dana()];
+    let away = line.deploys(&approvers, &[alice()], &[follows("production", alpha())]);
+    let signed = line.signed(&away, CHUCK);
+    line.deploys(&approvers, &[alice()], &[follows("production", stable())]);
+    match line.record(signed) {
+        Err(SeamError::Refused(r)) => assert_eq!(
+            r.why,
+            Why::CountsForNoChannel {
+                signer: SignerId::new(CHUCK),
+                waiting: vec![],
+            }
+        ),
+        other => panic!("chuck's signed policy answered {other:?}"),
     }
 }

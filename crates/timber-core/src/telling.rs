@@ -7,7 +7,7 @@
 
 use timber_seams::{
     AppliedBy, Before, Deploy, DeployState, Failure, Given, Installation, SeamError, SeamResult,
-    Seams, Secrets, Step, Telling, ToolTold, Untold,
+    Seams, Secrets, Step, Telling, ToolTold, Untold, Verified,
 };
 
 use crate::place;
@@ -47,6 +47,12 @@ impl<'a> Told<'a> {
             deploy,
             open: None,
         }
+    }
+
+    /// The deploy's version is `version`, which carries its proof from here
+    /// on, before any tool is opened: the first state is told after it.
+    pub(crate) fn carries(&mut self, version: &Verified) {
+        self.deploy.version = version.clone();
     }
 
     /// The deploy starts.

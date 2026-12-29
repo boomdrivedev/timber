@@ -29,10 +29,8 @@
 //! the domain the host has.
 //!
 //! Each message is the one that the published schema's event describes,
-//! an owner's key's of the ledger's version 4 and a machine's of its
-//! version 2, over the event's fields and the head read
-//! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign,
-//! a-local-domain-and-each-machines-keys-are-version-2-of-the-ledger),
+//! over the event's fields and the head read
+//! (a-local-trust-domain-is-made-by-timber-init-and-joins-by-a-mapping-both-sign),
 //! its lines each ending in a newline: the first
 //! entry's, [`domain_made`]; a later key's, signed by a standing owner key,
 //! [`owner_registered`]; the new key's own, [`holds`]; an owner's key
@@ -1152,8 +1150,9 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change, signed_by: String) 
     }
 }
 
-/// The event of a store's hourly head, which a cloud writes.
-const HOURLY_HEAD: &str = "v1.HourlyHeadWritten";
+/// The event of a store's head. A profile reads one that a host wrote as
+/// [`KeyEvent::Head`], and answers one that a cloud wrote by this name.
+const HEAD: &str = "v1.HeadWritten";
 
 /// The whole ledger unreadable for its entry `number`, which fails a check
 /// for `why`.
@@ -1222,10 +1221,10 @@ fn read_with(entries: &[Entry], verifies: Check) -> SeamResult<Option<Domain>> {
             domain.head = entry.head();
             continue;
         }
-        if matches!(&entry.event, KeyEvent::Unmapped { name } if name == HOURLY_HEAD) {
+        if matches!(&entry.event, KeyEvent::Unmapped { name } if name == HEAD) {
             domain.uncounted_heads.push(Uncounted {
                 entry: entry.number,
-                why: "it is an hourly head, which a cloud writes and no machine's key signs".into(),
+                why: "a cloud wrote it, and a computer's own ledger has none".into(),
             });
             domain.head = entry.head();
             continue;
@@ -1930,7 +1929,10 @@ pub struct Initialized {
     pub domain: Domain,
     pub written: Vec<Entry>,
     pub warning: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "crate::an_error",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub refused: Option<SeamError>,
 }
 

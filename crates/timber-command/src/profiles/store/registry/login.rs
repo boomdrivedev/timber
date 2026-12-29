@@ -158,6 +158,11 @@ mod tests {
     /// What `f` answers of the store at `origin`, for which the host holds a
     /// login.
     fn at<T>(origin: &str, f: impl FnOnce(&Registry) -> T) -> T {
+        bound(origin, |store| f(&store))
+    }
+
+    /// What `f` answers of the store at `origin`, as [`at`], made its own.
+    fn bound<T>(origin: &str, f: impl FnOnce(Registry) -> T) -> T {
         let (_, host) = origin.split_once("://").unwrap();
         let dir = tempfile::TempDir::new().unwrap();
         // `someone:held`, as `docker login` writes it.
@@ -169,7 +174,7 @@ mod tests {
                 owner: "acme".into(),
                 name: "site".into(),
             }));
-        under_docker_config(dir.path(), || f(&store))
+        under_docker_config(dir.path(), || f(store))
     }
 
     /// What an upload answers through the registry at `origin`, which opens
@@ -514,6 +519,28 @@ mod tests {
         refused_after_a_redirect("/open", |store| {
             store.upload(IN, &Digest::of(b"site"), b"site")
         });
+    }
+
+    /// The registry opens the upload itself, and sends the first part to
+    /// another host, whose answer gives the address of the second one.
+    #[test]
+    fn a_parts_next_address_that_another_host_names_is_refused() {
+        for given in ["https://third.example/next?key=signed-key", "/next"] {
+            let (bytes, parts) = host("https://bytes.example", move |_| {
+                reply("202 Accepted", &format!("location: {given}\r\n"), "")
+            });
+            let to = format!("location: {bytes}/up?key=signed-key\r\n");
+            let (registry, asked) = host(FAR, move |_| reply("202 Accepted", &to, ""));
+            let put = bound(&registry, |store| {
+                let store = store.in_parts_of(2);
+                store.upload(IN, &Digest::of(b"site"), b"site")
+            });
+            refusal(put, &registry, &format!("{bytes}/up"));
+            let parts = parts.lock().unwrap();
+            let sent: Vec<_> = parts.iter().map(|(_, login, body)| (login, body)).collect();
+            assert_eq!(sent, [(&None, &b"si".to_vec())], "{given}");
+            assert_eq!(asked.lock().unwrap().len(), 1, "{given}");
+        }
     }
 
     #[test]

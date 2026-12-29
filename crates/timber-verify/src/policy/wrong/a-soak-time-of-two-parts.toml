@@ -1,0 +1,18 @@
+# A soak whose soak time has two parts, an hour and thirty minutes.
+[signers.ci]
+ssh = "ssh-ed25519 CCCC"
+kinds = ["promotion"]
+
+[signers.qa]
+ssh = "ssh-ed25519 QQQQ"
+kinds = ["test", "review"]
+
+[signers.deployer]
+ssh = "ssh-ed25519 DDDD"
+kinds = ["report"]
+
+[installations.staging]
+channel = "beta"
+
+[channels.stable]
+require = [{ kind = "report", installation = "staging", soak_time = "1h30m", signers = ["deployer"] }]

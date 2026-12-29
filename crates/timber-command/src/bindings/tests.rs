@@ -17,6 +17,8 @@ use timber_seams::{ChannelId, ChannelName, SignedAs, SignerId};
 use super::*;
 use crate::profiles::drive_store::drive::job::{self, stand_ins};
 use crate::profiles::drive_store::drive::open;
+use crate::profiles::drive_store::drive::protocol::{Answer, Ask, Asked, PROTOCOL};
+use crate::profiles::drive_store::drive::stand_in::{self as serving, Does};
 use crate::profiles::landing::checkout;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
@@ -93,6 +95,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
     }
@@ -118,6 +122,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
     }
@@ -138,6 +144,19 @@ impl Host {
         command: For,
         accounts: &Path,
     ) -> SeamResult<Binding> {
+        self.bind_attached_with(repository, command, accounts, None, None)
+    }
+
+    /// [`Host::bind_attached`] with `cloud` as `TIMBER_CLOUD`, where a
+    /// run gives `run_registry`.
+    fn bind_attached_with(
+        &self,
+        repository: &Path,
+        command: For,
+        accounts: &Path,
+        cloud: Option<&str>,
+        run_registry: Option<RunRegistry>,
+    ) -> SeamResult<Binding> {
         bind_in(
             &self.file(),
             Some(&self.home()),
@@ -150,6 +169,36 @@ impl Host {
                 accounts: Some(accounts.to_path_buf()),
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
+                cloud: cloud.map(str::to_string),
+                run_registry,
+            },
+        )
+    }
+
+    /// The binding for `command` of `drive` outside a job, on a computer
+    /// whose accounts folder is `accounts`, where a run gives `run_registry`.
+    fn bind_place(
+        &self,
+        repository: &Path,
+        command: For,
+        drive: &weir_resident::store::DriveId,
+        accounts: Option<&Path>,
+        run_registry: Option<RunRegistry>,
+    ) -> SeamResult<Binding> {
+        bind_in(
+            &self.file(),
+            Some(&self.home()),
+            Some(self.data().as_os_str()),
+            repository,
+            command,
+            drive,
+            &DriveStorePlace {
+                state: self.state(),
+                accounts: accounts.map(Path::to_path_buf),
+                job: None,
+                start: std::sync::Arc::new(|| panic!("a binding's test started a serving process")),
+                cloud: None,
+                run_registry,
             },
         )
     }
@@ -161,6 +210,18 @@ impl Host {
         command: For,
         job: JobSync,
         drive: &weir_resident::store::DriveId,
+    ) -> SeamResult<Binding> {
+        self.bind_run_of(repository, command, job, drive, None)
+    }
+
+    /// [`Host::bind_job_of`] in a job whose run gives `run_registry`.
+    fn bind_run_of(
+        &self,
+        repository: &Path,
+        command: For,
+        job: JobSync,
+        drive: &weir_resident::store::DriveId,
+        run_registry: Option<RunRegistry>,
     ) -> SeamResult<Binding> {
         bind_in(
             &self.file(),
@@ -174,6 +235,8 @@ impl Host {
                 accounts: None,
                 job: Some(job),
                 start: std::sync::Arc::new(|| panic!("a job's binding started a serving process")),
+                cloud: None,
+                run_registry,
             },
         )
     }
@@ -404,43 +467,6 @@ fn upstreams_and_no_signer_bind_no_key() {
     assert!(!host.data().exists(), "sync wrote under the data directory");
 }
 
-// Requirement: A `[credentials]` table is unreadable
-
-/// A file of before makes every command unreadable, naming the file,
-/// `[credentials]` and SecretSpec and none of the table's names or paths;
-/// a file it names, which no one may open, is not opened, and nothing is
-/// made.
-#[test]
-fn a_file_of_before_naming_credentials_binds_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [credentials]\ndash0-dashboards = \"~/.local/share/secrets/dash0-dashboards\"\n",
-        layout.display()
-    ));
-    let before = files(host.dir.path());
-    for command in [For::Publish, For::Apply, For::Status, For::Init] {
-        match host.bind(host.dir.path(), command) {
-            Err(SeamError::Unreadable(u)) => {
-                let answer = format!("{u:?}");
-                for named in [
-                    &*host.file().display().to_string(),
-                    "[credentials]",
-                    "SecretSpec",
-                ] {
-                    assert!(answer.contains(named), "{command:?}: {answer}");
-                }
-                assert!(!answer.contains("dash0"), "{command:?}: {answer}");
-            }
-            Err(other) => panic!("{command:?} answered {other:?}, not unreadable"),
-            Ok(_) => panic!("{command:?} bound a file that holds [credentials]"),
-        }
-    }
-    assert!(!layout.exists(), "a command made {}", layout.display());
-    assert_eq!(files(host.dir.path()), before, "a command made a file");
-}
-
 /// The host's directory made a git checkout on `main` whose `origin` is
 /// at `url`, in the test's own process.
 fn checkout_of(host: &Host, url: &str) {
@@ -504,18 +530,23 @@ fn a_push_of_a_folder_asks_a_registry_for_its_cache_repository_alone() {
     ));
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("b7e1.tar.gz"), "an archive").unwrap();
+    std::fs::write(folder.path().join("signed-result.json"), "signed").unwrap();
     let store = host.bind(host.dir.path(), For::Left).unwrap().seams.store;
     let identity = profiles::build::identity_of;
     for held in [false, true] {
         let pushed = timber_core::push_folder(store.as_ref(), folder.path(), identity).unwrap();
         assert_eq!(pushed.entries[0].1.as_ref().unwrap().held_already, held);
+        assert_eq!(pushed.result.unwrap().unwrap().held_already, held);
     }
     let cache = "acme/store/acme/site/cache/moon";
-    let asked = asked_of(&stub, 0);
-    assert!(
-        asked.iter().all(|r| r.as_deref() == Some(cache)),
-        "{asked:?}"
-    );
+    let runs = "acme/store/acme/site/cache/runs";
+    let mut asked = asked_of(&stub, 0);
+    asked.sort();
+    asked.dedup();
+    assert_eq!(asked, [Some(cache.to_string()), Some(runs.to_string())]);
+    let result = format!("sha256-{}", Digest::of(b"signed").hex());
+    let tags = stub.held(runs).unwrap().tags;
+    assert_eq!(tags.keys().collect::<Vec<_>>(), [&result]);
     let tag = format!("b7e1-{}", &Digest::of(b"an archive").hex()[..32]);
     let tags = stub.held(cache).unwrap().tags;
     assert_eq!(tags.keys().collect::<Vec<_>>(), [&tag]);
@@ -1073,8 +1104,6 @@ fn a_push_before_a_landing_binds_with_a_store_alone() {
         "the moon cache is not bound"
     );
 }
-
-// Requirement: A file that writes `[gate]` is unreadable
 
 // Requirement: Status needs only what it asks
 
@@ -1847,7 +1876,7 @@ fn a_root_left_is_bound_under_the_same_registry_and_root() {
         .unwrap();
 
     let binding = host.bind(host.dir.path(), For::Publish).unwrap();
-    let left = binding.seams.roots.left(&app).unwrap();
+    let left = binding.seams.roots.left(&app, &site).unwrap();
     assert_eq!(
         left.source,
         Source::new(Seam::Store, format!("registry {root}"))
@@ -1869,10 +1898,66 @@ fn a_root_left_is_bound_under_the_same_registry_and_root() {
     assert!(binding.seams.store.put_bytes(b"bound").is_ok());
 }
 
+#[test]
+fn a_root_left_reads_its_signed_results() {
+    use crate::profiles::store::registry::stub::{Behaviour, Stub};
+    use crate::profiles::store::registry::Registry;
+    let stub = Stub::start(Behaviour::default(), &[]);
+    let host = Host::new();
+    checkout_of(&host, "https://github.com/acme/site.git");
+    let root = stub.repository("acme/store");
+    host.write(&format!(
+        "[store]\nregistry = \"{root}\"\n\n[landing]\nbranch = {{ remote = \"origin\" }}\n"
+    ));
+    let named = |name: &str| RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    };
+    // The repository was `acme/old`, then `acme/app`, and is `acme/site`.
+    let moves = [("old", "app"), ("app", "site")].map(|(from, to)| (named(from), named(to)));
+    let binding = host.bind(host.dir.path(), For::Publish).unwrap();
+    for (from, to) in &moves {
+        let bound = || {
+            Registry::new(&root)
+                .unwrap()
+                .for_repository(Ok(from.clone()))
+        };
+        let run = bound()
+            .bound_for_any(Some(profiles::build::name()), true)
+            .unwrap();
+        let (file, result) = (format!("{from}'s file"), format!("{from}'s result"));
+        let (at_file, at_result) = (Digest::of(file.as_bytes()), Digest::of(result.as_bytes()));
+        let names = [
+            timber_seams::cache_name_at(&BuildId::new("b7e1"), &at_file),
+            timber_seams::result_name(&at_result),
+        ];
+        for (name, bytes) in names.iter().zip([&file, &result]) {
+            let put = run.put_bytes(bytes.as_bytes()).unwrap();
+            run.name(name, &put.digest, None).unwrap();
+        }
+        let writer = bound().carrying_to(to.clone());
+        let mark = timber_seams::MovedTo { to: to.clone() }.to_bytes();
+        let mark = writer.put_bytes(&mark).unwrap().digest;
+        writer
+            .name(&timber_seams::moved_name(), &mark, None)
+            .unwrap();
+
+        let left = binding.seams.roots.left(from, to).unwrap();
+        for (name, bytes) in names.iter().zip([&file, &result]) {
+            let digest = left.store.resolve(name).unwrap();
+            assert_eq!(
+                left.store.read(&digest),
+                Ok(timber_seams::Held::Bytes(bytes.as_bytes().to_vec())),
+                "{name}"
+            );
+        }
+    }
+}
+
 // Requirement: Prune binds the landing, the policy and the store's cache alone
 
 #[test]
-fn prunes_registry_store_reaches_the_cache_repository_alone() {
+fn prunes_registry_store_reaches_the_cache_repository_and_cache_runs_alone() {
     use crate::profiles::store::registry::stub::{Behaviour, Stub};
     let stub = Stub::start(Behaviour::default(), &[]);
     let host = Host::new();
@@ -1887,26 +1972,23 @@ fn prunes_registry_store_reaches_the_cache_repository_alone() {
         .store
         .name(&Name::new("cache/b7e1"), &bytes, None)
         .unwrap();
+    let result = push.seams.store.put_bytes(b"a signed result").unwrap();
+    let name = timber_seams::result_name(&result.digest);
+    push.seams.store.name(&name, &result.digest, None).unwrap();
 
     let prune = host.bind(host.dir.path(), For::Prune).unwrap();
     let before = stub.asked().len();
     let listed = prune.seams.store.cache_entries().unwrap();
-    assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(
-        prune
-            .seams
-            .store
-            .remove_cache_entry(&BuildId::new("b7e1"), &bytes),
-        Ok(())
-    );
-    let asked = asked_of(&stub, before);
-    assert!(
-        !asked.is_empty()
-            && asked
-                .iter()
-                .all(|r| r.as_deref() == Some("acme/store/acme/site/cache/moon")),
-        "{asked:?}"
-    );
+    let builds: Vec<&str> = listed.iter().map(|(build, _)| build.as_str()).collect();
+    let as_listed = format!("runs/sha256-{}", result.digest.hex());
+    assert_eq!(builds, ["b7e1", &as_listed]);
+    for (build, pushed) in &listed {
+        let pushed = pushed.as_ref().unwrap();
+        assert_eq!(prune.seams.store.remove_cache_entry(build, pushed), Ok(()));
+    }
+    let asked: std::collections::BTreeSet<_> = asked_of(&stub, before).into_iter().collect();
+    let cache = ["moon", "runs"].map(|of| Some(format!("acme/store/acme/site/cache/{of}")));
+    assert_eq!(asked, cache.into());
 }
 
 #[test]
@@ -2481,6 +2563,150 @@ fn a_jobs_timber_registry_changes_no_binding() {
     );
 }
 
+// Requirement: A job's hosted registry is signed in to as the job
+
+/// A job of the drive `d1` whose trade answered the registry at `stub`'s
+/// host, `acme` there and the path `shop`, `hosted` or not, its cloud the
+/// realm served at `cloud` and its token endpoint `endpoint`'s.
+fn a_job_of_the_registry_at(
+    stub: &crate::profiles::store::registry::stub::Stub,
+    hosted: bool,
+    cloud: u16,
+    endpoint: &crate::profiles::loopback::Loopback,
+) -> JobSync {
+    let (address, url) = (
+        format!("http://127.0.0.1:{cloud}"),
+        format!("{}/token?api-version=2.0", endpoint.address()),
+    );
+    JobSync::answered(
+        JobRegistry::Named(job::SignedIn {
+            name: format!("127.0.0.1:{}/acme", stub.port),
+            path: "shop".into(),
+            hosted,
+        }),
+        &[
+            (job::TIMBER_CLOUD, address.as_str()),
+            (TOKEN_URL, url.as_str()),
+            (TOKEN_BEARER, "the job's bearer"),
+        ],
+    )
+}
+
+/// A stub registry asking a `Bearer` token of the realm served at
+/// `realm`.
+fn asking_a_token_of(realm: u16) -> crate::profiles::store::registry::stub::Stub {
+    use crate::profiles::store::registry::stub::{Asks, Behaviour, Stub};
+    Stub::start(
+        Behaviour {
+            asks: Some(Asks::TokenOf(realm)),
+            ..Behaviour::default()
+        },
+        &[],
+    )
+}
+
+#[test]
+fn a_jobs_hosted_registry_signs_in_as_the_job() {
+    use crate::profiles::store::registry::stand_ins::{audiences, passwords, realm};
+    use crate::profiles::store::registry::under_docker_config;
+
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let (cloud, asked) = realm();
+    let stub = asking_a_token_of(cloud);
+    let endpoint = stand_ins::token_endpoint();
+    let job = a_job_of_the_registry_at(&stub, true, cloud, &endpoint);
+    let login = passwords(&[&stub]);
+    let root = format!("registry 127.0.0.1:{}/acme/shop", stub.port);
+
+    let publish = host
+        .bind_job(&repo, For::Publish, job.clone())
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    assert_eq!(publish.store, Source::new(Seam::Store, root.as_str()));
+    under_docker_config(login.path(), || {
+        publish.seams.store.put_bytes(b"an artifact")
+    })
+    .unwrap();
+    let published = asked.lock().unwrap().len();
+    assert!(published > 0, "the publish asked the cloud's realm nothing");
+    drop(publish);
+
+    let apply = host
+        .bind_job(&repo, For::Apply, job)
+        .unwrap_or_else(|not| panic!("the job's apply bound nothing: {not}"));
+    let recorded = apply
+        .seams
+        .stores
+        .open(&Source::new(Seam::Store, root.as_str()))
+        .unwrap();
+    let read = under_docker_config(login.path(), || recorded.resolve(&Name::new("v0.1.0")));
+    assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+
+    let realmed = asked.lock().unwrap().clone();
+    assert!(
+        realmed.len() > published,
+        "the record's store asked the realm nothing"
+    );
+    for (n, ask) in realmed.iter().enumerate() {
+        assert_eq!(ask.method, "POST", "{ask:?}");
+        assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+        assert_eq!(ask.field("refresh_token"), Some(format!("id-{}", n + 1)));
+    }
+    assert_eq!(
+        audiences(&endpoint),
+        vec![format!("http://127.0.0.1:{cloud}"); realmed.len()]
+    );
+    let sent = stub.asked();
+    assert!(
+        sent.iter().all(|a| !a
+            .authorization
+            .as_deref()
+            .is_some_and(|g| g.starts_with("Basic "))),
+        "a password was sent: {sent:#?}"
+    );
+}
+
+#[test]
+fn a_jobs_outside_registry_signs_in_nowhere() {
+    use crate::profiles::store::registry::stand_ins::{audiences, basic, passwords, realm};
+    use crate::profiles::store::registry::under_docker_config;
+
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let (other_realm, asked) = realm();
+    let stub = asking_a_token_of(other_realm);
+    let (cloud, at_cloud) = realm();
+    let endpoint = stand_ins::token_endpoint();
+    let job = a_job_of_the_registry_at(&stub, false, cloud, &endpoint);
+    let login = passwords(&[&stub]);
+
+    let publish = host
+        .bind_job(&repo, For::Publish, job)
+        .unwrap_or_else(|not| panic!("the job's publish bound nothing: {not}"));
+    under_docker_config(login.path(), || {
+        publish.seams.store.put_bytes(b"an artifact")
+    })
+    .unwrap();
+
+    let realmed = asked.lock().unwrap().clone();
+    assert!(
+        !realmed.is_empty(),
+        "the registry's realm was asked nothing"
+    );
+    for ask in &realmed {
+        assert_eq!(ask.method, "GET", "{ask:?}");
+        assert_eq!(
+            ask.authorization.as_deref(),
+            Some(format!("Basic {}", basic()).as_str())
+        );
+    }
+    assert!(
+        audiences(&endpoint).is_empty(),
+        "an identity token was asked"
+    );
+    assert!(at_cloud.lock().unwrap().is_empty());
+}
+
 #[test]
 fn a_jobs_push_of_an_accounts_drive_reaches_its_store_in_binding() {
     let host = Host::new();
@@ -2604,7 +2830,8 @@ fn a_jobs_publish_of_local_binds_the_files_store_and_makes_no_trade() {
     assert!(endpoint.asked().is_empty());
 }
 
-// Requirement: An attached host binds no registry for an account's drive
+// Requirement: An attached host binds the registry of an account's drive
+// Requirement: An attached host with no registry writes none
 // Requirement: A consumer's layout reads through the host's store
 // Requirement: A drive of no account is bound by the file
 
@@ -2651,29 +2878,697 @@ fn a_layout_host(host: &Host) -> (PathBuf, PathBuf) {
     (repo, layout)
 }
 
+/// Every command that writes the registry of an account's drive.
+const WRITERS: [For; 6] = [
+    For::Publish,
+    For::Rebuild,
+    For::Push,
+    For::Left,
+    For::Folder,
+    For::Prune,
+];
+
+/// The serving process of `host`, which answers each ask of a store with
+/// `does`.
+fn a_serving_process(
+    host: &Host,
+    does: impl Fn(&str) -> Does + Send + Sync + 'static,
+) -> serving::StandIn {
+    fs::create_dir_all(host.state()).unwrap();
+    serving::StandIn::start(
+        &host.state(),
+        serving::hello(PROTOCOL, "0.51.0", true),
+        None,
+        does,
+    )
+}
+
+/// The serving process of `host`, which answers that the cloud names the
+/// registry `name` with the path `shop`, `hosted` or not, and gives its n-th
+/// registry statement as `statement-<n>`.
+fn a_serving_process_naming(host: &Host, name: &str, hosted: bool) -> serving::StandIn {
+    let registry = serde_json::json!({ "name": name, "path": "shop", "hosted": hosted });
+    let given = std::sync::atomic::AtomicUsize::new(0);
+    a_serving_process(host, move |line| {
+        match serde_json::from_str::<Asked>(line).unwrap().ask {
+            Ask::Registry => serving::ok(registry.clone()),
+            Ask::RegistryStatement { .. } => {
+                let n = given.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                serving::ok(format!("statement-{n}").into())
+            }
+            other => panic!("the process was asked {other:?}"),
+        }
+    })
+}
+
+/// The origin of each registry statement that `process` was asked.
+fn statements_asked(process: &serving::StandIn) -> Vec<String> {
+    process
+        .heard()
+        .iter()
+        .filter_map(
+            |line| match serde_json::from_str::<Asked>(line).unwrap().ask {
+                Ask::RegistryStatement { origin } => Some(origin),
+                _ => None,
+            },
+        )
+        .collect()
+}
+
 #[test]
-fn an_attached_hosts_publish_of_an_accounts_drive_is_unreadable_naming_the_drive() {
+fn an_attached_hosts_writers_bind_the_registry_that_the_serving_process_names() {
     let host = Host::new();
     let (repo, layout) = a_layout_host(&host);
     let accounts = accounts(&host, true);
-    for command in [For::Publish, For::Rebuild, For::Push, For::Left, For::Prune] {
-        match host.bind_attached(&repo, command, &accounts) {
-            Err(SeamError::Unreadable(u)) => {
-                assert!(u.what.contains("d1"), "{command:?}: {u:?}");
-                let said = u.said.unwrap_or_default();
-                assert!(said.contains("d1"), "{command:?}: {said}");
-                assert!(said.contains("sign-in"), "{command:?}: {said}");
-            }
-            Err(other) => panic!("{command:?} answered {other:?}"),
-            Ok(_) => panic!("{command:?} bound a store for an account's drive"),
-        }
+    let process = a_serving_process_naming(&host, "localhost:5000/acme", true);
+    for command in WRITERS {
+        let binding = host
+            .bind_attached(&repo, command, &accounts)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        assert_eq!(
+            binding.store,
+            Source::new(Seam::Store, "registry localhost:5000/acme/shop"),
+            "{command:?}"
+        );
     }
+    let asked: Vec<Ask> = process
+        .heard()
+        .iter()
+        .map(|line| serde_json::from_str::<Asked>(line).unwrap().ask)
+        .collect();
+    assert_eq!(asked, WRITERS.map(|_| Ask::Registry));
     assert!(
         !layout.exists(),
         "a layout was made at {}",
         layout.display()
     );
+}
+
+#[test]
+fn an_attached_host_whose_account_names_no_registry_binds_a_store_refusing_each_put() {
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let _process = a_serving_process(&host, |_| serving::ok(serde_json::Value::Null));
+    let accounts = accounts(&host, true);
+    for command in WRITERS {
+        let binding = host
+            .bind_attached(&repo, command, &accounts)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        match binding.seams.store.put_bytes(b"an entry") {
+            Err(SeamError::Refused(r)) => {
+                assert_eq!(r.why, Why::NoRegistry { drive: "d1".into() }, "{command:?}")
+            }
+            other => panic!("the put of {command:?} answered {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn an_attached_host_whose_sync_gives_no_token_is_unreadable_in_its_words() {
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let _process = a_serving_process(&host, |_| {
+        let answer = Err(SeamError::unreadable(
+            &Source::new(Seam::DriveStore, "drive, timber_d1"),
+            "the drive's registry",
+            Some("the cloud answered 503".into()),
+        ));
+        Does::Says(serde_json::to_string(&Answer { answer }).unwrap())
+    });
+    let accounts = accounts(&host, true);
+    for command in WRITERS {
+        match host.bind_attached(&repo, command, &accounts) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.said.as_deref(), Some("the cloud answered 503"));
+            }
+            Err(other) => panic!("{command:?} answered {other:?}"),
+            Ok(_) => panic!("{command:?} bound"),
+        }
+    }
+}
+
+// Requirement: An attached host's push refuses an outside registry
+
+#[test]
+fn an_attached_hosts_push_to_an_outside_registry_is_refused_naming_it() {
+    use crate::profiles::store::registry::stand_ins::realm;
+    use crate::profiles::store::registry::under_docker_config;
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (port, asked) = realm();
+    let stub = asking_a_token_of(port);
+    let name = format!("127.0.0.1:{}/acme", stub.port);
+    let process = a_serving_process_naming(&host, &name, false);
+    // A Docker configuration that fails each read of it.
+    let broken = TempDir::new().unwrap();
+    fs::write(broken.path().join("config.json"), "no configuration").unwrap();
+    under_docker_config(broken.path(), || {
+        for command in [For::Push, For::Left, For::Folder] {
+            match host.bind_attached(&repo, command, &accounts) {
+                Err(SeamError::Refused(refused)) => {
+                    let said = refused.said.unwrap();
+                    assert!(said.contains(&format!("{name}/shop")), "{said}");
+                }
+                Err(other) => panic!("{command:?} answered {other:?}"),
+                Ok(_) => panic!("{command:?} bound an outside registry"),
+            }
+        }
+        assert!(stub.asked().is_empty(), "a push reached the registry");
+
+        for command in [For::Publish, For::Rebuild, For::Prune] {
+            let bound = host
+                .bind_attached(&repo, command, &accounts)
+                .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+            let named = format!("registry {name}/shop");
+            assert_eq!(bound.store, Source::new(Seam::Store, named));
+            match bound.seams.store.resolve(&Name::new("v0.1.0")) {
+                Err(SeamError::Unreadable(not)) => {
+                    assert_eq!(not.said.as_deref(), Some("Unable to read config"))
+                }
+                other => panic!("{command:?} read no Docker configuration: {other:?}"),
+            }
+        }
+    });
+    assert!(statements_asked(&process).is_empty());
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+// Requirement: An attached host signs in to the hosted registry with its key
+
+#[test]
+fn an_attached_hosts_push_signs_in_with_its_statement_for_timbers_cloud() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+    use crate::profiles::store::registry::under_docker_config;
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    // Its host.toml names the origin http://127.0.0.1:9.
+    let accounts = accounts(&host, true);
+    let (port, asked) = realm();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let stub = asking_a_token_of(port);
+    let login = passwords(&[&stub]);
+    let process = a_serving_process_naming(&host, &format!("127.0.0.1:{}/acme", stub.port), true);
+
+    let push = host
+        .bind_attached_with(&repo, For::Left, &accounts, Some(&cloud), None)
+        .unwrap_or_else(|not| panic!("the push bound nothing: {not}"));
+    under_docker_config(login.path(), || {
+        let store = &push.seams.store;
+        let entry = store.put_bytes(b"a cache entry").unwrap().digest;
+        store.name(&Name::new("cache/b7e1"), &entry, None).unwrap();
+    });
+    let pushed = asked.lock().unwrap().clone();
+    assert!(!pushed.is_empty(), "the push asked the cloud nothing");
+    for ask in &pushed {
+        let scope = ask.field("scope").unwrap();
+        assert!(
+            scope.starts_with("repository:acme/shop/acme/site/cache/moon:"),
+            "{scope}"
+        );
+    }
+
+    let root = format!("registry 127.0.0.1:{}/acme/shop", stub.port);
+    let recorded = push.seams.stores.open(&Source::new(Seam::Store, root));
+    let read = under_docker_config(login.path(), || {
+        recorded.unwrap().resolve(&Name::new("v0.1.0"))
+    });
+    assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+
+    let realmed = asked.lock().unwrap().clone();
+    assert!(
+        realmed.len() > pushed.len(),
+        "the record's store asked nothing"
+    );
+    for (n, ask) in realmed.iter().enumerate() {
+        assert_eq!(ask.method, "POST", "{ask:?}");
+        assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+        let statement = format!("statement-{}", n + 1);
+        assert_eq!(ask.field("refresh_token"), Some(statement));
+    }
+    assert_eq!(statements_asked(&process), vec![cloud; realmed.len()]);
+    assert!(
+        stub.asked().iter().all(|a| !a
+            .authorization
+            .as_deref()
+            .is_some_and(|sent| sent.starts_with("Basic "))),
+        "a person's login was sent"
+    );
+
+    // With TIMBER_CLOUD not set, the origin is timber's cloud, so the
+    // stub's realm is refused.
+    let push = host.bind_attached(&repo, For::Left, &accounts).unwrap();
+    match push.seams.store.put_bytes(b"another entry") {
+        Err(SeamError::Refused(refused)) => {
+            let said = refused.said.unwrap();
+            assert!(said.contains("https://app.timber.dev"), "{said}");
+        }
+        other => panic!("the realm of another cloud answered {other:?}"),
+    }
+    assert_eq!(asked.lock().unwrap().len(), realmed.len());
+    match host.bind_attached_with(&repo, For::Left, &accounts, Some("http://c.example"), None) {
+        Err(SeamError::Refused(refused)) => {
+            assert!(refused.said.unwrap().contains("TIMBER_CLOUD"));
+        }
+        Err(other) => panic!("a cloud over plain http answered {other:?}"),
+        Ok(_) => panic!("a cloud over plain http bound"),
+    }
+}
+
+// Requirement: A pool's push of a folder takes the registry its run gives
+
+/// A Docker configuration of a run's: a folder whose `config.json` is
+/// `config`.
+fn a_runs_folder(config: serde_json::Value) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("config.json"), config.to_string()).unwrap();
+    folder
+}
+
+/// A run's folder that holds one login for the registry at `host`.
+fn a_runs_login(host: &str) -> TempDir {
+    a_runs_folder(serde_json::json!({
+        "auths": { host: { "identitytoken": "the run's grant" } }
+    }))
+}
+
+/// What a run gives its push: `address`, and `folder` as `DOCKER_CONFIG`.
+fn given_by(address: impl AsRef<OsStr>, folder: Option<&Path>) -> Option<RunRegistry> {
+    Some(RunRegistry {
+        address: address.as_ref().to_os_string(),
+        docker_config: folder.map(|folder| folder.as_os_str().to_os_string()),
+    })
+}
+
+/// The binding of `command` for the drive `d1` in a pool's run that gives
+/// `address` as `SLUICE_REGISTRY` and `folder` as `DOCKER_CONFIG`, the job's
+/// trades answering [`acme_shop`].
+fn in_a_run(
+    host: &Host,
+    repo: &Path,
+    command: For,
+    address: &str,
+    folder: Option<&Path>,
+) -> SeamResult<Binding> {
+    let job = JobSync::answered(acme_shop(), &[]);
+    host.bind_run_of(repo, command, job, &d1(), given_by(address, folder))
+}
+
+#[test]
+fn a_pools_push_of_a_folder_binds_the_registry_its_run_gives_and_makes_no_trade() {
+    const GIVEN: &str = "registry.timber.dev/acme/shop";
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(200, serde_json::json!({})),
+    );
+    for drive in [d1(), open::local()] {
+        let job = stand_ins::standing_in(&endpoint, &cloud);
+        let run = given_by(GIVEN, Some(login.path()));
+        let binding = host
+            .bind_run_of(&repo, For::Folder, job, &drive, run)
+            .unwrap_or_else(|not| panic!("the run's push bound nothing: {not}"));
+        assert_eq!(
+            binding.store,
+            Source::new(Seam::Store, format!("registry {GIVEN}"))
+        );
+        assert_eq!(
+            binding.seams.roots.bound(),
+            Ok(Some(RepositoryName {
+                owner: "Acme".into(),
+                name: "Site".into(),
+            }))
+        );
+    }
+    assert!(cloud.asked().is_empty(), "a trade was made");
+    assert!(
+        endpoint.asked().is_empty(),
+        "an identity token was asked for"
+    );
     assert!(!open::folder(&host.state(), &d1()).exists());
+
+    // A job whose run gives no address signs in by itself.
+    let job = JobSync::answered(acme_shop(), &[]);
+    let binding = host.bind_job(&repo, For::Folder, job).unwrap();
+    assert_eq!(
+        binding.store,
+        Source::new(Seam::Store, "registry localhost:5000/acme/shop")
+    );
+}
+
+#[test]
+fn a_run_registry_that_is_empty_in_a_job_is_refused_by_name_and_asks_no_token() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("localhost:5000");
+    // The job has an identity token at hand, and a cloud that would trade it.
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(200, serde_json::json!({})),
+    );
+    for drive in [d1(), open::local()] {
+        for folder in [None, Some(login.path())] {
+            let job = stand_ins::standing_in(&endpoint, &cloud);
+            let run = given_by("", folder);
+            let said = refused_run(host.bind_run_of(&repo, For::Folder, job, &drive, run));
+            assert!(said.contains("SLUICE_REGISTRY is set and empty"), "{said}");
+        }
+    }
+    assert!(endpoint.asked().is_empty(), "an identity token was asked");
+    assert!(cloud.asked().is_empty(), "a trade was made");
+
+    // Outside a job the push has no job to sign in as, and takes the file's
+    // store, as with no address.
+    let push = host
+        .bind_place(&repo, For::Folder, &open::local(), None, given_by("", None))
+        .unwrap_or_else(|not| panic!("the push bound nothing: {not}"));
+    let files = Source::new(Seam::Store, "registry localhost:5000/other");
+    assert_eq!(push.store, files);
+}
+
+/// The words with which a run's push is refused in binding.
+fn refused_run(bound: SeamResult<Binding>) -> String {
+    match bound {
+        Err(SeamError::Refused(refused)) => refused.said.unwrap(),
+        Err(other) => panic!("the push answered {other:?}"),
+        Ok(_) => panic!("the push bound"),
+    }
+}
+
+#[test]
+fn a_run_registry_that_is_no_text_is_given_and_unreadable_naming_the_variable() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let address = OsStr::from_bytes(b"registry.timber.dev/acme\xff");
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    let run = RunRegistry::given(|setting| match setting {
+        "SLUICE_REGISTRY" => Some(address.to_os_string()),
+        "DOCKER_CONFIG" => Some(login.path().as_os_str().to_os_string()),
+        _ => None,
+    });
+    assert_eq!(run, given_by(address, Some(login.path())));
+    let job = JobSync::answered(acme_shop(), &[]);
+    match host.bind_run_of(&repo, For::Folder, job, &d1(), run) {
+        Err(SeamError::Unreadable(not)) => {
+            assert!(not.what.contains("SLUICE_REGISTRY"), "{not:?}");
+            assert!(not.what.contains("registry.timber.dev/acme"), "{not:?}");
+            assert!(not.said.as_ref().unwrap().contains("UTF-8"), "{not:?}");
+        }
+        Err(other) => panic!("the push answered {other:?}"),
+        Ok(_) => panic!("the push bound"),
+    }
+    assert_eq!(RunRegistry::given(|_| None), None);
+}
+
+#[test]
+fn a_runs_docker_folder_that_is_relative_or_in_the_checkout_is_refused_by_name() {
+    use std::os::unix::fs::symlink;
+
+    const GIVEN: &str = "registry.timber.dev/acme/shop";
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    let within = repo.join("docker");
+    fs::create_dir(&within).unwrap();
+    let config = fs::read(login.path().join("config.json")).unwrap();
+    fs::write(within.join("config.json"), config).unwrap();
+    let links = TempDir::new().unwrap();
+    let into = links.path().join("into");
+    symlink(&within, &into).unwrap();
+    let out_of = repo.join("out-of");
+    symlink(login.path(), &out_of).unwrap();
+    let around = Path::new("/any/..").join(within.strip_prefix("/").unwrap());
+
+    let push = |at: &Path, folder: &Path| in_a_run(&host, at, For::Folder, GIVEN, Some(folder));
+    let relative = Path::new("docker");
+    let said = refused_run(push(&repo, relative));
+    assert!(said.contains("DOCKER_CONFIG names docker"), "{said}");
+    assert!(said.contains("no absolute path"), "{said}");
+    for folder in [&within, &into, &out_of, &around, &repo, &repo.join("none")] {
+        let said = refused_run(push(&repo, folder));
+        assert!(said.contains("DOCKER_CONFIG"), "{said}");
+        assert!(said.contains(&folder.display().to_string()), "{said}");
+        assert!(said.contains("in the checkout"), "{said}");
+    }
+    // The checkout is the whole working tree, wherever in it the push runs.
+    let deeper = repo.join("deeper");
+    fs::create_dir(&deeper).unwrap();
+    assert!(refused_run(push(&deeper, &within)).contains("in the checkout"));
+
+    // A folder beside the checkout is outside it, by a symlink of no
+    // checkout's too, and by a path that leaves the checkout.
+    let beside = links.path().join("beside");
+    symlink(login.path(), &beside).unwrap();
+    let next_to = repo.parent().unwrap().join("docker-of-the-run");
+    fs::create_dir(&next_to).unwrap();
+    fs::copy(
+        login.path().join("config.json"),
+        next_to.join("config.json"),
+    )
+    .unwrap();
+    let leaving = repo.join("../docker-of-the-run");
+    for folder in [login.path(), &beside, &leaving] {
+        push(&repo, folder).unwrap_or_else(|not| panic!("{folder:?} bound nothing: {not}"));
+    }
+}
+
+#[test]
+fn a_runs_docker_configuration_that_is_no_plain_file_is_refused_by_name() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    let (linked, folder) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let config = |of: &TempDir| of.path().join("config.json");
+    std::os::unix::fs::symlink(config(&login), config(&linked)).unwrap();
+    fs::create_dir(config(&folder)).unwrap();
+    let socket = TempDir::new().unwrap();
+    let _listener = std::os::unix::net::UnixListener::bind(config(&socket)).unwrap();
+    for given in [&linked, &folder, &socket] {
+        let address = "registry.timber.dev/acme/shop";
+        let push = in_a_run(&host, &repo, For::Folder, address, Some(given.path()));
+        let said = refused_run(push);
+        assert!(said.contains("DOCKER_CONFIG"), "{said}");
+        assert!(
+            said.contains(&config(given).display().to_string()),
+            "{said}"
+        );
+        assert!(said.contains("no plain file"), "{said}");
+    }
+}
+
+#[test]
+fn a_run_registry_of_another_form_is_unreadable_naming_the_variable() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("registry.timber.dev");
+    for address in ["registry.timber.dev", "https://registry.timber.dev/acme"] {
+        match in_a_run(&host, &repo, For::Folder, address, Some(login.path())) {
+            Err(SeamError::Unreadable(not)) => {
+                assert!(not.what.contains("SLUICE_REGISTRY"), "{not:?}");
+                assert!(not.what.contains(address), "{not:?}");
+            }
+            Err(other) => panic!("{address} answered {other:?}"),
+            Ok(_) => panic!("{address} bound"),
+        }
+    }
+}
+
+#[test]
+fn a_run_registry_changes_no_other_command_and_no_attached_host() {
+    const OTHER: &str = "localhost:5000/elsewhere";
+    let shop = Source::new(Seam::Store, "registry localhost:5000/acme/shop");
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("localhost:5000");
+    let folder = Some(login.path());
+    for command in WRITERS.into_iter().filter(|c| *c != For::Folder) {
+        let binding = in_a_run(&host, &repo, command, OTHER, folder)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        assert_eq!(binding.store, shop, "{command:?}");
+    }
+    let sync = in_a_run(&host, &repo, For::Sync, OTHER, folder).unwrap();
+    let files = Source::new(Seam::Store, "registry localhost:5000/other");
+    assert_eq!(sync.store, files);
+
+    let accounts = accounts(&host, true);
+    let _process = a_serving_process_naming(&host, "localhost:5000/acme", true);
+    let run = given_by(OTHER, folder);
+    let push = host
+        .bind_attached_with(&repo, For::Folder, &accounts, None, run.clone())
+        .unwrap_or_else(|not| panic!("the host's push bound nothing: {not}"));
+    assert_eq!(push.store, shop);
+
+    // Of a drive that no account names, on the same computer.
+    for drive in [
+        open::local(),
+        weir_resident::store::DriveId::new("d2").unwrap(),
+    ] {
+        let push = host
+            .bind_place(&repo, For::Folder, &drive, Some(&accounts), run.clone())
+            .unwrap_or_else(|not| panic!("the push of {drive:?} bound nothing: {not}"));
+        assert_eq!(push.store, files, "{drive:?}");
+    }
+}
+
+#[test]
+fn a_push_of_a_folder_in_a_job_on_an_attached_computer_is_refused_and_asks_no_token() {
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let login = a_runs_login("localhost:5000");
+    // The accounts folder that lies beside the bindings file.
+    let beside = accounts_beside(&host.file()).unwrap();
+    fs::create_dir_all(beside.parent().unwrap()).unwrap();
+    fs::rename(accounts(&host, true), &beside).unwrap();
+    // The job has an identity token at hand, and a cloud that would trade it.
+    let (endpoint, cloud) = (
+        stand_ins::token_endpoint(),
+        stand_ins::cloud(200, serde_json::json!({})),
+    );
+    // The same with no address, and with an empty one.
+    let given = given_by("localhost:5000/elsewhere", Some(login.path()));
+    for run in [given, given_by("", None), None] {
+        for drive in [d1(), open::local()] {
+            let job = stand_ins::standing_in(&endpoint, &cloud);
+            let push = host.bind_run_of(&repo, For::Folder, job, &drive, run.clone());
+            let said = refused_run(push);
+            assert!(said.contains("SLUICE_REGISTRY"), "{said}");
+            assert!(said.contains("attached to an account"), "{said}");
+        }
+    }
+    assert!(endpoint.asked().is_empty(), "an identity token was asked");
+    assert!(cloud.asked().is_empty(), "a trade was made");
+}
+
+#[test]
+fn a_runs_push_with_no_login_of_its_own_is_refused_and_sends_nothing() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+    use crate::profiles::store::registry::under_docker_config;
+
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let (port, asked) = realm();
+    let stub = asking_a_token_of(port);
+    let at = format!("127.0.0.1:{}", stub.port);
+    let nothing = TempDir::new().unwrap();
+    let another = a_runs_login("registry.example");
+    let helped = a_runs_folder(serde_json::json!({
+        "credsStore": "a-persons", "credHelpers": { &at: "a-persons" }
+    }));
+    let address = format!("{at}/acme/shop");
+    // A person's own login for the host, which this process's setting names.
+    let person = passwords(&[&stub]);
+    for folder in [
+        None,
+        Some(Path::new("")),
+        Some(nothing.path()),
+        Some(another.path()),
+        Some(helped.path()),
+    ] {
+        let bound = under_docker_config(person.path(), || {
+            let push = in_a_run(&host, &repo, For::Folder, &address, folder)?;
+            push.seams.store.put_bytes(b"a cache entry").map(drop)
+        });
+        match bound {
+            Err(SeamError::Refused(refused)) => {
+                let said = refused.said.unwrap();
+                assert!(said.contains("DOCKER_CONFIG"), "{said}");
+                assert!(said.contains(&at), "{said}");
+            }
+            other => panic!("a push with {folder:?} answered {other:?}"),
+        }
+    }
+    assert!(stub.asked().is_empty(), "the registry was asked");
+    assert!(asked.lock().unwrap().is_empty(), "the realm was asked");
+}
+
+// Requirement: An unreadable host.toml is no lack of an account
+
+#[test]
+fn an_unreadable_host_toml_is_unreadable_by_name_and_binds_no_writer() {
+    let host = Host::new();
+    let (repo, layout) = a_layout_host(&host);
+    let accounts = accounts(&host, false);
+    let path = accounts.join("acc-a").join(open::HOST_TOML);
+    fs::write(&path, "drives = 5").unwrap();
+    for command in WRITERS {
+        match host.bind_attached(&repo, command, &accounts) {
+            Err(SeamError::Unreadable(not)) => {
+                let named = path.display().to_string();
+                assert!(not.what.contains(&named), "{command:?}: {not:?}");
+            }
+            Err(other) => panic!("{command:?} answered {other:?}"),
+            Ok(_) => panic!("{command:?} bound"),
+        }
+    }
+    let status = host.bind_attached(&repo, For::Status, &accounts).unwrap();
+    assert!(matches!(
+        status.seams.store.resolve(&Name::new("v0.1.0")),
+        Err(SeamError::Unreadable(_))
+    ));
+    assert!(!layout.exists(), "the file's layout was made");
+}
+
+// Requirement: One login of a registry's host serves each repository of a
+// push
+
+#[test]
+fn a_pools_push_trades_one_login_for_each_repository_it_writes() {
+    use crate::profiles::store::registry::stand_ins::realm;
+
+    const MOON: &str = "acme/shop/acme/site/cache/moon";
+    const RUNS: &str = "acme/shop/acme/site/cache/runs";
+    let host = Host::new();
+    let repo = a_jobs_checkout_naming_another_registry(&host);
+    let (port, asked) = realm();
+    let stub = asking_a_token_of(port);
+    let at = format!("127.0.0.1:{}", stub.port);
+    // The helpers named beside the login are not run: this process has none.
+    let login = a_runs_folder(serde_json::json!({
+        "auths": { &at: { "identitytoken": "the run's grant" } },
+        "credsStore": "a-persons",
+        "credHelpers": { &at: "a-persons" }
+    }));
+    let folder = TempDir::new().unwrap();
+    let archive = format!("{}.tar.gz", "a1".repeat(32));
+    fs::write(folder.path().join(archive), b"an archive").unwrap();
+    fs::write(folder.path().join(timber_core::SIGNED_RESULT), b"a result").unwrap();
+
+    let address = format!("{at}/acme/shop");
+    let push = in_a_run(&host, &repo, For::Folder, &address, Some(login.path())).unwrap();
+    let store = push.seams.store.as_ref();
+    let pushed =
+        timber_core::push_folder(store, folder.path(), profiles::build::identity_of).unwrap();
+    assert!(pushed.entries.iter().all(|(_, entry)| entry.is_ok()));
+    assert!(matches!(pushed.result, Some(Ok(_))), "{pushed:?}");
+    for repository in [MOON, RUNS] {
+        assert!(!stub.held(repository).unwrap().tags.is_empty());
+    }
+    let realmed = asked.lock().unwrap().clone();
+    let mut scopes = std::collections::BTreeSet::new();
+    for ask in &realmed {
+        assert_eq!(ask.method, "POST", "{ask:?}");
+        let token = ask.field("refresh_token");
+        assert_eq!(token.as_deref(), Some("the run's grant"));
+        scopes.insert(ask.field("scope").unwrap());
+    }
+    for repository in [MOON, RUNS] {
+        assert!(
+            scopes.contains(&format!("repository:{repository}:pull,push")),
+            "{scopes:?}"
+        );
+    }
+    assert!(
+        scopes
+            .iter()
+            .all(|scope| scope.contains(MOON) || scope.contains(RUNS)),
+        "{scopes:?}"
+    );
 }
 
 #[test]
@@ -2886,4 +3781,78 @@ fn a_rebuild_with_no_file_signs_its_head_by_the_given_host_key() {
     let head = timber_verify::export::head_key(key.as_str()).unwrap();
     let read = timber_verify::export::read_head(&note, origin, &[head]);
     assert_eq!(read.signed, Ok(()), "{note}");
+}
+
+// Requirement: The binding answers the repository's address
+
+/// The address that the binding for `command` over `repo` answers, as text.
+fn address_of(host: &Host, repo: &Path, command: For) -> SeamResult<Option<String>> {
+    let binding = host.bind(repo, command).unwrap();
+    let address = binding.seams.roots.address()?;
+    Ok(address.map(|address| address.to_string()))
+}
+
+/// A checkout at a commit with no branch, as a job's is, answers its one
+/// remote's address, for each command.
+#[test]
+fn names_a_detached_checkout_by_its_one_remote() {
+    let host = Host::new();
+    let (repo, head) = committed(&host, Some(Path::new("https://GitHub.com/acme/shop.git")));
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    let git = git2::Repository::open(&repo).unwrap();
+    git.set_head_detached(git2::Oid::from_str(head.as_str()).unwrap())
+        .unwrap();
+    for command in [For::Publish, For::Promote, For::Status, For::Apply] {
+        assert_eq!(
+            address_of(&host, &repo, command),
+            Ok(Some("https://github.com/acme/shop".into())),
+            "{command:?}"
+        );
+    }
+}
+
+#[test]
+fn names_the_remote_that_the_landing_names_as_git_has_it_written() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
+    let git = git2::Repository::open(&repo).unwrap();
+    git.remote("fork", "https://ci:s3cret@github.com/ann/shop.git")
+        .unwrap();
+    git.config()
+        .unwrap()
+        .set_str(
+            "url.https://mirror.example/.insteadOf",
+            "https://github.com/",
+        )
+        .unwrap();
+    assert_eq!(
+        address_of(&host, &repo, For::Status),
+        Ok(Some("https://github.com/acme/shop".into()))
+    );
+    host.write("[landing]\nbranch = { remote = \"fork\" }\n");
+    assert_eq!(
+        address_of(&host, &repo, For::Status),
+        Ok(Some("https://github.com/ann/shop".into()))
+    );
+}
+
+#[test]
+fn names_no_address_for_no_remote_and_for_one_at_a_path() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    assert_eq!(address_of(&host, &repo, For::Status), Ok(None));
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("/srv/git/shop.git")));
+    assert_eq!(address_of(&host, &repo, For::Status), Ok(None));
+}
+
+#[test]
+fn names_nothing_for_a_configuration_that_does_not_read() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
+    fs::write(repo.join(".git/config"), "[remote \"origin\"\nurl = ").unwrap();
+    assert!(matches!(
+        address_named(&repo, Some("origin")),
+        Err(SeamError::Unreadable(_))
+    ));
 }

@@ -1,14 +1,16 @@
 {
-  "answer": "refused",
-  "refused": {
+  "error": {
+    "kind": "refused",
+    "message": "the policy (policy records) refused: sha256:b13ee6d648727b346a0e12b4b06f699ad9d6f3552cab58868f9cbb38d6e187cb names sha256:0b8d1351979b5044c2bbb392edf78261542c78bf3d7ed1519ef1a96d112a560f as the one before it, which is not given",
+    "next": [],
     "source": {
       "seam": "policy",
       "profile": "policy records"
     },
     "why": {
       "no_predecessor": {
-        "of": "sha256:acb07b1ab1d17a593646a847e469371f2e78dbe8031d188650fa5ec54171cc9c",
-        "missing": "sha256:c9cba2d24cd621d72638a18411a5647f60608d54ab5d6489753039276505b743"
+        "of": "sha256:b13ee6d648727b346a0e12b4b06f699ad9d6f3552cab58868f9cbb38d6e187cb",
+        "missing": "sha256:0b8d1351979b5044c2bbb392edf78261542c78bf3d7ed1519ef1a96d112a560f"
       }
     },
     "said": null

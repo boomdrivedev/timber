@@ -180,6 +180,7 @@ mod tests {
             "TIMBER_TAG",
             "TIMBER_FILES",
             "TIMBER_AT",
+            "TIMBER_PROOF",
         ] {
             assert!(
                 deploy.var(variable).is_some(),

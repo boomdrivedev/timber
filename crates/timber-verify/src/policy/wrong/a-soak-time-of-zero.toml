@@ -1,4 +1,4 @@
-# A soak of no time: a soak time is a whole number from 1.
+# A soak of no time: a soak time is a second or more.
 [signers.ci]
 ssh = "ssh-ed25519 CCCC"
 kinds = ["promotion"]

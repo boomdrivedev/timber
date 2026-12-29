@@ -120,7 +120,10 @@ fn two() -> Two {
             kind: ClaimKind::Provenance,
             revision: revision.clone(),
             build: None,
-            body: serde_json::json!({ "version": version }),
+            body: serde_json::json!({
+             "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(revision)] },
+             "version": version,
+            }),
         };
         let envelope = binding.seams.signers[0]
             .sign(&provenance, &SignerId::new(DESK))
@@ -145,7 +148,8 @@ fn two() -> Two {
 fn at_of(channel: SeamResult<Channel>) -> (timber_seams::Promotion, Vec<Digest>, Read) {
     match channel {
         Ok(Channel::At { head, chain, read }) => {
-            (head, chain.into_iter().map(|(d, _)| d).collect(), read)
+            let digests = chain.into_iter().map(|(d, _)| d).collect();
+            (head.promotion, digests, read)
         }
         other => panic!("the channel answered {other:?}"),
     }

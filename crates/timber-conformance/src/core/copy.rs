@@ -4,10 +4,10 @@
 
 use serde_json::json;
 use timber_core::{copy, End, Published};
+use timber_fakes::form::tested;
 use timber_fakes::FakeStore;
 use timber_seams::{
-    canonical, Claim, ClaimKind, Digest, Envelope, Held, Manifest, Name, Seam, Signer, Source,
-    Store,
+    Claim, ClaimKind, Digest, Envelope, Held, Manifest, Name, Seam, Signer, Source, Store,
 };
 
 use crate::core::publish::{one, passing};
@@ -39,7 +39,7 @@ fn target() -> Source {
     Source::new(Seam::Store, "a second fake")
 }
 
-/// The head published in the world, an acceptance and a promotion
+/// The head published in the world, a test and a promotion
 /// attached to its index as a gate would attach them; the version's
 /// name, its index and its artifacts.
 fn published(world: &FakeWorld) -> (Name, Digest, Vec<Digest>) {
@@ -54,14 +54,14 @@ fn published(world: &FakeWorld) -> (Name, Digest, Vec<Digest>) {
     else {
         panic!("the head was not published: {published:?}")
     };
-    for kind in [ClaimKind::Acceptance, ClaimKind::Promotion] {
-        let claim = Claim {
-            subject: index.clone(),
-            kind,
-            revision: world.head.clone(),
-            build: None,
-            body: json!({ "channel": "stable" }),
-        };
+    let promotion = Claim {
+        subject: index.clone(),
+        kind: ClaimKind::Promotion,
+        revision: world.head.clone(),
+        build: None,
+        body: json!({ "channel": "stable" }),
+    };
+    for claim in [tested(index.clone(), world.head.clone()), promotion] {
         let envelope = ok(world.fakes.signer.sign(&claim, &world.host), "a sign");
         ok(world.fakes.store.attach(&index, &envelope), "an attach");
     }
@@ -117,8 +117,8 @@ fn a_version_copied_with_its_claims(world: &FakeWorld) {
         );
         assert!(!held.is_empty(), "the source holds no claim on {digest}");
         assert_eq!(
-            carried.iter().map(canonical).collect::<Vec<_>>(),
-            held.iter().map(canonical).collect::<Vec<_>>(),
+            carried.iter().map(Envelope::written).collect::<Vec<_>>(),
+            held.iter().map(Envelope::written).collect::<Vec<_>>(),
             "the claims on {digest} were not carried byte for byte"
         );
     }
@@ -129,8 +129,8 @@ fn a_version_copied_with_its_claims(world: &FakeWorld) {
         .collect();
     assert_eq!(
         kinds,
-        [ClaimKind::Link, ClaimKind::Acceptance, ClaimKind::Promotion],
-        "the index's link, acceptance and promotion were not carried"
+        [ClaimKind::Link, ClaimKind::Test, ClaimKind::Promotion],
+        "the index's link, test and promotion were not carried"
     );
     let Held::Manifest(Manifest::Index(_)) = ok(to.read(&index), "read of the index") else {
         panic!("the target holds no index at {index}")

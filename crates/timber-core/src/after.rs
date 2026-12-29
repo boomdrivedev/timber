@@ -78,7 +78,8 @@ use timber_seams::{
 use crate::check::{self, Asked, Chained, Gathered, Subject};
 use crate::machines;
 use crate::moves::Counting;
-use crate::promotion::{head_counts, held, moved, Asking, HeadCounts, Move, Moving, Wants};
+use crate::names;
+use crate::promotion::{head_counts, held, moved, timed, Asking, HeadCounts, Move, Moving, Wants};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
     Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
@@ -89,7 +90,14 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Newest {
     pub claim: Digest,
+    #[serde(serialize_with = "one_report")]
     pub report: Reported,
+}
+
+/// A report as an answer shows it: the claim's body with its moment `at` as
+/// text in UTC under `reported_at` in its place.
+fn one_report<S: Serializer>(report: &Reported, serializer: S) -> Result<S::Ok, S::Error> {
+    timed(json!(report), "reported_at", report.at).serialize(serializer)
 }
 
 /// An installation's newest report and the signer the policy names that
@@ -220,6 +228,11 @@ pub fn newest_of(
     let mut newest_first: Vec<(usize, &ReportClaim)> =
         reports.attached.iter().enumerate().collect();
     newest_first.sort_by(|(i, a), (j, b)| (b.report.at, j).cmp(&(a.report.at, i)));
+    let own = names::own(seams);
+    let read_for = names::ReadFor {
+        repository: &own,
+        component: Some(component),
+    };
     for (_, attached) in newest_first {
         let told = tell(
             &seams.signers,
@@ -229,6 +242,9 @@ pub fn newest_of(
             Some(ClaimKind::Report),
         )
         .map_err(|not| untold(reports, attached, not))?;
+        // One of another repository is passed over for an older one of this
+        // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+        let told = names::hold(told, &attached.envelope, &read_for)?;
         if told.counts {
             let signer = told.made_by.expect("a counted claim names who made it");
             let machine = listed

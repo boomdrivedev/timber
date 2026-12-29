@@ -1,0 +1,2 @@
+# A version beside a proof, which names its own.
+verify 1.2.0 --proof /srv/proof.json --policy-file /srv/policy.toml --policy channel:beta --component shop --repository https://github.com/acme/shop

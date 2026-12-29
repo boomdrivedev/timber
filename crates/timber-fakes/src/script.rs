@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use serde::Serialize;
 use serde_json::Value;
+use timber_seams::envelope::text::Texts;
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 
 /// The profile name every fake answers as.
@@ -29,6 +30,9 @@ pub enum Times {
     Once,
     /// Every asking until [`Fake::heal`].
     UntilHealed,
+    /// The next asking answers, and every one after it faults until
+    /// [`Fake::heal`].
+    AfterNext,
 }
 
 /// One operation asked of a fake: which, what it was given and what it
@@ -125,13 +129,29 @@ impl<Op: Copy + PartialEq> Script<Op> {
     }
 
     fn take(&mut self, op: Op) -> Option<Fault> {
-        let i = self.faults.iter().position(|(o, _, _)| *o == op)?;
-        match self.faults[i].2 {
-            Times::Once => Some(self.faults.remove(i).1),
-            Times::UntilHealed => Some(self.faults[i].1.clone()),
+        taken(&mut self.faults, op)
+    }
+}
+
+/// The fault this asking of `of` answers with, the first of `faults` set
+/// on it, held or lifted as its [`Times`] says; none where it answers.
+pub(crate) fn taken<K: PartialEq>(faults: &mut Vec<(K, Fault, Times)>, of: K) -> Option<Fault> {
+    let i = faults.iter().position(|(k, _, _)| *k == of)?;
+    match faults[i].2 {
+        Times::Once => Some(faults.remove(i).1),
+        Times::UntilHealed => Some(faults[i].1.clone()),
+        Times::AfterNext => {
+            faults[i].2 = Times::UntilHealed;
+            None
         }
     }
 }
+
+/// An answer that is an envelope or a list of them, which a call records by
+/// the envelopes' own bytes.
+#[derive(Serialize)]
+#[serde(bound = "")]
+pub(crate) struct InText<T: Texts>(#[serde(with = "timber_seams::envelope::text")] pub T);
 
 /// A fake: its seam's state and its script, shared by every clone, so a
 /// test keeps one handle and binds another.

@@ -88,7 +88,32 @@ fn a_fake_landing_recording_no_verdicts_keeps_the_landings_contract() {
                 "the judging revision as the landing named it",
                 [77].as_slice(),
                 "the landing names no judging revision"
-            )
+            ),
+            (
+                "the signed results a landing names",
+                [77, 78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "the recent landings that name results",
+                [59, 77].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "a landing that says nothing after one that names its results",
+                [77, 78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "a signed result read from its bytes",
+                [78].as_slice(),
+                "the landing names no signed result"
+            ),
+            (
+                "the command that makes a result again",
+                [78].as_slice(),
+                "the landing names no signed result"
+            ),
         ],
         "{report}"
     );
@@ -324,6 +349,18 @@ impl DriveStoreRig for KeptDriveStoreRig {
     fn unreachable(&self) -> String {
         self.0.drive_store.unreachable(WORDS);
         WORDS.into()
+    }
+
+    fn repository(&self) -> timber_seams::RepositoryName {
+        self.0.repository()
+    }
+
+    fn record_beside(
+        &self,
+        repository: &timber_seams::RepositoryName,
+        record: &timber_seams::Record,
+    ) -> timber_seams::SeamResult<()> {
+        self.0.record_beside(repository, record)
     }
 
     fn now(&self) -> u64 {
@@ -799,38 +836,36 @@ fn an_identity_not_scripted_is_no_key() {
 }
 
 /// A landing scripted with a signed result names it for the revision it is
-/// of, from the source and as last fetched, and for no other.
+/// of, and for no other, and gives the result back as it was signed.
 #[test]
 fn a_landing_scripted_with_a_result_names_it() {
+    use timber_fakes::form::{run, signed_by};
     use timber_fakes::FakeLanding;
-    use timber_seams::{Branch, Check, Landing, NamedResult, Read, Revision};
+    use timber_seams::{
+        Branch, Check, LandedResult, LandedResults, Landing, Revision, SignedResult,
+    };
 
     let landing = FakeLanding::new();
-    let (main, first, second) = (
-        Branch::new("main"),
-        Revision::new("4f2a9c1"),
-        Revision::new("7b0e3d9"),
-    );
-    let result = NamedResult {
-        check: Check::new("site:release"),
+    let main = Branch::new("main");
+    let [first, second] = ["4f2a9c1", "7b0e3d9"].map(Revision::new);
+    let statement = serde_json::to_vec(&run("c0ffee", "darwin-arm64", &[])).unwrap();
+    let signed = SignedResult {
+        envelope: signed_by("forge", statement),
         system: "darwin-arm64".into(),
-        digest: Digest::of(b"a signed result"),
+        checks: vec![],
+    };
+    let bytes = landing.signed(&signed);
+    assert_eq!(Digest::of(&bytes), signed.envelope.digest());
+    let result = LandedResult {
+        check: Check::new("site:release"),
+        system: signed.system.clone(),
+        digest: signed.envelope.digest(),
     };
     landing.land(&main, &first);
     landing.land(&main, &second);
-    landing.names_result(&main, &second, result.clone());
-    let answer = |revision: &Revision| landing.landed(&main, revision).unwrap();
-    assert_eq!(answer(&second).results, std::slice::from_ref(&result));
-    assert_eq!(answer(&first).results, []);
-
-    landing.unreachable("connection refused");
-    let kept = answer(&second);
-    assert!(matches!(kept.read, Read::Kept { .. }), "{kept:?}");
-    assert_eq!(kept.results, std::slice::from_ref(&result));
-
-    // A revision that the branch has not landed names none.
-    let unlanded = FakeLanding::new();
-    unlanded.names_result(&main, &second, result);
-    let no = unlanded.landed(&main, &second).unwrap();
-    assert_eq!((no.landed, no.results), (false, vec![]));
+    landing.names_result(&second, result.clone());
+    let answer = |revision: &Revision| landing.results_of(revision, None).unwrap();
+    assert_eq!(answer(&second), LandedResults::Named(vec![result]));
+    assert_eq!(answer(&first), LandedResults::Before);
+    assert_eq!(landing.read_result(&bytes), Ok(signed));
 }

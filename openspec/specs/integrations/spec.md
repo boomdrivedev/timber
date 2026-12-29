@@ -269,10 +269,10 @@ of a release SHALL read its `files` at the version's judging revision
 - **WHEN** the judging revision of `1.2.0` lists `cli-x86_64-linux.tar.gz`, and the landed head lists `cli-aarch64-darwin.tar.gz` beside it
 - **THEN** the apply of `1.2.0` to `cli/github` attaches `cli-x86_64-linux.tar.gz` alone
 
-#### Scenario: A table that moved from the old form
+#### Scenario: A release that was an installation with a target
 
-- **WHEN** the judging revision declares `[installations.cli.github]` with `target.github_release.assets`, and the landed head declares `[integrations.github.releases.cli]`
-- **THEN** the apply of that version to `cli/github` attaches the outputs that `assets` named at the judging revision
+- **WHEN** the judging revision declares `[installations.cli.github]` with `target.github_release.files`, and the landed head declares `[integrations.github.releases.cli]`
+- **THEN** the apply of that version to `cli/github` attaches the outputs that `files` named at the judging revision
 
 ### Requirement: An integration says which deploys its tool is told of
 

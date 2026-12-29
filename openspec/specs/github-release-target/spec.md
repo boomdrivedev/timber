@@ -105,7 +105,7 @@ naming no notes, notes that are not UTF-8, and a named output with no
 file artifact SHALL each be refused naming the version and what it
 lacks.
 
-#### Scenario: A version published before notes
+#### Scenario: A version whose index names no notes
 
 - **WHEN** the version's index names no artifact of the ecosystem `notes`
 - **THEN** apply is refused naming the version and its notes, and `gh` is not run
@@ -186,7 +186,7 @@ version does not name stays as it is.
 - **WHEN** the release holds `flume-x86_64-linux.tar.gz` with its bytes' digest, and `flume-x86_64-linux.tar.gz.sha256` with another digest than its line's
 - **THEN** apply uploads `flume-x86_64-linux.tar.gz.sha256` alone
 
-#### Scenario: A release made before checksum files
+#### Scenario: A release that holds no checksum file
 
 - **WHEN** the release of `v0.31.0` holds every named asset with its bytes' digest and no checksum file, and apply of `v0.31.0` runs
 - **THEN** apply uploads each checksum file and no other asset
@@ -472,12 +472,12 @@ not written; drop the host's `GH_*` and `GITHUB_*`; and set
 `GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER`
 (`a-github-release-target-runs-gh-with-a-token-read-at-use`).
 
-#### Scenario: A table written before
+#### Scenario: A table that names no `draft`
 
 - **WHEN** an installation names `target.github_release = { credential = "TIMBER_RELEASES", files = ["timber-x86_64-linux.tar.gz", "timber-aarch64-linux.tar.gz"] }`
 - **THEN** the table reads, its `draft` false, and each run is given `GH_TOKEN` set to the installation's credential `TIMBER_RELEASES`
 
-#### Scenario: A draft table written before
+#### Scenario: A draft that names no file
 
 - **WHEN** an installation names `target.github_release = { credential = "TIMBER_ACTION_RELEASES", files = [], draft = true }`
 - **THEN** the table reads, its `draft` true, naming no asset

@@ -50,6 +50,8 @@ strsim.workspace = true
 ssh-key.workspace = true
 # Reads the policy file's `check_schedule`, five-field cron.
 weir-cadence.workspace = true
+# Reads the policy file's `expire_after`, a length of time.
+weir-duration.workspace = true
 # weir's one check of an event against the file of its version, which
 # timber's store's generated events call.
 weir-instance.workspace = true

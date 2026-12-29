@@ -213,7 +213,10 @@ impl Two {
                 kind: ClaimKind::Provenance,
                 revision: revision.clone(),
                 build: None,
-                body: serde_json::json!({ "version": version }),
+                body: serde_json::json!({
+                 "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(revision)] },
+                 "version": version,
+                }),
             };
             let envelope = binding.seams.signers[0]
                 .sign(&provenance, &SignerId::new(DESK))
@@ -265,6 +268,8 @@ impl Two {
             accounts: None,
             job: None,
             start: std::sync::Arc::new(|| panic!("a test started a serving process")),
+            cloud: None,
+            run_registry: None,
         }
     }
 
@@ -404,7 +409,10 @@ fn a_machine_that_never_published_answers_every_channel_as_the_one_that_promoted
         theirs["value"]["channels"]["value"]["revision"],
         ours["value"]["channels"]["value"]["revision"]
     );
-    assert_eq!(theirs["value"]["published"]["answer"], "absent", "{theirs}");
+    assert_eq!(
+        theirs["value"]["published"]["error"]["kind"], "absent",
+        "{theirs}"
+    );
     // The policy declares no installation: an empty list on both.
     assert_eq!(
         theirs["value"]["installations"]["value"]["installations"],
@@ -464,7 +472,7 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
     // chain with it.
     fs::remove_dir_all(two.state.join("timber/stores/timber_local")).unwrap();
     let unrebuilt = status(&two.bind_a(For::Status), &two.a.path);
-    assert_eq!(unrebuilt["value"]["published"]["answer"], "absent");
+    assert_eq!(unrebuilt["value"]["published"]["error"]["kind"], "absent");
     assert_eq!(
         channel(&unrebuilt, "rc")["at"]["value"]["state"],
         "empty",

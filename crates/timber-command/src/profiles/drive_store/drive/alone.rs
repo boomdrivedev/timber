@@ -137,6 +137,10 @@ impl DriveStore for Alone {
         self.with_drive_store(|drive_store| drive_store.refusals())
     }
 
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.with_drive_store(|drive_store| drive_store.taken(repository))
+    }
+
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.with_drive_store(|drive_store| drive_store.policies())
     }

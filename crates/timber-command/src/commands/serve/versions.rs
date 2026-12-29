@@ -282,9 +282,9 @@ mod tests {
         LandingOp, StoreOp, Times,
     };
     use timber_seams::{
-        AgentRules, Approvers, Audience, ChannelId, ChannelName, Claim, ClaimKind,
-        DeclaredInstallation, Envelope, InstallationName, InstallationReport, NamedSigner, Record,
-        Required, Revision, Signer as _, SignerId, Store, Stores, Version,
+        AgentRules, Approvers, Audience, ChannelId, ChannelName, ClaimKind, DeclaredInstallation,
+        Envelope, InstallationName, InstallationReport, NamedSigner, Record, Required, Revision,
+        Signer as _, SignerId, Store, Stores, Version,
     };
 
     use super::super::drive_store::tests::attached;
@@ -335,11 +335,17 @@ mod tests {
             branch: Branch::new("main"),
             index: index(n),
             store: Source::new(Seam::Store, store),
-            notes: notes.map(|commits| Noted {
-                last: None,
-                commits: commits.iter().map(|&c| c.clone()).collect(),
+            notes: notes.map(|commits| timber_seams::VersionNotes {
+                from: Noted {
+                    last: None,
+                    commits: commits.iter().map(|&c| c.clone()).collect(),
+                },
+                text: "notes\n".into(),
+                cut: false,
+                digest: Digest::of(b"notes"),
             }),
             link: None,
+            outputs: vec![],
         })
     }
 
@@ -367,6 +373,10 @@ mod tests {
 
         fn open_for(&self, store: &Source, of: &RepositoryName) -> SeamResult<Box<dyn Store>> {
             self.stores.open_for(store, of)
+        }
+
+        fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+            self.stores.cache_of(store)
         }
     }
 
@@ -401,7 +411,7 @@ mod tests {
                 Audience::Channel(next()),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: None,
+                    promotes_from: None,
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![]),
                 },
@@ -744,13 +754,7 @@ mod tests {
         };
         let theirs = FakeSigner::new();
         theirs.hold(&deployer);
-        let claim = Claim {
-            subject: index(2),
-            kind: ClaimKind::Report,
-            revision: app.head().clone(),
-            build: None,
-            body: serde_json::to_value(&report).unwrap(),
-        };
+        let claim = report.claim(app.head().clone());
         let envelope = theirs.sign(&claim, &deployer).unwrap();
         app.fakes.store.attach(&index(2), &envelope).unwrap();
         hosting.record(
@@ -771,7 +775,7 @@ mod tests {
             json!({ "answer": "ok", "value": [{
                 "installation": "site",
                 "converged_at": "2026-12-05T14:02:11Z",
-                "at": AT + 100,
+                "reported_at": crate::render::utc(AT + 100),
             }] }),
             "{answer}"
         );

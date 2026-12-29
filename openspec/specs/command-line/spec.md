@@ -24,14 +24,22 @@ version, a digest, a signer or a channel of its own (56, core.31).
 
 ### Requirement: Every answer is readable by a program on request
 
-Each command SHALL print, with `--json`, its answer as one JSON document
-naming which of the four answers it is and, for an answer, the digests,
-versions and claims in the statement's words (57).
+Each command SHALL print, with `--json`, its answer as one JSON document:
+for an answer, `answer` `"ok"` and `value`, with the digests, versions and
+claims in the statement's words (57); otherwise `error`, one object whose
+`kind` is `absent`, `refused` or `unreadable`, and no `answer`
+(`every-tool-prints-an-error-in-one-json-form`). A part, a row or an entry
+that is answered on its own SHALL take the same two forms.
 
 #### Scenario: A refusal as JSON
 
 - **WHEN** a publish of a revision not landed is asked with `--json`
-- **THEN** the output is one JSON document saying refused, naming the branch, the revision and the landing as the source
+- **THEN** the output is one JSON document whose `error` has the `kind` `refused` and names the branch, the revision and the landing as the source, and it holds no `answer`
+
+#### Scenario: One part that cannot be read
+
+- **WHEN** `timber status --json` answers, and the chain of `beta` is unreadable with the words `connection reset`
+- **THEN** the document's `answer` is `ok`, the `at` of `beta` holds an `error` of the `kind` `unreadable` with those words, and every other channel's `at` holds `answer` `ok`
 
 ### Requirement: Absent, refused and unreadable are three exits
 
@@ -387,16 +395,16 @@ SHALL exit 2 naming the argument, with the core not asked.
 
 `timber push <folder>` SHALL take an argument that is an absolute path as
 a folder, never a revision, and `--json`; it SHALL ask no landing, and
-SHALL exit 0 only when every file of the folder is held. Any file not
-held, absent among them, SHALL give the exit code of its answer. Without
-`--json`, why a file is not held SHALL be printed on standard error,
-which the merge queue gives as the run's outcome
+SHALL exit 0 only when every file of the folder is held, the signed result
+among them. The first file not held SHALL give the exit code of its
+answer. Without `--json`, why it is not held SHALL be printed on standard
+error, which the merge queue gives as the run's outcome
 (`a-run-ends-with-the-push-of-its-cache-entries@62a8b66bb680`).
 
 #### Scenario: One file of two refused
 
-- **WHEN** `timber push /srv/run/files` runs over two archives and the store refuses one
-- **THEN** the other is written and the exit is 1, and a second run writes the one that was refused and exits 0
+- **WHEN** `timber push /srv/run/files` runs over two archives and a signed result, and the store refuses the second archive
+- **THEN** standard error names that archive with the store's words, the exit is 1 and no result is written, and a second run writes the archive and the result and exits 0
 
 #### Scenario: An empty folder
 
@@ -486,9 +494,9 @@ form, and the record's part SHALL still answer. Status SHALL exit 0
 whenever it answers, each part carrying its own answer, and exit with
 the code of its answer only where it cannot read the repository at all.
 
-#### Scenario: A ledger that cannot be bound
+#### Scenario: A bindings file that cannot be read
 
-- **WHEN** `timber status --json` runs on a host whose bindings file names a `[ledger]` that cannot be bound, in a repository whose host record holds one entry
+- **WHEN** `timber status --json` runs on a host whose bindings file names a table that the file does not bind, in a repository whose host record holds one entry
 - **THEN** the channels' part is that binding's answer, the record's part names the entry, and the exit is 0
 
 ### Requirement: A default that cannot be made binds nothing
@@ -605,9 +613,10 @@ answer as it counts a layout's (57).
 
 `timber prune [revision] [--branch <name>] [--json]` SHALL ask the core
 to prune at the revision, by default the local branch's head, with the
-host's clock as the moment. Its text SHALL name the keeping time and
-each entry's answer, `--json` SHALL print the answer as one document,
-and its exit SHALL be the worst of the entries' answers (145, 57).
+host's clock as the moment. Its text SHALL name the keeping time, each
+branch's newest landing and each entry's answer, `--json` SHALL print
+the answer as one document, and its exit SHALL be the worst of the
+entries' answers (145, 57).
 
 #### Scenario: The text of a prune
 
@@ -618,6 +627,11 @@ and its exit SHALL be the worst of the entries' answers (145, 57).
 
 - **WHEN** one entry is answered unreadable and the rest are removed
 - **THEN** the exit is unreadable's, and the JSON answer carries each entry's answer
+
+#### Scenario: An entry a newest landing names
+
+- **WHEN** prune keeps an entry that the newest landing of `bolt/x` names
+- **THEN** the text names `bolt/x` at its newest revision, and the entry kept, named by `bolt/x`, and the exit is 0
 
 ### Requirement: Policy shows how long cache entries are kept
 
@@ -1097,22 +1111,45 @@ source's own words, and exit as that answer does.
 
 ### Requirement: Init actions' answer is readable by a program
 
-With `--json`, `timber init actions` SHALL print one JSON document
-naming which of the four answers it is: for an answer, the file's path,
+With `--json`, `timber init actions` SHALL print one JSON document,
+an answer or an `error`: for an answer, the file's path,
 whether it was written or left as timber writes it, and each
 installation applied in CI with the credentials its store holds; for a
 refusal, its words, a file left as it is naming its path and the line it
-is left for.
+is left for. For a file left, its `next` and its words SHALL name the
+command that writes the file asked for, with the branch as it was asked.
 
 #### Scenario: A written file as JSON
 
 - **WHEN** `timber init actions --json` writes the file for a policy whose installation `cache-darwin` applied in CI names `CACHIX_BOOMDRIVE`
-- **THEN** it prints one JSON document naming ok, the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `CACHIX_BOOMDRIVE`
+- **THEN** it prints one JSON document whose `answer` is `ok`, with the path `.github/workflows/timber.yml`, that it was written, and `cache-darwin` with `CACHIX_BOOMDRIVE`
 
 #### Scenario: A file left as JSON
 
 - **WHEN** `timber init actions --json` leaves a file that differs at its line 3
-- **THEN** it prints one JSON document naming refused, the path, and line 3 with what it holds and what timber writes there, and exits 1
+- **THEN** it prints one JSON document whose `error` has the `kind` `refused`, the `next` `["timber init actions --force"]`, and `left` with the path, and line 3 with what it holds and what timber writes there, and exits 1
+
+#### Scenario: A file left for another branch
+
+- **WHEN** `timber init actions --branch trunk` leaves a file that differs, with `--json` and without
+- **THEN** `next` is `["timber init actions --branch=trunk --force"]`, the text names that command, and running it writes the file that `timber init actions --branch trunk` writes where there is none
+
+#### Scenario: A file left for a branch whose name starts with a dash
+
+- **WHEN** `timber init actions --branch=-x` leaves a file that differs
+- **THEN** `next` is `["timber init actions --branch=-x --force"]`, and running it writes the file that `timber init actions --branch=-x` writes where there is none
+
+### Requirement: Publish prints the cache entries it carried
+
+`timber publish`'s text SHALL name, where its store moved, the store
+left, the store bound and how many entries it carried and found held
+already, with a line for each entry the store left did not hold, and
+its `--json` SHALL carry the move as `moved` (57).
+
+#### Scenario: The text of a carry
+
+- **WHEN** a publish carries two entries and one is not held in the store left
+- **THEN** the text names both stores, two entries carried, and the build identity the store left did not hold
 
 ### Requirement: Init sets up each installation
 
@@ -1322,6 +1359,22 @@ the revision the claims were read at, and `--json` SHALL carry it as
 - **WHEN** `timber verify 0.2.0` runs, and `0.2.0`'s landing names `4f2a9c1` as its judging revision
 - **THEN** the first line says the policy for acceptance was read at `4f2a9c1`, and with `--json` `policy_at` is `4f2a9c1`
 
+### Requirement: Push says the hash of the signed result
+
+`timber push <folder>` SHALL answer, where it wrote or found the signed
+result, the SHA-256 of its bytes, in a line of its own and as `result` in
+the JSON: the hash that a landing commit names it by.
+
+#### Scenario: The result in the answer
+
+- **WHEN** `timber push /srv/run/files --json` pushes one archive and a signed result
+- **THEN** `entries` has the archive alone, and `result` has the SHA-256 of `signed-result.json` and whether the store held it already
+
+#### Scenario: A folder with no result
+
+- **WHEN** the folder holds archives and no `signed-result.json`
+- **THEN** each is written, the JSON has no `result`, and the exit is 0
+
 ### Requirement: Apply names on standard error what a tool never took
 
 `timber apply` SHALL print one line on standard error for each state that a
@@ -1452,8 +1505,8 @@ SHALL not be asked.
 `timber policy --signed <path>` SHALL read the file at `path` as
 `timber promote --signed` reads one, and hand it to the core to record,
 taking `--branch`, `--drive` and `--json` beside it. It SHALL print the
-revision, the policy's digest, the person who signed and each channel
-that the signed policy counts for.
+revision, the policy's digest, the person who signed and each channel and
+each installation that the signed policy counts for.
 
 #### Scenario: A signed policy recorded
 
@@ -1522,3 +1575,216 @@ SHALL exit as a refusal.
 
 - **WHEN** `timber apply prod` runs, `prod` following `stable`, before that head is in the ledger
 - **THEN** it prints that the move waits for its store's head, and exits as a refusal
+
+### Requirement: Verify checks a proof with what it is given alone
+
+`timber verify --proof <file>` SHALL take `--policy-file`, `--policy
+channel:<name>`, `--repository` and `--component`, and SHALL not start without
+each of them. It MAY take `--from`, `--branch` and `--json`. It SHALL take no
+version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
+
+#### Scenario: No repository
+
+- **WHEN** `timber verify --proof <file>` is run with no `--repository`
+- **THEN** it exits 2 naming `--repository`, and the file is not read
+
+#### Scenario: An audience that is no channel
+
+- **WHEN** it is run with `--policy acceptance`, or with no `--policy`
+- **THEN** it exits 2, saying that a proof is checked for a channel
+
+#### Scenario: A repository that is no address
+
+- **WHEN** it is run with `--repository acme/shop`
+- **THEN** it exits 2, showing the form `https://<host>/<path>`
+
+#### Scenario: Another way to write the address
+
+- **WHEN** it is run with `--repository https://github.com/acme/shop.git`
+- **THEN** it answers as for `https://github.com/acme/shop`
+
+### Requirement: Verify of a proof exits 0 only where all of it counts
+
+`timber verify --proof` SHALL exit 0 where the last move counts and nothing is
+not checked, 1 where a check is refused or a claim or the last move is not
+checked, 3 where the proof or the policy file cannot be read, and 4 where
+either is absent (58).
+
+#### Scenario: A soak that no file shows
+
+- **WHEN** everything but a soak counts
+- **THEN** it exits 1, and its text names the soak as not checked
+
+#### Scenario: A file that is no proof
+
+- **WHEN** the file is no JSON
+- **THEN** it exits 3 naming the file
+
+### Requirement: Verify of a proof says each answer apart
+
+The text SHALL have a line for the index, each claim, each move and each thing
+not checked. In the JSON, `counts`, `refused` and `not_checked` SHALL be three
+values of `answer`, so no reader takes one for another (57).
+
+#### Scenario: Three answers in the JSON
+
+- **WHEN** one claim counts, one is refused and one asks what no file can show
+- **THEN** `--json` gives the three `answer` values `counts`, `refused` and `not_checked`, with the reason beside each of the last two
+
+### Requirement: An error's message is the reason in timber's words and the source's
+
+`message` SHALL be the reason for a person: timber's own words, then on a
+new line the words of the store, the signer,
+the registry or other source that answered, unchanged, where it gave any
+(`absent-refused-and-unreadable-are-three-answers`). Where the drive's store
+could not record a refusal, `message` SHALL say so last, with the store's
+words.
+
+#### Scenario: A store's words
+
+- **WHEN** a verify is asked with `--json` while the store cannot be read, and the store says `connection refused`
+- **THEN** `message` names the store and what could not be read, and its next line is `connection refused`
+
+#### Scenario: The same reason in text
+
+- **WHEN** a publish of a revision not landed is asked with `--json` and without
+- **THEN** `message` is the text that the command prints without `--json`, before the line that names the drive
+
+### Requirement: An error names the commands that help
+
+`next` SHALL be a list of commands, each written as a person types it. It
+SHALL name `timber policy` where the policy declares no such channel or
+installation, or says who may sign, and `timber status` where a channel is
+not at the version that the question expected. It SHALL be empty where timber
+knows no command that helps.
+
+#### Scenario: A channel that the policy does not declare
+
+- **WHEN** `timber promote 0.2.0 --to stabel --json` is asked, and the policy declares no `stabel`
+- **THEN** `kind` is `absent` and `next` is `["timber policy"]`
+
+#### Scenario: No command helps
+
+- **WHEN** a verify is asked with `--json` while the store cannot be read
+- **THEN** `next` is `[]`
+
+### Requirement: An error's further members stand beside its message
+
+An `error` SHALL hold, beside `kind`, `message` and `next`, its `source`,
+with `what` for an absence or an unreadable answer and `why` for a refusal,
+and `said` and `unrecorded` where there are any. What one command adds to an
+error SHALL stand in `error` too: `file`, `entry` and `claim` of a rule that
+`timber check` refuses, and `left` of `timber init actions`.
+
+#### Scenario: A program tells one refusal from another
+
+- **WHEN** a publish of a revision not landed is asked with `--json`
+- **THEN** `error` holds the `source` with the seam `landing`, and a `why` whose one key is `not_landed`, with the branch and the revision
+
+#### Scenario: A broken rule of timber check
+
+- **WHEN** `timber check --json` refuses one rule of a release
+- **THEN** the refusal's `error` holds `file`, `entry` and `claim` beside its `kind`, `message` and `next`
+
+### Requirement: A command line that does not read prints its usage as text
+
+Where timber cannot read its arguments, it SHALL print what is wrong and the
+command's usage as text on standard error, print nothing on standard output,
+and exit 2, with `--json` among the arguments too.
+
+#### Scenario: An unknown argument beside --json
+
+- **WHEN** the built binary runs `timber status --json --colour`
+- **THEN** standard error names `--colour` and the usage as text, standard output is empty, and it exits 2
+
+### Requirement: Each time in an answer is text in UTC
+
+Each time that `--json` prints SHALL be RFC 3339 text in UTC, in a field
+whose name ends in `_at`, and so SHALL each time of the serving process's
+JSON (`a-recorded-time-is-rfc-3339-in-a-field-named-at`). A signed claim, a
+statement to sign and an entry of the trust domain's ledger SHALL be given in
+the form in which they are signed, whose own time is text in `at`.
+
+#### Scenario: A move in status
+
+- **WHEN** `timber status --json` answers `beta` moved at 2026-01-01T00:00:02Z
+- **THEN** the promotion at `beta`'s head holds `moved_at` `2026-01-01T00:00:02Z` and no `at`, and the answer's `asked_at` is text in UTC
+
+#### Scenario: A cache entry kept
+
+- **WHEN** `timber prune --json` keeps an entry pushed at 2026-01-01T00:00:00Z for thirty days
+- **THEN** its value holds `pushed_at` `2026-01-01T00:00:00Z` and `expires_at` `2026-01-31T00:00:00Z`
+
+#### Scenario: A move to sign
+
+- **WHEN** `timber promote 0.2.0 --to stable --json` answers with a move for a member to sign
+- **THEN** its `promotion` holds `moved_at` as text, and the `payload` of its `statement` holds the claim with the same time as text in `at`, as the claim is signed
+
+### Requirement: A keeping time is shown as a whole number and one unit
+
+The text of `timber policy` and of `timber prune` SHALL show the keeping
+time as a whole number and the largest of `d`, `h`, `m` and `s` that
+holds it whole, so what a person reads is what the policy file takes.
+
+#### Scenario: Thirty days
+
+- **WHEN** `timber policy` runs where the file writes no keeping time
+- **THEN** its text says that cache entries are kept `30d` from their push, given
+
+#### Scenario: A day and a half
+
+- **WHEN** `timber prune` runs where the file writes `expire_after = "36h"`
+- **THEN** its text says that cache entries are kept `36h` from their push, written
+
+### Requirement: The text of a prune says why each entry stays
+
+The text of `timber prune` SHALL name, for an entry that a recent landing
+alone names, that landing's revision, and for one pushed again since it was
+listed, its new moment. It SHALL have a line for each lost result with its
+check, its system, its hash and the landing that names it. None of these
+SHALL change the exit, and `--json` SHALL carry each (57).
+
+#### Scenario: An entry that a recent landing names
+
+- **WHEN** prune keeps a file that only the landing `1a2d` of ten days ago names
+- **THEN** its line says that it is kept, named by the landing `1a2d`, and the exit is 0
+
+#### Scenario: An entry pushed again
+
+- **WHEN** an entry was pushed again between the listing and its removal
+- **THEN** its line says that it is kept, pushed again, with the moment, and the exit is 0
+
+#### Scenario: A lost result
+
+- **WHEN** a landing names a result that the store lacks
+- **THEN** a line names the check, the system, the hash and the landing, the JSON holds the same under `lost`, and the exit is 0
+
+### Requirement: The text of a prune says each line that cannot be read
+
+The text of `timber prune` SHALL have a line for each line of a landing that
+prune answers as one that cannot be read, with the landing and the line, its
+control characters escaped, and SHALL say of one in a form that is not known
+that no signed result is removed for it. A signed result kept for it SHALL
+name that landing. Neither SHALL change the exit, and `--json` SHALL carry
+each, the lines under `unread` (57).
+
+#### Scenario: A form that is not known
+
+- **WHEN** the landing `1a2d` has a line in a form that is not known, and a signed result is past its time
+- **THEN** one line names `1a2d` and the line and says that no signed result is removed, the result's line says that it is kept since `1a2d` may name it, and the exit is 0
+
+#### Scenario: A broken line
+
+- **WHEN** the landing `0b1c` has a plainly broken line
+- **THEN** a line names `0b1c` and the line and says that it names no signed result, and the exit is 0
+
+### Requirement: A prune in a clone that is not whole exits refused
+
+`timber prune` in a clone that is shallow, partial or without a branch of
+its remote SHALL exit as a refusal does, and its words SHALL say what the
+clone lacks and how to make it whole (57).
+
+#### Scenario: A shallow clone
+
+- **WHEN** `timber prune` runs in a clone made with a depth of one
+- **THEN** it exits 1, says that the clone is shallow and names `git fetch --unshallow`, and every entry is still in the store

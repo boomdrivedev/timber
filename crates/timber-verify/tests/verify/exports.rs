@@ -20,10 +20,11 @@ use serde_json::{json, Value};
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_seams::{
-    canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
+    Address, Branch, Claim, ClaimKind, ComponentName, Digest, Envelope, Origin, Revision,
+    Signature, SignerId, IN_TOTO,
 };
-use timber_verify::events::{self as store, v1, v2};
-use timber_verify::export::{chain_of, Document, Event, HEADS_DOMAIN};
+use timber_verify::events::{self as store, v1};
+use timber_verify::export::{chain_of, document_text, Document, Event, HEADS_DOMAIN};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 
 /// The moment of every case, the one the `timber` crate's unit tests read
@@ -142,14 +143,17 @@ fn noted(number: u64) -> Event {
     }
 }
 
-/// A claim of `kind` about `index`.
+/// A claim of `kind` about `index`, of `acme/app`.
 fn claim(kind: ClaimKind, index: &Digest) -> Claim {
     Claim {
         subject: index.clone(),
         kind,
         revision: Revision::new("4f2a9c1"),
         build: None,
-        body: json!({ "channel": "stable" }),
+        body: json!({
+            "repository": "https://github.com/acme/app",
+            "channel": "stable",
+        }),
     }
 }
 
@@ -193,14 +197,17 @@ fn as_written(number: u64, written: impl Into<store::Event>) -> Event {
 fn apply_started(number: u64, index: &Digest) -> Event {
     as_written(
         number,
-        v2::ApplyStarted {
+        v1::ApplyStarted {
+            asked: None,
             at: AT.into(),
-            by: v2::ApplyStartedBy::Cloud,
-            channel: v2::Channel("stable".into()),
-            component: v2::Component("lib".into()),
-            index: v2::Digest(index.to_string()),
-            installation: v2::Installation("production".into()),
-            repository: v2::Repository("acme/app".into()),
+            by: v1::ApplyStartedBy::Cloud,
+            channel: v1::Channel("stable".into()),
+            component: v1::Component("lib".into()),
+            id: v1::Start("0194f3c2-7a10-7c3e-9b52-3d6f1a2b4c5d".into()),
+            index: v1::Digest(index.to_string()),
+            installation: v1::Installation("production".into()),
+            replaces: None,
+            repository: v1::Repository("acme/app".into()),
             try_: 1,
             wait_until: AT.into(),
         },
@@ -209,16 +216,21 @@ fn apply_started(number: u64, index: &Digest) -> Event {
 
 /// The promotion of `stable` to `index` by `envelope`, as event `number`.
 fn promoted(number: u64, index: &Digest, envelope: &Envelope) -> Event {
+    promoted_in("acme/app", number, index, envelope)
+}
+
+/// [`promoted`], an event of the repository `of`.
+fn promoted_in(of: &str, number: u64, index: &Digest, envelope: &Envelope) -> Event {
     as_written(
         number,
         v1::Promoted {
             channel: v1::Channel("stable".into()),
             component: v1::Component("lib".into()),
             digest: v1::Digest(envelope.digest().to_string()),
-            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            envelope: v1::Envelope(envelope.to_string()),
             index: v1::Digest(index.to_string()),
             predecessor: None,
-            repository: v1::Repository("acme/app".into()),
+            repository: v1::Repository(of.into()),
         },
     )
 }
@@ -232,7 +244,7 @@ fn reported(number: u64, index: &Digest, envelope: &Envelope) -> Event {
             channel: v1::Channel("stable".into()),
             component: v1::Component("lib".into()),
             digest: v1::Digest(envelope.digest().to_string()),
-            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            envelope: v1::Envelope(envelope.to_string()),
             index: v1::Digest(index.to_string()),
             installation: v1::Installation("production".into()),
             repository: v1::Repository("acme/app".into()),
@@ -270,22 +282,15 @@ fn document(
     document
 }
 
-/// `document` as its file holds it.
-fn text(document: &Document) -> String {
-    let mut text = serde_json::to_string_pretty(document).unwrap();
-    text.push('\n');
-    text
-}
-
 /// The keys every case is made with, made in memory for one write.
-struct Keys {
+pub struct Keys {
     stage: ed25519_dalek::SigningKey,
     stranger: ed25519_dalek::SigningKey,
     ops: PrivateKey,
 }
 
 impl Keys {
-    fn new() -> Keys {
+    pub fn new() -> Keys {
         Keys {
             stage: stage_key(),
             stranger: stage_key(),
@@ -342,7 +347,7 @@ impl Keys {
 /// builds alike.
 fn public_good() -> Envelope {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../timber/tests/keyless/public_good_attestation.sigstore.json");
+        .join("../timber-command/tests/keyless/public_good_attestation.sigstore.json");
     let bundle: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     let dsse = &bundle["dsseEnvelope"];
     let decode = |field: &Value| STANDARD.decode(field.as_str().unwrap()).unwrap();
@@ -376,9 +381,82 @@ fn write_case(name: &str, documents: &[(&str, String)], trust: &str) {
     fs::write(case.join("answer.json"), answer).unwrap();
 }
 
+/// The case whose moves are of `acme/shop` before and after it became
+/// `acme/store`: one of the repository and one of its new name, each of which
+/// holds; and one of another repository and one that says that there is no
+/// address, each of which fails.
+const NAMES: &str = "names-of-a-repository";
+
+/// [`NAMES`], written.
+pub fn write_names(keys: &Keys) {
+    let index = Digest::of(b"an index");
+    let at = |address: &str| Origin {
+        address: Address::parse(address),
+        branch: Some(Branch::new("main")),
+    };
+    let shop = at("https://github.com/acme/shop");
+    let store = at("https://github.com/acme/store");
+    let site = at("https://github.com/acme/site");
+    let moves = [
+        ("acme/shop", &shop),
+        ("acme/shop", &site),
+        ("acme/shop", &Origin::NONE),
+        ("acme/store", &store),
+    ];
+    let mut events = vec![apply_started(1, &index)];
+    for ((of, origin), at) in moves.into_iter().zip(0..) {
+        // Each at a moment of its own, so no two are one envelope.
+        let mut moved = claim(ClaimKind::Promotion, &index);
+        moved.body["at"] = json!(timber_seams::utc(1_796_000_000 + at));
+        let moved = moved.naming(origin, Some(&ComponentName::new("lib")));
+        let signed = host_signed(&moved, &keys.ops, "ops");
+        events.push(promoted_in(of, events.len() as u64 + 1, &index, &signed));
+    }
+    let size = events.len() as u64;
+    let named = document("timber_d1", "TimberStore", events, &[(size, &keys.stage)]);
+    write_case(
+        NAMES,
+        &[("timber_d1.json", document_text(&named))],
+        &keys.trust("", ""),
+    );
+}
+
+/// Each step of [`NAMES`]'s example, as its answer has it: that of a move
+/// that names the event's repository and that of one that names its new name
+/// hold, and each other fails naming the event's.
+#[test]
+fn names_of_each_step_are_its_events() {
+    let answer = fs::read_to_string(cases_folder().join(NAMES).join("answer.json")).unwrap();
+    let answer: Value = serde_json::from_str(&answer).unwrap();
+    let steps = &answer["value"]["stores"][0]["value"]["steps"]["checked"];
+    let steps: Vec<(u64, &str, &str)> = steps
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            (
+                step["event"].as_u64().unwrap(),
+                step["answer"].as_str().unwrap(),
+                step["why"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let answers: Vec<(u64, &str)> = steps.iter().map(|(at, is, _)| (*at, *is)).collect();
+    assert_eq!(
+        answers,
+        [(2, "holds"), (3, "fails"), (4, "fails"), (5, "holds")]
+    );
+    assert!(steps[2].2.contains("no address"), "{}", steps[2].2);
+    for named in ["https://github.com/acme/site", "acme/shop"] {
+        assert!(steps[1].2.contains(named), "{}", steps[1].2);
+    }
+    assert_eq!(answer["value"]["holds"], false);
+}
+
 /// Every case, written again from keys made in memory now.
 fn write_every_case() {
     let keys = Keys::new();
+    write_names(&keys);
     let trust = keys.trust("", "");
 
     // An export that holds: timber's store and Boom's, every check holding.
@@ -391,8 +469,8 @@ fn write_every_case() {
     write_case(
         "holds",
         &[
-            ("timber_d1.json", text(&holds)),
-            ("boom_d1.json", text(&keys.boom())),
+            ("timber_d1.json", document_text(&holds)),
+            ("boom_d1.json", document_text(&keys.boom())),
         ],
         &trust,
     );
@@ -406,7 +484,7 @@ fn write_every_case() {
     );
     write_case(
         "head-of-another-key",
-        &[("timber_d1.json", text(&another))],
+        &[("timber_d1.json", document_text(&another))],
         &trust,
     );
 
@@ -420,7 +498,7 @@ fn write_every_case() {
     changed.events[3].args["try"] = json!(2);
     write_case(
         "event-changed-after-its-head",
-        &[("timber_d1.json", text(&changed))],
+        &[("timber_d1.json", document_text(&changed))],
         &trust,
     );
 
@@ -433,7 +511,7 @@ fn write_every_case() {
     );
     write_case(
         "unproved-head",
-        &[("timber_d1.json", text(&unproved))],
+        &[("timber_d1.json", document_text(&unproved))],
         &trust,
     );
 
@@ -442,7 +520,21 @@ fn write_every_case() {
         "unreadable-document",
         &[
             ("timber_d1.json", "no JSON\n".to_string()),
-            ("boom_d1.json", text(&keys.boom())),
+            ("boom_d1.json", document_text(&keys.boom())),
+        ],
+        &trust,
+    );
+
+    // A document of a later format, beside one that reads.
+    let newer = json!({ "format": "boomdrive-export/2", "store": "timber_d1", "anchors": [] });
+    write_case(
+        "newer-format",
+        &[
+            (
+                "timber_d1.json",
+                format!("{}\n", serde_json::to_string_pretty(&newer).unwrap()),
+            ),
+            ("boom_d1.json", document_text(&keys.boom())),
         ],
         &trust,
     );
@@ -450,7 +542,7 @@ fn write_every_case() {
     // A signer whose listing's valid-before is before the moment.
     write_case(
         "lapsed-signer",
-        &[("timber_d1.json", text(&holds))],
+        &[("timber_d1.json", document_text(&holds))],
         &keys.trust("valid-before=\\\"20260101Z\\\" ", ""),
     );
 
@@ -469,7 +561,7 @@ fn write_every_case() {
     );
     write_case(
         "workflow-identity",
-        &[("timber_d1.json", text(&workflow))],
+        &[("timber_d1.json", document_text(&workflow))],
         &keys.trust(
             "",
             "\n[signers.ci]\nworkflow = \"https://github.com/prefix-dev/sigstore-example/.github/workflows/action.yaml@refs/heads/main\"\nkinds = [\"promotion\"]\n",
@@ -479,7 +571,7 @@ fn write_every_case() {
     // A trusted root whose [sigstore] names the files of an instance.
     write_case(
         "sigstore-in-files",
-        &[("timber_d1.json", text(&holds))],
+        &[("timber_d1.json", document_text(&holds))],
         &keys.trust(
             "",
             "\n[sigstore]\nroot = \"/etc/timber/sigstore/trusted_root.json\"\nsigning = \"/etc/timber/sigstore/signing_config.json\"\n",

@@ -53,7 +53,7 @@ which no person keeps. A person signs their own move with their own key,
 a touch each time with a passkey or a security key, and no host's key
 stands for them. Every host binds the profile of a person's key,
 verify-only and last, and no `[signing]` names a person. There is no
-gate and no accepting signer: timber signs no acceptance.
+gate and no accepting signer.
 
 ## What a signer may claim
 
@@ -167,14 +167,12 @@ The key `check` is written on those two kinds alone. `check` is no kind a
 signer claims: written in a `kinds`, it is unreadable naming the signer's
 table.
 
-`acceptance` is no kind a signer claims, and
-no `require` names it: each check of a move works out from a version's
-claims whether it carries every claim `[acceptance]` requires at the
-revision whose gate judged the version's merge, each counted through its
-signer as the merged head lists it, and
-`acceptance` written in a `kinds` or a `require` is unreadable naming
-its table. An acceptance a store still holds from before stays readable
-as made and counts for no check.
+No signer claims that a version meets `[acceptance]`: each check of a move
+works out from a version's claims whether it carries every claim
+`[acceptance]` requires at the revision whose gate judged the version's
+merge, each counted through its signer as the merged head lists it. A word
+that is no kind, `acceptance` among them, written in a `kinds` or a `require`
+is unreadable naming its table.
 
 A channel's **promoters** sign the policy's move of it, `timber follow`,
 which a host that signs as one of them runs after a publish: for a given channel, or one
@@ -271,6 +269,85 @@ so before it is appended:
 `timber follow` verifies its own signed move, and `timber promote
 --signed` the person's move it is given, as an apply would, and a move
 no apply would count appends nothing.
+
+### What each claim names
+
+One key can sign for many repositories. So each claim that timber signs
+names the repository it is for, by its address, and the component it is
+about. A claim that names another repository or another component than the
+one it is read for counts for nothing, though a listed key signed it.
+
+| Claim | Names its repository in | Names its component in |
+| --- | --- | --- |
+| a build record, the notes' record | the `uri` of the dependency `source` | the external parameter `component` |
+| a link | the `uri` of the material `source` | that material's annotation `component` |
+| a move, a report, a layout policy | the member `repository` | the member `component` |
+| a signed policy, a policy's landing | the member `repository` | none |
+| a fetch | `repository` is null: a kept public package is no repository's | none |
+
+A repository that declares no component has one, named `repository`.
+
+The host that signs reads the address from its own checkout: the landing's
+remote, as the checkout's git configuration writes it. timber writes it
+`https://<host>/<path>`, with no user, password or `.git`, so
+`git@github.com:acme/shop.git` and `https://github.com/acme/shop` are one
+address. A checkout with no remote, or with one at a path on the disk, has
+no address. Its claims say so: `repository` is null.
+
+The build record of an output of the component `web`, published from `main`
+of `acme/shop`, names both in its `buildDefinition`, where SLSA has its
+place for them:
+
+```json
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [{ "digest": { "sha256": "<the artifact's digest>" } }],
+  "predicateType": "https://slsa.dev/provenance/v1",
+  "predicate": {
+    "buildDefinition": {
+      "buildType": "https://timber.dev/build/output/v1",
+      "externalParameters": { "output": "web:package", "component": "web" },
+      "internalParameters": {
+        "ecosystem": "npm",
+        "name": "@acme/web",
+        "version": "1.4.0"
+      },
+      "resolvedDependencies": [
+        {
+          "name": "source",
+          "uri": "git+https://github.com/acme/shop@refs/heads/main",
+          "digest": { "gitCommit": "<the landed commit>" }
+        },
+        {
+          "name": "policy",
+          "digest": { "sha256": "<the policy file's digest>" }
+        }
+      ]
+    },
+    "runDetails": {
+      "builder": {
+        "id": "https://timber.dev/publish/v1",
+        "timber_executor": { "name": "main", "confined": false }
+      },
+      "metadata": { "invocationId": "<the build's identity>" }
+    }
+  }
+}
+```
+
+A build record is SLSA's provenance and a link is in-toto's, so a verifier of
+either reads them. A move, a report, a layout policy, a signed policy, a policy's
+landing and a fetch are of timber's own types,
+`https://timber.dev/claim/<kind>/v1`. [Claims](/claims/) gives each one, member by
+member.
+
+A build record of timber's or a link that names no repository counts for
+nothing. `timber verify` says beside a claim why its names count for
+nothing. [Self-hosting](/guides/self-hosting/#the-repository-that-each-claim-names)
+says what to do about each refusal.
+
+A result of the merge queue's and another builder's build record are no
+claims of timber's, and are held to no name.
 
 ### The installations a report counts for
 
@@ -488,22 +565,24 @@ move: the same key, the same namespace and the same envelope, over a
 statement of timber's own kind, `policy_change`, since the public
 catalogue holds none for a person's signature over a policy. Its
 subject is the digest of `.config/timber.toml` at the landed head, whose
-bytes hold each pinned domain, and its body names each root of that
+bytes hold each pinned domain, and its predicate names each root of that
 policy that is a file, by its name and path, with the file's digest:
 
 ```json
 {
   "_type": "https://in-toto.io/Statement/v1",
   "subject": [{ "digest": { "sha256": "<the policy file's digest>" } }],
-  "predicateType": "https://agentplot.github.io/timber/claim/policy_change/v1",
+  "predicateType": "https://timber.dev/claim/policy_change/v1",
   "predicate": {
+    "repository": "https://github.com/acme/shop",
     "revision": "<the landed head>",
-    "body": { "roots": [] }
+    "roots": []
   }
 }
 ```
 
-It names no channel and no moment, so one head gives one statement,
+It names the repository, but no channel and no moment, so one
+head gives one statement,
 and one signature counts for each channel whose counted approvers
 include its signer. `timber policy` shows each change that waits,
 beneath the channels: the head's revision, the policy's digest, what
@@ -535,7 +614,8 @@ first, when the change waits again. A person's move counts for good only
 where each signed policy that it rests on does too.
 
 A signed policy by a person who is no counted approver, one by a
-revoked key, one over other bytes, one where nothing waits, and a signed
+revoked key, one that names another repository or none, one
+over other bytes, one where nothing waits, and a signed
 move given in its place are refused, each recorded as a refusal of the
 act `policy`. So is one over a revision before a later landed revision
 that names again the counted approvers of any channel it would move,
@@ -607,9 +687,8 @@ repository names an instance of its own.
 
 Every host binds the workflow identity verify-only. verify reaches no
 service, the instance's included: it rebuilds Sigstore's bundle from the
-envelope and the signature's certificate and log entry, or, for a
-verdict of sluice's pool, takes the bundle the verdict carries whole, as
-sluice wrote it, where that bundle's envelope is the verdict's own, and
+envelope and the signature's certificate and log entry, for a claim of
+timber's and a verdict of sluice's pool alike, and
 tells it under the bound trusted root, the certificate chaining to a certificate
 authority the root names and naming the listed identity with GitHub
 Actions' token issuer, its certificate timestamp from a log the root
@@ -790,10 +869,9 @@ pins the domain by it. Every later entry counts only where each
 signature its rule asks verifies, in the namespace `timber-key`, a
 security key's with its touch.
 
-**A beta, to try alone.** The ledger holds an owner's key by its version
-4, which is a beta. Until version 4 is stable, a ledger that this build
-makes is for trying alone: pin its domain in no policy that others rely
-on.
+**A beta, to try alone.** The ledger's form is a beta. Until it is stable, a
+ledger that this build makes is for trying alone: pin its domain in no
+policy that others rely on.
 
 This computer holds the ledger's only copy, so back that folder up. If the
 ledger is gone, `timber init --key` makes no second one: it says which folder

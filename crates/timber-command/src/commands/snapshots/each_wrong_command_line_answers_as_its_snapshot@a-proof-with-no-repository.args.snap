@@ -1,0 +1,12 @@
+---
+source: crates/timber-command/src/commands/command_line.rs
+expression: parsed(&case)
+input_file: crates/timber-command/src/commands/wrong/a-proof-with-no-repository.args
+---
+timber verify --proof /srv/proof.json --policy-file /srv/policy.toml --policy channel:beta --component shop: exit 2
+error: the following required arguments were not provided:
+  --repository <ADDRESS>
+
+Usage: timber verify --proof <FILE> --policy-file <FILE> --repository <ADDRESS> --component <COMPONENT> --policy <POLICY> [VERSION]
+
+For more information, try '--help'.

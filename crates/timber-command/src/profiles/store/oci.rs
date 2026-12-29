@@ -14,12 +14,8 @@
 //! cache entry says when it was pushed
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 //!
-//! timber's own names in these forms stand in two sets,
-//! [`Names`]: it writes one of them, and reads each manifest by the set of
-//! the manifest's own type
-//! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+//! timber's own names in these forms are [`names`].
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -29,7 +25,7 @@ use timber_seams::{
     Name, SeamError, SeamResult, Source, Why, IN_TOTO,
 };
 use timber_verify::index::{self, ImageIndex, REVISION, VERSION};
-pub(super) use timber_verify::index::{Descriptor, Names, IMAGE_INDEX};
+pub(super) use timber_verify::index::{names, Descriptor, IMAGE_INDEX};
 
 pub(super) const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 /// An artifact's layer, and a blob a name names that no manifest entry
@@ -105,34 +101,16 @@ fn empty() -> Descriptor {
     }
 }
 
-/// Whether `artifact_type` is one of an artifact or an index of timber's,
-/// of either set of names; a cache manifest's is not.
+/// Whether `artifact_type` is one of an artifact or an index of timber's;
+/// a cache manifest's and an attestation's are not.
 pub(super) fn is_timbers(artifact_type: &str) -> bool {
-    Names::of_index(artifact_type).is_some() || of_artifact(artifact_type).is_some()
+    artifact_type == names::INDEX || names::is_artifact(artifact_type)
 }
 
-/// The set of names whose type of an artifact `artifact_type` is.
-fn of_artifact(artifact_type: &str) -> Option<&'static Names> {
-    Names::ALL
-        .into_iter()
-        .find(|names| names.is_artifact(artifact_type))
-}
-
-/// The set of names whose type of an attestation `envelope_type` is.
-pub(super) fn of_envelope(envelope_type: &str) -> Option<&'static Names> {
-    Names::ALL
-        .into_iter()
-        .find(|names| names.envelope == envelope_type)
-}
-
-/// The artifact type under `names` of an artifact of `ecosystem`, refused naming an
+/// The artifact type of an artifact of `ecosystem`, refused naming an
 /// ecosystem holding a character outside RFC 6838's restricted name
 /// characters, which no media type carries.
-pub(super) fn artifact_type(
-    ecosystem: &Ecosystem,
-    names: &Names,
-    source: &Source,
-) -> SeamResult<String> {
+pub(super) fn artifact_type(ecosystem: &Ecosystem, source: &Source) -> SeamResult<String> {
     let restricted = |c: char| c.is_ascii_alphanumeric() || "!#$&-^_.+".contains(c);
     match ecosystem.as_str().chars().find(|c| !restricted(*c)) {
         Some(c) => Err(SeamError::refused(
@@ -142,22 +120,21 @@ pub(super) fn artifact_type(
                 "the ecosystem `{ecosystem}` holds {c:?}, which a media type cannot carry"
             )),
         )),
-        None => Ok(names.artifact(ecosystem.as_str())),
+        None => Ok(names::artifact(ecosystem.as_str())),
     }
 }
 
-/// `manifest` in its OCI form under `names`, each digest it names described by the size
+/// `manifest` in its OCI form, each digest it names described by the size
 /// `size` answers: refused naming an ecosystem no media type carries, and
 /// absent naming the first digest `size` does not hold.
 pub(super) fn write(
     manifest: &Manifest,
-    names: &Names,
     source: &Source,
     size: &dyn Fn(&Digest) -> SeamResult<u64>,
 ) -> SeamResult<Written> {
     match manifest {
         Manifest::Artifact { meta, layers } => {
-            let artifact_type = artifact_type(meta.ecosystem(), names, source)?;
+            let artifact_type = artifact_type(meta.ecosystem(), source)?;
             let layers = layers
                 .iter()
                 .map(|digest| {
@@ -176,7 +153,7 @@ pub(super) fn write(
                 media_type: IMAGE_MANIFEST.into(),
                 artifact_type: artifact_type.clone(),
                 config: Descriptor {
-                    media_type: names.meta.into(),
+                    media_type: names::META.into(),
                     digest: Digest::of(&config),
                     size: config.len() as u64,
                     artifact_type: None,
@@ -196,7 +173,7 @@ pub(super) fn write(
             let types = index
                 .artifacts()
                 .iter()
-                .map(|a| artifact_type(a.meta.ecosystem(), names, source))
+                .map(|a| artifact_type(a.meta.ecosystem(), source))
                 .collect::<SeamResult<Vec<_>>>()?;
             let manifests = index
                 .artifacts()
@@ -209,48 +186,48 @@ pub(super) fn write(
                         size: size(&a.digest)?,
                         artifact_type: Some(artifact_type),
                         annotations: BTreeMap::from([
-                            (names.ecosystem.into(), a.meta.ecosystem().to_string()),
-                            (names.name.into(), a.meta.name().to_string()),
+                            (names::ECOSYSTEM.into(), a.meta.ecosystem().to_string()),
+                            (names::NAME.into(), a.meta.name().to_string()),
                             (VERSION.into(), a.meta.version().to_string()),
                         ]),
                     })
                 })
                 .collect::<SeamResult<Vec<_>>>()?;
             let mut annotations = BTreeMap::from([
-                (names.component.into(), index.component().to_string()),
+                (names::COMPONENT.into(), index.component().to_string()),
                 (VERSION.into(), index.version().to_string()),
             ]);
             if let Some(revision) = index.revision() {
                 annotations.insert(REVISION.into(), revision.to_string());
             }
             if let Some(repository) = index.repository() {
-                annotations.insert(names.repository.into(), repository.to_string());
+                annotations.insert(names::REPOSITORY.into(), repository.to_string());
             }
             if let Some(mark) = index.mark() {
-                annotations.insert(names.mark.into(), mark.to_string());
+                annotations.insert(names::MARK.into(), mark.to_string());
             }
             if let Some(previous) = index.previous() {
-                annotations.insert(names.previous.into(), previous.to_string());
+                annotations.insert(names::PREVIOUS.into(), previous.to_string());
             }
             if !index.causes().is_empty() {
-                annotations.insert(names.causes.into(), listed(index.causes()));
+                annotations.insert(names::CAUSES.into(), listed(index.causes()));
             }
             if !index.private().is_empty() {
-                annotations.insert(names.private.into(), listed(index.private()));
+                annotations.insert(names::PRIVATE.into(), listed(index.private()));
             }
             if let Some(breaking) = index.breaking() {
-                annotations.insert(names.breaking.into(), breaking.to_string());
+                annotations.insert(names::BREAKING.into(), breaking.to_string());
             }
             let bytes = canonical(&ImageIndex {
                 schema_version: 2,
                 media_type: IMAGE_INDEX.into(),
-                artifact_type: names.index.into(),
+                artifact_type: names::INDEX.into(),
                 manifests,
                 annotations,
             });
             Ok(Written {
                 media_type: IMAGE_INDEX,
-                artifact_type: names.index.into(),
+                artifact_type: names::INDEX.into(),
                 bytes,
                 config: None,
             })
@@ -258,10 +235,8 @@ pub(super) fn write(
     }
 }
 
-/// `manifest` in the form whose bytes are `digest`'s, under one set of
-/// names or the other, the size of each digest it names asked once; refused
-/// naming `digest` and the digest it has under the names that timber writes
-/// where neither form has it
+/// `manifest` in the form whose bytes are `digest`'s; refused naming
+/// `digest` and the digest that the form has where they differ
 /// (bytes-are-written-only-under-their-own-digest).
 pub(super) fn write_at(
     manifest: &Manifest,
@@ -269,23 +244,10 @@ pub(super) fn write_at(
     source: &Source,
     size: &dyn Fn(&Digest) -> SeamResult<u64>,
 ) -> SeamResult<Written> {
-    let asked = RefCell::new(BTreeMap::new());
-    let size = |named: &Digest| {
-        if let Some(size) = asked.borrow().get(named) {
-            return Ok(*size);
-        }
-        let size = size(named)?;
-        asked.borrow_mut().insert(named.clone(), size);
-        Ok(size)
-    };
-    let ours = write(manifest, &Names::BEFORE, source, &size)?;
-    let answered = Digest::of(&ours.bytes);
+    let written = write(manifest, source, size)?;
+    let answered = Digest::of(&written.bytes);
     if answered == *digest {
-        return Ok(ours);
-    }
-    let other = write(manifest, &Names::TIMBER, source, &size)?;
-    if Digest::of(&other.bytes) == *digest {
-        return Ok(other);
+        return Ok(written);
     }
     Err(SeamError::refused(
         source,
@@ -299,23 +261,24 @@ pub(super) fn write_at(
 
 /// What `bytes`, written as `media_type`, say: an artifact's config and
 /// layers, or an index rebuilt from its descriptors' annotations without
-/// opening an artifact, by the set of names of the manifest's own type;
-/// the parser's or timber's words when they hold no manifest of this form.
+/// opening an artifact; the parser's or timber's words when they hold no
+/// manifest of this form.
 pub(super) fn read(media_type: &str, bytes: &[u8]) -> Result<Read, String> {
     match media_type {
         IMAGE_MANIFEST => {
             let manifest: ImageManifest =
                 serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-            let Some(names) = of_artifact(&manifest.artifact_type) else {
+            if !names::is_artifact(&manifest.artifact_type) {
                 return Err(format!(
                     "its artifact type is {}, which is no artifact's of timber's",
                     manifest.artifact_type
                 ));
-            };
-            if manifest.config.media_type != names.meta {
+            }
+            if manifest.config.media_type != names::META {
                 return Err(format!(
                     "its config is of media type {}, not {}",
-                    manifest.config.media_type, names.meta
+                    manifest.config.media_type,
+                    names::META
                 ));
             }
             Ok(Read::Artifact {
@@ -330,13 +293,12 @@ pub(super) fn read(media_type: &str, bytes: &[u8]) -> Result<Read, String> {
 
 /// An attestation as a registry holds it: the referrer's manifest, and
 /// the two blobs it names, the empty config and the envelope's
-/// canonical JSON, whose digest is the envelope's own.
+/// own bytes, whose digest is the envelope's.
 #[derive(Debug)]
 pub(super) struct Referrer {
     pub bytes: Vec<u8>,
     pub config: Vec<u8>,
     pub layer: Vec<u8>,
-    artifact_type: &'static str,
     annotations: BTreeMap<String, String>,
 }
 
@@ -348,28 +310,28 @@ impl Referrer {
             media_type: IMAGE_MANIFEST.into(),
             digest: Digest::of(&self.bytes),
             size: self.bytes.len() as u64,
-            artifact_type: Some(self.artifact_type.into()),
+            artifact_type: Some(names::CLAIM.into()),
             annotations: self.annotations.clone(),
         }
     }
 }
 
-/// `envelope` as a referrer of `subject` under `names`: an image manifest typed by the
-/// envelope, its config the empty descriptor, its one layer the envelope,
+/// `envelope` as a referrer of `subject`: an image manifest typed as one
+/// of timber's claims, its config the empty descriptor, its one layer the envelope,
 /// and, when the envelope holds an in-toto statement naming a predicate
 /// type, that type in its annotations.
-pub(super) fn referrer(subject: Descriptor, envelope: &Envelope, names: &Names) -> Referrer {
-    let layer = canonical(envelope);
+pub(super) fn referrer(subject: Descriptor, envelope: &Envelope) -> Referrer {
+    let layer = envelope.written().to_vec();
     let annotations = predicate_type(envelope)
         .map(|t| BTreeMap::from([(PREDICATE_TYPE.to_string(), t)]))
         .unwrap_or_default();
     let bytes = canonical(&ReferrerManifest {
         schema_version: 2,
         media_type: IMAGE_MANIFEST.into(),
-        artifact_type: names.envelope.into(),
+        artifact_type: names::CLAIM.into(),
         config: empty(),
         layers: vec![Descriptor {
-            media_type: names.envelope.into(),
+            media_type: names::ENVELOPE.into(),
             digest: Digest::of(&layer),
             size: layer.len() as u64,
             artifact_type: None,
@@ -382,7 +344,6 @@ pub(super) fn referrer(subject: Descriptor, envelope: &Envelope, names: &Names) 
         bytes,
         config: EMPTY_JSON.to_vec(),
         layer,
-        artifact_type: names.envelope,
         annotations,
     }
 }
@@ -404,41 +365,40 @@ fn predicate_type(envelope: &Envelope) -> Option<String> {
 }
 
 /// The envelope's descriptor a referrer's bytes name: its one layer,
-/// when its artifact type is an envelope's and the layer's type is of the
-/// same set of names; the parser's or timber's
-/// words when the bytes hold no referrer of this form.
+/// when its artifact type is a claim's of timber's and the layer's type an
+/// envelope's; the parser's or timber's words when the bytes hold no referrer of this form.
 pub(super) fn referred(bytes: &[u8]) -> Result<Descriptor, String> {
     let manifest: ReferrerManifest = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let Some(names) = of_envelope(&manifest.artifact_type) else {
+    if manifest.artifact_type != names::CLAIM {
         return Err(format!(
-            "its artifact type is {}, not {} or {}",
+            "its artifact type is {}, not {}",
             manifest.artifact_type,
-            Names::BEFORE.envelope,
-            Names::TIMBER.envelope
+            names::CLAIM
         ));
-    };
+    }
     match <[Descriptor; 1]>::try_from(manifest.layers) {
-        Ok([layer]) if layer.media_type == names.envelope => Ok(layer),
+        Ok([layer]) if layer.media_type == names::ENVELOPE => Ok(layer),
         Ok([layer]) => Err(format!(
             "its layer is of media type {}, not {}",
-            layer.media_type, names.envelope
+            layer.media_type,
+            names::ENVELOPE
         )),
         Err(layers) => Err(format!("it names {} layers, not one", layers.len())),
     }
 }
 
 /// The cache manifest of the bytes held under `digest`, `size` bytes
-/// long, under `names`, for the store name `name` and put at `at`, in
+/// long, for the store name `name` and put at `at`, in
 /// seconds since the Unix epoch: an image manifest of the cache-entry type, its config the
 /// empty descriptor and its one layer the bytes, with no subject,
 /// annotated with the name and the moment, so each name made at bytes
 /// has a manifest of its own, which deleting it removes alone
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
-pub(super) fn cache(names: &Names, digest: &Digest, size: u64, name: &Name, at: u64) -> Vec<u8> {
+pub(super) fn cache(digest: &Digest, size: u64, name: &Name, at: u64) -> Vec<u8> {
     canonical(&ImageManifest {
         schema_version: 2,
         media_type: IMAGE_MANIFEST.into(),
-        artifact_type: names.cache.into(),
+        artifact_type: names::CACHE.into(),
         config: empty(),
         layers: vec![Descriptor {
             media_type: OCTETS.into(),
@@ -448,15 +408,14 @@ pub(super) fn cache(names: &Names, digest: &Digest, size: u64, name: &Name, at: 
             annotations: BTreeMap::new(),
         }],
         annotations: BTreeMap::from([
-            (names.store_name.into(), name.to_string()),
+            (names::STORE_NAME.into(), name.to_string()),
             (CREATED.into(), utc(at)),
         ]),
     })
 }
 
 /// When a cache manifest's `bytes` say it was put, in seconds since the
-/// Unix epoch; none where it carries no moment, as one written before
-/// moments were; the parser's or timber's words where they hold no JSON,
+/// Unix epoch; none where it carries no moment; the parser's or timber's words where they hold no JSON,
 /// or a moment not written `YYYY-MM-DDTHH:MM:SSZ`
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) fn cache_pushed(bytes: &[u8]) -> Result<Option<u64>, String> {
@@ -475,7 +434,7 @@ pub(super) fn cache_pushed(bytes: &[u8]) -> Result<Option<u64>, String> {
 }
 
 /// The digest of the bytes a manifest's `bytes` name when they are a
-/// cache manifest of either set of names: its one layer's; none for any other manifest; the
+/// cache manifest: its one layer's; none for any other manifest; the
 /// parser's or timber's words when they hold no JSON, or a cache
 /// manifest of another form.
 pub(super) fn cached(bytes: &[u8]) -> Result<Option<Digest>, String> {
@@ -488,8 +447,7 @@ pub(super) fn cached(bytes: &[u8]) -> Result<Option<Digest>, String> {
         layers: Vec<Value>,
     }
     let typed: Typed = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let artifact_type = typed.artifact_type.as_deref();
-    if !Names::ALL.iter().any(|n| artifact_type == Some(n.cache)) {
+    if typed.artifact_type.as_deref() != Some(names::CACHE) {
         return Ok(None);
     }
     match <[Value; 1]>::try_from(typed.layers) {
@@ -540,18 +498,13 @@ impl Referrers {
         Ok(referrers)
     }
 
-    /// Every entry of an envelope's artifact type, of either set of names,
-    /// in the order listed;
-    /// another tool's entries are never answered.
+    /// Every entry of a claim's artifact type, in the order listed; another
+    /// tool's entries are never answered.
     pub(super) fn envelopes(&self) -> Vec<Descriptor> {
         self.manifests
             .iter()
             .filter_map(|v| Descriptor::deserialize(v).ok())
-            .filter(|d| {
-                d.artifact_type
-                    .as_deref()
-                    .is_some_and(|t| of_envelope(t).is_some())
-            })
+            .filter(|d| d.artifact_type.as_deref() == Some(names::CLAIM))
             .collect()
     }
 
@@ -593,8 +546,7 @@ pub(super) enum Naming {
 
 /// The digests a manifest's `bytes` name and how each is named: an
 /// index's manifests and the previous index, or an image manifest's
-/// config and layers, the previous index by the set of names of the
-/// index's own type; the parser's words when they hold no JSON, and
+/// config and layers; the parser's words when they hold no JSON, and
 /// timber's when the previous index is no digest.
 pub(super) fn named(bytes: &[u8]) -> Result<Vec<(Naming, Digest)>, String> {
     #[derive(Deserialize)]
@@ -612,9 +564,9 @@ pub(super) fn named(bytes: &[u8]) -> Result<Vec<(Naming, Digest)>, String> {
         annotations: BTreeMap<String, String>,
     }
     let held: Holds = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let previous = match held.artifact_type.as_deref().and_then(Names::of_index) {
-        Some(names) => index::previous(names, &held.annotations)?,
-        None => None,
+    let previous = match held.artifact_type.as_deref() {
+        Some(names::INDEX) => index::previous(&held.annotations)?,
+        _ => None,
     };
     let manifests = held.manifests.into_iter();
     let blobs = held.config.into_iter().chain(held.layers);
@@ -636,9 +588,6 @@ fn listed<T: Serialize>(items: &[T]) -> String {
 }
 
 #[cfg(test)]
-mod published_reader;
-
-#[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use serde_json::{json, Value};
@@ -648,8 +597,6 @@ mod tests {
     };
 
     use super::*;
-
-    const BEFORE: &Names = &Names::BEFORE;
 
     fn source() -> Source {
         Source::new(Seam::Store, "OCI layout /tmp/layout")
@@ -670,32 +617,9 @@ mod tests {
         Ok(u64::from_str_radix(&digest.hex()[..2], 16).unwrap())
     }
 
-    /// `manifest` written under the names of before.
-    fn write(
-        manifest: &Manifest,
-        source: &Source,
-        size: &dyn Fn(&Digest) -> SeamResult<u64>,
-    ) -> SeamResult<Written> {
-        super::write(manifest, BEFORE, source, size)
-    }
-
-    fn referrer(subject: Descriptor, envelope: &Envelope) -> Referrer {
-        super::referrer(subject, envelope, BEFORE)
-    }
-
-    fn cache(digest: &Digest, size: u64, name: &Name, at: u64) -> Vec<u8> {
-        super::cache(BEFORE, digest, size, name, at)
-    }
-
-    /// `manifest` written under the names of before and read back as the
-    /// layout reads it.
+    /// `manifest` written and read back as the layout reads it.
     fn round_trip(manifest: &Manifest) -> (Written, Manifest) {
-        round_trip_under(BEFORE, manifest)
-    }
-
-    /// `manifest` written under `names` and read back.
-    fn round_trip_under(names: &Names, manifest: &Manifest) -> (Written, Manifest) {
-        let written = super::write(manifest, names, &source(), &size).unwrap();
+        let written = write(manifest, &source(), &size).unwrap();
         let back = match read(written.media_type, &written.bytes).unwrap() {
             Read::Index(index) => Manifest::Index(index),
             Read::Artifact { config, layers } => {
@@ -839,7 +763,7 @@ mod tests {
     /// What `manifest` names, as a registry copies it: an artifact its
     /// config and then its layers, an index its artifacts and then the
     /// index before it.
-    fn names(manifest: &Manifest, written: &Written) -> Vec<(Naming, Digest)> {
+    fn held_by(manifest: &Manifest, written: &Written) -> Vec<(Naming, Digest)> {
         match manifest {
             Manifest::Artifact { layers, .. } => {
                 let config = Digest::of(written.config.as_ref().unwrap());
@@ -865,25 +789,19 @@ mod tests {
         /// Every manifest, an artifact or an index, reads back as the
         /// manifest it was written from and names what a registry copies
         /// with it, and is written in the same bytes each time, so it has
-        /// the same digest on every host and in every store, under each set
-        /// of names
+        /// the same digest on every host and in every store
         /// (bytes-are-written-only-under-their-own-digest).
         #[test]
         fn every_manifest_reads_back_as_written_in_the_same_bytes_each_time(
             manifest in manifest()
         ) {
-            let mut digests = Vec::new();
-            for set in Names::ALL {
-                let (written, back) = round_trip_under(set, &manifest);
-                prop_assert_eq!(&back, &manifest);
-                prop_assert_eq!(named(&written.bytes).unwrap(), names(&manifest, &written));
-                prop_assert!(is_timbers(&written.artifact_type));
-                let again = super::write(&manifest, set, &source(), &size).unwrap();
-                prop_assert_eq!(&again.bytes, &written.bytes);
-                prop_assert_eq!(again.config, written.config);
-                digests.push(Digest::of(&written.bytes));
-            }
-            prop_assert_ne!(&digests[0], &digests[1]);
+            let (written, back) = round_trip(&manifest);
+            prop_assert_eq!(&back, &manifest);
+            prop_assert_eq!(named(&written.bytes).unwrap(), held_by(&manifest, &written));
+            prop_assert!(is_timbers(&written.artifact_type));
+            let again = write(&manifest, &source(), &size).unwrap();
+            prop_assert_eq!(&again.bytes, &written.bytes);
+            prop_assert_eq!(again.config, written.config);
         }
     }
 
@@ -896,9 +814,9 @@ mod tests {
         assert_eq!(json["mediaType"], IMAGE_MANIFEST);
         assert_eq!(
             json["artifactType"],
-            "application/vnd.agentplot.timber.artifact.npm"
+            "application/vnd.timber.artifact.npm.v1"
         );
-        assert_eq!(json["config"]["mediaType"], BEFORE.meta);
+        assert_eq!(json["config"]["mediaType"], names::META);
         assert_eq!(json["config"]["size"], written.config.unwrap().len());
         assert_eq!(
             json["layers"][1],
@@ -921,30 +839,30 @@ mod tests {
         ));
         let (written, _) = round_trip(&published);
         assert_eq!(written.media_type, IMAGE_INDEX);
-        assert_eq!(written.artifact_type, BEFORE.index);
+        assert_eq!(written.artifact_type, names::INDEX);
         let json: Value = serde_json::from_slice(&written.bytes).unwrap();
         assert_eq!(
             json["annotations"],
             json!({
-                (BEFORE.component): "web",
+                (names::COMPONENT): "web",
                 VERSION: "1.3.0",
                 REVISION: "4f2a9c1",
-                (BEFORE.repository): "acme/site",
+                (names::REPOSITORY): "acme/site",
             })
         );
         assert_eq!(json["manifests"][1]["mediaType"], IMAGE_MANIFEST);
         assert_eq!(
             json["manifests"][1]["artifactType"],
-            "application/vnd.agentplot.timber.artifact.oci"
+            "application/vnd.timber.artifact.oci.v1"
         );
         assert_eq!(
-            json["manifests"][1]["annotations"][BEFORE.name],
+            json["manifests"][1]["annotations"][names::NAME],
             "acme/site"
         );
         let plain = write(&index(), &source(), &size).unwrap();
         let json: Value = serde_json::from_slice(&plain.bytes).unwrap();
         assert!(json["annotations"].get(REVISION).is_none());
-        assert!(json["annotations"].get(BEFORE.repository).is_none());
+        assert!(json["annotations"].get(names::REPOSITORY).is_none());
     }
 
     /// What an index says of two causes, one of them a private
@@ -982,22 +900,21 @@ mod tests {
         assert_eq!(
             json["annotations"],
             json!({
-                (BEFORE.component): "web",
+                (names::COMPONENT): "web",
                 VERSION: "1.3.0",
-                (BEFORE.mark): three,
-                (BEFORE.previous): Digest::of(b"1.2.0's index"),
-                (BEFORE.causes): format!(
+                (names::MARK): three,
+                (names::PREVIOUS): Digest::of(b"1.2.0's index"),
+                (names::CAUSES): format!(
                     r#"[{{"path":["{one}","{three}"],"version":"0.62.1"}},{{"path":["{three}"],"version":"1.3.0"}}]"#
                 ),
-                (BEFORE.private): format!(r#"["{three}"]"#),
+                (names::PRIVATE): format!(r#"["{three}"]"#),
             })
         );
     }
 
-    /// The digest of [`index`] as every timber has written it, naming
-    /// nothing that indexes came to say later.
-    const PUT_BEFORE: &str =
-        "sha256:0fb6dd213603fe1f2b8a9adeab04ac6b4ef9f69a0bbbca042428dcf6721c6177";
+    /// The digest of [`index`], which names none of what an index may leave
+    /// out.
+    const PLAIN: &str = "sha256:0419493fba6cd120a4bc79ce49b73538fbd90a7995ab4bfcfeb9e17abc311a9b";
 
     /// [`index`] saying `breaking` of a breaking change.
     fn saying(breaking: Option<bool>) -> Manifest {
@@ -1016,9 +933,9 @@ mod tests {
             assert_eq!(
                 json["annotations"],
                 json!({
-                    (BEFORE.component): "web",
+                    (names::COMPONENT): "web",
                     VERSION: "1.3.0",
-                    "io.github.agentplot.timber.breaking": value,
+                    "dev.timber.breaking": value,
                 })
             );
             Digest::of(&written.bytes)
@@ -1029,15 +946,15 @@ mod tests {
     #[test]
     fn breaking_left_unsaid_keeps_the_digest() {
         let (written, back) = round_trip(&saying(None));
-        assert_eq!(Digest::of(&written.bytes).as_str(), PUT_BEFORE);
+        assert_eq!(Digest::of(&written.bytes).as_str(), PLAIN);
         let json: Value = serde_json::from_slice(&written.bytes).unwrap();
-        assert!(json["annotations"].get(BEFORE.breaking).is_none(), "{json}");
+        assert!(json["annotations"].get(names::BREAKING).is_none(), "{json}");
         let Manifest::Index(meta) = &back else {
             panic!("an index read back as an artifact")
         };
         assert_eq!(meta.breaking(), None);
         let again = write(&back, &source(), &size).unwrap();
-        assert_eq!(Digest::of(&again.bytes).as_str(), PUT_BEFORE);
+        assert_eq!(Digest::of(&again.bytes).as_str(), PLAIN);
     }
 
     #[test]
@@ -1045,7 +962,7 @@ mod tests {
         let written = write(&index(), &source(), &size).unwrap();
         for other in ["perhaps", "", "TRUE", "1"] {
             let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            json["annotations"][BEFORE.breaking] = json!(other);
+            json["annotations"][names::BREAKING] = json!(other);
             let read = read(IMAGE_INDEX, &serde_json::to_vec(&json).unwrap()).unwrap();
             let Read::Index(meta) = read else {
                 panic!("an index read back as an artifact")
@@ -1055,9 +972,9 @@ mod tests {
     }
 
     #[test]
-    fn an_index_put_before_causes_keeps_its_digest() {
+    fn an_index_that_says_no_cause_has_one_digest() {
         let written = write(&index(), &source(), &size).unwrap();
-        assert_eq!(Digest::of(&written.bytes).as_str(), PUT_BEFORE);
+        assert_eq!(Digest::of(&written.bytes).as_str(), PLAIN);
         let Read::Index(meta) = read(IMAGE_INDEX, &written.bytes).unwrap() else {
             panic!("an index read back as an artifact")
         };
@@ -1065,68 +982,21 @@ mod tests {
         assert_eq!(again.bytes, written.bytes);
     }
 
-    /// The digest of [`index`] under the names that stay.
-    const UNDER_THE_NAMES_THAT_STAY: &str =
-        "sha256:0419493fba6cd120a4bc79ce49b73538fbd90a7995ab4bfcfeb9e17abc311a9b";
-
-    /// One index has one digest under each set of names, and is read under
-    /// both.
+    /// An artifact whose config, and a claim whose layer, is of another
+    /// media type is none, naming the type that it has to be of.
     #[test]
-    fn an_index_has_its_digest_under_each_set_of_names() {
-        for (names, digest) in [
-            (BEFORE, PUT_BEFORE),
-            (&Names::TIMBER, UNDER_THE_NAMES_THAT_STAY),
-        ] {
-            let (written, back) = round_trip_under(names, &index());
-            assert_eq!(Digest::of(&written.bytes).as_str(), digest);
-            assert_eq!(written.artifact_type, names.index);
-            assert_eq!(back, index());
-        }
-    }
+    fn a_manifest_that_holds_another_media_type_is_none_in_words() {
+        let written = write(&artifact(), &source(), &size).unwrap();
+        let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
+        json["config"]["mediaType"] = json!(OCTETS);
+        let words = read(IMAGE_MANIFEST, &serde_json::to_vec(&json).unwrap()).unwrap_err();
+        assert!(words.ends_with(names::META), "{words}");
 
-    /// The mark, the previous index, the causes and the private mark of one
-    /// index read the same under each set of names.
-    #[test]
-    fn an_indexs_causes_read_under_each_set_of_names() {
-        let Manifest::Index(meta) = index() else {
-            unreachable!()
-        };
-        let caused = Manifest::Index(meta.caused(caused_by_two()));
-        for names in Names::ALL {
-            let (written, back) = round_trip_under(names, &caused);
-            let Manifest::Index(back) = back else {
-                panic!("an index read back as an artifact")
-            };
-            let says = caused_by_two();
-            assert_eq!(back.mark(), says.mark.as_ref());
-            assert_eq!(back.previous(), says.previous.as_ref());
-            assert_eq!(back.causes().len(), 2);
-            assert_eq!(back.private(), says.private);
-            assert_eq!(Manifest::Index(back), caused);
-            let json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            for key in [names.mark, names.previous, names.causes, names.private] {
-                assert!(json["annotations"].get(key).is_some(), "{key}: {json}");
-            }
-        }
-    }
-
-    /// An artifact's config is of the set of the artifact's own type.
-    #[test]
-    fn an_artifact_whose_config_is_of_the_other_set_is_none_in_words() {
-        let [before, stays] = Names::ALL;
-        for (own, other) in [(before, stays), (stays, before)] {
-            let written = super::write(&artifact(), own, &source(), &size).unwrap();
-            let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            json["config"]["mediaType"] = json!(other.meta);
-            let words = read(IMAGE_MANIFEST, &serde_json::to_vec(&json).unwrap()).unwrap_err();
-            assert!(words.ends_with(own.meta), "{words}");
-
-            let written = super::referrer(subject(), &statement(VERDICT), own);
-            let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            json["layers"][0]["mediaType"] = json!(other.envelope);
-            let words = referred(&serde_json::to_vec(&json).unwrap()).unwrap_err();
-            assert!(words.ends_with(own.envelope), "{words}");
-        }
+        let written = referrer(subject(), &statement(PROMOTION));
+        let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
+        json["layers"][0]["mediaType"] = json!(OCTETS);
+        let words = referred(&serde_json::to_vec(&json).unwrap()).unwrap_err();
+        assert!(words.ends_with(names::ENVELOPE), "{words}");
     }
 
     #[test]
@@ -1134,10 +1004,10 @@ mod tests {
         let written = write(&index(), &source(), &size).unwrap();
         for bad in ["acme", "/site", "acme/"] {
             let mut json: Value = serde_json::from_slice(&written.bytes).unwrap();
-            json["annotations"][BEFORE.repository] = json!(bad);
+            json["annotations"][names::REPOSITORY] = json!(bad);
             let words = read(IMAGE_INDEX, &serde_json::to_vec(&json).unwrap()).unwrap_err();
             assert!(
-                words.contains(BEFORE.repository) && words.contains(bad),
+                words.contains(names::REPOSITORY) && words.contains(bad),
                 "{words}"
             );
         }
@@ -1199,17 +1069,18 @@ mod tests {
         }
     }
 
-    const VERDICT: &str = "https://agentplot.github.io/timber/claim/verdict/v1";
+    const PROMOTION: &str = "https://timber.dev/claim/promotion/v1";
 
     /// An envelope holding an in-toto statement of a generated predicate
     /// type, or any payload of another type.
     fn envelope() -> impl Strategy<Value = Envelope> {
         let held = text().prop_map(|predicate_type| statement(&predicate_type));
         let other = (text(), prop::collection::vec(any::<u8>(), 0..32)).prop_map(
-            |(payload_type, payload)| Envelope {
-                payload_type,
-                payload,
-                ..statement(VERDICT)
+            |(payload_type, payload)| {
+                statement(PROMOTION).changed(|held| {
+                    held.payload_type = payload_type;
+                    held.payload = payload;
+                })
             },
         );
         prop_oneof![held, other]
@@ -1232,30 +1103,28 @@ mod tests {
                 size,
                 ..self::subject()
             };
-            for names in Names::ALL {
-                let written = super::referrer(subject.clone(), &envelope, names);
-                prop_assert_eq!(Digest::of(&written.layer), envelope.digest());
-                prop_assert_eq!(referred(&written.bytes).unwrap().digest, envelope.digest());
-                let json: Value = serde_json::from_slice(&written.bytes).unwrap();
-                prop_assert_eq!(&json["subject"]["digest"], &json!(subject.digest));
-                let mut listed = Referrers::empty();
-                listed.add(&written.descriptor());
-                prop_assert_eq!(listed.envelopes(), vec![written.descriptor()]);
-                let again = super::referrer(subject.clone(), &envelope, names);
-                prop_assert_eq!(again.descriptor(), written.descriptor());
-                prop_assert_eq!(again.bytes, written.bytes);
-            }
+            let written = referrer(subject.clone(), &envelope);
+            prop_assert_eq!(Digest::of(&written.layer), envelope.digest());
+            prop_assert_eq!(referred(&written.bytes).unwrap().digest, envelope.digest());
+            let json: Value = serde_json::from_slice(&written.bytes).unwrap();
+            prop_assert_eq!(&json["subject"]["digest"], &json!(subject.digest));
+            let mut listed = Referrers::empty();
+            listed.add(&written.descriptor());
+            prop_assert_eq!(listed.envelopes(), vec![written.descriptor()]);
+            let again = referrer(subject.clone(), &envelope);
+            prop_assert_eq!(again.descriptor(), written.descriptor());
+            prop_assert_eq!(again.bytes, written.bytes);
         }
     }
 
     #[test]
     fn a_referrer_names_its_subject_the_empty_config_and_the_envelope() {
-        let envelope = statement(VERDICT);
+        let envelope = statement(PROMOTION);
         let written = referrer(subject(), &envelope);
         let json: Value = serde_json::from_slice(&written.bytes).unwrap();
         assert_eq!(json["schemaVersion"], 2);
         assert_eq!(json["mediaType"], IMAGE_MANIFEST);
-        assert_eq!(json["artifactType"], BEFORE.envelope);
+        assert_eq!(json["artifactType"], names::CLAIM);
         assert_eq!(
             json["subject"],
             json!({"mediaType": IMAGE_MANIFEST, "digest": Digest::of(b"site"), "size": 412})
@@ -1267,18 +1136,18 @@ mod tests {
         assert_eq!(written.config, b"{}");
         let layers = json["layers"].as_array().unwrap();
         assert_eq!(layers.len(), 1);
-        assert_eq!(layers[0]["mediaType"], BEFORE.envelope);
+        assert_eq!(layers[0]["mediaType"], names::ENVELOPE);
         assert_eq!(layers[0]["digest"], envelope.digest().as_str());
         assert_eq!(layers[0]["size"], written.layer.len());
         assert_eq!(Digest::of(&written.layer), envelope.digest());
-        assert_eq!(json["annotations"], json!({PREDICATE_TYPE: VERDICT}));
+        assert_eq!(json["annotations"], json!({PREDICATE_TYPE: PROMOTION}));
         assert_eq!(referred(&written.bytes).unwrap().digest, envelope.digest());
 
         let descriptor = written.descriptor();
         assert_eq!(descriptor.digest, Digest::of(&written.bytes));
         assert_eq!(descriptor.size, written.bytes.len() as u64);
-        assert_eq!(descriptor.artifact_type.as_deref(), Some(BEFORE.envelope));
-        assert_eq!(descriptor.annotations[PREDICATE_TYPE], VERDICT);
+        assert_eq!(descriptor.artifact_type.as_deref(), Some(names::CLAIM));
+        assert_eq!(descriptor.annotations[PREDICATE_TYPE], PROMOTION);
     }
 
     #[test]
@@ -1287,7 +1156,7 @@ mod tests {
         let words = referred(&written.bytes).unwrap_err();
         assert!(words.contains("missing field"), "{words}");
         let mut other: Value =
-            serde_json::from_slice(&referrer(subject(), &statement(VERDICT)).bytes).unwrap();
+            serde_json::from_slice(&referrer(subject(), &statement(PROMOTION)).bytes).unwrap();
         other["artifactType"] = json!("application/vnd.dev.cosign.artifact.sig.v1+json");
         let words = referred(&serde_json::to_vec(&other).unwrap()).unwrap_err();
         assert!(words.contains("cosign"), "{words}");
@@ -1323,18 +1192,16 @@ mod tests {
             (other_digest, _, other_name, other_at) in put(),
             differs in 0usize..3,
         ) {
-            for names in Names::ALL {
-                let cache = |digest: &Digest, name: &Name, at| super::cache(names, digest, size, name, at);
-                let bytes = cache(&digest, &name, at);
-                prop_assert_eq!(cached(&bytes), Ok(Some(digest.clone())));
-                prop_assert_eq!(cache_pushed(&bytes), Ok(Some(at)));
-                let (other, same) = match differs {
-                    0 => (cache(&other_digest, &name, at), other_digest == digest),
-                    1 => (cache(&digest, &other_name, at), other_name == name),
-                    _ => (cache(&digest, &name, other_at), other_at == at),
-                };
-                prop_assert_eq!(other == bytes, same);
-            }
+            let cache = |digest: &Digest, name: &Name, at| super::cache(digest, size, name, at);
+            let bytes = cache(&digest, &name, at);
+            prop_assert_eq!(cached(&bytes), Ok(Some(digest.clone())));
+            prop_assert_eq!(cache_pushed(&bytes), Ok(Some(at)));
+            let (other, same) = match differs {
+                0 => (cache(&other_digest, &name, at), other_digest == digest),
+                1 => (cache(&digest, &other_name, at), other_name == name),
+                _ => (cache(&digest, &name, other_at), other_at == at),
+            };
+            prop_assert_eq!(other == bytes, same);
         }
     }
 
@@ -1348,11 +1215,11 @@ mod tests {
             json!({
                 "schemaVersion": 2,
                 "mediaType": IMAGE_MANIFEST,
-                "artifactType": "application/vnd.agentplot.timber.cache.v1",
+                "artifactType": "application/vnd.timber.cache.v1",
                 "config": {"mediaType": EMPTY, "digest": Digest::of(b"{}"), "size": 2},
                 "layers": [{"mediaType": OCTETS, "digest": digest, "size": 13}],
                 "annotations": {
-                    "io.github.agentplot.timber.store-name": "cache/b7e1",
+                    "dev.timber.store-name": "cache/b7e1",
                     "org.opencontainers.image.created": "2026-10-26T07:33:20Z",
                 },
             })
@@ -1361,8 +1228,8 @@ mod tests {
         assert_eq!(cached(&bytes), Ok(Some(digest.clone())));
         let mark: Value =
             serde_json::from_slice(&cache(&digest, 13, &Name::new("moved"), AT)).unwrap();
-        assert_eq!(mark["annotations"][BEFORE.store_name], "moved");
-        assert!(!is_timbers(BEFORE.cache));
+        assert_eq!(mark["annotations"][names::STORE_NAME], "moved");
+        assert!(!is_timbers(names::CACHE));
     }
 
     #[test]
@@ -1371,7 +1238,7 @@ mod tests {
         let before = json!({
             "schemaVersion": 2,
             "mediaType": IMAGE_MANIFEST,
-            "artifactType": BEFORE.cache,
+            "artifactType": names::CACHE,
             "config": {"mediaType": EMPTY, "digest": Digest::of(b"{}"), "size": 2},
             "layers": [{"mediaType": OCTETS, "digest": digest, "size": 13}],
         });
@@ -1394,10 +1261,10 @@ mod tests {
             let written = write(&written, &source(), &size).unwrap();
             assert_eq!(cached(&written.bytes), Ok(None));
         }
-        let referrer = referrer(subject(), &statement(VERDICT));
+        let referrer = referrer(subject(), &statement(PROMOTION));
         assert_eq!(cached(&referrer.bytes), Ok(None));
         let layer = json!({"mediaType": OCTETS, "digest": Digest::of(b"a"), "size": 1});
-        let two = json!({"artifactType": BEFORE.cache, "layers": [layer, layer]});
+        let two = json!({"artifactType": names::CACHE, "layers": [layer, layer]});
         let words = cached(&serde_json::to_vec(&two).unwrap()).unwrap_err();
         assert!(words.contains("2 layers"), "{words}");
         assert!(cached(b"not json").is_err());
@@ -1420,7 +1287,7 @@ mod tests {
         });
         let mut referrers = Referrers::parse(&serde_json::to_vec(&held).unwrap()).unwrap();
         assert_eq!(referrers.envelopes(), []);
-        let ours = referrer(subject(), &statement(VERDICT)).descriptor();
+        let ours = referrer(subject(), &statement(PROMOTION)).descriptor();
         assert!(referrers.add(&ours));
         assert!(!referrers.add(&ours));
         assert!(referrers.lists(&ours.digest));

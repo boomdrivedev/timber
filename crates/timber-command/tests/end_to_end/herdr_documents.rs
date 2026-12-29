@@ -32,8 +32,9 @@ use timber_command::{run, Cli};
 use timber_core::{Reported, RepositoryName};
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Asker, ChannelId, ChannelName, ComponentName, Digest, IndexMeta, InstallationName, Manifest,
-    Moved, Promotion, Revision, Satisfied, Signer, SignerId, Store, Version,
+    Address, Asker, Branch, ChannelId, ChannelName, ComponentName, Digest, IndexMeta,
+    InstallationName, Manifest, Moved, Origin, Promotion, Revision, Satisfied, Signer, SignerId,
+    Store, Version,
 };
 
 /// Where the plugin's tests read the documents of `scene`.
@@ -88,7 +89,7 @@ fn declared(scratch: &Scratch) -> Revision {
     repo.write(
         POLICY_FILE,
         "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-         [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n",
+         [channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = \"beta\"\nrequire = []\n",
     );
     let head = Revision::new(repo.commit("feat: the channels"));
     repo.push();
@@ -131,8 +132,7 @@ fn promote_to(host: &Host, at: &Path, policy: &Revision, channel: &str, moves: &
             to: to.clone(),
             from,
             predecessor: predecessor.clone(),
-            asked_by: Some(SignerId::new("ci")),
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -181,8 +181,8 @@ impl Fixed {
             Value::Array(items) => items.iter_mut().for_each(|item| self.value(item)),
             Value::Object(fields) => {
                 for (key, field) in fields.iter_mut() {
-                    if key == "asked_at" && field.is_u64() {
-                        *field = Value::from(ASKED);
+                    if key == "asked_at" && field.is_string() {
+                        *field = Value::from(timber_seams::utc(ASKED));
                     } else {
                         self.value(field);
                     }
@@ -367,7 +367,7 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
 
     let rows = root["value"]["repositories"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{root}");
-    assert_eq!(rows[0]["answer"], "unreadable", "{root}");
+    assert_eq!(rows[0]["error"]["kind"], "unreadable", "{root}");
     assert_eq!(rows[1]["value"]["repository"]["name"], "widget", "{root}");
     let channels = &repository["value"]["channels"]["value"]["channels"];
     assert_eq!(
@@ -388,7 +388,7 @@ fn the_documents_the_plugin_renders_are_the_binarys_own() {
         "{repository}"
     );
     assert_eq!(
-        repository["value"]["published"]["answer"], "absent",
+        repository["value"]["published"]["error"]["kind"], "absent",
         "{repository}"
     );
 
@@ -457,8 +457,13 @@ fn reported(
         credentials: Default::default(),
     };
     let deployer = SignerId::new("deployer");
+    let origin = Origin {
+        address: Address::parse("https://example.com/agentplot/gizmo"),
+        branch: Some(Branch::new(MAIN)),
+    };
+    let claim = report.claim(revision.clone()).naming(&origin, None);
     let envelope = HostKey::new(deployer.clone(), key)
-        .sign(&report.claim(revision.clone()), &deployer)
+        .sign(&claim, &deployer)
         .expect("the deployer's key signs");
     let binding = host.bind(at).expect("the host binds");
     binding
@@ -499,7 +504,7 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
         &format!(
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
              [signers.deployer]\nssh = \"{}\"\nkinds = [\"report\"]\n\n\
-             [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\nrequire = []\n\n\
+             [channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = \"beta\"\nrequire = []\n\n\
              [installations.srv]\nchannel = \"beta\"\n\n\
              [installations.desk]\nchannel = \"beta\"\npolicy = \"manual\"\napprovers = [\"@ops\"]\n\n\
              [installations.db]\nchannel = \"beta\"\n",
@@ -580,7 +585,7 @@ fn the_installations_the_plugin_renders_are_the_binarys_own() {
     };
     assert_eq!(state("srv")["value"], "behind", "{repository}");
     assert_eq!(state("desk")["value"], "waiting", "{repository}");
-    assert_eq!(state("db")["answer"], "absent", "{repository}");
+    assert_eq!(state("db")["error"]["kind"], "absent", "{repository}");
     let srv = part["installations"]
         .as_array()
         .unwrap()

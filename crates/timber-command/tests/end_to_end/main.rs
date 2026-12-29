@@ -73,6 +73,7 @@ mod push_after_landing;
 mod registry_store;
 mod serve;
 mod shared_history;
+mod signed_results;
 mod status_across_machines;
 mod surfaces;
 
@@ -87,6 +88,7 @@ mod live {
     mod dash0;
     mod github;
     mod github_release;
+    mod hosted_registry;
     mod keyless_instance;
     mod kms_account;
     mod nix_fleet_push;

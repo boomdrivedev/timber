@@ -6,8 +6,22 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 
+// Each address that a claim gives leads to its section of the claims page.
+const claims = Object.fromEntries(
+  ["promotion", "report", "layout_policy", "policy_change", "policy_landing", "fetch"].map(
+    (kind) => [`/claim/${kind}/v1`, `/claims/#${kind}`],
+  ),
+);
+
 export default defineConfig({
   site: "https://timber.dev",
+  redirects: {
+    ...claims,
+    "/build/output/v1": "/claims/#an-outputs-build-type",
+    "/build/notes/v1": "/claims/#the-notes-build-type",
+    "/publish/v1": "/claims/#the-builder",
+    "/rebuild/v1": "/claims/#the-rebuilds-policy",
+  },
   integrations: [
     starlight({
       title: "timber",
@@ -57,6 +71,11 @@ export default defineConfig({
               items: [{ autogenerate: { directory: "guides/integrations" } }],
             },
           ],
+        },
+        { label: "Claims", link: "/claims/" },
+        {
+          label: "Reference",
+          items: [{ label: "Errors and exit codes", link: "/reference/errors/" }],
         },
         { label: "Design", link: "/design/" },
         { label: "Roadmap", link: "/roadmap/" },

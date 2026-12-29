@@ -136,5 +136,5 @@ setting of the host's (`timber-keeps-no-credential`).
 
 #### Scenario: A job that sets no token
 
-- **WHEN** a job whose file was written before `deployments` deploys
+- **WHEN** a job whose file hands `github` no token deploys
 - **THEN** the deploy succeeds, and the run names `github` and `TIMBER_GITHUB_TOKEN`

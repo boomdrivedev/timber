@@ -3,8 +3,8 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'rust'
 dependsOn: [seams, verify, core, command]
 
-# Each release build, and each task run by hand that builds the binary, builds
-# it in a target folder of its own, so it writes no binary that `test` starts.
+# Each release build, and each task run by hand that builds the programs, builds
+# them in a target folder of its own, so it writes no program that `test` starts.
 # The folder is relative to where the task runs, since an absolute one puts the
 # checkout's path in the task's key, and then no other checkout reuses its pass.
 
@@ -33,10 +33,12 @@ tasks:
     env: {CARGO_TARGET_DIR: 'target/policy'}
     tags: [check-timber]
     options: {runFromWorkspaceRoot: true}
-  # The release's archives. Each refuses a host of another system. Their
-  # inputs are the paths of the component `timber` in .config/timber.toml, so
-  # a landing that makes a version builds them again. The pool builds them
-  # with proto's tools alone, and no devenv shell.
+  # The release's archives, each of `timber` and `docker-credential-timber`,
+  # the credential helper for the cloud's own registry, each held to its
+  # tree and its build, the same in both, and to what it links. Each refuses
+  # a host of another system. Their inputs are the paths of the component
+  # `timber` in .config/timber.toml, so a landing that makes a version builds them
+  # again. The pool builds them with proto's tools alone, and no devenv shell.
   dist-x86_64-linux:
     command: 'sh crates/timber/dist.sh x86_64-linux'
     inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']

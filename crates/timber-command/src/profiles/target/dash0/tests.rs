@@ -113,6 +113,10 @@ impl Store for Aliased {
         let to = self.aliases.borrow().get(digest).cloned();
         self.store.read(to.as_ref().unwrap_or(digest))
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        let to = self.aliases.borrow().get(digest).cloned();
+        self.store.bytes_of(to.as_ref().unwrap_or(digest))
+    }
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.store.versions(ecosystem, name)
     }
@@ -124,9 +128,9 @@ impl Store for Aliased {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.store.remove_cache_entry(build, at)
+        self.store.remove_cache_entry(build, listed)
     }
 }
 
@@ -263,27 +267,6 @@ fn left(world: &World, installation: &Installation, record: &Record) {
     );
 }
 
-/// The marker `world` holds for `installation`, set to `record` as an
-/// apply before the rename left it, naming its installation under the key
-/// of before.
-fn left_before(world: &World, installation: &Installation, record: &Record) {
-    let mut written = serde_json::to_value(record).unwrap();
-    let named = written
-        .as_object_mut()
-        .unwrap()
-        .remove("installation")
-        .unwrap();
-    written["environment"] = named; // boom: allow environment
-    world.dash0.holds_marker(
-        &marker_of(installation).id(),
-        Held {
-            description: Some(written.to_string()),
-            updated_at: Some(CLOCK.into()),
-            deleted_at: None,
-        },
-    );
-}
-
 mod reads {
     use super::*;
 
@@ -402,25 +385,6 @@ mod reads {
         left(&world, &deneb(), &first);
         let (_, said) = unreadable(world.target.report(&deneb(), &given()));
         assert!(said.ends_with("over none that did not finish"), "{said}");
-    }
-
-    // Requirement: A marker written under the key of before reads as made
-
-    #[test]
-    fn a_marker_of_before_reads_as_made() {
-        let world = World::new();
-        let version = world.version("1.3.0", &["overview", "sluice"]);
-        let record = marker_of(&deneb()).record(
-            Some(&applying(&version)),
-            ["overview".to_string(), "sluice".into()],
-            None,
-        );
-        left_before(&world, &deneb(), &record);
-        assert_eq!(
-            world.target.current(&deneb(), &given()),
-            Ok(version.index().clone())
-        );
-        assert_eq!(world.record(&deneb()), record);
     }
 }
 
@@ -790,35 +754,6 @@ mod applies {
             world.target.current(&deneb(), &given()),
             Ok(c.index().clone())
         );
-    }
-
-    // Requirement: A marker written under the key of before reads as made
-
-    #[test]
-    fn the_next_apply_writes_a_marker_of_before_naming_installation() {
-        let world = World::new();
-        let a = world.version("1.3.0", &["overview", "sluice"]);
-        let b = world.version("1.4.0", &["overview"]);
-        let marker = marker_of(&deneb());
-        left_before(
-            &world,
-            &deneb(),
-            &marker.record(
-                Some(&applying(&a)),
-                ["overview".to_string(), "sluice".into()],
-                None,
-            ),
-        );
-        assert_eq!(world.target.apply(&deneb(), &b, &given()), Ok(()));
-        assert_eq!(
-            world.record(&deneb()),
-            marker.record(Some(&applying(&b)), ["overview".to_string()], None)
-        );
-        let held = world.dash0.held(&marker.id()).unwrap();
-        let written: Value = serde_json::from_str(&held.description.unwrap()).unwrap();
-        assert_eq!(written["installation"], "deneb", "{written}");
-        assert!(written.get("environment").is_none(), "{written}"); // boom: allow environment
-        assert_eq!(world.dash0.dashboards(), ["overview"]);
     }
 }
 

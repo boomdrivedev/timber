@@ -49,7 +49,7 @@ fn declared(channel: ChannelId, policy: PromotionPolicy) -> DeclaredChannel {
     DeclaredChannel {
         channel,
         policy,
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         soak_time: None,
         prereleases: false,
@@ -68,7 +68,7 @@ fn manual(channel: ChannelId) -> DeclaredChannel {
 /// `declared`, bound to `to` of its own component.
 fn bound(declared: DeclaredChannel, to: &str) -> DeclaredChannel {
     DeclaredChannel {
-        bound_to: Some(ChannelName::new(to)),
+        promotes_from: Some(ChannelName::new(to)),
         ..declared
     }
 }
@@ -816,29 +816,6 @@ const TIMBERS_OWN: &str = include_str!("../../../../../../.config/timber.toml");
 const OWN_AT: &str = "c0ffee0000000000000000000000000000000000";
 
 mod timbers_own;
-
-/// timber's own table, which still writes `assets` under
-/// `[installations]`, answers `files` with each archive of the release.
-#[test]
-fn assets_of_timbers_own_github_release_answer_as_files() {
-    let policy = read(TIMBERS_OWN, &Revision::new(OWN_AT)).unwrap();
-    let installations = policy.installations().unwrap();
-    let github = installations
-        .iter()
-        .find(|i| i.name.as_str() == "github")
-        .and_then(|i| i.target.as_ref())
-        .expect("timber's policy declares github and its target");
-    assert_eq!(github.profile.as_str(), "github_release");
-    assert_eq!(
-        github.settings["files"],
-        serde_json::json!([
-            "timber-x86_64-linux.tar.gz",
-            "timber-aarch64-linux.tar.gz",
-            "timber-aarch64-darwin.tar.gz",
-        ])
-    );
-    assert_eq!(github.settings.get("assets"), None);
-}
 
 /// timber's own policy reads whole: every question the seam is asked of
 /// it answers, and it declares the component `timber` with its three

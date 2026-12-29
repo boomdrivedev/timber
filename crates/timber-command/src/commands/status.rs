@@ -31,9 +31,9 @@ use std::path::Path;
 use clap::Args;
 use serde_json::Value;
 use timber_core::{
-    overview, overview_kept, overview_unbound, Between, Channel, ChannelStatus, Channels,
-    Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations, Logged,
-    MovesOn, Overview, OverviewAsk, State, Status,
+    overview, overview_kept, overview_unbound, AskedMove, Between, Channel, ChannelStatus,
+    Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations,
+    Logged, MovesOn, Overview, OverviewAsk, State, Status,
 };
 use timber_seams::{
     printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
@@ -375,7 +375,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
     // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     let declared = &channel.declared;
     let mut bound = format!(", {}", declared.policy);
-    if let Some(to) = &declared.bound_to {
+    if let Some(to) = &declared.promotes_from {
         bound.push_str(&format!(", bound to {to}"));
     }
     if declared.prereleases {
@@ -473,7 +473,7 @@ fn promoted(
     out: &mut dyn Write,
     indent: &str,
     claim: &Digest,
-    promotion: &Promotion,
+    promotion: &AskedMove,
 ) -> io::Result<()> {
     let from = promotion.from.as_ref().map_or_else(
         || ", the first".to_string(),
@@ -583,7 +583,7 @@ fn counts(out: &mut dyn Write, counts: &InstallationCounts) -> io::Result<()> {
 /// One installation's line: its state and the channel it follows, what it
 /// runs with when it converged, what it should run, what its channel
 /// moves on, what runs its apply where it names one, `applied by` then
-/// `ci`, `kind` or `schedule` and the name
+/// `ci`, `kind`, `schedule` or `preview` and the name
 /// (an-apply-runs-wherever-the-operator-binds-it), its setup where it
 /// names one, `setup` then the names in the order of their install joined
 /// by `, `, and nothing of it where it names none
@@ -623,7 +623,7 @@ fn installation(
         Err(not) => reasons.push(not),
     }
     match &installation.moves_on {
-        Some(MovesOn::Asking { bound_to, at }) => {
+        Some(MovesOn::Asking { promotes_from, at }) => {
             let approvers: Vec<&str> = installation.approvers.iter().map(|a| a.as_str()).collect();
             let whom = if approvers.is_empty() {
                 "any member that may claim a promotion".to_string()
@@ -632,11 +632,11 @@ fn installation(
             };
             match at {
                 Ok(at) => parts.push(format!(
-                    "waits on {whom} for {bound_to} at {}",
-                    head(at, bound_to)
+                    "waits on {whom} for {promotes_from} at {}",
+                    head(at, promotes_from)
                 )),
                 Err(not) => {
-                    parts.push(format!("waits on {whom} for {bound_to}"));
+                    parts.push(format!("waits on {whom} for {promotes_from}"));
                     reasons.push(not);
                 }
             }
@@ -652,6 +652,7 @@ fn installation(
             AppliedBy::Ci(name) => format!("applied by ci {name}"),
             AppliedBy::Kind(name) => format!("applied by kind {name}"),
             AppliedBy::Schedule(name) => format!("applied by schedule {name}"),
+            AppliedBy::Preview(name) => format!("applied by preview {name}"),
         });
     }
     if !installation.setup.is_empty() {
@@ -829,14 +830,13 @@ mod versions_printed {
 
     /// `beta`'s lines, whose one promotion moved it to `to` from `from`.
     fn of_channel(to: &str, from: Option<&str>) -> Vec<String> {
-        let head = Promotion {
+        let promotion = Promotion {
             channel: ChannelName::new("beta"),
             component: ComponentName::new("cli"),
             to: moved(to),
             from: from.map(moved),
             predecessor: None,
-            asked_by: None,
-            asker: None,
+            asker: timber_seams::Asker::Ci,
             cause: None,
             executor: None,
             policy: Satisfied {
@@ -845,11 +845,15 @@ mod versions_printed {
             },
             at: 0,
         };
+        let head = timber_core::AskedMove {
+            promotion,
+            asked_by: Some(SignerId::new("host")),
+        };
         let status = ChannelStatus {
             declared: DeclaredChannel {
                 channel: ChannelId::new(None, ChannelName::new("beta")),
                 policy: PromotionPolicy::Auto,
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 soak_time: None,
                 prereleases: false,

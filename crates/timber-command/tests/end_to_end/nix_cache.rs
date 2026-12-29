@@ -49,7 +49,7 @@ use timber_command::profiles::target::Reaching;
 use timber_core::paths_hold;
 use timber_seams::{
     Artifact, BuildId, ChannelId, ChannelName, Component, ComponentName, Given, IndexMeta,
-    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection,
+    Installation, InstallationName, Manifest, Output, OutputName, PackAt, Projection, Proof,
     RepositoryName, Revision, Store, Target, Verified, Version,
 };
 
@@ -673,6 +673,7 @@ pub fn publish_in(
         tag,
         timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
     )
+    .with_proof(Ok(Proof::new(Default::default(), vec![], vec![])))
 }
 
 /// `nix` run as another host runs it: none of this host's configuration

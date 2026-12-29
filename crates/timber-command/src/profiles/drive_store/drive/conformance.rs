@@ -69,8 +69,7 @@ pub(crate) fn moved(
         to: index(to),
         from: (to > 1).then(|| index(to - 1)),
         predecessor,
-        asked_by: Some(SignerId::new(GATE)),
-        asker: None,
+        asker: timber_seams::Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {
@@ -202,6 +201,9 @@ impl DriveStore for DriveRig {
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.alone(|alone| alone.refusals())
     }
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.alone(|alone| alone.taken(repository))
+    }
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.alone(|alone| alone.policies())
     }
@@ -237,6 +239,18 @@ impl DriveStoreRig for DriveRig {
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
         nth(channel, n)
+    }
+
+    fn repository(&self) -> RepositoryName {
+        acme("App")
+    }
+
+    fn record_beside(&self, repository: &RepositoryName, record: &Record) -> SeamResult<()> {
+        self.alone(|alone| {
+            alone.with_keeping(&Keeping::new(repository, &[]), |drive_store| {
+                alone.block_on(drive_store.record(record))
+            })
+        })
     }
 
     /// A first promotion appended, then two claims naming it, each moving
@@ -797,6 +811,7 @@ fn the_tree_of_a_publish_and_a_refusal_is_the_export_checks_root_over_its_log() 
         store: timber_seams::Source::new(timber_seams::Seam::Store, "layout, /srv/timber"),
         notes: None,
         link: None,
+        outputs: vec![],
     };
     let refused = ActRefused {
         act: timber_seams::Act::Promote,
@@ -837,7 +852,7 @@ fn the_tree_of_a_publish_and_a_refusal_is_the_export_checks_root_over_its_log() 
         .collect();
     assert_eq!(
         events.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
-        ["v1.Published", "v3.Refused"]
+        ["v1.Published", "v1.Refused"]
     );
     let chained = timber_verify::export::chain_of(&timber_verify::export::Document {
         store: "timber_local".into(),

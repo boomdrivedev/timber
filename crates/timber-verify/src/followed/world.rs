@@ -4,17 +4,17 @@
 
 use std::collections::BTreeMap;
 
-use timber_fakes::form::{ran, signed_by, signed_in};
-use timber_fakes::{FakeSigner, Form};
+use timber_fakes::form::{ran, signed_by};
+use timber_fakes::FakeSigner;
 use timber_seams::{
-    Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion, Revision,
-    RootFile, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Version, Why,
+    Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName, Digest,
+    Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
+    Revision, RootFile, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Version, Why,
 };
 
 use super::policy::WORKFLOW;
 use super::{moves_told_by, Bytes, Followed, Records};
-use crate::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
+use crate::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
 use crate::provenance::{Carried, Found, Provenance};
 
 /// The publisher's policy: main's workflow promotes `beta` and records
@@ -42,6 +42,9 @@ require = [
 ]
 "#;
 
+/// The address of the repository followed, `acme/shop`.
+pub const SHOP: &str = "https://github.com/acme/shop";
+
 /// The revision named `n`.
 pub fn revision(n: u32) -> Revision {
     Revision::new(format!("{n:040x}"))
@@ -58,9 +61,6 @@ pub struct Published {
 /// The publisher, and the records its reader is given.
 pub struct World {
     pub signer: FakeSigner,
-    /// The form that what is made from here on takes: each claim, and the
-    /// names of an index.
-    pub form: Form,
     pub records: Records,
 }
 
@@ -72,9 +72,10 @@ impl World {
         for id in [WORKFLOW, "main", "forge"] {
             signer.in_run(&SignerId::new(id), Some(&Branch::new("main")));
         }
+        signer.at(Address::parse(SHOP));
+        signer.component("shop");
         World {
             signer,
-            form: Form::Before,
             records: Records {
                 repository: "acme/shop".into(),
                 branch: Branch::new("main"),
@@ -96,11 +97,11 @@ impl World {
         world
     }
 
-    /// `claim` signed as `signer`, in the world's form.
+    /// `claim` signed as `signer`.
     pub fn signed(&self, claim: &Claim, signer: &str) -> Envelope {
         let id = SignerId::new(signer);
         self.signer.hold(&id);
-        signed_in(self.form, || self.signer.sign(claim, &id)).unwrap()
+        self.signer.sign(claim, &id).unwrap()
     }
 
     /// The record of `policy`'s landing after `predecessor`, naming
@@ -138,32 +139,28 @@ impl World {
         digest
     }
 
-    /// `version` published at the revision `n`, its index given under the
-    /// names of the world's form, and none of its claims.
+    /// `version` published at the revision `n`, its index given and
+    /// none of its claims.
     pub fn publishes(&mut self, version: &str, n: u32) -> Published {
         let artifact = Digest::of(format!("shop {version}").as_bytes());
-        let names = match self.form {
-            Form::Before => &Names::BEFORE,
-            Form::Stays => &Names::TIMBER,
-        };
         let named = |key: &str, value: &str| (key.to_string(), value.to_string());
         let index = serde_json::to_vec(&ImageIndex {
             schema_version: 2,
             media_type: IMAGE_INDEX.into(),
-            artifact_type: names.index.into(),
+            artifact_type: names::INDEX.into(),
             manifests: vec![Descriptor {
                 media_type: "application/vnd.oci.image.manifest.v1+json".into(),
                 digest: artifact.clone(),
                 size: 7,
                 artifact_type: None,
                 annotations: BTreeMap::from([
-                    named(names.ecosystem, "file"),
-                    named(names.name, "shop"),
+                    named(names::ECOSYSTEM, "file"),
+                    named(names::NAME, "shop"),
                     named(VERSION, version),
                 ]),
             }],
             annotations: BTreeMap::from([
-                named(names.component, "shop"),
+                named(names::COMPONENT, "shop"),
                 named(VERSION, version),
                 named(REVISION, revision(n).as_str()),
             ]),
@@ -247,8 +244,7 @@ impl World {
             to: to.to.clone(),
             from: before.map(|(_, from)| from.to.clone()),
             predecessor: before.map(|(digest, _)| digest.clone()),
-            asked_by: None,
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(Cause::Publish {
                 revision: to.revision.clone(),
                 index: to.to.index.clone(),

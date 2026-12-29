@@ -1,0 +1,49 @@
+{
+  "answer": "ok",
+  "value": {
+    "record": "sha256:293cd4afb28b641692bbec1f90f9ea1916fd575d337c643838ef7b5cb3b2d712",
+    "revision": "0000000000000000000000000000000000000001",
+    "policy": "sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
+    "moves": [
+      {
+        "answer": "ok",
+        "value": {
+          "claims": [
+            "sha256:bccac0129b022ab9d32c064e44c495b2bdb8d8ad50c0179808aa6d086e45850e",
+            "sha256:0d5b66dc76ef760e3299f3e47ef5c7447850a7b45f0f2861370f94f805397e3a"
+          ]
+        },
+        "claim": "sha256:a6ff3fd3b75a87141e968d38472888fec1741faa42416efe8caa2eabf47d5cda",
+        "version": "0.1.0",
+        "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
+      },
+      {
+        "error": {
+          "kind": "refused",
+          "message": "the policy (bound) refused: the move sha256:b1c847d8fcebe91f1760f09d877eda07b66032e0947342c87e1234048a1f976c names the repository https://github.com/acme/site, and it was read for https://github.com/acme/shop",
+          "next": [],
+          "source": {
+            "seam": "policy",
+            "profile": "bound"
+          },
+          "why": {
+            "misnamed": {
+              "claim": "sha256:b1c847d8fcebe91f1760f09d877eda07b66032e0947342c87e1234048a1f976c",
+              "kind": "promotion",
+              "why": {
+                "repository": {
+                  "named": "https://github.com/acme/site",
+                  "read_for": "https://github.com/acme/shop"
+                }
+              }
+            }
+          },
+          "said": null
+        },
+        "claim": "sha256:b1c847d8fcebe91f1760f09d877eda07b66032e0947342c87e1234048a1f976c",
+        "version": "0.2.0",
+        "index": "sha256:5491e9177d4bb64fac7bff796fde767aee9f8fc1f62f030642236d44cba0bf77"
+      }
+    ]
+  }
+}

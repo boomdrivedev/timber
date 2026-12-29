@@ -3,8 +3,11 @@
 //! a candidate's check tasks in one `moon exec`, as a pool's run job does
 //! on a runner that keeps nothing, and the built binary's `timber push
 //! --left` there, bound by a file naming a layout and nothing else,
-//! writes what the run left; the clone is deleted; sluice lands the
-//! candidate; and a fresh clone bound to the same layout, sluice and a
+//! writes what the run left; the clone is deleted; the candidate lands on
+//! signed verdicts of the job's task hashes, in a landing commit from before
+//! sluice's named signed results, as the recorder writes one, since a run
+//! that sluice ends with its own push names its own files, which
+//! `laptop.rs` and `signed_results.rs` publish; and a fresh clone bound to the same layout, sluice and a
 //! key publishes the landed revision with no moon on its `PATH`, offering
 //! the bytes the first clone's tasks wrote, restored from their cache
 //! entries, and moving no channel (a-publish-runs-no-build-tool). It holds
@@ -16,8 +19,8 @@
 //! bytes, so bytes a task made again would differ. The hosts are homes,
 //! configuration directories and state directories in the scratch
 //! directory, and the binary runs with none of the `SLUICE_*` or `MOON_*`
-//! variables of a gate that may be running these tests. Needs moon, sluice
-//! and ssh-keygen, so it is in the tools layer.
+//! variables of a gate that may be running these tests. Needs moon and
+//! ssh-keygen, so it is in the tools layer.
 
 use crate::scratch;
 
@@ -26,10 +29,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use scratch::gate::Gate;
-use scratch::recorder::Recorder;
+use scratch::recorder::{Ran, Recorder};
 use scratch::{
-    build_outputs, git_command, moon_exec, named_origin, ssh_keygen, Repo, Scratch, POLICY_FILE,
+    build_outputs, git_command, moon_exec, moon_hash, named_origin, ssh_keygen, Repo, Scratch,
+    POLICY_FILE,
 };
 use serde_json::Value;
 use timber_command::profiles::store::layout::Layout;
@@ -37,6 +40,13 @@ use timber_seams::{Digest, Held, Manifest, Store};
 
 /// The identity the publisher signs as.
 const PUBLISHER: &str = "publisher";
+
+/// The signer of the checks' verdicts, and the system that its run was on.
+const SIGNER: &str = "box";
+const SYSTEM: &str = "linux-x64";
+
+/// The branch that holds the candidate until it lands.
+const CANDIDATE: &str = "unit/x";
 
 /// A repository's shape for the pool: moon's projects, each a name and
 /// its directory; each output, the task that makes it and the file it
@@ -103,7 +113,7 @@ impl Shape {
         }
     }
 
-    /// Each task the gate requires.
+    /// Each task that makes an output, a check of the landing.
     fn tasks(&self) -> Vec<&'static str> {
         self.outputs.iter().map(|(_, task, _)| *task).collect()
     }
@@ -191,22 +201,21 @@ fn keygen(path: &Path, comment: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-/// The scratch world: a repository of `shape` sluice gates on every
-/// output's task, a candidate not yet submitted, and the layout every host
-/// binds.
+/// The scratch world: a repository of `shape`, the recorder of its landings,
+/// a candidate that has not landed, and the layout every host binds.
 struct Pool {
     scratch: Scratch,
     shape: Shape,
-    gate: Gate,
-    candidate: Repo,
+    recorder: Recorder,
+    candidate: String,
     layout: PathBuf,
 }
 
 impl Pool {
     /// The repository's tasks, each writing random bytes to the file it
-    /// declares, and the policy file declaring their outputs, committed
-    /// and pushed; sluice gating `main` on every task; and a candidate
-    /// unit off `main` adding a file of the component.
+    /// declares, and the policy file declaring their outputs and listing the
+    /// signer of their verdicts, committed and pushed; and a candidate off
+    /// `main` adding a file of the component.
     fn new(shape: Shape) -> Pool {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
@@ -246,19 +255,27 @@ impl Pool {
             .iter()
             .map(|(output, task, _)| (*output, *task))
             .collect();
+        let checks: Vec<String> = shape.tasks().iter().map(|t| format!("\"{t}\"")).collect();
         repo.write(
             POLICY_FILE,
-            &format!("{}{}", shape.declared, build_outputs(&tasks)),
+            &format!(
+                "{}{}\n[signers.{SIGNER}]\nssh = \"{}\"\nkinds = [\"verdict\"]\nchecks = [{}]\n",
+                shape.declared,
+                build_outputs(&tasks),
+                recorder.public_key(SIGNER),
+                checks.join(", ")
+            ),
         );
         repo.commit("feat: the outputs and their tasks");
         repo.push();
-        let gate = Gate::new(&scratch, &recorder, &shape.tasks());
-        let candidate = gate.unit("x", &[(shape.adds, "x")]);
+        repo.write(shape.adds, "x");
+        let candidate = recorder.entry("feat: x");
+        repo.git(&["branch", CANDIDATE, &candidate]);
         let layout = scratch.path().join("layouts/shared");
         Pool {
             scratch,
             shape,
-            gate,
+            recorder,
             candidate,
             layout,
         }
@@ -269,7 +286,8 @@ impl Pool {
     /// output's task wrote, by output.
     fn job(&self) -> (Repo, Vec<(String, Vec<u8>)>) {
         let job = self.scratch.clone_as("job");
-        job.git(&["fetch", "-q", self.candidate.path.to_str().unwrap(), "HEAD"]);
+        let from = self.scratch.repo.path.to_str().unwrap();
+        job.git(&["fetch", "-q", from, CANDIDATE]);
         job.git(&["checkout", "-q", "--detach", "FETCH_HEAD"]);
         moon_exec(&job.path, &self.shape.tasks());
         let wrote = self
@@ -290,6 +308,22 @@ impl Pool {
             self.layout.display().to_string()
         ));
         host.timber(job, &["push", "--left", "--json"])
+    }
+
+    /// The candidate landed on a pass of every task, each at the hash that
+    /// moon gave it in the job, signed by [`SIGNER`]; the landed revision.
+    fn land(&self, passed: &[(&str, String)]) -> String {
+        let from = self.scratch.repo.head();
+        let landed = self
+            .recorder
+            .land_entries(&[&self.candidate], true, &[&from]);
+        let results: Vec<Ran> = passed
+            .iter()
+            .map(|(task, hash)| Ran::new(task, hash, "pass"))
+            .collect();
+        self.recorder
+            .record(SIGNER, &landed.combination, SYSTEM, &results);
+        landed.commits[0].clone()
     }
 
     /// A fresh clone, its `origin` named `agentplot/pool` so the drive store
@@ -341,9 +375,18 @@ fn published_from_the_store_with_no_moon(pool: &Pool) {
         assert_eq!(entry["answer"], "ok", "{pushed}");
         assert_eq!(entry["value"]["held_at"], Value::Null, "{pushed}");
     }
+    // Read once the push is done, since moon writes its run report again.
+    let hash = |task: &'static str| (task, moon_hash(&job.path, task));
+    let passed: Vec<(&str, String)> = pool.shape.tasks().into_iter().map(hash).collect();
+    for (task, hash) in &passed {
+        assert!(
+            entries.iter().any(|entry| entry["build"] == hash.as_str()),
+            "{task} ran at {hash}, not pushed: {pushed}"
+        );
+    }
     fs::remove_dir_all(&job.path).unwrap();
 
-    let landed = pool.gate.submit(&pool.candidate);
+    let landed = pool.land(&passed);
     let (clone, code, published) = pool.publish(&landed);
     assert_eq!(code, Some(0), "{published}");
     let component = component(&published);

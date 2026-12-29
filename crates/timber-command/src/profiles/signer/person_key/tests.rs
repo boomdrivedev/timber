@@ -59,15 +59,16 @@ fn line(key: &SoftKey) -> KeyLine {
     KeyLine::new(weir_sign::key_line(&key.public_key()))
 }
 
-/// The claim of `kind`, saying `says`.
+/// The claim of `kind`, saying `says`, of a repository with no address.
 fn claim(kind: ClaimKind, says: &str) -> Claim {
-    Claim {
+    let claim = Claim {
         subject: Digest::of(b"an index"),
         kind,
         revision: Revision::new("4f2a9c1"),
         build: None,
         body: json!({ "says": says }),
-    }
+    };
+    claim.naming(&timber_seams::Origin::NONE, None)
 }
 
 /// `claim` in an envelope that `key` signed in `namespace`, naming `signer`.
@@ -202,22 +203,20 @@ fn a_signature_that_is_no_persons_is_refused_asking_nothing() {
         );
         assert!(said.contains("no presence flag"), "{soft:?}: {said}");
     }
-    let changed = Envelope {
-        payload: claim(ClaimKind::Promotion, "another move").payload(),
-        ..a_move(&key)
-    };
+    let changed = a_move(&key)
+        .changed(|held| held.payload = claim(ClaimKind::Promotion, "another move").payload());
     refused(
         profile.verify(&changed, &[chuck()], SignedAs::Claim),
         &["chuck"],
     );
-    let mut twice = a_move(&key);
-    twice.signatures.push(twice.signatures[0].clone());
+    let twice = a_move(&key).changed(|held| held.signatures.push(held.signatures[0].clone()));
     refused(
         profile.verify(&twice, &[chuck()], SignedAs::Claim),
         &["chuck"],
     );
-    let mut none = a_move(&key);
-    none.signatures[0].sig = b"MEUCIQ, a certificate's signature".to_vec();
+    let none = a_move(&key).changed(|held| {
+        held.signatures[0].sig = b"MEUCIQ, a certificate's signature".to_vec();
+    });
     let said = refused(
         profile.verify(&none, &[chuck()], SignedAs::Claim),
         &["chuck"],

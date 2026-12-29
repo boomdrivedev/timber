@@ -26,7 +26,7 @@ use timber_verify::written::{key, list, text};
 
 use crate::check::{self, Signed};
 use crate::counted::{self, Counted};
-use crate::{policy_at, History, Landed, BOUND};
+use crate::{names, policy_at, History, Landed, BOUND};
 
 /// What a check of a channel's recorded moves reads: the landed head, the
 /// channel as the policy there lists it and the policy for it; and the
@@ -42,6 +42,8 @@ pub(crate) struct Moves<'a> {
     /// The signed policies serve as last read, for a check that moves
     /// nothing.
     as_last_read: bool,
+    /// The repository that each move is read for.
+    own: names::Own<'a>,
     /// Where the policy pins the domains that a key is held to: the landed
     /// head, whatever revision the channel's policy is read at.
     pinned_at: &'a Revision,
@@ -64,6 +66,7 @@ impl<'a> Moves<'a> {
             required,
             given: None,
             as_last_read: false,
+            own: names::own(seams),
             pinned_at: at_head.revision(),
             worked: OnceCell::new(),
         }
@@ -83,6 +86,17 @@ impl<'a> Moves<'a> {
             as_last_read,
             ..self
         }
+    }
+
+    /// `envelope`, a move that its signer made, is one of this repository and
+    /// of the channel's component; refused naming what it names and what it was read for otherwise, `said` beside
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    fn of_this_repository(&self, envelope: &Envelope, said: Option<String>) -> SeamResult<()> {
+        let read_for = names::ReadFor {
+            repository: &self.own,
+            component: Some(&self.listed.channel.component_name()),
+        };
+        names::held(envelope, &read_for).map_err(|not| names::beside(not, said))
     }
 
     /// With the domains that the policy pins at `revision`, the landed head,
@@ -125,8 +139,9 @@ impl<'a> Moves<'a> {
     }
 
     /// `envelope`, a recorded move of the channel holding `promotion`, told:
-    /// by its signature, `said` beside a refusal of it, by the run that it
-    /// was made in, and by its key.
+    /// by its signature, `said` beside a refusal of it, by the repository and
+    /// the component that it names, by the run that it was made in, and by its
+    /// key.
     pub(crate) fn told(
         &self,
         envelope: &Envelope,
@@ -134,7 +149,8 @@ impl<'a> Moves<'a> {
         said: Option<String>,
     ) -> SeamResult<Signed> {
         let (seams, listed, required) = (self.seams, self.listed, self.required);
-        let signed = if promotion.asker == Some(Asker::Person) {
+        let of_another = said.clone();
+        let signed = if promotion.asker == Asker::Person {
             let approvers = self.approvers()?;
             counted::signed(
                 seams, approvers, listed, required, envelope, promotion, said,
@@ -142,11 +158,9 @@ impl<'a> Moves<'a> {
         } else {
             check::signed(seams, listed, required, envelope, promotion, said)?
         };
+        self.of_this_repository(envelope, of_another)?;
         let promoters = required.promoted_by();
-        let governed = (
-            self.at_head.branch(),
-            check::Reads::of(self.at_head.results()),
-        );
+        let governed = (self.at_head.branch(), check::Reads::at(self.at_head));
         check::ran(
             &seams.signers,
             promoters,

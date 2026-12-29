@@ -7,8 +7,10 @@
 //! no-tool-repeats-a-secret-or-a-private-name).
 //!
 //! A field is found by the type that its event's published schema gives it,
-//! so an event of a later version is read as each other is, with no list of
-//! events to add it to.
+//! with no list of events to add a new one to.
+//!
+//! Beside them, weir's own check of a computer's ledger refuses a store's head whose `writtenBy`
+//! is the cloud: a computer's own ledger has none.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -17,15 +19,14 @@ use serde_json::Value;
 use weir_instance::Version;
 use weir_resident::check::Fields;
 
-use super::events::{self, v1, v2, v3, v4};
+use super::events::{self, v1};
 
 /// The schema's shared types whose every value is public and can look like a
 /// secret. A digest is none of them: it is `sha256:` and lowercase hex, which
 /// weir's check takes in any field.
-pub(super) const PUBLIC: [&str; 10] = [
+pub(super) const PUBLIC: [&str; 9] = [
     "credential",
     "host_key",
-    "key",
     "machine_key",
     "nonce",
     "passkey_key",
@@ -36,15 +37,18 @@ pub(super) const PUBLIC: [&str; 10] = [
 ];
 
 /// The text of each version of the ledger's schema.
-pub(super) const SCHEMAS: [Version<'static>; 4] = [v1::SCHEMA, v2::SCHEMA, v3::SCHEMA, v4::SCHEMA];
+pub(super) const SCHEMAS: [Version<'static>; 1] = [v1::SCHEMA];
 
 /// Each public field, as its event's name and the field's JSON Pointer: those
 /// that weir's reader of the ledger names, a head's checkpoint among them,
 /// which the schema gives no type of its own, and each that the schema gives
 /// a type of [`PUBLIC`].
 static IDENTIFIERS: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(|| {
-    let mut found: BTreeSet<(&'static str, &'static str)> =
-        weir_ledger::fields().identifiers.iter().copied().collect();
+    let mut found: BTreeSet<(&'static str, &'static str)> = weir_ledger::local_fields()
+        .identifiers
+        .iter()
+        .copied()
+        .collect();
     for version in &SCHEMAS {
         let shared = version.shared.map_or(Value::Null, parsed);
         for (event, text) in version.files {
@@ -64,7 +68,7 @@ static IDENTIFIERS: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(
 pub fn fields() -> Fields {
     Fields {
         identifiers: IDENTIFIERS.as_slice(),
-        ..weir_ledger::fields()
+        ..weir_ledger::local_fields()
     }
 }
 

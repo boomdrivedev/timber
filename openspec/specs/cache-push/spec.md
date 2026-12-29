@@ -50,6 +50,23 @@ written (77).
 - **WHEN** the push is asked for a revision its branch has not landed
 - **THEN** it is refused naming the branch and the revision, and the store and every projection are asked nothing
 
+### Requirement: A push after an older sluice's landing says which sluice it needs
+
+Where a landing has no verdict because an older sluice made it, the push
+SHALL be refused naming the landing and the sluice that timber needs, and
+SHALL write nothing. It SHALL NOT answer with no entry, which reads as a push
+that is done (`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: An older sluice's landing with no result
+
+- **WHEN** the landing commit has no `Sluice-Signed-Result` line, no verdict of it can be read, and the push is asked for it
+- **THEN** it is refused saying that timber needs a sluice later than 0.150.1, and the store is asked to put nothing
+
+#### Scenario: A landing that records no verdict
+
+- **WHEN** the landing is a plain branch's, and the push is asked for it
+- **THEN** the push answers no entry, and is no refusal
+
 ### Requirement: Each build identity is answered on its own
 
 The push SHALL answer each build identity it is asked on its own:
@@ -100,18 +117,18 @@ by its verdicts and the store (61).
 
 ### Requirement: A landing on one host replays on another
 
-A landing whose checks moon ran on one host, pushed there from the
-checkout that ran them, SHALL replay on a second host that shares the
-store and syncs the landed revision: moon on the second host SHALL
-answer every task the landing ran from the cache (52, C.3). On a sluice
-host that checkout is the candidate's place, and the push runs there
-from sluice's release command once the landing is made
-(`a-host-pushes-only-the-cache-entries-of-its-own-tasks`).
+A landing whose checks moon ran on one host SHALL replay on a second host
+that shares the store and syncs the landed revision: moon there SHALL
+answer every task whose entry was pushed from the cache (52, C.3). On a
+sluice host the push is the one that `[cache]` of `.config/sluice.toml`
+names. It gets the files that checks made
+(`a-run-ends-with-the-push-of-its-cache-entries`), so a task that declares
+no output runs again.
 
-#### Scenario: Every task the landing ran replays
+#### Scenario: Every task that made a file replays
 
 - **WHEN** sluice lands a revision on one host whose checks run moon tasks with and without declared outputs, the push runs there, and a clone on a second host sharing the store runs `timber sync` for that revision and then moon over the same tasks
-- **THEN** moon's run report on the second host names every task the landing ran as cached, and each declared output holds the bytes the first host's build wrote
+- **THEN** moon's run report on the second host names each task with declared outputs as cached and no other, and each declared output holds the bytes the first host's build wrote
 
 ### Requirement: A push before the landing writes what the checkout's run left
 
@@ -161,23 +178,23 @@ second host that holds none of the outputs offer them from the store
 
 #### Scenario: Pushed from a job, published from another runner
 
-- **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, sluice lands the candidate with verdicts naming the same task hashes (76), and a fresh clone on a second host sharing the store publishes the landed revision
+- **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, the candidate lands with signed verdicts naming the same task hashes (76) in a commit that says nothing of signed results, as none before it does, and a fresh clone on a second host sharing the store publishes the landed revision
 - **THEN** the publish offers the version, every output's bytes are those the first clone's build wrote, and moon on the second host ran no task's command
 
 ### Requirement: A push of a folder writes each file a run hands over
 
-Asked to push a folder, the push SHALL write each regular file in it as
-the cache entry of the build whose identity the file's name bears, under
-a name that holds the identity and the first 32 characters of the
-bytes' digest
-(`a-run-ends-with-the-push-of-its-cache-entries@62a8b66bb680`). It SHALL
-choose none of them, and SHALL ask no landing, build, policy, signer or
-projection. A folder with no file SHALL write nothing and be no refusal.
+Asked to push a folder, the push SHALL write each file in it but the
+signed result as the cache entry of the build whose identity the file's
+name bears, under a name that holds the identity and the first 32
+characters of the bytes' digest
+(`a-run-ends-with-the-push-of-its-cache-entries@62a8b66bb680`). It SHALL choose none
+of them, and SHALL ask no landing, build, policy, signer or projection. A
+folder with no file SHALL write nothing and be no refusal.
 
 #### Scenario: The same folder twice
 
 - **WHEN** a folder with the archives of two builds is pushed, and then pushed again
-- **THEN** each archive stands under its build identity and digest, and the second push answers both held already and leaves the store as it was
+- **THEN** each archive stands under its build identity and digest, and the second push answers both held already, adds no bytes, and gives each name the second push's moment
 
 #### Scenario: Other bytes of one build
 
@@ -187,13 +204,14 @@ projection. A folder with no file SHALL write nothing and be no refusal.
 #### Scenario: A registry
 
 - **WHEN** a folder is pushed to a registry
-- **THEN** each entry is a tag of the build profile's cache repository, and no other repository is asked
+- **THEN** each file's entry is a tag of the build profile's cache repository, the signed result's is a tag of `cache/runs`, and no other repository is asked
 
 ### Requirement: A folder that holds anything else is refused whole
 
 A push of a folder SHALL follow no link. It SHALL refuse a folder that
-holds a link, a folder or a file whose name is no build identity, alone
-or followed by `.` and an ending, naming it, before anything is written.
+holds a link, a folder, or a file that is not `signed-result.json` and
+whose name is no build identity, alone or followed by `.` and an ending,
+naming it, before anything is written.
 
 #### Scenario: A link, a folder and a name of no build
 
@@ -203,10 +221,55 @@ or followed by `.` and an ending, naming it, before anything is written.
 ### Requirement: A push of a folder answers a file once its name gives its bytes
 
 A push of a folder SHALL answer a file as written, or held already, only
-once the store gives that file's bytes by the entry's name. One file's
-answer SHALL NOT stop the next.
+once the store gives that file's bytes by the entry's name. It SHALL stop
+at the first file whose answer is another, and write nothing after it.
 
 #### Scenario: A store that fails one entry
 
-- **WHEN** the store takes the first of two entries and fails the second, and the push is asked again once the store is well
-- **THEN** the first push answers the first written and the second not, and the second push answers both held
+- **WHEN** the store takes the first of three files, fails the second, and the push is asked again once the store is well
+- **THEN** the first push answers the first written and the second not, and asks the store nothing of the third, and the second push answers the first held already and the other two written
+
+### Requirement: A push writes the signed result last
+
+The file `signed-result.json` of a folder SHALL be the run's signed
+result. A push SHALL write it only once each other file of the folder is
+held, under a name that holds the whole SHA-256 of its bytes, and SHALL
+answer it once that name gives its bytes. So a result never stands
+without its files.
+
+#### Scenario: Two files and their result
+
+- **WHEN** a folder with two archives and `signed-result.json` is pushed
+- **THEN** the store records both archives and the read of each before the result's name, and the result reads back by the SHA-256 of its bytes
+
+#### Scenario: A file that fails before the result
+
+- **WHEN** the store fails the second of two archives beside a signed result
+- **THEN** no name of the result is made
+
+#### Scenario: A file that gives other bytes back
+
+- **WHEN** the store names an archive and gives other bytes by that name
+- **THEN** the push answers that file refused, and no name of the result is made
+
+### Requirement: A signed result alone is refused
+
+A push of a folder SHALL refuse one that holds `signed-result.json` and no
+other file, before anything is written: a result that names no file is not
+stored, and one that names files stands only after them.
+
+#### Scenario: No file beside the result
+
+- **WHEN** a folder holds `signed-result.json` alone
+- **THEN** the push is refused naming the file, and the store is asked nothing
+
+### Requirement: A push of bytes that are there renews their moment
+
+Where a file's name, or the signed result's, is at the same bytes already,
+a push of a folder SHALL name it there again, so its push moment is the
+new push's and its keeping time starts again.
+
+#### Scenario: A result pushed again after ten days
+
+- **WHEN** a folder with an archive and its signed result is pushed, and pushed again ten days later
+- **THEN** the push moment of both names is the second push's, and each is answered held already

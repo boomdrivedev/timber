@@ -16,7 +16,7 @@ use tokio_util::task::TaskTracker;
 use weir_resident::check::Spoken;
 use weir_resident::store::{Folders, OpenError, OpenStore, Opening, STORES};
 
-use super::events::{self, v1, v2, v3, v4};
+use super::events::{self, v1};
 use super::fields::fields;
 use super::moved::moved;
 use super::MAKERS;
@@ -65,11 +65,12 @@ pub fn moved_from(state: &Path) -> PathBuf {
 
 /// The ledger's store as the cloud speaks it, given beside its schema at
 /// each opening: each event name of the generated Rust, which is every event
-/// of the pinned schema set, the generated check, and [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
+/// of the pinned schema set, the generated builder of each event's checker,
+/// and [`MAKERS`] (weir-residents-commit-checks-each-event-as-the-cloud-speaks-its-store).
 pub fn spoken() -> Spoken {
     Spoken {
         names: events::NAMES,
-        check: events::check,
+        checker: events::checker,
         makers: MAKERS,
     }
 }
@@ -139,51 +140,40 @@ pub fn schema() -> SchemaBuilder {
     let builder: SchemaBuilder = Schema::builder().table(ENTRIES.clone());
     entries!(
         builder,
+        v1::DriveAccessGranted,
+        v1::DriveAccessRemoved,
+        v1::DriveRetired,
+        v1::DriveRetirementAsked,
         v1::DriveStarted,
         v1::FirstKeyRegistered,
-        v1::FirstRoleRegistered,
         v1::HeadWritten,
         v1::HostKeyRegistered,
         v1::HostKeyRevoked,
-        v1::HourlyHeadWritten,
+        v1::LocalDomainJoined,
+        v1::LocalDomainMade,
+        v1::LocalOwnerKeyRegistered,
+        v1::LocalOwnerKeyRevoked,
+        v1::MachineKeyRegistered,
+        v1::MachineKeyRevoked,
         v1::MemberKeyRegistered,
         v1::MemberKeyRevoked,
+        v1::PlainKeyPolicyChanged,
         v1::RoleGranted,
         v1::RoleRemoved,
-        v2::LocalDomainMade,
-        v2::LocalOwnerKeyRegistered,
-        v2::LocalOwnerKeyRevoked,
-        v2::MachineKeyRegistered,
-        v2::MachineKeyRevoked,
-        v3::DriveAccessGranted,
-        v3::DriveAccessRemoved,
-        v3::DriveRetired,
-        v3::DriveRetirementAsked,
-        v3::HostKeyRegistered,
-        v3::LocalDomainJoined,
-        v3::TeamMade,
-        v3::TeamMemberAdded,
-        v3::TeamMemberRemoved,
-        v3::TeamRemoved,
-        v3::TeamRenamed,
-        v4::FirstKeySigned,
-        v4::LocalDomainMade,
-        v4::LocalOwnerKeyRegistered,
-        v4::LocalOwnerKeyRevoked,
-        v4::MemberKeyRegistered,
-        v4::MemberKeyRevoked,
-        v4::PlainKeyPolicyChanged,
-        v4::RoleGranted,
+        v1::TeamMade,
+        v1::TeamMemberAdded,
+        v1::TeamMemberRemoved,
+        v1::TeamRemoved,
+        v1::TeamRenamed,
     )
 }
 
 /// Opens the store `ledger_local`, in `ledger/host/` of the data folder of
 /// `at`, moved there first where the state folder of `at` holds it,
 /// through weir-resident on the current runtime, with [`spoken`],
-/// [`schema`], the public fields of its events ([`fields`]) and no
-/// backend. Its end runs on `tasks`, when `stop` is
-/// cancelled or the store is shut. Another opening holding it is
-/// [`OpenError::Held`].
+/// [`schema`], what [`fields`] says of its events and no backend. Its end
+/// runs on `tasks`, when `stop` is cancelled or the store is shut. Another
+/// opening holding it is [`OpenError::Held`].
 pub async fn open(
     at: &Folders,
     tasks: &TaskTracker,

@@ -1,0 +1,698 @@
+---
+title: Claims
+description: What timber signs, the type and the layout of each claim, and what a verifier can read from it.
+---
+
+timber signs what it did and what it saw: that an artifact was built from a
+commit, that a channel moved, that an installation runs a version. Each of
+these is a **claim**. This page gives the type and the layout of each one, so
+you can read timber's claims with tools of your own.
+
+Every claim is an [in-toto statement](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md)
+in a signed [DSSE envelope](https://github.com/secure-systems-lab/dsse). Its
+`subject` is the SHA-256 digest of what the claim is about, its
+`predicateType` says which kind it is, and its `predicate` holds the rest. In
+a registry, the claim is a referrer of its subject, and the annotation
+`in-toto.io/predicate-type` repeats the type.
+
+## The envelope
+
+The envelope is in DSSE's own JSON form, so a DSSE, in-toto or Sigstore library
+opens it as it is:
+
+```json
+{
+  "payload": "eyJfdHlwZSI6…",
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:CdVlctE2…",
+      "sig": "LS0tLS1CRUdJ…",
+      "signer": "main"
+    }
+  ]
+}
+```
+
+`payload` is the in-toto statement, and `sig` the signature, both in base64.
+timber adds two members beside DSSE's own, and a library passes over them:
+
+- `signer` is the name that the host or the job signed under;
+- `material` is what the signature is verified with where the key alone does
+  not do it: a CI job's certificate and its entry in the log, as a Sigstore
+  bundle writes them.
+
+`keyid` is the SHA-256 fingerprint of a computer's or a person's SSH key, or the
+ARN of a key in AWS KMS. It is left out of a CI job's signature. Like `signer`,
+it is a hint. What counts is the key that made the signature, and that the
+[policy file](/guides/integrations/signers/) lists it.
+
+An envelope's digest is the SHA-256 of its bytes as they were written. A claim
+that names another names it by that digest, so keep the bytes that you read.
+
+### An example of each kind
+
+Each claim here is in two files. The signed one is the envelope byte for byte as
+its signer writes it, and a DSSE library opens it. The opened one is for reading
+alone: its payload and its signatures stand as what their base64 holds, so no
+library opens it and no signature verifies over it.
+
+| kind | signed | opened, for reading |
+|---|---|---|
+| `provenance` | <a href="/examples/forms/provenance.json" download>`provenance.json`</a> | <a href="/examples/forms/provenance.opened.json" download>`provenance.opened.json`</a> |
+| `link` | <a href="/examples/forms/link.json" download>`link.json`</a> | <a href="/examples/forms/link.opened.json" download>`link.opened.json`</a> |
+| `test` | <a href="/examples/forms/test.json" download>`test.json`</a> | <a href="/examples/forms/test.opened.json" download>`test.opened.json`</a> |
+| `rebuild` | <a href="/examples/forms/rebuild.json" download>`rebuild.json`</a> | <a href="/examples/forms/rebuild.opened.json" download>`rebuild.opened.json`</a> |
+| `promotion` | <a href="/examples/forms/promotion.json" download>`promotion.json`</a> | <a href="/examples/forms/promotion.opened.json" download>`promotion.opened.json`</a> |
+| `report` | <a href="/examples/forms/report.json" download>`report.json`</a> | <a href="/examples/forms/report.opened.json" download>`report.opened.json`</a> |
+| `layout_policy` | <a href="/examples/forms/layout_policy.json" download>`layout_policy.json`</a> | <a href="/examples/forms/layout_policy.opened.json" download>`layout_policy.opened.json`</a> |
+| `policy_change` | <a href="/examples/forms/policy_change.json" download>`policy_change.json`</a> | <a href="/examples/forms/policy_change.opened.json" download>`policy_change.opened.json`</a> |
+| `policy_landing` | <a href="/examples/forms/policy_landing.json" download>`policy_landing.json`</a> | <a href="/examples/forms/policy_landing.opened.json" download>`policy_landing.opened.json`</a> |
+| `fetch` | <a href="/examples/forms/fetch.json" download>`fetch.json`</a> | <a href="/examples/forms/fetch.opened.json" download>`fetch.opened.json`</a> |
+| [a run of the merge queue's checks](#a-run-of-the-merge-queues-checks) | <a href="/examples/forms/run.json" download>`run.json`</a> | <a href="/examples/forms/run.opened.json" download>`run.opened.json`</a> |
+
+The keys of these examples are made for them, and anyone can make their private
+halves, so trust none of them.
+
+## The predicate
+
+Each example below is the `predicate` of a claim as timber writes it. A
+value that ends in `…` is cut short here, and so is a list that ends in `"…"`.
+A claim holds both whole.
+
+## The repository and the component
+
+One key can sign for many repositories, so each claim that timber signs names
+the repository that it is for, and its component where it is about one. A claim
+for another repository or another component counts for nothing.
+
+| kind | the repository | the component |
+|---|---|---|
+| `provenance` | the `uri` of the entry `source` of `resolvedDependencies` | `component` in `externalParameters` |
+| `link` | the `uri` of the entry `source` of `materials` | `component` in that entry's `annotations` |
+| `test` | the `uri` of the entry `source` of `configuration` | `component` in that entry's `annotations` |
+| `rebuild` | `repository` in the member `https://timber.dev/rebuild/v1` | `component` in that member |
+| `promotion`, `report`, `layout_policy` | `repository` | `component` |
+| `policy_change`, `policy_landing` | `repository` | none: a policy is the whole repository's |
+| `fetch` | `repository`, always `null`: a kept public package is no repository's | none |
+
+A repository is named by its address, as in `https://github.com/acme/shop`. The
+`uri` of a `source` is that address after `git+`, then `@` and the branch that
+versions land on. A repository with no remote has no address, and its claims say
+so: `repository` is `null`, or the `source` has no `uri` and its `annotations`
+hold `"repository": null`. A repository that declares no component has one,
+named `repository`.
+
+## The kinds
+
+Four kinds say something that a public catalogue already has a type for.
+timber signs those under the catalogue's type, in the catalogue's layout.
+
+| kind | what it says | type |
+|---|---|---|
+| [`provenance`](#provenance) | an artifact was built from a commit | `https://slsa.dev/provenance/v1` |
+| [`link`](#link) | which commit and which verdicts a version was published from | `https://in-toto.io/attestation/link/v0.3` |
+| [`test`](#test) | a test ran, and its result | `https://in-toto.io/attestation/test-result/v0.1` |
+| [`rebuild`](#rebuild) | a second build matched the artifact, or did not | `https://slsa.dev/verification_summary/v1` |
+
+The other kinds are timber's own.
+
+| kind | what it says | type |
+|---|---|---|
+| [`promotion`](#promotion) | a channel moved to a version | `https://timber.dev/claim/promotion/v1` |
+| [`report`](#report) | an installation runs a version | `https://timber.dev/claim/report/v1` |
+| [`layout_policy`](#layout_policy) | the claims that a consumer must ask of a version | `https://timber.dev/claim/layout_policy/v1` |
+| [`policy_change`](#policy_change) | a member signed a change of the policy | `https://timber.dev/claim/policy_change/v1` |
+| [`policy_landing`](#policy_landing) | a policy landed | `https://timber.dev/claim/policy_landing/v1` |
+| [`fetch`](#fetch) | a public package was fetched and kept | `https://timber.dev/claim/fetch/v1` |
+
+timber signs provenance, links, layout policies, promotions, reports and
+fetches. It writes the statement of a promotion or a policy change that a
+member signs on their own device. It reads the other kinds, and no command of
+timber signs one.
+
+A policy file also names `verdict`, `check` and `review` in a `require`. No claim
+is signed under those words. A `verdict` is met by
+[the merge queue's result](#a-run-of-the-merge-queues-checks).
+
+## Provenance
+
+The provenance of an artifact follows
+[SLSA Provenance v1](https://slsa.dev/spec/v1.1/provenance):
+
+```json
+{
+  "buildDefinition": {
+    "buildType": "https://timber.dev/build/output/v1",
+    "externalParameters": { "output": "web:package", "component": "web" },
+    "internalParameters": {
+      "ecosystem": "npm",
+      "name": "@acme/web",
+      "version": "1.4.0",
+      "made_by": {
+        "check": "web:release",
+        "from": { "result": "sha256:7d865e95…", "file": "sha256:2c26b46b…" }
+      }
+    },
+    "resolvedDependencies": [
+      {
+        "name": "source",
+        "uri": "git+https://github.com/acme/shop@refs/heads/main",
+        "digest": { "gitCommit": "4f2a9c1…" }
+      },
+      { "name": "policy", "digest": { "sha256": "df7c1b5c…" } }
+    ]
+  },
+  "runDetails": {
+    "builder": {
+      "id": "https://timber.dev/publish/v1",
+      "timber_executor": { "name": "main", "confined": false }
+    },
+    "metadata": { "invocationId": "b7e1c0d2" },
+    "byproducts": [
+      {
+        "name": "test",
+        "digest": { "sha256": "19537b87…" },
+        "content": "eyJwYXlsb2FkIjoi…",
+        "mediaType": "application/vnd.dsse.envelope.v1+json",
+        "annotations": {
+          "build": "b7e1c0d2",
+          "result": "PASSED",
+          "signer": "landing",
+          "revision": "4f2a9c1…",
+          "found": "origin refs/sluice/runs/box:c0ffee/linux-x64/0123.json"
+        }
+      }
+    ]
+  }
+}
+```
+
+- `source` is the commit that the artifact was built from, and the repository
+  that holds it.
+- `policy` is the [policy that judged the version](#the-policy-that-judged-a-version).
+- `invocationId` is the identity of the build, the same for each build of the
+  same inputs.
+- `byproducts` holds each verdict that the landing recorded for the build, and
+  is left out where the landing recorded none. `name` is the verdict's check.
+  `content` is its envelope, whole and as it was signed, in base64, and
+  `digest` is that envelope's digest. The `annotations` say what the landing
+  read in it: the `build`, the `result`, `PASSED` or `FAILED`, and the
+  `signer`. They also name the `revision` that timber asked the landing for,
+  and where the landing `found` the verdict.
+
+timber signs a provenance only for a build that passed.
+
+### An output's build type
+
+`https://timber.dev/build/output/v1` is a build of one output that the policy
+file declares.
+
+| parameter | where | what it is |
+|---|---|---|
+| `output` | `externalParameters` | the output's name in the policy file |
+| `component` | `externalParameters` | the component that the version is of |
+| `ecosystem` | `internalParameters` | the ecosystem that it is packed for |
+| `name` | `internalParameters` | its name in that ecosystem |
+| `version` | `internalParameters` | its version |
+| `made_by` | `internalParameters` | what made its file, left out where no check is known to have made it |
+
+`made_by` names the `check` that made the file. Where the landing names the
+check's signed result, `from` holds the digest of that `result` and the digest of
+the `file` that it says it made. `from` is left out where the landing names none.
+
+### The notes' build type
+
+`https://timber.dev/build/notes/v1` is a rendering of a version's release
+notes from its commits. No build ran, so there is no `invocationId`.
+
+| parameter | where | what it is |
+|---|---|---|
+| `component` | `externalParameters` | the component that the notes are for |
+| `version` | `internalParameters` | the version that they describe |
+| `last` | `internalParameters` | the tag that they begin after, left out where they begin at the first commit |
+| `commits` | `internalParameters` | each commit that they were rendered from |
+
+```json
+{
+  "buildDefinition": {
+    "buildType": "https://timber.dev/build/notes/v1",
+    "externalParameters": { "component": "web" },
+    "internalParameters": {
+      "version": "1.4.0",
+      "commits": ["4f2a9c1…"],
+      "last": "web-v1.3.0"
+    },
+    "resolvedDependencies": [
+      {
+        "name": "source",
+        "uri": "git+https://github.com/acme/shop@refs/heads/main",
+        "digest": { "gitCommit": "4f2a9c1…" }
+      },
+      { "name": "policy", "digest": { "sha256": "df7c1b5c…" } }
+    ]
+  },
+  "runDetails": {
+    "builder": {
+      "id": "https://timber.dev/publish/v1",
+      "timber_executor": { "name": "main", "confined": false }
+    }
+  }
+}
+```
+
+### The builder
+
+`https://timber.dev/publish/v1` is `timber publish`, on whatever machine ran
+it. The claim's signature says whose machine or which workflow that was.
+
+`timber_executor` is what that machine or workflow says of itself: `name`, its
+signer in the policy file, and `confined`, whether what ran there was closed off
+from the rest of the machine. It is a record and no proof. No claim counts, and
+none is refused, for what it says.
+
+**timber claims no SLSA Build level.** A provenance in SLSA's layout says what
+was built and from what. It does not say that the build was isolated, or that
+its record could not be forged by whoever ran it.
+
+### The policy that judged a version
+
+`policy` is the SHA-256 digest of `.config/timber.toml` as it was at the
+commit whose rules judged the landing. Where the landing names no such commit,
+it is the file at the version's own commit. Every provenance of one version
+names the same digest, the notes' among them. When a channel moves, timber
+compares that digest with the file in the repository, and refuses the version
+if the two differ.
+
+## Link
+
+A link is about a version's index. It names the commit that landed and each
+verdict that the landing recorded for it, in the landing's order, as an
+[in-toto link](https://github.com/in-toto/attestation/blob/main/spec/predicates/link.md):
+
+```json
+{
+  "name": "publish",
+  "materials": [
+    {
+      "name": "source",
+      "uri": "git+https://github.com/acme/shop@refs/heads/main",
+      "digest": { "gitCommit": "4f2a9c1…" },
+      "annotations": { "component": "web" }
+    },
+    { "name": "verdict-1", "digest": { "sha256": "ca978112…" } },
+    { "name": "verdict-2", "digest": { "sha256": "3e23e816…" } }
+  ]
+}
+```
+
+Its subject carries the name `index`.
+
+## Test
+
+A test's result follows in-toto's
+[Test Result](https://github.com/in-toto/attestation/blob/main/spec/predicates/test-result.md).
+The one entry of `configuration` names the repository and the commit. Its
+`annotations` name the component, the build, the suite and the installation. The
+last three are each left out where there is none:
+
+```json
+{
+  "result": "PASSED",
+  "configuration": [
+    {
+      "name": "source",
+      "uri": "git+https://github.com/acme/shop@refs/heads/main",
+      "digest": { "gitCommit": "4f2a9c1…" },
+      "annotations": {
+        "component": "web",
+        "build": "b7e1c0d2",
+        "suite": "e2e",
+        "installation": "staging"
+      }
+    }
+  ]
+}
+```
+
+### A run of the merge queue's checks
+
+The merge queue signs each run of its checks as a Test Result too, in the same
+envelope. timber reads it and never signs one. A `subject` named
+`<check>@<system>` is a check, and its digest is the check's key. A subject with
+no `@` is a file that the check before it made.
+
+```json
+{
+  "result": "PASSED",
+  "configuration": [
+    { "name": "combination", "digest": { "gitCommit": "9b1d7e3…" } },
+    {
+      "name": "executor",
+      "annotations": {
+        "system": "linux-x64",
+        "confined": false,
+        "at": "2025-12-24T01:55:00Z"
+      }
+    }
+  ],
+  "passedTests": ["web:test@linux-x64"],
+  "failedTests": []
+}
+```
+
+`combination` is the commit that the run is for. The run says nothing of the push
+of its files, which comes after it is signed. A check that the run answered from
+an earlier one has `"replayed": true` in its subject's `annotations` and is in
+neither list: the earlier run's record holds its outcome.
+
+## Rebuild
+
+A rebuild follows SLSA's
+[Verification Summary](https://slsa.dev/spec/v1.1/verification_summary).
+`verificationResult` is `PASSED` where the second build gave the same digest,
+and `FAILED` where it did not:
+
+```json
+{
+  "verifier": { "id": "https://timber.dev/rebuild/v1" },
+  "timeVerified": "2025-12-24T01:58:00Z",
+  "resourceUri": "pkg:npm/%40acme/web@1.4.0",
+  "policy": { "uri": "https://timber.dev/rebuild/v1" },
+  "inputAttestations": [{ "digest": { "sha256": "58fedf17…" } }],
+  "verificationResult": "PASSED",
+  "verifiedLevels": ["SLSA_BUILD_LEVEL_UNEVALUATED"],
+  "https://timber.dev/rebuild/v1": {
+    "repository": "https://github.com/acme/shop",
+    "component": "web",
+    "revision": "4f2a9c1…",
+    "build": "b7e1c0d2"
+  }
+}
+```
+
+### The rebuild's policy
+
+`https://timber.dev/rebuild/v1` is one rule: build the same commit again, and
+compare the two digests. It passes where they are equal. The member of the same
+name says which repository, component, commit and build were rebuilt, and leaves
+out `build` where there is none. The rule looks at no SLSA Build level, so
+`verifiedLevels` holds `SLSA_BUILD_LEVEL_UNEVALUATED` for a rebuild that passed,
+and `FAILED` for one that did not.
+
+## timber's own kinds
+
+The predicate of each holds its facts as members of its own. Two of them mean the
+same in every kind:
+
+| member | what it is | when it is there |
+|---|---|---|
+| `repository` | the address of the repository that the claim is for | always, and `null` where it has none |
+| `revision` | the commit that the claim speaks of | left out of a `fetch`, always there in the others |
+
+A statement of one of these types with no `repository` is no claim of timber's.
+
+### promotion
+
+Its subject is the index of the version that the channel moved to. This is a
+move that the policy made, as a version was published:
+
+```json
+{
+  "repository": "https://github.com/acme/shop",
+  "revision": "4f2a9c1…",
+  "channel": "beta",
+  "component": "web",
+  "to": { "version": "1.4.0", "index": "sha256:d73932c2…" },
+  "from": { "version": "1.3.0", "index": "sha256:c9ae26f7…" },
+  "predecessor": "sha256:60ee0db1…",
+  "asker": "ci",
+  "cause": { "publish": { "revision": "4f2a9c1…", "index": "sha256:d73932c2…" } },
+  "executor": { "name": "main", "confined": false },
+  "policy": { "revision": "4f2a9c1…", "claims": ["sha256:b5a310b2…"] },
+  "at": "2025-12-24T01:58:00Z"
+}
+```
+
+| member | what it is | when it is there |
+|---|---|---|
+| `repository` | the address of the repository whose channel it is | always, and `null` where it has none |
+| `channel` | the channel that moved | always |
+| `component` | the component whose channel it is | always |
+| `to` | the `version` that it moved to, and the digest of that version's `index` | always |
+| `from` | the `version` and the `index` that it moved from | always, and `null` in a channel's first move |
+| `predecessor` | the digest of the envelope of the move before, so a channel's moves form a chain | always, and `null` in a channel's first move |
+| `asker` | `ci` for a move that the policy made, `person` for one that a person asked for. The envelope's signature says who that was | always |
+| `cause` | what the policy's move followed, in one of the three forms below | left out of a person's move |
+| `executor` | what made the policy's move, as a provenance's [`timber_executor`](#the-builder) says it | left out of a person's move |
+| `policy` | the commit whose policy file was read, `revision`, and the digest of the envelope of each claim that satisfied it, `claims` | always |
+| `at` | when the move was made | always |
+
+`cause` holds one member, which says what the move followed:
+
+| member | what it holds |
+|---|---|
+| `publish` | the `revision` and the `index` of the version that was published |
+| `reports` | the digest of the envelope of each installation's report that the move followed |
+| `requirements` | the digest of the envelope of each claim that met the channel's requirements: first the promotion that moved the channel it is bound to, then the others in the policy's order |
+
+```json
+{
+  "cause": { "reports": ["sha256:845e9183…"] }
+}
+```
+
+```json
+{
+  "cause": { "requirements": ["sha256:5e1cf428…", "sha256:9f86d081…"] }
+}
+```
+
+This is a person's move, and the first of its channel:
+
+```json
+{
+  "repository": "https://github.com/acme/shop",
+  "revision": "4f2a9c1…",
+  "channel": "stable",
+  "component": "web",
+  "to": { "version": "1.4.0", "index": "sha256:d73932c2…" },
+  "from": null,
+  "predecessor": null,
+  "asker": "person",
+  "policy": { "revision": "4f2a9c1…", "claims": ["sha256:b5a310b2…"] },
+  "at": "2025-12-24T01:58:00Z"
+}
+```
+
+### report
+
+Its subject is the version's index.
+
+```json
+{
+  "repository": "https://github.com/acme/shop",
+  "revision": "4f2a9c1…",
+  "installation": "production",
+  "component": "web",
+  "channel": "stable",
+  "version": "1.4.0",
+  "index": "sha256:d73932c2…",
+  "runs": "sha256:2dd6ac73…",
+  "converged_at": "2025-12-24T01:59:30Z",
+  "at": "2025-12-24T02:00:00Z",
+  "credentials": { "CLOUDFLARE_API_TOKEN": "hmac-sha256:53538d15…" }
+}
+```
+
+| member | what it is | when it is there |
+|---|---|---|
+| `repository` | the address of the repository that the version is of | always, and `null` where it has none |
+| `installation` | the installation that reports | always |
+| `component` | the component that it runs | always |
+| `channel` | the channel that it follows | always |
+| `version` | the version that was applied | always |
+| `index` | the digest of that version's index | always |
+| `runs` | the digest that the installation says it runs | always |
+| `converged_at` | when the installation says it came to run it | always |
+| `at` | when timber made the report | always |
+| `credentials` | a fingerprint of each credential that the apply used, by the credential's name | left out where the apply used none that has a fingerprint |
+
+A fingerprint is made with a key, so it shows that a credential changed and
+never what it is. The token that a job is given for its one run has none.
+
+### layout_policy
+
+Its subject is the version's index. `repository` and `component` say whose
+version it is. `claims`, which is always there, lists each claim that a consumer
+must find on the version.
+
+```json
+{
+  "repository": "https://github.com/acme/shop",
+  "component": "web",
+  "revision": "4f2a9c1…",
+  "claims": [
+    {
+      "kind": "provenance",
+      "check": null,
+      "signers": [
+        {
+          "id": "main",
+          "verified_by": "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main",
+          "kinds": ["provenance", "promotion"],
+          "checks": []
+        }
+      ]
+    },
+    {
+      "kind": "verdict",
+      "check": "test",
+      "signers": [
+        {
+          "id": "pool",
+          "verified_by": "ssh-ed25519 AAAAC3Nz…",
+          "kinds": ["verdict", "report"],
+          "checks": ["test"],
+          "installations": ["staging"]
+        }
+      ]
+    },
+    {
+      "kind": "promotion",
+      "check": null,
+      "signers": [
+        {
+          "id": "dana",
+          "verified_by": "mbr_9D1@acme",
+          "kinds": ["promotion"],
+          "checks": [],
+          "root": { "name": "acme", "bytes": [123, 34, 109, "…"] }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Each entry of `claims` holds:
+
+| member | what it is | when it is there |
+|---|---|---|
+| `kind` | the kind of the claim | always |
+| `check` | the check that a `verdict` must be of | always, and `null` where the claim names no check |
+| `installation` | the installation that the claim must be of | left out where the claim names none |
+| `suite` | the suite that a `test` must be of | left out where the claim names none |
+| `soak_time` | how long the installation must have run the version, such as `48h` | left out where the claim names none |
+| `signers` | who may sign the claim, as below | always |
+| `asked_of` | which artifacts must have the claim: `built` is only those that a build made, so not the version's notes | left out where every artifact must have it |
+
+timber's policy file refuses an `installation`, a `suite` or a `soak_time` under
+`[layout]`, and asks a layout's claims of every artifact. So the claims that
+timber signs from it leave out those three and `asked_of`. Read them where you
+find them: each one changes what the entry asks for.
+
+Each entry of `signers` holds:
+
+| member | what it is | when it is there |
+|---|---|---|
+| `id` | the signer's name in the policy file | always |
+| `verified_by` | what verifies the signer: a public key, a key's name, a workflow, or a member as `<member id>@<root>` | always |
+| `kinds` | the kinds of claim that the signer may sign | always |
+| `checks` | the checks whose verdicts the signer may sign | always, and empty where the policy names none |
+| `root` | the trusted root that certifies a member: its `name`, and the `bytes` of its file as a list of numbers | left out for a signer that is no member |
+| `installations` | the installations whose reports the signer may sign, each as `<name>` or `<component>.<name>` | left out where the policy names none, and the signer may then report for every one |
+
+### policy_change
+
+Its subject is the digest of the policy file. A member signs it to approve a
+change of who may sign a move.
+
+```json
+{
+  "repository": "https://github.com/acme/shop",
+  "revision": "4f2a9c1…",
+  "roots": [
+    {
+      "name": "acme",
+      "path": ".config/timber/roots/acme.json",
+      "digest": "sha256:b21aeb20…"
+    }
+  ]
+}
+```
+
+`repository` is the address of the policy's repository, and `null` where it has
+none. `roots`, which is always there, has an entry for each trusted root file that the
+policy names, and is empty where it names none. Each entry always holds the
+root's `name`, the `path` of its file and the `digest` of that file.
+
+### policy_landing
+
+It is the record that a policy landed, for the repository's timber workflow to
+sign. timber reads it, and does not sign one yet. Its subject is the digest of
+the policy file, or of no bytes where the commit holds no policy file.
+
+```json
+{
+  "repository": "https://github.com/acme/shop",
+  "revision": "4f2a9c1…",
+  "roots": [
+    {
+      "name": "acme",
+      "path": ".config/timber/roots/acme.json",
+      "digest": "sha256:b21aeb20…"
+    }
+  ],
+  "predecessor": "sha256:0167fcf6…"
+}
+```
+
+| member | what it is | when it is there |
+|---|---|---|
+| `repository` | the address of the policy's repository | always, and `null` where it has none |
+| `roots` | each trusted root file of the policy, as in a [`policy_change`](#policy_change) | always |
+| `predecessor` | the digest of the envelope of the landing before | left out of the repository's first |
+
+### fetch
+
+Its subject is the digest of the package that timber kept. No commit of yours is
+part of a fetch, so it has no `revision`.
+
+```json
+{
+  "repository": null,
+  "ecosystem": "npm",
+  "name": "left-pad",
+  "version": "1.3.0",
+  "upstream": "https://registry.example.com",
+  "address": "https://registry.example.com/left-pad/-/left-pad-1.3.0.tgz",
+  "checksum": { "sha512": "abababab…" },
+  "fetched_at": "2025-12-24T01:58:00Z"
+}
+```
+
+| member | what it is | when it is there |
+|---|---|---|
+| `repository` | `null`: the package is no repository's | always |
+| `ecosystem` | the ecosystem of the package | always |
+| `name` | its name in that ecosystem | always |
+| `version` | its version | always |
+| `upstream` | the registry that timber is set to read, or its mirror | always |
+| `address` | the address that the package was read from | always |
+| `checksum` | the checksum that the registry gave, in hex, under `sha256` or `sha512` | always |
+| `fetched_at` | when it was fetched | always |
+
+## Times
+
+Every time in a claim is text in UTC, as in `2025-12-24T01:58:00Z`. A report's
+`converged_at` can also hold a fraction of a second, where the target gave one.
+
+## A member that you do not know
+
+A later timber can add a member to a claim. If you read a member that this page
+does not list, pass over it: it changes nothing about what the others mean. An
+addition that did change it would come under a new version of the type.
+
+SLSA asks a verifier to refuse an unknown member of `externalParameters`. If
+yours does, the tables above list every one that timber writes.

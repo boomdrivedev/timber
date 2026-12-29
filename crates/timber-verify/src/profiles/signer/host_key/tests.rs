@@ -6,10 +6,11 @@ use proptest::prelude::*;
 use serde_json::json;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
+use timber_fakes::form::ran;
 use timber_fakes::FakeSigner;
 use timber_seams::{
-    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
-    Signature, SignedAs, Signer, SignerId, Why, IN_TOTO,
+    Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Outcome, Revision, SeamError,
+    SeamResult, Signature, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
 
 use super::*;
@@ -36,7 +37,18 @@ fn signed(claim: &Claim, key: &PrivateKey, signer: &str) -> Envelope {
 
 /// `claim` signed with `key` in the signing name `namespace`.
 fn signed_in(namespace: &str, claim: &Claim, key: &PrivateKey, signer: &str) -> Envelope {
-    let payload = claim.payload();
+    sealed(namespace, claim.payload(), key, signer)
+}
+
+/// The merge queue's statement that `test` passed on one build, signed with
+/// `key` in the signing name `namespace`.
+fn result_in(namespace: &str, key: &PrivateKey, signer: &str) -> Envelope {
+    let payload = ran("4f2a9c1", "b7e1", &[("test", Outcome::Pass)]);
+    sealed(namespace, payload, key, signer)
+}
+
+/// The statement `payload` signed with `key` in the signing name `namespace`.
+fn sealed(namespace: &str, payload: Vec<u8>, key: &PrivateKey, signer: &str) -> Envelope {
     let sig = key
         .sign(namespace, HashAlg::Sha512, &pae(IN_TOTO, &payload))
         .and_then(|sig| sig.to_pem(LineEnding::LF))
@@ -135,11 +147,11 @@ fn claims() -> impl Strategy<Value = Claim> {
     (
         prop::collection::vec(any::<u8>(), 0..16),
         prop::sample::select(vec![
-            ClaimKind::Provenance,
-            ClaimKind::Verdict,
-            ClaimKind::Test,
-            ClaimKind::Acceptance,
             ClaimKind::Promotion,
+            ClaimKind::Report,
+            ClaimKind::LayoutPolicy,
+            ClaimKind::PolicyChange,
+            ClaimKind::Fetch,
         ]),
         "[0-9a-f]{7,40}",
         prop::option::of("[a-z0-9]{1,8}"),
@@ -150,7 +162,7 @@ fn claims() -> impl Strategy<Value = Claim> {
             kind,
             revision: Revision::new(revision),
             build: build.map(timber_seams::BuildId::new),
-            body: json!({ "says": says }),
+            body: json!({ "repository": null, "says": says }),
         })
 }
 
@@ -190,16 +202,10 @@ proptest! {
         let signers = [listing("host", &key, None)];
         prop_assert_eq!(verifier().verify(&envelope, &signers, SignedAs::Claim), made("host", false));
         let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
-        let retyped = Envelope {
-            payload_type: "application/json".into(),
-            ..envelope.clone()
-        };
+        let retyped = envelope.changed(|held| held.payload_type = "application/json".into());
         let mut changed = vec![retyped];
         if other != claim {
-            changed.push(Envelope {
-                payload: other.payload(),
-                ..envelope
-            });
+            changed.push(envelope.changed(|held| held.payload = other.payload()));
         }
         for changed in changed {
             let said = none_of(verifier().verify(&changed, &signers, SignedAs::Claim), &["host"]);
@@ -211,8 +217,8 @@ proptest! {
 #[test]
 fn the_name_the_envelope_gives_itself_decides_nothing() {
     let (key, other) = (new_key(), new_key());
-    let mut envelope = signed_by(&key);
-    envelope.signatures[0].signer = SignerId::new("gate");
+    let envelope =
+        signed_by(&key).changed(|held| held.signatures[0].signer = SignerId::new("gate"));
     let signers = [listing("gate", &other, None), listing("host", &key, None)];
     assert_eq!(
         verifier().verify(&envelope, &signers, SignedAs::Claim),
@@ -231,15 +237,14 @@ fn another_profiles_envelope_is_refused_never_unreadable() {
         &["host"],
     );
     assert_eq!(said, "the signature is not an SSH signature");
-    let binary = Envelope {
-        signatures: vec![Signature {
+    let binary = envelope.changed(|held| {
+        held.signatures = vec![Signature {
             signer: SignerId::new("host"),
             keyid: String::new(),
             sig: vec![0xff, 0xfe, 0x00],
             material: None,
-        }],
-        ..envelope
-    };
+        }]
+    });
     let said = none_of(
         verifier().verify(&binary, &signers, SignedAs::Claim),
         &["host"],
@@ -284,7 +289,7 @@ fn of_kind(kind: ClaimKind) -> Claim {
 #[test]
 fn signing_name_of_a_result_is_the_merge_queues() {
     let key = new_key();
-    let envelope = signed_in(RESULT_NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "box");
+    let envelope = result_in(RESULT_NAMESPACE, &key, "box");
     assert_eq!(
         verifier().verify(
             &envelope,
@@ -298,7 +303,7 @@ fn signing_name_of_a_result_is_the_merge_queues() {
 #[test]
 fn signing_name_of_timbers_makes_no_result() {
     let key = new_key();
-    let envelope = signed_in(NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "studio");
+    let envelope = result_in(NAMESPACE, &key, "studio");
     let said = none_of(
         verifier().verify(
             &envelope,
@@ -331,7 +336,7 @@ fn signing_name_of_the_merge_queues_makes_no_claim() {
 #[test]
 fn listing_of_a_result_names_its_maker_once_listed() {
     let key = new_key();
-    let envelope = signed_in(RESULT_NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "box");
+    let envelope = result_in(RESULT_NAMESPACE, &key, "box");
     let line = verifier().listing_of(&envelope, SignedAs::Result).unwrap();
     let words: Vec<&str> = line.split(' ').collect();
     assert_eq!((words.len(), words[0]), (2, "ssh-ed25519"), "{line}");
@@ -348,17 +353,14 @@ fn listing_of_a_result_names_its_maker_once_listed() {
 #[test]
 fn listing_of_a_changed_result_is_none() {
     let key = new_key();
-    let envelope = signed_in(RESULT_NAMESPACE, &of_kind(ClaimKind::Verdict), &key, "box");
-    let changed = Envelope {
-        payload: of_kind(ClaimKind::Test).payload(),
-        ..envelope
-    };
+    let envelope = result_in(RESULT_NAMESPACE, &key, "box");
+    let changed = envelope.changed(|held| held.payload = of_kind(ClaimKind::Test).payload());
     assert_eq!(verifier().listing_of(&changed, SignedAs::Result), None);
 }
 
 #[test]
 fn listing_of_the_other_signing_name_is_none() {
-    let envelope = signed(&of_kind(ClaimKind::Verdict), &new_key(), "box");
+    let envelope = result_in(NAMESPACE, &new_key(), "box");
     assert_eq!(verifier().listing_of(&envelope, SignedAs::Result), None);
     assert!(verifier().listing_of(&envelope, SignedAs::Claim).is_some());
 }
@@ -381,20 +383,15 @@ fn whichever_of_an_envelopes_signatures_the_listed_key_made_verifies() {
     let fake = FakeSigner::new();
     fake.hold(&SignerId::new("gate"));
     let theirs = fake.sign(&claim(), &SignerId::new("gate")).unwrap();
-    let both = Envelope {
-        signatures: [theirs.signatures, host.signatures.clone()].concat(),
-        ..host.clone()
-    };
+    let both = host.changed(|held| held.signatures.insert(0, theirs.signatures[0].clone()));
     let signers = [listing("host", &key, None)];
     assert_eq!(
         verifier().verify(&both, &signers, SignedAs::Claim),
         made("host", false)
     );
 
-    let elsewhere = Envelope {
-        signatures: [both.signatures.clone(), signed_by(&other).signatures].concat(),
-        ..host.clone()
-    };
+    let elsewhere =
+        both.changed(|held| held.signatures.extend(signed_by(&other).signatures.clone()));
     let said = none_of(
         verifier().verify(
             &elsewhere,
@@ -411,10 +408,7 @@ fn whichever_of_an_envelopes_signatures_the_listed_key_made_verifies() {
     assert!(said.contains(&fingerprint(&key)), "{said}");
     assert!(said.contains(&fingerprint(&other)), "{said}");
 
-    let none = Envelope {
-        signatures: vec![],
-        ..host
-    };
+    let none = host.changed(|held| held.signatures.clear());
     let said = none_of(
         verifier().verify(&none, &signers, SignedAs::Claim),
         &["host"],
@@ -501,7 +495,7 @@ fn a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer() {
             NamedSigner {
                 id: SignerId::new("gate"),
                 verified_by,
-                kinds: vec![ClaimKind::Acceptance],
+                kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
                 root: None,
                 installations: None,
@@ -522,14 +516,10 @@ fn a_listing_that_cannot_be_read_makes_verify_unreadable_naming_its_signer() {
 #[test]
 fn s5_a_verdict_from_another_host_is_refused_naming_its_key() {
     let (first, second) = (new_key(), new_key());
-    let verdict = Claim {
-        kind: ClaimKind::Verdict,
-        body: json!({ "check": "test", "outcome": "pass" }),
-        ..claim()
-    };
-    let envelope = signed(&verdict, &second, "another host");
+    let envelope = result_in(RESULT_NAMESPACE, &second, "another host");
+    let host = listing("host", &first, None);
     let said = none_of(
-        verifier().verify(&envelope, &[listing("host", &first, None)], SignedAs::Claim),
+        verifier().verify(&envelope, &[host], SignedAs::Result),
         &["host"],
     );
     let fingerprint = second.public_key().fingerprint(HashAlg::Sha256).to_string();

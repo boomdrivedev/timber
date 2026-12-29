@@ -172,7 +172,7 @@ mod tests {
             kind,
             revision: Revision::new("4f2a9c1"),
             build: None,
-            body: json!({ "channel": "stable" }),
+            body: json!({ "channel": "stable", "repository": null }),
         };
         Envelope::signed(
             IN_TOTO,
@@ -220,10 +220,10 @@ mod tests {
     #[test]
     fn a_head_that_is_no_promotion_is_unreadable_naming_it() {
         let (_, head, _) = digests();
-        let acceptance = signed(&head, ClaimKind::Acceptance);
-        match head_of(&stable(), std::slice::from_ref(&acceptance)) {
+        let test = signed(&head, ClaimKind::Test);
+        match head_of(&stable(), std::slice::from_ref(&test)) {
             Err(SeamError::Unreadable(u)) => {
-                assert!(u.what.contains(acceptance.digest().as_str()), "{u:?}")
+                assert!(u.what.contains(test.digest().as_str()), "{u:?}")
             }
             other => panic!("answered {other:?}"),
         }
@@ -299,6 +299,9 @@ mod tests {
         fn read(&self, digest: &Digest) -> SeamResult<Held> {
             self.inner.read(digest)
         }
+        fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+            self.inner.bytes_of(digest)
+        }
         fn versions(
             &self,
             ecosystem: &timber_seams::Ecosystem,
@@ -314,9 +317,9 @@ mod tests {
         fn remove_cache_entry(
             &self,
             build: &timber_seams::BuildId,
-            at: &timber_seams::Digest,
+            listed: &timber_seams::Pushed,
         ) -> SeamResult<()> {
-            self.inner.remove_cache_entry(build, at)
+            self.inner.remove_cache_entry(build, listed)
         }
     }
 

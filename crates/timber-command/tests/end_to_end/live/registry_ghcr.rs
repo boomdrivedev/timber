@@ -17,7 +17,9 @@
 
 use crate::registry;
 
-use registry::{cache_entries, live, run_prefix, store_group_against, Prefixed, PUT_AT};
+use registry::{
+    cache_entries, live, run_prefix, signed_results, store_group_against, Prefixed, PUT_AT,
+};
 use timber_seams::{Digest, Manifest, Store};
 
 /// The setting a host names its root of GitHub's registry by.
@@ -49,8 +51,8 @@ fn repository() -> String {
     named.to_string()
 }
 
-/// The store group and the cache manifest's scenarios under the root the
-/// host names; then what the run records: an artifact's name made at an
+/// The store group, a signed result in a root where none was pushed before,
+/// and the cache manifest's scenarios under the root the host names; then what the run records: an artifact's name made at an
 /// index, so the push makes the name's repository under the root, with
 /// whether GitHub's registry took each cross-repository mount; and a
 /// read of the index in that repository with no credential, which is
@@ -62,6 +64,7 @@ fn repository() -> String {
 fn ghcr_keeps_the_stores_contract_and_keeps_a_repository_its_push_makes_private() {
     let repository = repository();
     store_group_against(&repository);
+    signed_results(&repository);
 
     let registry = live(&repository)
         .bound_for("moon", false)

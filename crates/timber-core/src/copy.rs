@@ -209,8 +209,8 @@ mod tests {
         )
     }
 
-    /// A version of two artifacts, a provenance and a verdict on each and
-    /// an acceptance on the index naming its revision, its repository and
+    /// A version of two artifacts, a provenance and a test on each and
+    /// a link on the index naming its revision, its repository and
     /// its causes, published into `store` and named `web-v1.3.0`; its index.
     fn published(store: &FakeStore) -> Digest {
         let mut artifacts = Vec::new();
@@ -223,7 +223,7 @@ mod tests {
                 })
                 .unwrap()
                 .digest;
-            for kind in [ClaimKind::Provenance, ClaimKind::Verdict] {
+            for kind in [ClaimKind::Provenance, ClaimKind::Test] {
                 store.attach(&digest, &claim(&digest, kind)).unwrap();
             }
             artifacts.push(Artifact {
@@ -241,7 +241,7 @@ mod tests {
             .unwrap()
             .digest;
         store
-            .attach(&index, &claim(&index, ClaimKind::Acceptance))
+            .attach(&index, &claim(&index, ClaimKind::Link))
             .unwrap();
         store.name(&version(), &index, None).unwrap();
         index
@@ -410,6 +410,9 @@ mod tests {
         fn read(&self, digest: &Digest) -> SeamResult<Held> {
             self.0.read(digest)
         }
+        fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+            self.0.bytes_of(digest)
+        }
         fn versions(
             &self,
             ecosystem: &timber_seams::Ecosystem,
@@ -425,9 +428,9 @@ mod tests {
         fn remove_cache_entry(
             &self,
             build: &timber_seams::BuildId,
-            at: &timber_seams::Digest,
+            listed: &timber_seams::Pushed,
         ) -> SeamResult<()> {
-            self.0.remove_cache_entry(build, at)
+            self.0.remove_cache_entry(build, listed)
         }
     }
 

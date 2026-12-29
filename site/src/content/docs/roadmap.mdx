@@ -59,8 +59,8 @@ into a registry with every attestation beside its digest; the cache
 namespace, where a cache entry is never an artifact, and `timber sync`
 rendering moon's outputs directory, shared by every checkout on the
 host, from the entries the landing's verdicts name; and `timber push`
-after a landing, writing the entries the landing's build left on its
-host, with `timber rebuild` making the record of what it published
+at the end of each run of the merge queue, writing the entries that the
+run's passed checks made, with `timber rebuild` making the record of what it published
 again from the store and git.
 
 **Bolt 4 · the gate and the channels.** A key in a key service as the
@@ -152,8 +152,7 @@ carries.\
 *Done when* two checkouts on one drive answer one chain with nothing
 written, a deleted store is rebuilt to the same record and each chain
 comes back at its next move, no command reads or writes a ref under
-`refs/timber/ledger/`, which is gone with the `[ledger]` table, and no
-act accepts a version or signs an acceptance.
+`refs/timber/ledger/`, and no act accepts a version or signs an acceptance.
 
 ## Phase 2 · Open to others
 

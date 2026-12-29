@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    AppliedBy, ChannelId, CredentialName, Digest, Given, IssueKey, OutputName, SeamResult, Source,
-    TargetProfile, Version,
+    AppliedBy, ChannelId, CredentialName, Digest, Given, IssueKey, OutputName, Proof, SeamResult,
+    Source, TargetProfile, Version,
 };
 
 text! {
@@ -49,7 +49,9 @@ pub type Head<'a> = &'a dyn Fn() -> SeamResult<Digest>;
 /// (a-published-version-stays-where-it-was-published). Its issues are those
 /// that its commits name, or the answer given in their place where those
 /// commits cannot be read, which each reader of them judges
-/// (absent-refused-and-unreadable-are-three-answers).
+/// (absent-refused-and-unreadable-are-three-answers). Its proof is what
+/// was signed for it, or the answer given in its place, and none where
+/// none was gathered; the member is left out of the JSON then.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verified {
     index: Digest,
@@ -58,6 +60,8 @@ pub struct Verified {
     store: Source,
     #[serde(default = "no_issue", skip_serializing_if = "is_no_issue")]
     issues: SeamResult<Vec<IssueKey>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    proof: Option<SeamResult<Proof>>,
 }
 
 fn no_issue() -> SeamResult<Vec<IssueKey>> {
@@ -70,7 +74,8 @@ fn is_no_issue(issues: &SeamResult<Vec<IssueKey>>) -> bool {
 
 impl Verified {
     /// Made by the core alone, after its verify
-    /// (a-reconciler-verifies-before-every-apply), with no issue.
+    /// (a-reconciler-verifies-before-every-apply), with no issue
+    /// and no proof.
     pub fn new(index: Digest, version: Version, tag: impl Into<String>, store: Source) -> Self {
         Verified {
             index,
@@ -78,6 +83,7 @@ impl Verified {
             tag: tag.into(),
             store,
             issues: no_issue(),
+            proof: None,
         }
     }
 
@@ -94,6 +100,23 @@ impl Verified {
             Ok(issues) => Ok(issues),
             Err(not) => Err(not.clone()),
         }
+    }
+
+    /// It with `proof`, what was signed for it, or the answer given in the
+    /// proof's place, whole, where a part of it cannot be read.
+    pub fn with_proof(self, proof: SeamResult<Proof>) -> Self {
+        Verified {
+            proof: Some(proof),
+            ..self
+        }
+    }
+
+    /// What was signed for the version, in one form; why it cannot be read
+    /// where a part of it cannot; and none where none was gathered, as for
+    /// a version that is not handed over yet.
+    pub fn proof(&self) -> Option<SeamResult<&Proof>> {
+        let proof = self.proof.as_ref()?;
+        Some(proof.as_ref().map_err(Clone::clone))
     }
 
     /// The store the index's record names, as the record keeps it, which
@@ -230,11 +253,14 @@ pub trait Adapters {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use proptest::prelude::*;
     use serde_json::json;
 
     use super::*;
-    use crate::{arbitrary, round_trip};
+    use crate::proof::Bytes;
+    use crate::{arbitrary, round_trip, Seam, SeamError};
 
     proptest! {
         #[test]
@@ -265,5 +291,52 @@ mod tests {
         );
         before["note"] = json!("not sent");
         assert_eq!(json!(running(Some("not sent"))), before);
+    }
+
+    // Requirement: An apply hands over the version's proof
+
+    fn verified() -> Verified {
+        Verified::new(
+            Digest::of(b"index"),
+            Version::new("1.2.0"),
+            "v1.2.0",
+            Source::new(Seam::Store, "fake"),
+        )
+    }
+
+    /// The JSON of a version with none is as it was before versions had one.
+    #[test]
+    fn verified_proof_is_left_out_where_there_is_none() {
+        let written = json!(verified());
+        assert_eq!(verified().proof(), None);
+        assert_eq!(
+            written,
+            json!({
+                "index": Digest::of(b"index"),
+                "version": "1.2.0",
+                "tag": "v1.2.0",
+                "store": Source::new(Seam::Store, "fake"),
+            })
+        );
+        round_trip(verified());
+    }
+
+    #[test]
+    fn verified_proof_is_the_one_given() {
+        let index = Digest::of(b"index");
+        let indexes = BTreeMap::from([(index, Bytes(b"index".to_vec()))]);
+        let proof = Proof::new(indexes, vec![], vec![]);
+        let with = verified().with_proof(Ok(proof.clone()));
+        assert_eq!(with.proof(), Some(Ok(&proof)));
+        round_trip(with);
+    }
+
+    #[test]
+    fn verified_proof_not_read_is_the_answer_given() {
+        let store = Source::new(Seam::Store, "fake");
+        let not = SeamError::unreadable(&store, "the claims", Some("503".into()));
+        let with = verified().with_proof(Err(not.clone()));
+        assert_eq!(with.proof(), Some(Err(not)));
+        round_trip(with);
     }
 }

@@ -576,27 +576,25 @@ impl IndexMeta {
             .find(|a| a.meta.ecosystem.as_str() == FILE && a.meta.name.as_str() == output.as_str())
     }
 
-    /// The revision the index was published from, none for an index put
-    /// before indexes named it.
+    /// The revision the index was published from, none for an index
+    /// that names none.
     pub fn revision(&self) -> Option<&Revision> {
         self.revision.as_ref()
     }
 
     /// The publishing repository by its remote's owner and name, none
-    /// where its remote gave none or the index was put before indexes
-    /// named it.
+    /// where its remote gave none.
     pub fn repository(&self) -> Option<&RepositoryName> {
         self.repository.as_ref()
     }
 
-    /// The component's mark, none for an index put before components had
-    /// one.
+    /// The component's mark, none for an index that names none.
     pub fn mark(&self) -> Option<&Mark> {
         self.mark.as_ref()
     }
 
     /// The index of the component's version before this one, none for its
-    /// first and for an index put before indexes named it.
+    /// first.
     pub fn previous(&self) -> Option<&Digest> {
         self.previous.as_ref()
     }
@@ -614,8 +612,7 @@ impl IndexMeta {
     }
 
     /// Whether one of the version's commits holds a breaking change; none
-    /// where the index says nothing of it, as one put before indexes said
-    /// it does, which is never a no
+    /// where the index says nothing of it, which is never a no
     /// (a-version-that-timber-calls-breaking-is-offered-as-a-major-one).
     pub fn breaking(&self) -> Option<bool> {
         self.breaking

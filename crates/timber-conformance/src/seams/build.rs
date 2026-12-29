@@ -8,7 +8,7 @@
 //! (`the-policy-seam-answers-the-repositorys-declarations`).
 
 use timber_seams::{
-    Build, BuildId, BuildTask, Outcome, OutputName, OutputTask, Revision, Seam, SeamError, Why,
+    Build, BuildTask, CacheEntry, Outcome, OutputName, OutputTask, Revision, Seam, SeamError, Why,
 };
 
 use crate::seams::unreadable;
@@ -47,9 +47,9 @@ pub trait BuildRig: Rig {
     fn unreachable(&self) -> String;
 
     /// `output` made at `revision` on the second host, and its entry
-    /// placed where the rig's host renders entries; the build identity
-    /// the second host reported.
-    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId;
+    /// placed where the rig's host renders entries; the entry, of the
+    /// build identity the second host reported.
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> CacheEntry;
 
     /// The checkout an ensure of `revision` ran in, as left is given it.
     fn ran_in(&self, revision: &Revision) -> String;
@@ -247,15 +247,15 @@ fn a_checkout_that_ran_nothing(rig: &dyn BuildRig) {
 fn an_output_restored_with_no_tool(rig: &dyn BuildRig) {
     let site = output("site");
     let revision = rig.revision(&[(site.clone(), Made::Pass)]);
-    let build = rig.rendered(&revision, &site);
+    let entry = rig.rendered(&revision, &site);
     rig.unreachable();
     let report = ok(
-        rig.build().restore(&revision, &handed(rig, &site), &build),
+        rig.build().restore(&revision, &handed(rig, &site), &entry),
         "the restore of site with no tool",
     );
     assert_eq!(
         (&report.build, report.outcome),
-        (&build, Outcome::Pass),
+        (&entry.build, Outcome::Pass),
         "the restore of site answered {report:?}"
     );
     assert!(

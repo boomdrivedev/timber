@@ -35,7 +35,7 @@ use timber_core::{
 };
 use timber_fakes::{DriveStoreOp, Fault, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, AgentRules, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind,
+    channel_name, utc, AgentRules, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name,
     NamedSigner, PromotionPolicy, Read, Required, Revision, Seam, SeamError, Signer, SignerId,
     Store, TargetProfile, TargetTable, Team, Version, Why,
@@ -203,6 +203,12 @@ fn status_after_a_publish(world: &FakeWorld) {
     let Ok(Held::Bytes(carried)) = world.fakes.store.read(&notes.bytes) else {
         panic!("{} holds no bytes", notes.bytes)
     };
+    let text = String::from_utf8(carried).expect("the notes are text");
+    let Ok(Held::Manifest(Manifest::Index(meta))) = world.fakes.store.read(index) else {
+        panic!("{index} holds no index")
+    };
+    let outputs = timber_seams::VersionOutput::all_of(&meta);
+    assert_eq!(outputs.len() + 1, meta.artifacts().len(), "{meta:?}");
     let link = link_on(world, index);
     let asked = world.asked();
     let record = world.record();
@@ -231,18 +237,24 @@ fn status_after_a_publish(world: &FakeWorld) {
             branch: Branch::new(crate::fixture::MAIN),
             index: index.clone(),
             store: store.clone(),
-            notes: Some(Noted {
-                last: Some("v0.1.0".into()),
-                commits: vec![world.head.clone()],
+            notes: Some(timber_seams::VersionNotes {
+                from: Noted {
+                    last: Some("v0.1.0".into()),
+                    commits: vec![world.head.clone()],
+                },
+                text: text.clone(),
+                cut: false,
+                digest: notes.digest.clone(),
             }),
             link: Some(link),
+            outputs,
         }],
         "status answered another version, revision or index than the publish's, \
          or another entry than the commits the notes were rendered from"
     );
     assert_eq!(
         versions.versions[0].notes,
-        Some(Ok(String::from_utf8(carried).expect("the notes are text"))),
+        Some(Ok(text)),
         "status's notes are not the bytes the version carries"
     );
     assert_eq!(
@@ -312,9 +324,20 @@ fn the_record_read_by_a_program_from_the_drive_store(world: &FakeWorld) {
         serde_json::json!([world.head.as_str()]),
         "the entry names other revisions than the notes were rendered from: {text}"
     );
+    // Each output is named by its artifact's digest, and nothing else of the
+    // artifact is kept.
+    let outputs = entry["outputs"].as_array().expect("the entry's outputs");
+    assert_eq!(outputs.len(), artifacts.len(), "{text}");
     for artifact in artifacts {
         assert!(
-            !text.contains(artifact.digest.as_str()) && !text.contains(artifact.bytes.as_str()),
+            outputs
+                .iter()
+                .any(|output| output["digest"] == artifact.digest.as_str()),
+            "the entry names no output by {}: {text}",
+            artifact.digest
+        );
+        assert!(
+            !text.contains(artifact.bytes.as_str()),
             "the entry keeps what the store holds: {text}"
         );
         for claim in &artifact.claims {
@@ -493,11 +516,17 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
         "beta was never promoted"
     );
     assert_eq!(
-        (channels[0].declared.policy, &channels[0].declared.bound_to),
+        (
+            channels[0].declared.policy,
+            &channels[0].declared.promotes_from
+        ),
         (PromotionPolicy::Manual, &None)
     );
     assert_eq!(
-        (channels[1].declared.policy, &channels[1].declared.bound_to),
+        (
+            channels[1].declared.policy,
+            &channels[1].declared.promotes_from
+        ),
         (PromotionPolicy::Manual, &Some(ChannelName::new(BETA)))
     );
     let Ok(Channel::At { head, chain, read }) = &channels[1].at else {
@@ -681,20 +710,14 @@ fn one_channels_answer_beside_anothers(world: &FakeWorld) {
 
 fn s12_everything_kept_deleted_the_channels_the_same(world: &FakeWorld) {
     // 0.1.0 at the world's start and 0.2.0 at its head, each published
-    // and accepted by the gate; beta promoted to the first.
+    // and tested by the gate; beta promoted to the first.
     for revision in [world.start.clone(), world.head.clone()] {
         passing(world, &revision);
         let answer = ok(one(world.publish(&world.ask(&revision))), "the publish");
         let Published::Version { index, .. } = answer else {
             panic!("{revision} was not published: {answer:?}")
         };
-        world.attach_as(
-            GATE,
-            &index,
-            timber_seams::ClaimKind::Acceptance,
-            &revision,
-            serde_json::json!({}),
-        );
+        world.attach_tested(GATE, &index, &revision);
     }
     world.channel_policy(BETA, false, None);
     ok(
@@ -811,7 +834,7 @@ fn the_landing_read_as_last_fetched(world: &FakeWorld) {
     assert_eq!(channels.revision, world.head);
     let json = serde_json::to_value(&again).expect("status serializes");
     let landing = &json["channels"]["value"]["landing"]["kept"];
-    assert_eq!(landing["at"], *at, "{json}");
+    assert_eq!(landing["read_at"], utc(*at), "{json}");
     assert_eq!(landing["said"], WORDS, "{json}");
 }
 
@@ -888,8 +911,8 @@ pub(crate) struct Released {
 /// The world's one component published at `start` as 0.1.0, at `head` as
 /// 0.2.0 and at a feature grown on the site after it as 0.3.0, each
 /// named `v<version>` in the fake store with its notes and carrying the
-/// gate's acceptance; `stable` declared moving by a promotion alone,
-/// requiring that acceptance, so an apply judges it
+/// gate's test; `stable` declared moving by a promotion alone, whose
+/// version an apply judges
 /// (a-reconciler-verifies-before-every-apply); the policy for a layout
 /// letting the host's signer claim a report; and the fake target's
 /// applies converging at [`CONVERGED`]
@@ -918,7 +941,7 @@ pub(crate) fn three_versions(world: &FakeWorld) -> [Released; 3] {
             world.fakes.store.resolve(&Name::new(format!("v{version}"))),
             "the version's name",
         );
-        world.attach_as(GATE, &index, ClaimKind::Acceptance, &revision, json!({}));
+        world.attach_tested(GATE, &index, &revision);
         Released {
             index,
             version: Version::new(version),
@@ -927,11 +950,11 @@ pub(crate) fn three_versions(world: &FakeWorld) -> [Released; 3] {
     })
 }
 
-/// Each of `channels` declared requiring the gate's acceptance, bound
-/// to `bound_to` where it names a channel.
-fn accepting(world: &FakeWorld, channels: &[&str], bound_to: Option<&str>) {
+/// Each of `channels` declared moving by a promotion alone, bound
+/// to `promotes_from` where it names a channel.
+fn accepting(world: &FakeWorld, channels: &[&str], promotes_from: Option<&str>) {
     for name in channels {
-        world.channel_policy(name, false, bound_to);
+        world.channel_policy(name, false, promotes_from);
     }
 }
 
@@ -1246,7 +1269,7 @@ fn an_installation_waiting_on_a_person(world: &FakeWorld) {
     assert_eq!(
         desk.moves_on,
         Some(MovesOn::Asking {
-            bound_to: ChannelName::new(STABLE),
+            promotes_from: ChannelName::new(STABLE),
             at: Ok(at(&second)),
         }),
         "desk's channel does not move on an approver's asking toward stable's head"
@@ -1273,7 +1296,7 @@ fn an_installation_after_another(world: &FakeWorld) {
         &[reporter()],
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(FIRST)),
+            promotes_from: Some(ChannelName::new(FIRST)),
             promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
             approvers: Approvers::NoneNamed(vec![named(GATE, &[ClaimKind::Promotion])]),
         },

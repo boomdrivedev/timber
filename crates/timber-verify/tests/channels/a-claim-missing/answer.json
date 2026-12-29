@@ -1,25 +1,27 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:43813fcfbe6b073dbc2816072f8ca8a4d749b2071e663bb0aba6979df48b3380",
+    "record": "sha256:d1eb4c15eaa823686c43cd720e0301330a8525334371b40c994ecc67864337e5",
     "revision": "0000000000000000000000000000000000000001",
-    "policy": "sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f",
+    "policy": "sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
     "moves": [
       {
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:5b8302ae6f3febd0256c5ffc6d80f90dc528e238a96f24442221443dd3e23716",
-            "sha256:4d9fd7168a18ff0a6884e1dc92174b382a826d9d9ce86a73f02deb3d8929ef7f"
+            "sha256:df3406d0301ab1d2a19dce1dff720a459f6cab85f79696054bc0d099d7de0b2b",
+            "sha256:e833e2f60ca621b9887e7c9469e0b7e6284914e9830dc4a3c6ba51a21d34e56a"
           ]
         },
-        "claim": "sha256:690c3b470d3cfe5e4e0ab5a96b68519322a32e15f02934bb378484081eda93b5",
+        "claim": "sha256:08a645832ef8d3018567ccb352ac103213f97d37db1e23fdf4ff6dcb4809208f",
         "version": "0.1.0",
-        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
+        "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       },
       {
-        "answer": "refused",
-        "refused": {
+        "error": {
+          "kind": "refused",
+          "message": "the policy (bound) refused: no verdict of cli:test counts under the policy, which lets gate, forge make it\nthe artifact sha256:a5164f1414557dd15405f8a7d2cccf35953cccd905709dd48ce62037b69d8043 of 0.2.0 lacks verdict of cli:test: no claim attached counts for it",
+          "next": [],
           "source": {
             "seam": "policy",
             "profile": "bound"
@@ -36,9 +38,9 @@
           },
           "said": "the artifact sha256:a5164f1414557dd15405f8a7d2cccf35953cccd905709dd48ce62037b69d8043 of 0.2.0 lacks verdict of cli:test: no claim attached counts for it"
         },
-        "claim": "sha256:1fb30cff4398819ee31bae7ecd6c5dac8a6a72bf48767c20df00d9daac4ffc10",
+        "claim": "sha256:01677418792f4ca27c7d97059313a2c52ff852b66e69eff68c08d88378d8f2e4",
         "version": "0.2.0",
-        "index": "sha256:4b9bac0ef357200840d4a39069ae3daae2b9da5063a454c13e7e20cc8851ec68"
+        "index": "sha256:5491e9177d4bb64fac7bff796fde767aee9f8fc1f62f030642236d44cba0bf77"
       }
     ]
   }
