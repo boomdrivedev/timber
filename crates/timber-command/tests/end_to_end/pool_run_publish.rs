@@ -221,6 +221,7 @@ impl Pool {
         let repo = &scratch.repo;
         repo.git(&["config", "branch.main.remote", "origin"]);
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+        scratch.named("agentplot/pool");
         let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));
         let projects: String = shape
             .projects
