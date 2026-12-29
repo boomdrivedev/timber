@@ -382,11 +382,17 @@ pub(crate) fn required_check() -> impl Strategy<Value = RequiredClaim> {
     })
 }
 
-/// A required claim of a kind that a policy may name.
+/// A required claim of a kind that a policy may name, a check left out, since
+/// [`required_check`] makes its shape.
 fn claimed() -> impl Strategy<Value = RequiredClaim> {
     let asked_of = prop_oneof![Just(AskedOf::Every), Just(AskedOf::Built)];
+    let kind = prop_oneof![
+        5 => kind(),
+        1 => Just(ClaimKind::Verdict),
+        1 => Just(ClaimKind::Review),
+    ];
     (
-        named_kind(),
+        kind,
         proptest::option::of(check()),
         proptest::option::of(installation()),
         proptest::option::of(suite()),
@@ -558,7 +564,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
     use proptest::option::of;
     let of_names = prop_oneof![
         of(digest()).prop_map(|at| Why::NameAt { at }),
-        of(any::<u64>()).prop_map(|at| Why::PushedAgain { at }),
+        of(moment()).prop_map(|at| Why::PushedAgain { at }),
         (of(digest()), digest()).prop_map(|(head, promotion)| Why::NotHead { head, promotion }),
         prop::collection::vec(output(), 0..3).prop_map(|outputs| Why::Unmade { outputs }),
         signers().prop_map(|checked| Why::NoNamedSigner { checked }),
