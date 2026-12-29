@@ -781,7 +781,7 @@ pub(super) mod tests {
         let put = layout.put_artifact(&index).unwrap();
         assert_eq!(
             put.digest.as_str(),
-            "sha256:cc56d08c87e34386e5db45ec146494d6d71134efde5d09a6dadb3be83ef0c7a4"
+            "sha256:5733e25d01446f86c014a00b33e4a183d6fe18d243c58fcff768faf2819174db"
         );
         let annotations = annotations_of(&layout, &put.digest);
         assert_eq!(

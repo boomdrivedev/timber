@@ -324,9 +324,20 @@ fn the_record_read_by_a_program_from_the_drive_store(world: &FakeWorld) {
         serde_json::json!([world.head.as_str()]),
         "the entry names other revisions than the notes were rendered from: {text}"
     );
+    // Each output is named by its artifact's digest, and nothing else of the
+    // artifact is kept.
+    let outputs = entry["outputs"].as_array().expect("the entry's outputs");
+    assert_eq!(outputs.len(), artifacts.len(), "{text}");
     for artifact in artifacts {
         assert!(
-            !text.contains(artifact.digest.as_str()) && !text.contains(artifact.bytes.as_str()),
+            outputs
+                .iter()
+                .any(|output| output["digest"] == artifact.digest.as_str()),
+            "the entry names no output by {}: {text}",
+            artifact.digest
+        );
+        assert!(
+            !text.contains(artifact.bytes.as_str()),
             "the entry keeps what the store holds: {text}"
         );
         for claim in &artifact.claims {
