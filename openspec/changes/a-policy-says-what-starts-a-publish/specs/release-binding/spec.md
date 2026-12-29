@@ -168,6 +168,17 @@ a move that failed is made
 - **WHEN** `timber publish` runs twice at one commit
 - **THEN** the second publishes nothing, moves nothing and exits 0
 
+### Requirement: A second start undoes no person's move
+
+`timber publish` with no revision SHALL ask for the move of an unchanged
+component's newest version too. It SHALL leave a channel that held the version
+and was moved from it since where it is, with nothing recorded.
+
+#### Scenario: A channel that a person moved back
+
+- **WHEN** `beta` moved to `0.3.0`, a person moved it back to `0.2.0`, and `timber publish` runs at the same commit
+- **THEN** `beta` stays at `0.2.0`, and no refusal is recorded
+
 ### Requirement: The moves of a publish are made beside its answer
 
 A component whose publish is refused SHALL stop the moves of its own version

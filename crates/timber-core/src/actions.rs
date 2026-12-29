@@ -1,4 +1,4 @@
-//! The installations of a policy whose applies a CI service runs, each with
+//! The installations of a policy whose applies one CI service runs, each with
 //! what runs it and the credentials that its target and the tools told of
 //! its deploys name, from which the profile of that service writes its
 //! workflow (the-core-names-no-outside-system). It parts each
@@ -17,7 +17,7 @@ use timber_seams::{
     InstallationId, InstallationName, SeamResult, Target, ToolTold, Tools,
 };
 
-use crate::place::one_of_each_joined_name;
+use crate::place::{one_of_each_joined_name, runs};
 use crate::Targets;
 
 /// One installation that a CI service runs, of its component where it is
@@ -36,16 +36,17 @@ pub struct InstallationRun {
     pub tools_token: Vec<CredentialName>,
 }
 
-/// Each of `declared` that a CI service runs, by component and then name,
-/// with what runs it and the credentials that its target answers, the
+/// Each of `declared` that the CI service of `ci` runs, by component and then
+/// name, with what runs it and the credentials that its target answers, the
 /// target found among `targets` as an apply finds it, and those that each
 /// of `told` told of its deploys names, or that `tools` says its run gives.
 /// A refused, unreadable or absent answer of a target is the answer, and no
 /// target after it is asked. Two of them whose component and name join into
 /// one name, whatever its case, are refused naming each and the name,
 /// before any target is asked, in `ci`'s words of what they would share:
-/// each has a place of its own by the joined name. An installation that no
-/// CI service runs is not among them, and its target is asked nothing.
+/// each has a place of its own by the joined name. An installation that
+/// anything else runs, another CI service among it, is not among them: its
+/// name joins with none, and its target is asked nothing.
 pub fn installations_in_ci(
     declared: Vec<DeclaredInstallation>,
     told: &[ToolTold],
@@ -55,7 +56,7 @@ pub fn installations_in_ci(
 ) -> SeamResult<Vec<InstallationRun>> {
     let mut run: Vec<_> = declared
         .into_iter()
-        .filter(|declared| in_ci(declared.applied_by.as_ref()))
+        .filter(|declared| runs(ci, declared.applied_by.as_ref()))
         .collect();
     run.sort_by(|a, b| (&a.channel.component, &a.name).cmp(&(&b.channel.component, &b.name)));
     one_of_each_joined_name(&run, ci)?;
@@ -112,11 +113,6 @@ fn once_in_order(mut names: Vec<CredentialName>) -> Vec<CredentialName> {
     names.sort();
     names.dedup();
     names
-}
-
-/// Whether a CI service runs what `applied_by` runs.
-pub(crate) fn in_ci(applied_by: Option<&AppliedBy>) -> bool {
-    matches!(applied_by, Some(AppliedBy::Ci(_)))
 }
 
 /// Whether `names`, the credentials that `target` answers for an

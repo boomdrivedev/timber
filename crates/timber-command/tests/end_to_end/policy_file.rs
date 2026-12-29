@@ -17,8 +17,8 @@ use timber_conformance::{run, Rig};
 use timber_seams::{
     ActionCommit, AppliedBy, Approvers, Audience, ChannelId, ChannelName, ChannelPattern,
     ClaimKind, ComponentName, DeclaredChannel, Digest, HeldChannel, InstallationName, NamedSigner,
-    Policy, PolicyDigests, PromotionPolicy, Required, Revision, Root, RootFile, Seam, SeamError,
-    SignerId, SoakTime, Source, ToolTold, UnknownKey,
+    Policy, PolicyDigests, PromotionPolicy, ReleaseBinding, Required, Revision, Root, RootFile,
+    Seam, SeamError, SignerId, SoakTime, Source, StartedBy, ToolTold, UnknownKey,
 };
 
 /// Where the repository commits the root named `name`.
@@ -408,6 +408,30 @@ impl Rig for PolicyFileRig {
     }
 }
 
+/// The tables of a policy file that write `release`.
+fn release_file(release: &ReleaseBinding) -> String {
+    let mut text = String::new();
+    if let Some(publish) = &release.publish {
+        let (key, name) = match publish {
+            StartedBy::Ci(name) => ("ci", name),
+            StartedBy::Kind(name) => ("kind", name),
+            StartedBy::Schedule(name) => ("schedule", name),
+        };
+        text.push_str(&format!(
+            "[publish]\nruns = {{ {key} = {} }}\n\n",
+            quoted(name)
+        ));
+    }
+    if let Some(build) = &release.codebuild {
+        text.push_str(&format!(
+            "[ci.codebuild]\nproject = {}\nregion = {}\n\n",
+            quoted(&build.project),
+            quoted(&build.region)
+        ));
+    }
+    text
+}
+
 impl PolicyRig for PolicyFileRig {
     fn policy(&self) -> &dyn Policy {
         &self.policy
@@ -552,6 +576,7 @@ impl PolicyRig for PolicyFileRig {
     /// `action`, written in the working tree and not committed.
     fn checkout_declares(
         &self,
+        publish: &StartedBy,
         pattern: &ChannelPattern,
         installation: &Declares,
         action: &ActionCommit,
@@ -561,12 +586,23 @@ impl PolicyRig for PolicyFileRig {
         self.scratch.repo.write(
             POLICY_FILE,
             &format!(
-                "[channels.{}]\nbranches = {}\n\n[workflow]\naction = {}\n\n{installations}",
+                "{}[channels.{}]\nbranches = {}\n\n[workflow]\naction = {}\n\n{installations}",
+                release_file(&ReleaseBinding {
+                    publish: Some(publish.clone()),
+                    codebuild: None,
+                }),
                 quoted(&pattern.name),
                 quoted(pattern.branches.as_str()),
                 quoted(action.as_str()),
             ),
         );
+    }
+
+    /// The policy file writing `release` alone, committed.
+    fn releases(&self, release: &ReleaseBinding) -> Revision {
+        let repo = &self.scratch.repo;
+        repo.write(POLICY_FILE, &release_file(release));
+        Revision::new(repo.commit("chore: what starts a publish"))
     }
 
     /// The policy file writing `declarations`, committed.

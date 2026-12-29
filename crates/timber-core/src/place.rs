@@ -95,7 +95,7 @@ pub(crate) fn no_store(
 /// Whether the service that `ci` is of runs what `applied_by` runs. Its
 /// words are said of nothing else: another service's job reads the address
 /// kept on the machine that runs it, as a host's apply does.
-fn runs(ci: &CiWords, applied_by: Option<&AppliedBy>) -> bool {
+pub(crate) fn runs(ci: &CiWords, applied_by: Option<&AppliedBy>) -> bool {
     matches!(applied_by, Some(AppliedBy::Ci(service)) if service == ci.service)
 }
 

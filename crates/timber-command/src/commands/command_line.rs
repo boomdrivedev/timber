@@ -2046,7 +2046,7 @@ fn follow_exits_0_where_a_channel_waits_alone() {
 fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() {
     let index = Digest::of(b"1.4.3's index");
     let waits = |ran| {
-        Ok(crate::commands::follow::Followed::Reports(
+        Ok(timber_core::release::Followed::Reports(
             timber_core::Follows {
                 channels: vec![(
                     ChannelId::new(None, ChannelName::new("stable")),

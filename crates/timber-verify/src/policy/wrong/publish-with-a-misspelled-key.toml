@@ -1,0 +1,3 @@
+# A [publish] with a misspelled key.
+[publish]
+run = { ci = "github-actions" }

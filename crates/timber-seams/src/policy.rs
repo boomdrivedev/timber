@@ -614,6 +614,43 @@ pub enum AppliedBy {
     Preview(String),
 }
 
+/// What starts a repository's publish after a merge, as the policy writes
+/// `runs` under `[publish]`: a CI service, a kind that a computer of the
+/// drive takes, or a scheduler on its own clock, each by its one name as
+/// written (a-publish-names-what-runs-it-as-an-apply-does). It is written
+/// as one key, `ci`, `kind` or `schedule`, the file's own form. A preview
+/// runs a version and publishes none, so nothing here names one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartedBy {
+    Ci(String),
+    Kind(String),
+    Schedule(String),
+}
+
+/// The project and the region of a build in the team's own AWS account, as
+/// the policy names them once for the repository
+/// (a-publish-names-what-runs-it-as-an-apply-does).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeBuild {
+    pub project: String,
+    pub region: String,
+}
+
+/// What starts a repository's publish, none where the policy names nothing
+/// that does, and the build in AWS that its bindings name, none where it
+/// names no project. The policy carries both and acts on neither. An answer
+/// writes no key for what it does not name, and a key left out reads as
+/// none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReleaseBinding {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish: Option<StartedBy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codebuild: Option<CodeBuild>,
+}
+
 text! {
     /// The one https URL where an installation answers, as the policy
     /// writes `address` and as the policy profile checked it, the text
@@ -809,19 +846,22 @@ pub struct DeclaredInstallation {
 
 /// What the policy in a checkout declares for timber's workflow,
 /// `.github/workflows/timber.yml`, which is made in that checkout and
-/// lands with it (the-policy-is-read-from-a-landed-revision): its channel
-/// patterns, its installations, the tools told of each deploy, the commit
+/// lands with it (the-policy-is-read-from-a-landed-revision): what starts a
+/// publish, its channel patterns, its installations, the tools told of each deploy, the commit
 /// of timber's action it names while timber's release is stuck
 /// (a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build), and
 /// where the repository's keys are, whose `sign_in` the job is handed
 /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). It
 /// carries no signer, claim or gate, so nothing judges a landing by it.
-/// An answer with no tool writes no `tools` key, one with no commit no
+/// An answer that names nothing that starts a publish writes no `publish`
+/// key, one with no tool no `tools` key, one with no commit no
 /// `action` key, one with no store of keys no `secrets` key, and a key left
 /// out reads as none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkflowPolicy {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish: Option<StartedBy>,
     /// Every channel pattern, ordered by name and then component.
     pub patterns: Vec<ChannelPattern>,
     /// Every installation, ordered by component and then name.
@@ -994,6 +1034,12 @@ pub trait Policy {
     /// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>>;
 
+    /// What starts the repository's publish at `revision`, a landed
+    /// revision, and the build in AWS that its bindings name; none of
+    /// each, never absent, where the policy names none or the revision
+    /// holds no policy (a-publish-names-what-runs-it-as-an-apply-does).
+    fn release(&self, revision: &Revision) -> SeamResult<ReleaseBinding>;
+
     /// Each integration that is on and is told of deploys at `revision`, a
     /// landed revision, ordered by its name; an empty list, never absent,
     /// where the policy tells no tool or the revision holds no policy
@@ -1085,6 +1131,10 @@ impl<P: Policy + ?Sized> Policy for &P {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         (**self).secrets(revision)
+    }
+
+    fn release(&self, revision: &Revision) -> SeamResult<ReleaseBinding> {
+        (**self).release(revision)
     }
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
@@ -1245,6 +1295,73 @@ mod tests {
             prop_assert_eq!(SoakTime::parse(&text).is_ok(), form);
             prop_assert_eq!(serde_json::from_value::<SoakTime>(json!(text)).is_ok(), form);
         }
+    }
+
+    proptest! {
+        /// What starts a publish reads back from its JSON, for a revision
+        /// and for the checkout.
+        #[test]
+        fn release_reads_back_from_its_json(
+            release in arbitrary::release_binding(),
+            workflow in arbitrary::workflow_policy(),
+        ) {
+            round_trip(release);
+            round_trip(workflow);
+        }
+    }
+
+    /// A binding is written as one key, as the policy file writes `runs`,
+    /// and what is not named is not written.
+    #[test]
+    fn release_is_written_in_the_files_own_form() {
+        for (publish, written) in [
+            (
+                StartedBy::Ci("codebuild".into()),
+                json!({ "ci": "codebuild" }),
+            ),
+            (
+                StartedBy::Kind("timber/publish".into()),
+                json!({ "kind": "timber/publish" }),
+            ),
+            (
+                StartedBy::Schedule("launchd".into()),
+                json!({ "schedule": "launchd" }),
+            ),
+        ] {
+            let release = ReleaseBinding {
+                publish: Some(publish.clone()),
+                codebuild: None,
+            };
+            assert_eq!(
+                serde_json::to_value(&release).unwrap(),
+                json!({ "publish": written })
+            );
+            let workflow = WorkflowPolicy {
+                publish: Some(publish),
+                ..WorkflowPolicy::default()
+            };
+            assert_eq!(serde_json::to_value(&workflow).unwrap()["publish"], written);
+        }
+        let build = ReleaseBinding {
+            publish: None,
+            codebuild: Some(CodeBuild {
+                project: "acme-pool-release".into(),
+                region: "us-west-2".into(),
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&build).unwrap(),
+            json!({ "codebuild": { "project": "acme-pool-release", "region": "us-west-2" } })
+        );
+        assert_eq!(
+            serde_json::to_value(ReleaseBinding::default()).unwrap(),
+            json!({})
+        );
+        assert!(serde_json::to_value(WorkflowPolicy::default())
+            .unwrap()
+            .get("publish")
+            .is_none());
+        assert!(serde_json::from_value::<StartedBy>(json!({ "preview": "sluice" })).is_err());
     }
 
     /// A text written for a length of time, right or not: a number with a

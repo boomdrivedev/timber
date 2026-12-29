@@ -496,3 +496,75 @@ fn the_laptop_publishes_a_sluice_landing_and_a_second_machine_verifies_a_copy() 
         "verify wrote to the copied layout"
     );
 }
+
+// Requirement: A publish with no revision takes the newest merged commit, and
+// then makes the policy's moves
+
+/// The one command of a scheduler, in a repository that names one for its
+/// publish: two merges make one version of the newest, `beta` moves to it, and
+/// the next start of the clock finds nothing to do. No sluice and no forge.
+#[test]
+fn branch_published_by_a_schedulers_one_command_twice_makes_one_version() {
+    let scratch = Scratch::new();
+    scratch.named("agentplot/laptop");
+    let host = Host::new(&scratch, LAPTOP);
+    let key = keygen(&host.home.join(".config/timber/signing"), "host@laptop");
+    host.bind(&format!(
+        "[store]\nlayout = \"~/.local/share/timber/layout\"\n\n\
+         [landing]\nbranch = {{ remote = \"origin\" }}\n\n\
+         [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n"
+    ));
+    let repo = &scratch.repo;
+    repo.git(&["config", "branch.main.remote", "origin"]);
+    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+    moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
+    policy_file(
+        repo,
+        &[("site", "web:build")],
+        &format!(
+            "\n[projections]\nsite = \"file\"\n\n\
+             [publish]\nruns = {{ schedule = \"launchd\" }}\n\n\
+             [signers.{LAPTOP}]\nssh = \"{key}\"\n\
+             kinds = [\"provenance\", \"promotion\"]\n\n\
+             [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{LAPTOP}\"] }}]\n"
+        ),
+    );
+    repo.commit("feat: the site");
+    repo.push();
+    repo.write("web/more.txt", "more");
+    let newest = repo.commit("feat: the site grows");
+    repo.push();
+
+    let (code, first) = host.timber(repo, &["publish", "--json"]);
+    assert_eq!(code, Some(0), "{first}");
+    let version = published(&first["publish"]);
+    assert_eq!(version["revision"], newest.as_str(), "{first}");
+    assert_eq!(version["version"], "0.1.0", "{first}");
+    let notes = version["notes"]["text"].as_str().unwrap();
+    for change in ["the site", "the site grows"] {
+        assert!(
+            notes.lines().any(|line| line.contains(change)),
+            "{change}: {notes}"
+        );
+    }
+    let beta = |json: &Value| {
+        let channels = json["follow"][0]["value"]["channels"].as_array().unwrap();
+        let mut beta = channels.iter().filter(|c| c["channel"]["name"] == "beta");
+        beta.next().expect("beta is answered").clone()
+    };
+    assert_eq!(beta(&first)["value"]["promoted"], "moved", "{first}");
+
+    let layout = host.home.join(".local/share/timber/layout");
+    let recorded = || host.drive_store(&repo.path).published(None).unwrap();
+    let before = (listing(&layout), recorded());
+    assert_eq!(before.1.len(), 1);
+    let (code, second) = host.timber(repo, &["publish", "--json"]);
+    assert_eq!(code, Some(0), "{second}");
+    assert_eq!(published(&second["publish"])["index"], version["index"]);
+    assert_eq!(beta(&second)["value"]["promoted"], "there", "{second}");
+    assert_eq!(
+        (listing(&layout), recorded()),
+        before,
+        "the second start changed the layout or a publish recorded"
+    );
+}

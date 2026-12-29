@@ -85,6 +85,13 @@ and a follow of the reports and requirements. `timber publish <revision>` keeps
 its meaning and its answer, so the action goes on as it is. The core's publish
 still moves nothing.
 
+A clock starts it again at a commit that it published already. So a channel whose
+chain held the version and was moved from it since is left out: a start of the
+clock's undoes no person's move back. `timber follow <version>` still moves it.
+A component that is unchanged has its newest version's move asked for, since
+that is the one that may have failed. Each act takes its own moment, so no move
+is dated before the claims of its publish.
+
 - Not taken: a scheduler that runs two commands. A clock's one line then holds a
   shell script, and the claim gives it one command.
 - Not taken: a new word, such as `timber release`. The claim says that a scheduler
@@ -95,7 +102,8 @@ still moves nothing.
 `commands/publish.rs` and `commands/apply.rs` read the binding at the landed head
 of the branch that they work on, before they ask the core. One function gives
 both their words. A policy that can't be read is left to the core, whose answer
-it is today. The core's own apply and publish read nothing of it.
+it is today. The core's own apply and publish read nothing of it. The refusal is
+not recorded in the drive's store, since no act began.
 
 - Not taken: the computer publishes, and prints a warning. The policy says that a
   build's key signs. A computer that signs in its place makes versions that the

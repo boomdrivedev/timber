@@ -1,0 +1,3 @@
+# A [ci.codebuild] that is no table.
+[ci]
+codebuild = "acme-pool-release"

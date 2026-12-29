@@ -1,4 +1,4 @@
-//! `timber publish <revision>`: a landed revision offered as a version
+//! `timber publish [<revision>]`: a landed revision offered as a version
 //! of each component it publishes
 //! (publish-refuses-a-revision-that-has-not-landed,
 //! publish-offers-only-what-the-verdicts-name-and-moves-nothing,
@@ -15,6 +15,15 @@
 //! runs `timber follow` as a step of its own after it (publish-offers-only-what-the-verdicts-name-and-moves-nothing,
 //! the-core-starts-nothing-after-an-offer-or-a-landing,
 //! a-channel-move-is-signed-by-whoever-makes-it).
+//!
+//! With no revision it is the one command that a scheduler, a kind or a
+//! person starts after a merge: the newest merged commit of the branch
+//! published, and then each move that the policy makes, by
+//! [`release::run`], each an act of its own
+//! (a-publish-names-what-runs-it-as-an-apply-does). Its answer holds the
+//! publish's and each move's, and its exit is the worst of them. With a
+//! revision or none, it is refused where the policy binds the publish to a
+//! build in AWS ([`in_aws`]).
 //!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
@@ -42,19 +51,25 @@ use std::path::Path;
 use clap::Args;
 use ssh_key::rand_core::{OsRng, RngCore as _};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
+use timber_core::release::{self, Acting, Caller, Follow, ReleaseAsk, Released};
 use timber_core::{
-    answer_json, publish, Ask, DeclaredAt, Declares, Moved, MovedEntry, Publish, Published, Said,
-    Unsaid, LOCAL,
+    answer_json, publish, Ask, DeclaredAt, Declares, History, Moved, MovedEntry, Publish,
+    Published, Said, Unsaid, LOCAL,
 };
-use timber_seams::{printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, Source};
+use timber_seams::{
+    printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId, Source,
+};
 
-use crate::commands::{asked, now};
+use crate::commands::asked::{self, Moves};
+use crate::commands::{follow, in_aws, now};
 use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
 pub struct PublishArgs {
-    /// The revision to publish, any name git reads for a commit.
-    pub revision: String,
+    /// The revision to publish, any name git reads for a commit; with none,
+    /// the newest merged commit of the branch, and then each move that the
+    /// policy makes, as `timber follow` makes it.
+    pub revision: Option<String>,
     /// The branch that landed it.
     #[arg(long, default_value = "main")]
     pub branch: String,
@@ -77,8 +92,14 @@ pub fn run(
     at: &Path,
     out: &mut dyn Write,
 ) -> i32 {
-    let answer = ask(args, binding, at);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let Some(revision) = &args.revision else {
+        let answer = release_of(args, binding, at);
+        let warnings = render::warnings_of(binding);
+        let _ = released(out, args.json, &answer, drive, &warnings);
+        return released_exit(&answer);
+    };
+    let answer = ask(args, revision, binding, at);
     let _ = rendered(
         out,
         args.json,
@@ -87,6 +108,55 @@ pub fn run(
         &render::warnings_of(binding),
     );
     exit(&answer)
+}
+
+/// A publish of the branch as text or as one JSON document, `publish` and
+/// `follow` beside its drive.
+fn released(
+    out: &mut dyn Write,
+    json_wanted: bool,
+    answer: &Released,
+    drive: Option<&weir_resident::store::DriveId>,
+    warnings: &[String],
+) -> io::Result<()> {
+    if json_wanted {
+        let mut value = serde_json::json!(answer);
+        render::in_drive(&mut value, drive);
+        render::with_warnings(&mut value, warnings);
+        return render::document(out, &value);
+    }
+    text(out, &answer.publish)?;
+    for one in &answer.follow {
+        followed(out, one)?;
+    }
+    render::warning_lines(out, warnings)?;
+    render::drive_line(out, drive)
+}
+
+/// One of the policy's moves after a publish, as `timber follow` prints it,
+/// under whose moves it is of; or its own answer beneath them.
+fn followed(out: &mut dyn Write, follow: &Follow) -> io::Result<()> {
+    let of = match (&follow.component, &follow.version) {
+        (Some(component), Some(version)) => format!("the moves to {version} of {component}"),
+        (Some(component), None) => format!("the reports of {component}"),
+        (None, _) => "the reports".into(),
+    };
+    match &follow.answer {
+        Ok(followed) => follow::followed_text(out, &of, followed),
+        Err(not) => {
+            writeln!(out, "{of}:")?;
+            render::not(out, "  ", not)
+        }
+    }
+}
+
+/// The worst of the publish's exit and each move's.
+fn released_exit(answer: &Released) -> i32 {
+    let moves = answer.follow.iter().map(|one| match &one.answer {
+        Ok(followed) => follow::exit(followed),
+        Err(not) => render::code(not),
+    });
+    render::worst(moves.chain([exit(&answer.publish)]))
 }
 
 /// The answer as text or as one JSON document, with the words of each
@@ -125,36 +195,121 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
     }
 }
 
-fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Publish> {
-    let binding = binding.as_ref().map_err(SeamError::clone)?;
-    let signer = binding.signer.clone().ok_or_else(unsigned)?;
-    let history = binding.history(at)?;
-    let tree = history.workdir().ok_or_else(|| {
-        SeamError::absent(
-            &Source::history(LOCAL),
-            format!(
-                "working tree at {}, which the landing's cache entries are rendered into",
-                at.display()
-            ),
-        )
-    })?;
-    let branch = Branch::new(&args.branch);
-    let revision = history.resolve(&args.revision)?;
-    let component = args.component.as_ref().map(ComponentName::new);
-    asked::publish(binding, &history, &branch, &revision, component.as_ref())?;
+/// What each publish is asked over: the history of the checkout, the branch,
+/// the one component where it names one, the host's signer and the working tree
+/// that cache entries are rendered into. A publish that a build in AWS makes is
+/// refused before the signer is asked for.
+struct Over<'a> {
+    binding: &'a Binding,
+    history: History,
+    branch: Branch,
+    component: Option<ComponentName>,
+    signer: SignerId,
+    tree: String,
+}
+
+impl<'a> Over<'a> {
+    fn of(args: &PublishArgs, binding: &'a SeamResult<Binding>, at: &Path) -> SeamResult<Over<'a>> {
+        let binding = binding.as_ref().map_err(SeamError::clone)?;
+        let history = binding.history(at)?;
+        let branch = Branch::new(&args.branch);
+        in_aws::publish(binding, &history, &branch)?;
+        let signer = binding.signer.clone().ok_or_else(unsigned)?;
+        let tree = history.workdir().ok_or_else(|| {
+            SeamError::absent(
+                &Source::history(LOCAL),
+                format!(
+                    "working tree at {}, which the landing's cache entries are rendered into",
+                    at.display()
+                ),
+            )
+        })?;
+        let tree = tree.display().to_string();
+        Ok(Over {
+            binding,
+            history,
+            branch,
+            component: args.component.as_ref().map(ComponentName::new),
+            signer,
+            tree,
+        })
+    }
+}
+
+/// The acts of a publish of a branch, each at the clock's moment, and each
+/// refused before it writes where it asks for a verdict that no landing gives
+/// ([`asked`]).
+impl Caller for Over<'_> {
+    fn now(&self) -> u64 {
+        now()
+    }
+
+    fn before(&self, act: Acting<'_>) -> SeamResult<()> {
+        let (binding, history, branch) = (self.binding, &self.history, &self.branch);
+        match act {
+            Acting::Publish(revision) => {
+                asked::publish(binding, history, branch, revision, self.component.as_ref())
+            }
+            Acting::Move { component, version } => {
+                let moves = Moves {
+                    component,
+                    version,
+                    ..Moves::default()
+                };
+                asked::moves(binding, history, branch, moves)
+            }
+        }
+    }
+}
+
+/// The publish of the branch's newest merged commit, and then the policy's
+/// moves.
+fn release_of(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> Released {
+    let asked = Over::of(args, binding, at).and_then(|over| Ok((over, fresh_mark()?)));
+    let (over, fresh_mark) = match asked {
+        Ok(asked) => asked,
+        Err(not) => {
+            return Released {
+                publish: Err(not),
+                follow: Vec::new(),
+            }
+        }
+    };
+    let ask = ReleaseAsk {
+        visibility: visibility::read(&over.history, &over.branch),
+        drive: args.drive.clone(),
+        fresh_mark,
+        branch: over.branch.clone(),
+        component: over.component.clone(),
+        signer: over.signer.clone(),
+        store: over.binding.store.clone(),
+        tree: over.tree.clone(),
+    };
+    release::run(&over.binding.seams, &over.history, &ask, &over)
+}
+
+fn ask(
+    args: &PublishArgs,
+    revision: &str,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+) -> SeamResult<Publish> {
+    let over = Over::of(args, binding, at)?;
+    let revision = over.history.resolve(revision)?;
+    over.before(Acting::Publish(&revision))?;
     let ask = Ask {
-        visibility: visibility::read(&history, &branch),
+        visibility: visibility::read(&over.history, &over.branch),
         drive: args.drive.clone(),
         fresh_mark: fresh_mark()?,
-        branch,
+        branch: over.branch.clone(),
         revision,
-        component,
-        signer,
-        store: binding.store.clone(),
-        tree: tree.display().to_string(),
+        component: over.component.clone(),
+        signer: over.signer.clone(),
+        store: over.binding.store.clone(),
+        tree: over.tree.clone(),
         at: now(),
     };
-    publish(&binding.seams, &history, &ask)
+    publish(&over.binding.seams, &over.history, &ask)
 }
 
 /// Digits of the system's random source, which the mark of a component
@@ -1050,5 +1205,218 @@ mod tests {
           the policy (file) refused: the components lib and web declare one prefix `v`
         ");
         assert_eq!(exit(&Ok(publish)), render::code(&refused));
+    }
+
+    // Requirement: A publish with no revision then makes the policy's moves;
+    // The moves of a publish are made beside its answer
+
+    use timber_fakes::{Fault, PolicyOp, Times};
+    use timber_seams::{
+        Approvers, AskedOf, Audience, ClaimKind, CodeBuild, DriveStore, NamedSigner,
+        ReleaseBinding, Required, RequiredClaim, StartedBy,
+    };
+
+    use crate::commands::command_line::Host;
+
+    fn listed(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
+        NamedSigner {
+            id: SignerId::new(id),
+            verified_by: format!("{id}'s key"),
+            kinds: kinds.to_vec(),
+            checks: vec![],
+            root: None,
+            installations: None,
+            machines: None,
+        }
+    }
+
+    /// A host whose repository's `beta` follows each publish, promoted by the
+    /// host itself, and requires a claim of each kind of `requires` by
+    /// `desk`.
+    fn following(requires: &[ClaimKind]) -> Host {
+        let host = Host::new();
+        let main = Branch::new("main");
+        let signer = SignerId::new("host");
+        host.fakes.signer.in_run(&signer, Some(&main));
+        let beta = ChannelId::new(None, ChannelName::new("beta"));
+        let promoter = listed("host", &[ClaimKind::Provenance, ClaimKind::Promotion]);
+        let claims = requires.iter().map(|kind| RequiredClaim {
+            kind: *kind,
+            check: None,
+            installation: None,
+            suite: None,
+            soak_time: None,
+            signers: vec![listed("desk", &[*kind])],
+            asked_of: AskedOf::Built,
+        });
+        let required = Required::Channel {
+            claims: claims.collect(),
+            promotes_from: None,
+            promoted_by: vec![promoter.clone()],
+            approvers: Approvers::NoneNamed(vec![promoter]),
+        };
+        let audience = Audience::Channel(beta.clone());
+        host.fakes.policy.require(audience, required);
+        host.fakes.policy.auto(&beta, false);
+        host
+    }
+
+    fn document(printed: &str) -> serde_json::Value {
+        serde_json::from_str(printed).unwrap_or_else(|e| panic!("{e}: {printed}"))
+    }
+
+    #[test]
+    fn branch_published_is_one_document_of_the_publish_and_of_each_move() {
+        let host = following(&[]);
+        let (code, printed) = host.run(&["publish", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let printed = document(&printed);
+        let of_publish = &printed["publish"]["value"]["components"][0]["value"];
+        assert_eq!(of_publish["version"], "0.1.0", "{printed}");
+        assert_eq!(of_publish["revision"], host.head.as_str(), "{printed}");
+        let [version, reports] = printed["follow"].as_array().unwrap().as_slice() else {
+            panic!("not two moves: {printed}")
+        };
+        assert_eq!(version["version"], "0.1.0", "{printed}");
+        assert_eq!(version["component"], "repository", "{printed}");
+        let beta = &version["value"]["channels"][0];
+        assert_eq!(beta["value"]["promoted"], "moved", "{printed}");
+        assert_eq!(reports.get("version"), None, "{printed}");
+        assert_eq!(reports["answer"], "ok", "{printed}");
+        assert_eq!(printed["drive"], "local", "{printed}");
+        assert_eq!(printed.get("value"), None, "{printed}");
+    }
+
+    #[test]
+    fn branch_published_as_text_prints_the_publish_and_then_each_move() {
+        let (code, printed) = following(&[]).run(&["publish"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let at = |words: &str| {
+            let found = printed.find(words);
+            found.unwrap_or_else(|| panic!("{words:?} is not in {printed}"))
+        };
+        let order = [
+            at("repository 0.1.0 (v0.1.0) from "),
+            at("  beta moved "),
+            at("the reports of repository:\n"),
+            at("drive local\n"),
+        ];
+        assert!(order.is_sorted(), "{printed}");
+    }
+
+    /// The publish is made and its channel is refused a claim that it wants:
+    /// the command's exit is the refusal's.
+    #[test]
+    fn branch_exit_is_the_worst_of_the_publish_and_its_moves() {
+        let host = following(&[ClaimKind::Review]);
+        let (code, printed) = host.run(&["publish", "--json"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        let printed = document(&printed);
+        assert_eq!(printed["publish"]["answer"], "ok", "{printed}");
+        let beta = &printed["follow"][0]["value"]["channels"][0];
+        assert_eq!(beta["error"]["kind"], "refused", "{printed}");
+    }
+
+    #[test]
+    fn branch_whose_landing_does_not_answer_is_unreadable_and_nothing_is_published() {
+        let host = following(&[]);
+        host.fakes.landing.unreachable("Operation timed out");
+        for (args, words) in [
+            (&["publish"][..], "Operation timed out"),
+            (&["publish", "--json"], "\"follow\": []"),
+        ] {
+            let (code, printed) = host.run(args);
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert!(printed.contains(words), "{printed}");
+        }
+        assert_eq!(host.fakes.drive_store.published(None).unwrap(), []);
+    }
+
+    /// With a revision, the answer has the one form of a publish and no
+    /// channel is moved.
+    #[test]
+    fn branch_is_not_followed_where_a_revision_is_named() {
+        let host = following(&[]);
+        let (code, printed) = host.run(&["publish", "HEAD", "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let printed = document(&printed);
+        assert_eq!(printed["answer"], "ok", "{printed}");
+        assert_eq!(printed.get("follow"), None, "{printed}");
+        let beta = ChannelId::new(None, ChannelName::new("beta"));
+        let moved = host.fakes.drive_store.chain(&beta);
+        assert!(moved.map_or(true, |chain| chain.claims.is_empty()));
+    }
+
+    // Requirement: timber starts no build in AWS, and does not take its place
+
+    fn started_by(publish: Option<StartedBy>) -> ReleaseBinding {
+        ReleaseBinding {
+            publish,
+            codebuild: Some(CodeBuild {
+                project: "acme-pool-release".into(),
+                region: "us-west-2".into(),
+            }),
+        }
+    }
+
+    fn in_a_build() -> ReleaseBinding {
+        started_by(Some(StartedBy::Ci("codebuild".into())))
+    }
+
+    #[test]
+    fn codebuild_named_for_a_publish_refuses_it_before_anything_is_asked() {
+        for args in [&["publish"][..], &["publish", "HEAD"]] {
+            let host = following(&[]);
+            host.fakes.policy.releases_at(&host.head, in_a_build());
+            let (code, printed) = host.run(args);
+            assert_eq!(code, render::REFUSED, "{printed}");
+            for named in [
+                "[publish] in .config/timber.toml",
+                "acme-pool-release",
+                "us-west-2",
+                "starts no build in AWS",
+            ] {
+                assert!(printed.contains(named), "{named} is not in {printed}");
+            }
+            assert!(host.fakes.store.calls().is_empty(), "the store was asked");
+            assert!(host.fakes.signer.calls().is_empty(), "a signer was asked");
+            assert_eq!(host.fakes.drive_store.published(None).unwrap(), []);
+            assert_eq!(host.fakes.drive_store.refusals_recorded(), []);
+            let tags = git2::Repository::open(&host.repo).unwrap().tag_names(None);
+            assert_eq!(tags.unwrap().len(), 0);
+        }
+    }
+
+    #[test]
+    fn codebuild_not_named_for_a_publish_leaves_it_to_the_computer() {
+        for publish in [
+            Some(StartedBy::Ci("github-actions".into())),
+            Some(StartedBy::Kind("timber/publish".into())),
+            Some(StartedBy::Schedule("launchd".into())),
+            None,
+        ] {
+            let host = following(&[]);
+            let binding = started_by(publish.clone());
+            host.fakes.policy.releases_at(&host.head, binding);
+            let (code, printed) = host.run(&["publish"]);
+            assert_eq!(code, render::OK, "{publish:?}: {printed}");
+            assert!(printed.contains("0.1.0"), "{publish:?}: {printed}");
+        }
+    }
+
+    /// What can't be read here is the core's to answer, which answers each
+    /// part of the policy that it reads.
+    #[test]
+    fn codebuild_that_cannot_be_read_is_left_to_the_core() {
+        let host = following(&[]);
+        host.fakes.policy.releases_at(&host.head, in_a_build());
+        for op in [PolicyOp::Release, PolicyOp::Declarations] {
+            let fault = Fault::Unreadable("the object is missing".into());
+            host.fakes.policy.fault(op, fault, Times::Once);
+        }
+        let (code, printed) = host.run(&["publish", "HEAD"]);
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert!(printed.contains("the object is missing"), "{printed}");
+        assert!(!printed.contains("AWS"), "{printed}");
     }
 }

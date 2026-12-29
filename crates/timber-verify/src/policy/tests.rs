@@ -181,6 +181,10 @@ impl Policy for Judged<'_> {
         self.at(revision)?.secrets()
     }
 
+    fn release(&self, revision: &Revision) -> SeamResult<ReleaseBinding> {
+        Ok(self.at(revision)?.release())
+    }
+
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
         self.at(revision)?.tools_told()
     }
@@ -2180,6 +2184,50 @@ fn setup_an_empty_list_on_a_schedulers_installation_names_none() {
     );
 }
 
+/// Only the repository's own CI installs a setup: names on an installation
+/// that anything else applies, or nothing, are refused, a build in AWS
+/// among them.
+#[test]
+fn setup_is_refused_where_github_actions_does_not_apply() {
+    for runs in [
+        "runs = { kind = \"timber/apply\" }\n",
+        "runs = { schedule = \"dagu\" }\n",
+        "runs = { ci = \"codebuild\" }\n",
+        "",
+    ] {
+        let repo = Repo::new();
+        let at = repo.at(&format!(
+            "[installations.site]\nchannel = \"stable\"\n{runs}setup = \"proto\"\n\n{BUILD}"
+        ));
+        let Err(SeamError::Unreadable(u)) = repo.policy().installations(&at) else {
+            panic!("{runs}: answered")
+        };
+        assert_eq!(
+            u.said.as_deref(),
+            Some(
+                "[installations.site] names setup, and only an installation that github-actions \
+                 applies names a setup: a kind's host and a scheduler's machine keep their own \
+                 tools, and a build's image holds its own"
+            ),
+            "{runs}"
+        );
+    }
+}
+
+/// An empty list names none, on a build's installation as on a scheduler's.
+#[test]
+fn setup_an_empty_list_on_a_builds_installation_names_none() {
+    let repo = Repo::new();
+    let at = repo.at(&format!(
+        "[installations.site]\nchannel = \"stable\"\nruns = {{ ci = \"codebuild\" }}\n\
+         setup = []\n\n{BUILD}"
+    ));
+    assert_eq!(
+        repo.policy().installations(&at).unwrap()[0].setup,
+        Vec::<SetupName>::new()
+    );
+}
+
 // Requirement: The installations' words are read
 
 #[test]
@@ -2763,6 +2811,165 @@ fn the_workflows_policy_action_outside_its_form_is_unreadable() {
     }
 }
 
+// Requirement: `[publish]` names what starts a publish
+
+/// The table of a build in AWS.
+const BUILD: &str = "[ci.codebuild]\nproject = \"acme-pool-release\"\nregion = \"us-west-2\"\n";
+
+/// The build that [`BUILD`] names.
+fn the_build() -> CodeBuild {
+    CodeBuild {
+        project: "acme-pool-release".into(),
+        region: "us-west-2".into(),
+    }
+}
+
+/// Each binding of a publish is answered as written, at a revision and for
+/// the checkout, a kind's and a scheduler's name judged by no list
+/// (a-publish-names-what-runs-it-as-an-apply-does).
+#[test]
+fn release_each_binding_is_answered_as_written() {
+    let repo = Repo::new();
+    for (runs, tables, publish, codebuild) in [
+        (
+            "ci = \"github-actions\"",
+            "",
+            StartedBy::Ci("github-actions".into()),
+            None,
+        ),
+        (
+            "ci = \"codebuild\"",
+            BUILD,
+            StartedBy::Ci("codebuild".into()),
+            Some(the_build()),
+        ),
+        (
+            "kind = \"timber/publish\"",
+            "",
+            StartedBy::Kind("timber/publish".into()),
+            None,
+        ),
+        (
+            "kind = \"acme/release@2\"",
+            "",
+            StartedBy::Kind("acme/release@2".into()),
+            None,
+        ),
+        (
+            "schedule = \"launchd\"",
+            "",
+            StartedBy::Schedule("launchd".into()),
+            None,
+        ),
+    ] {
+        let at = repo.at(&format!("[publish]\nruns = {{ {runs} }}\n\n{tables}"));
+        assert_eq!(
+            repo.policy().release(&at),
+            Ok(ReleaseBinding {
+                publish: Some(publish.clone()),
+                codebuild,
+            }),
+            "{runs}"
+        );
+        assert_eq!(
+            repo.policy().workflow().unwrap().publish,
+            Some(publish),
+            "{runs}"
+        );
+    }
+}
+
+/// A file with no `[publish]`, and a revision with no file, name nothing
+/// that starts a publish, and every other answer reads as it did.
+#[test]
+fn release_of_a_policy_with_no_publish_is_none() {
+    let repo = Repo::new();
+    let none = repo.commit();
+    assert_eq!(repo.policy().release(&none), Ok(ReleaseBinding::default()));
+    let at = repo.at("[acceptance]\nrequire = []\n\n\
+         [installations.site]\nchannel = \"stable\"\nruns = { ci = \"github-actions\" }\n");
+    assert_eq!(repo.policy().release(&at), Ok(ReleaseBinding::default()));
+    assert_eq!(repo.policy().installations(&at).unwrap().len(), 1);
+    assert_eq!(repo.policy().workflow().unwrap().publish, None);
+}
+
+/// An installation that a build in AWS applies is answered so, and a build
+/// that no binding names is answered beside every other answer.
+#[test]
+fn release_a_build_is_named_once_for_every_binding() {
+    let repo = Repo::new();
+    let site = "[installations.site]\nchannel = \"stable\"\nruns = { ci = \"codebuild\" }\n\n";
+    let at = repo.at(&format!("{site}{BUILD}"));
+    assert_eq!(
+        repo.policy().installations(&at).unwrap()[0].applied_by,
+        Some(AppliedBy::Ci("codebuild".into()))
+    );
+    let waits = repo.at(&format!("[acceptance]\nrequire = []\n\n{BUILD}"));
+    for (asked, answer) in every_answer(&repo.policy(), &waits).into_iter().enumerate() {
+        // The given policy for a layout and for upstream packages read too.
+        assert!(answer.is_ok(), "{asked}: {answer:?}");
+    }
+    for at in [&at, &waits] {
+        assert_eq!(
+            repo.policy().release(at),
+            Ok(ReleaseBinding {
+                publish: None,
+                codebuild: Some(the_build()),
+            })
+        );
+    }
+}
+
+/// A project's name and a region are of AWS's own form, to its limits.
+#[test]
+fn release_a_projects_name_and_a_region_are_of_awss_form() {
+    for (name, holds) in [
+        ("ab", true),
+        ("9_a-B", true),
+        (&*"a".repeat(150), true),
+        ("", false),
+        ("a", false),
+        (&*"a".repeat(151), false),
+        ("-ab", false),
+        ("_ab", false),
+        ("acme pool", false),
+        ("acme/pool", false),
+        ("acmé", false),
+    ] {
+        assert_eq!(is_project(name), holds, "{name}");
+    }
+    for (name, holds) in [
+        ("us-west-2", true),
+        ("us-gov-west-1", true),
+        ("ap-southeast-2", true),
+        ("eusc-de-east-1", true),
+        ("", false),
+        ("us-west", false),
+        ("west-2", false),
+        ("us-west-2a", false),
+        ("us--2", false),
+        ("US-WEST-2", false),
+        ("us-west-", false),
+    ] {
+        assert_eq!(is_region(name), holds, "{name}");
+    }
+}
+
+/// A `[publish]` or a `[ci.codebuild]` outside its form refuses every
+/// answer at a revision and of the checkout, in the same words.
+#[test]
+fn release_outside_its_form_refuses_every_answer() {
+    for (text, words) in [
+        ("[publish]\nruns = { preview = \"sluice\" }\n", "[publish] names runs.preview, and a binding is runs with one of ci, kind or schedule, whose value is a name, and names no workflow, token or host"),
+        ("[publish]\nrun = { ci = \"github-actions\" }\n", "[publish] names run, which timber does not know: write runs in its place"),
+        ("[publish]\nruns = { ci = \"codebuild\" }\n", "[publish] names the CI service codebuild, and the file holds no [ci.codebuild], the table that names the build's project and region"),
+        ("[ci.codebuild]\nproject = \"acme-pool-release\"\n", "[ci.codebuild] names no region, the name of the project's AWS region, such as us-west-2"),
+    ] {
+        assert_eq!(refused_in_force(text), words, "{text}");
+        assert_eq!(unreadable_checkout(text), words, "{text}");
+    }
+}
+
 // Requirement: `[secrets]` names where a repository's keys are and what
 // opens them
 
@@ -2940,6 +3147,10 @@ fn asked(text: &[u8], givens: &str, held: Option<&[u8]>) -> String {
     if String::from_utf8_lossy(text).contains("secrets") {
         asked.push(("secrets".into(), at().and_then(|at| at.secrets()).map(drop)));
     }
+    let names = |table: &str| String::from_utf8_lossy(text).contains(table);
+    if names("[publish]") || names("codebuild") {
+        asked.push(("release".into(), at().map(|at| at.release()).map(drop)));
+    }
     asked.push(("domains".into(), at().map(|at| at.domains()).map(drop)));
     timber_fakes::wrong::answers(asked)
 }
@@ -2989,6 +3200,7 @@ fn every_answer(policy: &dyn Policy, at: &Revision) -> Vec<SeamResult<()>> {
         policy.signed_over(at).map(drop),
         policy.workflow_action(at).map(drop),
         policy.secrets(at).map(drop),
+        policy.release(at).map(drop),
     ]
 }
 
@@ -3094,6 +3306,10 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
         format!("{live}target.fly = {{}}\n[adapters.fly]\n%\n"),
         format!("[workflow]\naction = \"{}\"\n%\n", "a".repeat(40)),
         "[secrets]\nstore = \"awssm://eu-west-1\"\nsign_in = []\n%\n".into(),
+        "[publish]\nruns = { schedule = \"launchd\" }\n%\n".into(),
+        "[publish]\nruns = { schedule = \"launchd\", % }\n".into(),
+        "[ci.codebuild]\nproject = \"acme-pool-release\"\nregion = \"us-west-2\"\n%\n".into(),
+        "[ci]\n%\n".into(),
         format!("{}\n%\n", component("web").trim_end()),
         "[version]\n%\n".into(),
         "[build.outputs.site]\n%\n".into(),
@@ -3140,6 +3356,7 @@ fn unknown_key_of_each_table_held_as_written_is_left_out() {
             "{text}"
         );
         assert_eq!(older.secrets(&with), policy.secrets(&without), "{text}");
+        assert_eq!(older.release(&with), policy.release(&without), "{text}");
         assert_eq!(
             older.signed_over(&with).unwrap().members,
             policy.signed_over(&without).unwrap().members,
