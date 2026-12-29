@@ -41,7 +41,7 @@ No workflow and no setting of GitHub's Pages SHALL deploy the site.
 
 ### Requirement: Every page links to the cloud's pricing and sign-up
 
-The header of every page SHALL hold a link with the words `Pricing` to `https://app.timber.dev/pricing` and a link with the words `Sign up` to `https://app.timber.dev/auth/sign-in`, in that order. The start page's hero SHALL hold among its actions a link with the words `Get started` to the sign-up address and a link with the words `See pricing` to the pricing address. The site SHALL name each of the two addresses in one place of its source. A page that only sends its reader on at once to another page of the site, as each address that a claim gives does, needs no header.
+The header of every page SHALL link `Pricing` to `https://app.timber.dev/pricing` and then `Sign up` to `https://app.timber.dev/auth/sign-in`. The start page's hero SHALL link among its actions `Get started` to the sign-up address and `See pricing` to the pricing address. The site SHALL name each address in one place of its source. A page that only sends its reader on at once to another page of the site, as each address that a claim gives does, needs no header.
 
 #### Scenario: Every page's header
 

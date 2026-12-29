@@ -2540,16 +2540,12 @@ timber reads only to refuse SHALL never be named as one to write.
 
 ### Requirement: The refusal of a key's former name says the line to write
 
-A key's former name is a key that timber does not know: `bound_to` in a
-channel's table, which is `promotes_from`, and `keep_days` in `[cache]`, which
-is `expire_after`. Its refusal SHALL name the new key, and SHALL say the line
-to write in its place, with the value that stands in the file in the form that
-the new key takes. Where that value says nothing to write, the words SHALL say
-what the new key takes, and where the table names the new key too, to remove
-the old one. No value SHALL be read under the new key, in force or at an older
-revision, which answers the new key as the closest
-(`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused@9a5dab7e209a`,
-`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`).
+`bound_to` is the former name of a channel's `promotes_from`, and `keep_days`
+that of `expire_after` in `[cache]`. The refusal of each SHALL name the new key and say
+the line to write, with the file's value in the new key's form. Where that
+value gives no line, the words SHALL say what the new key takes, and where the
+table holds the new key too, to remove the old one. No value SHALL be read
+under the new key.
 
 #### Scenario: A channel's former key
 
