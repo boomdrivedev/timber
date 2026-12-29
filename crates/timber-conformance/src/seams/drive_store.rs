@@ -42,9 +42,11 @@ use timber_seams::{
     canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldReport, InstallationAddress,
     InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel, PolicyClaim,
-    PolicyInstallation, PromotionPolicy, Publish, Read, Record, Revision, Seam, SeamError,
-    Signature, SignedPolicy, SignerId, Source, Team, Version, Why, IN_TOTO,
+    PolicyInstallation, PromotionPolicy, Publish, Read, Record, RepositoryName, Revision, Seam,
+    SeamError, SeamResult, Signature, SignedPolicy, SignerId, Source, Team, Version, Why, IN_TOTO,
 };
+
+use timber_seams::{Address, Claim, Moved, Origin, Promotion, Satisfied};
 
 use crate::seams::{absent, unreadable};
 use crate::{ok, Rig, Scenario};
@@ -69,6 +71,12 @@ pub trait DriveStoreRig: Rig {
     /// one as a chain of no claims
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
     fn unreachable(&self) -> String;
+
+    /// The repository whose records the drive store keeps.
+    fn repository(&self) -> RepositoryName;
+
+    /// `record` recorded under `repository`, another one of the same drive.
+    fn record_beside(&self, repository: &RepositoryName, record: &Record) -> SeamResult<()>;
 
     /// The moment by the profile's clock, in seconds since the Unix
     /// epoch: the host's, where the profile keeps no clock of its own. A
@@ -243,6 +251,24 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             plays: None,
             cites: &[60, 61, 63],
             run: two_signed_policies_in_order,
+        },
+        Scenario {
+            name: "a store with claims of both sorts",
+            plays: None,
+            cites: &[61],
+            run: a_store_with_claims_of_both_sorts,
+        },
+        Scenario {
+            name: "a store with none that names one",
+            plays: None,
+            cites: &[61],
+            run: a_store_with_none_that_names_one,
+        },
+        Scenario {
+            name: "another repository of the drive",
+            plays: None,
+            cites: &[61],
+            run: another_repository_of_the_drive,
         },
         Scenario {
             name: "signed policies as last read",
@@ -1113,6 +1139,142 @@ fn linked(publish: Publish, link: Envelope) -> Publish {
         link: Some(link),
         ..publish
     }
+}
+
+/// `claim` naming `repository`'s address on `forge.example`, or left
+/// unnamed where none is given, in an envelope.
+fn naming(claim: Claim, repository: Option<&RepositoryName>) -> Envelope {
+    let claim = match repository {
+        Some(repository) => claim.naming(
+            &Origin {
+                address: Some(address(repository)),
+                branch: None,
+            },
+            Some(&ComponentName::new("lib")),
+        ),
+        None => claim,
+    };
+    Envelope::signed(
+        IN_TOTO,
+        claim.payload(),
+        Signature {
+            signer: SignerId::new("main"),
+            keyid: String::new(),
+            sig: b"main".to_vec(),
+            material: None,
+        },
+    )
+}
+
+fn address(repository: &RepositoryName) -> Address {
+    let remote = format!("https://forge.example/{}", repository.lowercased());
+    Address::parse(&remote).expect("a repository's address")
+}
+
+/// A publish of `version` whose link names `repository`, or nothing.
+fn publish_naming(version: &str, repository: Option<&RepositoryName>) -> Publish {
+    let made = publish("lib", version);
+    let link = Link {
+        index: made.index.clone(),
+        revision: made.revision.clone(),
+        verdicts: vec![],
+    };
+    let link = naming(link.claim(), repository);
+    linked(made, link)
+}
+
+fn a_store_with_claims_of_both_sorts(rig: &dyn DriveStoreRig) {
+    let (drive_store, repository) = (rig.drive_store(), rig.repository());
+    let made = [
+        publish_naming("0.1.0", None),
+        publish_naming("0.2.0", None),
+        publish_naming("0.3.0", Some(&repository)),
+        publish_naming("0.4.0", None),
+    ];
+    for publish in &made {
+        ok(
+            drive_store.record(&Record::Publish(publish.clone())),
+            &format!("the record of {}", publish.version),
+        );
+    }
+    let taken = ok(drive_store.taken(&repository), "what the store took");
+    assert!(
+        taken.earlier(&address(&repository)),
+        "the address that a link names is not answered: {taken:?}"
+    );
+    for (n, publish) in made.iter().enumerate() {
+        assert_eq!(
+            taken.version(&publish.index),
+            n < 2,
+            "the version {}, {taken:?}",
+            publish.version
+        );
+        let link = publish.link.as_ref().expect("a link").digest();
+        assert_eq!(taken.claim(ClaimKind::Link, &link), n < 2, "{taken:?}");
+    }
+}
+
+fn a_store_with_none_that_names_one(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let mut head: Option<Digest> = None;
+    let moves = ["0.1.0", "0.2.0"].map(|version| {
+        let promotion = Promotion {
+            channel: stable().name,
+            component: stable().component_name(),
+            to: Moved {
+                version: Version::new(version),
+                index: Digest::of(version.as_bytes()),
+            },
+            from: None,
+            predecessor: head.clone(),
+            asked_by: None,
+            asker: None,
+            cause: None,
+            executor: None,
+            policy: Satisfied {
+                revision: Revision::new("4f2a9c1"),
+                claims: vec![],
+            },
+            at: 1_767_225_600,
+        };
+        let envelope = naming(promotion.claim(Revision::new("4f2a9c1")), None);
+        let held = ok(
+            drive_store.append(&stable(), &envelope, head.as_ref()),
+            "the append",
+        );
+        head = Some(held);
+        (promotion.to.index, envelope.digest())
+    });
+    let taken = ok(drive_store.taken(&rig.repository()), "what the store took");
+    assert_eq!(taken.addresses, [], "an address that no claim names");
+    for (index, claim) in moves {
+        assert!(taken.claim(ClaimKind::Promotion, &claim), "{taken:?}");
+        assert!(taken.version(&index), "{taken:?}");
+    }
+}
+
+fn another_repository_of_the_drive(rig: &dyn DriveStoreRig) {
+    let (drive_store, repository) = (rig.drive_store(), rig.repository());
+    let site = RepositoryName {
+        owner: "acme".into(),
+        name: "site".into(),
+    };
+    let ours = publish_naming("0.1.0", Some(&repository));
+    let theirs = publish_naming("0.2.0", None);
+    ok(
+        drive_store.record(&Record::Publish(ours.clone())),
+        "this repository's publish",
+    );
+    ok(
+        rig.record_beside(&site, &Record::Publish(theirs.clone())),
+        "the other repository's publish",
+    );
+    let taken = ok(drive_store.taken(&site), "what the store took of the other");
+    assert_eq!(taken.addresses, [], "an address of this repository's");
+    assert!(taken.version(&theirs.index), "{taken:?}");
+    let taken = ok(drive_store.taken(&repository), "what the store took");
+    assert!(taken.earlier(&address(&repository)), "{taken:?}");
+    assert!(!taken.version(&theirs.index), "{taken:?}");
 }
 
 fn a_publishs_link_read_back(rig: &dyn DriveStoreRig) {

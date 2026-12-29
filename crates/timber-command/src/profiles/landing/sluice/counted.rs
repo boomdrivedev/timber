@@ -992,6 +992,7 @@ fn a_layout_holds_a_version_only_on_a_result_that_says_its_check_passed() {
             &located,
             &[],
             &on_artifact,
+            &timber_core::Publisher::of(&seams, &located.index),
         )
         .unwrap();
         assert_eq!(answer.is_ok(), holds, "{said}: {answer:?}");

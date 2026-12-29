@@ -202,6 +202,9 @@ impl DriveStore for DriveRig {
     fn refusals(&self) -> SeamResult<Vec<ActRefused>> {
         self.alone(|alone| alone.refusals())
     }
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.alone(|alone| alone.taken(repository))
+    }
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.alone(|alone| alone.policies())
     }
@@ -237,6 +240,18 @@ impl DriveStoreRig for DriveRig {
 
     fn promotion(&self, channel: &ChannelId, n: u32) -> Envelope {
         nth(channel, n)
+    }
+
+    fn repository(&self) -> RepositoryName {
+        acme("App")
+    }
+
+    fn record_beside(&self, repository: &RepositoryName, record: &Record) -> SeamResult<()> {
+        self.alone(|alone| {
+            alone.with_keeping(&Keeping::new(repository, &[]), |drive_store| {
+                alone.block_on(drive_store.record(record))
+            })
+        })
     }
 
     /// A first promotion appended, then two claims naming it, each moving

@@ -43,6 +43,7 @@ use crate::profiles::signer::{following, workflow::Root};
 mod judged;
 mod order;
 mod policy;
+mod reader;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -140,7 +141,7 @@ pub fn moves_told_by(records: &Records, signers: &[Box<dyn Signer>]) -> SeamResu
     let policy = policy::newest(records, signers)?;
     let channels = channels(records, &policy)?;
     let given = order::given(&records.moves, &channels)?;
-    let judge = judged::Judge::of(records, &policy, &channels, &given, signers);
+    let judge = judged::Judge::of(records, &policy, &channels, &given, signers)?;
     let mut moves: Vec<MoveTold> = given
         .of(&channels[0].channel)
         .iter()

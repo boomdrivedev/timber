@@ -9,7 +9,7 @@
 //! store, a move asked over a head, `verify` and `status` all ask it, so no
 //! two of them count a move by rules of their own.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 
 use timber_seams::{
     Asker, DeclaredChannel, Envelope, Promotion, Required, SeamResult, Seams, UnknownKey,
@@ -17,7 +17,7 @@ use timber_seams::{
 
 use crate::check::{self, Signed};
 use crate::counted::{self, Counted};
-use crate::{History, Landed};
+use crate::{names, History, Landed};
 
 /// What a check of a channel's recorded moves reads: the landed head, the
 /// channel as the policy there lists it and the policy for it; and the
@@ -33,6 +33,12 @@ pub(crate) struct Moves<'a> {
     /// The signed policies serve as last read, for a check that moves
     /// nothing.
     as_last_read: bool,
+    /// The repository that each move is read for.
+    own: names::Own<'a>,
+    /// Given where the moves are a chain that the drive's store does not hold
+    /// yet, told oldest first: whether one that has the names was passed
+    /// ([`names::Attached`]).
+    attached: Option<Cell<bool>>,
     worked: OnceCell<Counted>,
 }
 
@@ -52,6 +58,8 @@ impl<'a> Moves<'a> {
             required,
             given: None,
             as_last_read: false,
+            own: names::own(seams),
+            attached: None,
             worked: OnceCell::new(),
         }
     }
@@ -70,6 +78,35 @@ impl<'a> Moves<'a> {
             as_last_read,
             ..self
         }
+    }
+
+    /// Of a chain attached in the version's store, which the drive's store
+    /// does not hold, each told oldest first.
+    pub(crate) fn attached(self) -> Moves<'a> {
+        Moves {
+            attached: Some(Cell::new(false)),
+            ..self
+        }
+    }
+
+    /// `envelope`, a move that its signer made, is one of this repository and
+    /// of the channel's component, or one from before the names; refused
+    /// naming what it names and what it was read for otherwise, `said` beside
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    fn of_this_repository(&self, envelope: &Envelope, said: Option<String>) -> SeamResult<()> {
+        let attached = self
+            .attached
+            .as_ref()
+            .map(|named| names::Attached::at(&self.own, named, envelope));
+        let read_for = names::ReadFor {
+            repository: match &attached {
+                Some(attached) => attached,
+                None => &self.own,
+            },
+            component: Some(&self.listed.channel.component_name()),
+            version: None,
+        };
+        names::held(envelope, &read_for).map_err(|not| names::beside(not, said))
     }
 
     /// The channel's counted approvers.
@@ -103,8 +140,9 @@ impl<'a> Moves<'a> {
     }
 
     /// `envelope`, a recorded move of the channel holding `promotion`, told:
-    /// by its signature, `said` beside a refusal of it, by the run that it
-    /// was made in, and by its key.
+    /// by its signature, `said` beside a refusal of it, by the repository and
+    /// the component that it names, by the run that it was made in, and by its
+    /// key.
     pub(crate) fn told(
         &self,
         envelope: &Envelope,
@@ -112,6 +150,7 @@ impl<'a> Moves<'a> {
         said: Option<String>,
     ) -> SeamResult<Signed> {
         let (seams, listed, required) = (self.seams, self.listed, self.required);
+        let of_another = said.clone();
         let signed = if promotion.asker == Some(Asker::Person) {
             let approvers = self.approvers()?;
             counted::signed(
@@ -120,6 +159,7 @@ impl<'a> Moves<'a> {
         } else {
             check::signed(seams, listed, required, envelope, promotion, said)?
         };
+        self.of_this_repository(envelope, of_another)?;
         let promoters = required.promoted_by();
         let governed = (
             self.at_head.branch(),

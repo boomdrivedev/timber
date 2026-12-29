@@ -72,9 +72,9 @@ use timber_seams::{
     artifact_name, printable, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
     BuildTask, Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName,
     Declarations, DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Executor, Held,
-    IndexMeta, Link, Manifest, Mark, Name, NamedResult, Outcome, Output, OutputName, OutputTask,
-    PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision, Seam,
-    SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
+    IndexMeta, Link, Manifest, Mark, Name, NamedResult, Origin, Outcome, Output, OutputName,
+    OutputTask, PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision,
+    Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
     Verdicts, Version, Why,
 };
 
@@ -83,6 +83,7 @@ use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::check;
 use crate::heads;
+use crate::names;
 use crate::notes::{self, Rendered};
 use crate::stored;
 use crate::{
@@ -441,6 +442,7 @@ fn components(
         layout: None,
         repository: None,
         takers: Takers::new(seams.stores.as_ref()),
+        own: names::own(seams),
     };
     Ok(versions
         .into_iter()
@@ -597,6 +599,9 @@ struct Run<'a> {
     layout: Option<SeamResult<Required>>,
     repository: Option<SeamResult<Option<RepositoryName>>>,
     takers: Takers<'a>,
+    /// The repository that each claim is signed for, and that one already
+    /// made is read for.
+    own: names::Own<'a>,
 }
 
 /// The build that an output came from, the task that made it, whose passes
@@ -1086,7 +1091,7 @@ impl<'a> Run<'a> {
     /// policy that cannot be read stops the publish before the name
     /// moves. An index already carrying a layout-policy claim that requires
     /// the same claims, in either form, has nothing signed.
-    fn layout_policy(&mut self, index: &Digest) -> SeamResult<()> {
+    fn layout_policy(&mut self, index: &Digest, component: &ComponentName) -> SeamResult<()> {
         let (seams, landed, judging) = (self.seams, self.landed, self.judging);
         let policy = self.policy;
         let required = self
@@ -1099,22 +1104,15 @@ impl<'a> Run<'a> {
             Err(not) => return Err(not),
         };
         let body = layout_policy_body(required.claims());
-        let carried = seams
-            .store
-            .claims_of(index)?
-            .iter()
-            .filter_map(Claim::from_envelope)
-            .any(|c| {
+        for envelope in seams.store.claims_of(index)? {
+            let carried = Claim::from_envelope(&envelope).is_some_and(|c| {
                 c.subject == *index
                     && layout_policy_claims(&c).is_some_and(|claims| claims == required.claims())
             });
-        if carried {
-            return Ok(());
+            if carried && names::is_for(&envelope, &self.read_for(index, component))? {
+                return Ok(());
+            }
         }
-        let signer = seams
-            .signers
-            .first()
-            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
         let claim = Claim {
             subject: index.clone(),
             kind: ClaimKind::LayoutPolicy,
@@ -1122,9 +1120,38 @@ impl<'a> Run<'a> {
             build: None,
             body,
         };
-        let envelope = signer.sign(&claim, &self.ask.signer)?;
+        let envelope = self.sign(claim, component)?;
         seams.store.attach(index, &envelope)?;
         Ok(())
+    }
+
+    /// What a claim about the version of `component` at `index` is read for.
+    fn read_for<'r>(
+        &'r self,
+        index: &'r Digest,
+        component: &'r ComponentName,
+    ) -> names::ReadFor<'r> {
+        names::ReadFor {
+            repository: &self.own,
+            component: Some(component),
+            version: Some(index),
+        }
+    }
+
+    /// `claim`, about a version of `component`, signed as the party running
+    /// the publish, for this repository on the landed branch.
+    fn sign(&self, claim: Claim, component: &ComponentName) -> SeamResult<Envelope> {
+        let origin = Origin {
+            address: self.own.present()?.cloned(),
+            branch: Some(self.landed.branch().clone()),
+        };
+        names::sign(
+            self.seams,
+            claim,
+            &origin,
+            Some(component),
+            &self.ask.signer,
+        )
     }
 
     /// The publish's link to its landing, about `index`, made for
@@ -1140,7 +1167,12 @@ impl<'a> Run<'a> {
     /// (timber-signs-only-what-its-own-party-observed,
     /// an-attestation-is-kept-only-beside-its-digest). A link that cannot
     /// be signed or attached stops the version before any name is made.
-    fn link(&mut self, index: &Digest, revision: &Revision) -> SeamResult<(Envelope, Attached)> {
+    fn link(
+        &mut self,
+        index: &Digest,
+        component: &ComponentName,
+        revision: &Revision,
+    ) -> SeamResult<(Envelope, Attached)> {
         let verdicts = self.verdicts()?;
         let link = Link {
             index: index.clone(),
@@ -1154,19 +1186,15 @@ impl<'a> Run<'a> {
             envelope,
             on: index.clone(),
         };
-        let carried = seams.store.claims_of(index)?.into_iter().find(|envelope| {
-            envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
-                && Claim::from_envelope(envelope).and_then(|c| Link::of(&c)) == Some(link.clone())
-        });
-        if let Some(envelope) = carried {
-            let digest = envelope.digest();
-            return Ok((envelope, attached(digest)));
+        for envelope in seams.store.claims_of(index)? {
+            let carried = envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
+                && Claim::from_envelope(&envelope).and_then(|c| Link::of(&c)) == Some(link.clone());
+            if carried && names::is_for(&envelope, &self.read_for(index, component))? {
+                let digest = envelope.digest();
+                return Ok((envelope, attached(digest)));
+            }
         }
-        let signer = seams
-            .signers
-            .first()
-            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
-        let envelope = signer.sign(&link.claim(), &self.ask.signer)?;
+        let envelope = self.sign(link.claim(), component)?;
         let put = seams.store.attach(index, &envelope)?;
         Ok((envelope, attached(put.digest)))
     }
@@ -1244,6 +1272,8 @@ impl<'a> Run<'a> {
         // packed, so a configuration that cannot be read offers
         // nothing.
         let repository = self.repository()?;
+        // And the address that each claim names, for the same reason.
+        self.own.present()?;
 
         // The name claimed after judging and before any pack
         // (the-version-is-derived-and-claimed-before-anything-is-packed),
@@ -1323,10 +1353,11 @@ impl<'a> Run<'a> {
 
         let (artifacts, (notes, answered)) = match held {
             Some((index, meta, artifacts)) => {
+                let of = (&index, &claimed.revision);
                 let (artifacts, notes) =
-                    self.again(versioned, &outputs, &packed, &rendered, &artifacts)?;
-                self.layout_policy(&index)?;
-                let link = self.link(&index, &claimed.revision)?;
+                    self.again(versioned, of, &outputs, &packed, &rendered, &artifacts)?;
+                self.layout_policy(&index, &component.name)?;
+                let link = self.link(&index, &component.name, &claimed.revision)?;
                 self.name_artifacts(&index, &packed)?;
                 if unnamed {
                     self.seams.store.name(&name, &index, None)?;
@@ -1376,8 +1407,8 @@ impl<'a> Run<'a> {
             .store
             .put_artifact(&Manifest::Index(meta))?
             .digest;
-        self.layout_policy(&index)?;
-        let link = self.link(&index, &claimed.revision)?;
+        self.layout_policy(&index, &component.name)?;
+        let link = self.link(&index, &component.name, &claimed.revision)?;
         self.name_artifacts(&index, &packed)?;
         self.seams.store.name(&name, &index, None)?;
         let artifacts = artifacts.into_iter().map(|(_, a)| a).collect();
@@ -1530,12 +1561,14 @@ impl<'a> Run<'a> {
     /// A repeat publish's packs, and the notes rendered again, compared
     /// with what the index holds, before anything is put; all the same,
     /// the artifacts as the index names them with the claims this host
-    /// attached to them, read and not signed again. An index naming no
+    /// attached to them, read and not signed again but where none counts for
+    /// this repository and the component ([`Run::records`]). An index naming no
     /// notes was offered before notes were carried, and none are added
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     fn again(
         &self,
         versioned: &Versioned,
+        (index, revision): (&Digest, &Revision),
         outputs: &[Judged],
         packed: &[PackedArtifact],
         rendered: &Rendered,
@@ -1592,12 +1625,16 @@ impl<'a> Run<'a> {
 
         let mut artifacts = Vec::new();
         for (output, packed, digest, bytes) in same {
-            let claims = self.ours(&digest)?;
+            let claims = self.records(index, &versioned.component, &digest, || {
+                self.record_of(versioned, output, &packed.meta, &digest, revision)
+            })?;
             artifacts.push(answered(output, packed, digest, bytes, claims));
         }
         let notes = match notes {
             Some(digest) => Some(PublishedNotes {
-                claims: self.ours(&digest)?,
+                claims: self.records(index, &versioned.component, &digest, || {
+                    self.notes_record(versioned, &digest, revision)
+                })?,
                 digest,
                 bytes: now,
                 text: rendered.text.clone(),
@@ -1607,15 +1644,31 @@ impl<'a> Run<'a> {
         Ok((artifacts, notes))
     }
 
-    /// The provenance claims this host attached to `digest`, as the store
-    /// holds them.
-    fn ours(&self, digest: &Digest) -> SeamResult<Vec<Attached>> {
+    /// The provenance claims this host attached to `digest`, an artifact of
+    /// the version of `component` at `index`, as the store holds them, each
+    /// that counts for this repository and the component. Where none does and
+    /// no other host's does in their place, as for a version published with no
+    /// address, `sign` makes one beside those there.
+    fn records(
+        &self,
+        index: &Digest,
+        component: &ComponentName,
+        digest: &Digest,
+        sign: impl FnOnce() -> SeamResult<Attached>,
+    ) -> SeamResult<Vec<Attached>> {
         let mut claims = Vec::new();
+        let (mut signed, mut by_another) = (false, false);
         for envelope in self.seams.store.claims_of(digest)? {
-            let ours = envelope.sole().is_some_and(|s| s.signer == self.ask.signer)
-                && Claim::from_envelope(&envelope)
-                    .is_some_and(|c| c.kind == ClaimKind::Provenance && c.subject == *digest);
-            if ours {
+            let is_record = Claim::from_envelope(&envelope)
+                .is_some_and(|c| c.kind == ClaimKind::Provenance && c.subject == *digest);
+            if !is_record {
+                continue;
+            }
+            let ours = envelope.sole().is_some_and(|s| s.signer == self.ask.signer);
+            let counts = names::is_for(&envelope, &self.read_for(index, component))?;
+            signed |= ours;
+            by_another |= counts && !ours;
+            if ours && counts {
                 claims.push(Attached {
                     kind: ClaimKind::Provenance,
                     signer: self.ask.signer.clone(),
@@ -1624,7 +1677,78 @@ impl<'a> Run<'a> {
                 });
             }
         }
+        if claims.is_empty() && (signed || !by_another) {
+            claims.push(sign()?);
+        }
         Ok(claims)
+    }
+
+    /// `claim`, a build record of the version of `component`, signed and
+    /// attached beside what it is about.
+    fn attached(&self, claim: Claim, component: &ComponentName) -> SeamResult<Attached> {
+        let on = claim.subject.clone();
+        let envelope = self.sign(claim, component)?;
+        let attached = self.seams.store.attach(&on, &envelope)?;
+        Ok(Attached {
+            kind: ClaimKind::Provenance,
+            signer: self.ask.signer.clone(),
+            envelope: attached.digest,
+            on,
+        })
+    }
+
+    /// The provenance of `output`, packed as the artifact `digest` that `meta`
+    /// says.
+    fn record_of(
+        &self,
+        versioned: &Versioned,
+        output: &Judged,
+        meta: &ArtifactMeta,
+        digest: &Digest,
+        revision: &Revision,
+    ) -> SeamResult<Attached> {
+        let provenance = Provenance {
+            output: output.name.clone(),
+            ecosystem: meta.ecosystem().clone(),
+            name: meta.name().clone(),
+            version: versioned.version.clone(),
+            outcome: output.report.outcome,
+            made_by: output.made_by.clone(),
+            executor: Some(Executor::open(&self.ask.signer)),
+            carried: output
+                .verdicts
+                .iter()
+                .map(|v| Carried::from_landing(v, self.landed.revision()))
+                .collect(),
+        };
+        let claim = provenance.claim(
+            digest.clone(),
+            revision.clone(),
+            output.report.build.clone(),
+        );
+        self.attached(claim, &versioned.component)
+    }
+
+    /// The notes' claim, the publisher's own, naming the revision and
+    /// the commits they were rendered from and no build, since no
+    /// build made them
+    /// (a-versions-notes-are-rendered-by-the-version-rules-tool,
+    /// timber-signs-only-what-its-own-party-observed,
+    /// every-claim-names-its-revision-and-its-build).
+    fn notes_record(
+        &self,
+        versioned: &Versioned,
+        notes: &Digest,
+        revision: &Revision,
+    ) -> SeamResult<Attached> {
+        let claim = Claim {
+            subject: notes.clone(),
+            kind: ClaimKind::Provenance,
+            revision: revision.clone(),
+            build: None,
+            body: notes_body(versioned, &self.ask.signer),
+        };
+        self.attached(claim, &versioned.component)
     }
 
     /// `bytes` put and checked against their own digest, then an artifact
@@ -1668,7 +1792,6 @@ impl<'a> Run<'a> {
         rendered: &Rendered,
         revision: &Revision,
     ) -> SeamResult<Offered> {
-        let store = &self.seams.store;
         let mut put = Vec::new();
         for packed in packed {
             put.push(self.put(&packed.bytes, &packed.meta)?);
@@ -1676,40 +1799,10 @@ impl<'a> Run<'a> {
         let meta = notes_meta(versioned)?;
         let (notes, notes_bytes) = self.put(rendered.bytes(), &meta)?;
 
-        let signer = self
-            .seams
-            .signers
-            .first()
-            .ok_or_else(|| SeamError::absent(&bound(Seam::Signer), "signer bound"))?;
         let mut artifacts = Vec::new();
         for ((output, packed), (digest, bytes)) in outputs.iter().zip(packed).zip(put) {
-            let provenance = Provenance {
-                output: output.name.clone(),
-                ecosystem: packed.meta.ecosystem().clone(),
-                name: packed.meta.name().clone(),
-                version: versioned.version.clone(),
-                outcome: output.report.outcome,
-                made_by: output.made_by.clone(),
-                executor: Some(Executor::open(&self.ask.signer)),
-                carried: output
-                    .verdicts
-                    .iter()
-                    .map(|v| Carried::from_landing(v, self.landed.revision()))
-                    .collect(),
-            };
-            let claim = provenance.claim(
-                digest.clone(),
-                revision.clone(),
-                output.report.build.clone(),
-            );
-            let envelope = signer.sign(&claim, &self.ask.signer)?;
-            let attached = store.attach(&digest, &envelope)?;
-            let claims = vec![Attached {
-                kind: ClaimKind::Provenance,
-                signer: self.ask.signer.clone(),
-                envelope: attached.digest,
-                on: digest.clone(),
-            }];
+            let claims =
+                vec![self.record_of(versioned, output, &packed.meta, &digest, revision)?];
             artifacts.push((
                 Artifact {
                     digest: digest.clone(),
@@ -1719,27 +1812,7 @@ impl<'a> Run<'a> {
             ));
         }
 
-        // The notes' claim, the publisher's own, naming the revision and
-        // the commits they were rendered from and no build, since no
-        // build made them
-        // (a-versions-notes-are-rendered-by-the-version-rules-tool,
-        // timber-signs-only-what-its-own-party-observed,
-        // every-claim-names-its-revision-and-its-build).
-        let claim = Claim {
-            subject: notes.clone(),
-            kind: ClaimKind::Provenance,
-            revision: revision.clone(),
-            build: None,
-            body: notes_body(versioned, &self.ask.signer),
-        };
-        let envelope = signer.sign(&claim, &self.ask.signer)?;
-        let attached = store.attach(&notes, &envelope)?;
-        let claims = vec![Attached {
-            kind: ClaimKind::Provenance,
-            signer: self.ask.signer.clone(),
-            envelope: attached.digest,
-            on: notes.clone(),
-        }];
+        let claims = vec![self.notes_record(versioned, &notes, revision)?];
         Ok((
             artifacts,
             (

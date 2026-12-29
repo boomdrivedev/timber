@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::catalogue::{self, Layout};
 use crate::domain::KeyLine;
+use crate::naming::{self, NamedRepository};
 use crate::{
     canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName,
     InstallationName, Revision, SeamError, SeamResult, Source, Upstream, Version, Why,
@@ -243,8 +244,20 @@ impl Claim {
         ))
     }
 
+    /// The predicate type that the claim is signed under: the second version
+    /// of its type at `timber.dev` for a kind of timber's own whose body
+    /// names its repository, or says that it has none, and else the type of
+    /// before.
+    pub fn predicate_type(&self) -> String {
+        if naming::is_own(self.kind) && self.body.get(naming::REPOSITORY).is_some() {
+            return catalogue::named_type(self.kind);
+        }
+        self.kind.predicate_type()
+    }
+
     /// The bytes a signer signs: the claim as an in-toto statement whose
-    /// subject is the digest, whose predicate type is the kind, and whose
+    /// subject is the digest, whose predicate type is
+    /// [`Claim::predicate_type`], and whose
     /// predicate is the revision, the build and the body, so every signer
     /// signs the same bytes for the same claim.
     pub fn payload(&self) -> Vec<u8> {
@@ -256,7 +269,7 @@ impl Claim {
                     self.subject.hex().to_string(),
                 )]),
             }],
-            predicate_type: self.kind.predicate_type(),
+            predicate_type: self.predicate_type(),
             predicate: Predicate {
                 revision: self.revision.clone(),
                 build: self.build.clone(),
@@ -271,7 +284,9 @@ impl Claim {
     /// claim of timber's form, and for one holding any number of
     /// signatures but one. A claim reads under the type that stays and
     /// under timber's type of before alike
-    /// (verify-answers-a-claim-signed-under-timbers-old-type). One of a
+    /// (verify-answers-a-claim-signed-under-timbers-old-type). One under the
+    /// second version of a type of timber's own is none where it names no
+    /// repository and doesn't say that it has none. One of a
     /// catalogued kind holds the catalogue's whole predicate as its body,
     /// and names the revision and the build that the predicate does.
     pub fn from_envelope(envelope: &Envelope) -> Option<Claim> {
@@ -292,10 +307,18 @@ impl Claim {
             build,
             body,
         } = match layout {
-            Layout::Own => {
-                serde_json::from_slice::<Holding<Predicate>>(&envelope.payload)
+            Layout::Own { named } => {
+                let mut predicate = serde_json::from_slice::<Holding<Predicate>>(&envelope.payload)
                     .ok()?
-                    .predicate
+                    .predicate;
+                if named {
+                    // The second version holds the names, or is no claim.
+                    naming::of_own(&predicate.body).filter(NamedRepository::said)?;
+                } else if let Some(body) = predicate.body.as_object_mut() {
+                    // The first knows no such member, so it is passed over.
+                    body.remove(naming::REPOSITORY);
+                }
+                predicate
             }
             Layout::Catalogued => {
                 let body = serde_json::from_slice::<Holding<Value>>(&envelope.payload)

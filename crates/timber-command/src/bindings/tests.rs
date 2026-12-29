@@ -2881,3 +2881,76 @@ fn a_rebuild_with_no_file_signs_its_head_by_the_given_host_key() {
     let read = timber_verify::export::read_head(&note, origin, &[head]);
     assert_eq!(read.signed, Ok(()), "{note}");
 }
+
+// Requirement: The binding answers the repository's address
+
+/// The address that the binding for `command` over `repo` answers, as text.
+fn address_of(host: &Host, repo: &Path, command: For) -> SeamResult<Option<String>> {
+    let binding = host.bind(repo, command).unwrap();
+    let address = binding.seams.roots.address()?;
+    Ok(address.map(|address| address.to_string()))
+}
+
+/// A checkout at a commit with no branch, as a job's is, answers its one
+/// remote's address, for each command.
+#[test]
+fn names_a_detached_checkout_by_its_one_remote() {
+    let host = Host::new();
+    let (repo, head) = committed(&host, Some(Path::new("https://GitHub.com/acme/shop.git")));
+    let git = git2::Repository::open(&repo).unwrap();
+    git.set_head_detached(git2::Oid::from_str(head.as_str()).unwrap())
+        .unwrap();
+    for command in [For::Publish, For::Promote, For::Status, For::Apply] {
+        assert_eq!(
+            address_of(&host, &repo, command),
+            Ok(Some("https://github.com/acme/shop".into())),
+            "{command:?}"
+        );
+    }
+}
+
+#[test]
+fn names_the_remote_that_the_landing_names_as_git_has_it_written() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
+    let git = git2::Repository::open(&repo).unwrap();
+    git.remote("fork", "https://ci:s3cret@github.com/ann/shop.git")
+        .unwrap();
+    git.config()
+        .unwrap()
+        .set_str(
+            "url.https://mirror.example/.insteadOf",
+            "https://github.com/",
+        )
+        .unwrap();
+    assert_eq!(
+        address_of(&host, &repo, For::Status),
+        Ok(Some("https://github.com/acme/shop".into()))
+    );
+    host.write("[landing]\nbranch = { remote = \"fork\" }\n");
+    assert_eq!(
+        address_of(&host, &repo, For::Status),
+        Ok(Some("https://github.com/ann/shop".into()))
+    );
+}
+
+#[test]
+fn names_no_address_for_no_remote_and_for_one_at_a_path() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, None);
+    assert_eq!(address_of(&host, &repo, For::Status), Ok(None));
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("/srv/git/shop.git")));
+    assert_eq!(address_of(&host, &repo, For::Status), Ok(None));
+}
+
+#[test]
+fn names_nothing_for_a_configuration_that_does_not_read() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
+    fs::write(repo.join(".git/config"), "[remote \"origin\"\nurl = ").unwrap();
+    assert!(matches!(
+        address_named(&repo, Some("origin")),
+        Err(SeamError::Unreadable(_))
+    ));
+}

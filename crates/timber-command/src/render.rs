@@ -160,7 +160,8 @@ pub fn not(out: &mut dyn Write, indent: &str, not: &SeamError) -> io::Result<()>
 /// `told` on one line: its kind, the check of a verdict or the
 /// installation of a report, the digest it is attached to and the
 /// provenance it was carried in, the named signer that made it or the
-/// signers checked where none did, and whether it counts
+/// signers checked where none did, and whether it counts, with what it names and
+/// what it was read for where its names are why it does not
 /// (a-claim-counts-only-through-a-signer-the-policy-names).
 pub fn told(told: &Told) -> String {
     let kind = told
@@ -188,9 +189,12 @@ pub fn told(told: &Told) -> String {
     } else {
         "kept, does not count"
     };
+    let why = told
+        .is_misnamed()
+        .map_or_else(String::new, |misnamed| format!(": {misnamed}"));
     // Whoever made the claim chose the names in it.
     printable(&format!(
-        "{kind}{of} on {}{carried}: {made}; {counts}",
+        "{kind}{of} on {}{carried}: {made}; {counts}{why}",
         told.on
     ))
 }
@@ -294,7 +298,30 @@ mod tests {
             counts,
             checked: vec![SignerId::new("deployer"), SignerId::new("gate")],
             carried_in: None,
+            misnamed: None,
         }
+    }
+
+    /// A claim whose signer is listed and which names another repository says
+    /// so on its line: what it names, and what it was read for.
+    #[test]
+    fn names_that_count_for_nothing_are_told_on_the_claims_line() {
+        let another = Told {
+            misnamed: Some(timber_seams::Misnamed::Repository {
+                named: timber_seams::Address::parse("https://github.com/acme/site").unwrap(),
+                read_for: "https://github.com/acme/shop".into(),
+            }),
+            ..report(Some("deployer"), false)
+        };
+        let line = told(&another);
+        assert!(
+            line.contains("made by deployer; kept, does not count: the report"),
+            "{line}"
+        );
+        for repository in ["acme/site", "acme/shop"] {
+            assert!(line.contains(repository), "{line}");
+        }
+        assert_eq!(line.lines().count(), 1);
     }
 
     /// A key of a table with a closest known one, and one at the file's top

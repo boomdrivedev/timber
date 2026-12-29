@@ -2540,6 +2540,7 @@ fn soak_of(world: &FakeWorld, version: &str, soak_time: &str, at: u64) -> timber
         timber_core::soak::judged(
             &check::Chained(seams.drive_store.as_ref()),
             &seams.signers,
+            &timber_core::names::own(&seams),
             &timber_core::Soaking {
                 installation: &InstallationName::new("staging"),
                 component: &timber_seams::ComponentName::new("repository"),

@@ -1119,6 +1119,15 @@ impl DriveStore for NoDriveStore {
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
         Err(self.absent())
     }
+    /// Unreadable, and never absent: with no drive store nothing says what
+    /// was taken, which is not that nothing was.
+    fn taken(&self, of: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::DriveStore, "unbound"),
+            format!("what the drive store took of {of} before the names"),
+            Some(format!("timber {} binds no drive store", self.0.word())),
+        ))
+    }
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
         Err(self.absent())
     }
@@ -1409,6 +1418,13 @@ pub fn bind_in(
             .and_then(|given| repository_named(repository, given.as_deref())),
         _ => repository_named(repository, remote.as_deref()),
     };
+    // Its address, which each claim names, by the same remote
+    // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    let address = match (&bindings.landing, command) {
+        (None, For::Left) => profiles::landing::given_remote(file, repository)
+            .and_then(|given| address_named(repository, given.as_deref())),
+        _ => address_named(repository, remote.as_deref()),
+    };
     // A publish or a push makes the layout at its store's first
     // operation, through whichever binding of it is asked first.
     let make = matches!(command, For::Publish | For::Push | For::Left);
@@ -1656,6 +1672,7 @@ pub fn bind_in(
             roots: Box::new(HostRoots {
                 store: bound_store.clone(),
                 repository: named_repository.clone(),
+                address,
                 drive_store: client,
                 named: named.clone(),
             }),
@@ -1697,6 +1714,7 @@ pub fn bind_in(
 struct HostRoots {
     store: Result<Table, SeamError>,
     repository: SeamResult<RepositoryName>,
+    address: SeamResult<Option<timber_seams::Address>>,
     drive_store: Client,
     named: Source,
 }
@@ -1719,6 +1737,10 @@ impl Roots for HostRoots {
             drive_store: Box::new(self.drive_store.for_root(from)),
             source: self.named.clone(),
         })
+    }
+
+    fn address(&self) -> SeamResult<Option<timber_seams::Address>> {
+        self.address.clone()
     }
 }
 
@@ -1820,6 +1842,22 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
             None,
         )
     })
+}
+
+/// The address of the repository that the checkout at `checkout` is of, as
+/// its landing's remote, `remote`, is written in git's configuration, with no
+/// `insteadOf` applied: none where the landing has no remote, or one that
+/// gives no address, and unreadable where the configuration does not read
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+pub fn address_named(
+    checkout: &Path,
+    remote: Option<&str>,
+) -> SeamResult<Option<timber_seams::Address>> {
+    let Some(remote) = remote else {
+        return Ok(None);
+    };
+    let url = History::open(checkout)?.remote_url(remote)?;
+    Ok(url.as_deref().and_then(timber_seams::Address::of_remote))
 }
 
 /// The drive store alone, where a command's binding could not be made: the

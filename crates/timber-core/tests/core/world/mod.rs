@@ -125,6 +125,27 @@ pub fn declarations_of(policy: &str) -> Declarations {
     }
 }
 
+/// The repository that the fakes are bound for, whose store took nothing
+/// before the names: what a check reads each claim for where a test asks it
+/// by itself.
+pub fn at_home() -> impl timber_core::names::Repository {
+    timber_verify::names::Own::of((
+        || Ok(Some(timber_fakes::address())),
+        || Ok(timber_seams::Taken::default()),
+    ))
+}
+
+/// A claim read for `repository` alone, whatever its component.
+pub fn read_for(
+    repository: &dyn timber_core::names::Repository,
+) -> timber_core::names::ReadFor<'_> {
+    timber_core::names::ReadFor {
+        repository,
+        component: None,
+        version: None,
+    }
+}
+
 pub const HOST: &str = "host";
 pub const LANDING: &str = "landing";
 

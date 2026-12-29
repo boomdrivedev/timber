@@ -4,7 +4,9 @@
 //! a key, those it scripts as a member under a root, and the listing it scripts for an identity. A signature is the digest of
 //! the signer's id, the payload's type and the payload, so a changed
 //! claim fails verify and no key is used. It signs a claim in the form that
-//! timber signs in, or in the other within [`form::signed_in`]. The run a signature was made in
+//! timber signs in, or in the other within [`form::signed_in`], and names
+//! one that its asker left unnamed with the fakes' own address, unless a
+//! test asks for it as made. The run a signature was made in
 //! is carried in its material, which the signature does not cover, so a
 //! test can forge it. A note is signed by a plain key made in software
 //! that a test sets, as a C2SP signed note that verifies under the key's
@@ -20,6 +22,7 @@ use timber_seams::{
 };
 
 use timber_seams::domain::KeyLine;
+use timber_seams::{Address, ClaimKind, ComponentName, Origin};
 
 use crate::form;
 use crate::{Fake, SoftKey, SoftType};
@@ -52,6 +55,50 @@ pub struct SignerState {
     /// The listing that `listing_of` answers of each identity's signatures.
     listings: BTreeMap<SignerId, String>,
     note: Option<SoftKey>,
+    names: Names,
+}
+
+/// What the fake signer names a claim with that its asker left unnamed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Names {
+    /// None for a claim signed as its asker made it.
+    origin: Option<Origin>,
+    component: Option<ComponentName>,
+}
+
+impl Default for Names {
+    fn default() -> Self {
+        Names {
+            origin: Some(Origin {
+                address: Some(crate::address()),
+                branch: Some(Branch::new("main")),
+            }),
+            component: None,
+        }
+    }
+}
+
+impl Names {
+    /// `claim` named, where it is of a kind that a check holds to its names
+    /// and names nothing yet.
+    fn name(&self, claim: &Claim) -> Claim {
+        let held = matches!(
+            claim.kind,
+            ClaimKind::Provenance
+                | ClaimKind::Link
+                | ClaimKind::LayoutPolicy
+                | ClaimKind::Promotion
+                | ClaimKind::Report
+                | ClaimKind::PolicyChange
+                | ClaimKind::PolicyLanding
+        );
+        match &self.origin {
+            Some(origin) if held && !claim.names().said() => {
+                claim.clone().naming(origin, self.component.as_ref())
+            }
+            _ => claim.clone(),
+        }
+    }
 }
 
 /// The member whose principal's id is `principal`, `sha256:` and 64
@@ -124,6 +171,27 @@ impl FakeSigner {
         self.state()
             .members
             .insert(identity.clone(), (member.clone(), root.clone()));
+    }
+
+    /// Each claim that its asker leaves unnamed names the repository at
+    /// `address` from now, or says that it has none.
+    pub fn at(&self, address: Option<Address>) {
+        self.state().names.origin = Some(Origin {
+            address,
+            branch: Some(Branch::new("main")),
+        });
+    }
+
+    /// Each claim that its asker leaves unnamed names `component` from now,
+    /// where its kind has a place for one.
+    pub fn component(&self, component: &str) {
+        self.state().names.component = Some(ComponentName::new(component));
+    }
+
+    /// Each claim is signed as its asker made it from now, so one with no
+    /// names is as a timber of before them signed it.
+    pub fn unnamed(&self) {
+        self.state().names.origin = None;
     }
 
     /// The identity at hand signs each note with `key`, a plain key made
@@ -206,7 +274,7 @@ impl Signer for FakeSigner {
                     return Err(SeamError::absent(source, format!("identity {identity}")));
                 }
                 claim.signable(source)?;
-                let payload = form::payload(claim, form::in_force());
+                let payload = form::payload(&s.names.name(claim), form::in_force());
                 let key = if s.stray.contains(identity) {
                     SignerId::new(format!("{identity}'s stray key"))
                 } else {
@@ -394,7 +462,7 @@ fn note_signer(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use timber_seams::{ClaimKind, Revision};
+    use timber_seams::{NamedRepository, Revision};
 
     use super::*;
 
@@ -407,6 +475,47 @@ mod tests {
             root: None,
             installations: None,
             machines: None,
+        }
+    }
+
+    /// The claim that `signer` signs for one of `kind` that names nothing.
+    fn signed_for(signer: &FakeSigner, kind: ClaimKind) -> Claim {
+        let id = SignerId::new("host");
+        signer.hold(&id);
+        let claim = Claim {
+            subject: Digest::of(b"an index"),
+            kind,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: json!({}),
+        };
+        Claim::from_envelope(&signer.sign(&claim, &id).unwrap()).expect("a claim of timber's")
+    }
+
+    #[test]
+    fn names_a_claim_that_its_asker_left_unnamed() {
+        let signer = FakeSigner::new();
+        signer.component("web");
+        let record = signed_for(&signer, ClaimKind::Provenance);
+        assert_eq!(record.names(), NamedRepository::At(crate::address()));
+        assert_eq!(record.names_component(), Some(ComponentName::new("web")));
+        let shop = Address::parse("https://github.com/acme/shop").unwrap();
+        signer.at(Some(shop.clone()));
+        let report = signed_for(&signer, ClaimKind::Report);
+        assert_eq!(report.names(), NamedRepository::At(shop));
+        signer.at(None);
+        let report = signed_for(&signer, ClaimKind::Report);
+        assert_eq!(report.names(), NamedRepository::NoAddress);
+        let verdict = signed_for(&signer, ClaimKind::Verdict);
+        assert_eq!(verdict.names(), NamedRepository::NotSaid);
+    }
+
+    #[test]
+    fn names_nothing_where_a_test_asks_for_a_claim_without_the_names() {
+        let signer = FakeSigner::new();
+        signer.unnamed();
+        for kind in [ClaimKind::Provenance, ClaimKind::Report] {
+            assert_eq!(signed_for(&signer, kind).names(), NamedRepository::NotSaid);
         }
     }
 

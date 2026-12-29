@@ -98,6 +98,7 @@ use crate::counted::Waits;
 use crate::heads;
 use crate::issues;
 use crate::moves::Moves;
+use crate::names;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{head_move, held, listed, HeadMove};
 use crate::shown::{Agreed, ApplyShown, Checked};
@@ -1158,11 +1159,13 @@ fn reported(
         credentials: c.credentials.clone(),
     }
     .claim(revision);
-    let signer = seams
-        .signers
-        .first()
-        .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
-    let envelope = signer.sign(&claim, &ask.signer)?;
+    let envelope = names::sign(
+        seams,
+        claim,
+        &names::origin(seams, &ask.branch)?,
+        Some(&component.name),
+        &ask.signer,
+    )?;
     // Recorded before it is attached: a drive store that cannot record it
     // leaves it unattached, its words the report's answer
     // (timber-records-a-report-before-it-attaches-it).

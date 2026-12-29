@@ -12,8 +12,10 @@ use timber_seams::{
 };
 
 use super::order::chained;
+use super::reader::Reader;
 use super::{bytes_of, Records};
 use crate::landed::Landed;
+use crate::names::{self, ReadFor};
 use crate::policy::{roots_named, Givens, Parsed, ReadFrom, POLICY_FILE};
 use crate::profiles::signer::workflow::{named_identity, WorkflowIdentity};
 use crate::told::tell_run;
@@ -49,7 +51,8 @@ struct Record {
 /// naming the repository where no record is given; each record told
 /// ([`told`]); their chain without a gap or a fork, refused
 /// [`Why::NoPredecessor`] naming the missing record and the one that names
-/// it, or [`Why::Fork`] naming both; and the newest one's files held to
+/// it, or [`Why::Fork`] naming both; each one for `records`' repository
+/// ([`named_for`]); and the newest one's files held to
 /// their digests ([`read`]).
 pub(super) fn newest(records: &Records, signers: &[Box<dyn Signer>]) -> SeamResult<Newest> {
     let Records {
@@ -64,9 +67,9 @@ pub(super) fn newest(records: &Records, signers: &[Box<dyn Signer>]) -> SeamResu
     let given: BTreeMap<Digest, &Envelope> =
         records.policies.iter().map(|e| (e.digest(), e)).collect();
     let mut read = BTreeMap::new();
-    for (digest, envelope) in given {
-        let record = told(repository, branch, signers, &digest, envelope)?;
-        read.insert(digest, record);
+    for (digest, envelope) in &given {
+        let record = told(repository, branch, signers, digest, envelope)?;
+        read.insert(digest.clone(), record);
     }
     let predecessors = read
         .iter()
@@ -82,6 +85,7 @@ pub(super) fn newest(records: &Records, signers: &[Box<dyn Signer>]) -> SeamResu
             }));
         }
     }
+    named_for(repository, &segments, &given)?;
     let digest = segments
         .last()
         .and_then(|segment| segment.last())
@@ -94,6 +98,34 @@ pub(super) fn newest(records: &Records, signers: &[Box<dyn Signer>]) -> SeamResu
         file: record.file.clone(),
         record: digest,
     })
+}
+
+/// Each record of `segments`, whose envelopes are `given`, names `repository`,
+/// or none where no record before it in the chain names one: the first that
+/// does not refuses the whole answer, one of an earlier address for want of a
+/// signed head ([`Reader`]).
+fn named_for(
+    repository: &str,
+    segments: &[Vec<Digest>],
+    given: &BTreeMap<Digest, &Envelope>,
+) -> SeamResult<()> {
+    let mut reader = Reader::of(repository, &source())?;
+    let chains: Vec<Vec<&Envelope>> = segments
+        .iter()
+        .map(|segment| segment.iter().map(|digest| given[digest]).collect())
+        .collect();
+    for chain in &chains {
+        reader.chain(true, chain.iter().map(|envelope| (*envelope, None)));
+    }
+    let read_for = ReadFor {
+        repository: &reader,
+        component: None,
+        version: None,
+    };
+    for envelope in chains.iter().flatten() {
+        names::held(envelope, &read_for).map_err(|not| reader.for_want_of_a_head(not))?;
+    }
+    Ok(())
 }
 
 /// The identity of `repository`'s timber workflow on `branch`, in the form

@@ -53,8 +53,8 @@ use timber_seams::{
 
 use crate::checking::Chains;
 use crate::entries::{Names, SignerEntries};
+use crate::names::{tell_for, ReadFor, Repository};
 use crate::reports::{acted_reports, kept_reports, ReportClaim};
-use crate::told::tell;
 
 /// What a soak is judged as of: the installation and its component, the
 /// channel it follows, its own where it has one, the signers the required
@@ -90,10 +90,11 @@ pub enum Soak {
 }
 
 /// The soak `soaking` names, judged as this module says over `chains`,
-/// each report told by `signers`.
+/// each report told by `signers` and for `repository` and the component.
 pub fn judged(
     chains: &dyn Chains,
     signers: &[Box<dyn Signer>],
+    repository: &dyn Repository,
     soaking: &Soaking<'_>,
 ) -> SeamResult<Soak> {
     let Soaking {
@@ -170,12 +171,17 @@ pub fn judged(
         .collect();
     after.sort_by_key(|(order, r)| (r.report.at, *order));
     for (_, started) in after {
-        let told = tell(
+        let (told, _) = tell_for(
             signers,
             &entries.of(reporters, &started.envelope),
             &started.index,
             &started.envelope,
             Some(ClaimKind::Report),
+            &ReadFor {
+                repository,
+                component: Some(component),
+                version: Some(&started.index),
+            },
         )
         .map_err(|not| untold(installation, component, started, not))?;
         if !told.counts {
