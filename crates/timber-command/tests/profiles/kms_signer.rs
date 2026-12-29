@@ -272,7 +272,7 @@ fn the_verify_only_profile_signs_as_nothing_and_reaches_nothing() {
 fn the_envelope_holds_nothing_of_the_credentials() {
     let world = World::new();
     let envelope = world.signed(&world.key, &provenance());
-    let mut bytes = serde_json::to_vec(&envelope).unwrap();
+    let mut bytes = envelope.written().to_vec();
     bytes.extend_from_slice(&envelope.payload);
     for signature in &envelope.signatures {
         bytes.extend_from_slice(&signature.sig);
@@ -409,9 +409,10 @@ fn verified_on_a_host_bound_to_no_key() {
 #[test]
 fn the_name_the_envelope_gives_decides_nothing() {
     let world = World::new();
-    let mut envelope = world.signed(&world.key, &provenance());
-    envelope.signatures[0].signer = SignerId::new("gate");
-    envelope.signatures[0].keyid = "gate".into();
+    let envelope = world.signed(&world.key, &provenance()).changed(|held| {
+        held.signatures[0].signer = SignerId::new("gate");
+        held.signatures[0].keyid = "gate".into();
+    });
     let signers = [listed("gate", &world.second), listed("fleet", &world.key)];
     assert_eq!(
         world

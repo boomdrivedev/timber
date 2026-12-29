@@ -295,8 +295,7 @@ fn a_pool_records_workflow_is_given_as_a_policy_lists_it() {
     let envelope = &landed_verdicts()[0].envelope;
     let given = workflow.listing_of(envelope, SignedAs::Result);
     assert_eq!(given, Some(forge().verified_by));
-    let mut changed = envelope.clone();
-    changed.payload.push(b' ');
+    let changed = envelope.changed(|held| held.payload.push(b' '));
     assert_eq!(workflow.listing_of(&changed, SignedAs::Result), None);
 }
 
@@ -340,10 +339,9 @@ fn a_refusal_gives_the_line_that_would_name_a_pools_workflow() {
 #[test]
 fn a_bundle_carried_beside_another_payload_is_refused() {
     let [x64, arm64] = <[Verdict; 2]>::try_from(landed_verdicts()).unwrap();
-    let swapped = Envelope {
-        payload: arm64.envelope.payload,
-        ..x64.envelope
-    };
+    let swapped = x64
+        .envelope
+        .changed(|held| held.payload = arm64.envelope.payload.clone());
     let refused =
         Workflow::verifying(Instance::public_good()).verify(&swapped, &[forge()], SignedAs::Claim);
     let Err(SeamError::Refused(refusal)) = refused else {

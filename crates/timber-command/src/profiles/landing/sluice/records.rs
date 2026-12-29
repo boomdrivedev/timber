@@ -590,8 +590,9 @@ pub(super) mod tests {
             ),
             ("cli:dist-aarch64-linux", Outcome::Pass, "linux-arm64")
         );
-        let mut unbundled = pool.envelope.clone();
-        unbundled.signatures[0].material = None;
+        let unbundled = pool
+            .envelope
+            .changed(|held| held.signatures[0].material = None);
         assert_eq!(unbundled, host.envelope);
     }
 
@@ -606,8 +607,10 @@ pub(super) mod tests {
         let pool = record(&source(), REMOTE, "box", path, &bundle).unwrap();
         assert_eq!(pool.run, host.run);
         assert_eq!(as_written(&pool.envelope), bundle);
-        let mut unbundled = pool.envelope.clone();
-        assert!(unbundled.signatures[0].material.take().is_some());
+        assert!(pool.envelope.signatures[0].material.is_some());
+        let unbundled = pool
+            .envelope
+            .changed(|held| held.signatures[0].material = None);
         assert_eq!(unbundled, host.envelope);
 
         let statement: Value = serde_json::from_str(NAMED_STATEMENT).unwrap();

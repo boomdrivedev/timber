@@ -29,13 +29,15 @@
 //! it opens (the-page-checks-each-link-of-a-history-as-it-opens), so the
 //! page and the binary run this one check.
 
+use std::collections::BTreeMap;
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Seam, SeamError,
-    SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
+    answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedRepository, NamedSigner,
+    RepositoryName, Seam, SeamError, SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
 };
 
 use crate::events::{v1, v2, v3};
@@ -230,7 +232,8 @@ const NO_CLAIM: &[&str] = &[
 /// digest; where the run begins after event 1 and none before it has, the
 /// link is told as before the held events. An event of a name that is
 /// none of the store's that the check reads fails as a step, named, and
-/// is never passed over (a-gate-check-fails-what-it-cannot-read).
+/// is never passed over (a-gate-check-fails-what-it-cannot-read). Each step's
+/// claim is for the repository of its event ([`held_to_their_repositories`]).
 pub fn read_steps(document: &Document) -> Vec<ReadStep> {
     let events: Vec<&Event> = document
         .events
@@ -243,7 +246,11 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
         .filter_map(|e| Some((e.number, serde_json::from_value(e.args.clone()).ok()?)))
         .collect();
     let from_a_snapshot = document.events.first().is_some_and(|e| e.number > 1);
-    events
+    let repositories: BTreeMap<u64, RepositoryName> = events
+        .iter()
+        .filter_map(|e| Some((e.number, repository_of(e)?)))
+        .collect();
+    let steps = events
         .into_iter()
         .filter_map(|event| {
             let step = |kind, digest, index, envelope| (kind, digest, index, envelope, "the index");
@@ -331,7 +338,74 @@ pub fn read_steps(document: &Document) -> Vec<ReadStep> {
             };
             Some(ReadStep { verified, signed })
         })
-        .collect()
+        .collect();
+    held_to_their_repositories(steps, &repositories)
+}
+
+/// The repository that `event`'s arguments give, none where they give none in
+/// its form.
+fn repository_of(event: &Event) -> Option<RepositoryName> {
+    let (owner, name) = event.args.get("repository")?.as_str()?.split_once('/')?;
+    Some(RepositoryName {
+        owner: owner.into(),
+        name: name.into(),
+    })
+}
+
+/// `steps`, each whose digests hold held to the repository of its event, the
+/// one that `repositories` gives at its number: a claim that names another
+/// address than one of that owner and name fails, as does one that says that
+/// there is none, and one that names nothing after a step of the same kind and
+/// repository that names one. An export knows no host of a repository, and its
+/// own order is what the store took first
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+fn held_to_their_repositories(
+    mut steps: Vec<ReadStep>,
+    repositories: &BTreeMap<u64, RepositoryName>,
+) -> Vec<ReadStep> {
+    let mut first: BTreeMap<(ClaimKind, RepositoryName), u64> = BTreeMap::new();
+    let mut unnamed = Vec::new();
+    for (at, step) in steps.iter_mut().enumerate() {
+        let number = step.verified.event;
+        let Some((envelope, kind)) = &step.signed else {
+            continue;
+        };
+        let names = Claim::from_envelope(envelope).map(|claim| claim.names());
+        let (Some(names), Some(of)) = (names, repositories.get(&number)) else {
+            continue;
+        };
+        let why = match names {
+            NamedRepository::At(named) if named.ends_in(of) => {
+                let before = first.entry((*kind, of.lowercased())).or_insert(number);
+                *before = number.min(*before);
+                continue;
+            }
+            NamedRepository::At(named) => {
+                format!("its claim names the repository {named}, and its event is of {of}")
+            }
+            NamedRepository::NoAddress => format!(
+                "its claim says that its repository has no address, and its event is of {of}"
+            ),
+            NamedRepository::NotSaid => {
+                unnamed.push((at, *kind, of));
+                continue;
+            }
+        };
+        step.verified.answer = Answer::Fails(why);
+        step.signed = None;
+    }
+    for (at, kind, of) in unnamed {
+        let step = &mut steps[at];
+        let before = first.get(&(kind, of.lowercased()));
+        if let Some(before) = before.filter(|before| **before < step.verified.event) {
+            step.verified.answer = Answer::Fails(format!(
+                "its claim names no repository, and that of event {before}, a {kind} of {of} \
+                 before it, names one"
+            ));
+            step.signed = None;
+        }
+    }
+    steps
 }
 
 /// `event`'s arguments in the form of its name, or the words why not.
@@ -340,7 +414,7 @@ fn args<T: serde::de::DeserializeOwned>(event: &Event) -> Result<T, String> {
         .map_err(|e| format!("its arguments are no {}'s: {e}", event.name))
 }
 
-/// The envelope that `encoded`, its canonical JSON in base64, writes,
+/// The envelope whose bytes `encoded` is in base64,
 /// where its SHA-256 is `digest` and it holds a claim of timber's form of
 /// `kind` about `index`, which the event names as `about`; the words why
 /// not.
@@ -360,8 +434,8 @@ fn digests(
             "its envelope's digest is {held}, and it names {digest}"
         ));
     }
-    let envelope: Envelope =
-        serde_json::from_slice(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
+    let envelope =
+        Envelope::read(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
     let claim =
         Claim::from_envelope(&envelope).ok_or("its envelope holds no claim of timber's form")?;
     if claim.kind != kind {
@@ -600,8 +674,6 @@ fn store(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use signed_note::{Note, NoteError, StandardVerifier, VerifierList};
 
     use super::*;
@@ -1303,7 +1375,7 @@ mod tests {
 
     use timber_fakes::form::signed_in;
     use timber_fakes::{FakeSigner, Form};
-    use timber_seams::{canonical, Revision};
+    use timber_seams::Revision;
 
     use crate::events as store;
 
@@ -1359,7 +1431,7 @@ mod tests {
     }
 
     fn encoded(envelope: &Envelope) -> String {
-        STANDARD.encode(canonical(envelope))
+        envelope.to_string()
     }
 
     fn index(n: u8) -> Digest {
@@ -2187,6 +2259,64 @@ mod tests {
                 [ClaimKind::Link, ClaimKind::Promotion, ClaimKind::Report].repeat(2)
             );
             assert_eq!(steps[4].predecessor, Some(Linked::Held(2)));
+        }
+    }
+
+    /// `claim_of`'s step at event 2 of an export of `acme/app`, after a
+    /// report that names its repository.
+    fn step_naming(origin: Option<&timber_seams::Origin>) -> StepVerified {
+        let fake = FakeSigner::new();
+        fake.unnamed();
+        let gate = SignerId::new("gate");
+        fake.hold(&gate);
+        let mut claim = Claim {
+            subject: index(1),
+            kind: ClaimKind::Promotion,
+            revision: Revision::new("4f2a9c1"),
+            build: None,
+            body: json!({}),
+        };
+        if let Some(origin) = origin {
+            claim = claim.naming(origin, None);
+        }
+        let envelope = fake.sign(&claim, &gate).unwrap();
+        let mut step = promoted(2, "stable", &index(1), None, "gate");
+        step.args["digest"] = json!(envelope.digest());
+        step.args["envelope"] = json!(encoded(&envelope));
+        let events = timber_log(1, 2, vec![reported(1, &index(1), "gate"), step]);
+        let steps = told_by_the_gate(&timber(events, vec![], vec![]));
+        assert_eq!(steps[0].answer, Answer::Holds);
+        steps[1].clone()
+    }
+
+    /// A step's claim names its event's repository whatever its case, or no
+    /// repository where no step of its kind before it does; one of another
+    /// repository, or that says that there is no address, fails naming both.
+    #[test]
+    fn names_of_a_step_are_held_to_its_events_repository() {
+        let at = |address: &str| timber_seams::Origin {
+            address: timber_seams::Address::parse(address),
+            branch: None,
+        };
+        let holds = Answer::Holds;
+        assert_eq!(step_naming(None).answer, holds);
+        for own in [
+            "https://github.com/acme/app",
+            "https://git.acme.io/Acme/App",
+        ] {
+            assert_eq!(step_naming(Some(&at(own))).answer, holds, "{own}");
+        }
+        for (origin, named) in [
+            (
+                at("https://github.com/acme/site"),
+                "https://github.com/acme/site",
+            ),
+            (timber_seams::Origin::NONE, "no address"),
+        ] {
+            let Answer::Fails(why) = step_naming(Some(&origin)).answer else {
+                panic!("a step that names {named} held")
+            };
+            assert!(why.contains(named) && why.contains("acme/app"), "{why}");
         }
     }
 

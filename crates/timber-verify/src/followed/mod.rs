@@ -65,10 +65,10 @@ pub struct Records {
     /// The channel followed: the reader's own.
     pub channel: ChannelName,
     /// The moves of the channel, and of each channel that it is bound to.
-    #[serde(with = "timber_seams::proof::envelopes")]
+    #[serde(with = "timber_seams::envelope::text")]
     pub moves: Vec<Envelope>,
     /// The records of the policy's landings, every one.
-    #[serde(with = "timber_seams::proof::envelopes")]
+    #[serde(with = "timber_seams::envelope::text")]
     pub policies: Vec<Envelope>,
     /// The policy file and each root file of the newest record, each by
     /// the digest asked.
@@ -76,7 +76,7 @@ pub struct Records {
     /// Each version's index as its store holds it, by the digest asked.
     pub indexes: BTreeMap<Digest, Bytes>,
     /// The claims of the versions, each about what its own payload names.
-    #[serde(with = "timber_seams::proof::envelopes")]
+    #[serde(with = "timber_seams::envelope::text")]
     pub claims: Vec<Envelope>,
 }
 

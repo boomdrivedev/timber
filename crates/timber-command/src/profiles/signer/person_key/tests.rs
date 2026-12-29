@@ -202,22 +202,20 @@ fn a_signature_that_is_no_persons_is_refused_asking_nothing() {
         );
         assert!(said.contains("no presence flag"), "{soft:?}: {said}");
     }
-    let changed = Envelope {
-        payload: claim(ClaimKind::Promotion, "another move").payload(),
-        ..a_move(&key)
-    };
+    let changed = a_move(&key)
+        .changed(|held| held.payload = claim(ClaimKind::Promotion, "another move").payload());
     refused(
         profile.verify(&changed, &[chuck()], SignedAs::Claim),
         &["chuck"],
     );
-    let mut twice = a_move(&key);
-    twice.signatures.push(twice.signatures[0].clone());
+    let twice = a_move(&key).changed(|held| held.signatures.push(held.signatures[0].clone()));
     refused(
         profile.verify(&twice, &[chuck()], SignedAs::Claim),
         &["chuck"],
     );
-    let mut none = a_move(&key);
-    none.signatures[0].sig = b"MEUCIQ, a certificate's signature".to_vec();
+    let none = a_move(&key).changed(|held| {
+        held.signatures[0].sig = b"MEUCIQ, a certificate's signature".to_vec();
+    });
     let said = refused(
         profile.verify(&none, &[chuck()], SignedAs::Claim),
         &["chuck"],

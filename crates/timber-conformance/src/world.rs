@@ -754,7 +754,7 @@ impl FakeWorld {
                     }
                     StoreOp::Attach => Write::Attach {
                         subject: serde_json::from_value(read("subject")).ok()?,
-                        envelope: serde_json::from_value(read("attestation")).ok()?,
+                        envelope: given["attestation"].as_str()?.parse().ok()?,
                     },
                     StoreOp::Name => Write::Name {
                         name: serde_json::from_value(read("name")).ok()?,
@@ -1114,7 +1114,7 @@ impl FakeWorld {
     ) -> Value {
         let promotion = timber_seams::Promotion {
             channel: ChannelName::new("beta"),
-            component: ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+            component: self.component_of(index),
             to: timber_seams::Moved {
                 version: Version::new(version),
                 index: index.clone(),
@@ -1135,6 +1135,22 @@ impl FakeWorld {
             at: PROMOTED,
         };
         serde_json::to_value(&promotion).expect("a promotion is plain data")
+    }
+
+    /// The component that `index` is of, which a move to it names; that of a
+    /// repository that declares none where the store holds no such index.
+    fn component_of(&self, index: &Digest) -> ComponentName {
+        match self.fakes.store.read(index) {
+            Ok(timber_seams::Held::Manifest(Manifest::Index(meta))) => meta.component().clone(),
+            _ => ComponentName::new(timber_seams::REPOSITORY_COMPONENT),
+        }
+    }
+
+    /// The checkout's repository is at `address` from now, and so is what the
+    /// host's signer names.
+    pub fn is_at(&self, address: &timber_seams::Address) {
+        self.fakes.roots.set_address(Some(address.clone()));
+        self.fakes.signer.at(Some(address.clone()));
     }
 
     /// The repository the clone is of, as its landing's remote names
@@ -1669,7 +1685,7 @@ impl FakeWorld {
     /// person; and at the head the same policy naming no approvers and
     /// letting [`CHUCK`] and [`ALICE`], a member the fake signer tells,
     /// claim a promotion. A signature over the
-    /// head is about its own digest, which holds [`ACME`]'s domain
+    /// head is about the digest that a version published at it names
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(&self, channel: &str) {
         let channel = ChannelId::new(None, ChannelName::new(channel));
@@ -1706,7 +1722,7 @@ impl FakeWorld {
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
-                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
+                policy: timber_seams::SignedOver::nothing().policy,
                 roots: vec![],
                 members: vec![chuck(), alice()],
             },

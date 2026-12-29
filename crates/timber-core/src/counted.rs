@@ -692,6 +692,7 @@ pub(crate) fn move_counts(
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SignedPolicyAsk {
     pub branch: Branch,
+    #[serde(with = "timber_seams::envelope::text")]
     pub envelope: Envelope,
     pub at: u64,
 }

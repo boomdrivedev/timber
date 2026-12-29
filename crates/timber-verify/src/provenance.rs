@@ -6,22 +6,27 @@
 
 use base64::prelude::{Engine, BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
-use timber_seams::catalogue::NOTES_BUILD;
+use serde_json::{json, Value};
+use timber_seams::catalogue::{self, NOTES_BUILD, OUTPUT_BUILD, PUBLISHER};
 use timber_seams::{
-    BuildId, Check, Claim, ClaimKind, Digest, Ecosystem, EcosystemName, Envelope, Executor,
-    Outcome, OutputName, Revision, Seam, SignerId, TestOutcome, Verdict, Version,
+    BuildId, Check, Claim, ClaimKind, ComponentName, Digest, Ecosystem, EcosystemName, Envelope,
+    Executor, Outcome, OutputName, Revision, Seam, SignerId, TestOutcome, Verdict, Version,
 };
 
-/// The body of a provenance claim: the output, what its projection made
+/// The media type that a carried verdict's entry names its envelope by.
+const ENVELOPE: &str = "application/vnd.timber.envelope.v1+json";
+
+/// What a provenance claim says: the output, what its projection made
 /// of it, the build's outcome, what the output's file came from, and every
 /// verdict of the landing naming the output's build identity
 /// (timber-signs-only-what-its-own-party-observed,
 /// every-claim-names-its-revision-and-its-build), and the executor that made
-/// the claim (a-channels-policy-says-which-executors-it-trusts). `made_by`
-/// and `executor` are each left out where there is none, so a provenance that
-/// names none keeps its bytes. The repository and the component stand beside
-/// these in the claim's body, at SLSA's paths, which [`Claim::names`] and
-/// [`Claim::names_component`] read in either layout.
+/// the claim (a-channels-policy-says-which-executors-it-trusts). It is signed
+/// in SLSA's layout ([`Provenance::claim`]), and its own JSON is the body of
+/// before. `made_by` and `executor` are each left out where there is none.
+/// The repository, the component and the policy stand beside these in the
+/// claim's body, at SLSA's paths, which [`Claim::names`],
+/// [`Claim::names_component`] and [`policies`] read in either layout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provenance {
     pub output: OutputName,
@@ -66,6 +71,7 @@ pub struct Carried {
     pub build: BuildId,
     pub outcome: Outcome,
     pub signer: SignerId,
+    #[serde(with = "timber_seams::envelope::inlined")]
     pub envelope: Envelope,
 }
 
@@ -95,19 +101,117 @@ impl Carried {
             envelope: verdict.envelope.clone(),
         }
     }
+
+    /// It as an entry of a provenance's byproducts, its envelope whole.
+    fn byproduct(&self) -> Value {
+        let result = match self.outcome {
+            Outcome::Pass => TestOutcome::Passed,
+            Outcome::Fail => TestOutcome::Failed,
+        };
+        json!({
+            "name": self.check,
+            "digest": catalogue::digest_set(&self.envelope.digest()),
+            "content": self.envelope.to_string(),
+            "mediaType": ENVELOPE,
+            "annotations": {
+                "build": self.build,
+                "result": result,
+                "signer": self.signer,
+                "revision": self.found.revision,
+                "found": self.found.at,
+            },
+        })
+    }
+}
+
+/// What the provenance of a version's notes says: the component and the
+/// version, the last release tag before it, none for a first version, each
+/// commit that the notes were rendered from, and the executor that made the
+/// claim (a-versions-notes-are-rendered-by-the-version-rules-tool).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notes {
+    pub component: ComponentName,
+    pub version: Version,
+    pub last: Option<String>,
+    pub commits: Vec<Revision>,
+    pub executor: Option<Executor>,
+}
+
+impl Notes {
+    /// The claim about `subject`, the notes' digest, made for `revision` with
+    /// no build, in SLSA's layout
+    /// (timbers-claims-move-to-the-catalogued-kinds).
+    pub fn claim(&self, subject: Digest, revision: Revision) -> Claim {
+        let mut internal = json!({ "version": self.version, "commits": self.commits });
+        if let Some(last) = &self.last {
+            internal["last"] = json!(last);
+        }
+        let body = json!({
+            "buildDefinition": {
+                "buildType": NOTES_BUILD,
+                "externalParameters": { "component": self.component },
+                "internalParameters": internal,
+                "resolvedDependencies": [catalogue::source(&revision)],
+            },
+            "runDetails": { "builder": builder(self.executor.as_ref()) },
+        });
+        Claim {
+            subject,
+            kind: ClaimKind::Provenance,
+            revision,
+            build: None,
+            body,
+        }
+    }
+}
+
+/// timber's publish as SLSA's builder, and `executor` as the one that ran it.
+fn builder(executor: Option<&Executor>) -> Value {
+    let mut builder = json!({ "id": PUBLISHER });
+    if let Some(executor) = executor {
+        builder["timber_executor"] = json!(executor);
+    }
+    builder
 }
 
 impl Provenance {
     /// The claim about `subject`, the artifact's digest, made for
     /// `revision` and for `build`, the build identity the output came
-    /// from (every-claim-names-its-revision-and-its-build).
+    /// from (every-claim-names-its-revision-and-its-build), in SLSA's layout
+    /// (timbers-claims-move-to-the-catalogued-kinds). The layout has no place
+    /// for the build's outcome: timber signs none of a build that did not
+    /// pass.
     pub fn claim(&self, subject: Digest, revision: Revision, build: BuildId) -> Claim {
+        let mut internal = json!({
+            "ecosystem": self.ecosystem,
+            "name": self.name,
+            "version": self.version,
+        });
+        if let Some(made_by) = &self.made_by {
+            internal["made_by"] = json!(made_by);
+        }
+        let mut details = json!({
+            "builder": builder(self.executor.as_ref()),
+            "metadata": { "invocationId": build },
+        });
+        if !self.carried.is_empty() {
+            details["byproducts"] = self.carried.iter().map(Carried::byproduct).collect();
+        }
+        let body = json!({
+            "buildDefinition": {
+                "buildType": OUTPUT_BUILD,
+                "externalParameters": { "output": self.output },
+                "internalParameters": internal,
+                "resolvedDependencies": [catalogue::source(&revision)],
+            },
+            "runDetails": details,
+        });
         Claim {
             subject,
             kind: ClaimKind::Provenance,
             revision,
             build: Some(build),
-            body: serde_json::to_value(self).expect("a provenance is plain data"),
+            body,
         }
     }
 
@@ -195,7 +299,7 @@ struct Builder {
     timber_executor: Option<Executor>,
 }
 
-/// A carried verdict: its check, its envelope's digest and canonical JSON
+/// A carried verdict: its check, its envelope's digest and bytes
 /// in base64, and what the landing said of it.
 #[derive(Deserialize)]
 struct Byproduct {
@@ -258,7 +362,7 @@ impl Byproduct {
     /// is neither passed nor failed.
     fn carried(self) -> Option<Carried> {
         let content = BASE64_STANDARD.decode(&self.content).ok()?;
-        let envelope: Envelope = serde_json::from_slice(&content).ok()?;
+        let envelope: Envelope = Envelope::read(&content).ok()?;
         let outcome = match self.annotations.result {
             TestOutcome::Passed => Outcome::Pass,
             TestOutcome::Failed => Outcome::Fail,
@@ -283,6 +387,16 @@ impl Byproduct {
 /// provenance names the policy its publish was judged by.
 const POLICY: &str = "policy";
 
+/// `claim`, a provenance in SLSA's layout, naming `policy`, the digest of the
+/// policy file that its publish read its declarations from
+/// (each-check-of-a-move-works-out-the-acceptance).
+pub fn judged_by(mut claim: Claim, policy: &Digest) -> Claim {
+    if let Some(entries) = claim.body["buildDefinition"]["resolvedDependencies"].as_array_mut() {
+        entries.push(json!({ "name": POLICY, "digest": catalogue::digest_set(policy) }));
+    }
+    claim
+}
+
 /// The policy file each entry `policy` of `claim`'s
 /// `buildDefinition.resolvedDependencies` names, by its SHA-256 digest, in
 /// the entries' order; none for an entry that gives no such digest, which
@@ -306,7 +420,7 @@ mod tests {
     use proptest::prelude::*;
     use timber_fakes::form::{sealed, Form};
     use timber_seams::{
-        canonical, Address, Branch, ComponentName, NamedRepository, Origin, Signature, IN_TOTO,
+        Address, Branch, ComponentName, NamedRepository, Origin, Sealed, Signature, IN_TOTO,
     };
 
     use super::*;
@@ -362,10 +476,10 @@ mod tests {
         Claim::from_envelope(&envelope).expect("a provenance's claim")
     }
 
-    /// A verdict of the landing's own form, whose canonical JSON the
+    /// A verdict carried before envelopes were in DSSE's own form, whose bytes the
     /// predicate below holds in base64.
     fn theirs(words: &str) -> Envelope {
-        Envelope {
+        Envelope::before(Sealed {
             payload_type: "application/vnd.their-own+json".into(),
             payload: words.as_bytes().to_vec(),
             signatures: vec![Signature {
@@ -374,12 +488,13 @@ mod tests {
                 sig: vec![7, 0, 255],
                 material: None,
             }],
-        }
+        })
     }
 
     const PASSED: &str = r#"{"payload_type":"application/vnd.their-own+json","payload":[111,107],"signatures":[{"signer":"runner","keyid":"SHA256:runner","sig":[7,0,255]}]}"#;
     const FAILED: &str = r#"{"payload_type":"application/vnd.their-own+json","payload":[110,111],"signatures":[{"signer":"runner","keyid":"SHA256:runner","sig":[7,0,255]}]}"#;
 
+    /// The predicate of an output's build record, whole.
     fn of_an_output() -> serde_json::Value {
         let entry = |check: &str, result: &str, written: &str| {
             serde_json::json!({
@@ -458,14 +573,89 @@ mod tests {
             }
         );
         for (carried, written) in read.carried.iter().zip([PASSED, FAILED]) {
-            assert_eq!(canonical(&carried.envelope), written.as_bytes());
+            assert_eq!(carried.envelope.written(), written.as_bytes());
         }
+
+        // timber signs the same, member for member.
+        let signed = read.claim(
+            claim.subject.clone(),
+            claim.revision.clone(),
+            BuildId::new("b7e1"),
+        );
+        assert_eq!(signed.body, of_an_output());
+        assert_eq!(signed, claim);
 
         // A member that timber does not know changes nothing.
         let mut later = of_an_output();
         later["buildDefinition"]["externalParameters"]["later"] = serde_json::json!(1);
         later["runDetails"]["byproducts"][0]["annotations"]["later"] = serde_json::json!("x");
         assert_eq!(Provenance::of(&slsa(&later)), Some(read));
+    }
+
+    fn of_the_notes(last: Option<&str>) -> Notes {
+        Notes {
+            component: ComponentName::new("web"),
+            version: Version::new("1.4.0"),
+            last: last.map(str::to_string),
+            commits: vec![Revision::new(COMMIT)],
+            executor: None,
+        }
+    }
+
+    /// The notes' build record, whole: their build type, the commits that they
+    /// were rendered from, the last release where there was one, and no
+    /// invocation.
+    #[test]
+    fn names_lasting_notes_are_signed_in_slsas_layout() {
+        let claim = |notes: Notes| notes.claim(Digest::of(b"the notes"), Revision::new(COMMIT));
+        let first = claim(of_the_notes(None));
+        let mut whole = serde_json::json!({
+            "buildDefinition": {
+                "buildType": "https://timber.dev/build/notes/v1",
+                "externalParameters": { "component": "web" },
+                "internalParameters": { "version": "1.4.0", "commits": [COMMIT] },
+                "resolvedDependencies": [{ "name": "source", "digest": { "gitCommit": COMMIT } }],
+            },
+            "runDetails": { "builder": { "id": "https://timber.dev/publish/v1" } },
+        });
+        assert_eq!(first.body, whole);
+        assert_eq!(first.build, None);
+        assert_eq!(first.predicate_type(), "https://slsa.dev/provenance/v1");
+        assert!(is_of_notes(&first));
+
+        whole["buildDefinition"]["internalParameters"]["last"] = serde_json::json!("web-v1.3.0");
+        whole["runDetails"]["builder"]["timber_executor"] =
+            serde_json::json!({ "name": "studio", "confined": false });
+        let next = claim(Notes {
+            executor: Some(Executor {
+                name: SignerId::new("studio"),
+                confined: false,
+            }),
+            ..of_the_notes(Some("web-v1.3.0"))
+        });
+        assert_eq!(next.body, whole);
+    }
+
+    /// An output's build record and the notes' each name the policy that judged
+    /// their version, after the source, which stays the claim's revision.
+    #[test]
+    fn names_lasting_policy_is_an_entry_after_the_source() {
+        let file = Digest::of(b"[acceptance]");
+        let subject = Digest::of(b"an artifact");
+        let output = made(None).claim(subject.clone(), Revision::new(COMMIT), BuildId::new("b7e1"));
+        let notes = of_the_notes(None).claim(subject, Revision::new(COMMIT));
+        for claim in [output, notes] {
+            assert_eq!(policies(&claim), []);
+            let named = judged_by(claim, &file);
+            let read = Claim::from_envelope(&sealed(&named, Form::Stays, "studio")).unwrap();
+            assert_eq!(read, named);
+            assert_eq!(read.revision, Revision::new(COMMIT));
+            assert_eq!(policies(&read), [Some(file.clone())]);
+            assert_eq!(
+                read.body["buildDefinition"]["resolvedDependencies"][1],
+                serde_json::json!({ "name": "policy", "digest": { "sha256": file.hex() } })
+            );
+        }
     }
 
     /// Another builder's provenance, which names no invocation.
@@ -659,7 +849,8 @@ mod tests {
             }));
             for form in Form::ALL {
                 let (claim, read) = signed_in(&provenance, form);
-                assert_eq!(claim.body["made_by"], written);
+                let definition = &claim.body["buildDefinition"];
+                assert_eq!(definition["internalParameters"]["made_by"], written);
                 assert_eq!(
                     Provenance::of(&read).as_ref(),
                     Some(&provenance),
@@ -687,13 +878,7 @@ mod tests {
             Revision::new(COMMIT),
             BuildId::new("b7e1"),
         );
-        let notes = Claim {
-            build: None,
-            body: serde_json::json!({ "notes": {
-                "component": "web", "version": "0.2.0", "last": null, "commits": [COMMIT],
-            } }),
-            ..output.clone()
-        };
+        let notes = of_the_notes(None).claim(output.subject.clone(), Revision::new(COMMIT));
         let web = ComponentName::new("web");
         let shop_at = "https://github.com/acme/shop";
         for (claim, of_notes) in [(output, false), (notes, true)] {
@@ -746,7 +931,8 @@ mod tests {
     fn a_provenance_with_no_made_by_is_written_without_it() {
         for form in Form::ALL {
             let (claim, read) = signed_in(&made(None), form);
-            assert_eq!(claim.body.get("made_by"), None, "{}", claim.body);
+            let internal = &claim.body["buildDefinition"]["internalParameters"];
+            assert_eq!(internal.get("made_by"), None, "{}", claim.body);
             assert_eq!(Provenance::of(&read), Some(made(None)), "{form:?}");
         }
     }
@@ -767,7 +953,7 @@ mod tests {
             for form in Form::ALL {
                 let (claim, mut read) = signed_in(&provenance, form);
                 assert_eq!(
-                    claim.body["executor"],
+                    claim.body["runDetails"]["builder"]["timber_executor"],
                     serde_json::json!({ "name": "studio", "confined": confined })
                 );
                 assert_eq!(
@@ -806,13 +992,14 @@ mod tests {
     /// again as it was.
     #[test]
     fn a_provenance_that_states_no_executor_keeps_its_bytes() {
-        let (claim, read) = signed_in(&made(None), Form::Before);
-        assert_eq!(claim.body.get("executor"), None, "{}", claim.body);
-        let again = Provenance::of(&read).expect("a provenance");
-        assert_eq!(again.executor, None);
-        assert_eq!(signed_in(&again, Form::Before).0.payload(), claim.payload());
-        let (_, stays) = signed_in(&made(None), Form::Stays);
-        assert_eq!(Provenance::of(&stays), Some(made(None)));
+        for form in Form::ALL {
+            let (_, read) = signed_in(&made(None), form);
+            assert!(!read.body.to_string().contains("executor"), "{form:?}");
+            let again = Provenance::of(&read).expect("a provenance");
+            assert_eq!(again, made(None), "{form:?}");
+            let (_, signed_again) = signed_in(&again, form);
+            assert_eq!(signed_again.payload(), read.payload(), "{form:?}");
+        }
     }
 
     fn outcome(pass: bool) -> Outcome {
@@ -839,7 +1026,8 @@ mod tests {
     }
 
     /// A landing's verdict in an envelope of its own form: any payload
-    /// type, any payload bytes, any signatures.
+    /// type, any payload bytes, any signatures, in DSSE's own form or the one of
+    /// before.
     fn verdict() -> impl Strategy<Value = Verdict> {
         (
             ("[a-z]{1,6}", "[a-z0-9]{1,8}", any::<bool>(), "[a-z]{1,8}"),
@@ -847,19 +1035,23 @@ mod tests {
             prop::collection::vec(any::<u8>(), 0..32),
             prop::collection::vec(signature(), 0..3),
             "[ -~]{0,24}",
+            prop_oneof![
+                Just(Envelope::of as fn(Sealed) -> Envelope),
+                Just(Envelope::before as fn(Sealed) -> Envelope),
+            ],
         )
             .prop_map(
-                |((check, build, pass, signer), payload_type, payload, signatures, found)| {
+                |((check, build, pass, signer), payload_type, payload, signatures, found, form)| {
                     Verdict {
                         check: Check::new(check),
                         build: BuildId::new(build),
                         outcome: outcome(pass),
                         signer: SignerId::new(signer),
-                        envelope: Envelope {
+                        envelope: form(Sealed {
                             payload_type,
                             payload,
                             signatures,
-                        },
+                        }),
                         found,
                         files: Vec::new(),
                         replays: Vec::new(),
@@ -874,7 +1066,7 @@ mod tests {
         /// byte for byte and never signed again
         /// (timber-signs-only-what-its-own-party-observed,
         /// every-claim-names-its-revision-and-its-build). For every output,
-        /// outcome, revision, build and list of verdicts of any form, the
+        /// revision, build and list of verdicts of any form, the
         /// claim names its subject, revision and build, reads back whole
         /// from its envelope, and carries each verdict's envelope at the
         /// same digest with where the landing found it; a claim of another
@@ -883,7 +1075,6 @@ mod tests {
         fn a_provenance_reads_back_from_its_envelope_carrying_each_verdict_byte_for_byte(
             verdicts in prop::collection::vec(verdict(), 0..3),
             output in "[a-z][a-z-]{0,8}",
-            pass in any::<bool>(),
             revision in "[0-9a-f]{7,40}",
             build in "[a-z0-9]{1,8}",
             subject in prop::collection::vec(any::<u8>(), 0..16),
@@ -894,7 +1085,7 @@ mod tests {
                 ecosystem: Ecosystem::new("eco"),
                 name: EcosystemName::new(output.as_str()),
                 version: Version::new("1.3.0"),
-                outcome: outcome(pass),
+                outcome: Outcome::Pass,
                 made_by: None,
                 executor: None,
                 carried: verdicts

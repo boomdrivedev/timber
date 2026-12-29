@@ -85,6 +85,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
+use timber_seams::moment;
 use timber_seams::{
     Act, AppliedBy, Asker, Audience, Before, Branch, Cause, ChannelId, ChannelName, Component,
     ComponentName, CredentialName, DeclaredChannel, Deploy, Digest, Envelope, Fingerprint, Given,
@@ -1169,6 +1170,17 @@ fn reported(
             ))
         }
     };
+    let converged_at = moment::in_utc(&running.converged_at).ok_or_else(|| {
+        SeamError::unreadable(
+            &Source::new(Seam::Target, BOUND),
+            format!("the time that installation {installation} converged"),
+            Some(format!(
+                "the target says {:?}, which is no RFC 3339 time; one is written as \
+                 2026-11-06T18:04:11Z",
+                running.converged_at
+            )),
+        )
+    })?;
     let claim = Reported {
         installation: installation.clone(),
         component: component.name.clone(),
@@ -1176,7 +1188,7 @@ fn reported(
         version: verified.version().clone(),
         index: index.clone(),
         runs: running.digest.clone(),
-        converged_at: running.converged_at.clone(),
+        converged_at,
         at: c.at,
         credentials: c.credentials.clone(),
     }

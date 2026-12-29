@@ -142,8 +142,8 @@ impl<'a> Judge<'a> {
             &Checking {
                 versions: &of,
                 chains: &of,
-                bound: &of,
                 repository: &self.reader,
+                bound: &of,
                 policy: &self.policy.policy,
                 signers: self.signers,
             },

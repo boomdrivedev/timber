@@ -618,7 +618,16 @@ fn stable_asked_answers_the_move_to_sign_and_writes_nothing() {
     assert_eq!(statement.payload_type, timber_seams::IN_TOTO);
     assert_eq!(
         statement.payload.as_bytes(),
-        promotion.claim(world.head.clone()).payload(),
+        promotion
+            .claim(world.head.clone())
+            .naming(
+                &timber_seams::Origin {
+                    address: Some(timber_fakes::address()),
+                    branch: Some(world.main.clone()),
+                },
+                None
+            )
+            .payload(),
         "the statement is not the promotion claim's"
     );
     assert_eq!(writes_since(&world, before), Vec::<String>::new());
@@ -758,10 +767,10 @@ fn signed_changed(asked: &Asked, change: impl Fn(&mut Promotion)) -> Envelope {
 #[test]
 fn a_signed_move_changed_after_signing_is_refused_through_the_approvers() {
     let Two { world, .. } = two();
-    let mut signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
     let mut claim = Claim::from_envelope(&signed).unwrap();
     claim.body["at"] = json!(AT + 1);
-    signed.payload = claim.payload();
+    let signed = signed.changed(|held| held.payload = claim.payload());
     let before = counts(&world);
     assert_eq!(
         refused(record(&world, &signed)),
@@ -1927,7 +1936,7 @@ fn appends_given(world: &World) -> Vec<Envelope> {
         .calls()
         .iter()
         .filter(|c| c.op == DriveStoreOp::Append)
-        .map(|c| serde_json::from_value(c.given["promotion"].clone()).unwrap())
+        .map(|c| c.given["promotion"].as_str().unwrap().parse().unwrap())
         .collect()
 }
 
@@ -2677,85 +2686,113 @@ fn uncounted_pass_of_none_leaves_the_words_as_they_were() {
 // Requirement: A claim counts alike in either form
 
 /// The predicate type of each promotion of `stable`'s chain, oldest first.
-fn types_of_the_chain(world: &World) -> Vec<String> {
+fn types_and_moments_of_the_chain(world: &World) -> Vec<(String, String)> {
     let chain = world.fakes.drive_store.chain(&stable()).unwrap();
     chain
         .claims
         .iter()
         .map(|envelope| {
             let statement: serde_json::Value = serde_json::from_slice(&envelope.payload).unwrap();
-            statement["predicateType"].as_str().unwrap().to_string()
+            let text = |value: &serde_json::Value| value.as_str().unwrap().to_string();
+            let moment = text(&statement["predicate"]["body"]["at"]);
+            (text(&statement["predicateType"]), moment)
         })
         .collect()
 }
 
-/// `stable`, whose versions' claims were all signed before, moved by a
-/// person, by the policy on a publish, and back, each move in a form of its
-/// own: every move counts, the chain reads whole, each move after the one
-/// before it.
+/// `stable` moved by a person, by the policy on a publish, and back: every move
+/// is signed under timber's own type with its moment as text, the chain reads
+/// whole, and each move is after the one before it.
 #[test]
-fn claim_form_moves_follows_and_goes_back_over_a_chain_of_both_forms() {
-    use Form::{Before, Stays};
-    for forms in [
-        [Before, Stays, Stays],
-        [Before, Stays, Before],
-        [Stays, Before, Stays],
-    ] {
-        let Two {
-            world,
-            first,
-            second,
-        } = two();
-        world.fakes.policy.auto(&stable(), false);
-        let gate = SignerId::new(GATE);
-        world.fakes.signer.in_run(&gate, Some(&world.main));
+fn names_lasting_moves_follow_and_go_back_under_timbers_own_type() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two();
+    world.fakes.policy.auto(&stable(), false);
+    let gate = SignerId::new(GATE);
+    world.fakes.signer.in_run(&gate, Some(&world.main));
 
-        let [by_chuck, by_policy, back] = forms;
-        claim_of(signed_in(by_chuck, || promoted(&world, &ask(to("0.1.0")))));
-        let followed = signed_in(by_policy, || {
-            follow_publish(
-                &world.fakes.seams(),
-                &world.history(),
-                &FollowPublish {
-                    branch: world.main.clone(),
-                    component: Some(ComponentName::new("lib")),
-                    version: Version::new("0.2.0"),
-                    signer: gate,
-                    at: AT + 1,
-                },
-            )
-        })
-        .unwrap();
-        assert!(
-            matches!(
-                &followed.channels[..],
-                [(_, Ok(After::Promoted(Promoted::Moved { .. })))]
-            ),
-            "{forms:?}: {followed:?}"
-        );
-        let undo = PromoteAsk {
-            at: AT + 2,
-            ..ask(To::Back)
-        };
-        claim_of(signed_in(back, || promoted(&world, &undo)));
+    claim_of(promoted(&world, &ask(to("0.1.0"))));
+    let followed = follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &FollowPublish {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            version: Version::new("0.2.0"),
+            signer: gate,
+            at: AT + 1,
+        },
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            &followed.channels[..],
+            [(_, Ok(After::Promoted(Promoted::Moved { .. })))]
+        ),
+        "{followed:?}"
+    );
+    let undo = PromoteAsk {
+        at: AT + 2,
+        ..ask(To::Back)
+    };
+    claim_of(promoted(&world, &undo));
 
-        assert_eq!(
-            types_of_the_chain(&world),
-            forms.map(|form| match form {
-                Before => ClaimKind::Promotion.predicate_type(),
-                Stays => "https://timber.dev/claim/promotion/v1".to_string(),
-            })
-        );
-        let Channel::At { head, chain, .. } = channel(&world.fakes.drive_store, &stable()).unwrap()
-        else {
-            panic!("a channel moved is empty")
-        };
-        assert_eq!(head.to.index, first);
-        let moves: Vec<(&Digest, u64)> = chain.iter().map(|(_, p)| (&p.to.index, p.at)).collect();
-        assert_eq!(moves, [(&first, AT), (&second, AT + 1), (&first, AT + 2)]);
-        for pair in chain.windows(2) {
-            assert_eq!(pair[1].1.predecessor.as_ref(), Some(&pair[0].0));
-        }
+    let signed = [AT, AT + 1, AT + 2].map(|at| {
+        let named = "https://timber.dev/claim/promotion/v2".to_string();
+        (named, timber_seams::utc(at))
+    });
+    assert_eq!(types_and_moments_of_the_chain(&world), signed);
+    let Channel::At { head, chain, .. } = channel(&world.fakes.drive_store, &stable()).unwrap()
+    else {
+        panic!("a channel moved is empty")
+    };
+    assert_eq!(head.to.index, first);
+    let moves: Vec<(&Digest, u64)> = chain.iter().map(|(_, p)| (&p.to.index, p.at)).collect();
+    assert_eq!(moves, [(&first, AT), (&second, AT + 1), (&first, AT + 2)]);
+    for pair in chain.windows(2) {
+        assert_eq!(pair[1].1.predecessor.as_ref(), Some(&pair[0].0));
+    }
+}
+
+/// A channel moved twice by a timber of before and then twice by this one: the
+/// first new move names the last old one by the digest of the bytes that it is
+/// held in, the old ones keep those bytes, and the chain counts whole.
+#[test]
+fn envelope_forms_make_one_chain_of_old_moves_and_new_ones() {
+    let Two { world, .. } = two();
+    let held = || world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let moved = |to: To, at: u64| {
+        claim_of(promoted(&world, &PromoteAsk { at, ..ask(to) }));
+    };
+    signed_in(Form::Before, || {
+        moved(to("0.1.0"), AT);
+        moved(to("0.2.0"), AT + 1);
+    });
+    let old = held();
+    moved(To::Back, AT + 2);
+    moved(to("0.2.0"), AT + 3);
+
+    let chain = held();
+    assert_eq!(chain[..2], old);
+    assert_eq!(
+        chain.iter().map(Envelope::is_dsse).collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
+    let Channel::At { chain: read, .. } = channel(&world.fakes.drive_store, &stable()).unwrap()
+    else {
+        panic!("a channel moved is empty")
+    };
+    assert_eq!(
+        read.iter().map(|(_, p)| p.at).collect::<Vec<_>>(),
+        [AT, AT + 1, AT + 2, AT + 3]
+    );
+    for (n, (digest, promotion)) in read.iter().enumerate() {
+        assert_eq!(*digest, Digest::of(chain[n].written()));
+        let before = n.checked_sub(1).map(|b| Digest::of(chain[b].written()));
+        assert_eq!(promotion.predecessor, before);
     }
 }
 
@@ -3302,5 +3339,122 @@ fn an_attached_move_by_a_revoked_key_is_brought_into_no_chain() {
             assert!(matches!(answer, Ok(Asked::Move { .. })), "{answer:?}");
         }
         assert_eq!(appended(&world), 0, "the drive store was appended to");
+    }
+}
+
+// Requirement: Each claim that timber signs names its repository
+
+/// The envelope at the head of `stable`'s chain, and its claim.
+fn head_of_stable(world: &World) -> (Envelope, Claim) {
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let head = chain.last().unwrap().clone();
+    let claim = Claim::from_envelope(&head).unwrap();
+    (head, claim)
+}
+
+fn at_app() -> timber_seams::NamedRepository {
+    timber_seams::NamedRepository::At(timber_seams::Address::parse(world::APP).unwrap())
+}
+
+#[test]
+fn names_of_the_policys_move_hold_the_address() {
+    let Two { world, .. } = two();
+    world.fakes.policy.auto(&stable(), false);
+    let gate = SignerId::new(GATE);
+    world.fakes.signer.hold(&gate);
+    follow_publish(
+        &world.fakes.seams(),
+        &world.history(),
+        &FollowPublish {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            version: Version::new("0.2.0"),
+            signer: gate,
+            at: AT,
+        },
+    )
+    .unwrap();
+    let (_, claim) = head_of_stable(&world);
+    assert_eq!(claim.names(), at_app());
+    assert_eq!(claim.names_component(), Some(ComponentName::new("lib")));
+}
+
+/// The statement holds the address, so what the person's key signs names it.
+/// A signed move without it, or for another project, is refused at its record
+/// and appends nothing.
+#[test]
+fn names_of_a_persons_move_are_in_its_statement_and_asked_at_its_record() {
+    let Two { world, .. } = two();
+    let answer = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let Asked::Move { statement, .. } = &answer else {
+        panic!("stable asked answered {answer:?}")
+    };
+    let words: serde_json::Value = serde_json::from_str(&statement.payload).unwrap();
+    assert_eq!(words["predicate"]["body"]["repository"], world::APP);
+
+    let promotion = the_move(&Ok(answer.clone())).clone();
+    let signed_by = |device: &FakeSigner| {
+        let chuck = SignerId::new(world::CHUCK);
+        device.hold(&chuck);
+        let claim = promotion.claim(world.head.clone());
+        device.sign(&claim, &chuck).unwrap()
+    };
+    let before = FakeSigner::new();
+    before.unnamed();
+    let refused = world::misnamed(record(&world, &signed_by(&before)));
+    assert_eq!(refused.kind, ClaimKind::Promotion);
+    let why = timber_seams::Misnamed::NotNamed {
+        read_for: world::APP.into(),
+    };
+    assert_eq!(refused.why, why);
+    let words = refused.to_string();
+    assert!(words.contains("ask for the statement again"), "{words}");
+
+    let site = FakeSigner::new();
+    site.at(timber_seams::Address::parse(world::SITE));
+    let refused = world::misnamed(record(&world, &signed_by(&site)));
+    assert_eq!(refused.why, world::of_site());
+    assert_eq!(appended(&world), 0, "a refused move was appended");
+
+    claim_of(record(&world, &world::signed_move(&answer, world::CHUCK)));
+    assert_eq!(head_of_stable(&world).1.names(), at_app());
+}
+
+/// A chain attached before the drive's store, with no names, is brought
+/// before the first append; one whose move names another project is not.
+#[test]
+fn names_of_an_attached_chain_count_from_before_the_first_append() {
+    for (site, counts) in [(false, true), (true, false)] {
+        let Two { world, first, .. } = two();
+        let device = chucks_device();
+        if site {
+            device.at(timber_seams::Address::parse(world::SITE));
+        } else {
+            device.unnamed();
+        }
+        let attached = attached_promotion(
+            &world,
+            &device,
+            (world::CHUCK, Some(Asker::Person)),
+            ("0.1.0", &first),
+            None,
+            None,
+        );
+        world.fakes.store.attach(&first, &attached).unwrap();
+        world
+            .fakes
+            .store
+            .name(&channel_name(&stable()), &first, None)
+            .unwrap();
+        let answer = promoted(&world, &ask(to("0.2.0")));
+        if counts {
+            claim_of(answer);
+            let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+            assert_eq!(chain.len(), 2);
+            assert_eq!(chain[0], attached);
+        } else {
+            assert_eq!(world::misnamed(answer).why, world::of_site());
+            assert_eq!(appended(&world), 0, "the drive store was appended to");
+        }
     }
 }

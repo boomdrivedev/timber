@@ -243,10 +243,7 @@ fn no_identity_at_hand(rig: &dyn SignerRig) {
 fn an_envelope_changed_after_signing(rig: &dyn SignerRig) {
     let identity = rig.identity();
     let envelope = signed(rig);
-    let changed = Envelope {
-        payload: claim("published twice").payload(),
-        ..envelope.clone()
-    };
+    let changed = envelope.changed(|held| held.payload = claim("published twice").payload());
     let named = [rig.named(&identity)];
     no_named_signer(
         rig.signer().verify(&changed, &named, SignedAs::Claim),

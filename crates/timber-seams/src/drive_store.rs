@@ -143,14 +143,15 @@ impl Promotion {
     /// The claim about the index moved to, made for `revision`, the
     /// revision that version's tag names, with no build identity, which
     /// a promotion has none of
-    /// (every-claim-names-its-revision-and-its-build).
+    /// (every-claim-names-its-revision-and-its-build), its moment as RFC 3339
+    /// text in UTC (a-recorded-time-is-rfc-3339-in-a-field-named-at).
     pub fn claim(&self, revision: Revision) -> Claim {
         Claim {
             subject: self.to.index.clone(),
             kind: ClaimKind::Promotion,
             revision,
             build: None,
-            body: serde_json::to_value(self).expect("a promotion is plain data"),
+            body: crate::moment::timed(self, "at", self.at),
         }
     }
 }
@@ -218,6 +219,7 @@ impl Name {
 /// were read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chain {
+    #[serde(with = "crate::envelope::text")]
     pub claims: Vec<Envelope>,
     pub read: Read,
 }
@@ -257,7 +259,11 @@ pub struct Publish {
     pub notes: Option<NotesFrom>,
     /// None for a publish recorded before links, or rebuilt from an index
     /// that carries none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::envelope::text"
+    )]
     pub link: Option<Envelope>,
 }
 
@@ -271,6 +277,7 @@ pub struct InstallationReport {
     pub component: ComponentName,
     pub channel: ChannelName,
     pub index: Digest,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
 }
 
@@ -482,6 +489,7 @@ pub struct SignedPolicy {
     pub branch: Branch,
     pub revision: Revision,
     pub policy: Digest,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
 }
 
@@ -511,6 +519,7 @@ pub enum Record {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldReport {
     pub index: Digest,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
 }
 
@@ -895,8 +904,10 @@ mod tests {
         let fields = before.as_object_mut().unwrap();
         fields.remove("asker");
         fields.remove("cause");
+        let mut signed = before.clone();
+        signed["at"] = json!(crate::utc(promotion().at));
         let claim = Claim {
-            body: before.clone(),
+            body: signed,
             ..promotion().claim(Revision::new("77b0e3d"))
         };
         let read = Promotion::of(&Claim::from_envelope(&sealed(&claim)).unwrap())

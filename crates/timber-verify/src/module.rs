@@ -159,7 +159,7 @@ mod tests {
     use serde_json::{json, Value};
     use ssh_key::{HashAlg, LineEnding, PrivateKey};
     use timber_seams::{
-        canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
+        Claim, ClaimKind, Digest, Envelope, Revision, Sealed, Signature, SignerId, IN_TOTO,
     };
 
     use super::*;
@@ -217,8 +217,8 @@ mod tests {
     }
 
     /// A promotion of `stable` to `index`, signed by the ops host key, as
-    /// event `number`.
-    fn promoted(number: u64, index: &Digest) -> Event {
+    /// event `number`, its envelope written by `form`.
+    fn promoted(number: u64, index: &Digest, form: fn(Sealed) -> Envelope) -> Event {
         let claim = Claim {
             subject: index.clone(),
             kind: ClaimKind::Promotion,
@@ -231,23 +231,23 @@ mod tests {
             .sign(NAMESPACE, HashAlg::Sha512, &pae(IN_TOTO, &payload))
             .and_then(|sig| sig.to_pem(LineEnding::LF))
             .unwrap();
-        let envelope = Envelope::signed(
-            IN_TOTO,
+        let envelope = form(Sealed {
+            payload_type: IN_TOTO.into(),
             payload,
-            Signature {
+            signatures: vec![Signature {
                 signer: SignerId::new("ops"),
                 keyid: String::new(),
                 sig: sig.into_bytes(),
                 material: None,
-            },
-        );
+            }],
+        });
         as_written(
             number,
             v1::Promoted {
                 channel: v1::Channel("stable".into()),
                 component: v1::Component("lib".into()),
                 digest: v1::Digest(envelope.digest().to_string()),
-                envelope: v1::Envelope(STANDARD.encode(canonical(&envelope))),
+                envelope: v1::Envelope(envelope.to_string()),
                 index: v1::Digest(index.to_string()),
                 predecessor: None,
                 repository: v1::Repository("acme/app".into()),
@@ -312,9 +312,14 @@ mod tests {
     /// timber's store: a promotion signed by ops at event 2, of 3, its
     /// heads at 2 and 3 signed by `seed` for the second.
     fn timber(second: [u8; 32]) -> String {
+        timber_in(Envelope::of, second)
+    }
+
+    /// [`timber`], its promotion's envelope written by `form`.
+    fn timber_in(form: fn(Sealed) -> Envelope, second: [u8; 32]) -> String {
         let events = vec![
             no_step(1),
-            promoted(2, &Digest::of(b"an index")),
+            promoted(2, &Digest::of(b"an index"), form),
             no_step(3),
         ];
         document(
@@ -404,6 +409,23 @@ mod tests {
         assert_eq!(step["made_by"], "ops", "{json}");
         assert_eq!(step.get("expired"), None, "{json}");
         assert_eq!(step["answer"], "holds", "{json}");
+    }
+
+    /// The page reads a promotion whose envelope is in DSSE's own form, or in
+    /// the one of before, and its signature holds in each.
+    #[test]
+    fn envelope_forms_both_hold_in_an_export() {
+        for form in [Envelope::before, Envelope::of] {
+            let json = answer(&verify(
+                &export(&[("timber_d1.json", timber_in(form, STAGE))]),
+                &trust(None),
+                AT_MOMENT,
+            ));
+            assert_eq!(json["value"]["holds"], true, "{json}");
+            let step = &json["value"]["stores"][0]["value"]["steps"]["checked"][0];
+            assert_eq!(step["made_by"], "ops", "{json}");
+            assert_eq!(step["answer"], "holds", "{json}");
+        }
     }
 
     #[test]

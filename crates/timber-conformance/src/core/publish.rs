@@ -714,7 +714,7 @@ fn a_landed_revision_published(world: &FakeWorld) {
     );
     assert_eq!(Provenance::of(&claim), None, "the notes carry a verdict");
     assert_eq!(
-        claim.body["notes"]["commits"],
+        claim.body["buildDefinition"]["internalParameters"]["commits"],
         serde_json::json!([world.head.as_str()]),
         "the notes' claim names other commits"
     );
@@ -1301,7 +1301,7 @@ fn attestations_beside_their_digest(world: &FakeWorld) {
         .calls()
         .into_iter()
         .filter_map(|c| c.answer.ok())
-        .map(|e| serde_json::from_value(e).expect("an envelope"))
+        .map(|e| e.as_str().expect("a text").parse().expect("an envelope"))
         .collect();
     assert_eq!(
         signed.len(),
@@ -2252,8 +2252,8 @@ fn a_versions_link(world: &FakeWorld) {
         .as_ref()
         .expect("the drive store's publish holds no link");
     assert_eq!(
-        timber_seams::canonical(kept),
-        timber_seams::canonical(&envelope),
+        kept.written(),
+        envelope.written(),
         "the drive store's link is not the one beside the index, byte for byte"
     );
     assert_eq!(
@@ -2591,7 +2591,8 @@ fn a_landing_that_names_none_publishes_as_before(world: &FakeWorld) {
     for artifact in artifacts {
         let (provenance, body) = provenance_on(world, &artifact.digest);
         assert_eq!(provenance.made_by, None);
-        assert_eq!(body.get("made_by"), None, "{body}");
+        let internal = &body["buildDefinition"]["internalParameters"];
+        assert_eq!(internal.get("made_by"), None, "{body}");
     }
 }
 
@@ -2626,7 +2627,7 @@ fn each_provenance_states_the_signer_and_an_open_executor(world: &FakeWorld) {
             for claim in claims.iter().filter_map(Claim::from_envelope) {
                 assert_eq!(claim.kind, ClaimKind::Provenance);
                 assert_eq!(
-                    claim.body["executor"],
+                    claim.body["runDetails"]["builder"]["timber_executor"],
                     serde_json::json!({ "name": signer, "confined": false }),
                     "{artifact}"
                 );

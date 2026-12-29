@@ -57,6 +57,8 @@ pub const SOCKET: &str = "drive-store.sock";
 /// process of version 11 reads as a question of a drive that does not read.
 /// Version 13 takes the head of another tool's store ([`OfStore`]), which a
 /// serving process of version 12 or before reads as an ask that does not read.
+/// Version 14 carries each envelope as its own bytes in base64, where a
+/// serving process of version 13 or before reads an object of the form of before.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
@@ -65,7 +67,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 13;
+pub const PROTOCOL: u32 = 14;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -155,6 +157,7 @@ impl Ends {
 pub enum Ask {
     Append {
         channel: ChannelId,
+        #[serde(with = "timber_seams::envelope::text")]
         promotion: Envelope,
         predecessor: Option<Digest>,
     },
@@ -391,24 +394,60 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
 
 #[cfg(test)]
 mod tests {
+    use timber_seams::{ChannelName, Sealed};
+
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_13_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_14_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":13,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":14,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":13,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":14,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
+    }
+
+    /// An append carries the promotion's envelope as its own bytes, in either
+    /// form and as another hand wrote it, so its digest is the one it had.
+    #[test]
+    fn envelope_bytes_reach_the_serving_process_as_they_were_written() {
+        let held = Sealed {
+            payload_type: "t".into(),
+            payload: b"a move".to_vec(),
+            signatures: vec![],
+        };
+        let spaced = Envelope::read(
+            br#"{ "payloadType": "t", "payload": "YSBtb3Zl", "signatures": [], "more": 1 }"#,
+        )
+        .unwrap();
+        for promotion in [Envelope::before(held.clone()), Envelope::of(held), spaced] {
+            let ask = Ask::Append {
+                channel: ChannelId {
+                    component: Some(ComponentName::new("lib")),
+                    name: ChannelName::new("beta"),
+                },
+                promotion: promotion.clone(),
+                predecessor: None,
+            };
+            let line = serde_json::to_string(&ask).unwrap();
+            let Ask::Append {
+                promotion: read, ..
+            } = serde_json::from_str(&line).unwrap()
+            else {
+                panic!("{line}")
+            };
+            assert_eq!(read.written(), promotion.written());
+            assert_eq!(read.digest(), promotion.digest());
+        }
     }
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10, 11, 12, 13] {
+        for protocol in [7, 8, 9, 10, 11, 12, 13, 14] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(

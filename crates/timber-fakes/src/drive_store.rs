@@ -492,8 +492,7 @@ impl DriveStore for FakeDriveStore {
         promotion: &Envelope,
         predecessor: Option<&Digest>,
     ) -> SeamResult<Digest> {
-        let given =
-            json!({ "channel": channel, "promotion": promotion, "predecessor": predecessor });
+        let given = json!({ "channel": channel, "promotion": promotion.to_string(), "predecessor": predecessor });
         self.ask(
             DriveStoreOp::Append,
             given,

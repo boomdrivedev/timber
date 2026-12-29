@@ -5,8 +5,8 @@
 
 use crate::computer::{self, Computer, STUDIO};
 use crate::world::{
-    at_home, build_of, chuck, read_for, required_check, seams_keyed, verdict_at, version_of, World,
-    CHUCK, E2E, FORGE, HOST, LANDING, MAKER, MEMBER, TOOLS,
+    at_home, build_of, chuck, misnamed, of_site, read_for, required_check, seams_keyed, verdict_at,
+    version_of, World, APP, CHUCK, E2E, FORGE, HOST, LANDING, MAKER, MEMBER, SITE, TOOLS,
 };
 use proptest::prelude::*;
 use serde_json::json;
@@ -87,7 +87,16 @@ pub(crate) fn channel(claims: Vec<RequiredClaim>) -> Required {
 /// carrying the landing's passing `test` and its task's passing verdict,
 /// the claims each version requires being `each_version`.
 pub(crate) fn published(each_version: Vec<RequiredClaim>) -> (World, Published) {
+    published_after(each_version, |_| {})
+}
+
+/// [`published`], `before` changing the world ahead of the publish.
+fn published_after(
+    each_version: Vec<RequiredClaim>,
+    before: impl FnOnce(&World),
+) -> (World, Published) {
     let world = World::new();
+    before(&world);
     for o in ["lib-pack", "lib-docs"] {
         world.verdict("test", &build_of(o, &world.head), Outcome::Pass, LANDING);
     }
@@ -682,10 +691,10 @@ fn a_provenance_naming_another_revision_does_not_count() {
         .chain([notes(&published).0])
     {
         let held = world.fakes.store.claims_of(&artifact).unwrap();
-        let claim = Claim {
-            revision: Revision::new("0".repeat(40)),
-            ..Claim::from_envelope(&held[0]).unwrap()
-        };
+        let claim = form::at_revision(
+            Claim::from_envelope(&held[0]).unwrap(),
+            Revision::new("0".repeat(40)),
+        );
         let other = builder.sign(&claim, &SignerId::new("builder")).unwrap();
         world.fakes.store.attach(&artifact, &other).unwrap();
     }
@@ -1430,26 +1439,20 @@ fn policy_file_at(world: &World, revision: &Revision, text: &str) -> Digest {
     policy
 }
 
-/// A second provenance of each artifact by the publisher, each naming the
-/// policy by `digest`, as SLSA's `resolvedDependencies` names it.
+/// A second provenance of each artifact by the publisher, each naming
+/// another policy, by `digest`, as SLSA's `resolvedDependencies` names it.
 fn provenances_naming(world: &World, published: &Published, digest: &serde_json::Value) {
     let signer = FakeSigner::new();
     signer.hold(&SignerId::new(HOST));
     for artifact in every_artifact(published) {
         let held = world.fakes.store.claims_of(&artifact).unwrap();
-        let mut claim = Claim::from_envelope(&held[0]).unwrap();
-        claim.body["buildDefinition"] = json!({
-            "resolvedDependencies": [
-                { "name": "source", "digest": { "gitCommit": claim.revision } },
-                { "name": "policy", "digest": digest },
-            ]
-        });
+        let claim = form::judged_by(Claim::from_envelope(&held[0]).unwrap(), digest);
         let naming = signer.sign(&claim, &SignerId::new(HOST)).unwrap();
         world.fakes.store.attach(&artifact, &naming).unwrap();
     }
 }
 
-/// `0.2.0` judged at the start, its judging revision, whose policy file and
+/// The head judged at the start, its judging revision, whose policy file and
 /// the head's differ; the digest of each.
 fn judged_at_the_start(world: &World) -> (Digest, Digest) {
     world
@@ -1463,9 +1466,16 @@ fn judged_at_the_start(world: &World) -> (Digest, Digest) {
 
 #[test]
 fn a_provenance_that_names_the_judging_revisions_policy_counts() {
-    let (world, published) = published(vec![provenance()]);
-    let (judging, _) = judged_at_the_start(&world);
-    provenances_naming(&world, &published, &json!({ "sha256": judging.hex() }));
+    let mut judging = None;
+    let (world, published) = published_after(vec![provenance()], |world| {
+        judging = Some(judged_at_the_start(world).0);
+    });
+    for artifact in every_artifact(&published) {
+        let held = world.fakes.store.claims_of(&artifact).unwrap();
+        let claim = Claim::from_envelope(&held[0]).unwrap();
+        let named = timber_verify::provenance::policies(&claim);
+        assert_eq!(named, std::slice::from_ref(&judging));
+    }
     let count = count(&world, &channel(vec![]));
     assert!(matches!(count, Count::Counted { .. }), "{count:?}");
 }
@@ -1475,9 +1485,9 @@ fn a_provenance_that_names_the_judging_revisions_policy_counts() {
 /// and the version read for judging names it.
 #[test]
 fn unknown_key_at_the_judging_revision_is_left_out_of_a_check() {
-    let (world, published) = published(vec![provenance(), tested()]);
-    let (digest, _) = judged_at_the_start(&world);
-    provenances_naming(&world, &published, &json!({ "sha256": digest.hex() }));
+    let (world, _) = published_after(vec![provenance(), tested()], |world| {
+        judged_at_the_start(world);
+    });
     let keys = crate::world::misspelled(&world.fakes.policy, &world.start);
     let (judging, count) = judged(&world, &named_version("0.2.0"), &channel(vec![])).unwrap();
     assert!(matches!(count, Count::Counted { .. }), "{count:?}");
@@ -1486,7 +1496,7 @@ fn unknown_key_at_the_judging_revision_is_left_out_of_a_check() {
 
 /// The policy named is the head's, not the judging revision's, or is named
 /// by no SHA-256 digest: the version is refused, though its publisher's
-/// first provenance names none and counts, saying both digests, before a
+/// first provenance names the right one and counts, saying both digests, before a
 /// claim it lacks and before a check it does not meet.
 #[test]
 fn a_provenance_that_names_another_policy_refuses_the_version() {
@@ -1496,8 +1506,11 @@ fn a_provenance_that_names_another_policy_refuses_the_version() {
         AskedOf::Every,
     );
     for by_digest in [true, false] {
-        let (world, published) = published(vec![provenance()]);
-        let (judging, head) = judged_at_the_start(&world);
+        let mut policies = None;
+        let (world, published) = published_after(vec![provenance()], |world| {
+            policies = Some(judged_at_the_start(world));
+        });
+        let (judging, head) = policies.unwrap();
         let digest = if by_digest {
             json!({ "sha256": head.hex() })
         } else {
@@ -1526,22 +1539,20 @@ fn a_provenance_that_names_another_policy_refuses_the_version() {
     }
 }
 
-/// No provenance that counts names a policy, one by a signer that no
-/// requirement names among them: the version counts, and the policy file's
-/// digest is not asked.
+/// No provenance that counts names a policy, as a timber of before signed
+/// none, though one by a signer that no requirement names does: the version
+/// counts, and the policy file's digest is not asked.
 #[test]
 fn a_version_whose_provenance_names_no_policy_passes() {
-    let (world, published) = published(vec![provenance()]);
+    let (world, published) = signed_in(Form::Before, || published(vec![provenance()]));
     judged_at_the_start(&world);
     let stranger = FakeSigner::new();
     let laptop = SignerId::new("laptop");
     stranger.hold(&laptop);
     let artifact = &artifacts(&published)[0];
     let held = world.fakes.store.claims_of(artifact).unwrap();
-    let mut claim = Claim::from_envelope(&held[0]).unwrap();
-    claim.body["buildDefinition"] = json!({
-        "resolvedDependencies": [{ "name": "policy", "digest": { "sha256": "00" } }]
-    });
+    let claim = Claim::from_envelope(&held[0]).unwrap();
+    let claim = form::judged_by(claim, &json!({ "sha256": "00" }));
     let envelope = stranger.sign(&claim, &laptop).unwrap();
     world.fakes.store.attach(artifact, &envelope).unwrap();
     let before = world.fakes.policy.calls().len();
@@ -3463,6 +3474,7 @@ fn staging_reported_of(world: &World, version: &str, index: &Digest, converged: 
         credentials: Default::default(),
     };
     let theirs = FakeSigner::new();
+    theirs.at(timber_seams::Roots::address(&world.fakes.roots).unwrap());
     theirs.hold(&SignerId::new("deployer"));
     let envelope = theirs
         .sign(
@@ -4709,4 +4721,329 @@ fn a_stated_executor_changes_no_answer() {
             "{executor:?}"
         );
     }
+}
+
+// Requirement: A claim for another repository counts for nothing
+// Requirement: A claim for another component counts for nothing
+
+/// `edge`'s apply, which reads the head of `beta`, once its move's names and
+/// those of its version's build records hold: refused for want of the review
+/// that `beta` requires.
+fn goes_on_to_the_claims(world: &World) {
+    let answer = why(edge_applied(world).map(|_| ()));
+    let review = matches!(
+        answer,
+        Err(Why::Wanting {
+            kind: ClaimKind::Review,
+            ..
+        })
+    );
+    assert!(review, "{answer:?}");
+}
+
+/// The key that the policies of both projects list signs a move for the
+/// other one.
+#[test]
+fn names_head_a_move_of_another_project_by_a_shared_key_is_refused_naming_both() {
+    let (mut world, published) = published(vec![]);
+    let head = world.head.clone();
+    world.is_at(Some(SITE));
+    let target = beta_moved_naming(&mut world, &published, &head);
+    world.is_at(Some(APP));
+    let refused = misnamed(edge_applied(&world));
+    assert_eq!(
+        (refused.kind, refused.why),
+        (ClaimKind::Promotion, of_site())
+    );
+    assert!(!asked(&target), "the target was asked");
+}
+
+/// A build record of another repository, and one of another component, count
+/// for no move of this one's channel, and for no claim that it requires.
+#[test]
+fn names_head_a_build_record_of_another_repository_or_component_is_refused() {
+    let another = timber_seams::Misnamed::Component {
+        named: ComponentName::new("web"),
+        read_for: ComponentName::new("lib"),
+    };
+    let site: fn(&World) = |world| world.is_at(Some(SITE));
+    let web: fn(&World) = |world| {
+        let web = ComponentName::new("web");
+        world.fakes.signer.naming(timber_fakes::Naming::Of(web));
+    };
+    for (made_as, expected) in [(site, of_site()), (web, another)] {
+        let (mut world, published) = published_after(vec![provenance()], made_as);
+        world.is_at(Some(APP));
+        world.fakes.signer.naming(timber_fakes::Naming::Kept);
+        let (_, wanted, not) = wanting(count(&world, &channel(vec![])));
+        assert_eq!(wanted.kind, ClaimKind::Provenance);
+        match not {
+            WhyWanting::Misnamed(claim) => assert_eq!(claim.why, expected),
+            other => panic!("wanting for {other:?}"),
+        }
+
+        let head = world.head.clone();
+        beta_moved_naming(&mut world, &published, &head);
+        let refused = misnamed(edge_applied(&world));
+        assert_eq!(
+            (refused.kind, refused.why),
+            (ClaimKind::Provenance, expected)
+        );
+    }
+}
+
+/// A report of the other project starts no soak of this one.
+#[test]
+fn names_head_a_soak_counts_no_report_of_another_repository() {
+    let (world, published) = published(vec![]);
+    let (_, index) = version_of(&published);
+    staging_declared(&world);
+    let soaked = || {
+        let required = channel(vec![soak_of_staging()]);
+        let at = MONDAY + 2 * HOUR;
+        let version = named_version("0.2.0");
+        let (_, count) = judged_as_of(&world, &version, &required, &[], at, false).unwrap();
+        count
+    };
+    world.is_at(Some(SITE));
+    staging_reported(&world, index, MONDAY);
+    world.is_at(Some(APP));
+    assert_eq!(wanting(soaked()).2, WhyWanting::Soaking { ran: None });
+    let ours = staging_reported(&world, index, MONDAY + 60);
+    match soaked() {
+        Count::Counted { claims } => assert!(claims.contains(&ours), "{claims:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+// Requirement: No channel takes a version with no address
+
+/// `stable`'s move to `0.2.0`, asked by a person, whatever the channel
+/// requires.
+fn person_asks(world: &World) -> SeamResult<timber_core::Asked> {
+    let kinds = [ClaimKind::Provenance, ClaimKind::Promotion];
+    let required = Required::Channel {
+        claims: vec![],
+        bound_to: None,
+        promoted_by: vec![named(HOST, &kinds, &[])],
+        approvers: Approvers::NoneNamed(vec![chuck()]),
+    };
+    let of = Audience::Channel(stable());
+    world.fakes.policy.require(of, required);
+    timber_core::promote(
+        &world.fakes.seams(),
+        &world.history(),
+        &timber_core::PromoteAsk {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            channel: stable().name,
+            to: timber_core::To::Version(Version::new("0.2.0")),
+            from: None,
+            at: timber_fakes::NOW,
+        },
+    )
+}
+
+/// A version published before its repository had a remote moves no channel,
+/// by the policy or by a person, and moves once it is published again.
+#[test]
+fn names_head_a_version_with_no_address_moves_no_channel_until_published_again() {
+    let (mut world, published) = published_after(vec![], |world| world.is_at(None));
+    world.is_at(Some(APP));
+    let head = world.head.clone();
+    beta_moved_naming(&mut world, &published, &head);
+    let none = timber_seams::Misnamed::NoAddress {
+        read_for: APP.into(),
+    };
+    let signs = world.fakes.signer.calls().len();
+    for refused in [
+        misnamed(edge_applied(&world)),
+        misnamed(person_asks(&world)),
+    ] {
+        assert_eq!(refused.kind, ClaimKind::Provenance);
+        assert_eq!(refused.why, none);
+        assert!(refused.to_string().contains("publish"), "{refused}");
+    }
+    let signed = world.fakes.signer.calls()[signs..]
+        .iter()
+        .any(|c| c.op == SignerOp::Sign);
+    assert!(!signed, "a refused move was signed");
+
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    goes_on_to_the_claims(&world);
+    let asked = person_asks(&world);
+    assert!(
+        matches!(asked, Ok(timber_core::Asked::Move { .. })),
+        "{asked:?}"
+    );
+}
+
+/// A repository that has no address still moves no channel to a version of its
+/// own: a trial on a computer stays on it.
+#[test]
+fn names_head_a_repository_with_no_address_moves_no_channel() {
+    let (world, _) = published_after(vec![], |world| world.is_at(None));
+    let refused = misnamed(person_asks(&world));
+    assert!(matches!(
+        refused.why,
+        timber_seams::Misnamed::NoAddress { .. }
+    ));
+}
+
+// Requirement: A claim without the names counts only from before them
+// Requirement: A version's claims without the names count by its publish
+
+/// `beta` moved by the host on the publish of `to` at `revision`, after the
+/// head of its chain; its envelope.
+fn beta_moved_on(
+    world: &World,
+    to: (&str, &Digest),
+    revision: &Revision,
+) -> timber_seams::Envelope {
+    let chain = world.fakes.drive_store.chain(&lib_beta()).unwrap().claims;
+    let last = chain.last().unwrap();
+    let before = Promotion::of(&Claim::from_envelope(last).unwrap()).unwrap();
+    let promotion = Promotion {
+        to: Moved {
+            version: Version::new(to.0),
+            index: to.1.clone(),
+        },
+        from: Some(before.to),
+        predecessor: Some(last.digest()),
+        cause: Some(Cause::Publish {
+            revision: revision.clone(),
+            index: to.1.clone(),
+        }),
+        policy: timber_seams::Satisfied {
+            revision: world.head.clone(),
+            claims: vec![],
+        },
+        at: before.at + 60,
+        ..before
+    };
+    let claim = promotion.claim(revision.clone());
+    let envelope = world
+        .fakes
+        .signer
+        .sign(&claim, &SignerId::new(HOST))
+        .unwrap();
+    let store = &world.fakes.drive_store;
+    store
+        .append(&lib_beta(), &envelope, promotion.predecessor.as_ref())
+        .unwrap();
+    envelope
+}
+
+/// A chain of before goes on: `0.2.0` published and moved without the names,
+/// and then `0.3.0` with them. Each of the two counts, as does a move back to
+/// `0.2.0`, which names its repository. A move without the names after that is
+/// an old claim shown late.
+#[test]
+fn names_of_a_chain_from_before_them_count_and_one_shown_late_does_not() {
+    let (mut world, first) = published_after(vec![], |world| {
+        world.fakes.signer.naming(timber_fakes::Naming::Before);
+    });
+    let (head, one) = (world.head.clone(), version_of(&first).1.clone());
+    beta_moved_naming(&mut world, &first, &head);
+    goes_on_to_the_claims(&world);
+
+    world.fakes.signer.naming(timber_fakes::Naming::Kept);
+    let later = world.next("feat: lib grows again");
+    let next = timber_core::Ask {
+        revision: later.clone(),
+        ..world.ask_for("lib")
+    };
+    let second = world.publish_one(&next).unwrap();
+    let (version, two) = version_of(&second);
+    let version = version.as_str().to_string();
+    let forward = beta_moved_on(&world, (&version, two), &later);
+    let back = beta_moved_on(&world, ("0.2.0", &one), &head);
+    goes_on_to_the_claims(&world);
+
+    let late = world.before_the_names(|| beta_moved_on(&world, (&version, two), &later));
+    let refused = misnamed(edge_applied(&world));
+    assert_eq!(refused.claim, late.digest());
+    assert_eq!(
+        refused.why,
+        timber_seams::Misnamed::NotNamed {
+            read_for: APP.into()
+        }
+    );
+
+    // The whole chain, each told by its names alone.
+    let seams = world.fakes.seams();
+    let own = timber_core::names::own(&seams);
+    let chain = world.fakes.drive_store.chain(&lib_beta()).unwrap().claims;
+    let counts: Vec<bool> = chain
+        .iter()
+        .map(|envelope| timber_core::names::held(envelope, &read_for(&own)).is_ok())
+        .collect();
+    assert_eq!(counts, [true, true, true, false]);
+    assert_eq!(chain[1..3], [forward, back]);
+}
+
+/// A version published after the first that has the names, whose own build
+/// records have none: nothing shows that they were made before.
+#[test]
+fn names_missing_from_a_new_versions_build_records_count_for_nothing() {
+    let (world, _) = published(vec![provenance()]);
+    let later = world.next("feat: lib grows again");
+    let version = world.before_the_names(|| published_next(&world, &later));
+    let judging = judged(&world, &Subject::Named(version), &channel(vec![]));
+    match wanting(judging.unwrap().1).2 {
+        WhyWanting::Misnamed(claim) => assert_eq!(
+            claim.why,
+            timber_seams::Misnamed::NotNamed {
+                read_for: APP.into()
+            }
+        ),
+        other => panic!("wanting for {other:?}"),
+    }
+}
+
+// Requirement: A store that can't be read refuses nothing
+
+#[test]
+fn names_missing_ask_the_store_and_leave_the_check_unreadable_where_it_is() {
+    let (world, _) = published(vec![provenance()]);
+    count(&world, &channel(vec![]));
+    assert_eq!(world.takens_asked(), 0, "a claim that names the address");
+
+    let (world, _) = published_after(vec![provenance()], |world| {
+        world.fakes.signer.naming(timber_fakes::Naming::Before);
+    });
+    let counted = count(&world, &channel(vec![]));
+    assert!(matches!(counted, Count::Counted { .. }), "{counted:?}");
+    assert_eq!(world.takens_asked(), 1, "asked once for the check");
+
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Taken,
+        Fault::Unreadable("the store is on another disk".into()),
+        Times::Once,
+    );
+    match judged(&world, &named_version("0.2.0"), &channel(vec![])) {
+        Err(SeamError::Unreadable(not)) => {
+            assert_eq!(not.said.as_deref(), Some("the store is on another disk"));
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
+}
+
+/// The newest report is another project's, and an older one is this one's:
+/// the older one is what the installation's newest is.
+#[test]
+fn names_of_another_repository_pass_over_an_installations_newest_report() {
+    let (world, published) = published(vec![]);
+    let (_, index) = version_of(&published);
+    let ours = staging_reported(&world, index, MONDAY);
+    world.is_at(Some(SITE));
+    staging_reported(&world, index, MONDAY + HOUR);
+    world.is_at(Some(APP));
+    let (newest, _) = crate::after::newest_by(
+        &world.fakes.seams(),
+        ("lib", "staging"),
+        &[named("deployer", &[ClaimKind::Report], &[])],
+    )
+    .unwrap();
+    assert_eq!(newest.claim, ours);
 }

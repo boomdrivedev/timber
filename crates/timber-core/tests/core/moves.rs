@@ -714,3 +714,138 @@ fn a_bound_channels_move_by_a_revoked_key_opens_only_what_a_head_held_first() {
     world.fakes.keys.stands(&moved.digest(), held);
     assert_eq!(beta_held(&world, &second), Ok(true));
 }
+
+// Requirement: A renamed repository keeps its history
+
+/// `stable` moved to 0.1.0 in a repository that has since been renamed, each
+/// version published under the old name, and the checkout now at the new one:
+/// the drive's store holds the old name's records under its own root.
+fn renamed() -> Two {
+    let two = keyed();
+    let Two { world, first, .. } = &two;
+    appended(world, &stable(), STUDIO, ("0.1.0", first));
+    let roots = ["app", "site"].map(|name| timber_seams::RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    });
+    world.fakes.drive_store.across(&roots);
+    world.is_at(Some(world::SITE));
+    two
+}
+
+fn names(envelope: &Envelope) -> timber_seams::NamedRepository {
+    timber_seams::Claim::from_envelope(envelope)
+        .unwrap()
+        .names()
+}
+
+fn at(address: &str) -> timber_seams::NamedRepository {
+    timber_seams::NamedRepository::At(timber_seams::Address::parse(address).unwrap())
+}
+
+/// The channel keeps its version, and its next move names the new address.
+#[test]
+fn names_renamed_repository_keeps_its_channel_and_moves_on() {
+    let Two {
+        world,
+        first,
+        second,
+    } = renamed();
+    let seams = world.fakes.seams();
+    brought(&world).unwrap();
+    assert_eq!(named(&world), Ok(first));
+
+    let answer = follow(&seams, &world, STUDIO, "0.2.0");
+    assert!(matches!(answer, Ok(Promoted::Moved { .. })), "{answer:?}");
+    let chain = chain(&world);
+    let named_by: Vec<_> = chain.iter().map(names).collect();
+    assert_eq!(named_by, [at(world::APP), at(world::SITE)]);
+    assert_eq!(named(&world), Ok(second));
+}
+
+/// The store asked to follow `stable`'s chain.
+fn brought(world: &World) -> SeamResult<Mirrored> {
+    let seams = world.fakes.seams();
+    let of = Audience::Channel(stable());
+    let required = timber_seams::Policy::policy_for(&world.fakes.policy, &world.head, &of)?;
+    let listed = crate::check::declared("stable", PromotionPolicy::Auto, None);
+    let landed = at_head(world, &seams);
+    mirror(&seams, &world.history(), &landed, &listed, &required)
+}
+
+/// What `edge`, which `stable` brings its versions to, answered an apply.
+fn edge_applied(world: &mut World) -> SeamResult<timber_core::Applied> {
+    let edge = timber_seams::InstallationName::new("edge");
+    let profile = timber_seams::TargetProfile::new("fake");
+    world.fakes.policy.declares_at(
+        &world.head,
+        timber_seams::DeclaredInstallation {
+            name: edge.clone(),
+            channel: stable(),
+            waits: false,
+            approvers: vec![],
+            target: Some(timber_seams::TargetTable {
+                profile: profile.clone(),
+                settings: serde_json::json!({}),
+                definition: None,
+            }),
+            applied_by: None,
+            setup: vec![],
+            address: None,
+            agents: Default::default(),
+        },
+    );
+    world.fakes.target(&profile).runs_nothing(&edge);
+    timber_core::apply(
+        &world.fakes.seams(),
+        &world.history(),
+        &timber_core::ApplyAsk {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            installation: edge,
+            signer: SignerId::new(STUDIO),
+            at: AT,
+        },
+    )
+}
+
+/// An apply of what the old address's move and build records reached counts.
+#[test]
+fn names_renamed_repositorys_version_is_applied() {
+    let Two {
+        mut world, first, ..
+    } = renamed();
+    let applied = edge_applied(&mut world);
+    assert!(applied.as_ref().is_ok_and(|a| a.applied), "{applied:?}");
+    let reports = world.fakes.store.claims_of(&first).unwrap();
+    let report = reports.iter().rfind(|envelope| {
+        timber_seams::Claim::from_envelope(envelope)
+            .is_some_and(|c| c.kind == timber_seams::ClaimKind::Report)
+    });
+    assert_eq!(report.map(names), Some(at(world::SITE)));
+}
+
+/// An address that no link and no move in the drive's store names under its
+/// own root is another project's.
+#[test]
+fn names_renamed_repository_never_had_count_for_nothing() {
+    let Two {
+        mut world, second, ..
+    } = renamed();
+    let never = "https://github.com/acme/never";
+    let signer = &world.fakes.signer;
+    signer.at(timber_seams::Address::parse(never));
+    let head = appended(&world, &stable(), STUDIO, ("0.2.0", &second));
+    signer.at(timber_seams::Address::parse(world::SITE));
+    let _ = brought(&world);
+    assert_ne!(named(&world), Ok(second));
+    let refused = world::misnamed(edge_applied(&mut world));
+    assert_eq!(refused.claim, head.digest());
+    assert_eq!(
+        refused.why,
+        timber_seams::Misnamed::Repository {
+            named: timber_seams::Address::parse(never).unwrap(),
+            read_for: world::SITE.into(),
+        }
+    );
+}

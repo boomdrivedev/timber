@@ -186,15 +186,24 @@ impl Line {
     /// The statement of the policy at `at`, signed by `signer` on a device
     /// of its own.
     fn signed(&self, at: &Revision, signer: &str) -> Envelope {
+        self.signed_on(&FakeSigner::new(), at, signer)
+    }
+
+    /// [`Line::signed`] on `device`.
+    fn signed_on(&self, device: &FakeSigner, at: &Revision, signer: &str) -> Envelope {
         let over = self.seams.policy.signed_over(at).unwrap();
         let claim = PolicyChange { roots: over.roots }.claim(over.policy, at.clone());
-        let device = FakeSigner::new();
         device.hold(&SignerId::new(signer));
         device.sign(&claim, &SignerId::new(signer)).unwrap()
     }
 
     /// `signer`'s signed policy over `at`, held by the drive store.
     fn holds(&self, at: &Revision, signer: &str) {
+        self.holds_as(at, self.signed(at, signer));
+    }
+
+    /// `envelope`, a signed policy over `at`, held by the drive store.
+    fn holds_as(&self, at: &Revision, envelope: Envelope) {
         let over = self.seams.policy.signed_over(at).unwrap();
         self.seams
             .drive_store
@@ -202,7 +211,7 @@ impl Line {
                 branch: self.world.main.clone(),
                 revision: at.clone(),
                 policy: over.policy,
-                envelope: self.signed(at, signer),
+                envelope,
             }))
             .unwrap();
     }
@@ -852,7 +861,7 @@ fn a_change_that_waits_is_answered_with_one_statement_to_sign() {
     let statement: serde_json::Value = serde_json::from_str(&once.payload).unwrap();
     assert_eq!(
         statement["predicateType"],
-        ClaimKind::PolicyChange.predicate_type()
+        "https://timber.dev/claim/policy_change/v2"
     );
     assert_eq!(statement["predicate"]["revision"], head.as_str());
     assert_eq!(
@@ -1382,4 +1391,86 @@ fn claim_form_counts_a_signed_policy_in_each_form() {
         assert_eq!(counted.revision, head);
         line.moves(&stable(), &counted, &head, ALICE).unwrap();
     }
+}
+
+// Requirement: A claim for another repository counts for nothing
+// Requirement: A claim without the names counts only from before them
+
+/// A device that signs for the repository at `address`.
+fn device_at(address: &str) -> FakeSigner {
+    let device = FakeSigner::new();
+    device.at(timber_seams::Address::parse(address));
+    device
+}
+
+/// `chuck`'s signed policy that adds `alice`, made for another repository
+/// whose policy file has the same bytes and held by the drive's store: the
+/// change waits, and `alice` is no approver.
+#[test]
+fn names_of_another_repositorys_signed_policy_count_for_no_approver() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let other = line.signed_on(&device_at(world::SITE), &head, CHUCK);
+    line.holds_as(&head, other.clone());
+    let counted = line.counted(&head);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert_eq!(counted.waits.map(|w| w.revision), Some(head.clone()));
+
+    let refused = world::misnamed(line.record(other));
+    assert_eq!(refused.kind, ClaimKind::PolicyChange);
+    assert_eq!(refused.why, world::of_site());
+
+    line.holds(&head, CHUCK);
+    assert_eq!(ids(line.counted(&head).approvers.signers()), [ALICE, CHUCK]);
+}
+
+/// One that the store took before the names counts still, and one without
+/// them that it took after the first that has them does not.
+#[test]
+fn names_missing_from_a_signed_policy_count_only_from_before_them() {
+    let before = FakeSigner::new();
+    before.unnamed();
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    line.holds_as(&head, line.signed_on(&before, &head, CHUCK));
+    assert_eq!(ids(line.counted(&head).approvers.signers()), [ALICE, CHUCK]);
+
+    let line = Line::new();
+    line.first(&[chuck()]);
+    line.holds(&line.at(&[chuck(), alice()]), CHUCK);
+    let late = line.at(&[chuck(), alice(), dana()]);
+    line.holds_as(&late, line.signed_on(&before, &late, CHUCK));
+    let counted = line.counted(&late);
+    assert_eq!(ids(counted.approvers.signers()), [ALICE, CHUCK]);
+    assert_eq!(counted.waits.map(|w| w.revision), Some(late));
+}
+
+// Requirement: A person's statement names the repository
+
+/// The statement of a change that waits holds the repository's address, and
+/// what is signed without it is refused at its record, which says to ask for
+/// the statement again.
+#[test]
+fn names_statement_of_a_policys_change_holds_the_address_and_its_record_asks_it() {
+    let line = Line::new();
+    line.first(&[chuck()]);
+    let head = line.at(&[chuck(), alice()]);
+    let waits = line.counted(&head).waits.unwrap();
+    let statement: serde_json::Value = serde_json::from_str(&waits.statement.payload).unwrap();
+    assert_eq!(statement["predicate"]["body"]["repository"], world::APP);
+
+    let before = FakeSigner::new();
+    before.unnamed();
+    let refused = world::misnamed(line.record(line.signed_on(&before, &head, CHUCK)));
+    let why = timber_seams::Misnamed::NotNamed {
+        read_for: world::APP.into(),
+    };
+    assert_eq!(refused.why, why);
+    let words = refused.to_string();
+    assert!(words.contains("ask for the statement again"), "{words}");
+    assert_eq!(line.held(), vec![]);
+
+    line.record(line.signed(&head, CHUCK)).unwrap();
 }

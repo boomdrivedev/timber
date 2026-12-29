@@ -238,7 +238,7 @@ fn applied(world: &FakeWorld, name: &str, at: u64) -> SeamResult<Applied> {
 
 /// `name`'s newest report, read across the chain of `channel`, counted
 /// through the host's signer, which the policy lets claim a report.
-fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<Newest> {
+pub(super) fn newest_of(world: &FakeWorld, name: &str, _channel: &ChannelId) -> SeamResult<Newest> {
     newest(
         &world.seams(),
         &installation(name),

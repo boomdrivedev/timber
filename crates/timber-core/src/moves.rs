@@ -42,15 +42,15 @@ pub(crate) struct Moves<'a> {
     /// The signed policies serve as last read, for a check that moves
     /// nothing.
     as_last_read: bool,
-    /// Where the policy pins the domains that a key is held to: the landed
-    /// head, whatever revision the channel's policy is read at.
-    pinned_at: &'a Revision,
     /// The repository that each move is read for.
     own: names::Own<'a>,
     /// Given where the moves are a chain that the drive's store does not hold
     /// yet, told oldest first: whether one that has the names was passed
     /// ([`names::Attached`]).
     attached: Option<Cell<bool>>,
+    /// Where the policy pins the domains that a key is held to: the landed
+    /// head, whatever revision the channel's policy is read at.
+    pinned_at: &'a Revision,
     worked: OnceCell<Counted>,
 }
 
@@ -70,9 +70,9 @@ impl<'a> Moves<'a> {
             required,
             given: None,
             as_last_read: false,
-            pinned_at: at_head.revision(),
             own: names::own(seams),
             attached: None,
+            pinned_at: at_head.revision(),
             worked: OnceCell::new(),
         }
     }
@@ -89,15 +89,6 @@ impl<'a> Moves<'a> {
     pub(crate) fn last_read(self, as_last_read: bool) -> Moves<'a> {
         Moves {
             as_last_read,
-            ..self
-        }
-    }
-
-    /// With the domains that the policy pins at `revision`, the landed head,
-    /// where the channel's policy is read at an earlier one.
-    pub(crate) fn pinned_at(self, revision: &'a Revision) -> Moves<'a> {
-        Moves {
-            pinned_at: revision,
             ..self
         }
     }
@@ -129,6 +120,15 @@ impl<'a> Moves<'a> {
             version: None,
         };
         names::held(envelope, &read_for).map_err(|not| names::beside(not, said))
+    }
+
+    /// With the domains that the policy pins at `revision`, the landed head,
+    /// where the channel's policy is read at an earlier one.
+    pub(crate) fn pinned_at(self, revision: &'a Revision) -> Moves<'a> {
+        Moves {
+            pinned_at: revision,
+            ..self
+        }
     }
 
     /// The channel's counted approvers.

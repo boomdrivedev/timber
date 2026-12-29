@@ -357,7 +357,7 @@ fn claims_with_an_altered_payload_are_refused_and_so_is_the_move() {
     let payload = String::from_utf8(proof.claims[0].payload.clone()).unwrap();
     let altered = payload.replacen("1.1.0", "1.1.1", 1);
     assert_ne!(payload, altered);
-    proof.claims[0].payload = altered.into_bytes();
+    proof.claims[0] = proof.claims[0].changed(|held| held.payload = altered.into_bytes());
     let checked = case.checks(&proof).unwrap();
     refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
     refusal(&checked.last.answer);

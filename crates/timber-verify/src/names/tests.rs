@@ -50,15 +50,13 @@ const KINDS: [ClaimKind; 9] = [
 ];
 
 fn builder() -> NamedSigner {
-    NamedSigner {
-        id: SignerId::new("builder"),
-        verified_by: "builder's key".into(),
-        kinds: KINDS.to_vec(),
-        checks: vec![Check::new("test")],
-        root: None,
-        installations: None,
-        machines: None,
-    }
+    let listed = json!({
+        "id": "builder",
+        "verified_by": "builder's key",
+        "kinds": KINDS,
+        "checks": ["test"],
+    });
+    serde_json::from_value(listed).unwrap()
 }
 
 /// A claim of `kind` that names nothing.

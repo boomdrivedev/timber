@@ -1,7 +1,9 @@
 //! The proof of a version: the signed records that it was judged by, in
 //! one JSON form, so a deploy tool can check the version by itself. A
 //! followed channel's records are in the same form, [`Bytes`] and
-//! [`envelopes`], so one reader reads both.
+//! [`text`](crate::envelope::text), so one reader reads both. An envelope
+//! stands in it as the bytes that it was written in, DSSE's own form or the
+//! one of before.
 //!
 //! The proof names nobody to trust: it holds no signer list, no policy, no
 //! root and no answer of timber's check, and nobody signs it. Whoever
@@ -41,33 +43,6 @@ impl<'de> Deserialize<'de> for Bytes {
     }
 }
 
-/// Envelopes in a record's JSON, each its canonical JSON in base64, as an
-/// export of a drive writes one.
-pub mod envelopes {
-    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
-
-    use super::Bytes;
-    use crate::{canonical, Envelope};
-
-    pub fn serialize<S: Serializer>(held: &[Envelope], serializer: S) -> Result<S::Ok, S::Error> {
-        let written: Vec<Bytes> = held.iter().map(|e| Bytes(canonical(e))).collect();
-        written.serialize(serializer)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Vec<Envelope>, D::Error> {
-        Vec::<Bytes>::deserialize(deserializer)?
-            .iter()
-            .map(|Bytes(bytes)| {
-                serde_json::from_slice(bytes).map_err(|e| {
-                    serde::de::Error::custom(format!("an envelope that does not read: {e}"))
-                })
-            })
-            .collect()
-    }
-}
-
 /// What was signed for a version: its index as its store holds it, by its
 /// digest; every claim beside the index and beside each of its artifacts;
 /// and the moves of its channel, oldest first. Each envelope stands as its
@@ -77,9 +52,9 @@ pub mod envelopes {
 pub struct Proof {
     format: Format,
     pub indexes: BTreeMap<Digest, Bytes>,
-    #[serde(with = "envelopes")]
+    #[serde(with = "crate::envelope::text")]
     pub claims: Vec<Envelope>,
-    #[serde(with = "envelopes")]
+    #[serde(with = "crate::envelope::text")]
     pub moves: Vec<Envelope>,
 }
 
@@ -113,9 +88,9 @@ impl Serialize for Format {
 #[serde(deny_unknown_fields)]
 struct Members {
     indexes: BTreeMap<Digest, Bytes>,
-    #[serde(with = "envelopes")]
+    #[serde(with = "crate::envelope::text")]
     claims: Vec<Envelope>,
-    #[serde(with = "envelopes")]
+    #[serde(with = "crate::envelope::text")]
     moves: Vec<Envelope>,
 }
 
@@ -152,7 +127,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{Signature, SignerId, IN_TOTO};
+    use crate::{Sealed, Signature, SignerId, IN_TOTO};
 
     fn envelope(payload: &[u8]) -> Envelope {
         Envelope::signed(
@@ -165,6 +140,11 @@ mod tests {
                 material: None,
             },
         )
+    }
+
+    /// `payload` in the form of before.
+    fn before(payload: &[u8]) -> Envelope {
+        Envelope::before(Sealed::clone(&envelope(payload)))
     }
 
     fn proof(index: &[u8], claims: &[Vec<u8>], moves: &[Vec<u8>]) -> Proof {
@@ -184,15 +164,17 @@ mod tests {
     // Requirement: The proof is one file that says its own form
 
     proptest! {
-        /// It holds the same envelopes in the same order, and writes the
-        /// same bytes again.
+        /// It holds the same envelopes in the same order, those of before
+        /// beside those in DSSE's own form, and writes the same bytes again.
         #[test]
         fn a_proof_reads_back_and_writes_the_same_bytes(
             index in any::<Vec<u8>>(),
             claims in prop::collection::vec(any::<Vec<u8>>(), 0..4),
             moves in prop::collection::vec(any::<Vec<u8>>(), 0..4),
+            older in prop::collection::vec(any::<Vec<u8>>(), 0..4),
         ) {
-            let proof = proof(&index, &claims, &moves);
+            let mut proof = proof(&index, &claims, &moves);
+            proof.claims.extend(older.iter().map(|payload| before(payload)));
             let written = serde_json::to_string(&proof).unwrap();
             let read: Proof = serde_json::from_str(&written).unwrap();
             prop_assert_eq!(&read, &proof);
@@ -203,7 +185,7 @@ mod tests {
     #[test]
     fn a_proof_is_written_with_its_form_first_and_four_members() {
         let proof = proof(b"index", &[b"claim".to_vec()], &[b"move".to_vec()]);
-        let base64 = |payload: &[u8]| STANDARD.encode(crate::canonical(&envelope(payload)));
+        let base64 = |payload: &[u8]| STANDARD.encode(envelope(payload).written());
         assert_eq!(
             serde_json::to_string(&proof).unwrap(),
             format!(
@@ -213,6 +195,37 @@ mod tests {
                 base64(b"move"),
             )
         );
+    }
+
+    /// An entry is DSSE's own JSON, by its members alone.
+    #[test]
+    fn an_entry_is_an_envelope_in_dsses_own_form() {
+        let written = json!(proof(b"index", &[b"claim".to_vec()], &[]));
+        let entry = STANDARD.decode(written["claims"][0].as_str().unwrap());
+        let entry: Value = serde_json::from_slice(&entry.unwrap()).unwrap();
+        let signature = json!({ "sig": "Bwc=", "signer": "ci" });
+        let expected = json!({
+            "payload": "Y2xhaW0=",
+            "payloadType": IN_TOTO,
+            "signatures": [signature],
+        });
+        assert_eq!(entry, expected);
+    }
+
+    /// An entry keeps the bytes that it came in, whatever stands between its
+    /// members, so its digest is theirs.
+    #[test]
+    fn an_entrys_digest_is_of_the_bytes_that_it_holds() {
+        for held in [envelope(b"claim"), before(b"claim")] {
+            let mut bytes = held.written().to_vec();
+            bytes.splice(1..1, *b"\n  ");
+            let mut written = json!(proof(b"index", &[], &[]));
+            written["claims"] = json!([STANDARD.encode(&bytes)]);
+            let read: Proof = serde_json::from_value(written.clone()).unwrap();
+            assert_eq!(read.claims[0].payload, b"claim");
+            assert_eq!(read.claims[0].digest(), Digest::of(&bytes));
+            assert_eq!(json!(read), written);
+        }
     }
 
     // Requirement: A form that a reader does not know is refused

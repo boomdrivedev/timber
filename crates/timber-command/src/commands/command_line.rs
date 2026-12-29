@@ -4826,8 +4826,7 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
     assert_eq!(statement["payload_type"], timber_seams::IN_TOTO, "{json}");
     let payload: Value = serde_json::from_str(statement["payload"].as_str().unwrap()).unwrap();
     assert_eq!(
-        payload["predicateType"],
-        ClaimKind::PolicyChange.predicate_type(),
+        payload["predicateType"], "https://timber.dev/claim/policy_change/v2",
         "{json}"
     );
     assert_eq!(payload["predicate"]["revision"], head.as_str(), "{json}");

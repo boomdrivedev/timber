@@ -292,8 +292,8 @@ fn a_link_rebuilt(world: &FakeWorld) {
             .unwrap_or_else(|| panic!("{} was not rebuilt", publish.tag));
         let (was, is) = (publish.link.as_ref(), rebuilt.link.as_ref());
         assert_eq!(
-            is.map(timber_seams::canonical),
-            was.map(timber_seams::canonical),
+            is.map(timber_seams::Envelope::written),
+            was.map(timber_seams::Envelope::written),
             "{}'s link was not rebuilt byte for byte",
             publish.tag
         );

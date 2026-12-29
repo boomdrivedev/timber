@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use timber_seams::{
-    utc, ChannelName, Claim, ClaimKind, ComponentName, CredentialName, Digest, Envelope,
+    moment, utc, ChannelName, Claim, ClaimKind, ComponentName, CredentialName, Digest, Envelope,
     Fingerprint, HeldReport, HeldReports, InstallationName, Read, Revision, Seam, SeamError,
     SeamResult, Source, Version, BOUND,
 };
@@ -21,8 +21,10 @@ use crate::checking::Chains;
 /// digest the target reported it runs and the time the target says it
 /// converged, and `at`, the moment of the apply that made it, in seconds
 /// since the Unix epoch, by which an installation's newest report is
-/// ordered; it reads as RFC 3339 text too, and is written as seconds. `credentials` names the fingerprint of each credential the
-/// apply used, by its name, and is left out where the apply used none, so
+/// ordered. A claim is signed with both times as RFC 3339 text in UTC, and one
+/// of before, whose `at` is seconds and whose `converged_at` is as the target
+/// wrote it, reads too. `credentials` names the fingerprint of each credential
+/// the apply used, by its name, and is left out where the apply used none, so
 /// a report with none is as one made before it
 /// (each-report-names-a-fingerprint-of-each-credential-it-used).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,14 +57,16 @@ impl Reported {
 
     /// The claim about the index applied, made for `revision`, the
     /// revision the index names, with no build identity, which a report
-    /// has none of (every-claim-names-its-revision-and-its-build).
+    /// has none of (every-claim-names-its-revision-and-its-build), its moment
+    /// as RFC 3339 text in UTC
+    /// (a-recorded-time-is-rfc-3339-in-a-field-named-at).
     pub fn claim(&self, revision: Revision) -> Claim {
         Claim {
             subject: self.index.clone(),
             kind: ClaimKind::Report,
             revision,
             build: None,
-            body: serde_json::to_value(self).expect("a report is plain data"),
+            body: moment::timed(self, "at", self.at),
         }
     }
 }
@@ -72,6 +76,7 @@ impl Reported {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReportClaim {
     pub index: Digest,
+    #[serde(with = "timber_seams::envelope::text")]
     pub envelope: Envelope,
     pub report: Reported,
 }
@@ -204,8 +209,7 @@ mod tests {
     }
 
     /// A report's moment reads as text in any zone and as seconds, and is
-    /// written as seconds, byte for byte as before; a member added is
-    /// passed over.
+    /// signed as text in UTC; a member added is passed over.
     #[test]
     fn claim_form_reads_a_reports_moment_and_passes_over_a_member() {
         let signed = report_of(body("installation"));
@@ -218,7 +222,7 @@ mod tests {
             let read = Reported::of(&report_of(later)).expect("a report of the form that stays");
             assert_eq!(read, reported, "{at}");
             let written = read.claim(Revision::new("4f2a9c1"));
-            assert_eq!(written.body["at"], 1_700_000_000);
+            assert_eq!(written.body["at"], "2023-11-14T22:13:20Z");
             assert_eq!(
                 written.payload(),
                 reported.claim(Revision::new("4f2a9c1")).payload()

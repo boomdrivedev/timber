@@ -1,4 +1,4 @@
-//! The types that a claim of each kind is read under, and the layouts of
+//! The types that a claim of each kind is signed under, and the layouts of
 //! the public catalogue's kinds: SLSA's provenance and verification
 //! summary, and in-toto's test result and link
 //! (every-claim-takes-the-catalogued-kind-for-what-it-says).
@@ -10,10 +10,11 @@
 //! of the two a body is. A catalogued claim that leaves that member out
 //! names no revision, so it counts for no version.
 //!
-//! timber signs none of the catalogued kinds so yet: each is signed under the
-//! type of before ([`ClaimKind::predicate_type`]), and the constructors here
+//! timber signs each catalogued kind so, through the constructors here, which
 //! stand beside the readers that they are held to. A kind of timber's own that
 //! names its repository is signed under [`OWN`], `/v2` ([`crate::naming`]).
+//! timber signs nothing under the type of before
+//! ([`ClaimKind::predicate_type`]), and a claim of before keeps it.
 
 use serde_json::{json, Map, Value};
 
@@ -59,7 +60,7 @@ pub(crate) enum Layout {
     Catalogued,
 }
 
-/// The type of the catalogue that `kind` is read under, none for a kind of
+/// The type of the catalogue that `kind` is signed under, none for a kind of
 /// timber's own.
 fn catalogued(kind: ClaimKind) -> Option<&'static str> {
     match kind {
@@ -79,6 +80,21 @@ fn catalogued(kind: ClaimKind) -> Option<&'static str> {
         | ClaimKind::PolicyLanding
         | ClaimKind::Check => None,
     }
+}
+
+/// The type of the catalogue that a claim of `kind` with `body` is signed
+/// under: the kind's, where the body is the catalogue's predicate, and none for
+/// one of before or of timber's own. A body of before keeps its form, though it
+/// may hold a member of the catalogue's.
+pub(crate) fn laid_out(kind: ClaimKind, body: &Value) -> Option<&'static str> {
+    let is = match kind {
+        ClaimKind::Provenance => text(&body["buildDefinition"]["buildType"]).is_some(),
+        ClaimKind::Link => body.get("materials").is_some() && body.get("landing").is_none(),
+        ClaimKind::Test => is_test_result(body),
+        ClaimKind::Rebuild => is_summary(body),
+        _ => false,
+    };
+    catalogued(kind).filter(|_| is)
 }
 
 /// The type that stays of `kind`: the catalogue's where it has the kind,
@@ -178,12 +194,12 @@ fn commit(entries: &Value) -> Option<(usize, Revision)> {
 }
 
 /// A descriptor of `revision`, under the name [`SOURCE`].
-fn source(revision: &Revision) -> Value {
+pub fn source(revision: &Revision) -> Value {
     json!({ "name": SOURCE, "digest": { "gitCommit": revision } })
 }
 
 /// `digest` as in-toto names one, its hex under its algorithm.
-fn digest_set(digest: &Digest) -> Value {
+pub fn digest_set(digest: &Digest) -> Value {
     json!({ digest.algorithm(): digest.hex() })
 }
 
@@ -310,6 +326,12 @@ pub fn rebuild(rebuild: &Rebuild) -> Value {
     })
 }
 
+/// Whether `body` is a rebuild's in SLSA's layout, which a claim of before
+/// never is.
+fn is_summary(body: &Value) -> bool {
+    body.get("verificationResult").is_some() || body.get(REBUILD).is_some()
+}
+
 /// Whether `claim` is a rebuild whose second build gave the artifact's
 /// digest: in SLSA's layout, where the summary passed the policy
 /// [`REBUILD`], since a summary of another policy says nothing of a
@@ -319,7 +341,7 @@ pub fn matched(claim: &Claim) -> bool {
     if claim.kind != ClaimKind::Rebuild {
         return false;
     }
-    if body.get("verificationResult").is_some() || body.get(REBUILD).is_some() {
+    if is_summary(body) {
         return body["verificationResult"] == "PASSED" && body["policy"]["uri"] == REBUILD;
     }
     body["matched"] == true
@@ -455,6 +477,100 @@ mod tests {
                 })
             );
             assert_eq!(type_that_stays(kind).as_deref(), Some(predicate_type));
+        }
+    }
+
+    /// The constructor of each catalogued kind makes the catalogue's predicate
+    /// as the claim's body, which is signed whole under the catalogue's type
+    /// and reads back as made; a link's subject has the name that in-toto asks.
+    #[test]
+    fn names_lasting_catalogued_kinds_are_signed_in_the_catalogues_layout() {
+        let link = Link {
+            index: artifact(),
+            revision: Revision::new(COMMIT),
+            verdicts: vec![Digest::of(b"test passed"), Digest::of(b"e2e failed")],
+        };
+        let tested = TestResult {
+            result: TestOutcome::Passed,
+            suite: Some(Suite::new("e2e")),
+            installation: Some(InstallationName::new("staging")),
+        };
+        let build = Some(BuildId::new("b7e1"));
+        let made = |kind, body| Claim {
+            subject: artifact(),
+            kind,
+            revision: Revision::new(COMMIT),
+            build: build.clone(),
+            body,
+        };
+        let digest = json!({ "sha256": artifact().hex() });
+        for (claim, predicate_type, predicate, subject) in [
+            (
+                link.claim(),
+                LINK,
+                landed(),
+                json!({ "name": "index", "digest": digest }),
+            ),
+            (
+                tested.claim(artifact(), Revision::new(COMMIT), build.clone()),
+                TEST_RESULT,
+                e2e(),
+                json!({ "digest": digest }),
+            ),
+            (
+                made(ClaimKind::Provenance, provenance()),
+                PROVENANCE,
+                provenance(),
+                json!({ "digest": digest }),
+            ),
+            (
+                made(ClaimKind::Rebuild, summary()),
+                VERIFICATION_SUMMARY,
+                summary(),
+                json!({ "digest": digest }),
+            ),
+        ] {
+            let statement: Value = serde_json::from_slice(&claim.payload()).unwrap();
+            assert_eq!(
+                statement,
+                json!({
+                    "_type": "https://in-toto.io/Statement/v1",
+                    "subject": [subject],
+                    "predicateType": predicate_type,
+                    "predicate": predicate,
+                })
+            );
+            assert_eq!(read(predicate_type, &predicate), Some(claim));
+        }
+    }
+
+    /// A claim of before that is made again is one of before, though it holds a
+    /// member that the catalogue's layout has.
+    #[test]
+    fn names_lasting_claim_of_before_keeps_its_type() {
+        let source = json!([{ "name": "source", "digest": { "gitCommit": COMMIT } }]);
+        for (kind, body) in [
+            (
+                ClaimKind::Provenance,
+                json!({ "output": "web", "buildDefinition": { "resolvedDependencies": source } }),
+            ),
+            (
+                ClaimKind::Link,
+                json!({ "landing": { "verdicts": [] }, "name": "publish", "materials": source }),
+            ),
+            (ClaimKind::Test, json!({ "result": "PASSED" })),
+            (ClaimKind::Rebuild, json!({ "matched": true })),
+        ] {
+            let claim = Claim {
+                subject: artifact(),
+                kind,
+                revision: Revision::new(COMMIT),
+                build: None,
+                body: body.clone(),
+            };
+            let predicate = json!({ "revision": COMMIT, "body": body });
+            assert_eq!(claim.predicate_type(), kind.predicate_type());
+            assert_eq!(read(&kind.predicate_type(), &predicate), Some(claim));
         }
     }
 
@@ -746,8 +862,8 @@ mod tests {
     /// digest, so the two are one chain.
     #[test]
     fn claim_form_reads_a_promotion_that_follows_one_of_before() {
-        let before: Envelope =
-            serde_json::from_str(include_str!("../tests/signed_before/promotion.json")).unwrap();
+        let before =
+            Envelope::read(include_bytes!("../tests/signed_before/promotion.json")).unwrap();
         let first = Promotion::of(&Claim::from_envelope(&before).unwrap()).unwrap();
         let next = json!({
             "channel": first.channel,

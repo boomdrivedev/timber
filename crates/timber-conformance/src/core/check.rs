@@ -231,6 +231,12 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             cites: &[107],
             run: a_signer_the_head_drops,
         },
+        Scenario {
+            name: "a claim of another project by a listed key",
+            plays: None,
+            cites: &[9, 28, 42],
+            run: a_claim_of_another_project_by_a_listed_key,
+        },
     ]
 }
 
@@ -523,15 +529,20 @@ fn the_policy_at_the_landed_head(world: &FakeWorld) {
         let of_acceptance = call.given["audience"] == acceptance;
         accepted += usize::from(of_acceptance);
         // The declarations are asked at both, each side's claims by its own,
-        // and the keys that the policy was read without at the version's,
-        // which is below the head.
+        // and the keys that the policy was read without, and the digest that
+        // the version's provenances name, at the version's, which is below
+        // the head.
         let at_own = call.given["revision"] == own;
         assert!(
             if of_acceptance {
                 at_own
             } else {
                 call.given["revision"] == later.as_str()
-                    || (at_own && matches!(call.op, PolicyOp::Declarations | PolicyOp::UnknownKeys))
+                    || (at_own
+                        && matches!(
+                            call.op,
+                            PolicyOp::Declarations | PolicyOp::UnknownKeys | PolicyOp::SignedOver
+                        ))
             },
             "the policy was asked {:?} at {}",
             call.op,
@@ -2471,6 +2482,16 @@ pub(crate) fn staging_reported(
     index: &Digest,
     converged: u64,
 ) -> Envelope {
+    staging_reported_by(world, "deployer", (version, index), converged)
+}
+
+/// The same report, signed by `signer`.
+fn staging_reported_by(
+    world: &FakeWorld,
+    signer: &str,
+    (version, index): (&str, &Digest),
+    converged: u64,
+) -> Envelope {
     let report = timber_core::Reported {
         installation: InstallationName::new("staging"),
         component: timber_seams::ComponentName::new("repository"),
@@ -2482,8 +2503,10 @@ pub(crate) fn staging_reported(
         at: converged - 300,
         credentials: Default::default(),
     };
-    let deployer = SignerId::new("deployer");
+    let deployer = SignerId::new(signer);
     let theirs = FakeSigner::new();
+    let address = timber_seams::Roots::address(&world.fakes.roots);
+    theirs.at(ok(address, "the repository's address"));
     theirs.hold(&deployer);
     let envelope = ok(
         theirs.sign(&report.claim(world.start.clone()), &deployer),
@@ -2893,4 +2916,85 @@ fn a_required_check(world: &FakeWorld) {
         "a failure recorded after the move undid it: {answer:?}"
     );
     assert!(asked, "the target was asked nothing");
+}
+
+/// The policies of two projects list the same keys. Each reader counts what
+/// they signed for the other project for nothing, and says so where it
+/// refuses: a move, an apply, an installation's newest report, a layout and
+/// verify
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+fn a_claim_of_another_project_by_a_listed_key(world: &FakeWorld) {
+    let ours = timber_fakes::address();
+    let site = timber_seams::Address::parse("https://github.com/acme/site").expect("an address");
+    let both = |words: &str| words.contains(ours.as_str()) && words.contains(site.as_str());
+    let of_site = timber_seams::Misnamed::Repository {
+        named: site.clone(),
+        read_for: ours.to_string(),
+    };
+
+    // An apply, a layout and the policy's move of beta, whose head is a move
+    // that ci signed for the other project.
+    let published = offered_for_ci(world, CI, &beta(), true);
+    world.fakes.signer.at(Some(site.clone()));
+    let (head, _) = ci_head(world, &beta(), &published, Asker::Ci, None);
+    world.fakes.signer.at(Some(ours.clone()));
+    let (answer, asked) = applied_on(world, &beta());
+    match refusal_of(answer, "the apply of another project's move").0 {
+        Why::Misnamed(claim) => assert_eq!((claim.claim, claim.why), (head.digest(), of_site)),
+        why => panic!("the apply of another project's move was refused as {why:?}"),
+    }
+    assert!(!asked, "the target was asked of another project's move");
+    let (laid, words) = laid_out_by(world, &published, &head);
+    assert!(
+        matches!(&laid, Why::VersionWanting { wanting, .. } if wanting.kind == ClaimKind::Promotion),
+        "the layout refused the version naming another claim: {laid:?}"
+    );
+    assert!(both(&words), "the layout names no two projects: {words}");
+    let followed = beta_followed_as(world, CI, &published);
+    assert!(
+        matches!(
+            followed,
+            Ok(timber_core::After::Promoted(
+                timber_core::Promoted::Moved { .. }
+            ))
+        ),
+        "beta was not moved anew from another project's move: {followed:?}"
+    );
+    let (answer, asked) = applied_on(world, &beta());
+    assert!(
+        answer.is_ok() && asked,
+        "beta's own move answered {answer:?}"
+    );
+
+    // An installation's newest report, the other project's converged later.
+    let (version, index) = version_of(&published);
+    let to = (version.as_str(), index);
+    let report = staging_reported_by(world, HOST, to, crate::world::WHEN);
+    world.is_at(&site);
+    staging_reported_by(world, HOST, to, crate::world::WHEN + 3_600);
+    world.is_at(&ours);
+    let newest = ok(
+        super::after::newest_of(world, "staging", &beta()),
+        "staging's newest report",
+    );
+    assert_eq!(newest.claim, report.digest());
+
+    // Verify, of a version that was built for the other project.
+    let other = FakeWorld::new();
+    other.is_at(&site);
+    offered_under(&other, each_version());
+    other.is_at(&ours);
+    let verified = ok(
+        other.verify(&other.verify_ask(VERSION, Audience::Acceptance)),
+        "the version's verify",
+    );
+    let records = verified.claims.iter();
+    let records: Vec<_> = records
+        .filter(|told| told.kind == Some(ClaimKind::Provenance))
+        .collect();
+    assert!(!records.is_empty(), "the version carries no build record");
+    for told in records {
+        let why = told.is_misnamed().map(|claim| claim.to_string());
+        assert!(!told.counts && why.is_some_and(|w| both(&w)), "{told:?}");
+    }
 }

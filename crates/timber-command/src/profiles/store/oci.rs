@@ -330,7 +330,7 @@ pub(super) fn read(media_type: &str, bytes: &[u8]) -> Result<Read, String> {
 
 /// An attestation as a registry holds it: the referrer's manifest, and
 /// the two blobs it names, the empty config and the envelope's
-/// canonical JSON, whose digest is the envelope's own.
+/// own bytes, whose digest is the envelope's.
 #[derive(Debug)]
 pub(super) struct Referrer {
     pub bytes: Vec<u8>,
@@ -354,12 +354,24 @@ impl Referrer {
     }
 }
 
+/// The set of names that `envelope` is held under where timber writes `names`:
+/// one that is not in DSSE's own form, as a copy of a version carries it from
+/// another store, is held under the names of before, since the lasting media
+/// type holds DSSE's form alone.
+pub(super) fn names_of<'a>(envelope: &Envelope, names: &'a Names) -> &'a Names {
+    match envelope.is_dsse() {
+        true => names,
+        false => &Names::BEFORE,
+    }
+}
+
 /// `envelope` as a referrer of `subject` under `names`: an image manifest typed by the
 /// envelope, its config the empty descriptor, its one layer the envelope,
 /// and, when the envelope holds an in-toto statement naming a predicate
 /// type, that type in its annotations.
 pub(super) fn referrer(subject: Descriptor, envelope: &Envelope, names: &Names) -> Referrer {
-    let layer = canonical(envelope);
+    let names = names_of(envelope, names);
+    let layer = envelope.written().to_vec();
     let annotations = predicate_type(envelope)
         .map(|t| BTreeMap::from([(PREDICATE_TYPE.to_string(), t)]))
         .unwrap_or_default();
@@ -1206,10 +1218,11 @@ mod tests {
     fn envelope() -> impl Strategy<Value = Envelope> {
         let held = text().prop_map(|predicate_type| statement(&predicate_type));
         let other = (text(), prop::collection::vec(any::<u8>(), 0..32)).prop_map(
-            |(payload_type, payload)| Envelope {
-                payload_type,
-                payload,
-                ..statement(VERDICT)
+            |(payload_type, payload)| {
+                statement(VERDICT).changed(|held| {
+                    held.payload_type = payload_type;
+                    held.payload = payload;
+                })
             },
         );
         prop_oneof![held, other]

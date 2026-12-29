@@ -82,9 +82,9 @@ pub trait Bound {
 pub struct Checking<'a> {
     pub versions: &'a dyn Versions,
     pub chains: &'a dyn Chains,
-    pub bound: &'a dyn Bound,
     /// The repository that each claim is read for.
     pub repository: &'a dyn crate::names::Repository,
+    pub bound: &'a dyn Bound,
     pub policy: &'a dyn Policy,
     pub signers: &'a [Box<dyn Signer>],
 }

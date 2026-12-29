@@ -25,7 +25,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Found, Head, Judging, Placing, Reading};
-use crate::checking::{Chains, Checking, Versions};
+use crate::checking::{Bound, Chains, Checking, Versions};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::followed::{bytes_of, order};
 use crate::index;
@@ -218,7 +218,6 @@ pub fn told_by(
         revision: index.revision().unwrap_or(&last.revision).clone(),
         index: &index,
         digest: &to.index,
-        last: last.envelope,
         claims: by_subject(proof),
         repository: Own(reader.repository),
     };
@@ -481,8 +480,6 @@ struct Checker<'a> {
     revision: Revision,
     index: &'a IndexMeta,
     digest: &'a Digest,
-    /// The last move's envelope.
-    last: &'a Envelope,
     claims: BTreeMap<Digest, Vec<&'a Envelope>>,
     repository: Own<'a>,
 }
@@ -895,6 +892,7 @@ impl Checker<'_> {
             versions: self,
             chains: self,
             repository: &self.repository,
+            bound: self,
             policy: self.policy(),
             signers: self.signers,
         };
@@ -1045,18 +1043,20 @@ impl Versions for Checker<'_> {
     }
 }
 
+impl Bound for Checker<'_> {
+    /// Answered as held, since what the bound channel held is noted as not
+    /// checked.
+    fn held(&self, _bound: &ChannelId, _index: &Digest) -> SeamResult<bool> {
+        Ok(true)
+    }
+}
+
+/// Never asked, since each soak is taken out before the judgment.
 impl Chains for Checker<'_> {
-    /// The chain of `channel`, which the one checked is bound to: it is
-    /// answered as one that held the version, by the last move itself, since
-    /// what it held is noted as not checked.
-    fn chain(&self, _channel: &ChannelId) -> SeamResult<Chain> {
-        Ok(Chain {
-            claims: vec![self.last.clone()],
-            read: Read::Source,
-        })
+    fn chain(&self, channel: &ChannelId) -> SeamResult<Chain> {
+        Err(refused(format!("the file shows no chain of {channel}")))
     }
 
-    /// Never asked, since each soak is taken out before the judgment.
     fn reports(
         &self,
         installation: &InstallationName,

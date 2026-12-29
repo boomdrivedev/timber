@@ -27,6 +27,7 @@ pub struct Verdict {
     pub build: BuildId,
     pub outcome: Outcome,
     pub signer: SignerId,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub found: String,
     /// The digest of each file that the check made, where its run pushed
@@ -50,6 +51,7 @@ pub struct Verdict {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Replay {
     pub signer: SignerId,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub found: String,
 }

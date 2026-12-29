@@ -30,12 +30,12 @@ fn base64(bytes: &[u8]) -> Value {
 }
 
 /// Each member is written as it was before the proof took the form: bytes
-/// in base64, and an envelope as its canonical JSON in base64.
+/// in base64, and an envelope as its own bytes in base64.
 #[test]
 fn proof_form_leaves_the_records_json_as_it_was() {
     let records = records();
     let envelopes = |held: &[Envelope]| -> Vec<Value> {
-        let written = held.iter().map(|e| base64(&timber_seams::canonical(e)));
+        let written = held.iter().map(|e| base64(e.written()));
         written.collect()
     };
     let index = Digest::of(b"an index");

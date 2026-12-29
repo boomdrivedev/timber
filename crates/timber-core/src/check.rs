@@ -362,8 +362,8 @@ impl<'a> Gathered<'a> {
         Checking {
             versions: self,
             chains: &self.chains,
-            bound: self,
             repository: &self.own,
+            bound: self,
             policy: self.seams.policy.as_ref(),
             signers: &self.seams.signers,
         }

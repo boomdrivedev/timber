@@ -4,9 +4,10 @@
 //! 1.1.0 for an installation that runs 1.0.0. Beside it are the cases, right
 //! and wrong ([`cases`]), that a deploy tool in any language is tested by.
 //!
-//! Each record is in the form that stays, which timber reads and does not sign
-//! yet: the public catalogue's types, `https://timber.dev/claim/` for each kind
-//! of timber's own, each time as text, and the store's names `dev.timber.`.
+//! Each record is in the form that stays: DSSE's own envelope, the public
+//! catalogue's types, `https://timber.dev/claim/` for each kind of timber's
+//! own, each time as text, and the store's names `dev.timber.`, which timber
+//! reads and does not write yet.
 //!
 //! Its keys are made in memory of the bytes below, which anyone can read, so
 //! they are no credential and nothing trusts them
@@ -103,8 +104,8 @@ impl Key {
     }
 
     fn signs(&self, payload: Vec<u8>) -> Envelope {
-        let sig = self
-            .private()
+        let key = self.private();
+        let sig = key
             .sign(self.namespace, HashAlg::Sha512, &pae(IN_TOTO, &payload))
             .and_then(|sig| sig.to_pem(LineEnding::LF))
             .unwrap();
@@ -113,7 +114,7 @@ impl Key {
             payload,
             Signature {
                 signer: SignerId::new(self.signer),
-                keyid: String::new(),
+                keyid: key.fingerprint(HashAlg::Sha256).to_string(),
                 sig: sig.into_bytes(),
                 material: None,
             },
@@ -408,17 +409,25 @@ fn proof(version: &Published, moves: Vec<Envelope>) -> Proof {
     Proof::new(indexes, version.claims.clone(), moves)
 }
 
+/// Each of `envelopes` opened, from the bytes that the proof holds.
+fn entries(envelopes: &[Envelope]) -> Value {
+    let entry = |envelope: &Envelope| -> Value {
+        opened(serde_json::from_slice(envelope.written()).unwrap())
+    };
+    envelopes.iter().map(entry).collect()
+}
+
 /// `value` with each envelope in it opened: its payload the JSON that it
 /// holds, and each signature the text that it is.
 fn opened(value: Value) -> Value {
     let text = |bytes: &Value| {
-        let bytes: Vec<u8> = serde_json::from_value(bytes.clone()).unwrap();
+        let bytes = STANDARD.decode(bytes.as_str().unwrap()).unwrap();
         String::from_utf8(bytes).unwrap()
     };
     match value {
         Value::Array(items) => items.into_iter().map(opened).collect(),
         Value::Object(mut members) => {
-            if members.contains_key("payload_type") {
+            if members.contains_key("payloadType") {
                 let payload = serde_json::from_str(&text(&members["payload"])).unwrap();
                 members["payload"] = payload;
                 for signature in members["signatures"].as_array_mut().unwrap() {
@@ -450,8 +459,8 @@ fn read(proof: &Proof) -> Vec<u8> {
         .collect();
     let mut read = serde_json::to_value(proof).unwrap();
     read["indexes"] = json!(indexes);
-    read["claims"] = opened(json!(proof.claims));
-    read["moves"] = opened(json!(proof.moves));
+    read["claims"] = entries(&proof.claims);
+    read["moves"] = entries(&proof.moves);
     pretty(&read)
 }
 

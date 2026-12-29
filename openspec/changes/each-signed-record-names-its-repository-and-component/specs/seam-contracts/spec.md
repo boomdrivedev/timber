@@ -38,7 +38,127 @@ the public catalogue carries none for it
 - **WHEN** a fetch claim about an artifact, naming `npm`, `left-pad`, 1.3.0, the upstream `https://registry.npmjs.org`, the tarball's address, its integrity and a moment, is signed and read back from its envelope
 - **THEN** it is a claim of the kind `fetch` about that artifact, of the type `https://timber.dev/claim/fetch/v2`, naming no revision and no build identity, and its body is as made
 
+### Requirement: The promotion claim's body
+
+A promotion claim's body SHALL be one type defined with the drive store,
+readable by a program and read back the same (57): the channel, the
+component, the version and index it moves to and from or none, the
+predecessor's digest or none, who asked but for a person's move, whose
+member its signature names, the asker's kind, the policy's revision and
+the claims that satisfied it, and when, in RFC 3339 text in UTC
+(33, 39, 105).
+
+#### Scenario: A promotion's body read back
+
+- **WHEN** a promotion claim is made with a body and its envelope is read back
+- **THEN** the body read is the body made, value for value, and an acceptance claim's envelope reads as no promotion
+
+#### Scenario: A person's move names no asker
+
+- **WHEN** a promotion's body names the asker's kind `person` and no one who asked, and is written in its machine-readable form and read back
+- **THEN** it is the same body, naming no one who asked
+
+#### Scenario: A body that names who asked, written before
+
+- **WHEN** a promotion's body made before this change names `desk` as who asked and the asker's kind `person`
+- **THEN** it reads naming `desk`, and written again it still names `desk`
+
+### Requirement: A publish's link is a kind of claim
+
+The claim kinds SHALL include `link`: a claim about a version's index,
+made for the landed revision and naming no build identity, that names
+the digest of each signed verdict the landing recorded for that
+revision, in the order the landing answers them, and none where it
+recorded none (7, 78, 144). It SHALL be in-toto's Link of the step
+`publish`, its materials the revision, `source`, and each verdict
+(`a-publishs-link-is-in-totos-link`).
+
+#### Scenario: A link written and read back
+
+- **WHEN** a link about an index, made for revision `4f2a9c1` and naming the digests of two verdicts, is signed and read back from its envelope
+- **THEN** it is a claim of the kind `link` about that index, naming `4f2a9c1`, no build identity and both digests in the order given
+
+#### Scenario: A link of a landing that recorded no verdict
+
+- **WHEN** a link is made for a revision whose landing recorded no verdict, and read back
+- **THEN** it names the revision and no verdict
+
+### Requirement: A test's body names its suite, its installation and its result
+
+A test claim SHALL be in-toto's Test Result: `result`, `PASSED`,
+`WARNED` or `FAILED`, and `configuration`, whose entry `source` names
+the revision and, where the test has them, the build identity, the suite
+and the installation it ran on. A test SHALL be passed only where its
+result is `PASSED`, and one whose body is of no form that timber reads
+SHALL read as no test's
+(`timbers-claims-move-to-the-catalogued-kinds`).
+
+#### Scenario: A passed test read back
+
+- **WHEN** a test's body naming `result` `PASSED`, the suite `e2e` and the installation `staging` is written and read back
+- **THEN** it is the same body, and the test passed
+
+#### Scenario: A test that warned
+
+- **WHEN** a test's body names `result` `WARNED`
+- **THEN** the test did not pass
+
+#### Scenario: A body of another form
+
+- **WHEN** a test claim's body is `{ "says": "ok" }`
+- **THEN** it reads as no test's body, and the test did not pass
+
+#### Scenario: A test in in-toto's layout
+
+- **WHEN** a Test Result says `PASSED`, and its configuration `source` is annotated with the suite `e2e` and the installation `staging`
+- **THEN** it reads as a passed test of that suite on that installation
+
 ## ADDED Requirements
+
+### Requirement: Each kind of claim is signed under the type that stays
+
+timber SHALL sign each claim, and write each statement that a member
+signs, under the type of its kind that stays: the catalogue's for a
+provenance, a rebuild, a test and a link, and
+`https://timber.dev/claim/<kind>/v2` for every other kind. It SHALL sign
+no claim under its type of before
+(`every-claim-takes-the-catalogued-kind-for-what-it-says`).
+
+#### Scenario: A catalogued kind and one of timber's own
+
+- **WHEN** a provenance and a promotion are signed
+- **THEN** their statements name `https://slsa.dev/provenance/v1` and `https://timber.dev/claim/promotion/v2`
+
+#### Scenario: A chain signed before goes on
+
+- **WHEN** a channel whose chain holds a promotion signed before is moved
+- **THEN** the new promotion names `https://timber.dev/claim/promotion/v2` and that one's digest as its predecessor, and both moves count
+
+### Requirement: A time in a claim is written as text in UTC
+
+Each time in a claim that timber signs SHALL be RFC 3339 text in UTC,
+ending in `Z`: a promotion's and a report's `at`, a report's
+`converged_at`, a fetch's `fetched_at` and a rebuild's `timeVerified`
+(`a-recorded-time-is-rfc-3339-in-a-field-named-at`).
+
+#### Scenario: A time written
+
+- **WHEN** a promotion made at the second 1766541480 is signed
+- **THEN** its body's `at` is `2025-12-24T01:58:00Z`
+
+### Requirement: A rebuild is written as a verification summary
+
+A rebuild SHALL be written as SLSA's verification summary:
+`verificationResult` `PASSED` where the digests matched and `FAILED`
+where not, `policy.uri` `https://timber.dev/rebuild/v1`, the digest of
+the provenance rebuilt among its `inputAttestations`, and the revision
+and the build identity in a member named
+`https://timber.dev/rebuild/v1`.
+
+#### Scenario: A rebuild written and read back
+
+- **WHEN** a rebuild that matched is written and read back
+- **THEN** it names its artifact, revision and build identity, and it matched
 
 ### Requirement: The binding answers the repository's address
 

@@ -20,9 +20,9 @@ use serde_json::json;
 use timber_command::profiles::signer::workflow::Workflow;
 use timber_fakes::form::ran;
 use timber_seams::{
-    Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName, Digest,
-    Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
-    Revision, RootFile, Satisfied, Seam, Signature, Signer, SignerId, Version, IN_TOTO,
+    Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ClaimKind, ComponentName,
+    Digest, Ecosystem, EcosystemName, Envelope, Moved, Origin, Outcome, OutputName, PolicyLanding,
+    Promotion, Revision, RootFile, Satisfied, Seam, Signature, Signer, SignerId, Version, IN_TOTO,
 };
 use timber_verify::followed::{Bytes, Records};
 use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
@@ -93,8 +93,13 @@ const SLUICE: &str = "sluice.yml";
 type Case = (&'static str, fn() -> Shop, &'static [&'static str]);
 
 /// The cases, in the order of their folders' names.
-const CASES: [Case; 10] = [
+const CASES: [Case; 12] = [
     ("a-bound-channels-move", a_bound_channels_move, &["ok"]),
+    (
+        "a-chain-that-gains-the-names",
+        a_chain_that_gains_the_names,
+        &["ok", "ok", "ok"],
+    ),
     ("a-claim-missing", a_claim_missing, &["ok", "wanting"]),
     ("a-members-review", a_members_review, &["wanting"]),
     ("a-persons-move", a_persons_move, &["no_signed_head", "ok"]),
@@ -115,6 +120,11 @@ const CASES: [Case; 10] = [
         &["record_run"],
     ),
     ("an-index-missing", an_index_missing, &["ok", "absent"]),
+    (
+        "another-repositorys-move",
+        another_repositorys_move,
+        &["ok", "misnamed"],
+    ),
     ("moves-that-count", Shop::counts, &["ok", "ok"]),
 ];
 
@@ -196,6 +206,9 @@ struct Shop {
     /// The root's bytes, which the policy's `acme` names too.
     root: Vec<u8>,
     records: Records,
+    /// The address that each claim names from here on, none for claims as a
+    /// timber of before the names signed them.
+    names: Option<&'static str>,
 }
 
 fn revision(n: u32) -> Revision {
@@ -220,6 +233,7 @@ impl Shop {
                 indexes: BTreeMap::new(),
                 claims: vec![],
             },
+            names: None,
         }
     }
 
@@ -227,8 +241,17 @@ impl Shop {
     /// `reference`, at the claim's revision.
     fn signed(&self, claim: &Claim, signer: &str, file: &str, reference: &str) -> Envelope {
         let signer = SignerId::new(signer);
+        let named = self.names.map(|address| {
+            let origin = Origin {
+                address: Address::parse(address),
+                branch: Some(Branch::new("main")),
+            };
+            claim
+                .clone()
+                .naming(&origin, Some(&ComponentName::new("shop")))
+        });
         self.job(&signer, file, (reference, &claim.revision))
-            .sign(claim, &signer)
+            .sign(named.as_ref().unwrap_or(claim), &signer)
             .unwrap()
     }
 
@@ -429,6 +452,36 @@ impl Shop {
         shop.lands(POLICY, 1, None, MAIN);
         shop
     }
+}
+
+/// A policy record, a version and a move without the names; then a record, a
+/// version and a move that name `acme/shop`, and a move that names it back to
+/// the first version, whose claims name nothing. Each move counts.
+fn a_chain_that_gains_the_names() -> Shop {
+    let mut shop = Shop::new();
+    let before = shop.lands(POLICY, 1, None, MAIN);
+    let one = shop.publishes("0.1.0", 1, true);
+    let first = shop.beta(&one, None);
+    shop.names = Some("https://github.com/acme/shop");
+    shop.lands(&format!("# the second\n{POLICY}"), 2, Some(&before), MAIN);
+    let two = shop.publishes("0.2.0", 2, true);
+    let second = shop.beta(&two, Some((&first, &one)));
+    shop.beta(&one, Some((&second, &two)));
+    shop
+}
+
+/// Two versions of `acme/shop`, the second's move signed by its own workflow
+/// for `acme/site`.
+fn another_repositorys_move() -> Shop {
+    let mut shop = Shop::new();
+    shop.names = Some("https://github.com/acme/shop");
+    shop.lands(POLICY, 1, None, MAIN);
+    let one = shop.publishes("0.1.0", 1, true);
+    let two = shop.publishes("0.2.0", 2, true);
+    let first = shop.beta(&one, None);
+    shop.names = Some("https://github.com/acme/site");
+    shop.beta(&two, Some((&first, &one)));
+    shop
 }
 
 fn a_bound_channels_move() -> Shop {

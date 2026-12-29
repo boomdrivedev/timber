@@ -39,7 +39,7 @@ pub struct Names {
     /// The media type of an artifact's config: its metadata as canonical
     /// JSON.
     pub meta: &'static str,
-    /// An attestation's type: the envelope as canonical JSON.
+    /// An attestation's type: the envelope's own bytes.
     pub envelope: &'static str,
     /// A cache manifest's artifact type: the manifest a registry names
     /// bytes through, which is no artifact.

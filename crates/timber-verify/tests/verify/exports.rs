@@ -20,7 +20,8 @@ use serde_json::{json, Value};
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_seams::{
-    canonical, Claim, ClaimKind, Digest, Envelope, Revision, Signature, SignerId, IN_TOTO,
+    Address, Branch, Claim, ClaimKind, ComponentName, Digest, Envelope, Origin, Revision,
+    Signature, SignerId, IN_TOTO,
 };
 use timber_verify::events::{self as store, v1, v2};
 use timber_verify::export::{chain_of, Document, Event, HEADS_DOMAIN};
@@ -209,16 +210,21 @@ fn apply_started(number: u64, index: &Digest) -> Event {
 
 /// The promotion of `stable` to `index` by `envelope`, as event `number`.
 fn promoted(number: u64, index: &Digest, envelope: &Envelope) -> Event {
+    promoted_in("acme/app", number, index, envelope)
+}
+
+/// [`promoted`], an event of the repository `of`.
+fn promoted_in(of: &str, number: u64, index: &Digest, envelope: &Envelope) -> Event {
     as_written(
         number,
         v1::Promoted {
             channel: v1::Channel("stable".into()),
             component: v1::Component("lib".into()),
             digest: v1::Digest(envelope.digest().to_string()),
-            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            envelope: v1::Envelope(envelope.to_string()),
             index: v1::Digest(index.to_string()),
             predecessor: None,
-            repository: v1::Repository("acme/app".into()),
+            repository: v1::Repository(of.into()),
         },
     )
 }
@@ -232,7 +238,7 @@ fn reported(number: u64, index: &Digest, envelope: &Envelope) -> Event {
             channel: v1::Channel("stable".into()),
             component: v1::Component("lib".into()),
             digest: v1::Digest(envelope.digest().to_string()),
-            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            envelope: v1::Envelope(envelope.to_string()),
             index: v1::Digest(index.to_string()),
             installation: v1::Installation("production".into()),
             repository: v1::Repository("acme/app".into()),
@@ -278,14 +284,14 @@ fn text(document: &Document) -> String {
 }
 
 /// The keys every case is made with, made in memory for one write.
-struct Keys {
+pub struct Keys {
     stage: ed25519_dalek::SigningKey,
     stranger: ed25519_dalek::SigningKey,
     ops: PrivateKey,
 }
 
 impl Keys {
-    fn new() -> Keys {
+    pub fn new() -> Keys {
         Keys {
             stage: stage_key(),
             stranger: stage_key(),
@@ -342,7 +348,7 @@ impl Keys {
 /// builds alike.
 fn public_good() -> Envelope {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../timber/tests/keyless/public_good_attestation.sigstore.json");
+        .join("../timber-command/tests/keyless/public_good_attestation.sigstore.json");
     let bundle: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     let dsse = &bundle["dsseEnvelope"];
     let decode = |field: &Value| STANDARD.decode(field.as_str().unwrap()).unwrap();
@@ -376,9 +382,94 @@ fn write_case(name: &str, documents: &[(&str, String)], trust: &str) {
     fs::write(case.join("answer.json"), answer).unwrap();
 }
 
+/// The case whose moves are of `acme/shop` before and after its claims have
+/// the names, and before and after it became `acme/store`: a move without the
+/// names and then one with them, each of which holds; one without them after
+/// that, and one of another repository, each of which fails; and one of the
+/// repository's new name, which holds.
+const NAMES: &str = "names-of-a-repository";
+
+/// [`NAMES`], written.
+pub fn write_names(keys: &Keys) {
+    let index = Digest::of(b"an index");
+    let at = |address: &str| Origin {
+        address: Address::parse(address),
+        branch: Some(Branch::new("main")),
+    };
+    let shop = at("https://github.com/acme/shop");
+    let store = at("https://github.com/acme/store");
+    let site = at("https://github.com/acme/site");
+    let moves = [
+        ("acme/shop", None),
+        ("acme/shop", Some(&shop)),
+        ("acme/shop", None),
+        ("acme/shop", Some(&site)),
+        ("acme/store", Some(&store)),
+    ];
+    let mut events = vec![apply_started(1, &index)];
+    for ((of, origin), at) in moves.into_iter().zip(0..) {
+        // Each at a moment of its own, so no two are one envelope.
+        let mut moved = claim(ClaimKind::Promotion, &index);
+        moved.body["at"] = json!(1_796_000_000 + at);
+        let moved = match origin {
+            Some(origin) => moved.naming(origin, Some(&ComponentName::new("lib"))),
+            None => moved,
+        };
+        let signed = host_signed(&moved, &keys.ops, "ops");
+        events.push(promoted_in(of, events.len() as u64 + 1, &index, &signed));
+    }
+    let size = events.len() as u64;
+    let named = document("timber_d1", "TimberStore", events, &[(size, &keys.stage)]);
+    write_case(
+        NAMES,
+        &[("timber_d1.json", text(&named))],
+        &keys.trust("", ""),
+    );
+}
+
+/// Each step of [`NAMES`]'s example, as its answer has it: those of a move
+/// without the names before one that has them, of one that names the event's
+/// repository, and of one that names its new name hold, and each other fails
+/// naming both repositories.
+#[test]
+fn names_of_each_step_are_its_events() {
+    let answer = fs::read_to_string(cases_folder().join(NAMES).join("answer.json")).unwrap();
+    let answer: Value = serde_json::from_str(&answer).unwrap();
+    let steps = &answer["value"]["stores"][0]["value"]["steps"]["checked"];
+    let steps: Vec<(u64, &str, &str)> = steps
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            (
+                step["event"].as_u64().unwrap(),
+                step["answer"].as_str().unwrap(),
+                step["why"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let answers: Vec<(u64, &str)> = steps.iter().map(|(at, is, _)| (*at, *is)).collect();
+    assert_eq!(
+        answers,
+        [
+            (2, "holds"),
+            (3, "holds"),
+            (4, "fails"),
+            (5, "fails"),
+            (6, "holds")
+        ]
+    );
+    assert!(steps[2].2.contains("names no repository"), "{}", steps[2].2);
+    for named in ["https://github.com/acme/site", "acme/shop"] {
+        assert!(steps[3].2.contains(named), "{}", steps[3].2);
+    }
+    assert_eq!(answer["value"]["holds"], false);
+}
+
 /// Every case, written again from keys made in memory now.
 fn write_every_case() {
     let keys = Keys::new();
+    write_names(&keys);
     let trust = keys.trust("", "");
 
     // An export that holds: timber's store and Boom's, every check holding.

@@ -339,7 +339,7 @@ The other fields may come from anyone:
 - `indexes`, each version's index, by digest;
 - `claims`, the claims of the versions.
 
-Each envelope is its canonical JSON in base64, as an export writes one,
+Each envelope is its own bytes in base64, as an export writes one,
 and each file and index is its bytes in base64.
 
 The check takes the policy from the newest policy record. Each record

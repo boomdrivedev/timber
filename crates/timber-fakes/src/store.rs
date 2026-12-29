@@ -15,6 +15,7 @@ use timber_seams::{
     Stores, Version, Why, BOUND, CACHE,
 };
 
+use crate::script::InText;
 use crate::{Fake, NOW, PROFILE};
 
 /// The fake store's operations, as its record and its faults name them.
@@ -183,7 +184,7 @@ impl Store for FakeStore {
     }
 
     fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
-        let given = json!({ "subject": subject, "attestation": attestation });
+        let given = json!({ "subject": subject, "attestation": attestation.to_string() });
         self.ask(
             StoreOp::Attach,
             given,
@@ -214,9 +215,10 @@ impl Store for FakeStore {
                 if !s.held.contains_key(digest) {
                     return Err(SeamError::absent(source, digest.to_string()));
                 }
-                Ok(s.attached.get(digest).cloned().unwrap_or_default())
+                Ok(InText(s.attached.get(digest).cloned().unwrap_or_default()))
             },
         )
+        .map(|InText(claims)| claims)
     }
 
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {

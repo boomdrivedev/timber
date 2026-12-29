@@ -49,10 +49,10 @@ use serde_json::{Map, Value};
 use timber_seams::domain::{Root, Tree};
 use timber_seams::keys::Place;
 use timber_seams::{
-    canonical, utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName,
-    Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope,
-    HeldReport, HeldReports, HeldSignedPolicies, InstallationAddress, InstallationName, NotesFrom,
-    Placed, PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
+    utc, utc_seconds, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check,
+    Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Envelope, HeldReport,
+    HeldReports, HeldSignedPolicies, InstallationAddress, InstallationName, NotesFrom, Placed,
+    PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
     SignerId, Source, StoreSync, SyncFailure, Team, Version, Why,
 };
@@ -1081,10 +1081,10 @@ fn keep_moment(path: &Path, at: u64) -> std::io::Result<()> {
     std::fs::rename(&beside, path)
 }
 
-/// An envelope as an event carries it: the base64 of its canonical JSON,
-/// the bytes whose SHA-256 is its digest.
+/// An envelope as an event carries it: its own bytes in base64, whose
+/// SHA-256 is its digest.
 pub(crate) fn encoded(envelope: &Envelope) -> String {
-    base64::engine::general_purpose::STANDARD.encode(canonical(envelope))
+    envelope.to_string()
 }
 
 /// The envelope a row carries, read back byte for byte and held to the
@@ -1115,7 +1115,7 @@ fn envelope_in(
             Digest::of(&bytes)
         ));
     }
-    serde_json::from_slice(&bytes).map_err(|e| format!("{what}: an envelope does not read: {e}"))
+    Envelope::read(&bytes).map_err(|e| format!("{what}: an envelope does not read: {e}"))
 }
 
 /// The digest in a row's column `column`.
@@ -2096,7 +2096,7 @@ mod tests {
             let chain = drive_store.chain(&beta).unwrap();
             assert_eq!(chain.claims, made);
             let canonicals = |envelopes: &[Envelope]| -> Vec<Vec<u8>> {
-                envelopes.iter().map(canonical).collect()
+                envelopes.iter().map(|e| e.written().to_vec()).collect()
             };
             assert_eq!(canonicals(&chain.claims), canonicals(&made));
             assert_eq!(drive_store.channels(), Ok(vec![beta]));

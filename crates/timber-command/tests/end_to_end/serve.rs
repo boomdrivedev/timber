@@ -765,7 +765,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         hello,
         json!({
             "hello": "timber",
-            "protocol": 13,
+            "protocol": 14,
             "version": "",
             "managed": false,
             "tree": "unknown",
@@ -929,7 +929,7 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
     assert_eq!(get(address, "/serving.json").0, 200);
     let said = json!({
         "hello": "timber",
-        "protocol": 13,
+        "protocol": 14,
         "version": "0.51.0",
         "managed": true,
         "tree": "unknown",
