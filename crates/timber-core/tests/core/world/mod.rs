@@ -7,19 +7,20 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use serde_json::json;
 use timber_core::{
     cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
     Publish, Published, RecordAsk, NOTES,
 };
-use timber_fakes::form::{ran, signed_by};
-use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
+use timber_fakes::form::{self, ran, run, signed_by};
+use timber_fakes::{FakeLanding, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
+    result_name, Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
     ComponentName, Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta,
-    Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Put, Range, Rendered, Report, Request, RequiredClaim, Requirement,
-    Response, Revision, Root, Seam, SeamResult, Seams, Signature, SignedAs, Signer, SignerId,
-    Source, Store, Upstream, Verdict, Version,
+    LandedResult, LandedResults, Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output,
+    OutputName, PackAt, Packed, Pin, Pinned, Projection, Put, RanCheck, Range, Rendered, Report,
+    Request, RequiredClaim, Requirement, Response, Revision, Root, Seam, SeamResult, Seams,
+    Signature, SignedAs, SignedResult, Signer, SignerId, Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -122,6 +123,26 @@ pub fn declarations_of(policy: &str) -> Declarations {
         undeclared()
     } else {
         panic!("the world knows no declarations of the policy {policy}")
+    }
+}
+
+/// The repository that the fakes are bound for, whose store holds no other
+/// address of it: what a check reads each claim for where a test asks it
+/// by itself.
+pub fn at_home() -> impl timber_core::names::Repository {
+    timber_verify::names::Own::of((
+        || Ok(Some(timber_fakes::address())),
+        || Ok(timber_seams::Taken::default()),
+    ))
+}
+
+/// A claim read for `repository` alone, whatever its component.
+pub fn read_for(
+    repository: &dyn timber_core::names::Repository,
+) -> timber_core::names::ReadFor<'_> {
+    timber_core::names::ReadFor {
+        repository,
+        component: None,
     }
 }
 
@@ -236,12 +257,12 @@ pub fn naming(
     match required {
         timber_seams::Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             ..
         } => timber_seams::Required::Channel {
             claims: claims.clone(),
-            bound_to: bound_to.clone(),
+            promotes_from: promotes_from.clone(),
             promoted_by: promoted_by.clone(),
             approvers: timber_seams::Approvers::NoneNamed(approvers),
         },
@@ -391,13 +412,80 @@ pub fn misspelled(
     }]
 }
 
+/// The system that every signed run of a test ran on.
+pub const SYSTEM: &str = "x86_64-linux";
+
+/// A pass of `check` at `build` that made `files`.
+pub fn passed(check: &str, build: &BuildId, files: &[Digest]) -> RanCheck {
+    RanCheck {
+        check: Check::new(check),
+        build: build.clone(),
+        outcome: Outcome::Pass,
+        files: files.to_vec(),
+    }
+}
+
+/// The bytes of a run of `checks` on [`SYSTEM`], signed by `signer`, as the
+/// fake landing reads them.
+pub fn signed_run(checks: &[RanCheck], signer: &str) -> Vec<u8> {
+    let results: Vec<_> = checks
+        .iter()
+        .map(|ran| json!({ "check": ran.check, "key": ran.build, "outcome": ran.outcome }))
+        .collect();
+    let statement = serde_json::to_vec(&run("a combination", SYSTEM, &results)).unwrap();
+    FakeLanding::written(&SignedResult {
+        envelope: signed_by(signer, statement),
+        system: SYSTEM.into(),
+        checks: checks.to_vec(),
+    })
+}
+
+/// `bytes` held in `store` as a signed result, and their digest.
+pub fn result_in(store: &FakeStore, bytes: &[u8]) -> Digest {
+    let digest = store.put_bytes(bytes).unwrap().digest;
+    store.name(&result_name(&digest), &digest, None).unwrap();
+    digest
+}
+
+/// `bytes` held in `store` as a file that `build` made, under the name of
+/// both, and their digest.
+pub fn file_in(store: &FakeStore, build: &BuildId, bytes: &str) -> Digest {
+    let digest = store.put_bytes(bytes.as_bytes()).unwrap().digest;
+    let name = timber_core::cache_name_at(build, &digest);
+    store.name(&name, &digest, None).unwrap();
+    digest
+}
+
+/// The line of a landing commit that names the result at `digest` for
+/// `check`.
+pub fn line(check: &str, digest: &Digest) -> LandedResult {
+    LandedResult {
+        check: Check::new(check),
+        system: SYSTEM.into(),
+        digest: digest.clone(),
+    }
+}
+
+/// `signer`, listed for the verdicts of `checks`.
+pub fn verdicts_by(signer: &str, checks: Vec<Check>) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(signer),
+        verified_by: format!("{signer}'s key"),
+        kinds: vec![ClaimKind::Verdict],
+        checks,
+        root: None,
+        machines: None,
+        installations: None,
+    }
+}
+
 impl World {
     /// `channel`'s approvers changed by the head and no signature over it
     /// held: the first policy at `start`, landed, whose policy for the
     /// channel is the one every revision answers, and at the head
     /// `required` naming `chuck` and `alice`, a member the fake signer
-    /// tells; a signature over the head is about its own digest and
-    /// `acme`'s file
+    /// tells; a signature over the head is about the digest that a version
+    /// published at it names
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     pub fn approvers_change(
         &self,
@@ -421,7 +509,7 @@ impl World {
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
-                policy: Digest::of(format!("the policy at {}", self.head).as_bytes()),
+                policy: timber_seams::SignedOver::nothing().policy,
                 roots: vec![],
                 members: vec![chuck(), alice()],
             },
@@ -443,6 +531,8 @@ impl World {
             revision: at.clone(),
             policy: over.policy,
             envelope: device.sign(&claim, &SignerId::new(signer)).unwrap(),
+            channels: vec![],
+            installations: vec![],
         }
     }
 
@@ -667,6 +757,48 @@ impl World {
             .collect()
     }
 
+    /// The landing of the head names `lines` as its signed results, whose
+    /// signer the policy lists as [`LANDING`] for each check they name.
+    pub fn names(&self, lines: &[LandedResult]) {
+        let named = LandedResults::Named(lines.to_vec());
+        self.fakes.landing.results(&self.head, named);
+        let checks = lines.iter().map(|line| line.check.clone()).collect();
+        self.fakes.policy.signers(&[verdicts_by(LANDING, checks)]);
+    }
+
+    /// A signed run of each of `outputs`' tasks held in `store` with the
+    /// file that each made, and the line that names it for each, in order.
+    pub fn results_in(&self, store: &FakeStore, outputs: &[&str]) -> Vec<LandedResult> {
+        outputs
+            .iter()
+            .map(|o| {
+                let build = build_of(o, &self.head);
+                let file = file_in(store, &build, &format!("the archive of {build}"));
+                let task = format!("{o}:make");
+                let bytes = signed_run(&[passed(&task, &build, &[file])], LANDING);
+                line(&task, &result_in(store, &bytes))
+            })
+            .collect()
+    }
+
+    /// Each of `outputs`' tasks passed at `revision` as
+    /// [`tasks_passed`](World::tasks_passed) has it, and the store holds its
+    /// cache entry, so a publish there takes each under a policy that lists a
+    /// signer of results.
+    pub fn made_at(&self, revision: &Revision, outputs: &[&str]) {
+        for o in outputs {
+            let build = build_of(o, revision);
+            let task = format!("{o}:make");
+            for verdict in verdict_at(revision, &[(&task, Outcome::Pass)], &build, MAKER) {
+                self.fakes.landing.verdict(revision, verdict);
+            }
+            let bytes = format!("the archive of {build}");
+            let digest = self.fakes.store.put_bytes(bytes.as_bytes()).unwrap().digest;
+            let name = cache_name(&build);
+            self.fakes.store.name(&name, &digest, None).unwrap();
+        }
+    }
+
     /// The cache entry of each of `outputs`' build identities at the head
     /// held in the store under `cache/<build identity>`, as a check job's
     /// push before the landing leaves it
@@ -776,7 +908,7 @@ pub fn resolved_since(store: &FakeStore, since: usize) -> Vec<String> {
 }
 
 /// A store that puts as its fake does, but an index with no artifact of
-/// the notes' ecosystem, as a publisher before notes put it.
+/// the notes' ecosystem, as a publisher that names none put it.
 pub struct BeforeNotes(pub FakeStore);
 
 impl Store for BeforeNotes {
@@ -814,6 +946,9 @@ impl Store for BeforeNotes {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.0.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.0.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
@@ -829,14 +964,14 @@ impl Store for BeforeNotes {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.0.remove_cache_entry(build, at)
+        self.0.remove_cache_entry(build, listed)
     }
 }
 
 /// A store that holds as its fake does but drops each link attached to
-/// it, as a store a publish before links left holds none.
+/// it, as a store that a publish with no link left.
 pub struct BeforeLinks(pub FakeStore);
 
 impl Store for BeforeLinks {
@@ -871,6 +1006,9 @@ impl Store for BeforeLinks {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.0.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.0.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
@@ -886,13 +1024,13 @@ impl Store for BeforeLinks {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.0.remove_cache_entry(build, at)
+        self.0.remove_cache_entry(build, listed)
     }
 }
 
-/// `world`'s `lib` published by a publisher before links: its index
+/// `world`'s `lib` published by a publisher that signs no link: its index
 /// carries no link, whatever its publish recorded.
 pub fn published_before_links(world: &World) -> Published {
     let history = world.history();
@@ -902,7 +1040,7 @@ pub fn published_before_links(world: &World) -> Published {
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// `world`'s `lib` published by a publisher before notes: its index names
+/// `world`'s `lib` published by a publisher that makes no notes: its index names
 /// the two outputs' artifacts and no notes, and its publish recorded
 /// through the drive store names no notes' commits, as that publisher recorded
 /// it.
@@ -915,7 +1053,7 @@ pub fn published_before_notes(world: &World) -> Published {
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// The drive store of a publisher before notes: each publish recorded naming
+/// The drive store of a publisher that makes no notes: each publish recorded naming
 /// no notes' commits.
 struct NoNotes(timber_fakes::FakeDriveStore);
 
@@ -1009,5 +1147,128 @@ pub fn required_check(check: &str) -> RequiredClaim {
             machines: None,
         }],
         asked_of: AskedOf::Version,
+    }
+}
+
+/// The address of the repository that the fakes are bound for.
+pub const APP: &str = "https://github.com/acme/app";
+
+/// The address of another repository, whose policy lists the same signers.
+pub const SITE: &str = "https://github.com/acme/site";
+
+impl World {
+    /// The checkout's repository is at `address` from now, none for one with
+    /// no address, and so is that of each claim that a test leaves unnamed.
+    pub fn is_at(&self, address: Option<&str>) {
+        let address = address.map(|at| timber_seams::Address::parse(at).unwrap());
+        self.fakes.roots.set_address(address.clone());
+        self.fakes.signer.at(address);
+    }
+
+    /// How often the drive store was asked for the addresses that it holds.
+    pub fn takens_asked(&self) -> usize {
+        let calls = self.fakes.drive_store.calls();
+        let taken = |c: &&timber_fakes::Call<timber_fakes::DriveStoreOp>| {
+            c.op == timber_fakes::DriveStoreOp::Taken
+        };
+        calls.iter().filter(taken).count()
+    }
+}
+
+/// `claim` with the repository that the fakes are bound for, as every claim
+/// that timber signs names one.
+pub fn at_app(claim: Claim) -> Claim {
+    let origin = timber_seams::Origin {
+        address: Some(timber_fakes::address()),
+        branch: None,
+    };
+    claim.naming(&origin, None)
+}
+
+/// timber's build record of `artifact`, an output made at `revision` from
+/// the build `b7e1`, which names no check that made it and carries nothing.
+pub fn build_record(artifact: &Digest, revision: &Revision) -> Claim {
+    let provenance = timber_core::provenance::Provenance {
+        output: OutputName::new("site"),
+        ecosystem: Ecosystem::new("file"),
+        name: timber_seams::EcosystemName::new("site"),
+        version: Version::new("0.2.0"),
+        outcome: Outcome::Pass,
+        made_by: None,
+        executor: None,
+        carried: vec![],
+    };
+    provenance.claim(artifact.clone(), revision.clone(), BuildId::new("b7e1"))
+}
+
+/// The revision that the index `subject` names, the world's head for an
+/// artifact.
+fn made_at(world: &World, subject: &Digest) -> Revision {
+    match world.fakes.store.read(subject) {
+        Ok(Held::Manifest(Manifest::Index(meta))) => meta.revision().cloned(),
+        _ => None,
+    }
+    .unwrap_or_else(|| world.head.clone())
+}
+
+/// `claim` signed by `signer` on a device of its own and attached to what it
+/// is about.
+pub fn attached(world: &World, signer: &str, claim: &Claim) {
+    let (device, id) = (FakeSigner::new(), SignerId::new(signer));
+    device.hold(&id);
+    let envelope = device.sign(claim, &id).unwrap();
+    world.fakes.store.attach(&claim.subject, &envelope).unwrap();
+}
+
+/// A test of `subject` that passed, attached as `signer` signs it.
+pub fn tested_by(world: &World, subject: &Digest, signer: &str) {
+    let claim = form::tested(subject.clone(), made_at(world, subject));
+    attached(world, signer, &claim);
+}
+
+/// A rebuild of `subject`, whose digest came out the same where `matched`,
+/// attached as `signer` signs it.
+pub fn rebuilt_by(world: &World, subject: &Digest, signer: &str, matched: bool) {
+    let revision = made_at(world, subject);
+    let body = timber_seams::catalogue::rebuild(&timber_seams::catalogue::Rebuild {
+        revision: revision.clone(),
+        build: None,
+        matched,
+        at: timber_fakes::NOW,
+        artifact: "pkg:generic/lib@0.2.0".into(),
+        provenances: vec![],
+    });
+    let claim = Claim {
+        subject: subject.clone(),
+        kind: ClaimKind::Rebuild,
+        revision,
+        build: None,
+        body,
+    };
+    attached(world, signer, &claim);
+}
+
+/// The claim over whose names `answer` is a refusal.
+pub fn misnamed<T: std::fmt::Debug>(answer: SeamResult<T>) -> timber_seams::MisnamedClaim {
+    use timber_seams::{SeamError, Unbuilt, Why};
+    let refused = match answer {
+        Err(SeamError::Refused(refused)) => refused,
+        other => panic!("answered {other:?}, not a refusal"),
+    };
+    match refused.why {
+        Why::Misnamed(claim)
+        | Why::BuildRecord {
+            why: Unbuilt::Misnamed(claim),
+            ..
+        } => claim,
+        other => panic!("refused over no names: {other:?}"),
+    }
+}
+
+/// That a claim names [`SITE`] and is read for [`APP`].
+pub fn of_site() -> timber_seams::Misnamed {
+    timber_seams::Misnamed::Repository {
+        named: timber_seams::Address::parse(SITE).unwrap(),
+        read_for: APP.into(),
     }
 }

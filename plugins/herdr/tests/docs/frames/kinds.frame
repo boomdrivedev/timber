@@ -1,16 +1,17 @@
 timber · 6 repositories · as of 2026-10-26T07:35:00Z
 
   [1] agentplot/alpha  app beta 1.2.0 · app stable refused · app edge empty · app nightly absent · app canary unreadable
-      app stable: refused — the drive store (drive, timber_local) refused: fork: predecessor sha256:bbbbbbbbbbbb, claims sha256:cccccccccccc, sha256:dddddddddddd
+      app stable: refused — the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor
         error: two claims name one predecessor
          see the drive store's [31mlog[0m
       app nightly: absent — the drive store (drive, timber_local) holds no chain of app/nightly
       app canary: unreadable — the drive store (drive, timber_local) could not read chain of app/canary
         fatal: unable to access 'origin': Could not resolve host
       installations: 3 running what they should · 1 behind · 1 waiting on a person · 0 cannot be read
-  [2] agentplot/beta   refused — the landing (branch, origin) refused: not landed as fetched: branch main, revision eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee, fetched 2026-10-26T07:34:10Z
+  [2] agentplot/beta   refused — the landing (branch, origin) refused: main had not landed eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee as last fetched 2026-10-26T07:34:10Z; ask again once the landing's remote answers
         ssh: connect to host example.com port 22: Connection refused
-      installations: absent — the target (unread) holds no installation of agentplot/beta
+      installations: absent — the policy (bound) holds no installation of agentplot/beta
+        next: timber policy
   [3] agentplot/gamma  no channel declared
       installations: unreadable — the target (kubernetes, prod) could not read the installations of agentplot/gamma
         Unauthorized

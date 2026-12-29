@@ -196,6 +196,17 @@ landing itself.
 - **WHEN** the fake landing is made unreachable before it answered anything, and landed and verdicts-of are asked
 - **THEN** both answer unreadable with the words it was made unreachable with
 
+### Requirement: The fake landing is cut off and reached again
+
+A test SHALL be able to make the fake landing unreachable after its next
+answer of one operation, as a remote that fails between two reads of one
+act, and to make it reachable again (77).
+
+#### Scenario: Cut off between two reads
+
+- **WHEN** the fake landing is to be unreachable after it answers newest, newest and then verdicts-of are asked, it is made reachable, and verdicts-of is asked again
+- **THEN** newest is read from the landing itself, the first verdicts from the copy, and the second from the landing itself
+
 ### Requirement: The fake projection serves its layouts
 
 The fake projection SHALL serve a layout it rendered: a request whose
@@ -644,16 +655,16 @@ set that may claim one, where the test set none (C.10).
 ### Requirement: The fake build restores what a test scripts
 
 The fake build SHALL answer restore of an output at a revision, given a
-build identity, with that build identity, a pass and the files the test
+cache entry, with its build identity, a pass and the files the test
 scripted the output as leaving at the revision, and absent naming the
 output where the test scripted none; it SHALL record each asking with
-the revision, the output, its task and the build identity, and build
-nothing.
+the revision, the output, its task and the entry's build identity and
+digest, and build nothing.
 
 #### Scenario: An output scripted
 
-- **WHEN** a test scripts `site` as leaving `dist/site` at a revision, and the core asks the fake build to restore `site` there with the build identity `b7e1`
-- **THEN** the answer is `b7e1`, a pass and `dist/site`, and the fake's record holds one restore naming the revision, `site`, its task and `b7e1`
+- **WHEN** a test scripts `site` as leaving `dist/site` at a revision, and the core asks the fake build to restore `site` there with an entry of the build identity `b7e1`
+- **THEN** the answer is `b7e1`, a pass and `dist/site`, and the fake's record holds one restore naming the revision, `site`, its task, `b7e1` and the entry's digest
 
 #### Scenario: An output not scripted
 
@@ -670,6 +681,18 @@ record each call and let a test script its answer unreadable.
 
 - **WHEN** a test sets `ac1f56638787cfcb935fb41984584ae95ca201f5` as timber's action's commit, and an apply reads the policy
 - **THEN** the fake policy answers that commit, and its calls name the revision
+
+### Requirement: The fake landing answers each branch's newest landing
+
+The fake landing SHALL answer newest with each branch a test landed on,
+at the revision it landed there last, and SHALL forget a branch a test
+deletes, so newest no longer answers it. Once unreachable, it SHALL
+answer newest from its copy as it answers landed (77, C.5).
+
+#### Scenario: Landed twice and deleted
+
+- **WHEN** a test lands `r1` and then `r2` on `main` and `r3` on `bolt/x`, then deletes `bolt/x`, and newest is asked
+- **THEN** the fake answers `main` at `r2` alone, read from the landing itself
 
 ### Requirement: The fake landing answers scripted results at a revision
 
@@ -795,6 +818,23 @@ set.
 
 - **WHEN** a test sets one unknown key at a revision and none at another
 - **THEN** the channels of the first are unreadable naming the key, those of the first as of an older revision are answered, and the second is answered in both ways
+
+### Requirement: The fake landing names the results a test sets
+
+The fake landing SHALL answer the results, the empty set or the earlier
+landing that a test sets for a revision, read a result in a form of its own that a test
+writes, and give a command that names the branch, the revision and the
+check, and SHALL record each asking.
+
+#### Scenario: A result set
+
+- **WHEN** a test sets a result of `app:build` for a revision, and the landing is asked for the revision's results
+- **THEN** it answers that result, and the record has the asking
+
+#### Scenario: Nothing set
+
+- **WHEN** a test sets none
+- **THEN** the answer is that no landing says anything of results
 
 ### Requirement: The fake landing answers scripted asks
 
@@ -1032,13 +1072,14 @@ run still sees its policy's move refused as made in no run.
 ### Requirement: The fake landing names the signed results a test scripts
 
 A test SHALL be able to script the signed results that a landed revision's
-commit names, each by its check, its system and its digest. Landed SHALL
-answer them for that revision, as last fetched too, and none for any other.
+commit names, each by its check, its system and its digest, and a signed
+result that the fake reads back from its envelope's own bytes. Results-of
+SHALL answer the first for that revision alone.
 
 #### Scenario: A landing scripted with a result
 
-- **WHEN** a test lands `7b0e3d9` on `main` naming a result of `site:release`, and landed is asked of it, from the source and then as last fetched
-- **THEN** both answers name that result
+- **WHEN** a test lands `7b0e3d9` on `main` naming a result of `site:release`, and results-of is asked of it and of the landing before it
+- **THEN** the first answer names that result, and the second says nothing of any
 
 ### Requirement: The fake drive store answers its tree
 
@@ -1073,3 +1114,43 @@ among the entries in order.
 
 - **WHEN** a test appends a machine's key event and then a store's head to the fake ledger
 - **THEN** entries answers both in order, the head with its checkpoint as appended
+
+### Requirement: The fake store lists signed results as the stores do
+
+The fake store SHALL list each name under `cache/runs/` among its cache
+entries, as `runs/` and the rest of the name, SHALL remove an entry only at
+the digest and the moment given, and SHALL let a test read the moment that
+each name under `cache/` was made at.
+
+#### Scenario: A result beside an entry
+
+- **WHEN** a signed result and a build's entry are named in the fake store
+- **THEN** the listing has both, and the result's moment is the fake's clock
+
+#### Scenario: An entry pushed again
+
+- **WHEN** an entry is listed, named again after the clock moved, and removed as it was listed
+- **THEN** the removal is refused naming the later moment
+
+### Requirement: The fake landing answers the recent landings that a test dates
+
+The fake landing SHALL let a test give a landing a date, or none that can be
+read, and lines that cannot be read, and say that a branch or a tag still
+reaches it after its branch is deleted, and SHALL answer the recent landings
+by that. It SHALL let a test make the clone one
+that is not whole, and refuse the question then.
+
+#### Scenario: A dated landing of a deleted branch
+
+- **WHEN** a test dates a landing of `bolt/x` that names a result, deletes `bolt/x`, and says that the landing is still reached
+- **THEN** the landing is answered for a moment before its date, and not for one after it
+
+#### Scenario: A landing with no date and one with a line
+
+- **WHEN** a test gives one landing no date that can be read, and another, of the branch asked about, a line that cannot be read
+- **THEN** both are answered, the first last and with no date, the second with its line and as the branch's
+
+#### Scenario: A clone that is not whole
+
+- **WHEN** a test says that the clone is shallow
+- **THEN** the recent landings are refused, and the newest landings are answered as before

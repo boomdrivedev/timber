@@ -45,8 +45,9 @@ index, or that it is empty (31, 101).
 Beside a channel's version, status SHALL show every promotion of its
 chain, newest first, each with the version and index it moved to and
 from (none for the first), its claim's digest and its predecessor's,
-who asked, or for a person's move that names no one the fingerprint of
-the key that its signature carries, the policy revision it was judged
+who asked, which is the signer that its envelope names or, for a person's
+move, the fingerprint of the key that its signature carries, the policy
+revision it was judged
 under with the claims that satisfied it, and when (33, 105). Status
 SHALL reach no signer and no ledger to show it.
 
@@ -57,13 +58,13 @@ SHALL reach no signer and no ledger to show it.
 
 #### Scenario: A member's move
 
-- **WHEN** the head of `stable`'s chain is a person's move whose body names no one who asked, and whose signature carries the key `SHA256:q1Zr…`
+- **WHEN** the head of `stable`'s chain is a person's move whose signature carries the key `SHA256:q1Zr…`
 - **THEN** status shows that promotion signed with `SHA256:q1Zr…`, and neither a signer profile nor the keys' seam is asked anything
 
 ### Requirement: Every reader gets one answer as of when it read
 
-Status SHALL say when it asked, in seconds since the Unix epoch and as
-a person reads a time in UTC, and every reader of one drive's store
+Status SHALL say when it asked, as a time in UTC, `asked_at` in its JSON,
+and every reader of one drive's store
 SHALL see one version per channel (36). Where the drive store answers a
 chain as last read, status SHALL show that chain, saying when it was
 read and carrying the store's own words verbatim, and SHALL never show
@@ -77,7 +78,7 @@ it as refused or as empty (36, 60, 61).
 #### Scenario: The ledger's remote cannot be reached
 
 - **WHEN** the landing answers the branch's head landed, and the drive store answers a chain as last read at a moment with its sync's words
-- **THEN** the channel is shown at the version of the chain as last read, with that moment and those words, and nothing is shown refused
+- **THEN** the channel is shown at the version of the chain as last read, with that moment, `read_at` in the JSON, and those words, and nothing is shown refused
 
 #### Scenario: The landing cannot be read
 
@@ -158,8 +159,7 @@ or the installations' part's own answer where it gives no counts (132,
 
 The channels' part of status SHALL say how the landing of the branch's
 head was read: from the landing itself, or from the host's copy as last
-fetched, with when it was fetched, as seconds since the Unix epoch and
-as a person reads a time in UTC, and the remote's words verbatim; the
+fetched, with when it was fetched, as a time in UTC, and the remote's words verbatim; the
 channels SHALL then be shown as for a landing read from its remote, on
 the command line, in its JSON and on the host's page alike (36, 56, 57,
 60, 77).

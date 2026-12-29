@@ -1,16 +1,18 @@
 {
-  "answer": "refused",
-  "refused": {
+  "error": {
+    "kind": "refused",
+    "message": "the policy (policy records) refused: the store named the bytes sha256:02206781f10e6c71c852130707b1ddb8cd53b82576c39140daa8405e72d7113b, and their digest is sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f\nthey are given as .config/timber.toml at 0000000000000000000000000000000000000001, sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
+    "next": [],
     "source": {
       "seam": "policy",
       "profile": "policy records"
     },
     "why": {
       "other_bytes": {
-        "expected": "sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f",
-        "answered": "sha256:eca27c899b6bf86bf19f359191f18b6258a8e113c4a03347bc3e61a40d418b97"
+        "expected": "sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
+        "answered": "sha256:02206781f10e6c71c852130707b1ddb8cd53b82576c39140daa8405e72d7113b"
       }
     },
-    "said": "they are given as .config/timber.toml at 0000000000000000000000000000000000000001, sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f"
+    "said": "they are given as .config/timber.toml at 0000000000000000000000000000000000000001, sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f"
   }
 }

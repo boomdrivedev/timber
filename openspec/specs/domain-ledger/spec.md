@@ -12,36 +12,52 @@ leaf.
 
 The ledger SHALL take the `ledger` schema that Boomdrive Cloud defines
 and publishes, `stores/ledger/` of the commit of `boomdrivedev/schemas`
-that the shell pins for it and names in `TIMBER_LEDGER_SCHEMAS`, and
+that the shell pins and names in `TIMBER_PUBLISHED_SCHEMAS`, and
 timber's repository SHALL hold no schema of the ledger
 (`each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published`,
 `timbers-ledger-is-one-object-for-each-account`).
 
 #### Scenario: The schema's one copy
 
-- **WHEN** the repository's tree and the shell's `TIMBER_LEDGER_SCHEMAS` are read
+- **WHEN** the repository's tree and the shell's `TIMBER_PUBLISHED_SCHEMAS` are read
 - **THEN** the variable names the pinned commit's folder, whose `stores/ledger/` holds the schema, and the tree holds no schema of the ledger
 
-### Requirement: The owner's entries are version 4 of the ledger
+### Requirement: The owner's entries hold a security key or a plain SSH key
 
-timber SHALL write each entry of an owner's key as version 4 of the
-ledger's schema names it, `v4.LocalDomainMade`,
-`v4.LocalOwnerKeyRegistered` and `v4.LocalOwnerKeyRevoked`, whose key is
-a security key or a plain SSH key. It SHALL read the entries of the same
-names in version 2 as the same key events, so a domain made before keeps
-its digest and its keys
+timber SHALL write each entry of an owner's key as `v1.LocalDomainMade`,
+`v1.LocalOwnerKeyRegistered` or `v1.LocalOwnerKeyRevoked`, whose key is
+a security key or a plain SSH key
 (`timbers-ledger-is-one-object-for-each-account`,
 `timbers-key-store-decides-which-key-signs`).
 
 #### Scenario: A plain key in the ledger
 
 - **WHEN** `timber init --key <file>` makes a domain, the file's public half an `ssh-ed25519` key
-- **THEN** entry 1 of `ledger_local` is a `v4.LocalDomainMade` that holds that key
+- **THEN** entry 1 of `ledger_local` is a `v1.LocalDomainMade` that holds that key
 
-#### Scenario: A domain of version 2
+### Requirement: The ledger has one version
 
-- **WHEN** `ledger_local` holds a `v2.LocalDomainMade` at entry 1, and it is read
-- **THEN** the entry reads as the domain's first entry, with its key and its signature as written
+timber SHALL read and write each event of the ledger in the schema's one
+version, and SHALL refuse a ledger that holds an event the schema does not
+name
+(`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
+
+#### Scenario: An event of another version
+
+- **WHEN** `ledger_local` holds a `v4.LocalDomainMade` at entry 1, and it is read
+- **THEN** the ledger is unreadable, naming entry 1 and the event
+
+### Requirement: An event says who stands for it in one field
+
+The ledger's commit SHALL refuse an event that lacks the field that says who
+stands for it, `vouchedBy`, `givenBy`, `writtenBy` or `removedBy`, one whose
+kind is none, one that lacks a property of its kind, and one that holds a
+property that its kind lacks.
+
+#### Scenario: Two kinds mixed
+
+- **WHEN** a `v1.HeadWritten` whose `writtenBy` is the kind `cloud` with a `host` is committed
+- **THEN** the commit is refused, and the store takes nothing of it
 
 ### Requirement: The ledger's committed Rust is what weir writes from the pinned schema
 
@@ -58,8 +74,8 @@ tree (`each-stores-events-have-one-schema-and-one-generator`).
 
 #### Scenario: No pinned set
 
-- **WHEN** the check runs with `TIMBER_LEDGER_SCHEMAS` unset
-- **THEN** the task fails naming `TIMBER_LEDGER_SCHEMAS`
+- **WHEN** the check runs with `TIMBER_PUBLISHED_SCHEMAS` unset
+- **THEN** the task fails naming `TIMBER_PUBLISHED_SCHEMAS`
 
 ### Requirement: The local domain's ledger is the store ledger_local
 
@@ -212,9 +228,17 @@ the store's own tree (`act-standing`).
 ### Requirement: A store's head is a v1.HeadWritten of the ledger
 
 timber SHALL write a store's head into `ledger_local` as the published
-`v1.HeadWritten`, each field as the head holds it, and SHALL read each
-`v1.HeadWritten` it holds back as that head, its checkpoint byte for
-byte (`a-local-trust-domains-ledger-takes-the-clouds-one-ledger-schema`).
+`v1.HeadWritten`, each field as the head holds it and its `writtenBy` the
+host, and SHALL read each `v1.HeadWritten` that a host wrote back as that
+head, its checkpoint byte for byte
+(`a-local-trust-domains-ledger-takes-the-clouds-one-ledger-schema`). The
+ledger SHALL refuse a head whose `writtenBy` is the cloud, and one that it
+holds already SHALL count for nothing and refuse nothing.
+
+#### Scenario: A head by the cloud
+
+- **WHEN** a `v1.HeadWritten` whose `writtenBy` is the cloud is committed to `ledger_local`
+- **THEN** the commit is refused naming `/writtenBy/is`
 
 #### Scenario: A head written and read again
 

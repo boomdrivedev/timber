@@ -1,13 +1,15 @@
 {
-  "answer": "refused",
-  "refused": {
+  "error": {
+    "kind": "refused",
+    "message": "the policy (policy records) refused: the policy record sha256:750737de966ac88507d11ed5e7c3bd9079609599670526dd8b9ac8fdf14e86bf was made in a run on dev at 0000000000000000000000000000000000000001, and a policy record counts only made in a run on main",
+    "next": [],
     "source": {
       "seam": "policy",
       "profile": "policy records"
     },
     "why": {
       "record_run": {
-        "record": "sha256:b02548f1489ecf069774170b3355d3d122b8525875027d94a0d6ccb23580e703",
+        "record": "sha256:750737de966ac88507d11ed5e7c3bd9079609599670526dd8b9ac8fdf14e86bf",
         "branch": "main",
         "ran": {
           "branch": "dev",

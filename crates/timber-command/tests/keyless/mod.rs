@@ -525,6 +525,34 @@ impl StandIn {
         ]
     }
 
+    /// `statement` signed by the job's run as `signer`, as sluice signs a
+    /// pool's run: the envelope's bytes, its signature's material the
+    /// certificate and the log's entry.
+    pub fn signs(&self, statement: &[u8], signer: &str) -> Vec<u8> {
+        let token = self.job().identity_token("sigstore").unwrap();
+        let token = sigstore_sign::oidc::IdentityToken::from_jwt(&token).unwrap();
+        let services = sigstore_sign::SigningServices::new(&*self.address, &*self.address);
+        let context = sigstore_sign::SigningContext::new(services);
+        let bundle = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(context.signer(token).sign_raw_statement(statement))
+            .unwrap();
+        let bundle: Value = serde_json::from_str(&bundle.to_json().unwrap()).unwrap();
+        let envelope = &bundle["dsseEnvelope"];
+        serde_json::to_vec(&json!({
+            "payload": envelope["payload"],
+            "payloadType": envelope["payloadType"],
+            "signatures": [{
+                "material": bundle["verificationMaterial"],
+                "sig": envelope["signatures"][0]["sig"],
+                "signer": signer,
+            }],
+        }))
+        .unwrap()
+    }
+
     /// The identity a run of the job on `reference` signs as.
     pub fn identity_on(reference: &str) -> String {
         format!("https://github.com/{WORKFLOW}@{reference}")

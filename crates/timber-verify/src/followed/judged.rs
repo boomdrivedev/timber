@@ -13,11 +13,13 @@ use timber_seams::{
 
 use super::order::{Given, Link};
 use super::policy::Newest;
+use super::reader::Reader;
 use super::{bytes_of, Records};
 use crate::check::{self, Found, Head};
 use crate::checking::{Bound, Chains, Checking, Versions};
 use crate::index;
 use crate::landed::policy_at;
+use crate::names::{self, ReadFor};
 
 /// What every move is judged by, and each move's answer once it is judged.
 pub(super) struct Judge<'a> {
@@ -29,6 +31,8 @@ pub(super) struct Judge<'a> {
     policy: &'a Newest,
     channels: &'a [DeclaredChannel],
     given: &'a Given<'a>,
+    /// The repository that each claim given is read for.
+    reader: Reader,
     signers: &'a [Box<dyn Signer>],
     judged: RefCell<BTreeMap<Digest, SeamResult<Vec<Digest>>>>,
 }
@@ -54,7 +58,7 @@ impl<'a> Judge<'a> {
         channels: &'a [DeclaredChannel],
         given: &'a Given<'a>,
         signers: &'a [Box<dyn Signer>],
-    ) -> Judge<'a> {
+    ) -> SeamResult<Judge<'a>> {
         let by_digest: BTreeMap<Digest, &Envelope> =
             records.claims.iter().map(|e| (e.digest(), e)).collect();
         let mut claims: BTreeMap<Digest, Vec<&Envelope>> = BTreeMap::new();
@@ -63,15 +67,16 @@ impl<'a> Judge<'a> {
                 claims.entry(claim.subject).or_default().push(envelope);
             }
         }
-        Judge {
+        Ok(Judge {
             records,
             claims,
             policy,
             channels,
             given,
+            reader: Reader::of_moves(&records.repository, &drive_store(), channels, given)?,
             signers,
             judged: RefCell::default(),
-        }
+        })
     }
 
     /// The claims that met the policy for `link`, a move of `listed`, or
@@ -80,7 +85,9 @@ impl<'a> Judge<'a> {
         if let Some(answer) = self.judged.borrow().get(&link.digest) {
             return answer.clone();
         }
-        let answer = self.judge(listed, link);
+        let answer = self
+            .judge(listed, link)
+            .map_err(|not| self.reader.for_want_of_a_head(not));
         self.judged
             .borrow_mut()
             .insert(link.digest.clone(), answer.clone());
@@ -91,10 +98,12 @@ impl<'a> Judge<'a> {
     /// a person's refused [`Why::NoSignedHead`], since whose approval
     /// counts rests on every signed policy that the publisher holds; the
     /// move before it given, refused [`Why::NoPredecessor`] otherwise; its
-    /// signer one that the channel's policy names; and then the check of a
+    /// signer one that the channel's policy names; the repository and the
+    /// component that it names the reader's own ([`Reader`]); and then the
+    /// check of a
     /// chain's head that an apply asks ([`check::head`]), its version's
     /// revision the one that its index names, or that the claim names for
-    /// an index published before indexes named one.
+    /// an index that names none.
     fn judge(&self, listed: &DeclaredChannel, link: &Link<'_>) -> SeamResult<Vec<Digest>> {
         let Link {
             digest,
@@ -103,7 +112,7 @@ impl<'a> Judge<'a> {
             revision,
             before,
         } = link;
-        if check::kind(envelope, promotion)? == Asker::Person {
+        if promotion.asker == Asker::Person {
             return Err(no_signed_head(format!("the person's move {digest}")));
         }
         let before = before.as_ref().map_err(|missing| {
@@ -122,11 +131,17 @@ impl<'a> Judge<'a> {
         let (asker, made) =
             check::signed(self.signers, listed, &required, envelope, promotion, None)?;
         let index = &promotion.to.index;
+        let read_for = ReadFor {
+            repository: &self.reader,
+            component: Some(&listed.channel.component_name()),
+        };
+        names::held(envelope, &read_for)?;
         let of = Of { judge: self, index };
         check::head(
             &Checking {
                 versions: &of,
                 chains: &of,
+                repository: &self.reader,
                 bound: &of,
                 policy: &self.policy.policy,
                 signers: self.signers,
@@ -163,16 +178,16 @@ impl<'a> Judge<'a> {
         let SeamError::Refused(mut refused) = not else {
             return not;
         };
-        if let Why::NeverHeld { bound_to, .. } = &refused.why {
+        if let Why::NeverHeld { promotes_from, .. } = &refused.why {
             let why: Vec<String> = self
-                .moves_to(bound_to, index)
+                .moves_to(promotes_from, index)
                 .filter_map(|(listed, link)| {
                     let not = self.counted(listed, link).err()?;
                     Some(format!("its move {} does not count: {not}", link.digest))
                 })
                 .collect();
             refused.said = Some(if why.is_empty() {
-                format!("no move of {bound_to} to {index} is given")
+                format!("no move of {promotes_from} to {index} is given")
             } else {
                 why.join("; ")
             });

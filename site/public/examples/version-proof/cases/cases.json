@@ -1,0 +1,74 @@
+{
+  "reader": {
+    "policy": "policy.toml",
+    "repository": "https://github.com/acme/shop",
+    "component": "shop",
+    "channel": "beta"
+  },
+  "cases": [
+    {
+      "case": "one-file",
+      "proof": "one-file.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": null,
+      "timber": "not_checked"
+    },
+    {
+      "case": "going-back",
+      "proof": "going-back.json",
+      "sigstore": null,
+      "from": "sha256:8b335c6872d81da9ff54dcf7692da157dcb0db59e88ee02276c8a1ade86d7a68",
+      "wrong": null,
+      "timber": "not_checked"
+    },
+    {
+      "case": "wrong-key",
+      "proof": "wrong-key.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "the move names host as its signer, and another key signed it",
+      "timber": "refused"
+    },
+    {
+      "case": "another-repository",
+      "proof": "another-repository.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "host signed the build record and the move for https://github.com/acme/site",
+      "timber": "refused"
+    },
+    {
+      "case": "a-gap-in-the-moves",
+      "proof": "a-gap-in-the-moves.json",
+      "sigstore": null,
+      "from": "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc",
+      "wrong": "the move to 1.1.0 was taken out, and the move to 1.2.0 names it",
+      "timber": "refused"
+    },
+    {
+      "case": "a-changed-index",
+      "proof": "a-changed-index.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "one byte of the index was changed, so its digest is another",
+      "timber": "refused"
+    },
+    {
+      "case": "an-old-file-again",
+      "proof": "one-file.json",
+      "sigstore": null,
+      "from": "sha256:8b335c6872d81da9ff54dcf7692da157dcb0db59e88ee02276c8a1ade86d7a68",
+      "wrong": "the proof of 1.0.0 is given again where 1.1.0 runs, and no move goes back",
+      "timber": "refused"
+    },
+    {
+      "case": "signed-by-a-workflow",
+      "proof": "signed-by-a-workflow.json",
+      "sigstore": "sigstore.json",
+      "from": null,
+      "wrong": null,
+      "timber": "counts"
+    }
+  ]
+}

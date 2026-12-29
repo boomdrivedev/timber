@@ -176,7 +176,7 @@ an entry another host made while the build's tool is out of reach.
 
 #### Scenario: An output restored with no tool
 
-- **WHEN** a revision's output is made on the second host the rig gives, its entry is rendered on the rig's host, the build's tool is put out of reach, and restore is asked of the output with the build identity the second host reported
+- **WHEN** a revision's output is made on the second host the rig gives, its entry is rendered on the rig's host, the build's tool is put out of reach, and restore is asked of the output with that entry
 - **THEN** the answer names that build identity, a pass and where the output's files are
 
 #### Scenario: A tool that cannot be reached
@@ -186,12 +186,13 @@ an entry another host made while the build's tool is out of reach.
 
 ### Requirement: The landing's contract
 
-The landing's group SHALL hold a landing to 77 and 78. The rig SHALL
-stage a landed revision from each verdict's check, build identity,
-outcome and signer, and the landing SHALL make the envelope, never the
-suite (12, core.8). The rig SHALL say whether its landing records
-verdicts; for one that records none (C.6), verdicts as the landing
-recorded them SHALL be not applicable.
+The landing's group SHALL hold a landing to 77 and 78, and to newest.
+The rig SHALL stage a landed revision from each verdict's check, build
+identity, outcome and signer, and the landing SHALL make the envelope,
+never the suite (12, core.8). The rig SHALL say whether its landing
+records verdicts; for one that records none (C.6), verdicts as the
+landing recorded them SHALL be not applicable. The rig SHALL delete a
+branch it landed on.
 
 #### Scenario: Landed and not landed
 
@@ -212,6 +213,11 @@ recorded them SHALL be not applicable.
 
 - **WHEN** the landing's group runs over a rig that says its landing records no verdicts
 - **THEN** the report names verdicts as the landing recorded them as not applicable, with the rig's reason, every other scenario of the group runs, and the run passes when they do
+
+#### Scenario: Each branch's newest landing
+
+- **WHEN** the rig lands two revisions on its branch and one on a second branch, deletes the second branch, and newest is asked
+- **THEN** the landing answers its branch at the second revision, and not the branch deleted, over every landing
 
 ### Requirement: The signer's contract
 
@@ -271,11 +277,6 @@ channels a policy declares" says.
 
 - **WHEN** the policy for acceptance and for a channel bound to another are asked
 - **THEN** acceptance answers no channel, and the bound channel's answer names the channel it is bound to
-
-#### Scenario: No channel asks an acceptance
-
-- **WHEN** the policy for each channel the profile gives is asked at a revision that declares acceptance
-- **THEN** none of the claims it answers is of the kind acceptance
 
 #### Scenario: No policy for an audience
 
@@ -758,8 +759,8 @@ register in the commit whose scenario first cites them.
 - **THEN** the first is refused naming the promotion checked against the host's own signer and `ci`, never `laptop`, and the second is held under the consumer's given
 
 #### Scenario: The given admits what a counted move reached over the fakes
-- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and one pinned version's index carries a promotion by `ci` and another only an acceptance by `ci`
-- **THEN** the first is held under the consumer's given, and the second is refused naming the promotion, its acceptance counting for nothing
+- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and one pinned version's index carries a promotion by `ci` and another only a test by `ci`
+- **THEN** the first is held under the consumer's given, and the second is refused naming the promotion
 
 #### Scenario: A version refused over the fakes
 - **WHEN** a pinned version's index lacks the promotion claim the consumer's given policy requires
@@ -817,7 +818,7 @@ attached to the index and `stable`'s name at it (33, 39, 101); S7 (35,
 #### Scenario: S6 over the fakes
 
 - **WHEN** `chuck`, the one member the policy for `stable`, which names no approvers, lets sign a person's move of it, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
-- **THEN** the drive store's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person`, no cause and no one who asked, and is attached to the index, and `stable`'s name resolves to it
+- **THEN** the drive store's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person` and no cause, and is attached to the index, and `stable`'s name resolves to it
 
 #### Scenario: S7 over the fakes
 
@@ -1427,12 +1428,13 @@ core.38).
 
 ### Requirement: The store's group lists and removes cache entries
 
-The store group SHALL hold, below its line, scenarios citing 145, 54
-and 100: an entry listed with its push moment between the moments
-before and after it was made; an entry removed, another entry and an
-artifact of the same bytes left; a removal from where the name is not
-refused; and a removal of no entry absent. Every store rig SHALL bind
-its store for a build profile, the registry's for `moon` (rule core.33).
+The store group SHALL hold, below its line, scenarios citing 145, 54 and
+100: an entry listed with its push moment between the moments before and
+after it was made; an entry removed, another entry and an artifact of the
+same bytes left; a removal from where the name is not refused; one of an
+entry pushed again refused; and a removal of no entry absent. Every store
+rig SHALL bind its store for a build profile, the registry's for `moon`
+(rule core.33).
 
 #### Scenario: The group over the fake store
 
@@ -1441,11 +1443,13 @@ its store for a build profile, the registry's for `moon` (rule core.33).
 
 ### Requirement: Prune over the fakes
 
-The core's cache group SHALL hold, below its line, scenarios citing
-145, 22, 34 and 54: an entry past its time removed and one within kept;
-an entry with no moment removed; the keeping time read from the policy
-at the landed revision; and a version published and promoted read back
-whole after its entries are removed.
+The core's cache group SHALL hold, below its line, scenarios citing 145, 22,
+34 and 54: an entry past its time removed and one within kept; one with no
+moment removed; the keeping time read at the landed revision; what a newest
+landing names kept however old, and what a recent one names; nothing removed
+where the newest landings, or one's verdicts, were read as last fetched; and
+a version published and promoted read back whole after its entries are
+removed.
 
 #### Scenario: The cache group over the fakes
 
@@ -1503,7 +1507,7 @@ requires, which moves nothing and is recorded, playing S5 (9, 28)
 #### Scenario: Nothing moves before the policy's move
 
 - **WHEN** the suite publishes a version over the fakes and runs no `timber follow`
-- **THEN** the fake drive store and the fake store record no promotion, no acceptance and no append, and `beta` is empty (`the-core-starts-nothing-after-an-offer-or-a-landing`)
+- **THEN** the fake drive store and the fake store record no promotion and no append, and `beta` is empty (`the-core-starts-nothing-after-an-offer-or-a-landing`)
 
 #### Scenario: S3, a version a publish offered moves beta
 
@@ -1590,14 +1594,14 @@ The checks' group SHALL hold over the fakes each move's signer to the
 list its kind names: a `ci` move to the channel's promoters with a cause
 that fits how the channel moves; a `person` move to its approvers, or
 where it names none to the signers the policy lets claim a promotion;
-a move naming no asker to none; and each move to start where its
+and each move to start where its
 predecessor moved to (9, 32, 35, 105,
 `a-promotion-names-its-askers-kind-and-a-publishs-promotion-names-its-cause`).
 
 #### Scenario: Each kind counted through its own list
 
-- **WHEN** the policy for `beta`, which follows each publish, names `ci` as its promoter and `desk` as the one member that may sign a person's move of it, and five heads of `beta` are each checked: signed by `ci` asking `ci` for a publish, by `desk` asking `person`, by `ci` naming no asker, by `ci` asking `person`, and by `desk` asking `ci` for a publish
-- **THEN** the first two count, the third is refused naming its claim, `ci` and that it names no asker's kind, and the last two are each refused naming the signer and the list its kind names
+- **WHEN** the policy for `beta`, which follows each publish, names `ci` as its promoter and `desk` as the one member that may sign a person's move of it, and four heads of `beta` are each checked: signed by `ci` asking `ci` for a publish, by `desk` asking `person`, by `ci` asking `person`, and by `desk` asking `ci` for a publish
+- **THEN** the first two count, and the last two are each refused naming the signer and the list its kind names
 
 #### Scenario: A move that does not fit how the channel moves
 
@@ -1728,31 +1732,17 @@ of a person's key plays, and SHALL be in no register (rule core.33).
 - **WHEN** the coverage check runs
 - **THEN** 142 and 143 are cited by the signer's group and neither is in the register, and the check passes
 
-### Requirement: A move that names no asker's kind over the fakes
-
-The checks' group SHALL hold over the fakes, below its marker, that a
-promotion naming no asker's kind counts for no move at each check that
-meets it: an apply of the head of its chain, the walk of `timber
-promote` and of `timber follow` through the claims attached in the
-store, and a layout's admission of the version it moved to (9, 32, 47,
-`offering-is-never-trusting`).
-
-#### Scenario: A promotion that names no kind, met by every check
-
-- **WHEN** a promotion of `stable` and one of `beta`, which follows each publish, each name no asker's kind and are each signed by one of the channel's promoters, and each world meets one of them: as the head of the drive store's chain of `stable` that an apply checks; attached in the store where the drive store holds none of `stable`, as `timber promote` moves `stable`; attached in the store where the drive store holds none of `beta`, as `timber follow` moves `beta`; and as the one promotion on the index by which a consumer's given admits a version
-- **THEN** the apply, the promote and the follow are each refused naming the claim, its signer and that it names no asker's kind, the layout is refused naming the promotion as the claim found wanting, and nothing is signed, appended, applied or held
-
-### Requirement: The layouts' group holds a promotion that names no kind to admit nothing
+### Requirement: The layouts' group holds a claim that is no promotion's to admit nothing
 
 The layouts' group SHALL hold over the fakes, below its marker, that a
-promotion whose body names no asker's kind, or that is not a
-promotion's, satisfies no promotion a layout's policy requires, and
-that a promotion naming its kind by the same signer does (47, 9).
+claim of the promotion's kind whose body is not a promotion's satisfies no
+promotion a layout's policy requires, and that a promotion by the same
+signer does (47, 9).
 
-#### Scenario: A promotion that names no kind over the fakes
+#### Scenario: A claim that is no promotion's over the fakes
 
-- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and three pinned versions' indexes carry a promotion by `ci` naming `ci` as its asker's kind, one by `ci` naming no kind, and a claim of the promotion's kind by `ci` whose body is not a promotion's
-- **THEN** the first is held under the consumer's given, and the other two are each refused naming the promotion as the claim found wanting
+- **WHEN** the fake policy answers a given policy for layouts requiring a promotion by `ci`, and two pinned versions' indexes carry a promotion by `ci` naming `ci` as its asker's kind, and a claim of the promotion's kind by `ci` whose body is not a promotion's
+- **THEN** the first is held under the consumer's given, and the other is refused naming the promotion as the claim found wanting
 
 ### Requirement: The publish group holds the publish's link
 
@@ -2386,6 +2376,21 @@ fake policy and over the policy file; its scenario SHALL cite 136.
 - **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
 - **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup
 
+### Requirement: The cache group holds the carry after a move
+
+The core's cache group SHALL hold, over the fakes, scenarios citing 52,
+16 and 58: a publish after a move carrying each entry that a branch's
+newest landing names into the bound store, an entry the bound store
+holds answered held already with the store left not read, an entry
+neither store holds answered not held, and a store left that cannot be
+read, or newest landings or verdicts read as last fetched, ending the
+publish with that answer, no publish recorded.
+
+#### Scenario: The carry over the fakes
+
+- **WHEN** the core's cache group runs over the fakes
+- **THEN** every carry scenario passes, and each names 52 among its clauses
+
 ### Requirement: The landing's group holds the results at a revision
 
 The landing's group SHALL hold every landing to answering checks-at with
@@ -2589,6 +2594,36 @@ and over the policy file.
 - **WHEN** a rig holds one revision that names two signers and a later one that names the second alone
 - **THEN** each revision answers its own signers, and a signer that a claim names is the entry that the claim carries
 
+### Requirement: The landing group holds a landing to the results it names
+
+The landing group SHALL hold a landing that can name signed results to the
+results of a new landing, to the landing after it that says nothing, to
+its reading of a result's bytes, and to its command, which names the
+revision and the check. A rig over a landing that names none SHALL give
+its reason, and the group SHALL answer those scenarios not applicable.
+
+#### Scenario: The fake landing
+
+- **WHEN** the landing group runs over the fake landing
+- **THEN** each of the four scenarios passes
+
+#### Scenario: A plain branch
+
+- **WHEN** the landing group runs over the branch landing
+- **THEN** the four are answered not applicable with the rig's reason
+
+### Requirement: The store group holds a store to its signed results
+
+The store group SHALL hold each store to a signed result that reads back by
+its name, that the listing of cache entries answers under its own name, and
+that is removed as it was listed, and to a cache entry that takes a later
+moment when it is named again where it is.
+
+#### Scenario: The fake store
+
+- **WHEN** the store group runs over the fake store
+- **THEN** the four scenarios pass
+
 ### Requirement: The landing's group holds an ask for checks
 
 The landing's group SHALL hold every landing to answering an ask for
@@ -2733,3 +2768,48 @@ passed over for its key's revocation.
 
 - **WHEN** the fake keys answer a recorded move waiting and then for good, and the move is asked again
 - **THEN** the fake store's name moves at the second, and not at the first
+
+### Requirement: The store's group holds the bytes under a digest
+
+The store's group SHALL hold a store to answering, under the digest of an
+index, of an artifact and of bytes that it put, bytes that have that digest,
+and absent for a digest never put (1, 2, 72).
+
+#### Scenario: The bytes of what was put
+
+- **WHEN** an index, an artifact and bytes are put, and the bytes under each digest are asked
+- **THEN** each answer has the digest asked, and a digest never put is answered not held
+
+### Requirement: An apply hands over the proof, over the fakes
+
+The core's group for apply SHALL hold an apply to handing its target and its
+tools the version's proof, and to the unread answer in its place where a part
+of it cannot be read (`version-proof`).
+
+#### Scenario: A move since the version that runs
+
+- **WHEN** the fake target runs the version before, and an apply deploys the head to an installation that one tool is told of
+- **THEN** the fakes record the target's apply and each state with one proof, which holds the head's index, its claims, the move to the version before and the head's own
+
+#### Scenario: Bytes that cannot be read
+
+- **WHEN** the fake store cannot answer the bytes of the head's index
+- **THEN** the version is applied, and the fakes record the unread answer in place of the proof
+
+### Requirement: The landing group holds a landing to its recent landings
+
+The landing group SHALL hold a landing that can name signed results to the
+recent landings: one after the moment asked is answered with its date and
+its results, one before it is not, and one of a deleted branch that another
+branch holds is. A rig over a landing that names none SHALL give its reason,
+and the group SHALL answer the scenario not applicable.
+
+#### Scenario: The fake landing
+
+- **WHEN** the landing group runs over the fake landing
+- **THEN** the scenario passes
+
+#### Scenario: A plain branch
+
+- **WHEN** the landing group runs over the branch landing
+- **THEN** the scenario is answered not applicable with the rig's reason

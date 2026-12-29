@@ -147,10 +147,12 @@ fn recorded(fakes: &Fakes, report: Reported, signer: &str) -> Newest {
         .sign(&report.claim(Revision::new("4f2a9c1")), &id)
         .unwrap();
     if signer == KMS {
-        for signature in &mut envelope.signatures {
-            signature.keyid = KEY.into();
-            signature.sig = b"a P-256 signature".to_vec();
-        }
+        envelope = envelope.changed(|held| {
+            for signature in &mut held.signatures {
+                signature.keyid = KEY.into();
+                signature.sig = b"a P-256 signature".to_vec();
+            }
+        });
     }
     fakes
         .drive_store
@@ -371,7 +373,7 @@ fn running(
 
 /// The newest report of `installation` of `component` through `reporters`,
 /// with the signer that counted it.
-fn newest_by(
+pub(crate) fn newest_by(
     seams: &timber_seams::Seams,
     (component, installation): (&str, &str),
     reporters: &[NamedSigner],
@@ -569,7 +571,7 @@ mod on_checks {
             ]))
         );
         let made = chain_of(&world, &of("stable")).pop().unwrap();
-        assert_eq!(made.asker, Some(timber_seams::Asker::Ci));
+        assert_eq!(made.asker, timber_seams::Asker::Ci);
         assert_eq!(made.policy.claims[..2], [tools, e2e]);
     }
 

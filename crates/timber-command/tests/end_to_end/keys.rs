@@ -124,8 +124,8 @@ fn keys_add_of_a_key_of_another_type_exits_1_naming_its_type_before_any_key_sign
     );
     assert_eq!(out.status.code(), Some(1), "{}", said(&out));
     let document: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(document["answer"], "refused", "{document}");
-    let words = document["refused"]["said"].as_str().unwrap_or_default();
+    assert_eq!(document["error"]["kind"], "refused", "{document}");
+    let words = document["error"]["said"].as_str().unwrap_or_default();
     assert!(
         words.contains("a key of type ecdsa-sha2-nistp256"),
         "{words}"

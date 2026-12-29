@@ -188,25 +188,6 @@ counts SHALL be told.
 - **WHEN** status is asked while the drive store answers `srv`'s reports as last read
 - **THEN** status answers `srv`'s newest report from them, saying when they were read
 
-### Requirement: A report signed under the key of before reads as made
-
-A report claim whose body names its installation under the key of
-before SHALL be read as that installation's report, as made, and
-counted as any report is; nothing SHALL sign it again or change it
-(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`,
-`a-lapsed-signers-signature-is-made-and-expired`). Each report signed
-from this change on SHALL name `installation`.
-
-#### Scenario: A report of before counts
-
-- **WHEN** `srv`'s newest report was signed with its body naming `srv` under `environment`, by a signer the policy lets claim a report, and status is asked <!-- boom: allow environment -->
-- **THEN** `srv` runs the index that report names, counted as any report is
-
-#### Scenario: A report signed now
-
-- **WHEN** apply converges `srv` and signs its report
-- **THEN** the report's body names `srv` under `installation`
-
 ### Requirement: Each reader counts an installation's reports through its own signers
 
 Status, apply, the policy's move and a soak SHALL each count the reports
@@ -235,8 +216,7 @@ A report's body SHALL name, under `credentials`, each key that the apply
 used by its SecretSpec name, with its keyed fingerprint
 (`installation-credentials`), and no `credentials` where it used none. The
 job's own token SHALL not be among them. No report, answer or event SHALL
-hold a credential, a sign-in or the fingerprint's key. A report of before,
-with no `credentials`, SHALL read as made
+hold a credential, a sign-in or the fingerprint's key
 (`each-report-names-a-fingerprint-of-each-credential-it-used@d7b5525be1e4`).
 
 #### Scenario: The site's report
@@ -248,11 +228,6 @@ with no `credentials`, SHALL read as made
 
 - **WHEN** apply converges `srv`, whose target names no credential
 - **THEN** the body holds no `credentials`
-
-#### Scenario: A report of before
-
-- **WHEN** the installation's newest report was signed with no `credentials`
-- **THEN** it is counted as any report is
 
 #### Scenario: A GitHub release in a job
 
@@ -365,3 +340,20 @@ claim by the policy's other signers as before, never unreadable for it
 
 - **WHEN** `eu` names `after = ["us"]`, and the only signer that may report is `machines`
 - **THEN** each check of a version under `eu`'s policy refuses it naming the report of `us`, as where no signer may report
+
+### Requirement: A report is signed only with a time of convergence
+
+A report's `converged_at` SHALL be the moment the target gave, in UTC.
+Where the target's text is no RFC 3339 time, no report SHALL be signed,
+and the report's answer SHALL be unreadable, naming the installation,
+the text and an example of the form to write.
+
+#### Scenario: A target's time in another zone
+
+- **WHEN** a target says that it converged at `2026-11-06T20:04:11+02:00`
+- **THEN** the report's `converged_at` is `2026-11-06T18:04:11Z`
+
+#### Scenario: A target's text that is no time
+
+- **WHEN** a target says that `web.staging` converged at `yesterday`
+- **THEN** no report is signed, and the answer names `web.staging`, `yesterday` and `2026-11-06T18:04:11Z` as an example

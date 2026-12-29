@@ -1,13 +1,15 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:ba9624c51cfd7b62887f089463ffd4b1bdc8549245aefa5050f1566b196a2461",
+    "record": "sha256:5832257af72af43cbccea81ac4f903aeb44fad30a393699d8faafcdda4e2ed18",
     "revision": "0000000000000000000000000000000000000001",
-    "policy": "sha256:a203647d0d23502b41ebaef4283655cdb298e2370358e7dfb54d947a8e7599a5",
+    "policy": "sha256:5e6125cd3b7dbba4592451171b68d7b7fa9b41cb337a5777ba05492b64f52675",
     "moves": [
       {
-        "answer": "refused",
-        "refused": {
+        "error": {
+          "kind": "refused",
+          "message": "the policy (bound) refused: no review counts under the policy, which lets chuck make it\nthe artifact sha256:8859561c10eefaa543c564497a2cb09de1002ee03731ef9ee483637b4e2de833 of 0.1.0 lacks review: no claim attached counts for it",
+          "next": [],
           "source": {
             "seam": "policy",
             "profile": "bound"
@@ -23,9 +25,9 @@
           },
           "said": "the artifact sha256:8859561c10eefaa543c564497a2cb09de1002ee03731ef9ee483637b4e2de833 of 0.1.0 lacks review: no claim attached counts for it"
         },
-        "claim": "sha256:e7faf4d7d54016c48faa065021723c20b4522c17f6c4016fc83408408175f84e",
+        "claim": "sha256:0a2895f3a4361b4f79112232fac779f9dc522333fd344c592ab30c1d53f35a4a",
         "version": "0.1.0",
-        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
+        "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       }
     ]
   }

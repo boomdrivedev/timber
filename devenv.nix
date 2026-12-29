@@ -347,11 +347,15 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
+  # moon's maker has a new name, and its plugins come from there: moon's own and
+  # proto's.
+  env.MOON_BUILTIN_REGISTRY_NAMESPACE = "titon";
+  env.PROTO_BUILTIN_REGISTRY_NAMESPACE = "titon";
+
   # A task that reads it names this file and devenv.lock as inputs, never the
   # variable: moon counts a task whose input is a set variable as affected by
   # every change.
   env.TIMBER_PUBLISHED_SCHEMAS = "${inputs.schemas}";
-  env.TIMBER_LEDGER_SCHEMAS = "${inputs.ledger-schemas}";
 
   # Fetched by the shell, outside the gate's sandbox, which has no network.
   env.TIMBER_FLAKE_NIX = "${flakeNix}/bin/nix";

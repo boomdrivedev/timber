@@ -312,7 +312,7 @@ fn tell_counts_a_claim_only_on_the_subject_that_its_statement_names() {
             kind,
             revision: revision(),
             build: None,
-            body: json!({}),
+            body: json!({ "repository": null }),
         };
         let envelope = sealed(&key, NAMESPACE, claim.payload());
         let listed = [NamedSigner {
@@ -342,8 +342,8 @@ fn result_by_counts_a_listed_key_in_the_merge_queues_name_alone() {
         (RESULT_NAMESPACE, "site:release", true, false),
         (NAMESPACE, DIST, false, false),
     ] {
-        let mut envelope = signed(&key, namespace);
-        envelope.signatures[0].signer = SignerId::new("");
+        let envelope =
+            signed(&key, namespace).changed(|held| held.signatures[0].signer = SignerId::new(""));
         let signers = [entry(&[checks])];
         let told = recorded(&signers, &envelope, &[]);
         let maker = made.then(|| SignerId::new("studio"));
@@ -385,10 +385,7 @@ fn uncounted_signing_name_and_a_signature_not_good_give_no_line() {
         ..studio(&[ClaimKind::Verdict], &[DIST])
     };
     let of_timbers = signed(&key, NAMESPACE);
-    let changed = Envelope {
-        payload: b"changed".to_vec(),
-        ..signed(&key, RESULT_NAMESPACE)
-    };
+    let changed = signed(&key, RESULT_NAMESPACE).changed(|held| held.payload = b"changed".to_vec());
     for (envelope, because, words) in [
         (
             of_timbers,

@@ -27,7 +27,7 @@ be signed, appended or written but the refusal's record (58, core.7).
 
 #### Scenario: A version not accepted
 
-- **WHEN** `[acceptance]` requires provenance by `laptop` of each version, and the version's index carries an acceptance the gate signed before and no provenance by `laptop`
+- **WHEN** `[acceptance]` requires provenance by `laptop` of each version, and the version's index carries a promotion that `gate` signed and no provenance by `laptop`
 - **THEN** the promotion is refused naming the provenance as the claim found wanting, nothing is appended to the promotion chain, the store is not written, and the drive store records the refusal
 
 #### Scenario: A claim the channel requires is wanting
@@ -51,19 +51,15 @@ The promotion claim SHALL be about the index of the version moved to,
 name the revision that version's tag names and no build identity, and
 record the channel, the component, the version and index moved to and
 from or that the channel was empty, the digest of the promotion it
-follows or none, its asker's kind and, but for a person's move, who
-asked, the revision the policy was read at and the claims that
-satisfied it, and when (33, 39, 105, core.9).
+follows or none, its asker's kind, the revision the policy was read at
+and the claims that satisfied it, and when (33, 39, 105, core.9). Who
+asked SHALL be the signer that its signature names, and no member of the
+claim.
 
 #### Scenario: The claim read back
 
 - **WHEN** a person's move of `stable` from 0.1.0 to 0.2.0 has been recorded
-- **THEN** the chain's head is a promotion claim about 0.2.0's index naming `stable`, 0.1.0 and its index, the digest of the claim before it, the asker's kind `person` and no one who asked, the policy's revision, the counted claims and the time
-
-#### Scenario: A claim that names no asker's kind
-
-- **WHEN** the chain's head is a promotion claim made before the asker's kind, whose body names none
-- **THEN** it is read naming no asker's kind, the channel is read at the version it moved to, and it counts for no move (`move-checks`)
+- **THEN** the chain's head is a promotion claim about 0.2.0's index naming `stable`, 0.1.0 and its index, the digest of the claim before it, the asker's kind `person`, the policy's revision, the counted claims and the time
 
 ### Requirement: The promotion chain holds the move before the store
 
@@ -279,7 +275,7 @@ other (60 as amended at boomdrivedev/blueprints b64d367).
 A promotion, `timber promote`, SHALL be a person's move
 (`a-channel-move-is-signed-by-whoever-makes-it`): asked, it answers the
 move to sign; recorded, the claim SHALL be the one a member signed,
-naming `person`, no cause and no one who asked. Its signer SHALL be
+naming `person` and no cause. Its signer SHALL be
 checked as a person's move's (`move-checks`) before anything is
 appended. No host key and no key service SHALL sign it, and nothing
 SHALL countersign it (`only-the-gate-accepts-or-promotes`).
@@ -325,11 +321,6 @@ move naming it.
 - **WHEN** `stable` names no approvers and lets `ops` alone among members sign a person's move of it, and the walk meets an attached person's move of `stable` signed by `ci`, one of its promoters
 - **THEN** the move is refused naming that claim and `ci`, and the drive store appends nothing
 
-#### Scenario: An attached claim that names no asker's kind
-
-- **WHEN** `stable`'s name in the store names `0.2.0`'s index, its attached claims hold promotions to `0.1.0` and `0.2.0` signed by `gate`, which name no asker's kind and which `[signers]` still lets claim a promotion, the drive store holds none of `stable`, and a person promotes `stable` to `0.3.0`
-- **THEN** the move is refused naming the claim to `0.1.0`, the chain's first, `gate` and that it names no asker's kind, and the drive store appends nothing
-
 ### Requirement: A walked chain is appended only with the move's own promotion
 
 A move, the policy's or a person's, SHALL append a chain it walked from
@@ -371,8 +362,8 @@ them the channel's own promoters and approvers.
 
 `timber promote` asked for a version and a channel, or back, SHALL check
 the move as every check does, but for its signature, and SHALL answer
-the move for a member to sign: the promotion claim, naming `person`, no
-cause and no one who asked, and the statement a member signs. It SHALL
+the move for a member to sign: the promotion claim, naming `person` and
+no cause, and the statement a member signs. It SHALL
 sign nothing, and SHALL append and write nothing but a refusal's record
 or, asked to where the channel is, the chain it walked
 (`a-yes-that-moves-a-channel-is-the-members-signed-ask`).
@@ -455,23 +446,17 @@ wanting (65, `the-policy-is-read-from-a-landed-revision`).
 - **WHEN** `chuck` signs a move of `stable` to `0.2.0` asked at one revision, and the branch then lands a revision whose policy for `stable` requires a review `0.2.0` does not carry
 - **THEN** `timber promote --signed` is refused naming the review, and nothing is appended
 
-### Requirement: A signed move whose body names its asker is refused
+### Requirement: A signed person's move that names a cause is refused
 
-The record of a signed move whose body names a cause or one who asked
-SHALL be refused naming each it names, before its channel is found, and
-nothing SHALL be appended, since a person's move's asker is the member
-its signature names
+The record of a signed person's move that names a cause SHALL be refused
+naming it, before its channel is found, and nothing SHALL be appended,
+since a person's move follows the member who signed it
 (`the-asker-of-a-promotion-is-a-signer-the-gate-verified`).
-
-#### Scenario: A member's move that names who asked
-
-- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, its approver, signed, whose body names `chuck` as who asked
-- **THEN** it is refused naming `chuck` as the one the body says asked, saying a person's move names no cause and no one who asked, and nothing is appended
 
 #### Scenario: A member's move that names a cause
 
-- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, its approver, signed, whose body names a publish as its cause
-- **THEN** it is refused naming the cause, saying a person's move names no cause and no one who asked, and nothing is appended
+- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, its approver, signed, which names a publish as its cause
+- **THEN** it is refused naming the cause, saying a person's move names none, and nothing is appended
 
 ### Requirement: A move's appends stop at the first the drive store refuses
 

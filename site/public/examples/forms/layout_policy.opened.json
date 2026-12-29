@@ -1,0 +1,42 @@
+{
+  "payload": {
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+      {
+        "digest": {
+          "sha256": "f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30"
+        }
+      }
+    ],
+    "predicateType": "https://timber.dev/claim/layout_policy/v1",
+    "predicate": {
+      "claims": [
+        {
+          "kind": "provenance",
+          "check": null,
+          "signers": [
+            {
+              "id": "host",
+              "verified_by": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c",
+              "kinds": [
+                "provenance"
+              ],
+              "checks": []
+            }
+          ]
+        }
+      ],
+      "repository": "https://github.com/acme/shop",
+      "component": "shop",
+      "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819"
+    }
+  },
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQAGF+lsAyXp4wXixun7n2ZuBjQ0Bp6x2r/Fpg2sGdj+wHdu10hJqKs\nS2FZIaISIbyjnfDThayXiJVeoiMm8XrgM=\n-----END SSH SIGNATURE-----\n",
+      "signer": "host"
+    }
+  ]
+}

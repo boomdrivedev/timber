@@ -40,7 +40,7 @@ use timber_verify::export::{head_key, read_head, HeadKey, TIMBER_STORE};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_attach::HeadWords;
-use weir_ledger::{Answer, At, Ledger, Principal, Stop, StoreHead, Words};
+use weir_ledger::{Answer, At, HeadWriter, Ledger, Principal, Stop, StoreHead, Words};
 use weir_resident::health::SyncHealth;
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{DriveId, OpenError, OpenStore, LEDGER, STORES};
@@ -195,7 +195,7 @@ impl Copy {
                 },
             )
         })?;
-        let hourly = ledger.heads().iter().any(|head| head.host.is_none());
+        let hourly = ledger.heads().iter().any(|head| wrote(head).is_none());
         let unread = match hourly && reached {
             true => match self.clouds_keys().await {
                 Ok(keys) => {
@@ -247,10 +247,33 @@ fn none_of_the_keys(reached: bool) -> Option<String> {
     (!reached).then(|| "the cloud was not reached".to_string())
 }
 
+/// The host that wrote `head`, by its id: none where the cloud did.
+fn wrote(head: &StoreHead) -> Option<&str> {
+    match &head.writer {
+        HeadWriter::Host(host) => Some(host),
+        HeadWriter::Cloud => None,
+    }
+}
+
 /// Whether `head`'s checkpoint is a note of `origin` at the size and the
 /// root that its entry gives, whoever signed it.
 fn states_its_tree(head: &StoreHead, origin: &str) -> bool {
     states(&head.checkpoint, origin, head.size, &Root::new(&head.root)).is_ok()
+}
+
+/// How an act stands by the entry `head`, that of the first head that holds
+/// it, or by none, where its key was registered at the entry `registered`
+/// and revoked at `revoked`.
+fn stood(registered: u64, revoked: Option<u64>, head: Option<u64>) -> Standing {
+    let before = |entry: u64| head.is_none_or(|head| entry < head);
+    if !before(registered) {
+        return Standing::NeverHeld;
+    }
+    match (revoked.filter(|entry| before(*entry)), head) {
+        (Some(entry), _) => Standing::Revoked { entry },
+        (None, Some(entry)) => Standing::ForGood { entry },
+        (None, None) => Standing::Waits,
+    }
 }
 
 /// One read of an account's ledger, under one head: what a command asks
@@ -360,7 +383,7 @@ impl Read {
             _ => place.host.clone(),
         };
         let reaching = self.ledger.heads().iter().filter(|head| {
-            let of_host = place.drive != LOCAL || head.host.as_deref() == Some(host.as_str());
+            let of_host = place.drive != LOCAL || wrote(head) == Some(host.as_str());
             head.store == place.store
                 && head.drive == place.drive
                 && of_host
@@ -391,12 +414,12 @@ impl Read {
     /// key that the cloud lists, where no head by a later one stands before
     /// it. An hourly one is unreadable where the list was not read.
     fn checked(&self, head: &StoreHead) -> SeamResult<Checked> {
-        let Some(host) = &head.host else {
+        let Some(host) = wrote(head) else {
             return self.checked_hourly(head);
         };
         let standing = self
             .ledger
-            .keys(&Principal::Host(host.clone()), At::Entry(head.entry))
+            .keys(&Principal::Host(host.to_string()), At::Entry(head.entry))
             .map_err(|behind| self.unreadable(behind.to_string()))?;
         let keys: Vec<HeadKey> = standing
             .value
@@ -448,7 +471,7 @@ impl Read {
             if latest == 0 {
                 break;
             }
-            if head.host.is_some() {
+            if wrote(head).is_some() {
                 continue;
             }
             let Some(origin) = self.hourly_origin(head) else {
@@ -492,14 +515,12 @@ impl Read {
         let Some(held) = answer.value else {
             return self.settled(Standing::NeverHeld, answer.stale);
         };
-        let before = |entry: u64| head.is_none_or(|head| entry < head);
-        if self.id(&held)? != *principal || !before(held.registered) {
+        if self.id(&held)? != *principal {
             return Ok(Standing::NeverHeld);
         }
-        match (held.revoked.filter(|entry| before(*entry)), head) {
-            (Some(entry), _) => Ok(Standing::Revoked { entry }),
-            (None, Some(entry)) => Ok(Standing::ForGood { entry }),
-            (None, None) => self.settled(Standing::Waits, answer.stale),
+        match stood(held.registered, held.revoked, head) {
+            Standing::Waits => self.settled(Standing::Waits, answer.stale),
+            settled => Ok(settled),
         }
     }
 }
@@ -570,10 +591,30 @@ mod tests {
         });
     }
 
-    /// `chuck`'s key at entry 1 and another host's, revoked, with a head of the
-    /// drive's store at size 41 between the two events of that host's: each
-    /// answer of weir's is the seam's (seam-contracts: holder answers who
-    /// holds a key, standing answers how an act stands).
+    /// An act by a key registered at entry 2 and revoked at entry 5: a head
+    /// between the two holds it for good, and with one after them, or none, the
+    /// revocation counts. The entries are given here, since a revocation in an
+    /// account's ledger is signed with a touch, which no key of a test marks
+    /// (no-gate-task-signs-with-a-persons-key).
+    #[test]
+    fn an_act_stands_by_its_heads_place_beside_its_keys_two_entries() {
+        for (head, standing) in [
+            (Some(1), Standing::NeverHeld),
+            (Some(2), Standing::NeverHeld),
+            (Some(4), Standing::ForGood { entry: 4 }),
+            (Some(6), Standing::Revoked { entry: 5 }),
+            (None, Standing::Revoked { entry: 5 }),
+        ] {
+            assert_eq!(stood(2, Some(5), head), standing, "{head:?}");
+        }
+        assert_eq!(stood(2, None, Some(6)), Standing::ForGood { entry: 6 });
+        assert_eq!(stood(2, None, None), Standing::Waits);
+    }
+
+    /// `chuck`'s key at entry 1 and another host's at entry 2, with a head of
+    /// the drive's store at size 41 after them: each answer of weir's is the
+    /// seam's (seam-contracts: holder answers who holds a key, standing
+    /// answers how an act stands).
     #[test]
     fn each_answer_of_weirs_reader_is_the_seams() {
         runtime().block_on(async {
@@ -582,7 +623,6 @@ mod tests {
             log.host_key(ANOTHER);
             log.host_key(HOST);
             let head = log.head(41);
-            let revoked = log.host_revoked(ANOTHER);
             let scene = Scene::over(&log).await;
             let read = scene.copy.read().await.unwrap();
             assert_eq!(read.domain(), Some(log.domain().as_str()));
@@ -602,7 +642,7 @@ mod tests {
                     principal: id(2),
                     kind: PrincipalKind::Host,
                     registered: 2,
-                    revoked: Some(revoked),
+                    revoked: None,
                 })
             );
             let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 109);
@@ -615,11 +655,7 @@ mod tests {
             assert_eq!(chucks(Some(&act(42))), Ok(Standing::Waits));
             assert_eq!(chucks(None), Ok(Standing::Waits));
             assert_eq!(anothers(Some(&act(41))), for_good);
-            assert_eq!(
-                anothers(Some(&act(42))),
-                Ok(Standing::Revoked { entry: revoked })
-            );
-            assert_eq!(anothers(None), Ok(Standing::Revoked { entry: revoked }));
+            assert_eq!(anothers(Some(&act(42))), Ok(Standing::Waits));
             assert_eq!(
                 standing(&read, &member().line(), &id(2), Some(&act(41))),
                 Ok(Standing::NeverHeld)
@@ -862,28 +898,29 @@ mod tests {
     }
 
     /// account-ledger-copy: A revocation reaches the next command, and One
-    /// read for a command.
+    /// read for a command, both by a key registered, which a test can write.
     #[test]
     fn a_read_answers_under_its_one_head_and_the_next_takes_the_newest() {
         runtime().block_on(async {
             let mut log = Log::new();
             log.first_key(CHUCK, &member());
-            let registered = log.host_key(ANOTHER);
             let line = key_of(ANOTHER).line();
             let scene = Scene::over(&log).await;
             let first = scene.copy.read().await.unwrap();
-            let revoked = log.host_revoked(ANOTHER);
-            scene.write(&log.from(revoked));
-            let id = Digest::parse(&log.digest(registered)).unwrap();
-            assert_eq!(
-                standing(&first, &line, &id, Some(&act(1))),
-                Ok(Standing::Waits)
-            );
+            let registered = log.host_key(ANOTHER);
+            scene.write(&log.from(registered));
+            assert_eq!(first.holder(&line), Ok(Holder::Never));
             let next = scene.copy.read().await.unwrap();
-            assert_eq!((first.size(), next.size()), (2, 3));
+            assert_eq!((first.size(), next.size()), (1, 2));
+            assert_eq!(first.holder(&line), Ok(Holder::Never));
             assert_eq!(
-                standing(&next, &line, &id, Some(&act(1))),
-                Ok(Standing::Revoked { entry: revoked })
+                next.holder(&line),
+                Ok(Holder::Held {
+                    principal: Digest::parse(&log.digest(registered)).unwrap(),
+                    kind: PrincipalKind::Host,
+                    registered,
+                    revoked: None,
+                })
             );
             scene.end().await;
         });
@@ -982,10 +1019,8 @@ mod tests {
         runtime().block_on(async {
             let mut log = Log::new();
             log.first_key(CHUCK, &member());
-            log.host_key(ANOTHER);
             log.host_key(HOST);
             let head = log.head(41);
-            let revoked = log.host_revoked(ANOTHER);
             let unknown = log.push(
                 "v9.NoteWritten",
                 json!({"note": "n-1", "at": "2026-12-14T12:00:00Z"}),
@@ -997,10 +1032,6 @@ mod tests {
             assert_eq!(
                 chucks(Some(&act(41))),
                 Ok(Standing::ForGood { entry: head })
-            );
-            assert_eq!(
-                standing(&read, &key_of(ANOTHER).line(), &id(2), Some(&act(42))),
-                Ok(Standing::Revoked { entry: revoked })
             );
             assert!(matches!(
                 read.holder(&member().line()),

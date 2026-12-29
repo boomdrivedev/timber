@@ -14,6 +14,7 @@ use timber_seams::{
 };
 
 use crate::entries::{Names, SignerEntries, Vouchers};
+use crate::names::{self, tell_for, ReadFor};
 use crate::profiles::signer::workflow::means_workflow;
 use crate::provenance::Carried;
 use crate::reports::Reported;
@@ -41,6 +42,23 @@ pub struct Told {
     pub counts: bool,
     pub checked: Vec<SignerId>,
     pub carried_in: Option<Digest>,
+    /// Why it counts for nothing by what it names, where a listed signer made
+    /// it for another repository or another component
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub misnamed: Option<timber_seams::Misnamed>,
+}
+
+impl Told {
+    /// The claim with why its names count for nothing, none where they do not
+    /// stop it.
+    pub fn is_misnamed(&self) -> Option<timber_seams::MisnamedClaim> {
+        Some(timber_seams::MisnamedClaim {
+            claim: self.envelope.clone(),
+            kind: self.kind?,
+            why: self.misnamed.clone()?,
+        })
+    }
 }
 
 /// The signers `required` names, one each, with all it lets each claim
@@ -146,6 +164,7 @@ pub fn result_by(
         counts,
         checked: signers.iter().map(|s| s.id.clone()).collect(),
         carried_in: None,
+        misnamed: None,
     })
 }
 
@@ -194,18 +213,22 @@ pub struct Carrier {
     pub counts: bool,
     /// The signer that made it, where it counts and its identity has expired.
     pub expired: Option<SignerId>,
+    /// Why it counts for nothing by what it names, where a signer that may
+    /// vouch for its results made it for something else.
+    pub misnamed: Option<timber_seams::MisnamedClaim>,
 }
 
 impl Carrier {
     /// `claim`, the provenance that `envelope` holds, found on `on`: it counts
     /// where it is about `on`, names `revision` where one is given, and one of
-    /// `vouchers` made it. With none given there is nobody to ask, and it is
-    /// held to the first two alone.
+    /// `vouchers` made it for what `read_for` says. With none given there is
+    /// nobody to ask, and it is held to the first two and to its names.
     pub fn told(
         bound: &[Box<dyn Signer>],
         vouchers: Option<&[NamedSigner]>,
         (on, revision): (&Digest, Option<&Revision>),
         (envelope, claim): (&Envelope, &Claim),
+        read_for: &ReadFor<'_>,
     ) -> SeamResult<Carrier> {
         let of_it = claim.subject == *on && revision.is_none_or(|at| claim.revision == *at);
         let mut carrier = Carrier {
@@ -213,11 +236,28 @@ impl Carrier {
             build: claim.build.clone(),
             counts: of_it,
             expired: None,
+            misnamed: None,
         };
-        if let Some(vouchers) = vouchers.filter(|_| of_it) {
-            let told = tell(bound, vouchers, on, envelope, Some(ClaimKind::Provenance))?;
-            carrier.counts = told.counts;
-            carrier.expired = told.made_by.filter(|_| told.counts && told.expired);
+        if !of_it {
+            return Ok(carrier);
+        }
+        match vouchers {
+            Some(vouchers) => {
+                let kind = Some(ClaimKind::Provenance);
+                let (told, _) = tell_for(bound, vouchers, on, envelope, kind, read_for)?;
+                carrier.counts = told.counts;
+                carrier.misnamed = told.is_misnamed();
+                carrier.expired = told.made_by.filter(|_| told.counts && told.expired);
+            }
+            None => match names::held(envelope, read_for) {
+                Err(SeamError::Refused(refused)) => {
+                    carrier.counts = false;
+                    if let timber_seams::Why::Misnamed(why) = refused.why {
+                        carrier.misnamed = Some(why);
+                    }
+                }
+                held => held?,
+            },
         }
         Ok(carrier)
     }
@@ -241,6 +281,9 @@ pub struct Vouching<'a> {
     pub revision: &'a Revision,
     pub envelope: &'a Envelope,
     pub claim: &'a Claim,
+    /// What the provenance is read for, since it is timber's own claim that
+    /// the result is this version's.
+    pub read_for: ReadFor<'a>,
 }
 
 impl Vouching<'_> {
@@ -263,8 +306,9 @@ impl Vouching<'_> {
                 Some((_, carrier)) => carrier.clone(),
                 None => {
                     let of = (self.on, Some(self.revision));
+                    let held = (self.envelope, self.claim);
                     let carrier =
-                        Carrier::told(self.bound, by.as_deref(), of, (self.envelope, self.claim))?;
+                        Carrier::told(self.bound, by.as_deref(), of, held, &self.read_for)?;
                     told.push((by, carrier.clone()));
                     carrier
                 }
@@ -388,9 +432,9 @@ pub fn tell_run(
     };
     // A verdict is told here for no check, and none that a signer's `checks`
     // name.
-    let never = [ClaimKind::Acceptance, ClaimKind::Verdict];
     let counts = of_it
-        && kind.is_some_and(|kind| !never.contains(&kind))
+        && kind != Some(ClaimKind::Verdict)
+        && kind.is_some()
         && made.as_ref().is_some_and(|m| {
             signers.iter().any(|s| {
                 s.id == m.signer
@@ -416,6 +460,7 @@ pub fn tell_run(
             counts,
             checked: signers.iter().map(|s| s.id.clone()).collect(),
             carried_in: None,
+            misnamed: None,
         },
         made,
     ))
@@ -544,10 +589,8 @@ impl Recorded<'_> {
             return Ok(false);
         };
         for replay in self.replays {
-            let answers = Run::read(&replay.envelope).is_ok_and(|run| {
-                run.claims.system == ran.claims.system
-                    && run.replayed(self.check, self.build) == Some(Outcome::Pass)
-            });
+            let answers = Run::read(&replay.envelope)
+                .is_ok_and(|run| run.system == ran.system && run.replayed(self.check, self.build));
             if answers && able(bound, signers, self.check, &replay.envelope)?.is_some() {
                 return Ok(true);
             }

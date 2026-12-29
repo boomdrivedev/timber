@@ -126,8 +126,7 @@ fn a_record_changed_after_it_was_signed_is_refused_naming_its_digest_as_given() 
     let mut world = moved();
     world.lands(POLICY, None);
     let record = &mut world.records.policies[0];
-    let changed = record.payload.last_mut().unwrap();
-    *changed ^= 1;
+    *record = record.changed(|held| *held.payload.last_mut().unwrap() ^= 1);
     let given = record.digest();
     assert_eq!(
         why(world.followed()),

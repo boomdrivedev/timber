@@ -32,8 +32,8 @@
 //!   sk-ssh-ed25519@openssh.com  SHA256:Ab1…
 //! $ timber ledger entries
 //! ledger_local holds 2 entries
-//! entry 1  v4.LocalDomainMade  2026-12-13T09:00:00Z  sha256:9be0c1…
-//! entry 2  v4.LocalOwnerKeyRegistered  2026-12-13T09:01:00Z  sha256:77ab…
+//! entry 1  v1.LocalDomainMade  2026-12-13T09:00:00Z  sha256:9be0c1…
+//! entry 2  v1.LocalOwnerKeyRegistered  2026-12-13T09:01:00Z  sha256:77ab…
 //! ```
 
 use std::io::{self, Read, Write};
@@ -392,9 +392,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::profiles::domain::signing::{keep, Said};
     use crate::profiles::drive_store::drive::open::folders;
-    use crate::profiles::setup::host::OwnStore;
+    use crate::profiles::setup::host::{waited, OwnStore};
     use crate::profiles::signer::host_key::own::name_in;
     use weir_attach::{Secret, SecretStore as _};
+    use weir_bounded::Halt;
 
     const AT: &str = "2026-12-13T09:00:00Z";
 
@@ -469,7 +470,7 @@ pub(crate) mod tests {
     pub(crate) fn keep_as_the_given_key(file: &Path, key: &SoftKey) {
         let name = name_in(file.parent().unwrap()).unwrap();
         let secret = Secret::new(key.openssh_file("delta").into_bytes()).unwrap();
-        OwnStore.keep_secret(&name, &secret).unwrap();
+        waited(OwnStore.keep_secret(&name, &secret, &Halt::default())).unwrap();
     }
 
     /// A host whose folders lie under `at`, whose ledger holds the owner's key,
@@ -532,7 +533,7 @@ pub(crate) mod tests {
             assert_eq!(again["value"]["written"], false, "{again}");
             assert_eq!(again["value"]["entry"], 3, "{again}");
             let refused = gave(&host, tools_head("rollway", 2, None));
-            assert_eq!(refused["answer"], "refused", "{refused}");
+            assert_eq!(refused["error"]["kind"], "refused", "{refused}");
             let last = json!({ "entry": 3, "size": 1, "root": root });
             assert_eq!(refused["last"], last, "{refused}");
             let warning = refused["warning"].as_str().unwrap();
@@ -581,7 +582,7 @@ pub(crate) mod tests {
                 ..Host::of_state(&at.join("state"))
             };
             let answer = gave(&host, tools_head("rollway", 1, None));
-            assert_eq!(answer["answer"], "absent", "{answer}");
+            assert_eq!(answer["error"]["kind"], "absent", "{answer}");
             assert!(answer.to_string().contains("timber init"), "{answer}");
             assert_eq!(answer.get("warning"), None, "{answer}");
             assert!(!at.join("data/timber/ledger").exists());
@@ -595,11 +596,11 @@ pub(crate) mod tests {
             let mut wrong = tools_head("rollway", 1, None);
             wrong["host"] = json!("hst-0");
             let answer = gave(&host, wrong);
-            assert_eq!(answer["answer"], "unreadable", "{answer}");
+            assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
             assert!(answer.to_string().contains("host"), "{answer}");
             crate::profiles::domain::tests::attach(&host.accounts().unwrap());
             let answer = gave(&host, tools_head("rollway", 1, None));
-            assert_eq!(answer["answer"], "refused", "{answer}");
+            assert_eq!(answer["error"]["kind"], "refused", "{answer}");
             let warning = answer["warning"].as_str().unwrap();
             assert!(warning.contains("after its attach"), "{warning}");
             assert_eq!(host.ledger().entries().unwrap().len(), 2);
@@ -646,7 +647,7 @@ pub(crate) mod tests {
                 assert_eq!(leaf(event), entry.leaf.to_string());
             }
             let one = &given.entries[0];
-            assert_eq!(one.name, "v4.LocalDomainMade");
+            assert_eq!(one.name, "v1.LocalDomainMade");
             assert_eq!(one.args["key"], made.line().as_str());
             assert_eq!(one.args["at"], AT);
         });
@@ -669,7 +670,7 @@ pub(crate) mod tests {
             of.append(Some(&one.head()), &event).unwrap();
             for about in [AboutHost::Ledger, AboutHost::SigningKey] {
                 let answer = answered(Ok(about), &of);
-                assert_eq!(answer["answer"], "unreadable", "{answer}");
+                assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
                 let words = answer.to_string();
                 assert!(words.contains("entry 2"), "{words}");
                 assert!(words.contains("by no standing owner key"), "{words}");
@@ -913,7 +914,7 @@ pub(crate) mod tests {
         });
     }
 
-    /// A ledger made before timber kept the key's file names how to say it,
+    /// A ledger of no kept key's file names how to say it,
     /// and a public half that is gone is no absence.
     #[test]
     fn a_ledger_with_no_key_named_is_absent_and_a_lost_public_half_unreadable() {
@@ -941,9 +942,9 @@ pub(crate) mod tests {
         let at = tempfile::TempDir::new().unwrap();
         for about in [AboutHost::Ledger, AboutHost::SigningKey] {
             let answer = answered(Ok(about), &ledger(at.path()));
-            assert_eq!(answer["answer"], "absent", "{answer}");
+            assert_eq!(answer["error"]["kind"], "absent", "{answer}");
             assert_eq!(answer["version"], 1, "{answer}");
-            let what = answer["absent"]["what"].as_str().unwrap();
+            let what = answer["error"]["what"].as_str().unwrap();
             assert!(what.contains("timber init --key"), "{what}");
         }
         assert!(!at.path().join("ledger").exists());
@@ -963,7 +964,7 @@ pub(crate) mod tests {
             // The first question opens the store, which makes its files again.
             for about in [AboutHost::Ledger, AboutHost::SigningKey, AboutHost::Ledger] {
                 let answer = answered(Ok(about), &ledger(&at));
-                assert_eq!(answer["answer"], "unreadable", "{answer}");
+                assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
                 assert!(answer.to_string().contains("holds no entry"), "{answer}");
             }
         });
@@ -976,7 +977,7 @@ pub(crate) mod tests {
         std::fs::write(at.path().join("ledger"), "a file in the folder's place").unwrap();
         for about in [AboutHost::Ledger, AboutHost::SigningKey] {
             let answer = answered(Ok(about), &ledger(at.path()));
-            assert_eq!(answer["answer"], "unreadable", "{answer}");
+            assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
         }
     }
 
@@ -987,7 +988,7 @@ pub(crate) mod tests {
         let at = tempfile::TempDir::new().unwrap();
         for about in [AboutHost::Ledger, AboutHost::SigningKey] {
             let answer = answered(Ok(about), &LocalLedger::under(None, at.path()));
-            assert_eq!(answer["answer"], "unreadable", "{answer}");
+            assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
         }
     }
 
@@ -1002,7 +1003,7 @@ pub(crate) mod tests {
                 String::from_utf8(text).unwrap(),
                 format!(
                     "ledger_local holds 1 entry\n\
-                     entry 1  v4.LocalDomainMade  {AT}  {}\n",
+                     entry 1  v1.LocalDomainMade  {AT}  {}\n",
                     one.leaf
                 )
             );

@@ -40,6 +40,7 @@ fn recorded(fakes: &Fakes, version: &str, index: &Digest, named: &str) {
             store: store(named),
             notes: None,
             link: None,
+            outputs: vec![],
         }))
         .unwrap();
 }
@@ -166,13 +167,16 @@ impl Store for Unbound {
     fn read(&self, _: &Digest) -> SeamResult<Held> {
         Unbound::absent()
     }
+    fn bytes_of(&self, _: &Digest) -> SeamResult<Vec<u8>> {
+        Unbound::absent()
+    }
     fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
         Unbound::absent()
     }
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         Unbound::absent()
     }
-    fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> SeamResult<()> {
+    fn remove_cache_entry(&self, _: &BuildId, _: &Pushed) -> SeamResult<()> {
         Unbound::absent()
     }
 }

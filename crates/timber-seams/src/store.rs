@@ -65,7 +65,10 @@ pub trait Store {
     /// `name` moved to `to` from `expected`, the digest it is expected
     /// to be at, or from nothing, which makes it; refused
     /// [`Why::NameAt`](crate::Why::NameAt) naming where it is otherwise,
-    /// and the name does not move.
+    /// and the name does not move. A name under `cache/` made again at the
+    /// digest it is at, with that digest expected, stays there and takes the
+    /// moment of this make as its push moment, so its keeping time starts
+    /// again; no other name of the store changes.
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()>;
 
     /// The digest `name` names; absent when it names nothing.
@@ -74,6 +77,14 @@ pub trait Store {
     /// What `digest` holds, its bytes or its manifest; absent when the
     /// digest is not held.
     fn read(&self, digest: &Digest) -> SeamResult<Held>;
+
+    /// The exact bytes held under `digest`, of a manifest as of a blob, so
+    /// whoever is given them can compute it: an annotation that this timber
+    /// does not know is among them. Absent when the digest is not held, and
+    /// refused naming both digests where the bytes held have another
+    /// (bytes-are-written-only-under-their-own-digest). It has no default,
+    /// as [`Store::put_copy`] has none.
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>>;
 
     /// The versions the store names `name` of `ecosystem` at, every
     /// [`artifact_name`](crate::artifact_name) of the two it holds, in no
@@ -86,20 +97,26 @@ pub trait Store {
 
     /// Every cache entry the store holds for the repository and the build
     /// profile it is bound for, each by its build identity, in no order
-    /// the core relies on; an entry the store cannot read answered on its
-    /// own; the empty list where it holds none, and unreadable only where
+    /// the core relies on; and beside them each signed result of the
+    /// repository, whatever build profile made it, as `runs/sha256-<hex>`,
+    /// what its [`result_name`](crate::result_name) holds after `cache/`.
+    /// An entry the store cannot read is answered on its own; the empty list where it holds none, and unreadable only where
     /// the listing cannot be read
     /// (absent-refused-and-unreadable-are-three-answers,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>>;
 
-    /// The cache entry of `build` removed, only where its name is at `at`;
-    /// refused [`Why::NameAt`](crate::Why::NameAt) naming where it is
-    /// otherwise, and nothing removed; absent where the store names no
-    /// entry for it
+    /// The cache entry of `build`, or the signed result listed as
+    /// `runs/sha256-<hex>`, removed as it was `listed`: only where its name,
+    /// read right before the removal, is at the digest listed and has the
+    /// push moment listed. Refused [`Why::NameAt`](crate::Why::NameAt) naming
+    /// where it is otherwise, or
+    /// [`Why::PushedAgain`](crate::Why::PushedAgain) naming the other moment
+    /// that it has at that digest, and nothing removed; absent where the
+    /// store names no entry for it
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// No other name, and no bytes another name reaches, are removed.
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()>;
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()>;
 }
 
 /// The opener of the store a version's record names, which every reader
@@ -113,9 +130,31 @@ pub trait Stores {
     /// opener binds.
     fn open(&self, store: &Source) -> SeamResult<Box<dyn Store>>;
 
+    /// The store `store` names, as [`Stores::open`] opens it, bound for
+    /// the build profile's cache repository, so a cache entry's name is
+    /// read there; the carry after a move reads it and writes nothing in
+    /// it (52, 135, a-published-version-stays-where-it-was-published,
+    /// each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>>;
+
     /// The store `store` names, opened as [`Stores::open`] opens it but
     /// for `repository` in place of the checkout's own, so a version of
     /// another repository is read where that one put it
     /// (each-version-carries-the-path-of-what-caused-it).
     fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{result_name, Digest, Name};
+
+    #[test]
+    fn a_signed_results_name_holds_its_whole_digest() {
+        let hex = "a".repeat(64);
+        let digest = Digest::parse(&format!("sha256:{hex}")).unwrap();
+        assert_eq!(
+            result_name(&digest),
+            Name::new(format!("cache/runs/sha256-{hex}"))
+        );
+    }
 }

@@ -163,7 +163,7 @@ fn init_makes_a_domain_in_a_checkout_prints_its_pin_and_leaves_the_checkout_as_i
     crate::scratch::git(&checkout, &["init", "-q", "-b", crate::scratch::MAIN]);
     fs::write(
         checkout.join(crate::scratch::POLICY_FILE),
-        "[cache]\nkeep_days = 7\n",
+        "[cache]\nexpire_after = \"7d\"\n",
     )
     .unwrap();
     crate::scratch::git(&checkout, &["add", "-A"]);
@@ -388,8 +388,8 @@ fn init_with_a_key_of_another_type_is_refused_naming_its_type_and_writes_no_entr
     );
     assert_eq!(out.status.code(), Some(1), "{}", said(&out));
     let document: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(document["answer"], "refused", "{document}");
-    let words = document["refused"]["said"].as_str().unwrap_or_default();
+    assert_eq!(document["error"]["kind"], "refused", "{document}");
+    let words = document["error"]["said"].as_str().unwrap_or_default();
     assert!(
         words.contains("a key of type ecdsa-sha2-nistp256"),
         "{words}"

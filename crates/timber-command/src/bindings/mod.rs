@@ -51,8 +51,7 @@
 //! publish moves nothing, and a host that signs as one of a channel's
 //! promoters runs `timber follow` as a step of its own after a publish
 //! (a-channel-move-is-signed-by-whoever-makes-it,
-//! the-core-starts-nothing-after-an-offer-or-a-landing). A `[gate]` table
-//! is unreadable naming it, as a `[ledger]` table is. `[trust.<signer>]` names a
+//! the-core-starts-nothing-after-an-offer-or-a-landing). `[trust.<signer>]` names a
 //! signer the host trusts, one table each, by its one key, whose text is
 //! what the signer's profile verifies it by, as the policy file's
 //! `[signers]` names one but with no `kinds` or `checks`: a public key,
@@ -63,8 +62,7 @@
 //! a consumer reads through them every claim its policy file names no
 //! signer for, and every claim where it has no policy file, what each may
 //! claim being the reader's to say. The file names no credential: an apply
-//! gets each through SecretSpec from the installation's own place, so a
-//! `[credentials]` table is unreadable, naming it and none of its text
+//! gets each through SecretSpec from the installation's own place
 //! (timber-gets-each-credential-through-secretspec,
 //! timber-keeps-no-credential). This
 //! module reads each table generically and names no tool or service
@@ -117,9 +115,7 @@
 //! for its own length, but that an apply lets it go while its target
 //! applies. It keeps the records of the repository the
 //! landing's remote names, and a root left's drive store is the same store's,
-//! keeping that root's records apart. A `[ledger]` table is unreadable
-//! naming it, saying that each chain is kept in timber's store for the
-//! drive.
+//! keeping that root's records apart.
 //!
 //! In a GitHub Actions job, the drive store of a drive other than
 //! `local` syncs by the job's identity at `TIMBER_CLOUD`, else timber's
@@ -136,18 +132,33 @@
 //! Which store a command binds is its drive's to say
 //! (timber-binds-the-registry-of-the-checkouts-drive). A drive of no
 //! account, `local`, and outside a job a drive that no account's
-//! `host.toml` names, binds the file's `[store]`, or the given layout. In
-//! a job, every drive but `local` is an account's: publish, rebuild,
-//! push, `push --left` and prune reach its store in binding, so its
-//! trade is made, and bind the registry the trade's answer names, as
-//! `[store] registry` binds one and named so, the file's `[store]` not
-//! read and no variable read for it; where the account names none, a
-//! store whose every act is refused naming the drive and the account's
-//! setting; and where the cloud named none, the binding is unreadable
-//! naming the cloud's origin, nothing bound. On an attached host, whose
-//! sign-in names no registry yet, those commands are unreadable for an
-//! account's drive, naming the drive and the host's sign-in, nothing
-//! opened. For an account's drive, promote, follow, apply, verify and
+//! `host.toml` names, binds the file's `[store]`, or the given layout.
+//! Every other drive is an account's, and publish, rebuild, push,
+//! `push --left`, `push <folder>` and prune bind the registry that the
+//! cloud names for it, as `[store] registry` binds one and named so, the
+//! file's `[store]` not read: in a job the one its trade's answer names, its
+//! store reached in binding, and on an attached host the one the cloud names
+//! with the store's sync token, asked of the serving process. Where the
+//! account names none, a store is bound whose every act is refused naming
+//! the drive and the account's setting; and where the cloud named none, the
+//! binding is unreadable naming the cloud, nothing bound. At the cloud's own
+//! registry a job signs in with its identity token, and an attached host
+//! with its registry statement, a new one at each challenge, given by the
+//! serving process, which alone reads the host's key
+//! (a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
+//! A push on an attached host to any other registry is refused in binding,
+//! naming it. `push <folder>` alone reads [`SLUICE_REGISTRY`], where a pool's
+//! run gives it the registry, together with [`DOCKER_CONFIG`], whose folder
+//! holds the run's one login: it binds that registry with no trade, whatever
+//! the drive, and is refused where the folder holds no login for it, is no
+//! absolute path or lies in the checkout, or where its `config.json` is no
+//! plain file. In a job, an address that is set and empty is refused, and
+//! never leaves the push to the job's own sign-in. A computer that is
+//! attached to an account reads neither: outside a job the push signs in as
+//! the computer does, and in a job it is refused, whether or not a run gives
+//! it a registry
+//! (a-run-ends-with-the-push-of-its-cache-entries).
+//! For an account's drive, promote, follow, apply, verify and
 //! status bind no store, an empty one named `unbound` that takes no
 //! write, and read each version in the store its record names; a drive of
 //! no account reads there too, and in its bound store a version with no
@@ -215,33 +226,36 @@
 //! (timber-signs-only-what-its-own-party-observed,
 //! a-reconciler-verifies-before-every-apply).
 
-use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, AppliedBy, AsksAnswered, Branch, BuildId, Chain, ChannelId, Check, CredentialName,
     Deploy, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation,
-    IsLanded, Landing, Manifest, Name, NamedSigner, NoAsk, Pushed, Put, Revision, RootLeft, Roots,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Store, Stores, Target, TargetProfile,
-    Telling, ToolTold, Tools, Untold, Upstream, Verdicts, Version, Why,
+    IsLanded, LandedResults, Landing, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed, Put,
+    RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignedResult,
+    SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools, Untold,
+    Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
 use crate::credentials::secretspec::SecretSpec;
 use crate::credentials::sign_in::SignIns;
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
-use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
+use crate::profiles::drive_store::drive::job::{self as cloud, JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::keys::HostKeys;
 use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::person_key::PersonKey;
 use crate::profiles::signer::{Signing, Sigstore};
+use crate::profiles::store::registry::{Asks, Hosted, Registry};
+use crate::profiles::store::SignIn;
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
 use crate::profiles::tools::{Bound, Tellers};
@@ -252,6 +266,15 @@ mod tests;
 
 /// Where the bindings file is, under the configuration directory.
 pub const FILE: &str = "timber/config.toml";
+
+/// The setting in which a pool's run gives its push of a folder the address
+/// of the registry, `<host>/<root>`, beside the Docker configuration that
+/// holds its credential.
+pub const SLUICE_REGISTRY: &str = "SLUICE_REGISTRY";
+
+/// The setting that names the folder of a Docker configuration, in which a
+/// pool's run gives its push of a folder the one login it takes.
+pub const DOCKER_CONFIG: &str = "DOCKER_CONFIG";
 
 /// The bindings file's path: under `xdg_config_home` where it is set and
 /// not empty, else under `home`'s `.config`; `None` where neither is set.
@@ -514,28 +537,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
         match name.as_str() {
             "store" => bindings.store = Some(seam(file, home, "store", table)?),
             "landing" => bindings.landing = Some(seam(file, home, "landing", table)?),
-            "ledger" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: each chain is kept in timber's store for the \
-                         drive, which the file does not bind; remove {at}"
-                    ),
-                ))
-            }
-            "gate" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: no gate accepts a version, and one of a \
-                         channel's promoters runs `timber follow` as a step of its own after a \
-                         publish; \
-                         remove {at}"
-                    ),
-                ))
-            }
             "signing" => bindings.signing = Some(profiles::signer::read(file, home, table)?),
             "sigstore" => {
                 bindings.sigstore = Some(timber_verify::trust::read_sigstore(
@@ -548,17 +549,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 for (id, value) in table {
                     bindings.trust.push(trusted(file, id, value)?);
                 }
-            }
-            "credentials" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: an apply gets each credential through SecretSpec \
-                         from the installation's own store, by the SecretSpec name its target \
-                         gives; keep each there and remove {at}"
-                    ),
-                ))
             }
             "adapters" => {
                 for (name, value) in table {
@@ -701,8 +691,8 @@ fn trusted(file: &Path, id: &str, value: &toml::Value) -> SeamResult<NamedSigner
 /// signing its report as follow signs its moves
 /// (timber-signs-only-what-its-own-party-observed); or prune, which asks
 /// the landing, the policy and the store's cache alone: the store bound
-/// for the build profile's cache repository as a push's is, a layout
-/// opened and never made, and no drive store, projection, target or signer
+/// for the build profile's cache repository and the signed results'
+/// `cache/runs` as a push's is, a layout opened and never made, and no drive store, projection, target or signer
 /// reached
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 /// a-host-pushes-only-the-cache-entries-of-its-own-tasks); or init, which
@@ -721,10 +711,15 @@ pub enum For {
     Verify,
     Sync,
     Push,
-    /// `push --left` and the push of a folder, each before a landing,
-    /// which bind with no `[landing]`
+    /// `push --left`, before a landing, which binds with no `[landing]`
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     Left,
+    /// `push <folder>`, at the end of a run, bound as `push --left` is, but
+    /// that it writes the registry a pool's run gives it in
+    /// [`SLUICE_REGISTRY`], with the login in the folder that
+    /// [`DOCKER_CONFIG`] names
+    /// (a-run-ends-with-the-push-of-its-cache-entries).
+    Folder,
     Rebuild,
     Promote,
     /// `follow`, the policy's move, binding the host's signer to sign
@@ -832,6 +827,10 @@ impl Stores for NoStores {
         Ok(NoStores::unopened())
     }
 
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.open(store)
+    }
+
     fn open_for(&self, _: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
         Ok(NoStores::unopened())
     }
@@ -870,6 +869,10 @@ impl Store for Unopened {
         Err(self.not.clone())
     }
 
+    fn bytes_of(&self, _: &Digest) -> SeamResult<Vec<u8>> {
+        Err(self.not.clone())
+    }
+
     fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
         Err(self.not.clone())
     }
@@ -878,7 +881,7 @@ impl Store for Unopened {
         Err(self.not.clone())
     }
 
-    fn remove_cache_entry(&self, _: &BuildId, _: &Digest) -> SeamResult<()> {
+    fn remove_cache_entry(&self, _: &BuildId, _: &Pushed) -> SeamResult<()> {
         Err(self.not.clone())
     }
 }
@@ -902,6 +905,30 @@ impl Landing for InJob {
 
     fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
         self.0.verdicts_of(revision)
+    }
+
+    fn newest(&self) -> SeamResult<Newest> {
+        self.0.newest()
+    }
+
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
+        self.0.naming_since(branch, since)
+    }
+
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
+        self.0.results_of(revision, of)
+    }
+
+    fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult> {
+        self.0.read_result(bytes)
+    }
+
+    fn again(&self, branch: &Branch, revision: &Revision, check: &Check) -> SeamResult<String> {
+        self.0.again(branch, revision, check)
     }
 
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
@@ -943,6 +970,25 @@ impl Landing for NoLanding {
     }
 
     fn verdicts_of(&self, _: &Revision) -> SeamResult<Verdicts> {
+        Err(NoLanding::absent())
+    }
+    fn newest(&self) -> SeamResult<Newest> {
+        Err(NoLanding::absent())
+    }
+
+    fn naming_since(&self, _: &Branch, _: u64) -> SeamResult<Vec<RecentLanding>> {
+        Err(NoLanding::absent())
+    }
+
+    fn results_of(&self, _: &Revision, _: Option<&BTreeSet<Check>>) -> SeamResult<LandedResults> {
+        Err(NoLanding::absent())
+    }
+
+    fn read_result(&self, _: &[u8]) -> SeamResult<SignedResult> {
+        Err(NoLanding::absent())
+    }
+
+    fn again(&self, _: &Branch, _: &Revision, _: &Check) -> SeamResult<String> {
         Err(NoLanding::absent())
     }
 
@@ -1031,13 +1077,23 @@ impl Tools for NoTools {
 impl For {
     /// Whether the command writes the store of the drive's own versions or
     /// cache entries, which an account's drive binds from its sign-in:
-    /// publish, rebuild, push, `push --left` and prune
+    /// publish, rebuild, each push and prune
     /// (timber-binds-the-registry-of-the-checkouts-drive).
     fn writes_registry(self) -> bool {
-        matches!(
-            self,
-            For::Publish | For::Rebuild | For::Push | For::Left | For::Prune
-        )
+        self.pushes() || matches!(self, For::Publish | For::Rebuild | For::Prune)
+    }
+
+    /// Whether the command is a push, which writes cache entries alone:
+    /// push, `push --left` and `push <folder>`
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+    fn pushes(self) -> bool {
+        matches!(self, For::Push | For::Left | For::Folder)
+    }
+
+    /// Whether the command is a push that asks the landing nothing, before
+    /// a landing or at a run's end.
+    fn asks_no_landing(self) -> bool {
+        matches!(self, For::Left | For::Folder)
     }
 
     /// Whether the command reads a drive's versions and binds no store of
@@ -1059,6 +1115,7 @@ impl For {
             For::Sync => "sync",
             For::Push => "push",
             For::Left => "push --left",
+            For::Folder => "push <folder>",
             For::Rebuild => "rebuild",
             For::Promote => "promote",
             For::Follow => "follow",
@@ -1116,6 +1173,15 @@ impl DriveStore for NoDriveStore {
     fn refusals(&self) -> SeamResult<Vec<timber_seams::ActRefused>> {
         Err(self.absent())
     }
+    /// Unreadable, and never absent: with no drive store nothing says what
+    /// was taken, which is not that nothing was.
+    fn taken(&self, of: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        Err(SeamError::unreadable(
+            &Source::new(Seam::DriveStore, "unbound"),
+            format!("the addresses that the claims of {of} name"),
+            Some(format!("timber {} binds no drive store", self.0.word())),
+        ))
+    }
     fn policies(&self) -> SeamResult<Vec<timber_seams::DeclaredPolicy>> {
         Err(self.absent())
     }
@@ -1160,7 +1226,7 @@ impl DriveStore for NoDriveStore {
 /// every operation with the opening's words
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target); prune binds
 /// its signers as status does, the store as a push's is, bound for the build
-/// profile's cache repository, opened and never made, one that cannot be opened
+/// profile's cache repository and `cache/runs`, opened and never made, one that cannot be opened
 /// answering every operation with the opening's words, and no drive store,
 /// projection or target, the drive store absent naming the binding
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed); init
@@ -1213,13 +1279,40 @@ pub fn bind(
 /// sync its store syncs with in place of `host.toml`
 /// (a-ci-job-reaches-its-drives-timber-store-by-its-forge-identity), and
 /// what starts the serving process for a write to a synced drive
-/// (the-first-asker-starts-the-hosts-serving-process).
+/// (the-first-asker-starts-the-hosts-serving-process). Beside them, two of
+/// the process's settings that say which registry a binding writes and at
+/// which cloud it signs in: `TIMBER_CLOUD`'s value, for an attached host, and
+/// [`SLUICE_REGISTRY`]'s with [`DOCKER_CONFIG`]'s, for a push of a folder.
 #[derive(Clone)]
 pub struct DriveStorePlace {
     pub state: PathBuf,
     pub accounts: Option<PathBuf>,
     pub job: Option<JobSync>,
     pub start: Starter,
+    pub cloud: Option<String>,
+    pub run_registry: Option<RunRegistry>,
+}
+
+/// What a pool's run gives its push of a folder
+/// (a-run-ends-with-the-push-of-its-cache-entries): the registry's address,
+/// [`SLUICE_REGISTRY`]'s value as the process holds it, empty or no text
+/// among them, and the folder of the Docker configuration that holds the
+/// run's one login, `DOCKER_CONFIG`'s, where it is set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRegistry {
+    pub address: OsString,
+    pub docker_config: Option<OsString>,
+}
+
+impl RunRegistry {
+    /// What a run gives by the process's settings, each as `setting` gives
+    /// it; none where [`SLUICE_REGISTRY`] is not set.
+    fn given(setting: impl Fn(&str) -> Option<OsString>) -> Option<RunRegistry> {
+        Some(RunRegistry {
+            address: setting(SLUICE_REGISTRY)?,
+            docker_config: setting(DOCKER_CONFIG),
+        })
+    }
 }
 
 impl DriveStorePlace {
@@ -1249,6 +1342,8 @@ impl DriveStorePlace {
             accounts: accounts_beside(file).filter(|_| job.is_none()),
             job,
             state,
+            cloud: std::env::var(cloud::TIMBER_CLOUD).ok(),
+            run_registry: RunRegistry::given(|setting| std::env::var_os(setting)),
         })
     }
 }
@@ -1343,31 +1438,53 @@ pub fn bind_in(
     trust.extend(bindings.trust.iter().cloned());
     // Which store the command binds, by its drive
     // (timber-binds-the-registry-of-the-checkouts-drive): an account's
-    // drive in a job writes the registry its trade names, once its store is
-    // reached, and on an attached host none yet; a reader of an account's
-    // drive binds none, reading each version where its record names; and
+    // drive writes the registry that the cloud names, in a job with its
+    // trade, once its store is reached, and on an attached host with the
+    // sync token of the store that the serving process holds; a reader of
+    // an account's drive binds none, reading each version where its record
+    // names; a pool's push of a folder writes the registry its run gives; and
     // sync, the policy command and every command for a drive of no account
     // bind the file's `[store]`, or the given layout.
     let in_job = place.job.is_some() && !crate::profiles::drive_store::drive::open::is_local(drive);
+    // A `host.toml` that does not read may name the drive, so a command that
+    // writes a registry binds none, and a reader's bound store answers why.
     let attached_by = match (&place.job, &place.accounts) {
-        (None, Some(folder)) => Accounts::at(folder).naming(drive),
+        (None, Some(folder)) => Accounts::at(folder).named(drive),
+        _ => Ok(None),
+    };
+    let (attached, unread) = match attached_by {
+        Ok(named) => (named.is_some(), None),
+        Err(not) if command.writes_registry() => return Err(not),
+        Err(not) => (false, command.reads_records().then_some(not)),
+    };
+    let of_account = in_job || attached;
+    // A pool's run gives its push of a folder the registry, beside the
+    // credential in the run's Docker configuration, so the push makes no
+    // trade; in a job, an address that is empty is refused, since going on
+    // would sign the push in as the job. A computer that is attached to an
+    // account reads no such setting, whatever the drive: outside a job the
+    // push signs in as the computer does, and in a job it is refused, with
+    // the setting or without it, since a run's push never takes the job's
+    // identity there.
+    let computer = place.accounts.clone().or_else(|| accounts_beside(file));
+    let on_attached = command == For::Folder
+        && computer.is_some_and(|accounts| Accounts::at(&accounts).attach_this_computer());
+    let given_by_run = match (command, &place.run_registry, place.job.is_some()) {
+        (For::Folder, _, true) if on_attached => return Err(run_on_attached()),
+        (For::Folder, Some(run), true) if run.address.is_empty() => return Err(run_of_no_address()),
+        (For::Folder, Some(run), _) if !on_attached && !run.address.is_empty() => {
+            Some(run_registry(file, repository, run)?)
+        }
         _ => None,
     };
-    let of_account = in_job || attached_by.is_some();
-    let signed_in = in_job && command.writes_registry();
-    if let Some(host_toml) = attached_by.filter(|_| command.writes_registry()) {
-        return Err(SeamError::unreadable(
-            &Source::host(&host_toml),
-            format!("the registry of the drive {}", drive.as_str()),
-            Some(format!(
-                "the registry of the drive {} is its account's, which this host's sign-in does \
-                 not name",
-                drive.as_str()
-            )),
-        ));
-    }
+    let signed_in = of_account && given_by_run.is_none() && command.writes_registry();
+    let (given_by_run, run_login) = given_by_run.unzip();
     let from_file = if signed_in {
         None
+    } else if let Some(registry) = given_by_run {
+        Some(Ok(registry))
+    } else if let Some(not) = unread {
+        Some(Err(not))
     } else if of_account && command.reads_records() {
         Some(Err(SeamError::absent(
             &Source::new(Seam::Store, "unbound"),
@@ -1388,7 +1505,7 @@ pub fn bind_in(
             profiles::landing::bind(landing, repository)?,
             profiles::landing::remote(landing)?,
         ),
-        None if command == For::Left => (Box::new(NoLanding), None),
+        None if command.asks_no_landing() => (Box::new(NoLanding), None),
         None => profiles::landing::given(file, repository)?,
     };
     // A CI job starts no check, whatever drive it names
@@ -1402,13 +1519,22 @@ pub fn bind_in(
     // as the serving process names it: every store is bound for it, the
     // answer kept and not required (one-serving-process-answers-a-host).
     let named_repository = match (&bindings.landing, command) {
-        (None, For::Left) => profiles::landing::given_remote(file, repository)
-            .and_then(|given| repository_named(repository, given.as_deref())),
+        (None, command) if command.asks_no_landing() => {
+            profiles::landing::given_remote(file, repository)
+                .and_then(|given| repository_named(repository, given.as_deref()))
+        }
         _ => repository_named(repository, remote.as_deref()),
+    };
+    // Its address, which each claim names, by the same remote
+    // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    let address = match (&bindings.landing, command) {
+        (None, For::Left) => profiles::landing::given_remote(file, repository)
+            .and_then(|given| address_named(repository, given.as_deref())),
+        _ => address_named(repository, remote.as_deref()),
     };
     // A publish or a push makes the layout at its store's first
     // operation, through whichever binding of it is asked first.
-    let make = matches!(command, For::Publish | For::Push | For::Left);
+    let make = command == For::Publish || command.pushes();
     // The drive store: timber's store for the drive, keeping the records of
     // the repository the landing's remote names, opened at its first
     // operation (timbers-records-are-events-of-its-store-for-each-drive).
@@ -1462,9 +1588,23 @@ pub fn bind_in(
     if place.job.is_some() && (writes || signed_in) {
         client.reach()?;
     }
-    let bound_store = match from_file {
-        Some(bound) => bound,
-        None => signed_in_registry(file, drive, place, &client)?,
+    // How every registry the binding opens signs in: as the job, or as the
+    // attached host, at the host of the registry that the cloud marks
+    // hosted, and through the host's Docker configuration at every other
+    // (docker-credential-timber-signs-in-to-the-clouds-registry).
+    let (bound_store, sign_in) = match from_file {
+        Some(bound) => {
+            // A job's reader whose store was reached signs in where its
+            // trade said; any other binding reads the Docker configuration.
+            let traded = client.registry().filter(|_| in_job);
+            let sign_in = match (run_login, traded) {
+                (Some(login), _) => login,
+                (None, Some(registry)) => sign_in_at(&registry, place, &client)?,
+                (None, None) => SignIn::default(),
+            };
+            (bound, sign_in)
+        }
+        None => signed_in_registry(file, drive, place, &client, command)?,
     };
     let named = match (&bound_store, command) {
         (_, For::Policy | For::Init) | (Err(_), _) => Source::new(Seam::Store, "unbound"),
@@ -1474,14 +1614,20 @@ pub fn bind_in(
     // checkout's repository, opening the binding's own as `bound`
     // (a-published-version-stays-where-it-was-published).
     let recorded = profiles::store::recorded::Recorded::new(named_repository.clone())
-        .binding(bound_store.clone());
+        .binding(bound_store.clone())
+        .signing_in(sign_in.clone());
     // The store bound: the table's, or, where the drive's account names no
     // registry, one whose every act answers so.
     let open = |make: bool, build: Option<&str>, push: bool| -> SeamResult<Box<dyn Store>> {
         match &bound_store {
-            Ok(table) => {
-                profiles::store::bind_for(table, make, build, push, named_repository.clone())
-            }
+            Ok(table) => profiles::store::bind_for(
+                table,
+                make,
+                build,
+                push,
+                named_repository.clone(),
+                &sign_in,
+            ),
             Err(not) => Ok(Unopened::answering(not.clone())),
         }
     };
@@ -1495,9 +1641,9 @@ pub fn bind_in(
             let bound = open(false, None, false).unwrap_or_else(Unopened::answering);
             (bound, drive_store()?, BTreeMap::new(), BTreeMap::new())
         } else if command == For::Prune {
-            // Prune lists and removes cache entries alone: its store reaches
-            // the build profile's cache repository as a push's does, and a
-            // layout is opened, never made
+            // Prune lists and removes cache entries and signed results alone:
+            // its store reaches the build profile's cache repository and
+            // `cache/runs` as a push's does, and a layout is opened, never made
             // (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
             // a-host-pushes-only-the-cache-entries-of-its-own-tasks).
             let build = Some(profiles::build::name());
@@ -1548,7 +1694,7 @@ pub fn bind_in(
             // repository on a registry
             // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
             let build = Some(profiles::build::name());
-            let push = matches!(command, For::Push | For::Left);
+            let push = command.pushes();
             let bind = || open(make, build, push);
             let bound = bind()?;
             let cache = bind()?;
@@ -1568,15 +1714,21 @@ pub fn bind_in(
     let adapters: Box<dyn Adapters> = if command == For::Apply {
         let (recorded, client) = (recorded.clone(), client.clone());
         let (table, named) = (bound_store.clone(), named_repository.clone());
+        let sign_in = sign_in.clone();
         Box::new(profiles::target::adapter::Made::new(
             Box::new(move || {
                 Ok(Reaching {
                     stores: Box::new(recorded.clone()),
                     drive_store: Box::new(client.clone()),
                     store: match &table {
-                        Ok(table) => {
-                            profiles::store::bind_for(table, false, None, false, named.clone())?
-                        }
+                        Ok(table) => profiles::store::bind_for(
+                            table,
+                            false,
+                            None,
+                            false,
+                            named.clone(),
+                            &sign_in,
+                        )?,
                         Err(not) => Unopened::answering(not.clone()),
                     },
                 })
@@ -1652,7 +1804,9 @@ pub fn bind_in(
             },
             roots: Box::new(HostRoots {
                 store: bound_store.clone(),
+                sign_in,
                 repository: named_repository.clone(),
+                address,
                 drive_store: client,
                 named: named.clone(),
             }),
@@ -1685,15 +1839,19 @@ pub fn bind_in(
 /// the checkout's as [`repository_named`] answered it, its absent or
 /// unreadable answer among them, and none for a layout, which places no
 /// name by repository; and a root left bound with the store `[store]`
-/// names under the same registry and root, carrying to the bound
-/// repository, and the drive store of the root left's records in the same
+/// names under the same registry and root, carrying to the root that the
+/// repository left it for and reading its cache entries and signed results,
+/// and the drive store of the root left's records in the same
 /// drive's store, apart from the bound root's, with the store's source
 /// (a-root-left-refuses-every-write-of-history). Where no store is bound,
 /// as for a drive whose account names no registry, every act answers as
-/// the store does.
+/// the store does. The root left's registry signs in as the bound one
+/// does.
 struct HostRoots {
     store: Result<Table, SeamError>,
+    sign_in: SignIn,
     repository: SeamResult<RepositoryName>,
+    address: SeamResult<Option<timber_seams::Address>>,
     drive_store: Client,
     named: Source,
 }
@@ -1707,70 +1865,255 @@ impl Roots for HostRoots {
         }
     }
 
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+    fn left(&self, from: &RepositoryName, to: &RepositoryName) -> SeamResult<RootLeft> {
         let table = self.store.as_ref().map_err(Clone::clone)?;
-        let to = self.repository.clone()?;
-        let store = profiles::store::left(table, from, &to)?;
+        let build = profiles::build::name();
+        let store = profiles::store::left(table, from, to, build, &self.sign_in)?;
         Ok(RootLeft {
             store,
             drive_store: Box::new(self.drive_store.for_root(from)),
             source: self.named.clone(),
         })
     }
+
+    fn address(&self) -> SeamResult<Option<timber_seams::Address>> {
+        self.address.clone()
+    }
 }
 
-/// The store an account's drive in a job binds, once its store is reached
-/// and its trade made: the registry the trade's answer names in the
-/// cloud's form, its `name`, the drive's `path` in it and `hosted`, bound
-/// at its root `<name>/<path>` as `[store] registry` binds one, whatever
-/// `hosted` says, the file's `[store]` not read; where the account names
-/// none, no store, every act refused [`Why::NoRegistry`] naming the drive;
-/// and unreadable naming the cloud's origin, and the value where it named
-/// one, where the cloud named no registry in that form, nothing bound
-/// (timber-binds-the-registry-of-the-checkouts-drive).
+/// The store an account's drive binds, and the sign-in every registry of
+/// the binding takes ([`sign_in_at`]): the registry that the cloud names, in
+/// a job by the trade's answer, once its store is reached and its trade made
+/// ([`Client::registry`]), and on an attached host with the sync token of
+/// the drive's store, asked of the serving process once for each binding
+/// ([`Client::attached_registry`]). It is given in the cloud's form, its
+/// `name`, the drive's `path` in it and `hosted`, and bound at its root
+/// `<name>/<path>` as `[store] registry` binds one, the file's `[store]` not
+/// read. Where the account names none, no store is bound, every act refused
+/// [`Why::NoRegistry`] naming the drive; and where the cloud named no
+/// registry in that form, the binding is unreadable naming the cloud, and
+/// the value where it named one, with nothing bound
+/// (timber-binds-the-registry-of-the-checkouts-drive). On an attached host,
+/// a push to a registry that is not hosted is refused naming it, with no
+/// Docker configuration read
+/// (an-outside-registry-is-reached-with-the-callers-own-credential).
 fn signed_in_registry(
     file: &Path,
     drive: &weir_resident::store::DriveId,
     place: &DriveStorePlace,
     client: &Client,
-) -> SeamResult<Result<Table, SeamError>> {
-    let origin = match &place.job {
-        Some(job) => job.cloud()?.as_str().to_string(),
-        None => crate::profiles::drive_store::drive::job::CLOUD.to_string(),
+    command: For,
+) -> SeamResult<(Result<Table, SeamError>, SignIn)> {
+    let named = match &place.job {
+        Some(_) => client.registry().unwrap_or(JobRegistry::Unnamed(None)),
+        None => client.attached_registry()?,
     };
-    match client.registry().unwrap_or(JobRegistry::Unnamed(None)) {
-        JobRegistry::Named(signed) => Ok(Ok(Table::given(
+    let sign_in = sign_in_at(&named, place, client)?;
+    let of_drive = || {
+        Source::new(
+            Seam::Store,
+            format!("registry of the drive {}", drive.as_str()),
+        )
+    };
+    let store = match named {
+        JobRegistry::Named(signed) if place.job.is_none() && command.pushes() && !signed.hosted => {
+            return Err(SeamError::refused(
+                &of_drive(),
+                Why::Said,
+                Some(format!(
+                    "the account's registry {} is not the cloud's own, and a host's push signs in \
+                     to the cloud's own registry alone, so nothing was pushed; a job pushes there \
+                     with a credential of its own",
+                    signed.root()
+                )),
+            ))
+        }
+        JobRegistry::Named(signed) => Ok(Table::given(
             file,
             "store",
             "registry",
             toml::Value::String(signed.root()),
-        ))),
-        JobRegistry::None => Ok(Err(SeamError::refused(
-            &Source::new(
-                Seam::Store,
-                format!("registry of the drive {}", drive.as_str()),
-            ),
+        )),
+        JobRegistry::None => Err(SeamError::refused(
+            &of_drive(),
             Why::NoRegistry {
                 drive: drive.as_str().to_string(),
             },
             None,
-        ))),
-        JobRegistry::Unnamed(value) => Err(SeamError::unreadable(
-            &crate::profiles::drive_store::drive::job::cloud_source(),
-            format!(
-                "the registry of the drive {}, as {origin}'s answer to the job's trade names it",
-                drive.as_str()
-            ),
-            Some(match value {
-                Some(value) => format!(
-                    "{origin} named {value}, which is not a registry's name, path and hosted, as \
-                     {} answers one",
-                    crate::profiles::drive_store::drive::job::TRADE
-                ),
-                None => format!("{origin} named no registry"),
-            }),
         )),
+        JobRegistry::Unnamed(value) => return Err(unnamed(drive, place, value)?),
+    };
+    Ok((store, sign_in))
+}
+
+/// What a binding answers where the cloud named no registry for `drive` in
+/// its form, `value` what it named, if anything.
+fn unnamed(
+    drive: &weir_resident::store::DriveId,
+    place: &DriveStorePlace,
+    value: Option<String>,
+) -> SeamResult<SeamError> {
+    let (named_by, answer, form) = match &place.job {
+        Some(job) => {
+            let origin = job.cloud()?.as_str().to_string();
+            let answer = format!("{origin}'s answer to the job's trade");
+            let form = format!("{} answers one", cloud::TRADE);
+            (origin, answer, form)
+        }
+        None => (
+            "the cloud".to_string(),
+            "the cloud's answer to the ask for its store's sync token".to_string(),
+            "that answer gives one".to_string(),
+        ),
+    };
+    Ok(SeamError::unreadable(
+        &cloud::cloud_source(),
+        format!(
+            "the registry of the drive {}, as {answer} names it",
+            drive.as_str()
+        ),
+        Some(match value {
+            Some(value) => format!(
+                "{named_by} named {value}, which is not a registry's name, path and hosted, as {form}"
+            ),
+            None => format!("{named_by} named no registry"),
+        }),
+    ))
+}
+
+/// The sign-in every registry an account's drive's binding opens takes,
+/// where the cloud named `registry` for the drive
+/// (docker-credential-timber-signs-in-to-the-clouds-registry,
+/// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token):
+/// where it is marked hosted, at that registry's host, the part of its
+/// `name` before its first `/`, a job's own, with its identity token for the
+/// job's cloud's origin, or the attached host's, with its registry statement
+/// for timber's cloud's, never for the origin its `host.toml` names; and the
+/// default, through the host's Docker configuration, for any other.
+fn sign_in_at(
+    registry: &JobRegistry,
+    place: &DriveStorePlace,
+    client: &Client,
+) -> SeamResult<SignIn> {
+    let JobRegistry::Named(signed) = registry else {
+        return Ok(SignIn::default());
+    };
+    if !signed.hosted {
+        return Ok(SignIn::default());
     }
+    let (origin, asks) = match &place.job {
+        Some(job) => (job.cloud()?.clone(), Asks::Job(job.clone())),
+        None => (
+            cloud::cloud_of(place.cloud.as_deref())
+                .map_err(|words| cloud::cloud_refused(&words))?,
+            Asks::Host(client.clone()),
+        ),
+    };
+    let host = signed.name.split('/').next().unwrap_or(&signed.name);
+    Ok(SignIn::hosted(Hosted::new(host, origin, asks)))
+}
+
+/// A refusal of a run's push with `said`, before a token is asked or
+/// anything is sent.
+fn run_refused(said: String) -> SeamError {
+    SeamError::refused(&Source::new(Seam::Host, "run"), Why::Said, Some(said))
+}
+
+/// The refusal of a push of a folder in a job on a computer that is attached
+/// to an account.
+fn run_on_attached() -> SeamError {
+    run_refused(format!(
+        "this computer is attached to an account, so in a job a run's registry, \
+         {SLUICE_REGISTRY}, is not read here, and a push of a folder never signs in as the job, \
+         so nothing was sent"
+    ))
+}
+
+/// The refusal of a run's push in a job whose run gives an empty address.
+fn run_of_no_address() -> SeamError {
+    run_refused(format!(
+        "{SLUICE_REGISTRY} is set and empty, so the run names no registry, and its push never \
+         goes on to sign in as the job, so nothing was sent"
+    ))
+}
+
+/// The registry that a pool's run gives its push of a folder, at the value
+/// of [`SLUICE_REGISTRY`], as `[store] registry` binds one, and the sign-in
+/// with the run's one login; unreadable naming the variable and its value
+/// where it is no registry's host and root. Refused naming
+/// [`DOCKER_CONFIG`] and the registry's host, with nothing sent, where that
+/// setting names no folder whose configuration itself holds a login for the
+/// host: a run's push takes no other login of the computer it runs on.
+/// Refused naming the setting and its folder too, before the folder is read,
+/// where that is no absolute path or lies in the checkout of `repository`,
+/// which the run's checks write.
+fn run_registry(file: &Path, repository: &Path, run: &RunRegistry) -> SeamResult<(Table, SignIn)> {
+    let unread = |said: String| {
+        SeamError::unreadable(
+            &Source::new(Seam::Host, "run"),
+            format!(
+                "{SLUICE_REGISTRY}, the registry that the run gives its push, {}",
+                run.address.display()
+            ),
+            Some(said),
+        )
+    };
+    let address = run
+        .address
+        .to_str()
+        .ok_or_else(|| unread("it is not UTF-8 text".into()))?;
+    let registry = Registry::new(address).map_err(|not| {
+        unread(match not {
+            SeamError::Refused(refused) => refused.said.unwrap_or_else(|| refused.why.to_string()),
+            not => not.to_string(),
+        })
+    })?;
+    let folder = PathBuf::from(run.docker_config.clone().unwrap_or_default());
+    if !folder.as_os_str().is_empty() {
+        let refused = |why: &str| {
+            run_refused(format!(
+                "{DOCKER_CONFIG} names {}, {why}, so nothing was read there and nothing was sent",
+                folder.display()
+            ))
+        };
+        if !folder.is_absolute() {
+            return Err(refused("which is no absolute path"));
+        }
+        if lies_in_checkout(&folder, repository) {
+            return Err(refused(
+                "which lies in the checkout, where a run's checks write",
+            ));
+        }
+    }
+    registry.held_by_a_run(&folder)?;
+    let table = Table::given(file, "store", "registry", address.into());
+    Ok((table, SignIn::of_a_run(folder)))
+}
+
+/// Whether the absolute path `folder` lies in the working tree that holds
+/// `repository`: by its names, `.` and `..` taken out, or once each symlink
+/// of it is followed, so neither a symlink into the tree nor one that the
+/// tree holds lies outside it.
+fn lies_in_checkout(folder: &Path, repository: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().ok();
+    let tree = History::working_tree_of(repository)
+        .ok()
+        .or_else(|| real(repository))
+        .unwrap_or_else(|| repository.to_path_buf());
+    let mut named = PathBuf::new();
+    for part in folder.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                named.pop();
+            }
+            part => named.push(part),
+        }
+    }
+    real(folder).is_some_and(|folder| folder.starts_with(&tree))
+        || named
+            .ancestors()
+            .any(|at| at == tree || real(at).is_some_and(|at| at.starts_with(&tree)))
 }
 
 /// The remote of the landing the host binds in the repository at
@@ -1817,6 +2160,22 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
             None,
         )
     })
+}
+
+/// The address of the repository that the checkout at `checkout` is of, as
+/// its landing's remote, `remote`, is written in git's configuration, with no
+/// `insteadOf` applied: none where the landing has no remote, or one that
+/// gives no address, and unreadable where the configuration does not read
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+pub fn address_named(
+    checkout: &Path,
+    remote: Option<&str>,
+) -> SeamResult<Option<timber_seams::Address>> {
+    let Some(remote) = remote else {
+        return Ok(None);
+    };
+    let url = History::open(checkout)?.remote_url(remote)?;
+    Ok(url.as_deref().and_then(timber_seams::Address::of_remote))
 }
 
 /// The drive store alone, where a command's binding could not be made: the

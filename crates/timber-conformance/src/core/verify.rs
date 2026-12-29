@@ -566,7 +566,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str, promoter: &str) -> V
         Audience::Channel(beta.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(promoter, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -581,8 +581,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str, promoter: &str) -> V
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(signer)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: world.head.clone(),
             index: index.clone(),
@@ -768,12 +767,11 @@ fn a_changed_attestation(world: &FakeWorld) {
     let store = &world.fakes.store;
     let subject = &artifacts[0].digest;
     let held = ok(store.claims_of(subject), "claims-of")[0].clone();
-    let mut claim = Claim::from_envelope(&held).expect("a claim of timber's form");
-    claim.revision = Revision::new("0".repeat(40));
-    let changed = Envelope {
-        payload: claim.payload(),
-        ..held.clone()
-    };
+    let claim = timber_fakes::form::at_revision(
+        Claim::from_envelope(&held).expect("a claim of timber's form"),
+        Revision::new("0".repeat(40)),
+    );
+    let changed = held.changed(|held| held.payload = claim.payload());
     ok(store.attach(subject, &changed), "attach");
 
     let verified = verified(world);

@@ -43,9 +43,8 @@
 //! [`Fake::calls`]. [`Fakes`] keeps a handle on each and binds clones of
 //! them as one [`Seams`] (the-host-binds-its-seams-in-one-file).
 //!
-//! [`form`] writes a claim in the form that stays, which timber reads and
-//! does not sign yet, and every fake signer signs in it within
-//! [`form::signed_in`].
+//! [`form`] writes out statements that a test holds without a signer's act,
+//! sluice's of a run among them.
 //!
 //! A fake that stamps a moment reads a clock of its own, [`NOW`] until a
 //! test sets another, and never the host's
@@ -83,7 +82,6 @@ pub use build::*;
 pub use credentials::*;
 pub use domain::*;
 pub use drive_store::*;
-pub use form::Form;
 pub use kept::*;
 pub use keys::*;
 pub use landing::*;

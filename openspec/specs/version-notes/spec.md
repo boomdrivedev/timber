@@ -92,8 +92,7 @@ A publish of a revision whose version's index is held SHALL render the
 notes again and compare their digest with the bytes of the `notes`
 artifact the index names. The same, nothing SHALL be written; different,
 the publish SHALL be refused naming the notes and both digests, and
-nothing SHALL be offered. An index that names no notes, one published
-before notes were carried, SHALL be left as it is and no notes added
+nothing SHALL be offered. An index that names no notes SHALL be left as it is and no notes added
 (18, 134).
 
 #### Scenario: The same notes again
@@ -106,7 +105,7 @@ before notes were carried, SHALL be left as it is and no notes added
 - **WHEN** a revision is published, the notes the index names are replaced in the fake store's index by other bytes' artifact, and the revision is published again
 - **THEN** the second publish is refused naming the notes, the digest the index names and the digest rendered now, and the store records no put
 
-#### Scenario: A version published before notes
+#### Scenario: A version whose index names no notes
 
 - **WHEN** a revision whose index names no `notes` artifact is published again
 - **THEN** the publish writes nothing, answers the same index, and answers no notes
@@ -121,3 +120,22 @@ component and the output, before the build is asked anything (C.10).
 
 - **WHEN** a policy file declares `[projections] changelog = "notes"`
 - **THEN** reading it is refused naming the component and the output `changelog`, and the fake build records no call
+
+### Requirement: The notes' provenance names what made them
+
+The notes' provenance SHALL follow SLSA's layout under the build type
+`https://timber.dev/build/notes/v1`, with the component as an external
+parameter, the version, the last release tag and the commits as internal
+parameters, the repository's address and the revision as the `uri` and the
+`gitCommit` of the dependency `source`, and no invocation's id (13, 134). It SHALL name the policy file that
+each provenance of the version names.
+
+#### Scenario: The notes' build type
+
+- **WHEN** a version's notes are published
+- **THEN** their provenance names `https://timber.dev/build/notes/v1`, the component and each commit, and no invocation's id
+
+#### Scenario: The notes' policy
+
+- **WHEN** a version with one output is published
+- **THEN** the notes' provenance and the output's name one policy digest

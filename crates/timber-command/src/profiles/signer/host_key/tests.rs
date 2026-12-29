@@ -11,13 +11,19 @@ use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey, SshSig};
 use tempfile::TempDir;
 use timber_seams::{
-    Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError, SeamResult,
-    SignedAs, Signer, SignerId, Why, IN_TOTO,
+    catalogue, Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner, Revision, SeamError,
+    SeamResult, SignedAs, Signer, SignerId, Why, IN_TOTO,
 };
+
+use sigstore_types::DsseEnvelope;
+use timber_seams::Store as _;
 
 use super::*;
 use crate::profiles::setup::host::in_memory::{InMemory, Locked, NoStore};
-use weir_attach::{KeyError, Secret, SecretName};
+use crate::profiles::setup::host::Asked;
+use crate::profiles::store::layout::Layout;
+use weir_attach::{Secret, SecretName};
+use weir_bounded::Halt;
 
 /// An Ed25519 key under the passphrase `a passphrase`, as ssh-keygen
 /// wrote it.
@@ -85,7 +91,13 @@ fn claim() -> Claim {
         kind: ClaimKind::Provenance,
         revision: Revision::new("4f2a9c1"),
         build: Some(timber_seams::BuildId::new("b7e1")),
-        body: json!({ "outputs": ["site"] }),
+        body: json!({
+            "buildDefinition": {
+                "buildType": "https://example.com/build/v1",
+                "resolvedDependencies": [catalogue::source(&Revision::new("4f2a9c1"))],
+            },
+            "runDetails": { "metadata": { "invocationId": "b7e1" } },
+        }),
     }
 }
 
@@ -237,6 +249,34 @@ fn holds(bytes: &[u8], part: &[u8]) -> bool {
     bytes.windows(part.len()).any(|w| w == part)
 }
 
+/// sigstore-types, the public library of Sigstore's own types, opens a claim
+/// that this profile signed and a store holds, from the bytes of its file: the
+/// payload is the claim's, the key id is the key's fingerprint, and the key
+/// made the signature over the encoding that the library gives.
+#[test]
+fn envelope_as_a_store_holds_it_opens_in_a_public_library() {
+    let dir = TempDir::new().unwrap();
+    let key = new_key();
+    let envelope = sign(&host(&written(dir.path(), "host", &key))).unwrap();
+    let layout = Layout::create(dir.path().join("layout")).unwrap();
+    let subject = layout.put_bytes(b"an index").unwrap().digest;
+    let held = layout.attach(&subject, &envelope).unwrap().digest;
+    let file = layout.root().join("blobs/sha256").join(held.hex());
+
+    let opened: DsseEnvelope = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(opened.payload_type, IN_TOTO);
+    assert_eq!(opened.payload.as_bytes(), claim().payload());
+    let public = key.public_key();
+    assert_eq!(
+        opened.signature.keyid.as_str(),
+        public.fingerprint(HashAlg::Sha256).to_string()
+    );
+    let signature = SshSig::from_pem(opened.signature.sig.as_bytes()).unwrap();
+    public
+        .verify(NAMESPACE, &opened.pae(), &signature)
+        .expect("the key signed what the library encodes");
+}
+
 #[test]
 fn nothing_of_the_key_leaves_it() {
     let dir = TempDir::new().unwrap();
@@ -245,9 +285,8 @@ fn nothing_of_the_key_leaves_it() {
     let file = fs::read_to_string(&path).unwrap();
     let secret = key.key_data().ed25519().unwrap().private.to_bytes();
     let envelope = sign(&host(&path)).unwrap();
-    let serialized = serde_json::to_vec(&envelope).unwrap();
     for bytes in [
-        &serialized,
+        envelope.written(),
         &envelope.payload,
         &envelope.sole().unwrap().sig,
     ] {
@@ -474,14 +513,23 @@ struct Waiting {
 }
 
 impl SecretStore for Waiting {
-    fn keep_secret(&self, name: &SecretName, secret: &Secret) -> Result<(), KeyError> {
-        self.store.keep_secret(name, secret)
+    fn keep_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        secret: &'a Secret,
+        halt: &'a Halt,
+    ) -> Asked<'a, ()> {
+        self.store.keep_secret(name, secret, halt)
     }
 
-    fn read_secret(&self, name: &SecretName) -> Result<Option<Secret>, KeyError> {
+    fn read_secret<'a>(
+        &'a self,
+        name: &'a SecretName,
+        halt: &'a Halt,
+    ) -> Asked<'a, Option<Secret>> {
         self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let _ = self.opened.lock().unwrap().recv();
-        self.store.read_secret(name)
+        self.store.read_secret(name, halt)
     }
 }
 
@@ -814,24 +862,21 @@ fn a_listed_key_with_a_broken_body_is_read_and_verify_names_it() {
     }
 }
 
-/// A key that signs for timber signs no result of the merge queue's: a
-/// verdict it signs is a claim of timber's and never told as a result.
+/// A key that signs for timber signs no result of the merge queue's: a test
+/// it signs is a claim of timber's and never told as a result, though both are
+/// in-toto's Test Result.
 #[test]
-fn a_verdict_that_timber_signs_is_no_result() {
+fn a_test_that_timber_signs_is_no_result() {
     let dir = TempDir::new().unwrap();
     let key = new_key();
     let host = host(&written(dir.path(), "host", &key));
-    let verdict = Claim {
-        kind: ClaimKind::Verdict,
-        body: json!({ "check": "cli:dist", "outcome": "pass" }),
-        ..claim()
-    };
-    let envelope = host.sign(&verdict, &SignerId::new("host")).unwrap();
+    let test = timber_fakes::form::tested(Digest::of(b"an index"), Revision::new("4f2a9c1"));
+    let envelope = host.sign(&test, &SignerId::new("host")).unwrap();
     let listing = host.listing_of(&envelope, SignedAs::Claim).unwrap();
     let own = [NamedSigner {
         id: SignerId::new("host"),
         verified_by: listing,
-        kinds: vec![ClaimKind::Verdict],
+        kinds: vec![ClaimKind::Test, ClaimKind::Verdict],
         checks: vec![Check::new("cli:dist")],
         root: None,
         installations: None,

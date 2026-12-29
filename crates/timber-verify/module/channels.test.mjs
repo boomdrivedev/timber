@@ -29,8 +29,8 @@ describe("timber-verify's moves as WebAssembly", () => {
       ["{}", "", "yesterday", "at"],
     ]) {
       const answer = JSON.parse(module.moves(records, sigstore, moment));
-      expect(answer.answer).toBe("unreadable");
-      expect(answer.unreadable.what).toBe(named);
+      expect(answer.error.kind).toBe("unreadable");
+      expect(answer.error.what).toBe(named);
     }
   });
 

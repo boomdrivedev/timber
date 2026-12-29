@@ -11,7 +11,9 @@
 
 use crate::registry;
 
-use registry::{cache_entries, live, run_prefix, store_group_against, Prefixed, PUT_AT};
+use registry::{
+    cache_entries, live, run_prefix, signed_results, store_group_against, Prefixed, PUT_AT,
+};
 
 /// The setting a host names its ECR root by.
 const SETTING: &str = "TIMBER_TOOLS_ECR";
@@ -30,12 +32,13 @@ fn repository() -> String {
     }
 }
 
-/// The store group, then the cache manifest's scenarios, under the root
-/// the host names.
+/// The store group, a signed result in a root where none was pushed before,
+/// and then the cache manifest's scenarios, under the root the host names.
 #[test]
 fn ecr_keeps_the_stores_contract_and_names_a_cache_entry_through_a_cache_manifest() {
     let repository = repository();
     store_group_against(&repository);
+    signed_results(&repository);
 
     let registry = live(&repository)
         .bound_for("moon", false)

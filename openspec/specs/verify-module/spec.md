@@ -33,6 +33,11 @@ root and moment (142).
 - **WHEN** the export holds the document of a boom store
 - **THEN** the module answers its chain and its heads, and says that its steps are not checked here, as the binary does
 
+#### Scenario: A document of a later format
+
+- **WHEN** the document `timber_d1.json` of an export names the format `boomdrive-export/2`
+- **THEN** the module's answer names that file and that format and says that a newer timber is needed, as the binary's does
+
 ### Requirement: The answer names a document by its file name
 
 The answer of the check of an export SHALL name each document by its

@@ -71,13 +71,12 @@ with any file reader (118). A host needs none: the file is for pointing
 a host at a registry or a key service. It names the store, the landing
 and the signer, and nothing the repository binds (92). It names no store of
 timber's own records: those are timber's store for the command's drive
-(see [timber's store](/guides/integrations/ledgers/)), and a
-`[ledger]` table, which once named a git ref or the store's claims, is
-gone and is unreadable, naming it. It names no gate either: a `[gate]`
-table is unreadable, naming it, since no gate accepts a version. And it
-names no credential: a `[credentials]` table is unreadable, naming
-SecretSpec, through which an apply gets each one from
-[its installation's own place](#each-installations-credentials):
+(see [timber's store](/guides/integrations/ledgers/)). It names no
+gate, since no gate accepts a version. And it names no credential: an apply
+gets each one through SecretSpec from
+[its installation's own place](#each-installations-credentials). A table
+that the file does not bind is unreadable, naming it and the tables that
+the file binds:
 
 ```toml
 [store]
@@ -171,7 +170,7 @@ the repository's own refs. An empty file is no file.
   anything, a revision not landed among them, makes none; push needs no
   `[signing]`, since it signs nothing, and `push --left` binds no
   landing where the file names no `[landing]`, since it asks the landing
-  nothing, so a check job's file names `[store]` alone.
+  nothing, so a checkout whose work has not landed needs `[store]` alone.
   verify, sync and rebuild never make or write one, and answer a layout
   that is not there unreadable, naming its path.
 - The record of the versions published is a `Published` event of
@@ -207,16 +206,20 @@ the repository's own refs. An empty file is no file.
 - `[store]`, and the given layout in its place, bind a drive of no
   account: the drive `local`, and, outside a GitHub Actions job, a
   drive that no account's `host.toml` names. In a GitHub Actions job,
-  every other drive is an account's: publish, rebuild, push,
-  `push --left` and prune reach the drive's store in binding, so its
+  every other drive is an account's: publish, rebuild, each form of push
+  and prune reach the drive's store in binding, so its
   sync token is traded for the job's identity, and bind the registry the
   cloud's answer to that trade names for the drive, `<host>/<path>`,
   never reading the file's `[store]`. Where the account names no
   registry, each is refused naming the drive and the account's setting;
   where the cloud names none, each is unreadable naming it. On an
-  attached host, whose sign-in names no registry yet, each is unreadable
-  for an account's drive, naming it. timber reads no registry variable,
-  `TIMBER_REGISTRY` among them. For an account's drive, promote, follow,
+  attached host, each binds the registry that the cloud names with the
+  sync token of the drive's store, asked of the serving process, and signs
+  in to the cloud's own registry with the host's key; a push to any other
+  registry is refused naming it. `timber push <folder>` reads
+  `SLUICE_REGISTRY`, the registry that a pool's run gives it (see
+  [the push in a pool's run](#the-run-jobs-push)). No other command reads
+  a registry variable, and `TIMBER_REGISTRY` names nothing. For an account's drive, promote, follow,
   apply, verify and status bind no store, and every command reads each
   version, and writes its later claims and its channel's name, in the
   store its record names (see
@@ -268,12 +271,9 @@ the repository's own refs. An empty file is no file.
   `timber promote --signed`. No ref under
   `refs/timber/ledger/`, which held a chain before the store did, is
   read or written.
-- `[credentials]` binds nothing, and a file that holds one is unreadable,
-  saying so, for every command, since a file that seemed to work would
-  apply with no credential. Keep each credential in the place of the
-  installation that uses it, under the SecretSpec name its target gives,
-  as [each installation's credentials](#each-installations-credentials)
-  says, and remove the table and the files it named.
+- The file binds no credential. Keep each in the place of the installation
+  that uses it, under the SecretSpec name its target gives, as
+  [each installation's credentials](#each-installations-credentials) says.
 - The build and the projections are the repository's to bind, not the
   host's: moon is the build, and the policy file names each output's task
   and the projection that packs it. A `[build]` or `[projections]` table
@@ -436,22 +436,6 @@ A credential needs to write only where its job writes:
 So a credential scoped to one component's repository makes that
 component's versions and moves its channels and no other component's.
 
-#### A store from before
-
-A store written before each repository kept its own root keeps every
-byte it holds, and nothing carries it (record 0041):
-
-- **Read by nothing now:** its undeclared component's version and
-  channel tags in the root itself; its declared components'
-  repositories, `<root>/<component>`; its cache, `<root>/cache/<build>`,
-  where an entry gone is a build again (54); and the claims held in the
-  root alone.
-- **Where they were:** its artifact names, `<root>/artifact/…`, which a
-  consumer still resolves; their claims stay where they were written.
-- **Before following anything there**, a host binds a new root, or
-  publishes and promotes again under the old one, so each version's
-  names, channels and claims are written where they are read now.
-
 #### When a repository moves
 
 A repository renamed or moved to another owner gets a new remote
@@ -482,6 +466,45 @@ address, and every checkout following it binds a new root (C.1; record
   whose entry the new root lacks, after the carry is done; the pool's
   next run pushes to the new root, and the publish after it goes on
   (54, 135).
+
+- **What the old address signed counts still.** A claim that names the
+  earlier address counts where timber's store for the drive holds a link or
+  a move that names it, under the root that the address ends in. So each
+  channel keeps its version, an apply of it counts, and the next move names
+  the new address. A channel's follower, and a layout on another drive,
+  can't see that store: publish the version again under the new address, and
+  move the channel to it, for them to take it.
+
+#### The repository that each claim names
+
+Each claim that timber signs names its repository's address and its
+component ([signers](/guides/integrations/signers/#what-each-claim-names)),
+so what one key signs for one project counts for nothing in another.
+
+- **Write the forge's own host in the remote.** The address is the landing's
+  remote as the checkout's git configuration writes it, and each checkout of
+  the repository signs the same one: `https://github.com/acme/shop.git` or
+  `git@github.com:acme/shop.git`. An SSH alias, as in
+  `git@work:acme/shop.git`, names the host `work`, so its claims are another
+  repository's. A mirror that git's `insteadOf` puts in the address's place
+  changes nothing.
+- **A version with no address moves no channel.** A repository with no
+  remote still publishes, for a trial on one computer. Give the repository
+  its remote and publish the version again at the same revision: timber
+  signs each claim again beside the one there, and channels take it.
+
+A refusal over the names gives the claim's digest and kind, what it names
+and what it was read for:
+
+| The claim | What to do |
+| --- | --- |
+| names the repository `<address>`, and it was read for another | It was made for the other project, or in a checkout whose remote is written another way. Correct the remote with `git remote set-url origin <address>`. Then publish the version again, ask for the move again or apply again. |
+| names the component `<name>`, and it was read for another | It is about another component's version. Name the right one with `--component`, or publish the version of this one. |
+| says that its repository has no address | Give the repository a remote, and publish the version again. |
+| names no repository: a build record or a link | Publish the version again. A layout asks it of the version's publisher. |
+
+Where timber's store can't be read, a check that needs it is unreadable, and
+nothing is refused. Run it again once the store answers.
 
 #### On GitHub's registry
 
@@ -611,6 +634,27 @@ services.timber.package =
   timber.packages.${pkgs.stdenv.hostPlatform.system}.default.withVersion "<version>";
 ```
 
+### Update timber
+
+Take a release on the repository's release workflow first, and then on each
+computer that moves its channels:
+
+1. **The repository's release workflow.** Each release run reads the
+   repository's earlier records, so timber's action has to run a timber that
+   reads what the computers sign. A workflow at `boomdrivedev/timber-action@v1`
+   gets a release once `v1` is at it. Where the policy's `[workflow] action`
+   names a commit, name one of that release, run `timber init actions --force`,
+   and land both files.
+2. **The computers that move its channels.** Install the release on each
+   computer where someone runs `timber promote`, `timber follow` or
+   `timber apply` for the repository. `timber --version` says what a computer
+   has.
+
+timber reads one form of record, the one that [Claims](/claims/) gives whole. A
+record in any other form is no claim of timber's and counts for nothing.
+[What each claim names](#the-repository-that-each-claim-names) says what the names
+in it are for.
+
 ## The host's serving process
 
 One `timber serve` answers a host, at `http://127.0.0.1:7420` (114).
@@ -723,7 +767,11 @@ kinds = ["provenance"]
 [signers.box]
 ssh = "ssh-ed25519 BBBB…"
 kinds = ["verdict", "fetch"]
-checks = ["cli:test", "core:test"]       # by the landing's names (116)
+checks = ["cli:dist"]            # by the landing's names (116)
+
+[signers.qa]                     # the key that the suites run under
+ssh = "ssh-ed25519 QQQQ…"
+kinds = ["test"]
 
 [signers.main]                   # a workflow on main, by its identity
 workflow = "https://github.com/<owner>/<repo>/.github/workflows/timber.yml@refs/heads/main"
@@ -739,7 +787,7 @@ kinds = ["promotion"]
 [acceptance]                     # the claims each version requires
 require = [
   { kind = "provenance", signers = ["main", "laptop"] },
-  { kind = "verdict", check = "cli:test", signers = ["box"] },
+  { kind = "verdict", check = "cli:dist", signers = ["box"] },
 ]
 
 [layout]
@@ -748,11 +796,30 @@ require = [{ kind = "provenance", signers = ["main", "laptop"] }]
 [upstream]                       # public packages, read through the pull-through cache
 require = [{ kind = "fetch", signers = ["box"] }]
 
-# A line under stable, which every component is given: a verdict of
-# core:test after the claims each version requires.
+# A line under stable, which every component is given: a pass of the
+# suite e2e after the claims each version requires.
 [channels.stable]
-require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
+require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]
 ```
+
+A `verdict` names a check that makes files, such as `cli:dist`, the task
+that packs an output. A landing names the signed result of such a check
+alone, so a `verdict` of a lint or a test asks for something that no release
+can carry. Leave it out: the merge queue has judged that check already,
+before the landing. `timber check` refuses the line in `[acceptance]`,
+`[layout]` and a channel, and `timber publish`, `timber follow` and `timber
+promote` refuse it before they write. A check makes files where its task
+declares `outputs`:
+
+```console
+$ timber check
+.config/timber.toml: [acceptance]: requires { kind = "verdict", check = "cli:lint" }, and cli:lint makes no file, so no landing names a signed result of it and no release carries one: take that line out, since the merge queue has judged cli:lint already, before the landing (timber-carries-sluices-signed-results-into-its-store)
+```
+
+timber reads the task from moon's own YAML files. With another runner, or a
+project that `.moon/workspace.yml` holds only by a glob, it says that it
+cannot read whether the check makes files. The task of an output that
+`[build.outputs]` names needs no such reading.
 
 A computer that signs results, as `box` does, counts by its table
 alone. Where a version carries a passing result that does not count, the
@@ -767,13 +834,12 @@ A signer's one key besides `kinds` and `checks` is what its signer
 profile verifies it by: for a host key, its public key as ssh-keygen
 lists one; for a key in AWS KMS, `kms = "<key ARN>"`; for a workflow,
 `workflow = "<its workflow identity>"`; for a person, `key`, their
-principal's id under a root, below. No signer claims
-`acceptance`, and no `require` names it: timber signs no acceptance, and
-each check of a move works out from a version's claims whether it
-carries what `[acceptance]` requires, so `acceptance` written in a
-`kinds` or a `require` is unreadable naming its table. `require` names its signers by their `[signers]` names, and a
+principal's id under a root, below. A word that is no kind, written in a
+`kinds` or a `require`, is unreadable naming its table. Each check of a move
+works out from a version's claims whether it carries what `[acceptance]`
+requires, and no signer claims that it does. `require` names its signers by their `[signers]` names, and a
 name `[signers]` does not hold is refused, naming it; only a channel
-names `bound_to`. The policy is read at the landed revision, never from
+names `promotes_from`. The policy is read at the landed revision, never from
 a checkout (65), but by two commands: `timber check`, which judges the
 checkout's, and `timber init actions`, which writes the workflow from it.
 
@@ -868,7 +934,7 @@ policy = "auto"
 
 [channels.stable]           # manual: a person's move,
 policy = "manual"
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 ```
 
 So every component has `beta` and `stable` with no line written,
@@ -890,7 +956,7 @@ naming the key. Each key you write replaces the fragment's:
 
 ```toml
 [channels.stable]           # a claim after those each version requires
-require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
+require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]
 ```
 
 ```toml
@@ -898,7 +964,7 @@ require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
 policy = "auto"
 
 [channels.stable]           # the same line rebinds stable to edge
-bound_to = "edge"
+promotes_from = "edge"
 
 [channels.beta]             # beta takes prereleases too
 prereleases = true
@@ -910,8 +976,8 @@ policy = "auto"
 ```
 
 A channel's table spells its gate with `require`, `policy` and
-`approvers`, beside `bound_to` and `prereleases`, the words every tool
-of the family spells a gate with. `policy` is `auto` or `manual`, and
+`approvers`, beside `promotes_from`, the channel whose versions it takes,
+and `prereleases`: the words every tool of the family spells a gate with. `policy` is `auto` or `manual`, and
 `auto` where the table in force writes none, as an installation's is:
 an auto channel moves at `timber follow` once the claims it requires
 are there, and a manual one waits for a person's move. Any other word
@@ -925,10 +991,8 @@ makes, and prereleases too only where its line says
 `prereleases = true`; `prereleases` under a manual channel, or under one
 bound to another, is unreadable naming the table and the key, since
 such a channel takes no version from a publish of its own choosing (37).
-`on_each_publish`, the key of before, is unreadable naming the table and
-saying that `policy` takes its place: write `policy = "auto"` for a
-channel that took each publish, and `policy = "manual"` for one that
-waited for a person. A line never
+Write `policy = "auto"` for a channel that takes each publish, and
+`policy = "manual"` for one that waits for a person. A line never
 widens who signs a given channel's move: a signer it names for a
 promotion is a claim the version must carry, and the promoters stay the
 signers but people `[signers]` lets claim one. Bindings that come round to where they began are unreadable
@@ -981,9 +1045,18 @@ require = [
 ]
 ```
 
-A soak time is a whole number from 1 and `m`, `h` or `d`, such as
-`30m`, `48h` or `2d`, a day 24 hours, and is shown as written; `48`,
-`0h` or `1w` is unreadable naming the table and the value. A `report`
+A soak time is a length of time, which every key of the file writes the
+same way: a whole number and one unit, `s`, `m`, `h`, `d`, a day of 24
+hours, or `w`, a week of 7 days, such as `90s`, `48h` or `1w`. A soak time
+is `1s` or more with no greatest time, and is shown as written. A value of
+another form is refused with the one to write, so an hour and a half is
+`90m`:
+
+```text
+[channels.stable] soak_time: `1h30m` has more than one part: write `90m`
+```
+
+A `report`
 naming no `soak_time` is unreadable naming the table, the report and
 `soak_time`: an installation's report is required as a soak, or by the
 channel an `after` makes. The installation a test or a soak names is
@@ -1010,7 +1083,7 @@ policy = "auto"             # moves on each release, at timber follow
 
 [channels.next]
 policy = "manual"           # a person's move,
-bound_to = "beta"           # to a version beta has held
+promotes_from = "beta"      # to a version beta has held
 
 [channels.rc]               # a person's move, to any version
 policy = "manual"
@@ -1024,7 +1097,7 @@ prereleases = true          # prereleases too
 A channel declared by hand is promoted by the signers but people its
 `require` names that may claim `promotion`, as `main` may above. A table
 that names no `policy` is auto, so a channel that waits for a person
-names `policy = "manual"`. A table naming both `bound_to` and
+names `policy = "manual"`. A table naming both `promotes_from` and
 `prereleases` is unreadable, since a bound channel takes no version
 from a publish of its own choosing (37).
 
@@ -1037,7 +1110,7 @@ has its own `beta` and `stable`, and a channel is
 
 ```toml
 [channels.lib.stable]       # lib's stable alone takes this claim
-require = [{ kind = "verdict", check = "core:test", signers = ["box"] }]
+require = [{ kind = "test", suite = "e2e", signers = ["qa"] }]
 
 [channels.web.nightly]
 policy = "auto"
@@ -1071,7 +1144,7 @@ channel is. Who
 may say yes to a manual installation is its own `approvers`, which the
 channel it makes takes as who may sign a person's move of it. A line
 under a made channel adds claims and may restate its `policy` and its
-`bound_to`; one that names another policy or binding, `prereleases`, or
+`promotes_from`; one that names another policy or binding, `prereleases`, or
 `approvers` is unreadable naming its table, since the installation's
 words say how it moves and who may say yes.
 
@@ -1130,8 +1203,7 @@ unreadable. `timber status` is the publisher's own read, and shows
 every installation, listed or not.
 
 The drive's store records the list with each channel of a landing's
-policy once timber writes version 3 of its store. Until then the store
-holds no list, so no follower sees one.
+policy.
 
 The policy lists a repository's channels, each with its component, its
 policy, its binding and the installations its followers see, read the
@@ -1151,7 +1223,7 @@ kinds = ["verdict"]
 checks = ["shop:load-test", "shop:accessibility"]
 
 [channels.live]
-bound_to = "beta"
+promotes_from = "beta"
 policy = "manual"
 require = [
   { kind = "check", check = "shop:load-test", signers = ["ci"] },
@@ -1180,12 +1252,6 @@ require = [
   name, since a signed result names tasks and never a tag: write an entry
   for each task instead. An entry naming no `check`, or naming a suite, an
   installation or a soak time, is unreadable naming the table and the key.
-
-timber's store cannot keep a required check yet. A `timber publish` of a
-landing whose policy names one publishes each version, answers that the
-store refused the policy, naming the channel, its component and the
-check, and exits 1. Take the entry out of the policy until you run a
-timber that can keep it.
 
 `timber status` shows, under the line of each channel that requires
 checks, how each one stands: `passed` or `failed` by its signer, or
@@ -1253,7 +1319,7 @@ A channel can say when its checks are asked for, beside the checks:
 
 ```toml
 [channels.live]
-bound_to = "beta"
+promotes_from = "beta"
 policy = "manual"
 check_schedule = "0 2 * * *"      # 02:00 each night
 timezone = "America/New_York"
@@ -1374,7 +1440,7 @@ main at 4f2a9c1…
 
 acceptance
   provenance by laptop
-  verdict of cli:test by box, of built artifacts alone
+  verdict of cli:dist by box, of built artifacts alone
 layout
   the policy (policy file) holds no policy for layout in .config/timber.toml
 
@@ -1384,7 +1450,7 @@ channels
     promoted by main
     signed for a person by any member that may claim a promotion
   stable, manual, bound to beta
-    requires verdict of core:test by box, of built artifacts alone, then test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer
+    requires test of e2e on staging by qa, of built artifacts alone, then soak of staging for 48h by deployer
     promoted by main
     signed for a person by a member of @release, and timber reads no team's members, so no one counts
 ```
@@ -1516,17 +1582,18 @@ the policy, each read where it binds (107):
 
 So a check added to `[acceptance]` binds the versions after it, and a
 claim added to a channel binds its next move, whatever version it moves
-to. Say `0.2.0` is merged, and the next merge adds a check of `lint`:
+to. Say `0.2.0` is merged, and the next merge adds the check `cli:docs`,
+which packs the manual:
 
 ```toml
 [acceptance]
 require = [
   { kind = "provenance", signers = ["laptop"] },
-  { kind = "verdict", check = "cli:lint", signers = ["box"] },  # new
+  { kind = "verdict", check = "cli:docs", signers = ["box"] },  # new
 ]
 ```
 
-`0.2.0` was judged with no `lint`, and still moves to `stable`. The
+`0.2.0` was judged with no `cli:docs`, and still moves to `stable`. The
 versions merged after that one must carry the verdict.
 
 A signer you drop from `[signers]`, or list under a new key, counts for no
@@ -1546,12 +1613,11 @@ artifact against the claims each version requires, `[acceptance]`'s
 `require`, and then the channel's own, in the policy's order; the first
 found wanting refuses that channel, naming the artifact and the claim
 (28), and the others move on their own. Nothing records that a version
-carries every claim, and an acceptance a store still holds from before
-counts for nothing.
+carries every claim.
 
 Each artifact is asked only the claims asked of artifacts made its way
 (134). A version's notes are rendered from its history with no build
-behind them, and carry the publisher's provenance naming no build: they
+behind them, and carry the publisher's provenance of the notes' build type: they
 are asked that provenance and the claims about the version as a whole,
 and never a verdict, a test, a review or a rebuild, which the policy
 file asks of built artifacts alone. The check tells the notes are
@@ -1763,30 +1829,37 @@ version `stable` moved from, one more promotion (34).
 
 ## After a landing
 
-timber starts nothing of its own after a landing: the checkout that ran
-the checks pushes what its run left, and whatever learns that the work
-landed publishes it. Which of two ways is yours depends on where your
-checks run.
-
-**You land from your own machines.** sluice runs the checks on hosts you
-keep, each candidate's in a place of its own. The push after the landing
-runs in that place, the checkout that ran the checks: the repository's
-`.config/sluice.toml` names it as the branch's release command, which
-sluice runs in the place once it has landed. The place holds the
-candidate's revision, so the command fetches and names the landed one:
+timber starts nothing of its own after a landing: each run of the merge
+queue ends with the push of what its checks made, and whatever learns
+that the work landed publishes it. The repository's `.config/sluice.toml`
+names the push:
 
 ```toml
-[tests]
-release = "git fetch -q origin main && timber push origin/main"
+[cache]
+push = "timber push {folder}"
 ```
 
-`timber push <revision>` writes, as cache entries, the archives of each
-task that both the landing's passing verdicts and the place's own run
-name, and answers every other absent, naming the checkout; run in a
-checkout whose run left nothing, it writes nothing. sluice may run a
-release more than once, and a push repeated writes nothing. A branch
-with a hold, whose places sluice releases at their verdicts before the
-landing, names `timber push --left` there instead.
+sluice puts the files that the run's passed checks made in a folder, with
+the run's signed result, and runs the command with the folder's path in
+place of `{folder}`. timber writes each file as a cache entry and the
+signed result last. The command exits 0 only once the store holds each
+one, and a pass is signed only after that. A push that is repeated writes
+only what is missing. The command is the same on a machine of your own and
+in a pool.
+
+Two other forms are for you to run by hand, in the checkout that ran the
+checks. `timber push <revision>` writes the archives of each task that
+both the landing's passing verdicts and that checkout's own run name, and
+answers every other absent, naming the checkout. `timber push --left`
+writes what the checkout's own run left, and asks no landing.
+
+Which of two ways to publish is yours depends on where your checks run.
+
+**You land from your own machines.** sluice runs the checks on hosts you
+keep, and the push that ends each run signs in as the host does: on a host
+attached to an account, with the host's key at the cloud's own registry,
+and for a drive of no account, with the login of the registry that the
+host's file names.
 
 Whatever submitted the work waits for it: crew, or `wt submit` waiting.
 Once it learns the work landed, it publishes, on the host that ran the
@@ -1802,61 +1875,49 @@ version, naming the output and its task hash, when the store holds no
 entry for one (118, C.16).
 
 **Your checks run on sluice's Actions pool.** No runner keeps what the
-checks built, so each run job pushes what its own run left before the
-landing is decided, and a workflow of the repository's own publishes
-after it. That takes four pieces.
+checks built, so the push that ends each run is the one way its files
+reach the store, and a workflow of the repository's own publishes after
+the landing.
 
 ### The run job's push
 
-Add one step to the run job of the pool's workflow, after the step that
-runs `sluice job run`. It installs `timber` from its GitHub release,
-names the registry and nothing else in its bindings file, reaches the
-registry through Docker's credential helper for ECR, and runs `timber
-push --left` in the checkout the checks ran in, whether they passed or
-not, since only the tasks that passed are pushed. The run job holds no
-identity token, which sluice's pool keeps out of the job that runs
-checks, so the credential is an access key kept as repository secrets,
-not a role assumed by OIDC.
+The push is the same `[cache] push = "timber push {folder}"`, and the
+pool's workflow takes no step of yours for it. The job that runs the
+checks holds no key and no credential that writes a registry, so no check
+can read one. The push runs apart from the checks, and the run gives it
+two settings:
 
-The release's Linux binary is linked static against musl. It loads no
-library and needs no Nix, so the step installs nothing else for it on
-the pool's runner. The archive holds no version, so the step names the
-latest release by its tag, downloads that tag's archive, and writes the
-tag's version, with no `v`, to `timber.version` beside `timber`, as
-each install of timber from a release does. The publish and prune
-workflows below install timber the same way.
+- `SLUICE_REGISTRY` is the registry's address, `<host>/<root>`, such as
+  `123456789012.dkr.ecr.us-east-1.amazonaws.com/timber`.
+- `DOCKER_CONFIG` names the folder of a Docker configuration whose
+  `config.json` holds the login for the registry's host. One login there
+  serves each repository that the push writes. The push takes that login
+  alone and runs no credential helper. Where the setting names no such
+  folder, the push is refused, naming `DOCKER_CONFIG` and the host, and
+  sends nothing. The folder is an absolute path outside the checkout, and
+  `config.json` is a plain file, no symlink. Any other is refused, naming
+  `DOCKER_CONFIG` and the path, before it is read.
 
-```yaml
-# In the run job's steps, after the one that runs `sluice job run`.
-- name: Push what the run left
-  if: ${{ !cancelled() }}
-  # The checkout `sluice job run` ran the checks in.
-  working-directory: ${{ github.workspace }}
-  env:
-    AWS_ACCESS_KEY_ID: ${{ secrets.TIMBER_CACHE_KEY_ID }}
-    AWS_SECRET_ACCESS_KEY: ${{ secrets.TIMBER_CACHE_SECRET_KEY }}
-    AWS_REGION: us-east-1
-    GH_TOKEN: ${{ github.token }}
-  run: |
-    tag=$(gh release view --repo boomdrivedev/timber --json tagName --jq .tagName)
-    gh release download "$tag" --repo boomdrivedev/timber \
-      --pattern timber-x86_64-linux.tar.gz --output - | tar -xz -C "$RUNNER_TEMP"
-    printf '%s\n' "${tag#v}" > "$RUNNER_TEMP/timber.version"
-    sudo apt-get install -y amazon-ecr-credential-helper
-    mkdir -p ~/.docker ~/.config/timber
-    echo '{"credHelpers":{"123456789012.dkr.ecr.us-east-1.amazonaws.com":"ecr-login"}}' \
-      > ~/.docker/config.json
-    printf '[store]\nregistry = "%s"\n' \
-      123456789012.dkr.ecr.us-east-1.amazonaws.com/timber > ~/.config/timber/config.toml
-    "$RUNNER_TEMP/timber" push --left --json
-```
+With them the push asks for no identity token and reads no `[store]`. An
+address of another form is refused before anything is written, naming
+`SLUICE_REGISTRY` and the address. In a job, a `SLUICE_REGISTRY` that is
+set and empty is refused too, and sends nothing. A job that does not set it
+leaves the push to the registry that the job's sign-in names for the drive.
+
+A computer that is attached to an account reads no run's registry. In a
+job there, a push of a folder is refused, saying so, with or without
+`SLUICE_REGISTRY`, and sends nothing. Outside a job the setting is ignored, and the push signs
+in with the computer's key.
 
 ### The cache key's scope
 
-The key belongs to an IAM user whose one policy lets it push to its
-repository's cache repositories, `<root>/<owner>/<name>/cache/`, and
-nothing else, so a check that reads the key can write cache entries and
-never offer, accept or move a name (96, 135). For the repository
+The push writes to its repository's cache repositories alone,
+`<root>/<owner>/<name>/cache/`: `cache/moon` for the files and
+`cache/runs` for the signed results. So the credential that a run's Docker
+configuration holds needs no wider scope, and whoever holds it can write
+cache entries and never offer, accept or move a name (96, 135). The
+cloud's own registry gives a token for one repository at a time. In ECR,
+the credential's policy gives the scope. For the repository
 `acme/site` under the root `timber`:
 
 ```json
@@ -1885,9 +1946,9 @@ never offer, accept or move a name (96, 135). For the repository
 ```
 
 ECR makes a repository on push only through a creation template, so the
-operator makes the repository `timber/acme/site/cache/moon` once, or a
-template covering `timber/acme/site/`, before the first push, and the
-key needs no `ecr:CreateRepository` (C.1).
+operator makes the repositories `timber/acme/site/cache/moon` and
+`timber/acme/site/cache/runs` once, or a template covering
+`timber/acme/site/`, before the first push, and the credential needs no `ecr:CreateRepository` (C.1).
 
 ### The check of the policy
 
@@ -2007,15 +2068,26 @@ $ timber check
 - **The acceptance asks each output its own task's verdict.** Where a
   component names an output, `[acceptance]` requires the verdict of the
   task that makes it, and provenance.
+- **The policy asks no verdict of a check that makes no file.** A landing
+  names no signed result of a lint or a test, so no release carries one. Take
+  the line out of `[acceptance]`, `[layout]` or the channel: the merge queue
+  judges the check before the landing. A check that runs after the release,
+  such as a slow suite that `stable` waits for, is an entry of the kind
+  [`check`](#checks-a-channel-requires-of-a-version).
+- **Cache entries are kept for at least 14 days.** An earlier pass answers
+  a check for 7 days, and its files have to outlive it. Write
+  `expire_after = "14d"` or more in `[cache]`, or leave it out for the given `30d`.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A
   signer that names a ref names `refs/heads/main`. A key and a member's
   listing are the repository's own choice.
 
-The rules of the gates, the acceptance and a verdict's signer hold only
-where the checkout has a `.config/sluice.toml`. `timber apply` judges no
-rule of a release, so a landed tree that breaks one is still applied.
+The rules of the gates, the acceptance, a channel's verdicts and a
+verdict's signer hold only
+where the checkout has a `.config/sluice.toml`. A verdict of a check that
+makes no file is refused by a publish and a channel's move too. `timber
+apply` judges no rule of a release, so a landed tree that breaks one is still applied.
 
 **What publishes, deploys, builds a site or runs a check.** With
 `--strict-workflows`, the check knows these steps, and no others:
@@ -2037,7 +2109,8 @@ yet, so look at each by hand:
 
 - that the runner has the task that `[build.outputs]` names;
 - that a component's paths hold every file its outputs are built from;
-- that each run of the merge queue ends with `timber push --left`.
+- that each run of the merge queue ends with the push that
+  `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`.
 
 **The task.** A repository runs the check from a task of its own. Pin
 timber with the repository's other tools, and give the task the tag
@@ -2241,10 +2314,7 @@ do so, whatever `credential` the table names
 ([what GitHub shows](/guides/integrations/targets/#deployments-on-github)).
 
 So the first release of a repository changes the file, and so do the first
-`deployments` of GitHub and the
-move of a table that named a `credential` under `[installations]`
-([how to move it](/guides/integrations/targets/#from-the-table-under-installations)):
-run `timber init actions --force` in the same change.
+`deployments` of GitHub: run `timber init actions --force` in the same change.
 
 Keep no variable `SECRETSPEC_PROVIDER` and no secret `TIMBER_SIGN_IN_*` of
 the whole repository or organization: a job of an installation with none of
@@ -2413,6 +2483,13 @@ the job writes no `[store]`: its publish binds the registry the job's
 sign-in names for the drive, and the role and the credential helper are
 the job's credential for that registry, reached at use.
 
+The release's Linux binary is linked static against musl. It loads no
+library and needs no Nix, so the job installs nothing else for it. The
+archive holds no version, so the step names the latest release by its tag,
+downloads that tag's archive, and writes the tag's version, with no `v`,
+to `timber.version` beside `timber`, as each install of timber from a
+release does. The prune workflow below installs timber the same way.
+
 ```yaml
 name: timber
 
@@ -2508,28 +2585,36 @@ A landing one of whose outputs the store holds no entry for is refused,
 naming the output; the pool's next run of that output's check pushes
 it, and the next landing publishes.
 
-One thing this way rests on is still being built: the step needs room
-in the pool's run job and to know where its checkout is, which sluice's
-Actions pool keeps; sluice's template names no timber.
-
 ### Removing old cache entries
 
 Every landing's run pushes its cache entries, so a store grows with
 every landing until they are removed. A repository's entries are kept
-thirty days from their push unless its policy file says otherwise, in
-whole days from 0 (145):
+thirty days from their push unless its policy file says otherwise (145):
 
 ```toml
 [cache]
-keep_days = 14
+expire_after = "14d"
 ```
 
-`timber prune` removes each entry pushed longer ago than that, read
+`expire_after` is a whole number and one unit, `s`, `m`, `h`, `d` or `w`,
+from `"0s"`, which keeps none, with no greatest time.
+`timber check` refuses less than 14 days, and no prune does.
+
+`timber prune` removes each entry and each signed result pushed longer
+ago than that, read
 from the policy at the branch's landed head, and nothing else: no
 version, claim or channel's name, no tag of the repository and no
-promotion chain (54, 22, 34). timber starts nothing, so a scheduled workflow of
-the repository's own runs it, with a full checkout of the branch and the
-landing's records, as the publish workflow has. On GitHub's registry
+promotion chain (54, 22, 34). What a branch's newest landing names stays,
+and so does what any landing within the keeping time names: the signed
+results and every file in them (see
+[stores](/guides/integrations/stores/#keeping-cache-entries)).
+
+timber starts nothing, so a scheduled workflow of
+the repository's own runs it. The job needs the whole history, which
+`fetch-depth: 0` gives, and every branch: with `[landing]` `remote`, as
+below, timber brings each branch and tag of the remote itself. It refuses a
+shallow clone, a partial clone and, with no `remote` named, a clone that
+lacks a branch of its remote, and then removes nothing. On GitHub's registry
 the job's own token removes the entries:
 
 ```yaml
@@ -2579,7 +2664,8 @@ jobs:
 On GitHub's registry the token may delete a cache package's versions
 only where the repository holds the admin role on that package: an
 administrator of the organization gives the repository the admin role
-on each of its cache packages, `<root>/<owner>/<name>/cache/<build>`,
+on each of its cache packages, `<root>/<owner>/<name>/cache/<build>` and
+`<root>/<owner>/<name>/cache/runs`, which holds the signed results,
 and nothing on its components' or its artifacts' packages, which the
 publishing host makes (record 0040). timber deletes each entry's cache
 manifest through GitHub's API there, as GitHub documents no other way.
@@ -2609,9 +2695,14 @@ root `timber`:
 ```
 
 The first prune removes every entry pushed before cache entries said
-when they were pushed. A landing whose entries are removed before it is
-published is refused naming the output, and the next landing's run
-fills the cache again (54, 135).
+when they were pushed, but each that a branch's newest landing names.
+An entry that a passing verdict of a branch's newest landing names, on
+main or on a bolt, is kept however old, so a bolt held longer than
+`expire_after` still publishes from its entries when it lands; once the
+branch lands again or is deleted, the entries no newest landing names
+go at their time. A landing whose entries are gone otherwise is refused
+naming the output, and the next landing's run fills the cache again
+(54, 135, 145).
 
 ## A team
 

@@ -1,7 +1,7 @@
 {
   "answer": "ok",
   "value": {
-    "asked_at": 1793000100,
+    "asked_at": "2026-10-26T07:35:00Z",
     "repositories": [
       {
         "answer": "ok",
@@ -29,8 +29,10 @@
                 "component": "app",
                 "channel": "stable",
                 "at": {
-                  "answer": "refused",
-                  "refused": {
+                  "error": {
+                    "kind": "refused",
+                    "message": "the drive store (drive, timber_local) refused: the chain forks: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd each name sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb as their predecessor\nerror: two claims name one predecessor\n\tsee the drive store's \u001b[31mlog\u001b[0m\n",
+                    "next": [],
                     "source": {
                       "seam": "drive_store",
                       "profile": "drive, timber_local"
@@ -62,8 +64,10 @@
                 "component": "app",
                 "channel": "nightly",
                 "at": {
-                  "answer": "absent",
-                  "absent": {
+                  "error": {
+                    "kind": "absent",
+                    "message": "the drive store (drive, timber_local) holds no chain of app/nightly",
+                    "next": [],
                     "source": {
                       "seam": "drive_store",
                       "profile": "drive, timber_local"
@@ -76,8 +80,10 @@
                 "component": "app",
                 "channel": "canary",
                 "at": {
-                  "answer": "unreadable",
-                  "unreadable": {
+                  "error": {
+                    "kind": "unreadable",
+                    "message": "the drive store (drive, timber_local) could not read chain of app/canary\nfatal: unable to access 'origin': Could not resolve host",
+                    "next": [],
                     "source": {
                       "seam": "drive_store",
                       "profile": "drive, timber_local"
@@ -108,8 +114,10 @@
             "name": "beta"
           },
           "heads": {
-            "answer": "refused",
-            "refused": {
+            "error": {
+              "kind": "refused",
+              "message": "the landing (branch, origin) refused: main had not landed eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee as last fetched 2026-10-26T07:34:10Z; ask again once the landing's remote answers\nssh: connect to host example.com port 22: Connection refused",
+              "next": [],
               "source": {
                 "seam": "landing",
                 "profile": "branch, origin"
@@ -118,18 +126,22 @@
                 "not_landed_as_fetched": {
                   "branch": "main",
                   "revision": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                  "fetched": 1793000050
+                  "fetched_at": "2026-10-26T07:34:10Z"
                 }
               },
               "said": "ssh: connect to host example.com port 22: Connection refused"
             }
           },
           "installations": {
-            "answer": "absent",
-            "absent": {
+            "error": {
+              "kind": "absent",
+              "message": "the policy (bound) holds no installation of agentplot/beta",
+              "next": [
+                "timber policy"
+              ],
               "source": {
-                "seam": "target",
-                "profile": "unread"
+                "seam": "policy",
+                "profile": "bound"
               },
               "what": "installation of agentplot/beta"
             }
@@ -148,8 +160,10 @@
             "value": []
           },
           "installations": {
-            "answer": "unreadable",
-            "unreadable": {
+            "error": {
+              "kind": "unreadable",
+              "message": "the target (kubernetes, prod) could not read the installations of agentplot/gamma\nUnauthorized\n",
+              "next": [],
               "source": {
                 "seam": "target",
                 "profile": "kubernetes, prod"
@@ -161,8 +175,10 @@
         }
       },
       {
-        "answer": "absent",
-        "absent": {
+        "error": {
+          "kind": "absent",
+          "message": "the host (/home/a/.local/state/timber/repositories) holds no repository agentplot/delta: no command run in a checkout of it on this host has named it",
+          "next": [],
           "source": {
             "seam": "host",
             "profile": "/home/a/.local/state/timber/repositories"
@@ -171,8 +187,10 @@
         }
       },
       {
-        "answer": "refused",
-        "refused": {
+        "error": {
+          "kind": "refused",
+          "message": "the policy (file) refused: it refused\nthe policy file names a seam this host does not bind",
+          "next": [],
           "source": {
             "seam": "policy",
             "profile": "file"
@@ -182,8 +200,10 @@
         }
       },
       {
-        "answer": "unreadable",
-        "unreadable": {
+        "error": {
+          "kind": "unreadable",
+          "message": "the host (/srv/epsilon) could not read the checkout of agentplot/epsilon at /srv/epsilon\nfailed to resolve path '/srv/epsilon': No such file or directory",
+          "next": [],
           "source": {
             "seam": "host",
             "profile": "/srv/epsilon"

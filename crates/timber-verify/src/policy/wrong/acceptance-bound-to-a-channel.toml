@@ -9,5 +9,5 @@ kinds = ["verdict"]
 checks = ["cli:test", "core:test"]
 
 [acceptance]
-bound_to = "beta"
+promotes_from = "beta"
 require = []

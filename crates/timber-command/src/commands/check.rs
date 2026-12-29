@@ -13,8 +13,10 @@
 //! `.github/workflows/`, `timber.yml`, `sluice.yml` and each workflow that
 //! a signer of the policy names ([`workflows`]). With `--strict-workflows`
 //! it reads every workflow there, and holds the others to the rules on
-//! their steps, which bind only a repository that asks for them. It reads
-//! nothing else: no bindings file, no key, no credential, no store and no network,
+//! their steps, which bind only a repository that asks for them. Where the
+//! policy asks the verdict of a check that is no output's task, it reads
+//! moon's own files, which say whether that check makes files ([`tasks`]). It
+//! reads nothing else: no bindings file, no key, no credential, no store and no network,
 //! and it runs no program. An installation that reads a key where the
 //! policy holds no `[secrets]` is refused, whatever runs it; but the
 //! address that `timber init` kept is on GitHub or on the machine that
@@ -28,18 +30,20 @@
 //! is absent, since a check that a gate requires fails what it cannot
 //! judge (a-gate-check-fails-what-it-cannot-read).
 //!
-//! The rules are this command's alone ([`release`]): an apply judges none.
-//! Three rules that the claim gives to timber are not held here, and a pass
-//! says nothing of them: that the task `[build.outputs]` names is a task of
+//! The rules are this command's alone ([`release`]), but for a verdict that no
+//! landing can give, which a publish and a move of a channel refuse too: an
+//! apply judges none. Three rules that the claim gives to timber are not held
+//! here, and a pass says nothing of them: that the task `[build.outputs]` names is a task of
 //! the runner, and that a component's paths hold every file its outputs,
 //! its flake and its plugins are built from, which both wait on a reader of
-//! the runner's tasks in a library of sluice's; and that the command for
-//! the end of each run is `timber push --left`, which waits on sluice's
-//! setting for it.
+//! the runner's tasks in a library of sluice's; and that the command that
+//! ends each run is `timber push {folder}`, `.config/sluice.toml`'s
+//! `[cache] push`, which waits on the reader of that setting.
 
-mod gates;
-mod release;
+pub(super) mod gates;
+pub(super) mod release;
 mod scripts;
+pub(super) mod tasks;
 mod workflows;
 
 use std::io::{self, Write};
@@ -50,14 +54,14 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use timber_core::{answer_json, reading, History, ReadInstallation, Targets};
 use timber_seams::{
-    Branch, ComponentName, InstallationName, RequiredClaim, Seam, SeamError, SeamResult, Source,
-    TargetProfile, Tools, Why, WorkflowPolicy,
+    Branch, ComponentName, InstallationName, Required, RequiredClaim, Seam, SeamError, SeamResult,
+    Source, TargetProfile, Tools, Why, WorkflowPolicy,
 };
 
 use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
 use crate::profiles::workflow::github::{written_from, WORDS, WORKFLOW};
 use crate::{bindings, render};
-use release::{Broken, Parts};
+use release::{not_given, Broken, Parts, Requires};
 
 /// The branch whose workflow `timber.yml` is, the one that `timber init
 /// actions` takes where it is given none.
@@ -123,8 +127,8 @@ impl Refusal {
     }
 
     /// The refusal in the one form every command prints an answer that is
-    /// not one; a broken rule's with its file, its entry and its claim
-    /// beside.
+    /// not one; a broken rule's with the rule's words as its message, and
+    /// its file, its entry and its claim among its members.
     fn document(&self) -> Value {
         match self {
             Refusal::Unread { not, .. } => answer_json::<()>(&Err(not.clone())),
@@ -132,9 +136,11 @@ impl Refusal {
                 let source = Source::new(Seam::Host, "checkout");
                 let refused = SeamError::refused(&source, Why::Said, Some(broken.words.clone()));
                 let mut value = answer_json::<()>(&Err(refused));
-                value["file"] = json!(broken.file);
-                value["entry"] = json!(broken.entry);
-                value["claim"] = json!(broken.claim);
+                let error = &mut value["error"];
+                error["message"] = json!(broken.words);
+                error["file"] = json!(broken.file);
+                error["entry"] = json!(broken.entry);
+                error["claim"] = json!(broken.claim);
                 value
             }
         }
@@ -231,6 +237,8 @@ fn check(at: &Path, strict: bool) -> Checked {
         // What an apply does not ask, and a rule below rests on.
         refused.or(POLICY_FILE, policy.patterns.clone());
         refused.or(POLICY_FILE, policy.signers.clone());
+        refused.or(POLICY_FILE, policy.channels.clone());
+        refused.or(POLICY_FILE, policy.kept.clone());
     }
     rules(
         &root,
@@ -286,9 +294,57 @@ fn rules(
     refused.broken(release::broken(Parts {
         declarations: policy.and_then(|p| p.stated.declarations.as_ref().ok()),
         claims,
+        kept: policy.and_then(|p| p.kept.clone().ok()),
         signers: policy.and_then(|p| p.signers.as_deref().ok()),
         gates: gates.as_ref(),
     }));
+    let declarations = policy.and_then(|p| p.stated.declarations.as_ref().ok());
+    if let (Some(policy), Some(declarations), Some(gates)) = (policy, declarations, &gates) {
+        let requires = Requires {
+            acceptance: claims.unwrap_or_default(),
+            layout: policy.layout.as_ref().map_or(&[], Required::claims),
+            channels: policy.channels.as_deref().unwrap_or_default(),
+        };
+        let runner = gates.runner.as_deref();
+        let makes = |check: &str| tasks::makes(&tasks::Checkout(root), runner, check);
+        for one in not_given(declarations, requires, &makes) {
+            refused.push(match one.unread {
+                None => Refusal::Broken(one.broken()),
+                Some(_) => Refusal::of_policy(SeamError::unreadable(
+                    &Source::new(Seam::Host, "checkout"),
+                    one.entry.clone(),
+                    Some(one.words()),
+                )),
+            });
+        }
+    }
+}
+
+/// The path of each file under `folder` in the working tree `checkout`,
+/// however deep, in their order; empty where it holds no such folder. A
+/// symbolic link to a folder is a file, as git holds it.
+fn checkout_files_under(checkout: &Path, folder: &str) -> SeamResult<Vec<String>> {
+    fn walk(at: &Path, name: &str, files: &mut Vec<String>) -> io::Result<()> {
+        for entry in std::fs::read_dir(at)? {
+            let entry = entry?;
+            let name = format!("{name}/{}", entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                walk(&entry.path(), &name, files)?;
+            } else {
+                files.push(name);
+            }
+        }
+        Ok(())
+    }
+    let at = checkout.join(folder);
+    if !at.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut files = Vec::new();
+    walk(&at, folder, &mut files)
+        .map_err(|e| SeamError::unreadable(&gates::source(), folder, Some(e.to_string())))?;
+    files.sort();
+    Ok(files)
 }
 
 /// `timber.yml` among `files` held to what timber writes from `policy`, or,
@@ -395,11 +451,14 @@ mod tests {
 
     use clap::Parser;
     use tempfile::TempDir;
+    use timber_core::provenance::{Carried, Found, Provenance};
+    use timber_fakes::form::{ran, signed_by};
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp};
     use timber_seams::{
-        AppliedBy, Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Claim, ClaimKind,
-        CredentialName, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, Manifest, Moved,
-        Promotion, Revision, Satisfied, Seams, Signer, SignerId, Store, Version,
+        AppliedBy, Artifact, ArtifactMeta, Asker, BuildId, Cause, ChannelId, ChannelName, Check,
+        CredentialName, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, LandedResult,
+        LandedResults, Manifest, Moved, Origin, Outcome, OutputName, Promotion, Revision,
+        Satisfied, Seams, Signer, SignerId, Store, Version,
     };
 
     use super::*;
@@ -453,6 +512,7 @@ kinds = [\"provenance\", \"promotion\"]
 [signers.sluice]
 ssh = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv sluice@laptop\"
 kinds = [\"verdict\"]
+checks = [\"web:dist\"]
 
 [acceptance]
 require = [
@@ -646,16 +706,16 @@ jobs:
         let [one] = named.as_slice() else {
             panic!("aprovers is named by {named:?}")
         };
-        assert_eq!(one["unreadable"]["said"], WRITE_APPROVERS, "{one}");
+        assert_eq!(one["error"]["said"], WRITE_APPROVERS, "{one}");
     }
 
     #[test]
     fn unknown_key_of_two_tables_is_two_refusals() {
-        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nkeep_day = 3\n"));
+        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nexpire_aftr = \"3d\"\n"));
         let (_, printed) = s.check();
         for words in [
             WRITE_APPROVERS,
-            "[cache] names keep_day, which timber does not know: write keep_days in its place",
+            "[cache] names expire_aftr, which timber does not know: write expire_after in its place",
         ] {
             let line = format!("{POLICY_FILE}: {words}");
             assert_eq!(
@@ -676,8 +736,8 @@ jobs:
     // Requirement: Times or a zone outside their form are unreadable
 
     /// `web`'s `live`, bound to beta or to none, with the lines `keys`.
-    fn scheduled(bound_to: &str, keys: &str) -> Scratch {
-        Scratch::of(&format!("[channels.web.live]\n{bound_to}{keys}\n"))
+    fn scheduled(promotes_from: &str, keys: &str) -> Scratch {
+        Scratch::of(&format!("[channels.web.live]\n{promotes_from}{keys}\n"))
     }
 
     /// The two keys are read before a merge as a landing reads them: a
@@ -685,12 +745,12 @@ jobs:
     /// words, as text and as JSON.
     #[test]
     fn timber_check_reads_a_check_schedule() {
-        const TO_BETA: &str = "bound_to = \"beta\"\n";
+        const TO_BETA: &str = "promotes_from = \"beta\"\n";
         let nightly = "check_schedule = \"0 2 * * *\"\ntimezone = \"America/New_York\"";
         let (code, printed) = scheduled(TO_BETA, nightly).check();
         assert_eq!(code, render::OK, "{printed}");
 
-        for (bound_to, keys, words) in [
+        for (promotes_from, keys, words) in [
             (
                 TO_BETA,
                 "check_schedule = \"every night\"",
@@ -707,15 +767,15 @@ jobs:
                 "",
                 "check_schedule = \"0 2 * * *\"",
                 "[channels.web.live] names check_schedule, and live promotes from no other \
-                 channel: name that channel in bound_to, or take check_schedule out",
+                 channel: name that channel in promotes_from, or take check_schedule out",
             ),
         ] {
-            let s = scheduled(bound_to, keys);
+            let s = scheduled(promotes_from, keys);
             let (code, printed) = s.check();
             assert_eq!(code, render::UNREADABLE, "{printed}");
             assert!(printed.contains(words), "{words} is not in {printed}");
             let said = s.refusals().into_iter().any(|refusal| {
-                let said = refusal["unreadable"]["said"].as_str();
+                let said = refusal["error"]["said"].as_str();
                 said.is_some_and(|said| said.contains(words))
             });
             assert!(said, "no refusal of the document says {words}");
@@ -780,19 +840,6 @@ jobs:
     }
 
     #[test]
-    fn the_table_of_the_older_form_is_refused_naming_the_one_to_write() {
-        let older = "[environments.web.live]\nchannel = \"stable\"\n"; // boom: allow environment
-        let (code, printed) = Scratch::of(older).check();
-        assert_eq!(code, render::UNREADABLE, "{printed}");
-        for named in [
-            "[environments.web.live]", // boom: allow environment
-            "[installations.web.live]",
-        ] {
-            assert!(printed.contains(named), "{printed}");
-        }
-    }
-
-    #[test]
     fn a_workflow_table_that_cannot_be_read_is_refused() {
         let (code, printed) = Scratch::of("[workflow]\naction = \"v1\"\n").check();
         assert_eq!(code, render::UNREADABLE, "{printed}");
@@ -820,8 +867,8 @@ jobs:
         let refusals = s.refusals();
         assert_eq!(refusals.len(), 2, "{refusals:?}");
         for (refusal, named) in refusals.iter().zip(["[workflow]", "floder"]) {
-            assert_eq!(refusal["answer"], "unreadable", "{refusal}");
-            assert!(refusal["unreadable"].to_string().contains(named));
+            assert_eq!(refusal["error"]["kind"], "unreadable", "{refusal}");
+            assert!(refusal["error"].to_string().contains(named));
         }
     }
 
@@ -918,7 +965,7 @@ jobs:
             "[workflow]\naction = \"v1\"\n\n{}",
             live("target.fly = { app = \"web\" }")
         ));
-        assert_eq!(s.refusals()[1]["answer"], "absent");
+        assert_eq!(s.refusals()[1]["error"]["kind"], "absent");
         assert_eq!(s.check().0, render::UNREADABLE);
     }
 
@@ -931,6 +978,166 @@ jobs:
         s.put(gates::SLUICE_FILE, GATES);
         let (code, printed) = s.check();
         assert_eq!(code, render::OK, "{printed}");
+    }
+
+    // Requirement: The policy asks no verdict of a check that makes no file
+
+    /// A file whose tasks moon's projects inherit.
+    const INHERITED: &str = ".moon/tasks/all/node.yml";
+
+    /// moon's files of a repository whose project `web` has `dist`, which
+    /// makes the output, `docs`, which makes a file that is no output, and
+    /// `lint` and the inherited `test`, which make none.
+    fn put_moon(s: &Scratch) {
+        s.put(".moon/workspace.yml", "projects:\n  web: 'site'\n");
+        s.put(INHERITED, "tasks:\n  test:\n    command: 'test'\n");
+        s.put(
+            "site/moon.yml",
+            "tasks:\n  dist:\n    command: 'tar'\n    outputs: ['web.tar.gz']\n  \
+             docs:\n    command: 'docs'\n    outputs: ['docs']\n  \
+             lint:\n    command: 'lint'\n",
+        );
+        s.put(
+            gates::SLUICE_FILE,
+            &format!("[tests]\nrunner = \"moon\"\n\n{GATES}"),
+        );
+    }
+
+    /// [`ACCEPTS`] with the verdict of `check` too.
+    fn accepts_too(check: &str) -> String {
+        ACCEPTS.replace(
+            "signers = [\"sluice\"] },\n]",
+            &format!(
+                "signers = [\"sluice\"] }},\n  {{ kind = \"verdict\", check = \"{check}\", \
+                 signers = [\"sluice\"] }},\n]"
+            ),
+        )
+    }
+
+    #[test]
+    fn a_verdict_of_a_check_that_makes_no_file_is_refused_with_the_way_on() {
+        let s = Scratch::of(&accepts_too("web:lint"));
+        put_moon(&s);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(
+            printed,
+            ".config/timber.toml: [acceptance]: requires { kind = \"verdict\", check = \
+             \"web:lint\" }, and web:lint makes no file, so no landing names a signed result of \
+             it and no release carries one: take that line out, since the merge queue has judged \
+             web:lint already, before the landing \
+             (timber-carries-sluices-signed-results-into-its-store)\n"
+        );
+    }
+
+    #[test]
+    fn a_verdict_of_a_check_that_makes_a_file_that_is_no_output_is_not_refused() {
+        let s = Scratch::of(&accepts_too("web:docs"));
+        put_moon(&s);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    #[test]
+    fn a_verdict_of_a_check_that_timber_cannot_read_is_unreadable_as_such() {
+        let s = Scratch::of(&accepts_too("web:lint"));
+        put_moon(&s);
+        let queue = format!("[tests]\nrunner = \"nextest\"\n\n{GATES}");
+        s.put(gates::SLUICE_FILE, &queue);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        let begins = ".config/timber.toml: [acceptance]: requires { kind = \"verdict\", check = \
+                      \"web:lint\" }, and timber cannot read whether web:lint makes files";
+        assert!(printed.starts_with(begins), "{printed}");
+        assert!(printed.contains("the runner nextest"), "{printed}");
+        assert!(!printed.contains("makes no file"), "{printed}");
+    }
+
+    /// The channel `stable` of `web`, which requires the verdict of `check`.
+    fn stable_asks(check: &str) -> String {
+        format!(
+            "{ACCEPTS}[channels.web.stable]\nrequire = [{{ kind = \"verdict\", check = \
+             \"{check}\", signers = [\"sluice\"] }}]\n"
+        )
+    }
+
+    /// `args` over `policy` landed with moon's files, its landing saying
+    /// `results`: what it printed, its exit and what the drive store recorded.
+    fn asked_over(policy: &str, results: LandedResults, args: &[&str]) -> (i32, String, Fakes) {
+        let mut s = Scratch::of(policy);
+        put_moon(&s);
+        s.land(&[
+            POLICY_FILE,
+            gates::SLUICE_FILE,
+            ".moon/workspace.yml",
+            INHERITED,
+            "site/moon.yml",
+        ]);
+        let fakes = Fakes::new();
+        fakes.landing.land(&Branch::new(MAIN), &s.head);
+        fakes.landing.results(&s.head, results);
+        let args: Vec<&str> = args
+            .iter()
+            .map(|arg| if *arg == "HEAD" { s.head.as_str() } else { arg })
+            .collect();
+        let (code, printed) = over(&s, &fakes, &args);
+        (code, printed.replace(s.head.as_str(), "HEAD"), fakes)
+    }
+
+    const PUBLISH: [&str; 2] = ["publish", "HEAD"];
+
+    #[test]
+    fn a_publish_refuses_a_verdict_that_no_landing_gives_before_it_writes() {
+        for (policy, entry, check) in [
+            (accepts_too("web:lint"), "[acceptance]", "web:lint"),
+            (accepts_too("web:test"), "[acceptance]", "web:test"),
+            (stable_asks("web:lint"), "channel web/stable", "web:lint"),
+        ] {
+            let (code, printed, fakes) = asked_over(&policy, LandedResults::OfOthers, &PUBLISH);
+            assert_eq!(code, render::REFUSED, "{printed}");
+            let line = format!(
+                ".config/timber.toml at HEAD: {entry}: requires {{ kind = \"verdict\", check = \
+                 \"{check}\" }}, and {check} makes no file"
+            );
+            assert!(printed.contains(&line), "{line} is not in {printed}");
+            assert_eq!(fakes.drive_store.refusals_recorded().len(), 1);
+            assert!(fakes.drive_store.policies_recorded().is_empty());
+            assert!(fakes.drive_store.publishes_recorded().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_publish_passes_over_what_a_landing_can_give() {
+        let lint = LandedResult {
+            check: Check::new("web:lint"),
+            system: "linux-x64".into(),
+            digest: Digest::of(b"a result"),
+        };
+        for (check, results) in [
+            ("web:docs", LandedResults::OfOthers),
+            ("web:lint", LandedResults::Before),
+            ("web:lint", LandedResults::Named(vec![lint])),
+        ] {
+            let (_, printed, _) = asked_over(&accepts_too(check), results, &PUBLISH);
+            assert!(
+                !printed.contains("take that line out"),
+                "{check}: {printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_move_refuses_a_verdict_that_no_landing_gives_of_its_own_channel_alone() {
+        let policy = stable_asks("web:lint");
+        let promote = |to| ["promote", "0.1.0", "--to", to, "--component", "web"];
+        for args in [&promote("stable")[..], &["follow"], &["follow", "0.1.0"]] {
+            let (code, printed, _) = asked_over(&policy, LandedResults::OfOthers, args);
+            assert_eq!(code, render::REFUSED, "{args:?}: {printed}");
+            let named = "channel web/stable: requires";
+            assert!(printed.contains(named), "{args:?}: {printed}");
+        }
+        let (_, printed, _) = asked_over(&policy, LandedResults::OfOthers, &promote("edge"));
+        assert!(!printed.contains("take that line out"), "{printed}");
     }
 
     #[test]
@@ -983,14 +1190,14 @@ jobs:
         s.put(".github/workflows/pages.yml", PAGES);
         let refusals = s.strict_refusals();
         assert_eq!(refusals.len(), 1, "{refusals:?}");
-        assert_eq!(refusals[0]["answer"], "refused");
-        assert_eq!(refusals[0]["file"], ".github/workflows/pages.yml");
-        assert_eq!(refusals[0]["entry"], "job deploy, step 1");
+        assert_eq!(refusals[0]["error"]["kind"], "refused");
+        assert_eq!(refusals[0]["error"]["file"], ".github/workflows/pages.yml");
+        assert_eq!(refusals[0]["error"]["entry"], "job deploy, step 1");
         assert_eq!(
-            refusals[0]["claim"],
+            refusals[0]["error"]["claim"],
             "every-merge-and-each-deploy-runs-one-timber-workflow"
         );
-        assert!(refusals[0]["refused"]
+        assert!(refusals[0]["error"]
             .to_string()
             .contains("actions/deploy-pages"));
     }
@@ -1022,8 +1229,27 @@ jobs:
         s.put(gates::SLUICE_FILE, "[branches.main]\nrequired = []\n");
         let refusals = s.strict_refusals();
         assert_eq!(refusals.len(), 2, "{refusals:?}");
-        assert_eq!(refusals[0]["answer"], "unreadable");
-        assert_eq!(refusals[1]["file"], ".github/workflows/pages.yml");
+        assert_eq!(refusals[0]["error"]["kind"], "unreadable");
+        assert_eq!(refusals[1]["error"]["file"], ".github/workflows/pages.yml");
+    }
+
+    // Requirement: Cache entries are kept for at least 14 days
+
+    /// The checkout has no policy of sluice's, and the rule holds there too.
+    #[test]
+    fn a_cache_kept_for_less_than_14_days_is_refused() {
+        let s = Scratch::of("[cache]\nexpire_after = \"13d\"\n");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        let start = format!("{POLICY_FILE}: [cache]: expire_after = \"13d\" ");
+        assert!(printed.starts_with(&start), "{printed}");
+        assert!(printed.contains("write \"14d\" or more"), "{printed}");
+
+        for passes in ["[cache]\nexpire_after = \"14d\"\n", ""] {
+            let (code, printed) = Scratch::of(passes).check();
+            assert_eq!(code, render::OK, "{passes}: {printed}");
+        }
     }
 
     // Requirement: timber check reads other workflows only when asked
@@ -1110,9 +1336,12 @@ kinds = [\"verdict\"]
         let tests = "[tests]\nrunner = \"command\"\ncommand = \"sh run-tests.sh\"\n";
         s.put(gates::SLUICE_FILE, &format!("{tests}{gates}"));
         let first = &s.strict_refusals()[0];
-        assert_eq!(first["file"], ".github/workflows/ci.yml", "{first}");
+        assert_eq!(
+            first["error"]["file"], ".github/workflows/ci.yml",
+            "{first}"
+        );
         assert!(
-            first["refused"].to_string().contains("sh run-tests.sh"),
+            first["error"].to_string().contains("sh run-tests.sh"),
             "{first}"
         );
     }
@@ -1418,7 +1647,7 @@ kinds = [\"verdict\"]
         assert_eq!(code, render::UNREADABLE);
         let applied: Value = serde_json::from_str(&printed).unwrap();
 
-        let said = |answer: &Value| answer["unreadable"]["said"].as_str().unwrap().to_string();
+        let said = |answer: &Value| answer["error"]["said"].as_str().unwrap().to_string();
         assert_eq!(said(&applied), said(&checked[0]));
         assert!(said(&applied).contains("[installations.web.live]"));
         assert_eq!(fakes.drive_store.calls().len(), 0, "the drive store");
@@ -1470,7 +1699,7 @@ kinds = [\"verdict\"]
         let digest = fakes.store.put_artifact(&artifact).unwrap().digest;
         let artifacts = vec![Artifact {
             digest: digest.clone(),
-            meta,
+            meta: meta.clone(),
         }];
         let index = IndexMeta::new(web.clone(), version.clone(), artifacts)
             .unwrap()
@@ -1484,13 +1713,39 @@ kinds = [\"verdict\"]
         let job = FakeSigner::new();
         job.hold(&main);
         job.in_run(&main, Some(&Branch::new(MAIN)));
-        let provenance = Claim {
-            subject: digest.clone(),
-            kind: ClaimKind::Provenance,
-            revision: s.head.clone(),
-            build: None,
-            body: Value::Null,
+        // The build record carries the pass of `web:dist` that the acceptance
+        // asks of what a check built.
+        let build = BuildId::new("b7e1");
+        let passed = [("web:dist", Outcome::Pass)];
+        let result = ran(s.head.as_str(), build.as_str(), &passed);
+        let provenance = Provenance {
+            output: OutputName::new("web.tar.gz"),
+            ecosystem: meta.ecosystem().clone(),
+            name: meta.name().clone(),
+            version: version.clone(),
+            outcome: Outcome::Pass,
+            made_by: None,
+            executor: None,
+            carried: vec![Carried {
+                found: Found {
+                    seam: Seam::Landing,
+                    revision: s.head.clone(),
+                    at: "the landing's record".into(),
+                },
+                check: Check::new("web:dist"),
+                build: build.clone(),
+                outcome: Outcome::Pass,
+                signer: SignerId::new("sluice"),
+                envelope: signed_by("sluice", result),
+            }],
         };
+        let origin = Origin {
+            address: Some(timber_fakes::address()),
+            branch: Some(Branch::new(MAIN)),
+        };
+        let provenance = provenance
+            .claim(digest.clone(), s.head.clone(), build)
+            .naming(&origin, Some(&web));
         let provenance = job.sign(&provenance, &main).unwrap();
         fakes.store.attach(&digest, &provenance).unwrap();
         let beta = ChannelName::new("beta");
@@ -1503,8 +1758,7 @@ kinds = [\"verdict\"]
             },
             from: None,
             predecessor: None,
-            asked_by: None,
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(Cause::Publish {
                 revision: s.head.clone(),
                 index: index.clone(),
@@ -1572,9 +1826,9 @@ target.cloudflare_workers = { folder = \"site\" }
         breaks.land(&[POLICY_FILE, gates::SLUICE_FILE]);
         let refusals = breaks.refusals();
         assert_eq!(refusals.len(), 2, "{refusals:?}");
-        assert_eq!(refusals[0]["file"], POLICY_FILE);
+        assert_eq!(refusals[0]["error"]["file"], POLICY_FILE);
         assert!(refusals[0].to_string().contains("npm"), "{refusals:?}");
-        assert_eq!(refusals[1]["file"], gates::SLUICE_FILE);
+        assert_eq!(refusals[1]["error"]["file"], gates::SLUICE_FILE);
 
         let (code, printed, asked) = applied(&breaks, |_, _| ());
         assert_eq!(code, render::OK, "{printed}");

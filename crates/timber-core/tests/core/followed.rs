@@ -10,8 +10,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use serde_json::json;
 use timber_core::{apply, publish, ApplyAsk};
+use timber_fakes::form::tested;
 use timber_fakes::{FakeStore, OneStore, TargetOp};
 use timber_seams::{
     Asker, Branch, BuildId, Cause, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest,
@@ -20,7 +20,7 @@ use timber_seams::{
     Seams, Signer, SignerId, Store, TargetProfile, Version, Why,
 };
 use timber_verify::followed::{moves_told_by, Bytes, Records};
-use timber_verify::index::{Descriptor, ImageIndex, Names, IMAGE_INDEX, REVISION, VERSION};
+use timber_verify::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
 use crate::world::{self, build_of, version_of, World, HOST, MAKER};
@@ -44,16 +44,16 @@ workflow = "https://github.com/acme/shop/.github/workflows/other.yml@refs/heads/
 kinds = ["verdict"]
 checks = ["lib-docs:make"]
 
-[signers.reviewer]
+[signers.tester]
 ssh = "ssh-ed25519 AAAA"
-kinds = ["review"]
+kinds = ["test"]
 
 [acceptance]
 require = [
   {{ kind = "provenance", signers = ["{HOST}"] }},
   {{ kind = "verdict", check = "lib-pack:make", signers = ["{MAKER}"] }},
   {{ kind = "verdict", check = "lib-docs:make", signers = ["{MAKER}"] }},
-  {{ kind = "review", signers = ["reviewer"] }},
+  {{ kind = "test", signers = ["tester"] }},
 ]
 
 [installations.lib.edge]
@@ -78,14 +78,14 @@ struct AsARegistry {
 fn index_bytes(meta: &IndexMeta) -> Vec<u8> {
     let named = |key: &str, value: &str| (key.to_string(), value.to_string());
     let mut annotations = BTreeMap::from([
-        named(Names::BEFORE.component, meta.component().as_str()),
+        named(names::COMPONENT, meta.component().as_str()),
         named(VERSION, meta.version().as_str()),
     ]);
     annotations.extend(meta.revision().map(|r| named(REVISION, r.as_str())));
     serde_json::to_vec(&ImageIndex {
         schema_version: 2,
         media_type: IMAGE_INDEX.into(),
-        artifact_type: Names::BEFORE.index.into(),
+        artifact_type: names::INDEX.into(),
         manifests: meta
             .artifacts()
             .iter()
@@ -95,8 +95,8 @@ fn index_bytes(meta: &IndexMeta) -> Vec<u8> {
                 size: 7,
                 artifact_type: None,
                 annotations: BTreeMap::from([
-                    named(Names::BEFORE.ecosystem, artifact.meta.ecosystem().as_str()),
-                    named(Names::BEFORE.name, artifact.meta.name().as_str()),
+                    named(names::ECOSYSTEM, artifact.meta.ecosystem().as_str()),
+                    named(names::NAME, artifact.meta.name().as_str()),
                     named(VERSION, artifact.meta.version().as_str()),
                 ]),
             })
@@ -147,14 +147,17 @@ impl Store for AsARegistry {
             None => held,
         })
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.held.bytes_of(digest)
+    }
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.held.versions(ecosystem, name)
     }
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.held.cache_entries()
     }
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        self.held.remove_cache_entry(build, at)
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.held.remove_cache_entry(build, listed)
     }
 }
 
@@ -177,8 +180,8 @@ enum Fails {
     /// The verdict of an output's task is by no signer that the
     /// requirement names, so the version lacks the one it asks.
     Verdict,
-    /// The review is missing.
-    Review,
+    /// The test is missing.
+    Test,
 }
 
 /// `lib`'s publisher, `beta` moved there twice, the last to 0.2.0.
@@ -249,6 +252,7 @@ impl Publisher {
             policy = policy.replace(workflow, "ssh = \"ssh-ed25519 BBBB\"");
         }
         let mut world = World::with_declared(&policy, world::declarations_of(world::POLICY));
+        world.is_at(Some("https://github.com/acme/shop"));
         world.fakes.target(&TargetProfile::new("fake"));
         let publisher = Publisher {
             store: AsARegistry {
@@ -283,16 +287,10 @@ impl Publisher {
         let published = publish(&publisher.seams(), &history, &world.ask_for("lib")).unwrap();
         let published = published.components.into_iter().next().unwrap().1.unwrap();
         let (version, index) = version_of(&published);
-        if fails != Fails::Review {
-            let review = Claim {
-                subject: index.clone(),
-                kind: ClaimKind::Review,
-                revision: world.head.clone(),
-                build: None,
-                body: json!({}),
-            };
-            let review = publisher.signed(&review, "reviewer");
-            publisher.store.attach(index, &review).unwrap();
+        if fails != Fails::Test {
+            let test = tested(index.clone(), world.head.clone());
+            let test = publisher.signed(&test, "tester");
+            publisher.store.attach(index, &test).unwrap();
         }
 
         publisher.host_runs_on("main");
@@ -353,8 +351,7 @@ impl Publisher {
             to: to.clone(),
             from,
             predecessor: predecessor.clone(),
-            asked_by: None,
-            asker: Some(Asker::Ci),
+            asker: Asker::Ci,
             cause: Some(cause),
             executor: None,
             policy: Satisfied {
@@ -582,11 +579,11 @@ fn a_version_lacking_a_verdict_is_refused_alike() {
 }
 
 #[test]
-fn a_version_lacking_a_review_is_refused_alike() {
+fn a_version_lacking_a_test_is_refused_alike() {
     assert!(matches!(
-        both_refuse(Fails::Review),
+        both_refuse(Fails::Test),
         Why::Wanting {
-            kind: ClaimKind::Review,
+            kind: ClaimKind::Test,
             ..
         }
     ));

@@ -240,6 +240,10 @@ impl Store for Aliased {
         let to = self.aliases.borrow().get(digest).cloned();
         self.store().read(to.as_ref().unwrap_or(digest))
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        let to = self.aliases.borrow().get(digest).cloned();
+        self.store().bytes_of(to.as_ref().unwrap_or(digest))
+    }
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.store().versions(ecosystem, name)
     }
@@ -251,9 +255,9 @@ impl Store for Aliased {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.store().remove_cache_entry(build, at)
+        self.store().remove_cache_entry(build, listed)
     }
 }
 

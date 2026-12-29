@@ -1,0 +1,2 @@
+# A proof of a repository by its name, which is no address.
+verify --proof /srv/proof.json --policy-file /srv/policy.toml --policy channel:beta --component shop --repository acme/shop

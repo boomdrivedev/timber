@@ -20,7 +20,7 @@ use std::fmt;
 use timber_seams::{ComponentName, Revision, UnknownKey};
 use toml::{Table, Value};
 
-use super::{table_name, DOMAIN, MACHINES, TABLE_OF_BEFORE, TRUSTED_ROOT};
+use super::{table_name, DOMAIN, MACHINES, TRUSTED_ROOT};
 use crate::trust::KEY;
 
 /// The keys of one table: those that timber reads, in the order that an
@@ -96,17 +96,14 @@ const TOP: Keys = Keys {
         "workflow",
         "secrets",
     ],
-    refused: &[TABLE_OF_BEFORE],
+    refused: &[],
     not_yet: &[],
     also: "",
 };
 
 /// The keys by which a signer's profile verifies it.
-const VERIFIERS: [&str; 6] = ["ssh", "workflow", "key", "machines", "kms", "passkey"];
+const VERIFIERS: [&str; 5] = ["ssh", "workflow", "key", "machines", "kms"];
 
-/// `passkey` listed a person before a policy pinned a trust domain, and its
-/// reader says how one is listed now
-/// (a-policy-pins-its-trust-domain-by-its-first-entry).
 const SIGNER: Keys = Keys {
     read: &[
         "ssh",
@@ -118,7 +115,7 @@ const SIGNER: Keys = Keys {
         "checks",
         "installations",
     ],
-    refused: &["passkey"],
+    refused: &[],
     not_yet: &[],
     also: "",
 };
@@ -128,7 +125,7 @@ const ROOT: Keys = Keys::of(&[TRUSTED_ROOT, DOMAIN]);
 /// `[acceptance]` and `[layout]`.
 const AUDIENCE: Keys = Keys {
     read: &["require"],
-    refused: &["bound_to"],
+    refused: &["promotes_from"],
     not_yet: &[],
     also: "",
 };
@@ -145,7 +142,7 @@ const ENTRY: Keys = Keys::of(&[
     "signers",
 ]);
 
-const CACHE: Keys = Keys::of(&["keep_days"]);
+const CACHE: Keys = Keys::of(&["expire_after"]);
 
 /// A channel's keys, which also mark a table as a channel's own.
 /// `followers_see` is no given's: a fragment knows no repository's
@@ -155,7 +152,7 @@ pub(super) const CHANNEL: Keys = Keys {
     read: &[
         "require",
         "policy",
-        "bound_to",
+        "promotes_from",
         "prereleases",
         "approvers",
         "followers_see",
@@ -163,7 +160,7 @@ pub(super) const CHANNEL: Keys = Keys {
         "timezone",
         "branches",
     ],
-    refused: &["on_each_publish", "held", "on"],
+    refused: &["held", "on"],
     not_yet: &["approvals"],
     also: "",
 };
@@ -211,7 +208,7 @@ pub(super) const INTEGRATION: Keys = Keys {
 /// An integration's `deployments` where it is a table.
 const DEPLOYMENTS: Keys = Keys::of(&["only"]);
 
-const RUNS: Keys = Keys::of(&["ci", "kind", "schedule"]);
+const RUNS: Keys = Keys::of(&["ci", "kind", "schedule", "preview"]);
 
 const AGENTS: Keys = Keys {
     read: &["policy", "approvers", "access"],

@@ -11,6 +11,7 @@
 //! It then asks the next process for each drive whose event waited, so that
 //! the next one leads its store.
 
+use std::fmt;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ use timber_seams::{RepositoryName, Seam, SeamError, SeamResult, Source};
 use weir_resident::version::{self, Newest, Reach, Refused, Version};
 
 use super::client::{Starter, LOOK_EVERY, WAIT};
+use super::peer::{own_user, Peer};
 use super::protocol::{
     Answer, Ask, Asked, AskedToEnd, Ends, Hello, TakeOver, Waiting, HELLO, PROTOCOL, SOCKET,
     TAKES_OVER,
@@ -47,8 +49,9 @@ pub fn cannot_end() -> String {
     )
 }
 
-/// What became of a line written to the process.
-#[derive(Debug)]
+/// What became of a line written to the process. Its debug text holds
+/// nothing of the line that came back, which can be a credential
+/// (no-tool-repeats-a-secret-or-a-private-name).
 pub enum Put {
     /// The process answered it.
     Answered(Answer),
@@ -58,6 +61,23 @@ pub enum Put {
     /// No answer came, in these words, and the process may have taken the
     /// line.
     Lost(String),
+    /// A line came that is no answer: why, and the line, which may hold a
+    /// part of the answer.
+    Unread { why: String, line: String },
+}
+
+impl fmt::Debug for Put {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Put::Answered(answer) => f.debug_tuple("Answered").field(answer).finish(),
+            Put::NotTaken => f.write_str("NotTaken"),
+            Put::Lost(said) => f.debug_tuple("Lost").field(said).finish(),
+            Put::Unread { why, .. } => f
+                .debug_struct("Unread")
+                .field("why", why)
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 /// A connection to a serving process, past its `hello`.
@@ -72,11 +92,26 @@ impl Asking {
     /// The process that answers on the socket in `state`, its `hello` waited
     /// for up to `wait`: none where nothing answers, or where what answered
     /// closed before its `hello`, as a process that ends does; and what it
-    /// said where that is no `hello` of timber's.
+    /// said where that is no `hello` of timber's. A command speaks to a
+    /// process of its own user alone: it reads from the system whose process
+    /// it reached, and writes nothing to another user's, nor to one whose
+    /// user the system does not give.
     pub fn open(state: &Path, wait: Duration) -> Result<Option<Asking>, String> {
+        Asking::open_as(state, wait, own_user())
+    }
+
+    /// [`Asking::open`] by a command of the user `own`.
+    fn open_as(state: &Path, wait: Duration, own: u32) -> Result<Option<Asking>, String> {
         let Ok(writer) = UnixStream::connect(state.join(SOCKET)) else {
             return Ok(None);
         };
+        let user = Peer::of(&writer).map_err(|e| e.to_string())?.user;
+        if let Some(user) = user.filter(|user| *user != own) {
+            return Err(format!(
+                "it is a process of another user, {user}, and timber speaks to a process of its \
+                 own user, {own}, alone, so nothing was sent to it"
+            ));
+        }
         let Ok(reader) = writer.try_clone() else {
             return Ok(None);
         };
@@ -88,6 +123,13 @@ impl Asking {
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return Ok(None),
             Err(e) => return Err(e.to_string()),
+        }
+        // One that closed before its `hello` was answered as none above.
+        if user.is_none() {
+            return Err(
+                "the system does not give the user of its process, so nothing was sent to it"
+                    .into(),
+            );
         }
         match serde_json::from_str::<Hello>(&said) {
             Ok(hello) if hello.hello == HELLO => Ok(Some(Asking {
@@ -121,7 +163,10 @@ impl Asking {
             Ok(_) if Ends::is(&answer) => Put::NotTaken,
             Ok(_) => match serde_json::from_str(&answer) {
                 Ok(answer) => Put::Answered(answer),
-                Err(e) => Put::Lost(format!("{e}: {answer}")),
+                Err(e) => Put::Unread {
+                    why: e.to_string(),
+                    line: answer,
+                },
             },
             Err(e) => Put::Lost(e.to_string()),
         }
@@ -146,7 +191,7 @@ impl Asking {
             ),
             Put::Answered(Answer { answer: Err(_) }) => Handed::Refuses,
             Put::NotTaken => Handed::Ends(Vec::new()),
-            Put::Lost(_) => Handed::Lost,
+            Put::Lost(_) | Put::Unread { .. } => Handed::Lost,
         }
     }
 
@@ -206,7 +251,12 @@ fn limited<T>(
     read: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<T> {
     // No wait at all is no limit to the system, so the least is a moment.
-    stream.set_read_timeout(wait.map(|wait| wait.max(Duration::from_millis(1))))?;
+    match stream.set_read_timeout(wait.map(|wait| wait.max(Duration::from_millis(1)))) {
+        // macOS takes no limit on a stream whose other end has closed. What
+        // that end wrote is still there, and a read of it waits for nothing.
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+        set => set?,
+    }
     let read = read();
     let _ = stream.set_read_timeout(None);
     read
@@ -542,6 +592,7 @@ impl Reaching {
                 Put::Answered(Answer { answer: Err(not) }) => unled(drive, not.to_string()),
                 Put::NotTaken => return unled(drive, "the process ends".into()),
                 Put::Lost(said) => return unled(drive, said),
+                Put::Unread { why, line } => return unled(drive, format!("{why}: {line}")),
             }
         }
     }
@@ -703,16 +754,32 @@ mod table {
     }
 
     #[test]
+    fn what_an_answer_holds_is_never_in_its_debug_text() {
+        const STATEMENT: &str = "host.a-key.1796000000.a-signature";
+        let answered = Put::Answered(Answer {
+            answer: Ok(STATEMENT.into()),
+        });
+        let unread = Put::Unread {
+            why: "it was cut off".into(),
+            line: STATEMENT.into(),
+        };
+        for put in [answered, unread] {
+            let told = format!("{put:?}");
+            assert!(!told.contains("a-signature"), "{told}");
+            assert!(!told.contains("a-key"), "{told}");
+        }
+    }
+
+    #[test]
     fn a_later_protocol_is_unreadable_naming_both_and_the_version_to_run() {
         let command = Command::of("0.51.0", LONG);
-        let process = process(&command, PROTOCOL + 1, "0.60.0");
+        let later = PROTOCOL + 1;
+        let process = process(&command, later, "0.60.0");
         let said = command.unreadable();
-        for named in [
-            format!("protocol {}", PROTOCOL + 1),
-            format!("speaks {PROTOCOL}"),
-            "0.60.0".to_string(),
-        ] {
-            assert!(said.contains(&named), "{said}");
+        let theirs = format!("protocol {later}");
+        let ours = format!("this timber speaks {PROTOCOL}");
+        for named in [theirs.as_str(), ours.as_str(), "0.60.0"] {
+            assert!(said.contains(named), "{said}");
         }
         assert!(command.reaching.address(&app()).is_err());
         assert_asked_nothing(&process, &command);
@@ -756,6 +823,23 @@ mod table {
         let other = serde_json::json!({ "hello": "another", "protocol": 9 });
         let _other = StandIn::start(command.state.path(), other, None, |_| Does::Nothing);
         assert!(command.unreadable().contains("another"));
+    }
+
+    // Requirement: A command speaks to its own user's process alone
+
+    #[test]
+    fn a_process_of_another_user_is_unreadable_naming_both_and_hears_nothing() {
+        let command = Command::of("0.51.0", LONG);
+        let process = process(&command, PROTOCOL, "0.51.0");
+        let own = own_user();
+        let open = |user| Asking::open_as(command.state.path(), LONG, user);
+        assert!(open(own).unwrap().is_some());
+        let said = open(own + 1).unwrap_err();
+        for user in [own, own + 1] {
+            assert!(said.contains(&user.to_string()), "{said}");
+        }
+        assert!(said.contains("another user"), "{said}");
+        assert_asked_nothing(&process, &command);
     }
 
     #[test]

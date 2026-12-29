@@ -1,10 +1,12 @@
 {
-  "answer": "absent",
-  "absent": {
+  "error": {
+    "kind": "absent",
+    "message": "the policy (policy records) holds no .config/timber.toml at 0000000000000000000000000000000000000001, sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
+    "next": [],
     "source": {
       "seam": "policy",
       "profile": "policy records"
     },
-    "what": ".config/timber.toml at 0000000000000000000000000000000000000001, sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f"
+    "what": ".config/timber.toml at 0000000000000000000000000000000000000001, sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f"
   }
 }

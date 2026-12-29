@@ -40,10 +40,12 @@ where it stays while your agents run.
   and beside one that is behind the notes of every version between; then
   what this host published.
 
-An answer that is not a value leads with its own word wherever it stands,
-`absent`, `refused` or `unreadable`, and the source's own words follow it
-unchanged. Digests and revisions are shown short; the JSON holds them
-whole. The pane renders what the process answers and works out nothing
+An error leads with its own word wherever it stands, `absent`, `refused` or
+`unreadable`, then shows its message as the command line prints it, with the
+source's own words unchanged. Beneath it, each command that helps stands on
+a line after `next: `; the pane runs none of them. An error of a kind that
+the pane does not know says so and shows its message. Digests and revisions are shown short outside a
+message; the JSON holds them whole. The pane renders what the process answers and works out nothing
 of its own: it counts nothing and reads no store, drive store, policy or git.
 
 It asks again every five seconds while it is open. The keys:

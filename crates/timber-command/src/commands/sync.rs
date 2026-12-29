@@ -44,7 +44,7 @@ use timber_core::{
     answer_json, sync_checkout, CheckoutAsk, CheckoutSynced, HeldPin, History, Layouts, PinAnswer,
     PolicyOf, RangeAnswer, Refresh, RepositoryName, Under, LOCAL,
 };
-use timber_seams::{printable, Branch, Ecosystem, SeamError, SeamResult, Source};
+use timber_seams::{printable, Branch, Ecosystem, SeamError, SeamResult, Source, Why};
 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
@@ -213,7 +213,9 @@ fn pin_code(pin: &PinAnswer) -> i32 {
 
 /// The whole answer's code when it is no answer; otherwise the worst of
 /// the entries' and the pins' refused and unreadable answers, an entry
-/// gone or a pin the store does not name counting as an answer, and a
+/// gone, a signed result that the store lacks or a pin it does not name
+/// counting as an answer, as a landing of an older merge queue's with no result
+/// does, any other result not taken as why it is not, and a
 /// layout that cannot be refreshed as what stopped it.
 fn exit(answer: &SeamResult<CheckoutSynced>) -> i32 {
     let synced = match answer {
@@ -224,13 +226,17 @@ fn exit(answer: &SeamResult<CheckoutSynced>) -> i32 {
         Ok(_) | Err(SeamError::Absent(_)) => render::OK,
         Err(not) => render::code(not),
     });
+    let not_taken = synced.not_taken.iter().map(|(_, not)| match not {
+        SeamError::Refused(r) if matches!(r.why, Why::ResultNotStored { .. }) => render::OK,
+        not => render::code(not),
+    });
     let layouts = synced.layouts.iter().map(|(_, layout)| match layout {
         Err(not) => render::code(not),
         Ok(Refresh::Kept(kept)) => render::code(&kept.because),
         Ok(Refresh::Refreshed(refreshed)) => layout_code(refreshed),
     });
     let served = synced.served.values().map(render::exit);
-    render::worst(entries.chain(layouts).chain(served))
+    render::worst(entries.chain(not_taken).chain(layouts).chain(served))
 }
 
 /// A layout's code: the worst of its pins', of the versions judged for a
@@ -404,7 +410,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<
         Ok(synced) => synced,
         Err(not) => return render::not(out, "", not),
     };
-    if synced.entries.is_empty() {
+    if let Some(lacking) = &synced.lacking {
+        render::not(out, "", lacking)?;
+    } else if synced.entries.is_empty() && synced.not_taken.is_empty() {
         writeln!(
             out,
             "no passing verdict of {} names a build",
@@ -426,6 +434,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<CheckoutSynced>) -> io::Result<
             Err(SeamError::Absent(a)) => writeln!(out, "{build} absent: {}", printable(&a.what))?,
             Err(not) => render::not(out, &format!("{build}: "), not)?,
         }
+    }
+    for (check, not) in &synced.not_taken {
+        let check = printable(check.as_str());
+        render::not(out, &format!("{check}: "), not)?;
     }
     for (ecosystem, layout) in &synced.layouts {
         match layout {
@@ -466,9 +478,9 @@ mod tests {
     use timber_core::{artifact_name, Own, PublicPolicy, RenderAsk};
     use timber_fakes::{FakeSigner, Fakes};
     use timber_seams::{
-        Artifact, ArtifactMeta, AskedOf, ClaimKind, ComponentName, EcosystemName, IndexMeta,
-        Manifest, NamedSigner, Pin, Range, RequiredClaim, Requirement, Revision, Signer, SignerId,
-        Store, Version,
+        Artifact, ArtifactMeta, AskedOf, ClaimKind, ComponentName, Digest, EcosystemName,
+        IndexMeta, Manifest, NamedSigner, Pin, Range, RequiredClaim, Requirement, Revision, Signer,
+        SignerId, Store, Version,
     };
 
     use super::*;
@@ -547,8 +559,7 @@ mod tests {
                 },
                 from: None,
                 predecessor: None,
-                asked_by: Some(ci.clone()),
-                asker: Some(timber_seams::Asker::Ci),
+                asker: timber_seams::Asker::Ci,
                 cause: Some(timber_seams::Cause::Publish {
                     revision: Revision::new("p1b11s4"),
                     index: index.clone(),
@@ -576,7 +587,7 @@ mod tests {
                 kind: ClaimKind::Provenance,
                 revision: Revision::new("p1b11s4"),
                 build: None,
-                body: serde_json::Value::Null,
+                body: json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
             };
             let built = FakeSigner::forge_run(&signer.sign(&built, &ci).unwrap(), Some(&ran));
             store.attach(&digest, &built).unwrap();
@@ -623,6 +634,8 @@ mod tests {
             branch: Branch::new("main"),
             revision: Revision::new(LANDED),
             entries: vec![],
+            not_taken: vec![],
+            lacking: None,
             layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
             served: Default::default(),
             unknown_keys: vec![],
@@ -631,6 +644,91 @@ mod tests {
         text(&mut printed, &answer).unwrap();
         let code = exit(&answer);
         (answer, String::from_utf8(printed).unwrap(), code)
+    }
+
+    /// A signed result that the store lacks is said and leaves the exit 0;
+    /// one of a signer that the policy does not name makes it 1.
+    #[test]
+    fn a_result_not_taken_sets_the_exit_unless_it_is_gone() {
+        let refused = |why, said: Option<&str>| {
+            let source = Source::new(timber_seams::Seam::Store, "fake");
+            SeamError::refused(&source, why, said.map(str::to_string))
+        };
+        let check = |name: &str| timber_seams::Check::new(name);
+        let gone = refused(
+            Why::ResultNotStored {
+                check: check("web:dist"),
+                result: Digest::of(b"gone"),
+                file: None,
+                again: "make it again".into(),
+            },
+            None,
+        );
+        let strangers = refused(Why::Said, Some("a stranger signed it"));
+        for (not_taken, code) in [
+            (vec![(check("web:dist"), gone.clone())], render::OK),
+            (
+                vec![(check("web:dist"), gone), (check("web:docs"), strangers)],
+                1,
+            ),
+        ] {
+            let checks: Vec<String> = not_taken.iter().map(|(c, _)| c.to_string()).collect();
+            let answer = Ok(CheckoutSynced {
+                branch: Branch::new("main"),
+                revision: Revision::new(LANDED),
+                entries: vec![],
+                not_taken,
+                lacking: None,
+                layouts: vec![],
+                served: Default::default(),
+                unknown_keys: vec![],
+            });
+            assert_eq!(exit(&answer), code, "{checks:?}");
+            let mut printed = Vec::new();
+            text(&mut printed, &answer).unwrap();
+            let printed = String::from_utf8(printed).unwrap();
+            let mut json = Vec::new();
+            render::json(&mut json, &answer).unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+            for (at, check) in checks.iter().enumerate() {
+                assert!(printed.contains(&format!("{check}: ")), "{printed}");
+                assert_eq!(json["value"]["not_taken"][at]["check"], json!(check));
+            }
+            assert!(printed.contains("make it again"), "{printed}");
+        }
+    }
+
+    /// A landing of a merge queue too old for timber is said in place of its
+    /// entries, and leaves the exit 0 for the layouts beside it.
+    #[test]
+    fn a_landing_of_an_older_sluice_is_said_where_there_is_no_entry() {
+        let source = Source::new(timber_seams::Seam::Landing, "fake");
+        let landing = Revision::new(LANDED);
+        let answer = Ok(CheckoutSynced {
+            branch: Branch::new("main"),
+            revision: landing.clone(),
+            entries: vec![],
+            not_taken: vec![],
+            lacking: Some(SeamError::refused(
+                &source,
+                Why::OlderSluice { landing },
+                None,
+            )),
+            layouts: vec![],
+            served: Default::default(),
+            unknown_keys: vec![],
+        });
+        assert_eq!(exit(&answer), render::OK);
+        let mut printed = Vec::new();
+        text(&mut printed, &answer).unwrap();
+        let printed = String::from_utf8(printed).unwrap();
+        assert!(printed.contains("a sluice later than 0.150.1"), "{printed}");
+        assert!(!printed.contains("no passing verdict"), "{printed}");
+        let mut json = Vec::new();
+        render::json(&mut json, &answer).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        let why = &json["value"]["lacking"]["error"]["why"];
+        assert_eq!(why["older_sluice"]["landing"], json!(LANDED));
     }
 
     #[test]
@@ -658,7 +756,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
         let layout = &value["value"]["layouts"][0]["value"]["refreshed"];
         assert_eq!(layout["asked"][0]["version"], "1.2.0", "{layout}");
-        assert_eq!(layout["asked"][0]["answer"], "refused", "{layout}");
+        assert_eq!(layout["asked"][0]["error"]["kind"], "refused", "{layout}");
         assert_eq!(
             (
                 &layout["ranges"][0]["name"],
@@ -736,6 +834,8 @@ mod tests {
                 branch: Branch::new("main"),
                 revision: Revision::new(LANDED),
                 entries: vec![],
+                not_taken: vec![],
+                lacking: None,
                 layouts: vec![(eco(), Ok(Refresh::Refreshed(refreshed)))],
                 served: Default::default(),
                 unknown_keys: vec![],
@@ -837,6 +937,8 @@ mod serving_reached {
             branch: Branch::new("main"),
             revision: Revision::new("4f2a9c1"),
             entries: Vec::new(),
+            not_taken: Vec::new(),
+            lacking: None,
             layouts: Vec::new(),
             served: BTreeMap::from([(Ecosystem::new("eco"), Ok("http://at".into()))]),
             unknown_keys: Vec::new(),

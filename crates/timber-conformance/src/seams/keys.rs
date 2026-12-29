@@ -8,7 +8,8 @@
 //!
 //! The rig writes one ledger, which only its own store's writer can: two
 //! keys registered, a head of a store, and then the revocation of the
-//! second key. The group reads it through the seam alone.
+//! second key, where the rig can write one. The group reads it through the
+//! seam alone.
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -34,13 +35,16 @@ pub struct Registered {
 /// The ledger the rig wrote: its domain's digest, a key that stands, a key
 /// revoked at the entry `revocation`, and, between that key's registration
 /// and its revocation, the head at the entry `head`, which holds the act
-/// at `held` and neither that at `waiting` nor that at `late`.
+/// at `held` and neither that at `waiting` nor that at `late`. There is no
+/// `revocation` in an account's ledger, where a member signs each with a
+/// touch and no test makes one (no-gate-task-signs-with-a-persons-key): the
+/// second key stands there too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Written {
     pub domain: Digest,
     pub stands: Registered,
     pub revoked: Registered,
-    pub revocation: u64,
+    pub revocation: Option<u64>,
     pub head: u64,
     /// The place of an act of either key that the head holds.
     pub held: Place,
@@ -48,6 +52,14 @@ pub struct Written {
     pub waiting: Place,
     /// The place of an act of the key revoked, past the head.
     pub late: Place,
+}
+
+impl Written {
+    /// How an act of the key `revoked` stands that no head holds.
+    fn past_the_head(&self) -> Standing {
+        self.revocation
+            .map_or(Standing::Waits, |entry| Standing::Revoked { entry })
+    }
 }
 
 /// The keys of a host that holds one ledger, made new for each scenario.
@@ -127,7 +139,7 @@ fn a_key_held_revoked_and_never_held(rig: &dyn KeysRig) {
     );
     assert_eq!(
         holder(&ledger.revoked.key, "the holder of a key revoked"),
-        held(&ledger.revoked, Some(ledger.revocation))
+        held(&ledger.revoked, ledger.revocation)
     );
     assert_eq!(
         holder(&stranger(), "the holder of a key never held"),
@@ -179,9 +191,7 @@ fn an_act_for_good_waiting_revoked_and_never_held(rig: &dyn KeysRig) {
             &ledger.late,
             "an act no head holds, whose key was revoked"
         ),
-        Standing::Revoked {
-            entry: ledger.revocation
-        }
+        ledger.past_the_head()
     );
     assert_eq!(
         standing(
@@ -230,9 +240,7 @@ fn a_head_of_another_tree_holds_no_act(rig: &dyn KeysRig) {
             &ledger.revoked,
             "an act that a head of another tree reaches, whose key was revoked"
         ),
-        Standing::Revoked {
-            entry: ledger.revocation
-        }
+        ledger.past_the_head()
     );
 }
 
@@ -258,9 +266,7 @@ fn an_act_with_no_place(rig: &dyn KeysRig) {
             &ledger.revoked.principal,
             "an act with no place, whose key was revoked"
         ),
-        Standing::Revoked {
-            entry: ledger.revocation
-        }
+        ledger.past_the_head()
     );
     assert_eq!(
         standing(

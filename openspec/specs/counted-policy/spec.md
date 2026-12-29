@@ -182,7 +182,7 @@ A signed policy that is given to be recorded SHALL be read as a claim of
 the kind `policy_change` at a landed revision. Its claim must name the
 digests of that revision's policy and roots. It SHALL be held through the
 drive store only where, once held, it would count for at least one channel that
-is in force at the landed head. Otherwise it SHALL be refused, naming why,
+is in force at the landed head, or for an installation whose change waits. Otherwise it SHALL be refused, naming why,
 and nothing SHALL be recorded.
 
 #### Scenario: A counted approver's signed policy recorded
@@ -209,6 +209,48 @@ and nothing SHALL be recorded.
 
 - **WHEN** a signed move of `stable` is given to be recorded as a signed policy
 - **THEN** it is refused, naming the kind `promotion` and saying a signed policy is of the kind `policy_change`, and nothing is held
+
+### Requirement: A signed policy names each installation it moves
+
+A signed policy SHALL move an installation that stands in the counted
+policy only where its signer is a counted approver of the channel that it
+follows there. It SHALL move a new one only where its signer is one of the
+channel that it follows in the landed policy
+(`a-changed-policy-counts-once-an-approver-signs-it`). The record SHALL
+answer and hold each installation that the signed policy moves.
+
+#### Scenario: A merge that points an installation at another channel
+
+- **WHEN** `production` follows `stable`, which `chuck` approves, in the signed policy, a merge points it at `alpha`, which `alice` approves, and changes `alpha`'s approvers too, and `alice` signs the head's statement
+- **THEN** her signed policy moves `alpha` and no installation, and `production`'s change waits for `chuck`
+- **AND** `chuck`'s signed policy over the same head moves `production`
+
+#### Scenario: A signature that moves an installation alone
+
+- **WHEN** a merge changes nothing but the channel that `production` follows, and an approver of the channel that it leaves signs the head's statement
+- **THEN** the signed policy is held, moving `production` and no channel
+
+#### Scenario: A signature by an approver of the channel that a merge points at
+
+- **WHEN** a merge changes nothing but the channel that `production` follows, and `alice`, who approves only the new one, signs the head's statement
+- **THEN** it is refused, naming `production` and the approvers of the channel that it leaves as who may sign, and nothing is held
+
+#### Scenario: A new installation
+
+- **WHEN** a merge adds `preview`, following `alpha`, and `alice`, who approves `alpha`, signs the head's statement
+- **THEN** her signed policy moves `preview`
+
+### Requirement: The first signed policy fixes each installation
+
+Until an approver signed the policy, each installation SHALL count as it
+lands, and none waits. The first signed policy that counts for a channel
+SHALL fix each installation as it declares it, and a change of one waits
+from then on.
+
+#### Scenario: The first signed policy
+
+- **WHEN** no approver signed the policy, a revision lands that adds `dana` to `stable`'s approvers, `production` follows `stable`, and `chuck`, who approves `stable`, signs the head's statement
+- **THEN** his signed policy moves `stable` and `production`
 
 ### Requirement: A record counts a revision that counted as it landed
 

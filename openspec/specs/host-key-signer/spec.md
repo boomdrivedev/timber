@@ -315,7 +315,7 @@ store, and each SHALL answer at once.
 #### Scenario: A store that waits on a person
 
 - **WHEN** the store asks a person to unlock it, nobody answers, and a store's head is to be signed
-- **THEN** the sign answers unreadable at the limit, and the next one at once, with the store asked once
+- **THEN** the sign answers unreadable at the limit, and one while that read goes on answers at once, with the store asked once
 
 #### Scenario: The store unlocked
 
@@ -525,3 +525,13 @@ that path, and make no directory and no file.
 
 - **WHEN** the given host key is asked to sign a note, and it has no public half
 - **THEN** it answers absent naming the path, and `timber/host` is not made
+
+### Requirement: A host key's signature gives its key's fingerprint
+
+The signature SHALL give the key's SHA256 fingerprint as its key id. The
+key id SHALL be a hint: verify SHALL decide nothing by it.
+
+#### Scenario: The key that signed
+
+- **WHEN** the profile bound as `host` signs a claim
+- **THEN** the signature's key id is the SHA256 fingerprint of the key's public half

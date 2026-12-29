@@ -174,7 +174,7 @@ fn serving(host: &Host, idle: Duration) -> (SocketAddr, JoinHandle<SeamResult<Se
 
 /// The policy the scratch remote lands: `beta`, and `stable` bound to it.
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n\
-                      [channels.beta]\nrequire = []\n\n[channels.stable]\nbound_to = \"beta\"\n\
+                      [channels.beta]\nrequire = []\n\n[channels.stable]\npromotes_from = \"beta\"\n\
                       require = []\n";
 
 #[test]
@@ -389,8 +389,7 @@ fn publish(store: &FakeStore) {
         },
         from: None,
         predecessor: None,
-        asked_by: Some(promoter.clone()),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: None,
         executor: None,
         policy: Satisfied {
@@ -413,7 +412,7 @@ fn publish(store: &FakeStore) {
         kind: ClaimKind::Provenance,
         revision: Revision::new("p1b11s4"),
         build: None,
-        body: Value::Null,
+        body: serde_json::json!({ "buildDefinition": { "buildType": "https://example.com/build/v1", "resolvedDependencies": [timber_seams::catalogue::source(&ran.revision)] } }),
     };
     store
         .attach(&built_on, &forged(signer.sign(&built, &promoter).unwrap()))
@@ -765,7 +764,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         hello,
         json!({
             "hello": "timber",
-            "protocol": 13,
+            "protocol": 17,
             "version": "",
             "managed": false,
             "tree": "unknown",
@@ -787,6 +786,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
     assert_eq!(beta["channel"]["name"], "beta", "{status}");
     let moved = &beta["at"]["value"]["head"];
     assert_eq!(moved["to"]["version"], json!(version), "{status}");
+    assert!(moved["moved_at"].is_string(), "{status}");
     assert_eq!(
         entry["channels"],
         json!([{
@@ -795,7 +795,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
             "head": { "answer": "ok", "value": {
                 "version": moved["to"]["version"],
                 "index": moved["to"]["index"],
-                "moved_at": moved["at"],
+                "moved_at": moved["moved_at"],
             } },
         }]),
         "{answer}"
@@ -810,7 +810,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
             "version": shown["version"],
             "index": shown["index"],
             "tag": shown["tag"],
-            "moves": [{ "channel": "beta", "moved_at": moved["at"] }],
+            "moves": [{ "channel": "beta", "moved_at": moved["moved_at"] }],
             "notes": shown["notes"],
             "breaking": { "answer": "ok", "value": false },
             "runs": shown["runs"],
@@ -929,7 +929,7 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
     assert_eq!(get(address, "/serving.json").0, 200);
     let said = json!({
         "hello": "timber",
-        "protocol": 13,
+        "protocol": 17,
         "version": "0.51.0",
         "managed": true,
         "tree": "unknown",
@@ -1088,6 +1088,7 @@ fn lib(version: &str) -> Publish {
         store: Source::new(Seam::Store, "registry ghcr.io/acme/app"),
         notes: None,
         link: None,
+        outputs: vec![],
     }
 }
 

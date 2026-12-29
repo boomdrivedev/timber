@@ -169,46 +169,35 @@ pub(crate) fn read() -> impl Strategy<Value = Read> {
     ]
 }
 
-/// Every kind of claim, `check` left out, since no claim is of it. A kind
-/// added to [`ClaimKind`] fails to build the match below until it is
-/// listed here too, or left out by name.
+/// Each branch's newest landing, by name and once each, as the landing
+/// answers it.
+pub(crate) fn newest() -> impl Strategy<Value = Newest> {
+    (
+        prop::collection::btree_map(word(), revision(), 0..4),
+        read(),
+    )
+        .prop_map(|(landings, read)| Newest {
+            landings: landings
+                .into_iter()
+                .map(|(branch, revision)| NewestLanding {
+                    branch: Branch::new(branch),
+                    revision,
+                })
+                .collect(),
+            read,
+        })
+}
+
+/// Every kind that a claim is of.
 pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
-    let every = [
-        ClaimKind::Provenance,
-        ClaimKind::Verdict,
-        ClaimKind::Test,
-        ClaimKind::Review,
-        ClaimKind::Rebuild,
-        ClaimKind::Acceptance,
-        ClaimKind::Promotion,
-        ClaimKind::Carried,
-        ClaimKind::LayoutPolicy,
-        ClaimKind::Report,
-        ClaimKind::Link,
-        ClaimKind::PolicyChange,
-        ClaimKind::Fetch,
-        ClaimKind::PolicyLanding,
-    ];
-    for kind in every {
-        match kind {
-            ClaimKind::Provenance
-            | ClaimKind::Verdict
-            | ClaimKind::Test
-            | ClaimKind::Review
-            | ClaimKind::Rebuild
-            | ClaimKind::Acceptance
-            | ClaimKind::Promotion
-            | ClaimKind::Carried
-            | ClaimKind::LayoutPolicy
-            | ClaimKind::Report
-            | ClaimKind::Link
-            | ClaimKind::PolicyChange
-            | ClaimKind::Fetch
-            | ClaimKind::PolicyLanding
-            | ClaimKind::Check => {}
-        }
-    }
-    prop::sample::select(every.to_vec())
+    prop::sample::select(ClaimKind::CLAIMED.to_vec())
+}
+
+/// Every kind that a policy may name: one a claim is of, or one that is met
+/// by a claim of another kind.
+pub(crate) fn named_kind() -> impl Strategy<Value = ClaimKind> {
+    let asked = [ClaimKind::Verdict, ClaimKind::Review, ClaimKind::Check];
+    prop_oneof![kind(), prop::sample::select(asked.to_vec())]
 }
 
 /// A JSON value two levels deep at most, of every JSON type but a
@@ -259,10 +248,12 @@ pub(crate) fn envelope() -> impl Strategy<Value = Envelope> {
         prop::collection::vec(any::<u8>(), 0..12),
         prop::collection::vec(signature(), 0..3),
     )
-        .prop_map(|(payload_type, payload, signatures)| Envelope {
-            payload_type,
-            payload,
-            signatures,
+        .prop_map(|(payload_type, payload, signatures)| {
+            Envelope::of(Sealed {
+                payload_type,
+                payload,
+                signatures,
+            })
         })
 }
 
@@ -319,7 +310,7 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
     (
         signer(),
         words(),
-        prop::collection::vec(kind(), 0..3),
+        prop::collection::vec(named_kind(), 0..3),
         prop::collection::vec(check(), 0..2),
         proptest::option::of(root()),
         proptest::option::of(prop::collection::vec(words(), 0..3)),
@@ -339,9 +330,9 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
 }
 
 /// A soak time in its form: a whole number from 1, kept to six digits so
-/// its seconds are held, and `m`, `h` or `d`.
+/// its seconds are held, and one of the five units.
 pub(crate) fn soak_time() -> impl Strategy<Value = SoakTime> {
-    "[1-9][0-9]{0,5}[mhd]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
+    "[1-9][0-9]{0,5}[smhdw]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
 }
 
 pub(crate) fn suite() -> impl Strategy<Value = Suite> {
@@ -391,11 +382,17 @@ pub(crate) fn required_check() -> impl Strategy<Value = RequiredClaim> {
     })
 }
 
-/// A required claim of a kind a claim is of.
+/// A required claim of a kind that a policy may name, a check left out, since
+/// [`required_check`] makes its shape.
 fn claimed() -> impl Strategy<Value = RequiredClaim> {
     let asked_of = prop_oneof![Just(AskedOf::Every), Just(AskedOf::Built)];
+    let kind = prop_oneof![
+        5 => kind(),
+        1 => Just(ClaimKind::Verdict),
+        1 => Just(ClaimKind::Review),
+    ];
     (
-        kind(),
+        kind,
         proptest::option::of(check()),
         proptest::option::of(installation()),
         proptest::option::of(suite()),
@@ -430,6 +427,7 @@ pub(crate) fn applied_by() -> impl Strategy<Value = AppliedBy> {
         words().prop_map(AppliedBy::Ci),
         words().prop_map(AppliedBy::Kind),
         words().prop_map(AppliedBy::Schedule),
+        words().prop_map(AppliedBy::Preview),
     ]
 }
 
@@ -566,6 +564,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
     use proptest::option::of;
     let of_names = prop_oneof![
         of(digest()).prop_map(|at| Why::NameAt { at }),
+        of(moment()).prop_map(|at| Why::PushedAgain { at }),
         (of(digest()), digest()).prop_map(|(head, promotion)| Why::NotHead { head, promotion }),
         prop::collection::vec(output(), 0..3).prop_map(|outputs| Why::Unmade { outputs }),
         signers().prop_map(|checked| Why::NoNamedSigner { checked }),
@@ -627,17 +626,22 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             now,
         }),
         words().prop_map(|path| Why::KeptOther { path }),
-        (component(), channel_name(), check()).prop_map(|(component, channel, check)| {
-            Why::CheckNotKept {
-                component,
-                channel,
-                check,
-            }
-        }),
         prop::collection::vec(component(), 0..3)
             .prop_map(|declared| Why::WhichComponent { declared }),
         not_asked(),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
+        (check(), digest(), of(digest()), words()).prop_map(|(check, result, file, again)| {
+            Why::ResultNotStored {
+                check,
+                result,
+                file,
+                again,
+            }
+        }),
+        (revision(), revision()).prop_map(|(landing, earlier)| Why::NoResults { landing, earlier }),
+        revision().prop_map(|landing| Why::OlderSluice { landing }),
+        (revision(), of(revision()))
+            .prop_map(|(landing, later)| Why::LaterEntry { landing, later }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         proptest::option::of(domain_head()).prop_map(|head| Why::NotLedgersHead { head }),
         (signer(), digest(), word(), word()).prop_map(|(signer, act, store, drive)| {
@@ -658,7 +662,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
     ]
     .boxed();
     let of_moves = prop_oneof![
-        (kind(), of(check()), of(installation()), signers()).prop_map(
+        (named_kind(), of(check()), of(installation()), signers()).prop_map(
             |(kind, check, installation, signers)| Why::Wanting {
                 kind,
                 check,
@@ -704,7 +708,10 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 checks,
             }),
         (channel(), of(moved())).prop_map(|(channel, at)| Why::ChannelAt { channel, at }),
-        (channel(), channel()).prop_map(|(channel, bound_to)| Why::NeverHeld { channel, bound_to }),
+        (channel(), channel()).prop_map(|(channel, promotes_from)| Why::NeverHeld {
+            channel,
+            promotes_from
+        }),
         (channel(), signer(), signers(), of(revision())).prop_map(
             |(channel, asker, approvers, waits)| Why::NotApprover {
                 channel,
@@ -746,13 +753,6 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             head,
             desired,
         }),
-        (channel(), digest(), of(signer())).prop_map(|(channel, claim, signer)| {
-            Why::NoAskersKind {
-                channel,
-                claim,
-                signer,
-            }
-        }),
     ]
     .boxed();
     let of_signers = prop_oneof![
@@ -780,10 +780,9 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         ),
         (signer(), ran()).prop_map(|(signer, ran)| Why::PersonInRun { signer, ran }),
         (channel(), signer()).prop_map(|(channel, signer)| Why::NotAMember { channel, signer }),
-        of(prop_oneof![Just(Asker::Ci), Just(Asker::Person)])
+        prop_oneof![Just(Asker::Ci), Just(Asker::Person)]
             .prop_map(|asker| Why::NotAPersonsMove { asker }),
-        (of(cause()), of(signer()))
-            .prop_map(|(cause, asked_by)| Why::PersonsMoveFilled { cause, asked_by }),
+        cause().prop_map(|cause| Why::PersonsMoveFilled { cause }),
         channel().prop_map(|channel| Why::NoMember { channel }),
         (channel(), prop::collection::vec(team(), 1..3))
             .prop_map(|(channel, teams)| Why::NoTeamMember { channel, teams }),
@@ -798,8 +797,13 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         (
             signer(),
             prop::collection::vec(
-                (channel(), signers())
-                    .prop_map(|(channel, may_sign)| Waiting { channel, may_sign }),
+                (channel(), proptest::option::of(installation()), signers()).prop_map(
+                    |(channel, installation, may_sign)| Waiting {
+                        channel,
+                        installation,
+                        may_sign,
+                    }
+                ),
                 0..3
             )
         )
@@ -895,15 +899,15 @@ pub(crate) fn not() -> impl Strategy<Value = SeamError> {
     ]
 }
 
-/// A promotion of every kind of move: a person's, the policy's on a
-/// publish or on reports, or one that names no asker's kind.
 pub(crate) fn executor() -> impl Strategy<Value = Executor> {
     (signer(), any::<bool>()).prop_map(|(name, confined)| Executor { name, confined })
 }
 
+/// A promotion of every kind of move: a person's, or the policy's on a
+/// publish or on reports.
 pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
     use proptest::option::of;
-    let asker = of(prop_oneof![Just(Asker::Ci), Just(Asker::Person)]);
+    let asker = prop_oneof![Just(Asker::Ci), Just(Asker::Person)];
     let satisfied =
         (revision(), digests()).prop_map(|(revision, claims)| Satisfied { revision, claims });
     (
@@ -912,32 +916,19 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
         moved(),
         of(moved()),
         of(digest()),
-        of(signer()),
         asker,
         (of(cause()), of(executor())),
         satisfied,
         moment(),
     )
         .prop_map(
-            |(
-                channel,
-                component,
-                to,
-                from,
-                predecessor,
-                asked_by,
-                asker,
-                (cause, executor),
-                policy,
-                at,
-            )| {
+            |(channel, component, to, from, predecessor, asker, (cause, executor), policy, at)| {
                 Promotion {
                     channel,
                     component,
                     to,
                     from,
                     predecessor,
-                    asked_by,
                     asker,
                     cause,
                     executor,
@@ -950,8 +941,24 @@ pub(crate) fn promotion() -> impl Strategy<Value = Promotion> {
 
 fn publish() -> impl Strategy<Value = Publish> {
     use proptest::option::of;
-    let notes = of((of(words()), prop::collection::vec(revision(), 0..3))
-        .prop_map(|(last, commits)| NotesFrom { last, commits }));
+    let notes = of((
+        of(words()),
+        prop::collection::vec(revision(), 0..3),
+        words(),
+        any::<bool>(),
+        digest(),
+    )
+        .prop_map(|(last, commits, text, cut, digest)| VersionNotes {
+            from: NotesFrom { last, commits },
+            text,
+            cut,
+            digest,
+        }));
+    let output = (meta(), digest()).prop_map(|(meta, digest)| VersionOutput {
+        name: meta.name().clone(),
+        digest,
+        projection: meta.ecosystem().clone(),
+    });
     (
         component(),
         version(),
@@ -960,33 +967,31 @@ fn publish() -> impl Strategy<Value = Publish> {
         branch(),
         digest(),
         source(),
+        prop::collection::vec(output, 0..3),
         notes,
         of(envelope()),
     )
         .prop_map(
-            |(component, version, tag, revision, branch, index, store, notes, link)| Publish {
-                component,
-                version,
-                tag,
-                revision,
-                branch,
-                index,
-                store,
-                notes,
-                link,
+            |(component, version, tag, revision, branch, index, store, outputs, notes, link)| {
+                Publish {
+                    component,
+                    version,
+                    tag,
+                    revision,
+                    branch,
+                    index,
+                    store,
+                    outputs,
+                    notes,
+                    link,
+                }
             },
         )
 }
 
 fn refusal() -> impl Strategy<Value = ActRefused> {
     use proptest::option::of;
-    let act = prop::sample::select(vec![
-        Act::Publish,
-        Act::Accept,
-        Act::Promote,
-        Act::Apply,
-        Act::Policy,
-    ]);
+    let act = prop::sample::select(vec![Act::Publish, Act::Promote, Act::Apply, Act::Policy]);
     (
         act,
         of(branch()),
@@ -1040,16 +1045,39 @@ pub(crate) fn team() -> impl Strategy<Value = Team> {
 /// it.
 fn policy_claim() -> impl Strategy<Value = PolicyClaim> {
     (
-        kind(),
+        named_kind(),
         proptest::option::of(check()),
         proptest::option::of(installation()),
+        proptest::option::of(suite()),
+        proptest::option::of(soak_time()),
         prop::collection::vec(signer(), 0..2),
     )
-        .prop_map(|(kind, check, installation, signers)| PolicyClaim {
-            kind,
-            check,
-            installation,
-            signers,
+        .prop_map(
+            |(kind, check, installation, suite, soak_time, signers)| PolicyClaim {
+                kind,
+                check,
+                installation,
+                suite,
+                soak_time,
+                signers,
+            },
+        )
+}
+
+/// An installation's rules for agents' acts, an access named only where an
+/// act waits.
+fn agent_rules() -> impl Strategy<Value = AgentRules> {
+    (
+        promotion_policy(),
+        prop::collection::vec(team(), 0..2),
+        proptest::option::of(1..=60u32),
+    )
+        .prop_map(|(policy, approvers, minutes)| AgentRules {
+            policy,
+            approvers,
+            access: minutes
+                .filter(|_| policy == PromotionPolicy::Manual)
+                .map(|minutes| AccessTime::new(format!("{minutes}m"))),
         })
 }
 
@@ -1060,35 +1088,54 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         installation(),
         channel_name(),
         of(applied_by()),
+        of(words()),
         of(address()),
+        agent_rules(),
     )
-        .prop_map(|(component, installation, channel, applied_by, address)| {
-            PolicyInstallation {
-                component,
-                installation,
-                channel,
-                applied_by,
-                address,
-            }
-        });
+        .prop_map(
+            |(component, installation, channel, applied_by, machine, address, agents)| {
+                PolicyInstallation {
+                    component,
+                    installation,
+                    channel,
+                    machine: machine.filter(|_| matches!(applied_by, Some(AppliedBy::Ci(_)))),
+                    applied_by,
+                    address,
+                    agents,
+                }
+            },
+        );
     let channel = (
         component(),
         channel_name(),
         of(channel_name()),
+        prop::collection::vec(self::installation(), 0..2),
         prop::collection::vec(self::installation(), 0..2),
         of(promotion_policy()),
         prop::collection::vec(policy_claim(), 0..3),
         prop::collection::vec(team(), 0..2),
     )
         .prop_map(
-            |(component, channel, bound_to, after, policy, require, approvers)| PolicyChannel {
+            |(
                 component,
                 channel,
-                bound_to,
+                promotes_from,
                 after,
+                followers_see,
                 policy,
                 require,
                 approvers,
+            )| {
+                PolicyChannel {
+                    component,
+                    channel,
+                    promotes_from,
+                    after,
+                    followers_see,
+                    policy,
+                    require,
+                    approvers,
+                }
             },
         );
     (
@@ -1096,27 +1143,76 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         revision(),
         prop::collection::vec(installation, 0..3),
         prop::collection::vec(channel, 0..3),
+        prop::collection::vec(waiting_change(), 0..3),
     )
         .prop_map(
-            |(branch, revision, installations, channels)| DeclaredPolicy {
+            |(branch, revision, installations, channels, waits)| DeclaredPolicy {
                 branch,
                 revision,
                 installations,
                 channels,
+                waits,
+            },
+        )
+}
+
+/// A change of a policy that waits, of a channel or an installation, with a
+/// line of each kind among its lines.
+fn waiting_change() -> impl Strategy<Value = WaitingChange> {
+    let value = || json().prop_filter("a policy file holds no null", |value| !value.is_null());
+    let line = (
+        prop::collection::vec(words(), 1..4),
+        prop_oneof![
+            (value(), value()).prop_map(|(from, to)| LineValues::Changed { from, to }),
+            value().prop_map(|from| LineValues::Gone { from }),
+            value().prop_map(|to| LineValues::New { to }),
+        ],
+    )
+        .prop_map(|(key, values)| WaitingLine { key, values });
+    (
+        component(),
+        prop_oneof![
+            channel_name().prop_map(ChangeOf::Channel),
+            installation().prop_map(ChangeOf::Installation),
+        ],
+        revision(),
+        prop::collection::vec(line, 1..3),
+        prop::collection::vec(team(), 0..2),
+    )
+        .prop_map(
+            |(component, of, counted, changes, may_sign)| WaitingChange {
+                component,
+                of,
+                counted,
+                changes,
+                may_sign,
             },
         )
 }
 
 /// A member's signed policy as the drive store holds it.
 pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
-    (branch(), revision(), digest(), envelope()).prop_map(|(branch, revision, policy, envelope)| {
-        SignedPolicy {
-            branch,
-            revision,
-            policy,
-            envelope,
-        }
-    })
+    (
+        branch(),
+        revision(),
+        digest(),
+        envelope(),
+        prop::collection::vec(channel(), 1..3),
+        prop::collection::vec((channel(), installation()), 0..3),
+    )
+        .prop_map(
+            |(branch, revision, policy, envelope, channels, installations)| SignedPolicy {
+                branch,
+                revision,
+                policy,
+                envelope,
+                channels,
+                installations: installations
+                    .iter()
+                    .map(|(channel, name)| InstallationId::of(channel, name))
+                    .collect(),
+            },
+        )
 }
 
 /// The signed policies the drive store answers, and how they were read.
@@ -1215,14 +1311,14 @@ pub(crate) fn required() -> impl Strategy<Value = Required> {
             named_signers(),
             approvers
         )
-            .prop_map(
-                |(claims, bound_to, promoted_by, approvers)| Required::Channel {
+            .prop_map(|(claims, promotes_from, promoted_by, approvers)| {
+                Required::Channel {
                     claims,
-                    bound_to,
+                    promotes_from,
                     promoted_by,
                     approvers,
                 }
-            ),
+            }),
         (required_claims(), any::<bool>(), named_signers()).prop_map(|(claims, given, signers)| {
             Required::Layout {
                 claims,
@@ -1281,11 +1377,11 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
         seen
     });
     (channel(), shape, followers_see).prop_map(
-        |(channel, (policy, bound_to, after, soak_time, prereleases), followers_see)| {
+        |(channel, (policy, promotes_from, after, soak_time, prereleases), followers_see)| {
             DeclaredChannel {
                 channel,
                 policy,
-                bound_to,
+                promotes_from,
                 after,
                 soak_time,
                 prereleases,
@@ -1639,5 +1735,5 @@ pub(crate) fn domain_entry() -> impl Strategy<Value = domain::Entry> {
 }
 
 pub(crate) fn keeping() -> impl Strategy<Value = Keeping> {
-    (any::<u32>(), any::<bool>()).prop_map(|(days, given)| Keeping { days, given })
+    (any::<u64>(), any::<bool>()).prop_map(|(seconds, given)| Keeping { seconds, given })
 }

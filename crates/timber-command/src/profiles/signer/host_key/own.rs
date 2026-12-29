@@ -33,9 +33,10 @@ use ssh_key::{Algorithm, LineEnding, PrivateKey, PublicKey};
 use timber_seams::domain::KeyLine;
 use timber_seams::{SeamError, SeamResult, SignerId, Why};
 use weir_attach::{keep_secret_and_read_back, KeyError, Secret, SecretName, SecretStore};
+use weir_bounded::Halt;
 
 use super::{place, public_half, HostKey};
-use crate::profiles::setup::TOOL;
+use crate::profiles::setup::{host::waited, TOOL};
 
 /// The secret's name in weir's store, among the tool `timber`'s.
 pub const NAME: &str = "signing-key";
@@ -210,7 +211,9 @@ impl Own<'_> {
 
     /// The private half that the store keeps, none where it keeps none.
     fn kept(&self) -> SeamResult<Option<PrivateKey>> {
-        let Some(secret) = self.store.read_secret(&self.name()?).map_err(not_kept)? else {
+        let Some(secret) =
+            waited(self.store.read_secret(&self.name()?, &Halt::default())).map_err(not_kept)?
+        else {
             return Ok(None);
         };
         let key = PrivateKey::from_openssh(secret.as_bytes())
@@ -256,7 +259,8 @@ impl Own<'_> {
         key.set_comment(self.signer.as_str());
         let text = key.to_openssh(LineEnding::LF).map_err(unmade)?;
         let secret = Secret::new(text.as_bytes().to_vec()).map_err(not_kept)?;
-        keep_secret_and_read_back(&self.name()?, &secret, self.store).map_err(not_kept)?;
+        let (name, halt) = (self.name()?, Halt::default());
+        waited(keep_secret_and_read_back(&name, &secret, self.store, &halt)).map_err(not_kept)?;
         Ok(key)
     }
 

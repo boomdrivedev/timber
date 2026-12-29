@@ -23,11 +23,11 @@ use timber_core::{
     Published,
 };
 use timber_seams::{
-    AgentRules, Asker, Audience, BuildId, BuildTask, Cause, ChannelName, ComponentName,
+    AgentRules, Asker, Audience, Branch, BuildId, BuildTask, Cause, ChannelName, ComponentName,
     Declarations, DeclaredInstallation, Digest, DriveStore, Ecosystem, Envelope, Executor,
-    InstallationName, Moved, Outcome, OutputName, Promotion, Revision, Satisfied, Seam, SeamError,
-    SeamResult, Seams, Signature, SignerId, Source, Store, TargetProfile, TargetTable, Verdict,
-    Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
+    InstallationName, Moved, Origin, Outcome, OutputName, Promotion, Revision, Satisfied, Seam,
+    SeamError, SeamResult, Seams, Signature, SignerId, Source, Store, TargetProfile, TargetTable,
+    Verdict, Version, Why, IN_TOTO, REPOSITORY_COMPONENT,
 };
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
@@ -76,9 +76,7 @@ impl Computer {
             .unwrap()
     }
 
-    /// The record of a run of `results` for `combination` on the computer's
-    /// system, signed in `namespace` and found under `name`'s ref, as this
-    /// landing's own reader reads it.
+    /// [`record_on`](Computer::record_on) the computer's own system.
     pub(super) fn record(
         &self,
         name: &str,
@@ -86,20 +84,29 @@ impl Computer {
         combination: &str,
         results: &[serde_json::Value],
     ) -> records::Held {
-        let mut statement = records::tests::statement(combination, SYSTEM, results);
-        if results.iter().any(|result| result.get("files").is_some()) {
-            statement["predicate"]["pushed"] = json!(true);
-        }
+        self.record_on(SYSTEM, (name, namespace), combination, results)
+    }
+
+    /// The record of a run of `results` for `combination` on `system`, signed in `namespace` and found under `name`'s ref, as this
+    /// landing's own reader reads it.
+    pub(super) fn record_on(
+        &self,
+        system: &str,
+        (name, namespace): (&str, &str),
+        combination: &str,
+        results: &[serde_json::Value],
+    ) -> records::Held {
+        let statement = records::tests::statement(combination, system, results);
         let payload = serde_json::to_vec(&statement).unwrap();
         let sig = self.sig(namespace, &payload);
         let bytes = serde_json::to_vec(&json!({
             "payload": STANDARD.encode(&payload),
             "payloadType": IN_TOTO,
-            "signatures": [{ "keyid": name, "sig": STANDARD.encode(sig) }],
+            "signatures": [{ "keyid": name, "sig": STANDARD.encode(sig), "signer": name }],
         }))
         .unwrap();
         let source = Source::new(Seam::Landing, "sluice");
-        let path = format!("{combination}/{SYSTEM}/0123456789abcdef.json");
+        let path = format!("{combination}/{system}/0123456789abcdef.json");
         records::Held {
             signer: name.into(),
             record: records::record(&source, "origin", name, &path, &bytes).unwrap(),
@@ -425,6 +432,14 @@ fn moves_nothing(namespace: &str, kinds: &str, promoters: &[&str]) {
     assert_eq!(refusal.why, not_promoter);
 }
 
+/// What a claim of the world's repository names.
+pub(super) fn origin() -> Origin {
+    Origin {
+        address: Some(timber_fakes::address()),
+        branch: Some(Branch::new("main")),
+    }
+}
+
 /// The statement of the policy's move of `beta` from nothing to `version`.
 fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
     let promotion = Promotion {
@@ -436,8 +451,7 @@ fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
         },
         from: None,
         predecessor: None,
-        asked_by: Some(SignerId::new(STUDIO)),
-        asker: Some(Asker::Ci),
+        asker: Asker::Ci,
         cause: Some(Cause::Publish {
             revision: world.head.clone(),
             index,
@@ -449,7 +463,8 @@ fn first_move(world: &FakeWorld, version: Version, index: Digest) -> Vec<u8> {
         },
         at: WHEN,
     };
-    promotion.claim(world.head.clone()).payload()
+    let claim = promotion.claim(world.head.clone());
+    claim.naming(&origin(), None).payload()
 }
 
 /// `studio` may claim a promotion, and signed this one as a result.
@@ -485,6 +500,32 @@ fn of_one_computer(studio: &Computer) -> String {
     )
 }
 
+/// The archive as a run on `studio` pushed it, its result signed by the
+/// computer's key as `name`, and `world`'s landed head naming that result.
+fn archive_named(world: &FakeWorld, studio: &Computer, name: &str) {
+    let head = &world.head;
+    let key = Digest::of(b"the archive's inputs").hex().to_string();
+    let store = &world.fakes.store;
+    let archive = store.put_bytes(b"the archive").unwrap().digest;
+    let entry = cache_name_at(&BuildId::new(key.as_str()), &archive);
+    store.name(&entry, &archive, None).unwrap();
+    let result = json!({
+        "check": ARCHIVE.1,
+        "key": key,
+        "outcome": "pass",
+        "files": { format!("{key}.tar.gz"): archive.hex() },
+    });
+    let record = studio.record(name, RESULT_NAMESPACE, head.as_str(), &[result]);
+    let verdicts = records::verdicts("origin", head.as_str(), &[record], || {
+        panic!("no result was replayed")
+    })
+    .unwrap();
+    let [verdict] = <[Verdict; 1]>::try_from(verdicts).unwrap();
+    world.names_result(head, &verdict);
+    world.fakes.landing.verdict(head, verdict);
+    world.outputs(head, &[(ARCHIVE.0, Outcome::Pass)]);
+}
+
 /// One computer, and no forge: `studio`'s key signs the result that the
 /// landing commit names, the provenance of the file that this result pushed,
 /// and `beta`'s move to the version, and an apply that knows the key by the
@@ -499,27 +540,7 @@ fn one_computer_builds_moves_and_applies_a_version() {
     world.fakes.policy.makers(&[]);
     let head = &world.head;
 
-    // The check's run pushed the archive, and the landing names its result.
-    let key = Digest::of(b"the archive's inputs").hex().to_string();
-    let store = &world.fakes.store;
-    let archive = store.put_bytes(b"the archive").unwrap().digest;
-    let entry = cache_name_at(&BuildId::new(key.as_str()), &archive);
-    store.name(&entry, &archive, None).unwrap();
-    let result = json!({
-        "check": ARCHIVE.1,
-        "key": key,
-        "outcome": "pass",
-        "files": { format!("{key}.tar.gz"): archive.hex() },
-    });
-    let record = studio.record(STUDIO, RESULT_NAMESPACE, head.as_str(), &[result]);
-    let verdicts = records::verdicts("origin", head.as_str(), &[record], || {
-        panic!("no result was replayed")
-    })
-    .unwrap();
-    let [verdict] = <[Verdict; 1]>::try_from(verdicts).unwrap();
-    world.names_result(head, &verdict);
-    world.fakes.landing.verdict(head, verdict);
-    world.outputs(head, &[(ARCHIVE.0, Outcome::Pass)]);
+    archive_named(&world, &studio, STUDIO);
 
     // The one signer bound is the computer's own key.
     let signer = SignerId::new(STUDIO);
@@ -553,7 +574,7 @@ fn one_computer_builds_moves_and_applies_a_version() {
     let chain = world.fakes.drive_store.chain(&beta()).unwrap().claims;
     let claim = timber_seams::Claim::from_envelope(&chain[0]).unwrap();
     let made = Promotion::of(&claim).unwrap();
-    assert_eq!(made.asker, Some(Asker::Ci));
+    assert_eq!(made.asker, Asker::Ci);
     assert_eq!(made.executor, Some(Executor::open(&signer)));
 
     world.fakes.policy.declares_at(head, site());
@@ -569,4 +590,32 @@ fn one_computer_builds_moves_and_applies_a_version() {
     assert_eq!((applied.version, applied.index), (version, index));
     assert_eq!((applied.asker, applied.signer), (Asker::Ci, signer));
     assert_eq!(applied.member, None);
+}
+
+/// A signature's name is covered by no signature, so a result that a listed
+/// key signed under another's name is refused naming both.
+#[test]
+fn a_result_signed_under_another_signers_name_is_refused() {
+    let studio = Computer::new();
+    let world = under(&of_one_computer(&studio));
+    world.fakes.policy.makers(&[]);
+    archive_named(&world, &studio, "box");
+    let dir = tempfile::tempdir().unwrap();
+    let signer = SignerId::new(STUDIO);
+    let mut seams = world.seams();
+    seams.signers = vec![Box::new(HostKey::new(
+        signer.clone(),
+        studio.kept(dir.path()),
+    ))];
+    let ask = Ask {
+        signer,
+        ..world.ask(&world.head)
+    };
+    let mut answered = publish(&seams, &world.history(), &ask).unwrap().components;
+    let Err(not @ SeamError::Refused(_)) = answered.remove(0).1 else {
+        panic!("a result under another signer's name was taken")
+    };
+    let words = not.to_string();
+    let why = "its signature names the signer box, and studio made it";
+    assert!(words.contains(why), "{words}");
 }
