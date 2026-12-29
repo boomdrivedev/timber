@@ -1251,10 +1251,13 @@ fn a_members_person_promotion_holds_the_version_reading_no_other_artifacts_claim
         ),
         Ok(Ok(vec![]))
     );
+    // The version's own index says whom its claims are read for, read once.
+    let asked = fakes.store.calls()[before..].to_vec();
+    let asked: Vec<_> = asked.iter().map(|call| (call.op, &call.given)).collect();
     assert_eq!(
-        fakes.store.calls()[before..].to_vec(),
-        [],
-        "the store was asked for another artifact's claims"
+        asked,
+        [(StoreOp::Read, &json!({ "digest": located.index }))],
+        "the store was asked for more than the version's own index"
     );
 }
 
