@@ -541,9 +541,9 @@ fn branch_published_by_a_schedulers_one_command_twice_makes_one_version() {
     assert_eq!(version["revision"], newest.as_str(), "{first}");
     assert_eq!(version["version"], "0.1.0", "{first}");
     let notes = version["notes"]["text"].as_str().unwrap();
-    for change in ["the site", "the site grows"] {
+    for change in ["- The site", "- The site grows"] {
         assert!(
-            notes.lines().any(|line| line.contains(change)),
+            notes.lines().any(|line| line == change),
             "{change}: {notes}"
         );
     }
