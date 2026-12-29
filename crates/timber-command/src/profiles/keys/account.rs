@@ -669,7 +669,7 @@ mod tests {
             }),
             ("a later head that checks", &|log| {
                 log.host_key(HOST);
-                log.head_signed(DRIVE, HOST, 5, &member());
+                log.head_signed(DRIVE, HOST, 5, &key_of(ANOTHER));
                 Some(log.head_signed(DRIVE, HOST, 6, &key))
             }),
         ];

@@ -43,15 +43,16 @@ pub(crate) const DRIVE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 pub(crate) const CHUCK: &str = "mbr-00000000-0000-4000-9000-000000000001";
 pub(crate) const DANA: &str = "mbr-00000000-0000-4000-9000-000000000002";
 
-/// [`CHUCK`]'s key, a plain one, whose signature marks no touch
-/// (no-gate-task-signs-with-a-persons-key).
+/// [`CHUCK`]'s key, of the one type that the schema of
+/// `v1.FirstKeyRegistered` takes. Its signature marks no touch
+/// (no-gate-task-signs-with-a-persons-key), so weir's reader counts none.
 pub(crate) fn member() -> SoftKey {
-    SoftKey::new(SoftType::Plain, 1)
+    SoftKey::new(SoftType::EcdsaSk, 1)
 }
 
-/// [`DANA`]'s key, a plain one.
+/// [`DANA`]'s key, of [`member`]'s type.
 pub(crate) fn dana() -> SoftKey {
-    SoftKey::new(SoftType::Plain, 2)
+    SoftKey::new(SoftType::EcdsaSk, 2)
 }
 
 /// The key of the owner of the host's own domain, a plain one, which signs
