@@ -1,8 +1,8 @@
 [heads]
-keys = ["Hh77b050Gwf61WIPGji2tJAJxR2Q5hqDqFiV9N4eiVE="]
+keys = ["1nJy7//jHNCCqaiZ41ljC9VNPPefImV5Or6RGFtdGxk="]
 
 [signers.ops]
-ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICXcx5NRvaYjIFcH488Sp/se/gF0MlW8ks+8Rfr3ZQxw ops"
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM1M21d7agjvoXV4Hr4EQjlh85lK+HmCfvkM65cxBSPf ops"
 kinds = ["promotion", "report"]
 
 [sigstore]

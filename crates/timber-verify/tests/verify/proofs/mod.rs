@@ -256,7 +256,7 @@ fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>)
         let source = definition["resolvedDependencies"][0]["uri"]
             .as_str()
             .unwrap();
-        let named = source.strip_prefix("git+").unwrap().rsplit_once('@');
+        let named = source.strip_prefix("git+").unwrap().split_once('@');
         fault(named.unwrap().0 == repository, "repository");
         let queue = allowed("queue", RESULT_NAMESPACE);
         let carried = &record["predicate"]["runDetails"]["byproducts"];

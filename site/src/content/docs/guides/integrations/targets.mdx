@@ -634,9 +634,10 @@ for the case `signed-by-a-workflow` [below](#proofs-to-test-a-tool-with):
 proof of 1.0.0, index sha256:229dd142…, for shop of https://github.com/acme/shop
   starts at the channel's first move to 1.0.0, last move taken not given
   file web.tar.gz  sha256:949d285e…
-  web.tar.gz  provenance by ci  counts
-  move to 1.0.0 by ci           counts; no person's signature
-last move sha256:e9919682…
+  web.tar.gz  provenance by ci            counts
+  web.tar.gz  verdict shop:test by queue  counts
+  move to 1.0.0 by ci                     counts; no person's signature
+last move sha256:cec34f43…
 as of 2026-12-22T00:00:00Z
 ```
 
@@ -700,7 +701,8 @@ name after a rule is [a case](#proofs-to-test-a-tool-with) that breaks it.
    its move.
 8. **The build records.** Each file has one, whose subject is the digest of the
    file's manifest in the index, and whose repository and component are the
-   reader's (`another-repository`).
+   reader's (`another-repository`). One that another tool made
+   [names none](#the-names-in-a-record).
 9. **The tests.** A test that the reader asks for counts only where `result` is
    `PASSED` and the check's name stands in `passedTests` (`a-failed-test`), where
    a run writes the system after it, `shop:test@x86_64-linux`. `timber verify`
@@ -749,8 +751,13 @@ This is how each part is read:
   an old proof given again is no way back: it lacks the move that the reader last
   took, which only the reader can tell. Compare that move's digest with the
   SHA-256 of each entry of `moves`, and refuse the file where none has it.
-- **Addresses are compared without case**: `https://github.com/Acme/Shop` and
-  `https://github.com/acme/shop` are one repository.
+- **Addresses are compared without the case of the letters A to Z**, and of no
+  others: `https://github.com/Acme/Shop` and `https://github.com/acme/shop` are
+  one repository.
+- **A repository in a `uri`** stands between `git+` and the first `@`:
+  `git+https://github.com/acme/shop@refs/heads/main` is
+  `https://github.com/acme/shop`. An address writes an `@` of its own as `%40`,
+  and a branch's name can hold one.
 
 #### An example
 
@@ -843,6 +850,7 @@ the statement's `predicate`:
 | a build record, and the notes', `https://slsa.dev/provenance/v1` | `buildDefinition.resolvedDependencies`, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` |
 | the link, `https://in-toto.io/attestation/link/v0.3` | `materials`, at `uri` of the entry named `source` | `annotations.component` of that entry |
 | a test, `https://in-toto.io/attestation/test-result/v0.1` | `configuration`, at `uri` of the entry named `source`, and at `annotations.repository` of the one named `executor` | `annotations.component` of `source` |
+| a second build's record, `https://slsa.dev/verification_summary/v1` | `repository` in the member `https://timber.dev/rebuild/v1` | `component` in that member |
 | a result that a build record carries, `https://in-toto.io/attestation/test-result/v0.1` | `configuration`, at `annotations.repository` of the entry named `executor` | none: a run is of the whole repository |
 
 An entry keeps the bytes that it was written in, and `predecessor` names a move
@@ -854,8 +862,12 @@ UTC, as a move's `at` is.
 A repository with no address on a forge says so with `null`: at `repository` in a
 move and in a carried result, and at `annotations.repository` of the entry
 `source`, which then has no `uri`, in the others. That is not the same as a
-record that says nothing: a move, a build record of timber's, a link or a carried
-result that names no repository counts for nothing.
+record that says nothing: a move, a build record of timber's, a second build's
+record, a link or a carried result that names no repository counts for nothing.
+
+A build record that another tool made, with a `buildType` that is not timber's,
+has no such place, so no repository is asked of it. It speaks for its subject's
+digest alone, by a signer that the reader named for it.
 
 #### What a proof cannot show
 
@@ -874,6 +886,10 @@ and the exit is 1:
 - that what a listed key signed landed on the governed branch;
 - a signature by a key of a key service whose public half is not at hand;
 - whether a key is a person's, which the ledger of the trust domain says.
+
+Nor can it show that a key was revoked, and here no answer says so: a signature
+by such a key counts as before. When a key is revoked, take it off your own
+list.
 
 A publisher's own policy often asks for some of them, so a copy of it never
 exits 0. Leave them out of the reader's: list what the proof can show, the

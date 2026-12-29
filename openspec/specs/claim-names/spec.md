@@ -80,8 +80,8 @@ command, request, policy or environment variable SHALL give it
 An address SHALL be written `https://<host>/<path>`, with the host in
 lowercase and with no user, password, query, end `/` or end `.git`. An SSH
 remote SHALL give the address at the same host and path, with no port. Two
-addresses SHALL be one where they are the same without case, whatever branch
-stands beside either.
+addresses SHALL be one where they are the same without the case of the letters
+A to Z, whatever branch stands beside either.
 
 #### Scenario: Four ways to write one remote
 

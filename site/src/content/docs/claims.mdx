@@ -104,9 +104,15 @@ A repository is named by its address, as in `https://github.com/acme/shop`. The
 `uri` of a `source` is that address after `git+`, then `@` and the branch that
 versions land on. A repository with no remote has no address, and its claims say
 so: `repository` is `null`, or the `source` has no `uri` and its `annotations`
-hold `"repository": null`. Two addresses are compared without case. A repository
-that declares no component has one,
-named `repository`.
+hold `"repository": null`. Two addresses are compared without the case of the letters
+A to Z, and of no others. To read the address out of a `uri`, take `git+` off
+its front, and the first `@` with all that follows it off its end: an address
+writes an `@` of its own as `%40`, and a branch's name can hold one. A
+repository that declares no component has one, named `repository`.
+
+A build record that another tool made has no such place. It names no repository
+to compare, and speaks for its subject's digest alone, by a signer that the
+reader's policy names for it.
 
 ## The kinds
 
@@ -204,7 +210,8 @@ The provenance of an artifact follows
   `digest` is that envelope's digest. The `annotations` say what the landing
   read in it: the `build`, the `result`, `PASSED` or `FAILED`, and the
   `signer`. They also name the `revision` that timber asked the landing for,
-  and where the landing `found` the verdict.
+  and where the landing `found` the verdict. They are for a person to read and
+  prove nothing: what counts is the envelope in `content`, by its own signature.
 
 timber signs a provenance only for a build that passed.
 
