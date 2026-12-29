@@ -124,7 +124,7 @@ impl Asking {
             Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return Ok(None),
             Err(e) => return Err(e.to_string()),
         }
-        // One that ended has no user to give, and said so above.
+        // One that closed before its `hello` was answered as none above.
         if user.is_none() {
             return Err(
                 "the system does not give the user of its process, so nothing was sent to it"
