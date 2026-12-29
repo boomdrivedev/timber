@@ -404,7 +404,7 @@ fn entries(envelopes: &[Envelope]) -> Value {
 
 /// `value` with each envelope in it opened: its payload the JSON that it
 /// holds, and each signature the text that it is.
-fn opened(value: Value) -> Value {
+pub fn opened(value: Value) -> Value {
     let text = |bytes: &Value| {
         let bytes = STANDARD.decode(bytes.as_str().unwrap()).unwrap();
         String::from_utf8(bytes).unwrap()

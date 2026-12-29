@@ -64,7 +64,9 @@ fn forms_are_the_ones_made_here() {
         let signed: DsseEnvelope = serde_json::from_slice(&signed).unwrap();
         assert_eq!(signed.payload_type, IN_TOTO, "{kind}");
         let payload: Value = serde_json::from_slice(signed.payload.as_bytes()).unwrap();
-        assert_eq!(shown["payload"], payload, "{kind}");
+        // A build record's result, an envelope too, is shown opened within it.
+        let within = made::opened(payload.clone());
+        assert_eq!(shown["payload"], within, "{kind}");
         types.insert(payload["predicateType"].as_str().unwrap().to_string());
         // sluice names a check by its key, the hex digits of a SHA-256.
         if kind == "run" {
