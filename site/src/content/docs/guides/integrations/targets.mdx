@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import { Code } from '@astrojs/starlight/components';
+import oneFile from '../../../../../public/examples/version-proof/one-file.opened.json?raw';
 import openedProof from '../../../../../public/examples/version-proof/opened.json?raw';
 
 A target is where an installation runs. An installation is a target, a
@@ -550,21 +551,18 @@ has these members:
 |---|---|
 | `payload_type` | `application/vnd.in-toto+json` |
 | `payload` | the bytes that were signed, an in-toto statement, as a JSON list of numbers from 0 to 255 |
-| `signatures` | each signature: `sig`, its bytes as such a list; `signer`, a name that proves nothing; and `keyid` and `material`, each only where the signer's kind has it. A workflow identity's `material` is its certificate and its entry in the log |
-
-A signature is made over the envelope's DSSE encoding: `DSSEv1`, the length of
-`payload_type`, `payload_type`, the length of `payload` and `payload`, with one
-space between each two. A host's key signs it as `ssh-keygen -Y sign` does, in
-the namespace `timber-claim`, and sluice signs a check's result in
-`sluice-run`. A record names another by the SHA-256 of its envelope's JSON, the
-bytes that its entry holds: a move names the move before it so, at
-`predecessor`.
+| `signatures` | each signature: `sig`, its bytes as such a list; `signer`; and `keyid` and `material`, each only where the signer's kind has it |
 
 `moves` begins with the channel's latest move to the version that the
 installation runs. Where `site/production` runs `1.0.0`, and its channel moved
 on to `1.1.0` and then to `1.2.0`, it holds those three moves. It holds every
 move of the channel where nothing runs, where what runs cannot be read, as with
 an adapter that has no `read`, and where the channel never moved to what runs.
+
+The last move alone can be judged, since the file holds the index and the claims
+of its version and of no other. The moves before it show where the channel came
+from. A tool that lists them says of each `before the last, not judged`, and
+never that it counts.
 
 Its reader needs these beside it, each from a place that the deploy cannot
 write:
@@ -574,37 +572,94 @@ write:
 - the repository, the component and the channel that it deploys;
 - the version that it was last told to run, to compare the moves' start with.
 
-#### A whole example
+#### Reading it in another language
 
-A deploy tool can be built and tested against this proof, which timber's own
-tests make and compare byte for byte. `acme/shop` published version `1.1.0` of
-its component `shop`, with the files `api.tar.gz` and `web.tar.gz`, and the
-installation runs `1.0.0`:
+- **The payload type** is `application/vnd.in-toto+json`, and a reader refuses an
+  envelope of any other. It is signed with the payload.
+- **What is signed** is the envelope's DSSE pre-authentication encoding, PAE, and
+  never the payload alone: the ASCII text `DSSEv1`, the length of
+  `payload_type`, `payload_type`, the length of `payload`, and `payload`, with
+  one space between each two. Each length is the number of bytes, in decimal.
+  Verify the bytes as they stand, and parse them only then.
+- **A host's key or a person's plain SSH key** signs the PAE as `ssh-keygen -Y
+  sign` does, in the namespace `timber-claim`. `sig` holds the armored text that
+  begins `-----BEGIN SSH SIGNATURE-----`. sluice signs a check's result so, in
+  the namespace `sluice-run`.
+- **A key in AWS KMS** signs with ECDSA on P-256 over the SHA-256 of the PAE.
+  `sig` holds the signature's DER bytes, with no text around them. KMS does not
+  promise a low `S`, so a library that takes only a low one needs it made low
+  first. The public half is in no part of the file: get it once with `aws kms
+  get-public-key`, and keep it with your policy.
+- **A workflow identity's** `material` holds its certificate and its entry in the
+  log, as a Sigstore bundle writes them.
+- **`keyid` is a hint, and so is `signer`.** Neither is signed, so anyone can write
+  another name there. The key that verifies the signature says who signed.
+- **`predecessor`** in a move is `sha256:` and the SHA-256 of the envelope before
+  it, over the bytes that the entry in `moves` holds once its base64 is decoded.
+  Hash those bytes, never JSON written again. It is `null` in a channel's first
+  move alone. In every other proof the first entry of `moves` names a move that
+  the file does not hold.
+- **Going back is a new move.** A channel that returns to an earlier version gets
+  a move of its own at the end of the chain, which names the move before it. So
+  an old proof given again is no way back: its moves begin before the version
+  that runs, which only the reader can tell.
+- **Addresses are compared without case**: `https://github.com/Acme/Shop` and
+  `https://github.com/acme/shop` are one repository.
 
-- <a href="/examples/version-proof/proof.json" download>`proof.json`</a> is the
-  file as `TIMBER_PROOF` names it.
-- <a href="/examples/version-proof/allowed_signers" download>`allowed_signers`</a>
-  holds the public keys that its signatures verify under, as `ssh-keygen -Y
-  verify` reads them: `host`, which publishes and moves the channel, and
-  `queue`, the merge queue. Anyone can make their private keys, so trust them
-  in a test alone.
+#### An example
 
-`claims` holds the version's link to its landing, the build record of each
-file, and the record of the version's notes, which the index names beside the
-files. The result of the check `shop:test` is in each file's build record, at
-`carried`: a whole envelope of the merge queue's, with a signature of its own.
-`moves` holds the move of `beta` to `1.0.0` and the one to `1.1.0`.
+At its simplest a proof has one file, one build record and one move. Here
+`acme/shop` published `1.0.0` of its component `shop`, and its channel `beta`
+moved to it. The proof is opened for reading: each base64 text, each payload
+and each signature stands as what it holds. A program reads
+<a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a>,
+and verifies a signature over the payload's bytes, never over this form.
 
-Here is the same proof opened for reading: each base64 text, each payload and
-each signature stands as what it holds. A program reads `proof.json`, and
-verifies a signature over the payload's bytes, never over this form.
+<Code code={oneFile} lang="json" title="one-file.json, opened" />
+
+A version that timber publishes has more. In
+<a href="/examples/version-proof/proof.json" download>`proof.json`</a> `shop`
+`1.1.0` has the files `api.tar.gz` and `web.tar.gz`, and the installation runs
+`1.0.0`. `claims` holds the version's link to its landing, the build record of
+each file, and the record of the version's notes, which the index names beside
+the files. The result of the check `shop:test` is in each file's build record,
+at `carried`: a whole envelope of the merge queue's, with a signature of its
+own. `moves` holds the move of `beta` to `1.0.0` and the one to `1.1.0`.
 
 <details>
-<summary>The proof, opened</summary>
+<summary>The proof of 1.1.0, opened</summary>
 
 <Code code={openedProof} lang="json" title="proof.json, opened" />
 
 </details>
+
+<a href="/examples/version-proof/allowed_signers" download>`allowed_signers`</a>
+holds the public keys of every example here, as `ssh-keygen -Y verify` reads
+them: `host`, which publishes and moves the channel, `queue`, the merge queue,
+and `ada`, a person. Each key is made for these files, and anyone can make its
+private half, so trust none of them outside a test.
+
+#### Proofs to test a tool with
+
+These proofs are right, or wrong in one thing alone. timber's own tests make
+them and read the same files, and each version of this site gives them.
+<a href="/examples/version-proof/cases/cases.json" download>`cases.json`</a>
+lists them: each case's `proof`; `from`, the index that the reader knows to run,
+`null` where nothing does; and `wrong`, `null` where nothing is. The reader is
+the same in each, `reader`, and its policy is
+<a href="/examples/version-proof/cases/policy.toml" download>`policy.toml`</a>.
+
+| case | the file | what a tool finds |
+|---|---|---|
+| `one-file` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the channel's first move |
+| `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: `1.1.0` runs, and a person moved the channel back to `1.0.0` |
+| `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it |
+| `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` |
+| `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file |
+| `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under |
+| `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and `1.1.0` runs, where the moves do not begin |
+
+#### Names, and records without them
 
 Each record names the repository and the component that it is of, so a record of
 another project signed by the same key counts for nothing here:

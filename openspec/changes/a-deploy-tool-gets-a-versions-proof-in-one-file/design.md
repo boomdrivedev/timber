@@ -238,9 +238,30 @@ as of 2026-12-28T20:14:03Z
 Without `--from` the second line ends `start not compared`. That is a word to
 the reader and changes no exit, since the reader left the question out.
 
-### 11. Two commits, on either base
+### 11. The example and the cases are the site's own files
 
-The first commit makes the file: sections 1 to 6. The second is `timber verify`
+A deploy tool in another language is built against files, so timber gives some:
+a proof at its simplest, one of a whole version, and cases that are right or
+wrong in one thing alone. They stand in `site/public/examples/version-proof`,
+so each version of the site gives them, and the tests of `timber-verify` read
+the same files. A test makes each again and compares the bytes: the keys are
+made of fixed bytes that anyone can read, and an Ed25519 signature of one text
+is always the same.
+
+`cases.json` says of each case what its reader gives and what is wrong. The
+answer of `timber verify --proof` joins it with the command. With keys alone it
+is never `counts`, since a build record by a key rests on the landing (decision
+9), so one case more is signed by a workflow's identity.
+
+- Not taken: an asset of timber's GitHub release. It needs an output of its own
+  in main's gate and in the policy, and the guide that explains the files is the
+  site's.
+- Not taken: a workflow's identity in every file. Its certificate and its log
+  entry differ at each making, so no file could be compared with the one made.
+
+### 12. Two commits, on either base
+
+The first commit makes the file: sections 1 to 6, and 11 but its answers. The second is `timber verify`
 on it: sections 7 to 10. It needs the names' change and nothing of the first
 but `Proof`. Neither touches `ledger.rs`, `keys.rs`, `domain.rs`, `person.rs`
 or another file that only a timber with the ledger has. The judgment's `Bound`

@@ -1,7 +1,8 @@
 //! The example of a version's proof, made anew with the same bytes each
 //! time: `acme/shop` published `shop` 1.0.0 and then 1.1.0, each with two
 //! files, and its channel `beta` moved to each. The proof is the one of
-//! 1.1.0 for an installation that runs 1.0.0.
+//! 1.1.0 for an installation that runs 1.0.0. Beside it are the cases, right
+//! and wrong ([`cases`]), that a deploy tool in any language is tested by.
 //!
 //! Its keys are made in memory of the bytes below, which anyone can read, so
 //! they are no credential and nothing trusts them
@@ -29,7 +30,8 @@ use timber_verify::provenance::{Carried, Found, MadeBy, Provenance};
 /// this crate's.
 pub const KEPT: &str = "../../site/public/examples/version-proof";
 
-/// Whose key signs a record, and in which SSH namespace.
+/// Whose key signs a record, the name that its signature gives, and in which
+/// SSH namespace.
 struct Key {
     signer: &'static str,
     namespace: &'static str,
@@ -50,11 +52,46 @@ const QUEUE: Key = Key {
     seed: [2; 32],
 };
 
-/// The repository's address, and its main branch as a build record's source.
-const ADDRESS: &str = "https://github.com/acme/shop";
-const SOURCE: &str = "git+https://github.com/acme/shop@refs/heads/main";
+/// A person, whose plain key records no touch.
+const ADA: Key = Key {
+    signer: "ada",
+    namespace: NAMESPACE,
+    seed: [3; 32],
+};
+
+/// A key that no reader trusts, under the name of one that they do.
+const STRANGER: Key = Key {
+    signer: "host",
+    namespace: NAMESPACE,
+    seed: [9; 32],
+};
+
+/// The repository that the records are of, and another whose records the
+/// same host signs.
+const SHOP: &str = "https://github.com/acme/shop";
+const SITE: &str = "https://github.com/acme/site";
+
+/// The files of a version of the example, and of each case.
+const TWO: &[&str] = &["api.tar.gz", "web.tar.gz"];
+const ONE: &[&str] = &["web.tar.gz"];
+
+/// The commits of the versions, in their order.
+const COMMITS: [&str; 3] = [
+    "4f2a9c1d5e6b7a8f9012345678901234567890ab",
+    "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
+    "c3b2a190817263544536271809fae0d1c2b3a495",
+];
+
+/// The moment of the first move; each later one is two days after.
+const FIRST: u64 = 1_797_897_600;
+const TWO_DAYS: u64 = 172_800;
 
 impl Key {
+    /// The public half, as OpenSSH writes it.
+    fn public(&self) -> String {
+        self.private().public_key().to_openssh().unwrap()
+    }
+
     fn private(&self) -> PrivateKey {
         PrivateKey::from(Ed25519Keypair::from_seed(&self.seed))
     }
@@ -79,20 +116,18 @@ impl Key {
 
     /// The key as a line of OpenSSH's allowed signers.
     fn allowed(&self) -> String {
-        let public = self.private().public_key().to_openssh().unwrap();
-        format!(
-            "{} namespaces=\"{}\" {public}\n",
-            self.signer, self.namespace
-        )
+        let (signer, namespace) = (self.signer, self.namespace);
+        format!("{signer} namespaces=\"{namespace}\" {}\n", self.public())
     }
 }
 
-/// `claim`'s statement with the repository and the component at their places
+/// `claim`'s statement with the repository at `address` and the component at their places
 /// for its kind
 /// (each-claim-that-timber-signs-names-its-repository-and-its-component): a
 /// build record's and a link's at the source it was made from, and a move's
 /// repository in its body, under the second version of its type.
-fn named(mut claim: Claim) -> Vec<u8> {
+fn named(address: &str, mut claim: Claim) -> Vec<u8> {
+    let main = format!("git+{address}@refs/heads/main");
     match claim.kind {
         ClaimKind::Provenance => {
             claim.body["buildDefinition"] = json!({
@@ -100,7 +135,7 @@ fn named(mut claim: Claim) -> Vec<u8> {
                 "resolvedDependencies": [{
                     "name": catalogue::SOURCE,
                     "digest": { "gitCommit": claim.revision },
-                    "uri": SOURCE,
+                    "uri": main,
                 }],
             });
             claim.payload()
@@ -110,12 +145,12 @@ fn named(mut claim: Claim) -> Vec<u8> {
             claim.body["name"] = whole["name"].clone();
             claim.body["materials"] = whole["materials"].clone();
             let source = &mut claim.body["materials"][0];
-            source["uri"] = json!(SOURCE);
+            source["uri"] = json!(main);
             source["annotations"] = json!({ "component": "shop" });
             claim.payload()
         }
         ClaimKind::Promotion => {
-            claim.body["repository"] = json!(ADDRESS);
+            claim.body["repository"] = json!(address);
             let before = format!("{PREDICATES}promotion/v1");
             let named = format!("{}promotion/v2", catalogue::OWN);
             let payload = String::from_utf8(claim.payload()).unwrap();
@@ -125,10 +160,11 @@ fn named(mut claim: Claim) -> Vec<u8> {
     }
 }
 
-/// A version published: where a move to it goes, its index's bytes, every
-/// claim beside the index and each of its artifacts, and the digests of those
-/// that a policy counts.
+/// A version published: its repository's address, where a move to it goes,
+/// its index's bytes, every claim beside the index and each of its artifacts,
+/// and the digests of those that a policy counts.
 struct Published {
+    address: &'static str,
     to: Moved,
     revision: Revision,
     index: Vec<u8>,
@@ -136,143 +172,202 @@ struct Published {
     counted: Vec<Digest>,
 }
 
-/// `version` of `shop` published from the commit `revision`, after `last`.
-fn published(version: &str, revision: &str, last: Option<&str>) -> Published {
-    let revision = Revision::new(revision);
+/// What a version of the repository at `address` holds: `files` alone, or, as
+/// timber publishes one, their check's result in each build record, the
+/// version's notes and its link too.
+struct Holds {
+    address: &'static str,
+    files: &'static [&'static str],
+    whole: bool,
+}
+
+/// The `nth` version of `shop`, 1.0.0 the first, published with what `holds`
+/// says.
+fn published(nth: usize, holds: &Holds) -> Published {
+    let version = &format!("1.{nth}.0");
+    let revision = Revision::new(COMMITS[nth]);
     let build = BuildId::new(Digest::of(format!("the inputs of {version}").as_bytes()).hex());
     let result = QUEUE.signs(ran(
         revision.as_str(),
         build.as_str(),
         &[("shop:test", Outcome::Pass)],
     ));
-    let named_in = |key: &str, value: &str| (key.to_string(), value.to_string());
+    let executor = Executor::open(&SignerId::new(HOST.signer));
+    let sealed = |claim: Claim| HOST.signs(named(holds.address, claim));
 
     let mut manifests = Vec::new();
     let mut records = Vec::new();
-    for (ecosystem, name) in [
-        ("file", "api.tar.gz"),
-        ("file", "web.tar.gz"),
-        (NOTES, "shop"),
-    ] {
-        let artifact = Digest::of(format!("{ecosystem} {name} {version}").as_bytes());
-        manifests.push(Descriptor {
-            media_type: "application/vnd.oci.image.manifest.v1+json".into(),
-            digest: artifact.clone(),
-            size: 702,
-            artifact_type: Some(Names::BEFORE.artifact(ecosystem)),
-            annotations: BTreeMap::from([
-                named_in(Names::BEFORE.ecosystem, ecosystem),
-                named_in(Names::BEFORE.name, name),
-                named_in(VERSION, version),
-            ]),
-        });
-        let executor = Executor::open(&SignerId::new(HOST.signer));
-        let record = if ecosystem == NOTES {
-            Claim {
-                subject: artifact,
-                kind: ClaimKind::Provenance,
+    for name in holds.files {
+        let artifact = described(&mut manifests, "file", name, version);
+        let carried = Carried {
+            found: Found {
+                seam: Seam::Landing,
                 revision: revision.clone(),
-                build: None,
-                body: json!({
-                    "executor": executor,
-                    "notes": {
-                        "component": "shop",
-                        "version": version,
-                        "last": last,
-                        "commits": [revision],
-                    },
-                }),
-            }
-        } else {
-            Provenance {
-                output: OutputName::new(name),
-                ecosystem: Ecosystem::new(ecosystem),
-                name: EcosystemName::new(name),
-                version: Version::new(version),
-                outcome: Outcome::Pass,
-                made_by: Some(MadeBy {
-                    check: Check::new("shop:release"),
-                    from: None,
-                }),
-                executor: Some(executor),
-                carried: vec![Carried {
-                    found: Found {
-                        seam: Seam::Landing,
-                        revision: revision.clone(),
-                        at: "the merge queue's records".into(),
-                    },
-                    check: Check::new("shop:test"),
-                    build: build.clone(),
-                    outcome: Outcome::Pass,
-                    signer: SignerId::new(QUEUE.signer),
-                    envelope: result.clone(),
-                }],
-            }
-            .claim(artifact, revision.clone(), build.clone())
+                at: "the merge queue's records".into(),
+            },
+            check: Check::new("shop:test"),
+            build: build.clone(),
+            outcome: Outcome::Pass,
+            signer: SignerId::new(QUEUE.signer),
+            envelope: result.clone(),
         };
-        records.push(HOST.signs(named(record)));
+        let record = Provenance {
+            output: OutputName::new(*name),
+            ecosystem: Ecosystem::new("file"),
+            name: EcosystemName::new(*name),
+            version: Version::new(version),
+            outcome: Outcome::Pass,
+            made_by: Some(MadeBy {
+                check: Check::new("shop:release"),
+                from: None,
+            }),
+            executor: Some(executor.clone()),
+            carried: holds.whole.then_some(carried).into_iter().collect(),
+        };
+        records.push(sealed(record.claim(
+            artifact,
+            revision.clone(),
+            build.clone(),
+        )));
+    }
+    let mut counted: Vec<Digest> = records.iter().map(Envelope::digest).collect();
+    if holds.whole {
+        counted.push(result.digest());
+        let last = nth.checked_sub(1).map(|before| format!("v1.{before}.0"));
+        records.push(sealed(Claim {
+            subject: described(&mut manifests, NOTES, "shop", version),
+            kind: ClaimKind::Provenance,
+            revision: revision.clone(),
+            build: None,
+            body: json!({
+                "executor": executor,
+                "notes": {
+                    "component": "shop",
+                    "version": version,
+                    "last": last,
+                    "commits": [revision],
+                },
+            }),
+        }));
     }
 
+    let repository = holds.address.trim_start_matches("https://github.com/");
     let index = canonical(&ImageIndex {
         schema_version: 2,
         media_type: IMAGE_INDEX.into(),
         artifact_type: Names::BEFORE.index.into(),
         manifests,
-        annotations: BTreeMap::from([
-            named_in(Names::BEFORE.component, "shop"),
-            named_in(VERSION, version),
-            named_in(REVISION, revision.as_str()),
-            named_in(Names::BEFORE.repository, "acme/shop"),
+        annotations: annotated([
+            (Names::BEFORE.component, "shop"),
+            (VERSION, version),
+            (REVISION, revision.as_str()),
+            (Names::BEFORE.repository, repository),
         ]),
     });
     let digest = Digest::of(&index);
-    let link = Link {
-        index: digest.clone(),
-        revision: revision.clone(),
-        verdicts: vec![result.digest()],
-    };
-    let counted = records[..2]
-        .iter()
-        .chain([&result])
-        .map(Envelope::digest)
-        .collect();
-    let mut claims = vec![HOST.signs(named(link.claim()))];
-    claims.extend(records);
+    let link = holds.whole.then(|| {
+        let link = Link {
+            index: digest.clone(),
+            revision: revision.clone(),
+            verdicts: vec![result.digest()],
+        };
+        sealed(link.claim())
+    });
     Published {
+        address: holds.address,
         to: Moved {
             version: Version::new(version),
             index: digest,
         },
         revision,
         index,
-        claims,
+        claims: link.into_iter().chain(records).collect(),
         counted,
     }
 }
 
-/// The move of `beta` to `to` by its publish, at the moment `at`, after
-/// `before`.
-fn moved(to: &Published, before: Option<(&Envelope, &Published)>, at: u64) -> Envelope {
-    let promotion = Promotion {
-        channel: ChannelName::new("beta"),
-        component: ComponentName::new("shop"),
-        to: to.to.clone(),
-        from: before.map(|(_, from)| from.to.clone()),
-        predecessor: before.map(|(envelope, _)| envelope.digest()),
-        asked_by: None,
-        asker: Some(Asker::Ci),
-        cause: Some(Cause::Publish {
-            revision: to.revision.clone(),
-            index: to.to.index.clone(),
-        }),
-        executor: Some(Executor::open(&SignerId::new(HOST.signer))),
-        policy: Satisfied {
-            revision: to.revision.clone(),
-            claims: to.counted.clone(),
-        },
-        at,
-    };
-    HOST.signs(named(promotion.claim(to.revision.clone())))
+fn annotated<const N: usize>(pairs: [(&str, &str); N]) -> BTreeMap<String, String> {
+    let owned = pairs.map(|(key, value)| (key.to_string(), value.to_string()));
+    BTreeMap::from(owned)
+}
+
+/// The artifact `name` of `ecosystem` at `version`, described at the end of
+/// `manifests`. Answers its digest.
+fn described(
+    manifests: &mut Vec<Descriptor>,
+    ecosystem: &str,
+    name: &str,
+    version: &str,
+) -> Digest {
+    let artifact = Digest::of(format!("{ecosystem} {name} {version}").as_bytes());
+    manifests.push(Descriptor {
+        media_type: "application/vnd.oci.image.manifest.v1+json".into(),
+        digest: artifact.clone(),
+        size: 702,
+        artifact_type: Some(Names::BEFORE.artifact(ecosystem)),
+        annotations: annotated([
+            (Names::BEFORE.ecosystem, ecosystem),
+            (Names::BEFORE.name, name),
+            (VERSION, version),
+        ]),
+    });
+    artifact
+}
+
+/// Who makes a move of `beta`.
+#[derive(Clone, Copy)]
+enum By {
+    /// The version's publish, on the host that ran it.
+    Publish,
+    /// The version's publish, as signed by a stranger in the host's name.
+    Stranger,
+    /// A person.
+    Ada,
+}
+
+/// The chain of `beta` that moved to each of `moves` in turn.
+fn chain(moves: &[(&Published, By)]) -> Vec<Envelope> {
+    let mut chain: Vec<Envelope> = Vec::new();
+    let mut from = None;
+    let mut at = FIRST;
+    for (to, by) in moves {
+        let person = matches!(by, By::Ada);
+        let promotion = Promotion {
+            channel: ChannelName::new("beta"),
+            component: ComponentName::new("shop"),
+            to: to.to.clone(),
+            from: from.replace(to.to.clone()),
+            predecessor: chain.last().map(Envelope::digest),
+            asked_by: None,
+            asker: Some(if person { Asker::Person } else { Asker::Ci }),
+            cause: (!person).then(|| Cause::Publish {
+                revision: to.revision.clone(),
+                index: to.to.index.clone(),
+            }),
+            executor: (!person).then(|| Executor::open(&SignerId::new(HOST.signer))),
+            policy: Satisfied {
+                revision: to.revision.clone(),
+                claims: to.counted.clone(),
+            },
+            at,
+        };
+        let key = match by {
+            By::Publish => &HOST,
+            By::Stranger => &STRANGER,
+            By::Ada => &ADA,
+        };
+        let statement = named(to.address, promotion.claim(to.revision.clone()));
+        chain.push(key.signs(statement));
+        at += TWO_DAYS;
+    }
+    chain
+}
+
+/// The proof of `version` with `moves`.
+fn proof(version: &Published, moves: Vec<Envelope>) -> Proof {
+    let bytes = Bytes(version.index.clone());
+    let indexes = BTreeMap::from([(version.to.index.clone(), bytes)]);
+    Proof::new(indexes, version.claims.clone(), moves)
 }
 
 /// `value` with each envelope in it opened: its payload the JSON that it
@@ -299,36 +394,175 @@ fn opened(value: Value) -> Value {
     }
 }
 
-/// The files of the example, each by its name and with its bytes: the proof
-/// as a deploy tool gets it, the same opened for a person to read, and the
-/// public keys that its signatures verify under.
-pub fn files() -> [(&'static str, Vec<u8>); 3] {
-    let first = published("1.0.0", "4f2a9c1d5e6b7a8f9012345678901234567890ab", None);
-    let second = published(
-        "1.1.0",
-        "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
-        Some("v1.0.0"),
-    );
-    let start = moved(&first, None, 1_797_897_600);
-    let next = moved(&second, Some((&start, &first)), 1_798_070_400);
-    let proof = Proof::new(
-        BTreeMap::from([(second.to.index.clone(), Bytes(second.index.clone()))]),
-        second.claims,
-        vec![start, next],
-    );
-
-    let index: Value = serde_json::from_slice(&second.index).unwrap();
-    let mut read = serde_json::to_value(&proof).unwrap();
-    read["indexes"] = json!({ second.to.index.as_str(): index });
+/// `proof` opened for a person to read, as indented JSON.
+fn read(proof: &Proof) -> Vec<u8> {
+    let indexes: BTreeMap<&str, Value> = proof
+        .indexes
+        .iter()
+        .map(|(digest, bytes)| {
+            let index = serde_json::from_slice(&bytes.0).unwrap();
+            (digest.as_str(), index)
+        })
+        .collect();
+    let mut read = serde_json::to_value(proof).unwrap();
+    read["indexes"] = json!(indexes);
     read["claims"] = opened(json!(proof.claims));
     read["moves"] = opened(json!(proof.moves));
-    let read = serde_json::to_string_pretty(&read).unwrap() + "\n";
-    [
-        ("proof.json", canonical(&proof)),
-        ("opened.json", read.into_bytes()),
+    pretty(&read)
+}
+
+fn pretty(value: &Value) -> Vec<u8> {
+    (serde_json::to_string_pretty(value).unwrap() + "\n").into_bytes()
+}
+
+/// The policy of the cases' reader, which is theirs and no publisher's: the
+/// keys that they trust, and what each may sign.
+fn policy() -> String {
+    format!(
+        r#"# The policy of whoever reads the proofs of these cases. Each key is made for
+# these files alone, and anyone can make its private half.
+
+[[component]]
+name = "shop"
+outputs = ["web.tar.gz"]
+paths = ["**"]
+prefix = "v"
+
+[signers.host]
+ssh = "{}"
+kinds = ["provenance", "promotion"]
+
+[signers.ada]
+ssh = "{}"
+kinds = ["promotion"]
+
+[acceptance]
+require = [{{ kind = "provenance", signers = ["host"] }}]
+"#,
+        HOST.public(),
+        ADA.public()
+    )
+}
+
+/// The cases, each one proof of `shop` with one file and what its reader
+/// gives beside it, right or wrong in one thing alone. Two cases can share a
+/// file, since only its reader can tell an old one.
+fn cases() -> Vec<(String, Vec<u8>)> {
+    let of = |address| Holds {
+        address,
+        files: ONE,
+        whole: false,
+    };
+    let [first, second, third] = [0, 1, 2].map(|nth| published(nth, &of(SHOP)));
+    let theirs = published(0, &of(SITE));
+    let publish = By::Publish;
+
+    let one = proof(&first, chain(&[(&first, publish)]));
+    let mut changed = one.clone();
+    for bytes in changed.indexes.values_mut() {
+        // The last digit of the file's digest, so the index names another.
+        let held: ImageIndex = serde_json::from_slice(&bytes.0).unwrap();
+        let hex = held.manifests[0].digest.hex().as_bytes();
+        let at = bytes.0.windows(hex.len()).position(|held| held == hex);
+        let digit = &mut bytes.0[at.unwrap() + hex.len() - 1];
+        *digit = if *digit == b'0' { b'1' } else { b'0' };
+    }
+    let back = chain(&[(&first, publish), (&second, publish), (&first, By::Ada)]);
+    let mut gap = chain(&[(&first, publish), (&second, publish), (&third, publish)]);
+    gap.remove(1);
+
+    let files = [
+        ("one-file.json", one.clone()),
+        ("going-back.json", proof(&first, back[1..].to_vec())),
         (
-            "allowed_signers",
-            (HOST.allowed() + &QUEUE.allowed()).into_bytes(),
+            "wrong-key.json",
+            proof(&first, chain(&[(&first, By::Stranger)])),
         ),
-    ]
+        (
+            "another-repository.json",
+            proof(&theirs, chain(&[(&theirs, publish)])),
+        ),
+        ("a-gap-in-the-moves.json", proof(&third, gap)),
+        ("a-changed-index.json", changed),
+    ];
+    let case = |name: &str, file: &str, runs: Option<&Published>, wrong: Option<&str>| {
+        json!({
+            "case": name,
+            "proof": file,
+            "from": runs.map(|runs| &runs.to.index),
+            "wrong": wrong,
+        })
+    };
+    let listed = json!({
+        "reader": {
+            "policy": "policy.toml",
+            "repository": SHOP,
+            "component": "shop",
+            "channel": "beta",
+        },
+        "cases": [
+            case("one-file", "one-file.json", None, None),
+            case("going-back", "going-back.json", Some(&second), None),
+            case(
+                "wrong-key",
+                "wrong-key.json",
+                None,
+                Some("the move names host as its signer, and another key signed it"),
+            ),
+            case(
+                "another-repository",
+                "another-repository.json",
+                None,
+                Some("host signed the build record and the move for https://github.com/acme/site"),
+            ),
+            case(
+                "a-gap-in-the-moves",
+                "a-gap-in-the-moves.json",
+                Some(&first),
+                Some("the move to 1.1.0 was taken out, and the move to 1.2.0 names it"),
+            ),
+            case(
+                "a-changed-index",
+                "a-changed-index.json",
+                None,
+                Some("one byte of the index was changed, so its digest is another"),
+            ),
+            case(
+                "an-old-file-again",
+                "one-file.json",
+                Some(&second),
+                Some("the proof of 1.0.0 is given again where 1.1.0 runs, and no move goes back"),
+            ),
+        ],
+    });
+
+    let mut kept = vec![
+        ("cases/cases.json".to_string(), pretty(&listed)),
+        ("cases/policy.toml".to_string(), policy().into_bytes()),
+        ("one-file.opened.json".to_string(), read(&one)),
+    ];
+    kept.extend(files.map(|(file, proof)| (format!("cases/{file}"), canonical(&proof))));
+    kept
+}
+
+/// Each kept file by its path in [`KEPT`], with its bytes: the proof as a
+/// deploy tool gets it, the same opened for a person to read, the public keys
+/// that its signatures verify under, and the cases' files.
+pub fn files() -> Vec<(String, Vec<u8>)> {
+    let whole = Holds {
+        address: SHOP,
+        files: TWO,
+        whole: true,
+    };
+    let [first, second] = [0, 1].map(|nth| published(nth, &whole));
+    let moves = chain(&[(&first, By::Publish), (&second, By::Publish)]);
+    let proof = proof(&second, moves);
+    let allowed = [HOST, QUEUE, ADA].map(|key| key.allowed()).concat();
+    let mut files = vec![
+        ("proof.json".to_string(), canonical(&proof)),
+        ("opened.json".to_string(), read(&proof)),
+        ("allowed_signers".to_string(), allowed.into_bytes()),
+    ];
+    files.extend(cases());
+    files
 }

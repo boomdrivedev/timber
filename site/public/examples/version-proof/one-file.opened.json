@@ -1,0 +1,138 @@
+{
+  "format": "timber-proof/1",
+  "indexes": {
+    "sha256:8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f": {
+      "schemaVersion": 2,
+      "mediaType": "application/vnd.oci.image.index.v1+json",
+      "artifactType": "application/vnd.agentplot.timber.index",
+      "manifests": [
+        {
+          "mediaType": "application/vnd.oci.image.manifest.v1+json",
+          "digest": "sha256:949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140",
+          "size": 702,
+          "artifactType": "application/vnd.agentplot.timber.artifact.file",
+          "annotations": {
+            "io.github.agentplot.timber.ecosystem": "file",
+            "io.github.agentplot.timber.name": "web.tar.gz",
+            "org.opencontainers.image.version": "1.0.0"
+          }
+        }
+      ],
+      "annotations": {
+        "io.github.agentplot.timber.component": "shop",
+        "io.github.agentplot.timber.repository": "acme/shop",
+        "org.opencontainers.image.revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
+        "org.opencontainers.image.version": "1.0.0"
+      }
+    }
+  },
+  "claims": [
+    {
+      "payload_type": "application/vnd.in-toto+json",
+      "payload": {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [
+          {
+            "digest": {
+              "sha256": "949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140"
+            }
+          }
+        ],
+        "predicateType": "https://agentplot.github.io/timber/claim/provenance/v1",
+        "predicate": {
+          "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
+          "build": "f95f55d88fb4d417f036c1d9284c8798931219653025378a12386c3da8948350",
+          "body": {
+            "output": "web.tar.gz",
+            "ecosystem": "file",
+            "name": "web.tar.gz",
+            "version": "1.0.0",
+            "outcome": "pass",
+            "made_by": {
+              "check": "shop:release"
+            },
+            "executor": {
+              "name": "host",
+              "confined": false
+            },
+            "carried": [],
+            "buildDefinition": {
+              "externalParameters": {
+                "component": "shop"
+              },
+              "resolvedDependencies": [
+                {
+                  "name": "source",
+                  "digest": {
+                    "gitCommit": "4f2a9c1d5e6b7a8f9012345678901234567890ab"
+                  },
+                  "uri": "git+https://github.com/acme/shop@refs/heads/main"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "signatures": [
+        {
+          "signer": "host",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQED/j/bHNwtaPWu2aaxR6JT21fqPgmuTAY7PMlmBNI4EstVjtXBi2H\n43oUvPIDvX2rnzUsPpeEJ2R2YqxBhXfgI=\n-----END SSH SIGNATURE-----\n"
+        }
+      ]
+    }
+  ],
+  "moves": [
+    {
+      "payload_type": "application/vnd.in-toto+json",
+      "payload": {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [
+          {
+            "digest": {
+              "sha256": "8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f"
+            }
+          }
+        ],
+        "predicateType": "https://timber.dev/claim/promotion/v2",
+        "predicate": {
+          "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
+          "body": {
+            "channel": "beta",
+            "component": "shop",
+            "to": {
+              "version": "1.0.0",
+              "index": "sha256:8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f"
+            },
+            "from": null,
+            "predecessor": null,
+            "asker": "ci",
+            "cause": {
+              "publish": {
+                "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
+                "index": "sha256:8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f"
+              }
+            },
+            "executor": {
+              "name": "host",
+              "confined": false
+            },
+            "policy": {
+              "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
+              "claims": [
+                "sha256:add8d03541cd4f7b9884b34c8f5e69c05f19393fe26ea3c17d0bb5824fc1bd23"
+              ]
+            },
+            "at": 1797897600,
+            "repository": "https://github.com/acme/shop"
+          }
+        }
+      },
+      "signatures": [
+        {
+          "signer": "host",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQEzLO1gQouySuOLdDsMRYiNORt6i0sKItFyOu8q64A/SGMZ6BnVdkO\n9TsOFtfKcAliD6XwtgzaRMetndH4HMJQk=\n-----END SSH SIGNATURE-----\n"
+        }
+      ]
+    }
+  ]
+}

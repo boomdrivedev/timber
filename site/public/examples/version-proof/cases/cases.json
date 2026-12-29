@@ -1,0 +1,52 @@
+{
+  "reader": {
+    "policy": "policy.toml",
+    "repository": "https://github.com/acme/shop",
+    "component": "shop",
+    "channel": "beta"
+  },
+  "cases": [
+    {
+      "case": "one-file",
+      "proof": "one-file.json",
+      "from": null,
+      "wrong": null
+    },
+    {
+      "case": "going-back",
+      "proof": "going-back.json",
+      "from": "sha256:32c499a398433156e1e80b0306996a6eba55829f3c7774a443525b0ff4599f9c",
+      "wrong": null
+    },
+    {
+      "case": "wrong-key",
+      "proof": "wrong-key.json",
+      "from": null,
+      "wrong": "the move names host as its signer, and another key signed it"
+    },
+    {
+      "case": "another-repository",
+      "proof": "another-repository.json",
+      "from": null,
+      "wrong": "host signed the build record and the move for https://github.com/acme/site"
+    },
+    {
+      "case": "a-gap-in-the-moves",
+      "proof": "a-gap-in-the-moves.json",
+      "from": "sha256:8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f",
+      "wrong": "the move to 1.1.0 was taken out, and the move to 1.2.0 names it"
+    },
+    {
+      "case": "a-changed-index",
+      "proof": "a-changed-index.json",
+      "from": null,
+      "wrong": "one byte of the index was changed, so its digest is another"
+    },
+    {
+      "case": "an-old-file-again",
+      "proof": "one-file.json",
+      "from": "sha256:32c499a398433156e1e80b0306996a6eba55829f3c7774a443525b0ff4599f9c",
+      "wrong": "the proof of 1.0.0 is given again where 1.1.0 runs, and no move goes back"
+    }
+  ]
+}
