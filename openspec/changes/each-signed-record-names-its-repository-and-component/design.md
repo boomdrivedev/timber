@@ -321,10 +321,60 @@ A kept public package belongs to no repository, and every repository of the
 registry reads it. Naming the checkout that asked first would tell the others
 who uses what, and a check would then have to pass over the name.
 
+### An envelope is DSSE's own JSON, and keeps its bytes
+
+An envelope is written so that any DSSE, in-toto or Sigstore library opens it:
+
+```json
+{
+  "payload": "<the statement, in base64>",
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    { "keyid": "SHA256:…", "sig": "<the signature, in base64>", "signer": "main" }
+  ]
+}
+```
+
+- `signer`, and `material` where there is some, are timber's own members, which
+  a library passes over. The signature covers the type and the payload alone,
+  so it is the same in either form.
+- `keyid` is a computer's key's SHA256 fingerprint, as a person's already is,
+  and a KMS key's ARN. A CI job's signature has none. It stays a hint: no check
+  decides by it.
+- `timber_seams::Envelope` holds its bytes beside what they say, with both
+  private. It is read by `Envelope::read`, which tells the form by the name of
+  the type's member, and its digest is of the bytes it holds. It has no
+  `Serialize`, so no code can write one again and get other bytes. What holds
+  an envelope in JSON names `envelope::text`, the base64 of the bytes, or
+  `envelope::inlined`, for the build record of before that holds one as an
+  object.
+- The events, an export and the page's module held the base64 of an envelope
+  already, so no schema changes, and they carry either form.
+- `drive-store.sock` carried an envelope as an object. It carries the base64 of
+  its bytes under protocol 13.
+- The media type `application/vnd.timber.envelope.v1+json` holds DSSE's form
+  from its first use. An envelope of before goes under the media type of
+  before whatever names a store writes: a copy of an old version into another
+  store attaches it anew.
+
+One place still makes an envelope's bytes from what it says:
+`timber_verify::run::digest`, for a merge queue's result. That is sluice's
+file, whose bytes the landing's own reading does not keep, and a landing names
+it by that digest. Bytes made otherwise give another digest, and the result
+then counts for nothing. It writes none of timber's envelopes.
+
+The proof that another library opens one is a test over `sigstore-types`, of
+Sigstore's own Rust libraries, which timber builds with already.
+
+Alternative: write an old envelope again in the new form. Its digest would
+change, and each move, report and record that names it would name nothing.
+Alternative: a digest of the payload and signatures, free of the form. Every
+digest signed so far is of the bytes, and a registry names a blob by them.
+
 ### Reading lands first, signing in the next release
 
-The change is two landings. After the first, timber reads the names and the
-lasting form, holds each claim that has the names to them, and signs what it
+The change is two landings. After the first, timber reads the names, the
+lasting form and an envelope in DSSE's form, holds each claim that has the names to them, and signs what it
 signed before. `Roots::names_claims`, false in the host's binding, says so, and
 a claim without the names then counts as it did before, with nothing asked of
 the store. The second landing takes that answer away and signs the lasting
@@ -367,7 +417,7 @@ that say nothing of names keep their meaning.
 - A held claim whose address does not end in its root does not end the time
   before the names.
 - The order of `Taken` across roots is the store's own sequence. `PROTOCOL`
-  of the drive store's process keeps its number for the new ask.
+  of the drive store's process keeps its number for this ask.
 - A head that does not count, for whatever refusal, is moved from anew by
   the policy's move.
 - A signed policy of another repository is refused at its record, and passed
@@ -415,8 +465,8 @@ that say nothing of names keep their meaning.
 ## Migration Plan
 
 1. The first landing is released. It signs nothing new.
-2. Boomdrive Cloud reads `/v2`, and the catalogue's types where it reads a
-   kind of the catalogue.
+2. Boomdrive Cloud reads `/v2`, the catalogue's types where it reads a kind of
+   the catalogue, and an envelope in DSSE's form.
 3. Each repository's timber-action runs the first release or a later one,
    since each release run reads the repository's earlier records: one `/v2`
    record before this stops the repository's next release.

@@ -113,7 +113,63 @@ SHALL read as no test's
 - **WHEN** a Test Result says `PASSED`, and its configuration `source` is annotated with the suite `e2e` and the installation `staging`
 - **THEN** it reads as a passed test of that suite on that installation
 
+### Requirement: A signature carries the material its profile verifies it by
+
+A signature SHALL carry, beside its signer, its key id and its bytes,
+the material its signer profile verifies it by where the policy's
+listing alone does not hold it: for a workflow identity's signature,
+its certificate and the log's entry, in the form Sigstore's bundle
+writes them. The core SHALL read none of it. A signature that carries
+none SHALL be written with no word of it (10, 142).
+
+#### Scenario: A workflow identity's signature read back
+
+- **WHEN** an envelope whose signature carries a certificate and a log entry is written in its machine-readable form and read back
+- **THEN** it is the same envelope, its signature carrying the same certificate and log entry
+
+#### Scenario: A host key's signature written as before
+
+- **WHEN** an envelope whose signature carries no material is written in its machine-readable form
+- **THEN** its signature has no member `material`
+
 ## ADDED Requirements
+
+### Requirement: An envelope is written in DSSE's own form
+
+timber SHALL write each envelope as DSSE's JSON: `payload` in base64,
+`payloadType`, and `signatures`, each with its `sig` in base64 and its
+`keyid` where it has one. `signer`, and `material` where the signature
+carries any, SHALL stand beside them. What the signature covers SHALL be
+DSSE's pre-authentication encoding of the type and the payload, in either
+form. timber SHALL read the form of before too, wherever it reads an
+envelope, and SHALL pass over a member that it does not know.
+
+#### Scenario: Another library opens a claim
+
+- **WHEN** a public library of DSSE reads the bytes of a claim that a host's key signed, as a store holds them
+- **THEN** it answers the claim's payload, its type and the key's fingerprint, and the key's signature verifies over the encoding that the library makes
+
+#### Scenario: An envelope of before
+
+- **WHEN** an envelope whose payload is a list of numbers and whose type is `payload_type` is read
+- **THEN** it holds the same claim and signature as its like in DSSE's form
+
+### Requirement: An envelope keeps the bytes it was written in
+
+An envelope's digest SHALL be of its own bytes, in the form it was
+written in. timber SHALL hold, copy, carry, export and answer those
+bytes, and SHALL never write an envelope again to compute its digest. A
+claim that names another by its envelope SHALL name it by that digest.
+
+#### Scenario: A chain of both forms
+
+- **WHEN** a channel moved twice by a timber of before is moved twice more by this one
+- **THEN** its chain counts as four moves, the first new one names the last old one by the digest of its bytes, and the old ones keep theirs
+
+#### Scenario: Bytes that timber would write otherwise
+
+- **WHEN** an envelope whose JSON has spaces, or a member that timber does not know, is read and written out
+- **THEN** its bytes and its digest are those that were read
 
 ### Requirement: Each kind of claim is signed under the type that stays
 

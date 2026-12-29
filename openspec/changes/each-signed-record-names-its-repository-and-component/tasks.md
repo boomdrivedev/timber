@@ -76,6 +76,22 @@ stand on both bases"). New tests stand in new files where they can.
 - [x] 8.9 Lint each crate that changed. Check: `sluice exec main -- moon run seams:lint fakes:lint verify:lint core:lint conformance:lint command:lint`
 - [x] 8.10 Pick the change's commits onto `main` in a scratch worktree as 6.1 says, name each conflict, check that the crates build there, and remove it.
 
+## 9. An envelope of either form is read, a release before DSSE's is written
+
+- [x] 9.1 Have `Envelope` hold its own bytes, read both forms, and answer its digest from those bytes, with nothing that writes one again. Test each form, base64 with and without its end marks and in the alphabet of addresses, a member that timber does not know, and a file of neither form. Check: `sluice exec main -- moon run seams:test-files -- envelope`
+- [x] 9.2 Hold, copy and answer either form byte for byte in a layout and a registry. Check: `sluice exec main -- moon run command:test-files -- --lib envelope_`, and for a real registry `sluice exec main -- moon run command:test-files -- --features tools --test end_to_end registry_store::`
+- [x] 9.3 Carry an envelope to the serving process as its bytes, under protocol 13. Check: `sluice exec main -- moon run command:test-files -- --lib protocol::`
+- [x] 9.4 Read either form in an export and in the page's module. Check: `sluice exec main -- moon run verify:test-files -- --lib envelope_`
+
+## 10. timber writes DSSE's own form
+
+- [x] 10.1 Write each envelope in DSSE's form, with `signer` and `material` beside `keyid` and `sig`, and keep an envelope of before out of the lasting media type. Check: `sluice exec main -- moon run command:test-files -- --lib envelope_`
+- [x] 10.2 Give a computer's key's fingerprint as `keyid`, and open a claim that it signed, as a store holds it, with a public DSSE library. Check: `sluice exec main -- moon run command:test-files -- --lib host_key::`
+- [x] 10.3 Count whole a chain that goes from moves of before to new ones, the first new one naming the last old one by its bytes' digest. Check: `sluice exec main -- moon run core:test-files -- --test core promotion::envelope_`
+- [x] 10.4 Show the envelope on the site's page of the claims. Check: `sluice exec main -- moon run site:build`
+- [x] 10.5 Lint each crate that changed. Check: `sluice exec main -- moon run seams:lint fakes:lint verify:lint core:lint conformance:lint command:lint`
+- [ ] 10.6 Pick the change's commits onto `main` in a scratch worktree as 6.1 says, name each conflict, check that the crates build there, and remove it.
+
 ## Workflow follow-up
 
 - Run `sluice refresh` last, and never `git fetch`.
