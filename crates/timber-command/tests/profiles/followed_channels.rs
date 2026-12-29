@@ -67,7 +67,7 @@ kinds = ["review", "promotion"]
 
 [channels.shop.stable]
 policy = "auto"
-bound_to = "beta"
+promotes_from = "beta"
 
 [acceptance]
 require = [
@@ -154,9 +154,13 @@ fn each_example_channel_is_one_written_here() {
 fn answered(case: &str) -> Vec<String> {
     let text = std::fs::read(channels().join(case).join("answer.json")).unwrap();
     let answer: serde_json::Value = serde_json::from_slice(&text).unwrap();
-    let named = |answer: &serde_json::Value| match answer["refused"]["why"].as_object() {
+    let named = |answer: &serde_json::Value| match answer["error"]["why"].as_object() {
         Some(why) => why.keys().next().unwrap().clone(),
-        None => answer["answer"].as_str().unwrap().to_string(),
+        None => answer["answer"]
+            .as_str()
+            .or_else(|| answer["error"]["kind"].as_str())
+            .unwrap()
+            .to_string(),
     };
     match answer["value"]["moves"].as_array() {
         Some(moves) => moves.iter().map(named).collect(),

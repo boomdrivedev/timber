@@ -854,7 +854,7 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
     let mut declared = vec![PolicyChannel {
         component: lib.clone(),
         channel: ChannelName::new("beta"),
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         policy: None,
         require: vec![],
@@ -880,7 +880,7 @@ fn eu() -> PolicyChannel {
     PolicyChannel {
         component: ComponentName::new("lib"),
         channel: ChannelName::new("eu"),
-        bound_to: Some(ChannelName::new("us")),
+        promotes_from: Some(ChannelName::new("us")),
         after: vec![InstallationName::new("us")],
         policy: None,
         require: vec![],
@@ -1023,7 +1023,7 @@ fn gated(revision: &str, stable_policy: PromotionPolicy, approvers: &[&str]) -> 
         &[PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new("stable"),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             after: vec![],
             policy: Some(stable_policy),
             require: vec![verdict.clone()],

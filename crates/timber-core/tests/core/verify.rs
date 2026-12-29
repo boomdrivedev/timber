@@ -276,7 +276,7 @@ fn a_channel_named_alone_is_the_versions_components() {
         Audience::Channel(libs.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -313,7 +313,7 @@ fn lib(name: &str) -> ChannelId {
 fn moved_by_host() -> Required {
     Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     }
@@ -444,7 +444,7 @@ fn a_required_checks_result_a_move_counted_counts_once_its_signer_is_gone() {
         check.signers[0].verified_by = key.into();
         let listed = check.signers[0].clone();
         let Required::Channel {
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers,
             ..
@@ -454,7 +454,7 @@ fn a_required_checks_result_a_move_counted_counts_once_its_signer_is_gone() {
         };
         let required = Required::Channel {
             claims: vec![check],
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers,
         };
@@ -1054,7 +1054,7 @@ fn notes_whose_bytes_are_not_text_are_unreadable_naming_the_digest() {
     assert!(u.what.contains(notes.as_str()), "{u:?}");
     assert!(u.said.as_deref().unwrap().contains(bytes.as_str()), "{u:?}");
     let json = serde_json::to_value(&verified).unwrap();
-    assert_eq!(json["notes"]["answer"], "unreadable");
+    assert_eq!(json["notes"]["error"]["kind"], "unreadable");
 }
 
 // Requirement: Verify finds the version's index by its record first

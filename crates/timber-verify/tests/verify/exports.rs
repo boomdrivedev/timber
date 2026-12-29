@@ -24,7 +24,7 @@ use timber_seams::{
     Signature, SignerId, IN_TOTO,
 };
 use timber_verify::events::{self as store, v1, v2};
-use timber_verify::export::{chain_of, Document, Event, HEADS_DOMAIN};
+use timber_verify::export::{chain_of, document_text, Document, Event, HEADS_DOMAIN};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE};
 
 /// The moment of every case, the one the `timber` crate's unit tests read
@@ -279,13 +279,6 @@ fn document(
     document
 }
 
-/// `document` as its file holds it.
-fn text(document: &Document) -> String {
-    let mut text = serde_json::to_string_pretty(document).unwrap();
-    text.push('\n');
-    text
-}
-
 /// The keys every case is made with, made in memory for one write.
 pub struct Keys {
     stage: ed25519_dalek::SigningKey,
@@ -411,7 +404,7 @@ pub fn write_names(keys: &Keys) {
     for ((of, origin), at) in moves.into_iter().zip(0..) {
         // Each at a moment of its own, so no two are one envelope.
         let mut moved = claim(ClaimKind::Promotion, &index);
-        moved.body["at"] = json!(1_796_000_000 + at);
+        moved.body["at"] = json!(timber_seams::utc(1_796_000_000 + at));
         let moved = moved.naming(origin, Some(&ComponentName::new("lib")));
         let signed = host_signed(&moved, &keys.ops, "ops");
         events.push(promoted_in(of, events.len() as u64 + 1, &index, &signed));
@@ -420,7 +413,7 @@ pub fn write_names(keys: &Keys) {
     let named = document("timber_d1", "TimberStore", events, &[(size, &keys.stage)]);
     write_case(
         NAMES,
-        &[("timber_d1.json", text(&named))],
+        &[("timber_d1.json", document_text(&named))],
         &keys.trust("", ""),
     );
 }
@@ -473,8 +466,8 @@ fn write_every_case() {
     write_case(
         "holds",
         &[
-            ("timber_d1.json", text(&holds)),
-            ("boom_d1.json", text(&keys.boom())),
+            ("timber_d1.json", document_text(&holds)),
+            ("boom_d1.json", document_text(&keys.boom())),
         ],
         &trust,
     );
@@ -488,7 +481,7 @@ fn write_every_case() {
     );
     write_case(
         "head-of-another-key",
-        &[("timber_d1.json", text(&another))],
+        &[("timber_d1.json", document_text(&another))],
         &trust,
     );
 
@@ -502,7 +495,7 @@ fn write_every_case() {
     changed.events[3].args["try"] = json!(2);
     write_case(
         "event-changed-after-its-head",
-        &[("timber_d1.json", text(&changed))],
+        &[("timber_d1.json", document_text(&changed))],
         &trust,
     );
 
@@ -515,7 +508,7 @@ fn write_every_case() {
     );
     write_case(
         "unproved-head",
-        &[("timber_d1.json", text(&unproved))],
+        &[("timber_d1.json", document_text(&unproved))],
         &trust,
     );
 
@@ -524,7 +517,21 @@ fn write_every_case() {
         "unreadable-document",
         &[
             ("timber_d1.json", "no JSON\n".to_string()),
-            ("boom_d1.json", text(&keys.boom())),
+            ("boom_d1.json", document_text(&keys.boom())),
+        ],
+        &trust,
+    );
+
+    // A document of a later format, beside one that reads.
+    let newer = json!({ "format": "boomdrive-export/2", "store": "timber_d1", "anchors": [] });
+    write_case(
+        "newer-format",
+        &[
+            (
+                "timber_d1.json",
+                format!("{}\n", serde_json::to_string_pretty(&newer).unwrap()),
+            ),
+            ("boom_d1.json", document_text(&keys.boom())),
         ],
         &trust,
     );
@@ -532,7 +539,7 @@ fn write_every_case() {
     // A signer whose listing's valid-before is before the moment.
     write_case(
         "lapsed-signer",
-        &[("timber_d1.json", text(&holds))],
+        &[("timber_d1.json", document_text(&holds))],
         &keys.trust("valid-before=\\\"20260101Z\\\" ", ""),
     );
 
@@ -551,7 +558,7 @@ fn write_every_case() {
     );
     write_case(
         "workflow-identity",
-        &[("timber_d1.json", text(&workflow))],
+        &[("timber_d1.json", document_text(&workflow))],
         &keys.trust(
             "",
             "\n[signers.ci]\nworkflow = \"https://github.com/prefix-dev/sigstore-example/.github/workflows/action.yaml@refs/heads/main\"\nkinds = [\"promotion\"]\n",
@@ -561,7 +568,7 @@ fn write_every_case() {
     // A trusted root whose [sigstore] names the files of an instance.
     write_case(
         "sigstore-in-files",
-        &[("timber_d1.json", text(&holds))],
+        &[("timber_d1.json", document_text(&holds))],
         &keys.trust(
             "",
             "\n[sigstore]\nroot = \"/etc/timber/sigstore/trusted_root.json\"\nsigning = \"/etc/timber/sigstore/signing_config.json\"\n",

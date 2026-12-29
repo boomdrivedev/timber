@@ -128,7 +128,7 @@ const ROOT: Keys = Keys::of(&[TRUSTED_ROOT, DOMAIN]);
 /// `[acceptance]` and `[layout]`.
 const AUDIENCE: Keys = Keys {
     read: &["require"],
-    refused: &["bound_to"],
+    refused: &["promotes_from"],
     not_yet: &[],
     also: "",
 };
@@ -145,7 +145,7 @@ const ENTRY: Keys = Keys::of(&[
     "signers",
 ]);
 
-const CACHE: Keys = Keys::of(&["keep_days"]);
+const CACHE: Keys = Keys::of(&["expire_after"]);
 
 /// A channel's keys, which also mark a table as a channel's own.
 /// `followers_see` is no given's: a fragment knows no repository's
@@ -155,7 +155,7 @@ pub(super) const CHANNEL: Keys = Keys {
     read: &[
         "require",
         "policy",
-        "bound_to",
+        "promotes_from",
         "prereleases",
         "approvers",
         "followers_see",

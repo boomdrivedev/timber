@@ -394,7 +394,7 @@ mod tests {
                     asked_of: AskedOf::Every,
                 })
                 .collect(),
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![
                 named(HOST, &[ClaimKind::Promotion]),
                 named(BUILDER, &[ClaimKind::Provenance, ClaimKind::Promotion]),
@@ -747,9 +747,8 @@ mod tests {
 
     /// The source a JSON answer that is not `ok` names.
     fn source_of(printed: &Value) -> Value {
-        let answer = printed["answer"].as_str().expect("an answer");
-        assert_ne!(answer, "ok", "{printed}");
-        printed[answer]["source"].clone()
+        assert!(printed.get("answer").is_none(), "{printed}");
+        printed["error"]["source"].clone()
     }
 
     // Requirement: Apply converges one installation
@@ -1057,7 +1056,7 @@ mod tests {
         assert_eq!(code, render::REFUSED, "{printed}");
         let printed: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(
-            printed["refused"]["why"]["wanting"]["kind"], "rebuild",
+            printed["error"]["why"]["wanting"]["kind"], "rebuild",
             "{printed}"
         );
         assert!(!s.ops().contains(&TargetOp::Apply), "applied");
@@ -1235,7 +1234,7 @@ mod tests {
         s.fakes.policy.first_policy(&first);
         let Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers,
         } = requiring(&[(ClaimKind::Provenance, BUILDER)])
@@ -1255,7 +1254,7 @@ mod tests {
             Audience::Channel(of("beta")),
             Required::Channel {
                 claims,
-                bound_to,
+                promotes_from,
                 promoted_by,
                 approvers: Approvers::NoneNamed(listed),
             },

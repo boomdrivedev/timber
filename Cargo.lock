@@ -8634,6 +8634,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "url",
+ "weir-duration",
  "zeroize",
 ]
 
@@ -8672,6 +8673,7 @@ dependencies = [
  "url",
  "wasm-bindgen",
  "weir-cadence",
+ "weir-duration",
  "weir-instance",
  "weir-tree",
 ]

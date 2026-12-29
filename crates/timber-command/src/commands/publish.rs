@@ -684,7 +684,7 @@ mod tests {
         let channel = |name: &str| PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new(name),
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             policy: None,
             require: vec![],
@@ -815,9 +815,9 @@ mod tests {
         }
         let json = answer_json(&Ok(publish.clone()));
         let policy = &json["value"]["policy"];
-        assert_eq!(policy["answer"], "refused", "{json}");
+        assert_eq!(policy["error"]["kind"], "refused", "{json}");
         assert_eq!(
-            policy["refused"]["why"]["check_not_kept"]["check"], "cli:test-tools",
+            policy["error"]["why"]["check_not_kept"]["check"], "cli:test-tools",
             "{json}"
         );
         assert_eq!(exit(&Ok(publish)), 1);

@@ -1339,6 +1339,7 @@ impl Serialize for RangeAnswer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Refreshed {
     pub at: String,
+    #[serde(with = "timber_seams::utc_text")]
     pub rendered_at: u64,
     pub policy: Under,
     pub pins: Vec<PinAnswer>,
@@ -1355,8 +1356,10 @@ pub struct Refreshed {
 pub struct Kept {
     pub at: String,
     pub holds: Vec<HeldEntry>,
+    #[serde(with = "timber_seams::utc_text::option")]
     pub rendered_at: Option<u64>,
     pub policy: Option<Under>,
+    #[serde(serialize_with = "crate::one_error")]
     pub because: SeamError,
 }
 
@@ -1414,6 +1417,10 @@ pub struct RefusedEntry {
 pub struct LayoutRecord {
     pub ecosystem: Ecosystem,
     pub at: String,
+    #[serde(
+        serialize_with = "timber_seams::utc_text::serialize",
+        deserialize_with = "timber_seams::moment::seconds"
+    )]
     pub rendered_at: u64,
     pub policy: Under,
     pub held: Vec<HeldEntry>,

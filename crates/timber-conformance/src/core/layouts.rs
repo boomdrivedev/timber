@@ -827,14 +827,14 @@ fn the_record_deleted_and_rebuilt(world: &FakeWorld) {
     assert_eq!(first["refused"][0]["index"], json!(refused));
     assert_eq!(first["refused"][0]["wanting"], json!(promotion()));
     assert_eq!(first["policy"], json!({ "own": { "revision": revision } }));
-    assert_eq!(first["rendered_at"], 1);
+    assert_eq!(first["rendered_at"], timber_seams::utc(1));
 
     fs::remove_dir_all(layouts.dir()).expect("the record is deleted");
     synced(world, &revision, 2, &[]);
     let mut again = read();
     assert_eq!(
         (first["rendered_at"].take(), again["rendered_at"].take()),
-        (json!(1), json!(2))
+        (json!(timber_seams::utc(1)), json!(timber_seams::utc(2)))
     );
     assert_eq!(again, first, "the record was rebuilt to another state");
     let renders = renders(world);

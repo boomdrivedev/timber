@@ -35,7 +35,7 @@ use timber_core::{
 };
 use timber_fakes::{DriveStoreOp, Fault, SignerOp, StoreOp, Times};
 use timber_seams::{
-    channel_name, AgentRules, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind,
+    channel_name, utc, AgentRules, Approvers, Audience, Branch, ChannelId, ChannelName, ClaimKind,
     ComponentName, DeclaredInstallation, Digest, Held, IndexMeta, InstallationName, Manifest, Name,
     NamedSigner, PromotionPolicy, Read, Required, Revision, Seam, SeamError, Signer, SignerId,
     Store, TargetProfile, TargetTable, Team, Version, Why,
@@ -493,11 +493,17 @@ fn every_channel_at_its_version_or_empty(world: &FakeWorld) {
         "beta was never promoted"
     );
     assert_eq!(
-        (channels[0].declared.policy, &channels[0].declared.bound_to),
+        (
+            channels[0].declared.policy,
+            &channels[0].declared.promotes_from
+        ),
         (PromotionPolicy::Manual, &None)
     );
     assert_eq!(
-        (channels[1].declared.policy, &channels[1].declared.bound_to),
+        (
+            channels[1].declared.policy,
+            &channels[1].declared.promotes_from
+        ),
         (PromotionPolicy::Manual, &Some(ChannelName::new(BETA)))
     );
     let Ok(Channel::At { head, chain, read }) = &channels[1].at else {
@@ -805,7 +811,7 @@ fn the_landing_read_as_last_fetched(world: &FakeWorld) {
     assert_eq!(channels.revision, world.head);
     let json = serde_json::to_value(&again).expect("status serializes");
     let landing = &json["channels"]["value"]["landing"]["kept"];
-    assert_eq!(landing["at"], *at, "{json}");
+    assert_eq!(landing["read_at"], utc(*at), "{json}");
     assert_eq!(landing["said"], WORDS, "{json}");
 }
 
@@ -922,10 +928,10 @@ pub(crate) fn three_versions(world: &FakeWorld) -> [Released; 3] {
 }
 
 /// Each of `channels` declared moving by a promotion alone, bound
-/// to `bound_to` where it names a channel.
-fn accepting(world: &FakeWorld, channels: &[&str], bound_to: Option<&str>) {
+/// to `promotes_from` where it names a channel.
+fn accepting(world: &FakeWorld, channels: &[&str], promotes_from: Option<&str>) {
     for name in channels {
-        world.channel_policy(name, false, bound_to);
+        world.channel_policy(name, false, promotes_from);
     }
 }
 
@@ -1240,7 +1246,7 @@ fn an_installation_waiting_on_a_person(world: &FakeWorld) {
     assert_eq!(
         desk.moves_on,
         Some(MovesOn::Asking {
-            bound_to: ChannelName::new(STABLE),
+            promotes_from: ChannelName::new(STABLE),
             at: Ok(at(&second)),
         }),
         "desk's channel does not move on an approver's asking toward stable's head"
@@ -1267,7 +1273,7 @@ fn an_installation_after_another(world: &FakeWorld) {
         &[reporter()],
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(FIRST)),
+            promotes_from: Some(ChannelName::new(FIRST)),
             promoted_by: vec![named(HOST, &[ClaimKind::Promotion])],
             approvers: Approvers::NoneNamed(vec![named(GATE, &[ClaimKind::Promotion])]),
         },

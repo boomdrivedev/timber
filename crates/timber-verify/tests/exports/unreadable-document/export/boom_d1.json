@@ -1,4 +1,5 @@
 {
+  "format": "boomdrive-export/1",
   "store": "boom_d1",
   "class": "BoomStore",
   "events": [

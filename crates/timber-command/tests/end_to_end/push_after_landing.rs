@@ -233,8 +233,8 @@ fn a_landing_pushed_on_its_host_replays_on_another_host() {
     let entries = again["value"]["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 2, "{again}");
     for entry in entries {
-        assert_eq!(entry["answer"], "absent", "{again}");
-        assert_eq!(entry["absent"]["source"]["seam"], "build", "{again}");
+        assert_eq!(entry["error"]["kind"], "absent", "{again}");
+        assert_eq!(entry["error"]["source"]["seam"], "build", "{again}");
     }
     assert_eq!(
         files(&layout),

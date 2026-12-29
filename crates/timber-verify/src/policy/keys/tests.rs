@@ -241,7 +241,7 @@ fn unknown_key_leaves_a_table_that_its_reader_refuses() {
         [
             "[channels.stable] names aprovers, which timber does not know: write approvers in its place",
             "[channels.stable] names edge, which timber does not know: [channels.stable] holds \
-             require, policy, bound_to, prereleases, approvers, followers_see, check_schedule, \
+             require, policy, promotes_from, prereleases, approvers, followers_see, check_schedule, \
              timezone and branches",
         ]
     );
@@ -250,7 +250,7 @@ fn unknown_key_leaves_a_table_that_its_reader_refuses() {
 /// The words say what to write, as the spec writes them.
 #[test]
 fn unknown_key_is_refused_in_words_that_say_what_to_write() {
-    let channel = "require, policy, bound_to, prereleases, approvers, followers_see, \
+    let channel = "require, policy, promotes_from, prereleases, approvers, followers_see, \
                    check_schedule, timezone and branches";
     for (text, words) in [
         (
@@ -259,7 +259,7 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
         ),
         (
             "[cache]\ncolour = 1\n",
-            "[cache] names colour, which timber does not know: [cache] holds keep_days".into(),
+            "[cache] names colour, which timber does not know: [cache] holds expire_after".into(),
         ),
         (
             "[chanels.stable]\n",
@@ -320,7 +320,7 @@ fn unknown_key_approvals_names_no_key_to_write() {
 #[test]
 fn unknown_key_is_no_key_read_only_to_refuse_it() {
     let (found, _) = walked(&format!(
-        "[{TABLE_OF_BEFORE}.live]\n[acceptance]\nrequire = []\nbound_to = \"beta\"\n\
+        "[{TABLE_OF_BEFORE}.live]\n[acceptance]\nrequire = []\npromotes_from = \"beta\"\n\
          [channels.stable]\nheld = true\non = true\non_each_publish = true\n\
          [installations.live]\nchannel = \"beta\"\nagents = {{ require = [] }}\n"
     ));
@@ -343,7 +343,7 @@ fn unknown_key_as_close_to_two_names_the_first() {
 #[test]
 fn unknown_key_is_found_once_for_a_table_in_the_tables_order() {
     let (found, _) = walked(
-        "[version]\nprefx = \"v\"\n[cache]\nkeep_day = 1\n\
+        "[version]\nprefx = \"v\"\n[cache]\nexpire_aftr = \"1d\"\n\
          [acceptance]\nrequire = [{ knd = \"a\" }, { knd = \"b\" }]\n[chanels]\n",
     );
     let named: Vec<_> = found
@@ -355,7 +355,7 @@ fn unknown_key_is_found_once_for_a_table_in_the_tables_order() {
         [
             (None, "chanels", Some("channels")),
             (Some("[acceptance] require"), "knd", Some("kind")),
-            (Some("[cache]"), "keep_day", Some("keep_days")),
+            (Some("[cache]"), "expire_aftr", Some("expire_after")),
             (Some("[version]"), "prefx", Some("prefix")),
         ]
     );

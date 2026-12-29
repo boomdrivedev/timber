@@ -82,7 +82,7 @@ pub(crate) fn bound(
 ) -> Required {
     Required::Channel {
         claims: more,
-        bound_to: Some(ChannelName::new("stable")),
+        promotes_from: Some(ChannelName::new("stable")),
         promoted_by: promoters.to_vec(),
         approvers: Approvers::NoneNamed(if members.is_empty() {
             promoters.to_vec()
@@ -104,7 +104,7 @@ pub(crate) struct Two {
 /// gate's test; `stable` promoted by the gate and asked for by
 /// `desk`; `srv` declared at the head, following `stable`; and the host's
 /// signer holding the gate's identity, signing in a run on `main`.
-fn two() -> Two {
+pub(crate) fn two() -> Two {
     two_built(GATE)
 }
 
@@ -165,7 +165,7 @@ fn two_built_as(second_by: &str, name: &str) -> Two {
         Audience::Channel(of("stable")),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate()],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -179,7 +179,7 @@ fn two_built_as(second_by: &str, name: &str) -> Two {
 }
 
 /// `name` declared at the head, following `stable`, with no target.
-fn declares(world: &World, name: &str) {
+pub(crate) fn declares(world: &World, name: &str) {
     world.fakes.policy.declares_at(
         &world.head,
         DeclaredInstallation {
@@ -837,7 +837,7 @@ fn each_channel_and_each_held_report_is_in_the_one_form_naming_it() {
     assert_eq!(reports[0]["answer"], "ok");
     assert_eq!(reports[0]["value"]["claim"], json!(us.claim));
     assert_eq!(reports[1]["installation"], "asia");
-    assert_eq!(reports[1]["answer"], "absent");
+    assert_eq!(reports[1]["error"]["kind"], "absent");
 }
 
 #[test]
@@ -941,7 +941,7 @@ pub(crate) mod on_publish {
             Audience::Channel(channel.clone()),
             Required::Channel {
                 claims,
-                bound_to: None,
+                promotes_from: None,
                 approvers: Approvers::NoneNamed(promoters.clone()),
                 promoted_by: promoters,
             },
@@ -1144,7 +1144,7 @@ pub(crate) mod on_publish {
             Audience::Channel(beta()),
             Required::Channel {
                 claims: vec![reviewed()],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![host()],
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
@@ -1189,7 +1189,7 @@ pub(crate) mod on_publish {
             Audience::Channel(beta()),
             Required::Channel {
                 claims: vec![reviewed()],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![host()],
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
@@ -1408,7 +1408,7 @@ pub(crate) mod on_publish {
             Audience::Channel(edge.clone()),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![host()],
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
@@ -1453,7 +1453,7 @@ pub(crate) mod on_publish {
 
     /// `channel` bound to `to` of `lib`, auto where `auto`, manual
     /// otherwise, requiring `claims` and promoted by the host.
-    fn bound_to(
+    fn promotes_from(
         world: &World,
         channel: &ChannelId,
         to: &str,
@@ -1464,7 +1464,7 @@ pub(crate) mod on_publish {
             Audience::Channel(channel.clone()),
             Required::Channel {
                 claims,
-                bound_to: Some(ChannelName::new(to)),
+                promotes_from: Some(ChannelName::new(to)),
                 approvers: Approvers::NoneNamed(vec![host()]),
                 promoted_by: vec![host()],
             },
@@ -1492,7 +1492,7 @@ pub(crate) mod on_publish {
         let (world, published) = beta_world();
         let (_, index) = version_of(&published);
         let stable = of("lib", "stable");
-        bound_to(&world, &stable, "beta", true, vec![]);
+        promotes_from(&world, &stable, "beta", true, vec![]);
         let answer = channels(followed(&world, "0.2.0"));
         let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
         assert_eq!(order, [&beta(), &stable]);
@@ -1520,7 +1520,7 @@ pub(crate) mod on_publish {
     fn an_auto_channel_moves_after_the_channel_it_is_bound_to_whatever_the_answers_order() {
         let (world, _) = beta_world();
         let apex = of("lib", "apex");
-        bound_to(&world, &apex, "beta", true, vec![]);
+        promotes_from(&world, &apex, "beta", true, vec![]);
         let answer = channels(followed(&world, "0.2.0"));
         let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
         assert_eq!(order, [&beta(), &apex]);
@@ -1533,7 +1533,7 @@ pub(crate) mod on_publish {
     fn an_auto_stable_wanting_a_claim_is_refused_naming_it_while_beta_moves() {
         let (world, _) = beta_world();
         let stable = of("lib", "stable");
-        bound_to(&world, &stable, "beta", true, vec![reviewed()]);
+        promotes_from(&world, &stable, "beta", true, vec![reviewed()]);
         let answer = channels(followed(&world, "0.2.0"));
         assert_eq!(answer[0].0, beta());
         assert!(moved(&answer[0].1), "{answer:?}");
@@ -1584,7 +1584,7 @@ pub(crate) mod on_publish {
             asked_of: AskedOf::Every,
         };
         let stable = of("lib", "stable");
-        bound_to(&world, &stable, "beta", true, vec![soak.clone()]);
+        promotes_from(&world, &stable, "beta", true, vec![soak.clone()]);
         let answer = channels(followed(&world, "0.2.0"));
         assert_eq!(answer[0].0, beta());
         assert!(moved(&answer[0].1), "{answer:?}");
@@ -1618,7 +1618,7 @@ pub(crate) mod on_publish {
         let (_, index) = version_of(&published);
         let stable = of("lib", "stable");
         let checks = [TOOLS, E2E].map(required_check);
-        bound_to(&world, &stable, "beta", true, checks.to_vec());
+        promotes_from(&world, &stable, "beta", true, checks.to_vec());
         let answer = channels(followed(&world, "0.2.0"));
         assert_eq!(answer[0].0, beta());
         assert!(moved(&answer[0].1), "{answer:?}");
@@ -1648,13 +1648,13 @@ pub(crate) mod on_publish {
             Audience::Channel(beta()),
             Required::Channel {
                 claims: vec![reviewed()],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![host()],
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
         );
         let stable = of("lib", "stable");
-        bound_to(&world, &stable, "beta", true, vec![]);
+        promotes_from(&world, &stable, "beta", true, vec![]);
         let refusals = world.fakes.drive_store.refusals_recorded().len();
         let answer = channels(followed(&world, "0.2.0"));
         let [(channel, beta_answer)] = <[_; 1]>::try_from(answer).unwrap();
@@ -1678,18 +1678,18 @@ pub(crate) mod on_publish {
         let (world, published) = beta_world();
         let (_, index) = version_of(&published);
         let (stable, lts) = (of("lib", "stable"), of("lib", "lts"));
-        bound_to(&world, &stable, "beta", false, vec![]);
+        promotes_from(&world, &stable, "beta", false, vec![]);
         // `chuck`, who signs `stable`'s move below, is its approver.
         world.fakes.policy.require(
             Audience::Channel(stable.clone()),
             Required::Channel {
                 claims: vec![],
-                bound_to: Some(ChannelName::new("beta")),
+                promotes_from: Some(ChannelName::new("beta")),
                 approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
                 promoted_by: vec![host()],
             },
         );
-        bound_to(&world, &lts, "stable", true, vec![]);
+        promotes_from(&world, &lts, "stable", true, vec![]);
 
         let answer = channels(followed(&world, "0.2.0"));
         let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
@@ -1711,8 +1711,8 @@ pub(crate) mod on_publish {
         let (world, published) = beta_world();
         let (_, index) = version_of(&published);
         let (stable, lts) = (of("lib", "stable"), of("lib", "lts"));
-        bound_to(&world, &stable, "beta", false, vec![]);
-        bound_to(&world, &lts, "stable", false, vec![]);
+        promotes_from(&world, &stable, "beta", false, vec![]);
+        promotes_from(&world, &lts, "stable", false, vec![]);
         super::appended_unchecked(&world, ("0.2.0", index), AT - 60);
 
         let answer = channels(followed(&world, "0.2.0"));
@@ -1732,7 +1732,7 @@ pub(crate) mod on_publish {
         let (alpha, rc) = (of("lib", "alpha"), of("lib", "rc"));
         follows(&world, &alpha, true, vec![], vec![host()]);
         follows(&world, &beta(), false, vec![], vec![host()]);
-        bound_to(&world, &rc, "alpha", true, vec![]);
+        promotes_from(&world, &rc, "alpha", true, vec![]);
 
         let answer = channels(followed(&world, version.as_str()));
         let order: Vec<&ChannelId> = answer.iter().map(|(c, _)| c).collect();
@@ -1816,7 +1816,7 @@ pub(crate) mod on_publish {
             Audience::Channel(beta()),
             Required::Channel {
                 claims: vec![reviewed()],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![host()],
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
@@ -1988,7 +1988,7 @@ mod drive_store_first {
             Audience::Channel(beta()),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![gate()],
                 approvers: Approvers::NoneNamed(vec![gate()]),
             },
@@ -2424,7 +2424,7 @@ pub(crate) mod on_requirements {
             Audience::Channel(of("beta")),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![gate()],
                 approvers: Approvers::NoneNamed(vec![gate()]),
             },
@@ -2434,7 +2434,7 @@ pub(crate) mod on_requirements {
             Audience::Channel(of("stable")),
             Required::Channel {
                 claims,
-                bound_to: Some(ChannelName::new("beta")),
+                promotes_from: Some(ChannelName::new("beta")),
                 promoted_by: vec![gate()],
                 approvers: Approvers::NoneNamed(vec![gate()]),
             },
@@ -2910,7 +2910,7 @@ fn each_policys_move_states_an_open_executor() {
         Audience::Channel(of("beta")),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate()],
             approvers: Approvers::NoneNamed(vec![gate()]),
         },

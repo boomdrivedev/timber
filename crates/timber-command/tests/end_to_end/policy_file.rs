@@ -160,8 +160,11 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
             },
         };
         text.push_str(&format!("[{table}]\n"));
-        if let Some(bound_to) = required.bound_to() {
-            text.push_str(&format!("bound_to = {}\n", quoted(bound_to.as_str())));
+        if let Some(promotes_from) = required.promotes_from() {
+            text.push_str(&format!(
+                "promotes_from = {}\n",
+                quoted(promotes_from.as_str())
+            ));
         }
         if let Some(approvers) = required.approvers().and_then(Approvers::named) {
             // Only a manual channel waits for an approval, so a channel
@@ -195,7 +198,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
     let declared: Vec<&Audience> = policies.iter().map(|(audience, _)| audience).collect();
     let mut bound: Vec<&ChannelName> = policies
         .iter()
-        .filter_map(|(_, required)| required.bound_to())
+        .filter_map(|(_, required)| required.promotes_from())
         .filter(|channel| {
             !declared.contains(&&Audience::Channel(ChannelId::new(
                 None,
@@ -213,9 +216,10 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
     let mut ran_on: BTreeMap<&InstallationName, &ChannelName> = BTreeMap::new();
     for (_, required) in policies {
         for claim in required.claims() {
-            if let (Some(installation), Some(bound_to)) = (&claim.installation, required.bound_to())
+            if let (Some(installation), Some(promotes_from)) =
+                (&claim.installation, required.promotes_from())
             {
-                ran_on.entry(installation).or_insert(bound_to);
+                ran_on.entry(installation).or_insert(promotes_from);
             }
         }
     }
@@ -230,7 +234,7 @@ fn policy_file(policies: &[(Audience, Required)]) -> String {
 
 /// The policy file declaring `components`, each with every key the core
 /// requires, and each of `channels` requiring nothing, naming its
-/// `policy`, its `bound_to` where it is bound and `prereleases` where it
+/// `policy`, its `promotes_from` where it is bound and `prereleases` where it
 /// takes them, in the per-component form where components are declared.
 fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) -> String {
     let mut text = String::new();
@@ -252,8 +256,8 @@ fn declaring_file(components: &[ComponentName], channels: &[DeclaredChannel]) ->
             "policy = {}\n",
             quoted(&channel.policy.to_string())
         ));
-        if let Some(to) = &channel.bound_to {
-            text.push_str(&format!("bound_to = {}\n", quoted(to.as_str())));
+        if let Some(to) = &channel.promotes_from {
+            text.push_str(&format!("promotes_from = {}\n", quoted(to.as_str())));
         }
         if channel.prereleases {
             text.push_str("prereleases = true\n");
@@ -365,7 +369,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
     for (name, table) in tables {
         let key = |key: &str| table.get(key);
         let held = key("held").and_then(toml::Value::as_bool) == Some(true);
-        let bound_to = key("bound_to")
+        let promotes_from = key("promotes_from")
             .and_then(toml::Value::as_str)
             .map(ChannelName::new);
         let policy = match key("policy").and_then(toml::Value::as_str) {
@@ -382,7 +386,7 @@ fn fragment(components: &[ComponentName]) -> Vec<(DeclaredChannel, bool, String)
                 DeclaredChannel {
                     channel: ChannelId::new(component.clone(), ChannelName::new(name)),
                     policy,
-                    bound_to: bound_to.clone(),
+                    promotes_from: promotes_from.clone(),
                     after: vec![],
                     soak_time: None,
                     prereleases,
@@ -916,7 +920,7 @@ fn policy_through_the_binary_shows_the_domain_its_file_pins() {
 #[test]
 fn policy_through_the_binary_answers_no_domain_where_its_file_pins_none() {
     let scratch = Scratch::new();
-    landed(&scratch, "[cache]\nkeep_days = 7\n");
+    landed(&scratch, "[cache]\nexpire_after = \"7d\"\n");
     let (code, printed) = timber(&scratch, &["policy", "--json"]);
     assert_eq!(code, 0, "{printed}");
     let printed: serde_json::Value = serde_json::from_str(&printed).unwrap();

@@ -59,15 +59,20 @@ pub const SOCKET: &str = "drive-store.sock";
 /// serving process of version 12 or before reads as an ask that does not read.
 /// Version 14 carries each envelope as its own bytes in base64, where a
 /// serving process of version 13 or before reads an object of the form of before.
+/// Version 15 gives an error of an answer to a question as one object
+/// `error` (every-tool-prints-an-error-in-one-json-form), and each time of an
+/// answer as text in UTC, in a field whose name ends in `_at`
+/// (a-recorded-time-is-rfc-3339-in-a-field-named-at), neither of which a
+/// command of an earlier version can read.
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
-/// `hello` names 8 or later, or 12 or later for one of the host, and gives a
-/// head to one that names 13 or later. An answer to a question can gain a field within
+/// `hello` names 15 or later, and gives a head to one that names 13 or
+/// later. An answer to a question can gain a field within
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 14;
+pub const PROTOCOL: u32 = 15;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -399,15 +404,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_14_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_15_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":14,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":15,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":14,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":15,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
@@ -447,7 +452,7 @@ mod tests {
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10, 11, 12, 13, 14] {
+        for protocol in [7, 8, 9, 10, 11, 12, 13, 14, 15] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(

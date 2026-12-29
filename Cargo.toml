@@ -240,6 +240,11 @@ weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e15
 # which a refusal's words take before the drive store records them, at the
 # revision of weir's other crates.
 weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
+# The family's one reader of a length of time as a person writes it, such as
+# `48h`, which needs no other package and builds for WebAssembly
+# (a-length-of-time-is-a-whole-number-and-one-unit), at the revision of
+# weir's other crates.
+weir-duration = { git = "https://github.com/boomdrivedev/weir", rev = "f107dcc803e152a323a99ec2b5c2397ef47299c4" }
 # The family's retry crate: exponential backoff with jitter, slept on
 # tokio, as weir-attach's calls to the cloud and every call that sluice
 # makes to a remote take it, at the version weir takes. The workflow

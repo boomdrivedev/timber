@@ -322,7 +322,7 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         world.holds(name, &keys);
         let (code, answered, said) = world.applied(name, &RUN);
         assert_ne!(code, Some(0), "{answered}");
-        let answer = answered["unreadable"]["said"].as_str().unwrap_or_default();
+        let answer = answered["error"]["said"].as_str().unwrap_or_default();
         let whole = format!("\u{1b}[31mrefused\u{1b}[0m {VALUE}\r{ENCODED}\nand a trace");
         assert_eq!(answer, whole, "{name}: {answered}{said}");
         let failed = told(&world, "failed").unwrap_or_else(|| panic!("{name}: not told: {said}"));

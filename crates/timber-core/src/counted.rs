@@ -128,12 +128,12 @@ impl Counted {
         match head {
             Required::Channel {
                 claims,
-                bound_to,
+                promotes_from,
                 promoted_by,
                 ..
             } => Required::Channel {
                 claims: claims.clone(),
-                bound_to: bound_to.clone(),
+                promotes_from: promotes_from.clone(),
                 promoted_by: promoted_by.clone(),
                 approvers: self.approvers.clone(),
             },

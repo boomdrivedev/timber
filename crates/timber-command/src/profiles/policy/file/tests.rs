@@ -49,7 +49,7 @@ fn declared(channel: ChannelId, policy: PromotionPolicy) -> DeclaredChannel {
     DeclaredChannel {
         channel,
         policy,
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         soak_time: None,
         prereleases: false,
@@ -68,7 +68,7 @@ fn manual(channel: ChannelId) -> DeclaredChannel {
 /// `declared`, bound to `to` of its own component.
 fn bound(declared: DeclaredChannel, to: &str) -> DeclaredChannel {
     DeclaredChannel {
-        bound_to: Some(ChannelName::new(to)),
+        promotes_from: Some(ChannelName::new(to)),
         ..declared
     }
 }

@@ -107,19 +107,19 @@ fn reporter() -> NamedSigner {
     named(HOST, &[ClaimKind::Report])
 }
 
-/// A channel's policy: `claims`, bound to `bound_to`, promoted by
+/// A channel's policy: `claims`, bound to `promotes_from`, promoted by
 /// `promoters`, and naming no approvers, so a person's move of it is
 /// signed by `members`, the members that may claim a promotion, or by the
 /// promoters where none is given.
 fn bound(
     claims: Vec<RequiredClaim>,
-    bound_to: &str,
+    promotes_from: &str,
     promoters: &[&str],
     members: &[&str],
 ) -> Required {
     Required::Channel {
         claims,
-        bound_to: Some(ChannelName::new(bound_to)),
+        promotes_from: Some(ChannelName::new(promotes_from)),
         promoted_by: promoters
             .iter()
             .map(|p| named(p, &[ClaimKind::Promotion]))

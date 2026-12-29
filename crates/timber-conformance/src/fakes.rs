@@ -617,7 +617,7 @@ impl PolicyRig for FakePolicyRig {
             edge,
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -660,7 +660,7 @@ impl PolicyRig for FakePolicyRig {
                 Audience::Channel(channel.channel.clone()),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: channel.bound_to.clone(),
+                    promotes_from: channel.promotes_from.clone(),
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![]),
                 },
@@ -746,7 +746,7 @@ impl PolicyRig for FakePolicyRig {
                 Audience::Channel(ChannelId::new(None, name.clone())),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: None,
+                    promotes_from: None,
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![]),
                 },
@@ -872,7 +872,7 @@ impl PolicyRig for FakePolicyRig {
             Audience::Channel(ChannelId::new(None, stable.clone())),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -884,7 +884,7 @@ impl PolicyRig for FakePolicyRig {
             reporters,
             Required::Channel {
                 claims: vec![],
-                bound_to: Some(stable),
+                promotes_from: Some(stable),
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },

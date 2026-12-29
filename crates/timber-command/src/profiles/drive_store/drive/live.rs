@@ -1159,7 +1159,7 @@ fn declared(bound: v3::Repository, policy: &DeclaredPolicy) -> Result<v3::Declar
         channels.push(v3::DeclaredChannelsItem {
             component: v3::Component(c.component.to_string()),
             channel: v3::Channel(c.channel.to_string()),
-            bound_to: c.bound_to.as_ref().map(ToString::to_string),
+            bound_to: c.promotes_from.as_ref().map(ToString::to_string),
             after: c
                 .after
                 .iter()
@@ -1366,7 +1366,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                 Ok(PolicyChannel {
                     component: ComponentName::new(c.component.0.as_str()),
                     channel: ChannelName::new(c.channel.0.as_str()),
-                    bound_to: c.bound_to.as_deref().map(ChannelName::new),
+                    promotes_from: c.bound_to.as_deref().map(ChannelName::new),
                     after: c
                         .after
                         .iter()
@@ -1617,7 +1617,7 @@ mod tests {
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
                 channel: ChannelName::new("beta"),
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 policy: None,
                 require: vec![],
@@ -2393,7 +2393,7 @@ mod tests {
         gated.channels.push(PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new("stable"),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             after: vec![],
             policy: Some(stable_policy),
             require: vec![verdict, claim(ClaimKind::Review, None, "qa")],

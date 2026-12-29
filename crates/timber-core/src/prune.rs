@@ -33,9 +33,6 @@ use timber_seams::{Branch, BuildId, Keeping, Revision, SeamError, SeamResult, Se
 
 use crate::{answer_json, AskedPolicy, History, Landed};
 
-/// The seconds of a day of the keeping time.
-const DAY: u64 = 86_400;
-
 /// What a prune is asked: the landed revision whose policy gives the
 /// keeping time, the branch that landed it, and the moment it runs, in
 /// seconds since the Unix epoch, which the command reads from the host's
@@ -48,18 +45,30 @@ pub struct PruneAsk {
 }
 
 /// What became of one cache entry the store listed, each moment in
-/// seconds since the Unix epoch
+/// seconds since the Unix epoch, and in its JSON text in UTC, `pushed_at`
+/// and `expires_at`
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "fate", rename_all = "snake_case")]
 pub enum Fate {
     /// Removed: pushed at `pushed`, or, where none, before push moments
     /// were written.
-    Removed { pushed: Option<u64> },
+    Removed {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text::option")]
+        pushed: Option<u64>,
+    },
     /// Listed, and gone by the time it was removed.
-    GoneAlready { pushed: Option<u64> },
+    GoneAlready {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text::option")]
+        pushed: Option<u64>,
+    },
     /// Kept: pushed at `pushed`, its time passing at `until`.
-    Kept { pushed: u64, until: u64 },
+    Kept {
+        #[serde(rename = "pushed_at", with = "timber_seams::utc_text")]
+        pushed: u64,
+        #[serde(rename = "expires_at", with = "timber_seams::utc_text")]
+        until: u64,
+    },
 }
 
 /// What a prune answers: the branch, the landed revision and the
@@ -105,7 +114,7 @@ impl Serialize for Pruned {
     }
 }
 
-/// Each cache entry the store holds removed once `keeping`'s days have
+/// Each cache entry the store holds removed once `keeping`'s time has
 /// passed since its push by `ask.now`, at or after the moment its time
 /// passes, as the module says; refused naming the branch and the
 /// revision where the branch has not landed it, and the policy's or the
@@ -117,7 +126,6 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
     let asked = AskedPolicy::of(seams, history, &landed);
     let keeping = asked.policy().cache_kept(landed.revision())?;
     let unknown_keys = asked.unknown_keys()?;
-    let kept_for = u64::from(keeping.days) * DAY;
     let store = seams.store.as_ref();
     let entries = store
         .cache_entries()?
@@ -125,7 +133,7 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
         .map(|(build, listed)| {
             let fate = listed.and_then(|pushed| {
                 if let Some(at) = pushed.at {
-                    let until = at.saturating_add(kept_for);
+                    let until = at.saturating_add(keeping.seconds);
                     if until > ask.now {
                         return Ok(Fate::Kept { pushed: at, until });
                     }

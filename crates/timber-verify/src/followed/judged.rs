@@ -178,16 +178,16 @@ impl<'a> Judge<'a> {
         let SeamError::Refused(mut refused) = not else {
             return not;
         };
-        if let Why::NeverHeld { bound_to, .. } = &refused.why {
+        if let Why::NeverHeld { promotes_from, .. } = &refused.why {
             let why: Vec<String> = self
-                .moves_to(bound_to, index)
+                .moves_to(promotes_from, index)
                 .filter_map(|(listed, link)| {
                     let not = self.counted(listed, link).err()?;
                     Some(format!("its move {} does not count: {not}", link.digest))
                 })
                 .collect();
             refused.said = Some(if why.is_empty() {
-                format!("no move of {bound_to} to {index} is given")
+                format!("no move of {promotes_from} to {index} is given")
             } else {
                 why.join("; ")
             });

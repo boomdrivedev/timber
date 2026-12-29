@@ -14,7 +14,7 @@ use timber_core::{
 };
 use timber_fakes::{DriveStoreOp, FakeSigner, Fault, LandingOp, StoreOp, Times, NOW};
 use timber_seams::{
-    AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
+    utc, AppliedBy, Approvers, Audience, Branch, ChannelId, ChannelName, ComponentName, Digest,
     DriveStore, Envelope, Held, Manifest, Moved, Outcome, Promotion, PromotionPolicy, Publish,
     Read, Record, Required, Revision, Satisfied, Seam, SeamError, SeamResult, SetupName, Signer,
     SignerId, Source, Store, TargetProfile, Version, Why,
@@ -153,7 +153,10 @@ fn a_version_with_no_notes_shows_none_and_one_whose_commit_is_gone_shows_them_un
         .flat_map(|c| c["versions"].as_array().unwrap())
         .collect();
     assert!(versions[0].get("notes").is_none(), "{json}");
-    assert_eq!(versions[1]["notes"]["answer"], "unreadable", "{json}");
+    assert_eq!(
+        versions[1]["notes"]["error"]["kind"], "unreadable",
+        "{json}"
+    );
     assert_eq!(versions[1]["revision"], world.start.as_str());
 }
 
@@ -231,18 +234,18 @@ fn beta() -> ChannelId {
     of("lib", "beta")
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
-/// `channel` declared at every revision, bound to `bound_to` where it
+/// `channel` declared at every revision, bound to `promotes_from` where it
 /// names one.
-fn declare(world: &World, channel: &ChannelId, bound_to: Option<&str>) {
+fn declare(world: &World, channel: &ChannelId, promotes_from: Option<&str>) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -380,7 +383,7 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
         ComponentName::new("lib")
     );
     assert_eq!(channels[0].declared.policy, PromotionPolicy::Manual);
-    assert_eq!(channels[0].declared.bound_to, None);
+    assert_eq!(channels[0].declared.promotes_from, None);
     assert_eq!(channels[0].at, Ok(Channel::Empty { read: Read::Source }));
     assert_eq!(channels[1].declared.policy, PromotionPolicy::Manual);
     assert_eq!(channels[1].declared.bound_channel(), Some(beta()));
@@ -402,20 +405,20 @@ fn every_channel_is_at_its_version_or_empty_with_the_chain_that_put_it_there() {
 
     // Each inner answer is in the one form every surface renders.
     let json = serde_json::to_value(&answer).unwrap();
-    assert_eq!(json["asked_at"], AT + 100);
+    assert_eq!(json["asked_at"], utc(AT + 100));
     assert_eq!(json["channels"]["answer"], "ok", "{json}");
     let listed = &json["channels"]["value"]["channels"];
     assert_eq!(listed[0]["channel"]["name"], "beta", "{json}");
     assert_eq!(listed[0]["channel"]["component"], "lib", "{json}");
     assert_eq!(listed[0]["policy"], "manual", "{json}");
-    assert!(listed[0].get("bound_to").is_none(), "{json}");
+    assert!(listed[0].get("promotes_from").is_none(), "{json}");
     assert_eq!(listed[0]["at"]["answer"], "ok", "{json}");
     assert_eq!(listed[0]["at"]["value"]["state"], "empty", "{json}");
     assert_eq!(listed[1]["policy"], "manual", "{json}");
-    assert_eq!(listed[1]["bound_to"], "beta", "{json}");
+    assert_eq!(listed[1]["promotes_from"], "beta", "{json}");
     assert_eq!(listed[1]["at"]["value"]["state"], "at", "{json}");
     assert_eq!(listed[1]["at"]["value"]["head"]["to"]["version"], "0.2.0");
-    assert_eq!(json["published"]["answer"], "absent", "{json}");
+    assert_eq!(json["published"]["error"]["kind"], "absent", "{json}");
 }
 
 /// A person's move, which names no one who asked: shown by the
@@ -540,7 +543,7 @@ fn a_landing_that_cannot_be_read_is_the_channels_unreadable_answer_and_the_rest_
         "a chain or a report was asked with the landing unread"
     );
     let json = serde_json::to_value(&answer).unwrap();
-    assert_eq!(json["channels"]["answer"], "unreadable", "{json}");
+    assert_eq!(json["channels"]["error"]["kind"], "unreadable", "{json}");
 }
 
 // Requirement: Status says when the landing was fetched
@@ -708,7 +711,7 @@ fn a_tag_the_history_does_not_hold_leaves_that_versions_notes_unreadable_and_the
     assert!(stable.notes[1].notes.is_ok(), "{:?}", stable.notes[1]);
     let json = serde_json::to_value(&answer).unwrap();
     let notes = &json["channels"]["value"]["channels"][0]["notes"];
-    assert_eq!(notes[0]["notes"]["answer"], "unreadable", "{json}");
+    assert_eq!(notes[0]["notes"]["error"]["kind"], "unreadable", "{json}");
     assert_eq!(notes[1]["notes"]["answer"], "ok", "{json}");
 }
 
@@ -996,7 +999,7 @@ fn a_waiting_installation_whose_own_channel_is_behind_the_one_it_is_bound_to_is_
     assert_eq!(
         desk_status.moves_on,
         Some(timber_core::MovesOn::Asking {
-            bound_to: ChannelName::new("stable"),
+            promotes_from: ChannelName::new("stable"),
             at: Ok(at("0.2.0")),
         })
     );
@@ -1553,7 +1556,7 @@ fn reported_by(
 
 /// A report as [`reported_by`] makes one, its target saying it converged
 /// at `converged_at`.
-fn reported_converged(
+pub(crate) fn reported_converged(
     world: &World,
     signer: &str,
     (installation, channel): (&str, &ChannelId),
@@ -1603,7 +1606,7 @@ const ELEVEN: u64 = 1_796_468_400;
 /// promoted to 0.3.0 and then 0.4.0, each published from the landed
 /// head, and each of `installations` following `stable`: each version
 /// with its index.
-fn running(world: &World, installations: &[&str]) -> [(Version, Digest); 2] {
+pub(crate) fn running(world: &World, installations: &[&str]) -> [(Version, Digest); 2] {
     lets_report(world);
     declare(world, &stable(), None);
     for name in installations {
@@ -1685,8 +1688,8 @@ fn where_a_version_runs_names_each_installation_its_newest_counted_report_names(
     assert_eq!(
         versions[1]["runs"],
         serde_json::json!({ "answer": "ok", "value": [
-            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": ELEVEN },
-            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": TEN },
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "reported_at": utc(ELEVEN) },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "reported_at": utc(TEN) },
         ] }),
         "{json}"
     );
@@ -1884,12 +1887,17 @@ const PERF: &str = "cli:test-perf";
 
 /// `channel` declared at every revision, moved by `chuck`, requiring each of
 /// `checks` from `forge`.
-fn requires_checks(world: &World, channel: &ChannelId, bound_to: Option<&str>, checks: &[&str]) {
+fn requires_checks(
+    world: &World,
+    channel: &ChannelId,
+    promotes_from: Option<&str>,
+    checks: &[&str],
+) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: checks.iter().map(|c| world::required_check(c)).collect(),
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -1947,7 +1955,7 @@ fn beta_follows(world: &World, versions: &[&str]) {
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![timber_seams::NamedSigner {
                 id: host.clone(),
                 verified_by: "the host's key".into(),
@@ -2231,7 +2239,7 @@ fn a_channels_checks_keep_what_a_new_approvers_move_counted_once_their_policy_is
         let pass = stable_with_a_pass(&world);
         let required = Required::Channel {
             claims: vec![world::required_check(world::TOOLS)],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         };
@@ -2267,7 +2275,7 @@ fn a_channels_checks_count_no_move_to_what_an_uncounted_move_took_beta_to() {
     let pass = stable_with_a_pass(&world);
     let beta_by_no_one = Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![],
         approvers: Approvers::NoneNamed(vec![]),
     };
@@ -2582,10 +2590,11 @@ fn claim_form_prints_a_claims_moment_in_seconds() {
     let newest = timber_core::answer_json(&newest);
     let status = serde_json::to_value(asked(&world, &ask(&world))).unwrap();
     let head = &status["channels"]["value"]["channels"][0]["at"]["value"]["head"];
-    assert_eq!(head["at"], AT + 1, "{status}");
+    assert_eq!(head["moved_at"], utc(AT + 1), "{status}");
     assert_eq!(head["predecessor"], first.as_str(), "{status}");
     assert_eq!(
-        newest["value"]["newest"]["report"]["at"], ELEVEN,
+        newest["value"]["newest"]["report"]["reported_at"],
+        timber_seams::utc(ELEVEN),
         "{newest}"
     );
 }

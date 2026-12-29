@@ -1433,13 +1433,13 @@ impl FakeWorld {
 
     /// The fake policy for `channel`, of the one component: where
     /// `rebuild`, a rebuild by [`REBUILDER`] required, the rebuild signer
-    /// named for rebuilds; bound to `bound_to` where it names a channel;
+    /// named for rebuilds; bound to `promotes_from` where it names a channel;
     /// promoted by the signer [`GATE`] names and the host, main's CI job,
     /// which builds each version; and, naming no approvers, [`CHUCK`], the
     /// one member it lets claim a promotion, who may sign a person's move
     /// of it (a-channel-move-is-signed-by-whoever-makes-it,
     /// a-yes-that-moves-a-channel-is-the-members-signed-ask).
-    pub fn channel_policy(&self, channel: &str, rebuild: bool, bound_to: Option<&str>) {
+    pub fn channel_policy(&self, channel: &str, rebuild: bool, promotes_from: Option<&str>) {
         let named = |id: &str, kinds: &[ClaimKind]| timber_seams::NamedSigner {
             id: SignerId::new(id),
             verified_by: format!("{id}'s key"),
@@ -1466,7 +1466,7 @@ impl FakeWorld {
             Audience::Channel(ChannelId::new(None, ChannelName::new(channel))),
             timber_seams::Required::Channel {
                 claims,
-                bound_to: bound_to.map(ChannelName::new),
+                promotes_from: promotes_from.map(ChannelName::new),
                 promoted_by: vec![gate, builder()],
                 approvers: Approvers::NoneNamed(vec![chuck()]),
             },
@@ -1590,12 +1590,12 @@ impl FakeWorld {
     /// nothing and naming no promoter, bound to the channel beside it
     /// where one is named and moving by a promotion alone where none is.
     pub fn declare_channels(&self, channels: &[(&str, Option<&str>)]) {
-        for (channel, bound_to) in channels {
+        for (channel, promotes_from) in channels {
             self.fakes.policy.require(
                 Audience::Channel(ChannelId::new(None, ChannelName::new(*channel))),
                 timber_seams::Required::Channel {
                     claims: vec![],
-                    bound_to: bound_to.map(ChannelName::new),
+                    promotes_from: promotes_from.map(ChannelName::new),
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![]),
                 },
@@ -1726,7 +1726,7 @@ impl FakeWorld {
             .expect("the channel's policy is set");
         let timber_seams::Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             ..
         } = first
@@ -1746,7 +1746,7 @@ impl FakeWorld {
             audience,
             timber_seams::Required::Channel {
                 claims,
-                bound_to,
+                promotes_from,
                 promoted_by,
                 approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
             },

@@ -2,7 +2,9 @@
 //! given (a-drives-export-is-verified-by-timbers-verify,
 //! verify-a-drives-export-with-timbers-open-verifier,
 //! a-bundle-is-verified-under-a-given-root-with-no-service): the form of
-//! a store's document, each event's leaf in its store's tree, and each
+//! a store's document, whose format is read before its other members
+//! (a-drives-export-is-a-folder-of-one-json-document-for-each-store),
+//! each event's leaf in its store's tree, and each
 //! store's chain of events with its tree's root at each size, read from
 //! the tree's right edge (each-stores-log-is-proved-by-a-hash-tree), and
 //! each signed head read as a checkpoint of its own store, signed by a
@@ -47,6 +49,73 @@ pub use weir_tree::{
     chain_of, leaf, read_head, Answer, ChainVerified, Chained, Consistency, Document, Event,
     HeadKey, HeadRead, HeadVerified, Included, IncludedVerified, Proved, TreeHash,
 };
+
+/// The format of a store's document that this timber reads. The number
+/// after the slash goes up when the form of a document changes.
+const FORMAT: &str = "boomdrive-export/1";
+
+/// The words why this timber does not read a document whose `format` is
+/// `format`: a later one, which a newer timber reads, a value that is no
+/// format of an export, or none.
+fn another_format(format: Option<Value>) -> String {
+    let held = format!("a document that this timber reads holds `\"format\": \"{FORMAT}\"`");
+    match format {
+        Some(Value::String(text)) if is_later(&text) => format!(
+            "its format is `{text}`, and this timber reads `{FORMAT}`: check the export with a \
+             newer timber"
+        ),
+        Some(Value::Null) | None => format!("it names no format: {held}"),
+        Some(other) => {
+            format!("its format is `{other}`, which is no format of a drive's export: {held}")
+        }
+    }
+}
+
+/// Whether `text` is [`FORMAT`] with a number above its own: digits with no
+/// leading zero, compared as text, so one of any length is a number.
+fn is_later(text: &str) -> bool {
+    /// A format's name, and its number by its length and then its digits.
+    fn numbered(format: &str) -> Option<(&str, usize, &str)> {
+        let (name, number) = format.split_once('/')?;
+        let whole = !number.starts_with('0') && number.bytes().all(|b| b.is_ascii_digit());
+        whole.then_some((name, number.len(), number))
+    }
+    match (numbered(text), numbered(FORMAT)) {
+        (Some(theirs), Some(ours)) => theirs.0 == ours.0 && theirs > ours,
+        _ => false,
+    }
+}
+
+/// The document of a store whose file in an export is `bytes`, or the words
+/// why it does not read: no JSON, a format that this timber does not read, a
+/// member it lacks, or a member of no form. Its `format` is read first,
+/// wherever in the text it stands, and a document of another format is
+/// judged by nothing else, so its owner learns which timber reads it
+/// (a-drives-export-is-a-folder-of-one-json-document-for-each-store).
+pub fn read_document(bytes: &[u8]) -> Result<Document, String> {
+    let mut held: serde_json::Map<String, Value> =
+        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let format = held.remove("format");
+    if format.as_ref().and_then(Value::as_str) != Some(FORMAT) {
+        return Err(another_format(format));
+    }
+    serde_json::from_value(Value::Object(held)).map_err(|e| e.to_string())
+}
+
+/// `document` as its file in an export holds it: its format first.
+pub fn document_text(document: &Document) -> String {
+    #[derive(Serialize)]
+    struct Written<'a> {
+        format: &'static str,
+        #[serde(flatten)]
+        document: &'a Document,
+    }
+    let written = Written {
+        format: FORMAT,
+        document,
+    };
+    serde_json::to_string_pretty(&written).expect("a document is JSON") + "\n"
+}
 
 /// The domain that the origin of each store's heads begins with, which
 /// weir's crate is given since it names no tool.
@@ -528,7 +597,7 @@ impl ExportDocument {
     pub fn read(file: impl Into<String>, bytes: &[u8]) -> ExportDocument {
         ExportDocument {
             file: file.into(),
-            document: Document::read(bytes),
+            document: read_document(bytes),
         }
     }
 }
@@ -718,13 +787,13 @@ mod tests {
 
     #[test]
     fn leaf_drops_a_field_more() {
-        let bare = r#"{"store":"flume_d1","class":"FlumeStore","heads":[],"events":[
+        let bare = r#"{"format":"boomdrive-export/1","store":"flume_d1","class":"FlumeStore","heads":[],"events":[
             {"number":1,"parent":0,"name":"v1.Example","args":{"b":2,"a":"x"},"client":"c1","session":"s1"}]}"#;
-        let timed = r#"{"store":"flume_d1","class":"FlumeStore","heads":[],"events":[
+        let timed = r#"{"format":"boomdrive-export/1","store":"flume_d1","class":"FlumeStore","heads":[],"events":[
             {"number":1,"parent":0,"name":"v1.Example","args":{"b":2,"a":"x"},"client":"c1","session":"s1",
              "createdAt":"2026-12-10T09:00:00Z"}]}"#;
-        let bare = Document::read(bare.as_bytes()).unwrap();
-        let timed = Document::read(timed.as_bytes()).unwrap();
+        let bare = read_document(bare.as_bytes()).unwrap();
+        let timed = read_document(timed.as_bytes()).unwrap();
         assert_eq!(bare, timed);
         assert_eq!(leaf(&timed.events[0]), leaf(&bare.events[0]));
         assert_eq!(
@@ -735,12 +804,12 @@ mod tests {
 
     #[test]
     fn document_with_only_a_whole_log() {
-        let text = r#"{"store":"timber_d1","class":"TimberStore",
+        let text = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
             "events":[
               {"number":1,"parent":0,"name":"v1.Declared","args":null,"client":"c1","session":"s1"},
               {"number":2,"parent":1,"name":"v1.Declared","args":{"a":1},"client":"c1","session":"s1"}],
             "heads":["boomdrive.dev/TimberStore/timber_d1\n2\nAAAA\n\n— x AAAA\n"]}"#;
-        let document = Document::read(text.as_bytes()).unwrap();
+        let document = read_document(text.as_bytes()).unwrap();
         assert_eq!(document.store, "timber_d1");
         assert_eq!(document.class, "TimberStore");
         assert_eq!(
@@ -758,22 +827,116 @@ mod tests {
 
     #[test]
     fn document_with_a_member_of_no_form() {
-        let text = r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[],
+        let text = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
+            "events":[],"heads":[],
             "tree":[]}"#;
-        let why = Document::read(text.as_bytes()).unwrap_err();
+        let why = read_document(text.as_bytes()).unwrap_err();
         assert!(why.contains("`tree`"), "{why}");
-        for lacking in [
-            r#"{"class":"TimberStore","events":[],"heads":[]}"#,
-            r#"{"store":"timber_d1","events":[],"heads":[]}"#,
-            r#"{"store":"timber_d1","class":"TimberStore","heads":[]}"#,
-            "no JSON",
-        ] {
-            assert!(Document::read(lacking.as_bytes()).is_err(), "{lacking}");
+        for member in ["store", "class", "events", "heads"] {
+            let mut lacking = json!({
+                "format": "boomdrive-export/1",
+                "store": "timber_d1",
+                "class": "TimberStore",
+                "events": [],
+                "heads": [],
+            });
+            lacking.as_object_mut().unwrap().remove(member);
+            let why = read_document(lacking.to_string().as_bytes()).unwrap_err();
+            assert!(why.contains(&format!("missing field `{member}`")), "{why}");
         }
-        let short = r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[],
+        assert!(read_document(b"no JSON").is_err());
+        let short = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore",
+            "events":[],"heads":[],
             "before":["AB"]}"#;
-        let why = Document::read(short.as_bytes()).unwrap_err();
+        let why = read_document(short.as_bytes()).unwrap_err();
         assert!(why.contains("`AB`"), "{why}");
+    }
+
+    #[test]
+    fn format_begins_a_written_document_and_reads_back() {
+        let document = document(run(1, 2), Vec::new());
+        let written = document_text(&document);
+        assert!(
+            written.starts_with("{\n  \"format\": \"boomdrive-export/1\",\n  \"store\": "),
+            "{written}"
+        );
+        assert_eq!(read_document(written.as_bytes()), Ok(document));
+    }
+
+    #[test]
+    fn format_of_a_later_number_names_a_newer_timber() {
+        for later in [
+            "boomdrive-export/2",
+            "boomdrive-export/10",
+            "boomdrive-export/100000000000000000000",
+        ] {
+            let why = format!(
+                "its format is `{later}`, and this timber reads `boomdrive-export/1`: \
+                 check the export with a newer timber"
+            );
+            for text in [
+                // Whole but for its format.
+                format!(
+                    r#"{{"format":"{later}","store":"timber_d1","class":"TimberStore","events":[],"heads":[]}}"#
+                ),
+                // A member of no form, and no `heads`.
+                format!(
+                    r#"{{"format":"{later}","store":"timber_d1","class":"TimberStore","events":[],"anchors":[]}}"#
+                ),
+                // The same, with `format` last.
+                format!(
+                    r#"{{"store":"timber_d1","class":"TimberStore","events":[],"anchors":[],"format":"{later}"}}"#
+                ),
+            ] {
+                assert_eq!(read_document(text.as_bytes()), Err(why.clone()), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn format_of_no_export_gives_the_member_to_hold() {
+        for value in [
+            json!("acme/1"),
+            json!("boomdrive-export/0"),
+            json!("boomdrive-export/01"),
+            json!("boomdrive-export/"),
+            json!("boomdrive-export/2a"),
+            json!(1),
+        ] {
+            let text = json!({
+                "format": value,
+                "store": "timber_d1",
+                "class": "TimberStore",
+                "events": [],
+                "heads": [],
+            });
+            assert_eq!(
+                read_document(text.to_string().as_bytes()),
+                Err(format!(
+                    "its format is `{value}`, which is no format of a drive's export: a document \
+                     that this timber reads holds `\"format\": \"boomdrive-export/1\"`"
+                )),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn format_that_is_not_there_gives_the_member_to_hold() {
+        for text in [
+            r#"{"store":"timber_d1","class":"TimberStore","events":[],"heads":[]}"#,
+            r#"{"format":null,"store":"timber_d1","class":"TimberStore","events":[],"heads":[]}"#,
+        ] {
+            assert_eq!(
+                read_document(text.as_bytes()),
+                Err(
+                    "it names no format: a document that this timber reads holds \
+                     `\"format\": \"boomdrive-export/1\"`"
+                        .to_string()
+                ),
+                "{text}"
+            );
+        }
     }
 
     /// The events numbered `from` to `to`, each naming the one before it.
@@ -1910,7 +2073,10 @@ mod tests {
 
     #[test]
     fn answer_unreadable_document_leaves_the_rest() {
-        let bad = ExportDocument::read("boom_d1.json", b"{\"store\": \"boom_d1\"}");
+        let bad = ExportDocument::read(
+            "boom_d1.json",
+            br#"{"format": "boomdrive-export/1", "store": "boom_d1"}"#,
+        );
         let answer = verified(&[timber_export(), bad]);
         assert!(!answer.holds);
         let Err(SeamError::Unreadable(u)) = &answer.stores[0] else {
@@ -1921,7 +2087,7 @@ mod tests {
         assert!(u.said.as_ref().unwrap().contains("missing field"), "{u:?}");
         assert!(part(&answer, 1).holds);
         let json = serde_json::to_value(&answer).unwrap();
-        assert_eq!(json["stores"][0]["answer"], "unreadable", "{json}");
+        assert_eq!(json["stores"][0]["error"]["kind"], "unreadable", "{json}");
         assert_eq!(json["stores"][1]["answer"], "ok", "{json}");
     }
 

@@ -275,7 +275,7 @@ documents kinds
 status --once --repo agentplot/alpha >"$t/out"
 grep -qxF 'beta (app) 1.2.0 sha256:aaaaaaaaaaaa, auto, prereleases too' "$t/out" || fail "beta: $(cat "$t/out")"
 grep -qxF '  ← 1.2.0 from 1.1.0, asked by ci at 2026-10-26T07:33:21Z, claim sha256:666666666666' "$t/out" || fail "the chain, newest first: $(cat "$t/out")"
-grep -qF 'stable (app) refused — the drive store (drive, timber_local) refused: fork: predecessor sha256:' "$t/out" || fail "stable: $(cat "$t/out")"
+grep -qF 'stable (app) refused — the drive store (drive, timber_local) refused: the chain forks: sha256:' "$t/out" || fail "stable: $(cat "$t/out")"
 grep -qxF '   see the drive store'"'"'s [31mlog[0m' "$t/out" || fail "the drive store's words: $(cat "$t/out")"
 grep -q '^stable.*\(empty\|absent\)' "$t/out" && fail "stable read as empty or absent"
 pass
@@ -307,7 +307,7 @@ answering
 documents kinds
 status --once --repo agentplot/alpha >"$t/out"
 grep -qxF 'prod cannot be read · follows app stable' "$t/out" || fail "prod: $(cat "$t/out")"
-grep -qF '  runs and should run: refused — the drive store (drive, timber_local) refused: fork: predecessor sha256:' "$t/out" ||
+grep -qF '  runs and should run: refused — the drive store (drive, timber_local) refused: the chain forks: sha256:' "$t/out" ||
   fail "prod's reason: $(cat "$t/out")"
 [ "$(grep -c 'error: two claims name one predecessor' "$t/out")" = 2 ] || fail "prod's reason said twice: $(cat "$t/out")"
 grep -qxF 'web cannot be read · follows app beta' "$t/out" || fail "web: $(cat "$t/out")"
@@ -395,6 +395,42 @@ echo 502 >"$FAKE/http/status.json.code"
 status --once >"$t/out"
 grep -qxF "http://127.0.0.1:7420/status.json answered HTTP 502, which is no answer of timber's:" "$t/out" || fail "not said: $(cat "$t/out")"
 grep -qxF '<html>Bad Gateway</html>' "$t/out" || fail "its words: $(cat "$t/out")"
+pass
+
+fresh 'errors: the commands that help are shown beneath the message, and none is run'
+answering
+documents kinds
+status --once --repo agentplot/beta >"$t/out"
+grep -qxF 'installations: absent — the policy (bound) holds no installation of agentplot/beta' "$t/out" || fail "the message: $(cat "$t/out")"
+grep -A1 '^installations: absent' "$t/out" | grep -qxF '  next: timber policy' || fail "the command: $(cat "$t/out")"
+[ "$(lines timber-calls)" = 0 ] || fail "timber ran: $(cat "$FAKE/timber-calls")"
+pass
+
+fresh 'errors: one that no command helps shows none'
+answering
+documents kinds
+status --once --repo agentplot/gamma >"$t/out"
+grep -q '^installations: unreadable — ' "$t/out" || fail "the message: $(cat "$t/out")"
+grep -q 'next:' "$t/out" && fail "a command: $(cat "$t/out")"
+pass
+
+fresh 'errors: a kind that is not known is said with its message, and every other row stands'
+answering
+documents kinds
+jq '.value.repositories[1] = {error: {kind: "expired", message: "the token ran out", next: []}}' "$here/docs/kinds/status.json" >"$FAKE/http/status.json"
+status --once >"$t/out"
+grep -qxF '  an error of no known kind — the token ran out' "$t/out" || fail "not said: $(cat "$t/out")"
+grep -q '^  \[1\] agentplot/alpha ' "$t/out" || fail "alpha's row: $(cat "$t/out")"
+grep -q '^  \[2\] agentplot/gamma ' "$t/out" || fail "gamma's row: $(cat "$t/out")"
+pass
+
+fresh 'errors: a document in another form is no answer of timber'"'"'s, and is shown as it came'
+answering
+printf '{"refused":"no"}\n' >"$FAKE/http/status.json"
+echo 200 >"$FAKE/http/status.json.code"
+status --once >"$t/out"
+grep -qxF "http://127.0.0.1:7420/status.json answered HTTP 200, which is no answer of timber's:" "$t/out" || fail "not said: $(cat "$t/out")"
+grep -qxF '{"refused":"no"}' "$t/out" || fail "its words: $(cat "$t/out")"
 pass
 
 echo

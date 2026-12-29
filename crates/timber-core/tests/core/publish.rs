@@ -1593,7 +1593,7 @@ fn a_policy_the_store_refuses_for_a_check_stops_no_component() {
         Audience::Channel(lib("stable")),
         Required::Channel {
             claims: vec![world::required_check(world::TOOLS)],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -1679,7 +1679,7 @@ fn a_publish_records_each_channels_gate() {
                 signers: vec![keyed("qa", ClaimKind::Review)],
                 asked_of: AskedOf::Every,
             }],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::Named(vec![Team::new("@release")]),
         },
@@ -1717,7 +1717,7 @@ fn a_publish_records_each_channels_gate() {
         [PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new("stable"),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             after: vec![],
             policy: Some(PromotionPolicy::Manual),
             require: vec![
@@ -1745,7 +1745,7 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
         Audience::Channel(lib("beta")),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -1758,7 +1758,7 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
         [PolicyChannel {
             component: ComponentName::new("lib"),
             channel: ChannelName::new("beta"),
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             policy: Some(PromotionPolicy::Auto),
             require: vec![],

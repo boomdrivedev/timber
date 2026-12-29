@@ -566,7 +566,7 @@ fn dropped_after_a_move_by(world: &FakeWorld, signer: &str, promoter: &str) -> V
         Audience::Channel(beta.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(promoter, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![]),
         },

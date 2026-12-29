@@ -436,8 +436,9 @@ mod tests {
 
         // The same question over an identical binding, at the moment the
         // command asked it.
-        let at = printed["value"]["promotion"]["at"]
-            .as_u64()
+        let at = printed["value"]["promotion"]["moved_at"]
+            .as_str()
+            .and_then(timber_seams::utc_seconds)
             .expect("the moment asked");
         let other = fakes_at(&host.head);
         promotable(&host, &other, &second);

@@ -305,7 +305,7 @@ mod tests {
             DeclaredChannel {
                 channel: canary.clone(),
                 policy: PromotionPolicy::Manual,
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 soak_time: None,
                 prereleases: false,

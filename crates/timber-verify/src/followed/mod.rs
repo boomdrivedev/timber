@@ -180,15 +180,15 @@ fn channels(records: &Records, policy: &policy::Newest) -> SeamResult<Vec<Declar
         &records.channel,
         &component.name,
     )?];
-    while let Some(bound_to) = channels.last().and_then(DeclaredChannel::bound_channel) {
+    while let Some(promotes_from) = channels.last().and_then(DeclaredChannel::bound_channel) {
         // The policy file refuses a binding that comes back to itself.
-        if channels.iter().any(|c| c.channel == bound_to) {
+        if channels.iter().any(|c| c.channel == promotes_from) {
             break;
         }
         channels.push(landed::listed(
             &policy.policy,
             landed,
-            &bound_to.name,
+            &promotes_from.name,
             &component.name,
         )?);
     }

@@ -50,6 +50,7 @@ use timber_seams::{
 };
 
 use crate::keyless::StandIn;
+use crate::ports::Ports;
 use crate::scratch;
 
 use std::fs;
@@ -442,7 +443,7 @@ fn an_installation_is_applied_through_the_repositorys_definition() {
     assert!(value.get("member").is_none(), "{applied}");
     assert_eq!(value["version"], version.as_str(), "{applied}");
     assert_eq!(value["index"], index.as_str(), "{applied}");
-    assert_eq!(value["current"]["answer"], "unreadable", "{applied}");
+    assert_eq!(value["current"]["error"]["kind"], "unreadable", "{applied}");
     assert_eq!(value["running"]["answer"], "ok", "{applied}");
     assert_eq!(
         value["running"]["value"]["digest"],
@@ -631,7 +632,7 @@ fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
     site.drive_store().append(&beta, moved, None).unwrap();
     let (code, refused) = site.timber(&["apply", "unasked", "--json"]);
     assert_ne!(code, Some(0), "{refused}");
-    assert_eq!(refused["answer"], "refused", "{refused}");
+    assert_eq!(refused["error"]["kind"], "refused", "{refused}");
     let words = refused.to_string();
     for named in [address, "https://example.com/acme/site"] {
         assert!(words.contains(named), "{words}");

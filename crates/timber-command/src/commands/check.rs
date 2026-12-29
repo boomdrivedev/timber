@@ -123,8 +123,8 @@ impl Refusal {
     }
 
     /// The refusal in the one form every command prints an answer that is
-    /// not one; a broken rule's with its file, its entry and its claim
-    /// beside.
+    /// not one; a broken rule's with the rule's words as its message, and
+    /// its file, its entry and its claim among its members.
     fn document(&self) -> Value {
         match self {
             Refusal::Unread { not, .. } => answer_json::<()>(&Err(not.clone())),
@@ -132,9 +132,11 @@ impl Refusal {
                 let source = Source::new(Seam::Host, "checkout");
                 let refused = SeamError::refused(&source, Why::Said, Some(broken.words.clone()));
                 let mut value = answer_json::<()>(&Err(refused));
-                value["file"] = json!(broken.file);
-                value["entry"] = json!(broken.entry);
-                value["claim"] = json!(broken.claim);
+                let error = &mut value["error"];
+                error["message"] = json!(broken.words);
+                error["file"] = json!(broken.file);
+                error["entry"] = json!(broken.entry);
+                error["claim"] = json!(broken.claim);
                 value
             }
         }
@@ -646,16 +648,16 @@ jobs:
         let [one] = named.as_slice() else {
             panic!("aprovers is named by {named:?}")
         };
-        assert_eq!(one["unreadable"]["said"], WRITE_APPROVERS, "{one}");
+        assert_eq!(one["error"]["said"], WRITE_APPROVERS, "{one}");
     }
 
     #[test]
     fn unknown_key_of_two_tables_is_two_refusals() {
-        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nkeep_day = 3\n"));
+        let s = Scratch::of(&format!("{APROVERS}\n[cache]\nexpire_aftr = \"3d\"\n"));
         let (_, printed) = s.check();
         for words in [
             WRITE_APPROVERS,
-            "[cache] names keep_day, which timber does not know: write keep_days in its place",
+            "[cache] names expire_aftr, which timber does not know: write expire_after in its place",
         ] {
             let line = format!("{POLICY_FILE}: {words}");
             assert_eq!(
@@ -676,8 +678,8 @@ jobs:
     // Requirement: Times or a zone outside their form are unreadable
 
     /// `web`'s `live`, bound to beta or to none, with the lines `keys`.
-    fn scheduled(bound_to: &str, keys: &str) -> Scratch {
-        Scratch::of(&format!("[channels.web.live]\n{bound_to}{keys}\n"))
+    fn scheduled(promotes_from: &str, keys: &str) -> Scratch {
+        Scratch::of(&format!("[channels.web.live]\n{promotes_from}{keys}\n"))
     }
 
     /// The two keys are read before a merge as a landing reads them: a
@@ -685,12 +687,12 @@ jobs:
     /// words, as text and as JSON.
     #[test]
     fn timber_check_reads_a_check_schedule() {
-        const TO_BETA: &str = "bound_to = \"beta\"\n";
+        const TO_BETA: &str = "promotes_from = \"beta\"\n";
         let nightly = "check_schedule = \"0 2 * * *\"\ntimezone = \"America/New_York\"";
         let (code, printed) = scheduled(TO_BETA, nightly).check();
         assert_eq!(code, render::OK, "{printed}");
 
-        for (bound_to, keys, words) in [
+        for (promotes_from, keys, words) in [
             (
                 TO_BETA,
                 "check_schedule = \"every night\"",
@@ -707,15 +709,15 @@ jobs:
                 "",
                 "check_schedule = \"0 2 * * *\"",
                 "[channels.web.live] names check_schedule, and live promotes from no other \
-                 channel: name that channel in bound_to, or take check_schedule out",
+                 channel: name that channel in promotes_from, or take check_schedule out",
             ),
         ] {
-            let s = scheduled(bound_to, keys);
+            let s = scheduled(promotes_from, keys);
             let (code, printed) = s.check();
             assert_eq!(code, render::UNREADABLE, "{printed}");
             assert!(printed.contains(words), "{words} is not in {printed}");
             let said = s.refusals().into_iter().any(|refusal| {
-                let said = refusal["unreadable"]["said"].as_str();
+                let said = refusal["error"]["said"].as_str();
                 said.is_some_and(|said| said.contains(words))
             });
             assert!(said, "no refusal of the document says {words}");
@@ -820,8 +822,8 @@ jobs:
         let refusals = s.refusals();
         assert_eq!(refusals.len(), 2, "{refusals:?}");
         for (refusal, named) in refusals.iter().zip(["[workflow]", "floder"]) {
-            assert_eq!(refusal["answer"], "unreadable", "{refusal}");
-            assert!(refusal["unreadable"].to_string().contains(named));
+            assert_eq!(refusal["error"]["kind"], "unreadable", "{refusal}");
+            assert!(refusal["error"].to_string().contains(named));
         }
     }
 
@@ -918,7 +920,7 @@ jobs:
             "[workflow]\naction = \"v1\"\n\n{}",
             live("target.fly = { app = \"web\" }")
         ));
-        assert_eq!(s.refusals()[1]["answer"], "absent");
+        assert_eq!(s.refusals()[1]["error"]["kind"], "absent");
         assert_eq!(s.check().0, render::UNREADABLE);
     }
 
@@ -983,14 +985,14 @@ jobs:
         s.put(".github/workflows/pages.yml", PAGES);
         let refusals = s.strict_refusals();
         assert_eq!(refusals.len(), 1, "{refusals:?}");
-        assert_eq!(refusals[0]["answer"], "refused");
-        assert_eq!(refusals[0]["file"], ".github/workflows/pages.yml");
-        assert_eq!(refusals[0]["entry"], "job deploy, step 1");
+        assert_eq!(refusals[0]["error"]["kind"], "refused");
+        assert_eq!(refusals[0]["error"]["file"], ".github/workflows/pages.yml");
+        assert_eq!(refusals[0]["error"]["entry"], "job deploy, step 1");
         assert_eq!(
-            refusals[0]["claim"],
+            refusals[0]["error"]["claim"],
             "every-merge-and-each-deploy-runs-one-timber-workflow"
         );
-        assert!(refusals[0]["refused"]
+        assert!(refusals[0]["error"]
             .to_string()
             .contains("actions/deploy-pages"));
     }
@@ -1022,8 +1024,8 @@ jobs:
         s.put(gates::SLUICE_FILE, "[branches.main]\nrequired = []\n");
         let refusals = s.strict_refusals();
         assert_eq!(refusals.len(), 2, "{refusals:?}");
-        assert_eq!(refusals[0]["answer"], "unreadable");
-        assert_eq!(refusals[1]["file"], ".github/workflows/pages.yml");
+        assert_eq!(refusals[0]["error"]["kind"], "unreadable");
+        assert_eq!(refusals[1]["error"]["file"], ".github/workflows/pages.yml");
     }
 
     // Requirement: timber check reads other workflows only when asked
@@ -1110,9 +1112,12 @@ kinds = [\"verdict\"]
         let tests = "[tests]\nrunner = \"command\"\ncommand = \"sh run-tests.sh\"\n";
         s.put(gates::SLUICE_FILE, &format!("{tests}{gates}"));
         let first = &s.strict_refusals()[0];
-        assert_eq!(first["file"], ".github/workflows/ci.yml", "{first}");
+        assert_eq!(
+            first["error"]["file"], ".github/workflows/ci.yml",
+            "{first}"
+        );
         assert!(
-            first["refused"].to_string().contains("sh run-tests.sh"),
+            first["error"].to_string().contains("sh run-tests.sh"),
             "{first}"
         );
     }
@@ -1418,7 +1423,7 @@ kinds = [\"verdict\"]
         assert_eq!(code, render::UNREADABLE);
         let applied: Value = serde_json::from_str(&printed).unwrap();
 
-        let said = |answer: &Value| answer["unreadable"]["said"].as_str().unwrap().to_string();
+        let said = |answer: &Value| answer["error"]["said"].as_str().unwrap().to_string();
         assert_eq!(said(&applied), said(&checked[0]));
         assert!(said(&applied).contains("[installations.web.live]"));
         assert_eq!(fakes.drive_store.calls().len(), 0, "the drive store");
@@ -1571,9 +1576,9 @@ target.cloudflare_workers = { folder = \"site\" }
         breaks.land(&[POLICY_FILE, gates::SLUICE_FILE]);
         let refusals = breaks.refusals();
         assert_eq!(refusals.len(), 2, "{refusals:?}");
-        assert_eq!(refusals[0]["file"], POLICY_FILE);
+        assert_eq!(refusals[0]["error"]["file"], POLICY_FILE);
         assert!(refusals[0].to_string().contains("npm"), "{refusals:?}");
-        assert_eq!(refusals[1]["file"], gates::SLUICE_FILE);
+        assert_eq!(refusals[1]["error"]["file"], gates::SLUICE_FILE);
 
         let (code, printed, asked) = applied(&breaks, |_, _| ());
         assert_eq!(code, render::OK, "{printed}");

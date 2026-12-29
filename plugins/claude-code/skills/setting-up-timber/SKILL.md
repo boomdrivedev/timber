@@ -122,13 +122,15 @@ require = [
 ]
 ```
 
-**`[cache]`.** `keep_days`, how long cache entries are kept, given 30.
+**`[cache]`.** `expire_after`, how long cache entries are kept from their
+push, a whole number and one of `s`, `m`, `h`, `d` and `w`, given `"30d"`.
 
 **`[channels.<component>.<name>]`.** A channel of a component, or
 `[channels.<name>]` where no component is declared. timber gives each
 component `beta`, `auto`, and `stable`, `manual` and bound to beta. A
-table names `policy` (`auto` or `manual`), `bound_to`, `require`,
-`approvers` (teams, `@<name>`), `prereleases` and `followers_see`. One
+table names `policy` (`auto` or `manual`), `promotes_from`, the channel
+whose versions it takes, `require`, `approvers` (teams, `@<name>`),
+`prereleases` and `followers_see`. One
 that is bound to another channel and requires checks may name
 `check_schedule`, the times its checks are asked for in five-field cron,
 and `timezone`, their IANA time zone, UTC where it is left out. The two

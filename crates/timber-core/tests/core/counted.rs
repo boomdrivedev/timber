@@ -67,7 +67,7 @@ fn replaced() -> Root {
 fn naming(members: &[NamedSigner], claims: Vec<RequiredClaim>) -> Required {
     Required::Channel {
         claims,
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![],
         approvers: Approvers::NoneNamed(members.to_vec()),
     }
@@ -141,7 +141,7 @@ impl Line {
     fn naming_teams(&self, teams: &[&str], members: &[NamedSigner]) -> Revision {
         let required = Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::Named(teams.iter().map(|t| Team::new(*t)).collect()),
         };
@@ -250,7 +250,7 @@ impl Line {
         let listed = DeclaredChannel {
             channel: channel.clone(),
             policy: PromotionPolicy::Manual,
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -320,7 +320,7 @@ fn the_first_policy_is_the_first_that_lists_a_member() {
             stable(),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![main],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -345,7 +345,7 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
             stable(),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -358,7 +358,7 @@ fn a_line_where_no_policy_lists_a_member_counts_the_head() {
     let listed = DeclaredChannel {
         channel: stable(),
         policy: PromotionPolicy::Manual,
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         soak_time: None,
         prereleases: false,
@@ -763,7 +763,7 @@ fn a_channel_declared_later_with_no_approvers_counts_as_it_lands() {
                 edge(),
                 Required::Channel {
                     claims: vec![],
-                    bound_to: None,
+                    promotes_from: None,
                     promoted_by: vec![],
                     approvers: Approvers::NoneNamed(vec![chuck()]),
                 },
@@ -1288,7 +1288,7 @@ fn moving() -> (World, ChannelId) {
     };
     let required = Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![builder],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     };

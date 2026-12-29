@@ -1930,7 +1930,10 @@ pub struct Initialized {
     pub domain: Domain,
     pub written: Vec<Entry>,
     pub warning: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        serialize_with = "crate::an_error",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub refused: Option<SeamError>,
 }
 

@@ -180,7 +180,7 @@ fn landing(key: &Computer, judged: bool, more: Vec<RequiredClaim>) -> (FakeWorld
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![host.clone()],
             approvers: Approvers::NoneNamed(vec![host]),
         },

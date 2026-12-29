@@ -31,6 +31,22 @@ use timber_seams::{
     SharedHistory, Signer, SignerId, Source, Store, TargetProfile, TargetTable, Verdict, Version,
 };
 
+/// The word that tells which of the four answers `json` is.
+fn kind(json: &Value) -> &str {
+    json.get("answer")
+        .unwrap_or(&json["error"]["kind"])
+        .as_str()
+        .unwrap_or_else(|| panic!("no answer: {json}"))
+}
+
+/// The moment that `json`, text in UTC, holds, in seconds since the Unix
+/// epoch.
+fn moment(json: &Value) -> u64 {
+    json.as_str()
+        .and_then(timber_seams::utc_seconds)
+        .unwrap_or_else(|| panic!("no time in UTC: {json}"))
+}
+
 /// The store as the host's bindings name it, which the record keeps.
 fn store() -> Source {
     Source::new(Seam::Store, "layout /srv/timber/layout")
@@ -377,8 +393,8 @@ fn publish_in_a_repository_with_no_working_tree_is_absent_naming_it_and_asks_the
     let mut out = Vec::new();
     let code = run(&cli, &Ok(host.binding()), &bare, &mut out);
     let printed: Value = serde_json::from_slice(&out).unwrap();
-    assert_eq!(printed["answer"], "absent", "{printed}");
-    let what = printed["absent"]["what"].as_str().unwrap();
+    assert_eq!(printed["error"]["kind"], "absent", "{printed}");
+    let what = printed["error"]["what"].as_str().unwrap();
     assert!(what.starts_with("working tree at "), "{what}");
     assert!(what.contains("shared.git"), "{what}");
     assert_eq!(code, crate::render::ABSENT);
@@ -428,7 +444,7 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let entries = &printed["value"]["entries"];
     assert_eq!(entries[0]["build"], "b7e1");
-    assert_eq!(entries[0]["answer"], "absent");
+    assert_eq!(entries[0]["error"]["kind"], "absent");
     assert_eq!(entries[1]["build"], "c3d4");
     assert_eq!(entries[1]["answer"], "ok");
     assert_eq!(printed["value"]["revision"], host.head.as_str());
@@ -473,7 +489,7 @@ fn sync_on_a_branch_the_repository_lacks_is_absent_and_one_that_did_not_land_it_
     let (code, printed) = host.run(&["sync", "HEAD", "--branch", "release", "--json"]);
     assert_eq!(code, 1, "{printed}");
     let json: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(json["refused"]["why"]["not_landed"]["branch"], "release");
+    assert_eq!(json["error"]["why"]["not_landed"]["branch"], "release");
 }
 
 /// `version` of `name` in `eco` put in the host's store with its index,
@@ -637,21 +653,19 @@ fn sync_with_a_version_refused_prints_the_cores_answer_and_exits_1() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| (p["name"].as_str().unwrap(), p["answer"].as_str().unwrap()))
+        .map(|p| (p["name"].as_str().unwrap(), kind(p)))
         .collect();
     assert_eq!(
         answers,
         [("pkg", "ok"), ("lib", "refused"), ("left-pad", "absent")]
     );
-    let wanting = &pins[1]["refused"]["why"]["version_wanting"];
+    let wanting = &pins[1]["error"]["why"]["version_wanting"];
     assert_eq!(wanting["version"]["version"], "2.0.0");
     assert_eq!(wanting["wanting"]["kind"], "promotion");
     assert_eq!(wanting["checked"], serde_json::json!(["ci"]));
 
     let history = host.history();
-    let when = layout["value"]["refreshed"]["rendered_at"]
-        .as_u64()
-        .unwrap();
+    let when = moment(&layout["value"]["refreshed"]["rendered_at"]);
     let core = sync_checkout(
         &host.fakes.seams(),
         &history,
@@ -762,7 +776,7 @@ fn push_with_one_archive_missing_prints_one_written_and_one_absent_and_exits_0()
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let entries = &printed["value"]["entries"];
     assert_eq!(entries[0]["build"], "b7e1");
-    assert_eq!(entries[0]["answer"], "absent");
+    assert_eq!(entries[0]["error"]["kind"], "absent");
     assert_eq!(entries[1]["build"], "c3d4");
     assert_eq!(entries[1]["answer"], "ok");
     assert_eq!(entries[1]["value"]["held_at"], Value::Null);
@@ -806,8 +820,8 @@ fn a_push_in_a_checkout_whose_run_left_nothing_writes_nothing_and_exits_0() {
     let entries = &printed["value"]["entries"];
     for (i, build) in ["b7e1", "c3d4"].iter().enumerate() {
         assert_eq!(entries[i]["build"], *build, "{printed}");
-        assert_eq!(entries[i]["answer"], "absent", "{printed}");
-        let what = entries[i]["absent"]["what"].as_str().unwrap();
+        assert_eq!(entries[i]["error"]["kind"], "absent", "{printed}");
+        let what = entries[i]["error"]["what"].as_str().unwrap();
         assert!(what.contains(&tree.display().to_string()), "{printed}");
     }
     let puts: Vec<StoreOp> = host
@@ -916,7 +930,7 @@ fn a_push_of_a_folder_exits_0_only_once_each_file_is_held() {
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let entries = &printed["value"]["entries"];
     assert_eq!(entries[0]["build"], "b7e1", "{printed}");
-    assert_eq!(entries[0]["answer"], "refused", "{printed}");
+    assert_eq!(entries[0]["error"]["kind"], "refused", "{printed}");
     assert_eq!(entries[1]["build"], "c3d4", "{printed}");
     assert_eq!(entries[1]["answer"], "ok", "{printed}");
 
@@ -950,7 +964,7 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
     assert_eq!(before["answer"], "ok", "{before}");
     host.fakes.drive_store.deleted();
     assert_eq!(
-        published()["answer"],
+        published()["error"]["kind"],
         "absent",
         "the record was not deleted"
     );
@@ -991,11 +1005,97 @@ fn a_refusal_is_one_json_document_naming_what_its_clause_says() {
     let (code, printed) = host.run(&["publish", "HEAD", "--branch", "release", "--json"]);
     assert_eq!(code, 1);
     let json: Value = serde_json::from_str(&printed).expect("one JSON document");
-    assert_eq!(json["answer"], "refused");
-    let refused = &json["refused"];
+    assert_eq!(json["error"]["kind"], "refused");
+    let refused = &json["error"];
     assert_eq!(refused["source"]["seam"], "landing");
     assert_eq!(refused["why"]["not_landed"]["branch"], "release");
     assert_eq!(refused["why"]["not_landed"]["revision"], host.head.as_str());
+}
+
+/// `args` asked with `--json`: its exit code and its one document.
+fn asked_as_json(host: &Host, args: &[&str]) -> (i32, Value) {
+    let (code, printed) = host.run(&[args, &["--json"]].concat());
+    let json = serde_json::from_str(&printed).unwrap_or_else(|e| panic!("{e}: {printed}"));
+    (code, json)
+}
+
+// Requirement: An error's message is the reason in timber's words and the
+// source's; An error's further members stand beside its message
+
+#[test]
+fn error_form_of_a_publish_not_landed_is_its_text_and_tells_its_reason() {
+    let host = Host::new();
+    let args = ["publish", "HEAD", "--branch", "release"];
+    let (code, json) = asked_as_json(&host, &args);
+    assert_eq!(code, 1, "{json}");
+    assert!(json.get("answer").is_none() && json.get("refused").is_none());
+    let error = &json["error"];
+    assert_eq!(error["kind"], "refused", "{json}");
+    assert_eq!(error["next"], json!([]), "{json}");
+    assert_eq!(error["source"]["seam"], "landing", "{json}");
+    assert_eq!(
+        error["why"],
+        json!({ "not_landed": { "branch": "release", "revision": host.head } })
+    );
+    let (code, text) = host.run(&args);
+    assert_eq!(code, 1, "{text}");
+    let message = error["message"].as_str().unwrap();
+    // The text names the drive on its last line, as `drive` does in the JSON.
+    assert_eq!(text, format!("{message}\ndrive local\n"));
+    assert_eq!(json["drive"], "local", "{json}");
+}
+
+#[test]
+fn error_form_of_one_chain_unreadable_stands_inside_a_status() {
+    let host = Host::new();
+    declared(&host.fakes, "preview");
+    host.fakes.drive_store.fault(
+        timber_fakes::DriveStoreOp::Chain,
+        Fault::Unreadable("the chain cannot be told".into()),
+        Times::UntilHealed,
+    );
+    let (code, json) = asked_as_json(&host, &["status"]);
+    assert_eq!(code, 0, "{json}");
+    assert_eq!(json["answer"], "ok", "{json}");
+    let channel = &json["value"]["channels"]["value"]["channels"][0];
+    assert_eq!(channel["channel"]["name"], "preview", "{json}");
+    let error = &channel["at"]["error"];
+    assert_eq!(error["kind"], "unreadable", "{json}");
+    assert_eq!(error["said"], "the chain cannot be told", "{json}");
+}
+
+// Requirement: An error names the commands that help
+
+#[test]
+fn error_form_of_a_channel_the_policy_does_not_declare_names_timber_policy() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let (code, json) = asked_as_json(&host, &["promote", "0.2.0", "--to", "stabel"]);
+    assert_eq!(code, 4, "{json}");
+    assert_eq!(json["error"]["kind"], "absent", "{json}");
+    assert_eq!(json["error"]["next"], json!(["timber policy"]), "{json}");
+}
+
+#[test]
+fn error_form_of_a_store_that_cannot_be_read_ends_with_its_words() {
+    let host = Host::new();
+    assert_eq!(host.run(&["publish", "HEAD"]).0, 0);
+    host.fakes.store.fault(
+        StoreOp::ClaimsOf,
+        Fault::Unreadable("connection refused".into()),
+        Times::UntilHealed,
+    );
+    let (code, json) = asked_as_json(&host, &["verify", "0.1.0"]);
+    assert_eq!(code, 3, "{json}");
+    let error = &json["error"];
+    assert_eq!(error["kind"], "unreadable", "{json}");
+    assert_eq!(error["next"], json!([]), "{json}");
+    let message: Vec<&str> = error["message"].as_str().unwrap().lines().collect();
+    assert_eq!(message.len(), 2, "{json}");
+    let what = error["what"].as_str().unwrap();
+    assert!(message[0].starts_with("the store ") && message[0].ends_with(what));
+    assert_eq!(message[1], "connection refused", "{json}");
 }
 
 // Requirement: Absent, refused and unreadable are three exits
@@ -1265,8 +1365,8 @@ pub(super) fn chuck_moves(
 
 /// A channel's policy requiring the host's provenance, which its publish
 /// signs, promoted by the host, and moved by a person through [`CHUCK`],
-/// bound to `bound_to` where given.
-fn by_the_host(bound_to: Option<&str>) -> Required {
+/// bound to `promotes_from` where given.
+fn by_the_host(promotes_from: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![RequiredClaim {
             kind: ClaimKind::Provenance,
@@ -1277,18 +1377,18 @@ fn by_the_host(bound_to: Option<&str>) -> Required {
             signers: vec![host_signer()],
             asked_of: AskedOf::Every,
         }],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![host_signer()],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     }
 }
 
 /// A channel's policy requiring no claim of its own, the host its one
-/// promoter, bound to `bound_to` where given.
-fn moved_by_the_host(bound_to: Option<&str>) -> Required {
+/// promoter, bound to `promotes_from` where given.
+fn moved_by_the_host(promotes_from: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![host_signer()],
         approvers: Approvers::NoneNamed(vec![host_signer()]),
     }
@@ -1440,7 +1540,7 @@ fn a_report_the_target_answers_unread_moves_no_channel_and_exits_as_unreadable()
     let printed: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(printed["answer"], "ok", "{printed}");
     assert_eq!(
-        printed["value"]["report"]["answer"], "unreadable",
+        printed["value"]["report"]["error"]["kind"], "unreadable",
         "{printed}"
     );
     assert!(printed["value"].get("after").is_none(), "{printed}");
@@ -1483,7 +1583,7 @@ fn following(host: &Host, channel: &str, promoters: Vec<NamedSigner>) {
         Audience::Channel(id.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             approvers: Approvers::NoneNamed(promoters.clone()),
             promoted_by: promoters,
         },
@@ -1631,7 +1731,7 @@ fn stable_soaking_on_beta(host: &Host, soak_time: &str, ran: u64) -> (Digest, Di
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![soak_of_staging(soak_time)],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![host_signer()]),
             promoted_by: vec![host_signer()],
         },
@@ -1744,7 +1844,7 @@ fn stable_of_two_promoters(host: &Host) -> ChannelId {
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![soak_of_staging("1h")],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![chuck()]),
             promoted_by: vec![host_signer(), studio()],
         },
@@ -1853,7 +1953,7 @@ fn verify_and_status_warn_that_a_revocation_cannot_be_seen() {
             Audience::Channel(live.clone()),
             Required::Channel {
                 claims: vec![check_required(LOAD)],
-                bound_to: None,
+                promotes_from: None,
                 approvers: Approvers::NoneNamed(vec![chuck()]),
                 promoted_by: vec![host_signer(), studio()],
             },
@@ -1981,7 +2081,7 @@ fn follow_prints_each_check_a_channel_waits_for() {
             claims: ["cli:test-tools", "cli:test-e2e"]
                 .map(check_required)
                 .to_vec(),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![host_signer()]),
             promoted_by: vec![host_signer()],
         },
@@ -2053,9 +2153,9 @@ fn promote_of_a_channel_an_after_makes_exits_1_naming_it_and_its_installations()
     let (code, printed) = host.run(&["promote", "0.1.0", "--to", "second", "--json"]);
     assert_eq!(code, 1, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(printed["answer"], "refused", "{printed}");
+    assert_eq!(printed["error"]["kind"], "refused", "{printed}");
     assert_eq!(
-        printed["refused"]["why"]["moves_on_reports"]["after"],
+        printed["error"]["why"]["moves_on_reports"]["after"],
         serde_json::json!(["srv"]),
         "{printed}"
     );
@@ -2112,7 +2212,7 @@ fn declared(fakes: &Fakes, channel: &str) {
         Audience::Channel(ChannelId::new(None, ChannelName::new(channel))),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -2185,7 +2285,7 @@ fn status_through_the_command_line_prints_the_cores_overview_value_for_value() {
         kept_in(&mut printed),
         [Some(json!("local")), Some(json!("timber_local"))]
     );
-    let asked_at = printed["value"]["asked_at"].as_u64().expect("asked_at");
+    let asked_at = moment(&printed["value"]["asked_at"]);
     assert_eq!(asked_at, MOMENT, "{printed}");
 
     let history = host.history();
@@ -2585,8 +2685,8 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
     assert_eq!(
         shown["runs"],
         json!({ "answer": "ok", "value": [
-            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "at": 1_796_480_531 },
-            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "at": 1_796_374_800 },
+            { "installation": "production", "converged_at": "2026-12-05T14:02:11Z", "reported_at": "2026-12-05T14:22:11Z" },
+            { "installation": "staging", "converged_at": "2026-12-04T09:00:00Z", "reported_at": "2026-12-04T09:00:00Z" },
         ] }),
         "{json}"
     );
@@ -2598,7 +2698,7 @@ fn where_each_version_runs_prints_beneath_its_line_and_in_its_json() {
             branch: Branch::new("main"),
             component: None,
             revision: None,
-            at: json["value"]["asked_at"].as_u64().unwrap(),
+            at: moment(&json["value"]["asked_at"]),
         },
     );
     assert_eq!(
@@ -2667,7 +2767,7 @@ fn an_installation_behind_prints_its_line_and_the_notes_between_and_its_json_is_
             branch: Branch::new("main"),
             component: None,
             revision: None,
-            at: json["value"]["asked_at"].as_u64().unwrap(),
+            at: moment(&json["value"]["asked_at"]),
         },
     );
     assert_eq!(
@@ -2868,7 +2968,14 @@ fn the_drive_store_cut_off_after_a_read_prints_what_each_installation_ran_as_las
     let again = &json["value"]["installations"]["value"]["installations"][0];
     assert_eq!(again["state"], srv["state"], "{json}");
     assert_eq!(again["between"], srv["between"], "{json}");
-    for key in ["version", "index", "converged_at", "at", "claim", "signer"] {
+    for key in [
+        "version",
+        "index",
+        "converged_at",
+        "reported_at",
+        "claim",
+        "signer",
+    ] {
         assert_eq!(
             again["runs"]["value"][key], srv["runs"]["value"][key],
             "{key}"
@@ -2876,7 +2983,7 @@ fn the_drive_store_cut_off_after_a_read_prints_what_each_installation_ran_as_las
     }
     assert_eq!(
         again["runs"]["value"]["read"],
-        serde_json::json!({ "kept": { "at": fetched, "said": WORDS } }),
+        serde_json::json!({ "kept": { "read_at": crate::render::utc(fetched), "said": WORDS } }),
         "{json}"
     );
 
@@ -3017,11 +3124,7 @@ fn status_says_the_landing_was_read_as_last_fetched_and_shows_every_channel() {
     assert_eq!(channels["answer"], "ok", "{json}");
     let kept = &channels["value"]["landing"]["kept"];
     assert_eq!(kept["said"], UNREACHABLE, "{json}");
-    assert_eq!(
-        kept["at"].as_u64().map(crate::render::utc).as_deref(),
-        Some(at),
-        "{json}"
-    );
+    assert_eq!(kept["read_at"].as_str(), Some(at), "{json}");
     assert_eq!(
         channels["value"]["channels"][1]["at"]["value"]["head"]["to"]["version"],
         "0.2.0"
@@ -3047,7 +3150,7 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
             claims: ["cli:test-tools", "cli:test-e2e"]
                 .map(check_required)
                 .to_vec(),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             approvers: Approvers::NoneNamed(vec![chuck()]),
             promoted_by: vec![host_signer()],
         },
@@ -3146,7 +3249,11 @@ fn status_prints_an_empty_channel_read_from_the_copy_as_last_read_with_its_words
     assert_eq!(at["state"], "empty", "{printed}");
     let kept = &at["read"]["kept"];
     assert_eq!(kept["said"], "fatal: unable to access", "{printed}");
-    assert_eq!(kept["at"], timber_fakes::NOW, "{printed}");
+    assert_eq!(
+        kept["read_at"],
+        crate::render::utc(timber_fakes::NOW),
+        "{printed}"
+    );
 }
 
 // Requirement: Policy shows the policy in force
@@ -3166,14 +3273,14 @@ fn signer(id: &str, kinds: &[ClaimKind], checks: &[&str]) -> NamedSigner {
 }
 
 /// `channel`'s policy scripted on the host's fake policy: no claim of its
-/// own, bound to `bound_to` where it names a channel, promoted by
+/// own, bound to `promotes_from` where it names a channel, promoted by
 /// `promoters`, and a person's move of it signed by `members`, each a
 /// member under `acme`, or by no member where it names none,
 /// the channel naming no approvers.
 fn channel_policy(
     host: &Host,
     channel: &str,
-    bound_to: Option<&str>,
+    promotes_from: Option<&str>,
     promoters: &[&str],
     members: &[&str],
 ) -> ChannelId {
@@ -3191,7 +3298,7 @@ fn channel_policy(
         Audience::Channel(id.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: promoters.iter().map(promoting).collect(),
             approvers: Approvers::NoneNamed(members.iter().map(member).collect()),
         },
@@ -3297,7 +3404,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
         DeclaredChannel {
             channel: ChannelId::new(None, ChannelName::new("canary")),
             policy: PromotionPolicy::Auto,
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             soak_time: None,
             prereleases: true,
@@ -3309,7 +3416,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
         DeclaredChannel {
             channel: ChannelId::new(None, ChannelName::new("extended")),
             policy: PromotionPolicy::Manual,
-            bound_to: Some(ChannelName::new("stable")),
+            promotes_from: Some(ChannelName::new("stable")),
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -3351,7 +3458,7 @@ fn policy_shows_the_givens_held_off_beneath_the_table_with_their_lines() {
             {
                 "channel": { "component": null, "name": "extended" },
                 "policy": "manual",
-                "bound_to": "stable",
+                "promotes_from": "stable",
                 "switch": "[channels.extended]",
             },
         ])
@@ -3370,7 +3477,7 @@ fn policy_shows_alpha_taking_prereleases_and_stables_team_value_for_value() {
         Audience::Channel(stable),
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: ["ci", "main"]
                 .iter()
                 .map(|p| signer(p, &[ClaimKind::Promotion], &[]))
@@ -3508,7 +3615,7 @@ pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
                 signers: vec![host_signer.clone()],
                 asked_of: AskedOf::Every,
             }],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![host_signer],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -3608,7 +3715,7 @@ fn stable_requiring(component: Option<&str>, checks: &[&str]) -> Host {
         )),
         Required::Channel {
             claims: checks.iter().map(|check| check_required(check)).collect(),
-            bound_to: None,
+            promotes_from: None,
             promoted_by,
             approvers,
         },
@@ -3649,7 +3756,7 @@ fn promote_names_each_check_missing_and_the_command() {
         assert_eq!(code, 1, "{printed}");
         let printed: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(
-            printed["refused"]["why"]["checks_wanting"]["checks"],
+            printed["error"]["why"]["checks_wanting"]["checks"],
             json!([
                 { "check": "cli:test-e2e", "signers": ["forge"], "standing": "missing" },
                 { "check": "cli:test-perf", "signers": ["forge"], "standing": "failed", "by": "forge" },
@@ -3704,7 +3811,7 @@ fn live_requiring(checks: &[&str]) -> Host {
         )),
         Required::Channel {
             claims: checks.iter().map(from_ci).collect(),
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -3814,7 +3921,7 @@ fn timber_qualify_prints_a_refusal_naming_each_check_and_exits_1() {
         let (code, printed) = host.run(&["qualify", "0.1.0", "--for", "live", "--json"]);
         assert_eq!(code, 1, "{printed}");
         let printed: Value = serde_json::from_str(&printed).unwrap();
-        let not_asked = &printed["refused"]["why"]["not_asked"];
+        let not_asked = &printed["error"]["why"]["not_asked"];
         assert_eq!(not_asked["because"], json!(because), "{printed}");
         assert_eq!(not_asked["checks"], json!([LOAD, ACCESSIBILITY]));
     }
@@ -3916,7 +4023,7 @@ fn policy_as_text_shows_the_layout_absent_beside_the_channels_and_exits_0() {
         Audience::Channel(stable()),
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -4014,7 +4121,7 @@ fn policy_words_stables_suite_and_soak() {
                     asked_of: AskedOf::Every,
                 },
             ],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![host_signer()],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -4073,7 +4180,7 @@ fn an_unreadable_channels_answer_is_shown_once_in_place_of_the_channels_and_the_
         DeclaredChannel {
             channel: ChannelId::new(None, ChannelName::new("canary")),
             policy: PromotionPolicy::Manual,
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -4328,7 +4435,9 @@ fn signed_head(origin: &str, size: u64, root: [u8; 32], seed: [u8; 32]) -> Strin
 /// another store's are each a note.
 fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u64, [u8; 32])]) {
     use crate::profiles::drive_store::drive::events::{v2, Event as Written};
-    use timber_core::export::{chain_of, Document, Event, HEADS_DOMAIN, TIMBER_STORE};
+    use timber_core::export::{
+        chain_of, document_text, Document, Event, HEADS_DOMAIN, TIMBER_STORE,
+    };
     let written = |number: u64| -> (String, Value) {
         if class != TIMBER_STORE {
             return ("v1.Noted".into(), json!({ "n": number }));
@@ -4378,7 +4487,7 @@ fn write_store(folder: &Path, store: &str, class: &str, events: u64, heads: &[(u
         .collect();
     fs::write(
         folder.join(format!("{store}.json")),
-        serde_json::to_string_pretty(&document).unwrap(),
+        document_text(&document),
     )
     .unwrap();
 }
@@ -4519,7 +4628,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
     fs::write(
         export.folder().join("boom_d1.json"),
-        "{\"store\": \"boom_d1\"}",
+        "{\"format\": \"boomdrive-export/1\", \"store\": \"boom_d1\"}",
     )
     .unwrap();
     let (code, printed) = export.verify(&Export::unbound(), &[]);
@@ -4529,6 +4638,7 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
         lines[0].contains("could not read the export's document boom_d1.json"),
         "{printed}"
     );
+    assert!(lines[1].contains("missing field `class`"), "{printed}");
     assert!(
         lines.contains(&"flume_d1 (FlumeStore, flume_d1.json): holds"),
         "{printed}"
@@ -4544,6 +4654,33 @@ fn verify_export_unreadable_document_exits_3_naming_it() {
     assert!(printed.contains("trust.toml, [heads] keys"), "{printed}");
 }
 
+// Requirement: A later format is answered as needing a newer timber
+
+#[test]
+fn verify_export_later_format_exits_3_naming_it() {
+    let export = Export::new();
+    write_store(&export.folder(), "flume_d1", "FlumeStore", 3, &[(3, STAGE)]);
+    fs::write(
+        export.folder().join("timber_d1.json"),
+        r#"{"format": "boomdrive-export/2", "store": "timber_d1", "anchors": []}"#,
+    )
+    .unwrap();
+    let (code, printed) = export.verify(&Export::unbound(), &[]);
+    assert_eq!(code, 3, "{printed}");
+    assert_eq!(
+        printed.lines().collect::<Vec<_>>(),
+        [
+            "flume_d1 (FlumeStore, flume_d1.json): holds",
+            "  its steps are not checked here",
+            "the host (timber_d1.json) could not read the export's document timber_d1.json",
+            "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: \
+             check the export with a newer timber",
+            "the export does not hold",
+        ],
+        "{printed}"
+    );
+}
+
 // Requirement: The answer names a document by its file name
 
 #[test]
@@ -4555,14 +4692,14 @@ fn verify_export_names_a_document_by_its_file_name() {
     assert_eq!(code, 3, "{printed}");
     let json: Value = serde_json::from_str(&printed).unwrap();
     let unread = &json["value"]["stores"][1];
-    assert_eq!(unread["answer"], "unreadable", "{json}");
+    assert_eq!(unread["error"]["kind"], "unreadable", "{json}");
     assert_eq!(
-        unread["unreadable"]["source"],
+        unread["error"]["source"],
         json!({ "seam": "host", "profile": "timber_d1.json" }),
         "{json}"
     );
     assert_eq!(
-        unread["unreadable"]["what"], "the export's document timber_d1.json",
+        unread["error"]["what"], "the export's document timber_d1.json",
         "{json}"
     );
     assert_eq!(
@@ -4708,7 +4845,7 @@ pub(super) fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
     let stable = channel_policy(host, "stable", None, &["main"], &[]);
     let Required::Channel {
         claims,
-        bound_to,
+        promotes_from,
         promoted_by,
         ..
     } = timber_seams::Policy::policy_for(
@@ -4724,7 +4861,7 @@ pub(super) fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: claims.clone(),
-            bound_to: bound_to.clone(),
+            promotes_from: promotes_from.clone(),
             promoted_by: promoted_by.clone(),
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -4739,7 +4876,7 @@ pub(super) fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
         Audience::Channel(stable),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers: Approvers::NoneNamed(named.clone()),
         },
@@ -4886,7 +5023,7 @@ pub(super) fn promotable_while_alice_waits(host: &Host) -> Revision {
     promotable(host, &host.fakes, &second);
     let Required::Channel {
         claims,
-        bound_to,
+        promotes_from,
         promoted_by,
         ..
     } = timber_seams::Policy::policy_for(&host.fakes.policy, &second, &Audience::Channel(stable()))
@@ -4900,7 +5037,7 @@ pub(super) fn promotable_while_alice_waits(host: &Host) -> Revision {
         Audience::Channel(stable()),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
         },
@@ -5308,9 +5445,9 @@ fn init_actions_a_file_left_as_json() {
     let (code, printed) = host.run(&["init", "actions", "--json"]);
     assert_eq!(code, 1, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
-    assert_eq!(printed["answer"], "refused", "{printed}");
+    assert_eq!(printed["error"]["kind"], "refused", "{printed}");
     assert_eq!(
-        printed["left"],
+        printed["error"]["left"],
         json!({
             "path": ".github/workflows/timber.yml",
             "line": 3,
@@ -5319,6 +5456,67 @@ fn init_actions_a_file_left_as_json() {
         }),
         "{printed}"
     );
+    assert!(printed.get("left").is_none(), "{printed}");
+    assert_eq!(
+        printed["error"]["next"],
+        json!(["timber init actions --force"])
+    );
+    let message = printed["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("left .github/workflows/timber.yml as it is: "),
+        "{printed}"
+    );
+}
+
+/// The command in `next`, run as it is given, writes the file of the branch
+/// asked for, and the text names that command too.
+#[test]
+fn error_form_a_file_left_names_the_command_that_writes_its_branch() {
+    for (branch, command) in [
+        ("main", "timber init actions --force"),
+        ("trunk", "timber init actions --branch=trunk --force"),
+        ("-x", "timber init actions --branch=-x --force"),
+        ("--force", "timber init actions --branch=--force --force"),
+        (
+            "two words",
+            "timber init actions --branch='two words' --force",
+        ),
+        (
+            "release/o'brien",
+            "timber init actions --branch=\"release/o'brien\" --force",
+        ),
+    ] {
+        let named = format!("--branch={branch}");
+        let asked = ["init", "actions", &named];
+        let host = Host::new();
+        assert_eq!(host.run(&asked).0, 0);
+        let wanted = fs::read_to_string(workflow(&host)).unwrap();
+        fs::write(workflow(&host), "name: release\n").unwrap();
+
+        let (code, said) = host.run(&asked);
+        assert_eq!(code, 1, "{said}");
+        let (code, printed) = host.run(&[&asked[..], &["--json"]].concat());
+        assert_eq!(code, 1, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let next = printed["error"]["next"].as_array().unwrap();
+        assert_eq!(next.len(), 1, "{printed}");
+        let next = next[0].as_str().unwrap();
+        assert_eq!(next, command);
+        for words in [&said, printed["error"]["message"].as_str().unwrap()] {
+            assert!(words.contains(&format!("; {next} writes")), "{words}");
+        }
+
+        let typed = shlex::split(next).unwrap();
+        assert_eq!(typed[0], "timber", "{next}");
+        let typed: Vec<&str> = typed[1..].iter().map(String::as_str).collect();
+        let (code, written) = host.run(&typed);
+        assert_eq!(code, 0, "{written}");
+        assert_eq!(
+            fs::read_to_string(workflow(&host)).unwrap(),
+            wanted,
+            "{next}"
+        );
+    }
 }
 
 // Requirement: Init sets up each installation

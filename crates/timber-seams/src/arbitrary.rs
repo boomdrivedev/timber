@@ -311,9 +311,9 @@ pub(crate) fn named_signer() -> impl Strategy<Value = NamedSigner> {
 }
 
 /// A soak time in its form: a whole number from 1, kept to six digits so
-/// its seconds are held, and `m`, `h` or `d`.
+/// its seconds are held, and one of the five units.
 pub(crate) fn soak_time() -> impl Strategy<Value = SoakTime> {
-    "[1-9][0-9]{0,5}[mhd]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
+    "[1-9][0-9]{0,5}[smhdw]".prop_map(|text| SoakTime::parse(&text).expect("a soak time's form"))
 }
 
 pub(crate) fn suite() -> impl Strategy<Value = Suite> {
@@ -676,7 +676,10 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
                 checks,
             }),
         (channel(), of(moved())).prop_map(|(channel, at)| Why::ChannelAt { channel, at }),
-        (channel(), channel()).prop_map(|(channel, bound_to)| Why::NeverHeld { channel, bound_to }),
+        (channel(), channel()).prop_map(|(channel, promotes_from)| Why::NeverHeld {
+            channel,
+            promotes_from
+        }),
         (channel(), signer(), signers(), of(revision())).prop_map(
             |(channel, asker, approvers, waits)| Why::NotApprover {
                 channel,
@@ -1032,14 +1035,16 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         prop::collection::vec(team(), 0..2),
     )
         .prop_map(
-            |(component, channel, bound_to, after, policy, require, approvers)| PolicyChannel {
-                component,
-                channel,
-                bound_to,
-                after,
-                policy,
-                require,
-                approvers,
+            |(component, channel, promotes_from, after, policy, require, approvers)| {
+                PolicyChannel {
+                    component,
+                    channel,
+                    promotes_from,
+                    after,
+                    policy,
+                    require,
+                    approvers,
+                }
             },
         );
     (
@@ -1166,14 +1171,14 @@ pub(crate) fn required() -> impl Strategy<Value = Required> {
             named_signers(),
             approvers
         )
-            .prop_map(
-                |(claims, bound_to, promoted_by, approvers)| Required::Channel {
+            .prop_map(|(claims, promotes_from, promoted_by, approvers)| {
+                Required::Channel {
                     claims,
-                    bound_to,
+                    promotes_from,
                     promoted_by,
                     approvers,
                 }
-            ),
+            }),
         (required_claims(), any::<bool>(), named_signers()).prop_map(|(claims, given, signers)| {
             Required::Layout {
                 claims,
@@ -1232,11 +1237,11 @@ pub(crate) fn declared_channel() -> impl Strategy<Value = DeclaredChannel> {
         seen
     });
     (channel(), shape, followers_see).prop_map(
-        |(channel, (policy, bound_to, after, soak_time, prereleases), followers_see)| {
+        |(channel, (policy, promotes_from, after, soak_time, prereleases), followers_see)| {
             DeclaredChannel {
                 channel,
                 policy,
-                bound_to,
+                promotes_from,
                 after,
                 soak_time,
                 prereleases,
@@ -1590,5 +1595,5 @@ pub(crate) fn domain_entry() -> impl Strategy<Value = domain::Entry> {
 }
 
 pub(crate) fn keeping() -> impl Strategy<Value = Keeping> {
-    (any::<u32>(), any::<bool>()).prop_map(|(days, given)| Keeping { days, given })
+    (any::<u64>(), any::<bool>()).prop_map(|(seconds, given)| Keeping { seconds, given })
 }

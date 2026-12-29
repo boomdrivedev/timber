@@ -375,7 +375,7 @@ fn channel(out: &mut dyn Write, channel: &ChannelStatus, width: usize) -> io::Re
     // (every-tools-policy-spells-a-gate-with-require-policy-and-approvers).
     let declared = &channel.declared;
     let mut bound = format!(", {}", declared.policy);
-    if let Some(to) = &declared.bound_to {
+    if let Some(to) = &declared.promotes_from {
         bound.push_str(&format!(", bound to {to}"));
     }
     if declared.prereleases {
@@ -623,7 +623,7 @@ fn installation(
         Err(not) => reasons.push(not),
     }
     match &installation.moves_on {
-        Some(MovesOn::Asking { bound_to, at }) => {
+        Some(MovesOn::Asking { promotes_from, at }) => {
             let approvers: Vec<&str> = installation.approvers.iter().map(|a| a.as_str()).collect();
             let whom = if approvers.is_empty() {
                 "any member that may claim a promotion".to_string()
@@ -632,11 +632,11 @@ fn installation(
             };
             match at {
                 Ok(at) => parts.push(format!(
-                    "waits on {whom} for {bound_to} at {}",
-                    head(at, bound_to)
+                    "waits on {whom} for {promotes_from} at {}",
+                    head(at, promotes_from)
                 )),
                 Err(not) => {
-                    parts.push(format!("waits on {whom} for {bound_to}"));
+                    parts.push(format!("waits on {whom} for {promotes_from}"));
                     reasons.push(not);
                 }
             }
@@ -852,7 +852,7 @@ mod versions_printed {
             declared: DeclaredChannel {
                 channel: ChannelId::new(None, ChannelName::new("beta")),
                 policy: PromotionPolicy::Auto,
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 soak_time: None,
                 prereleases: false,

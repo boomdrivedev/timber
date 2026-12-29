@@ -526,7 +526,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
                 ClaimKind::Rebuild,
                 named("box", &[ClaimKind::Rebuild]),
             )],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate, crate::world::builder()],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -718,7 +718,7 @@ fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
         world,
         Why::NeverHeld {
             channel: channel(STABLE),
-            bound_to: channel("beta"),
+            promotes_from: channel("beta"),
         },
     );
 }

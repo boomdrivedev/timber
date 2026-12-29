@@ -306,7 +306,7 @@ pub(crate) fn each_version() -> Vec<RequiredClaim> {
 pub(crate) fn beta_requiring(claims: Vec<RequiredClaim>) -> Required {
     Required::Channel {
         claims,
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![named("main", &[ClaimKind::Promotion], &[])],
         approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
     }
@@ -594,7 +594,7 @@ fn a_signer_the_head_drops(world: &FakeWorld) {
             Audience::Channel(channel),
             Required::Channel {
                 claims: vec![],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
                 approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
             },
@@ -906,7 +906,7 @@ fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
         DeclaredChannel {
             channel: beta(),
             policy: PromotionPolicy::Auto,
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -914,7 +914,7 @@ fn beta_of_ci_and_desk() -> (DeclaredChannel, Required) {
         },
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named("ci", &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
@@ -971,7 +971,7 @@ fn the_policys_move_of_a_manual_channel(_: &FakeWorld) {
     let stable = DeclaredChannel {
         channel: ChannelId::new(None, ChannelName::new("stable")),
         policy: PromotionPolicy::Manual,
-        bound_to: Some(ChannelName::new(BETA)),
+        promotes_from: Some(ChannelName::new(BETA)),
         ..beta
     };
     let policy = match policy {
@@ -982,7 +982,7 @@ fn the_policys_move_of_a_manual_channel(_: &FakeWorld) {
             ..
         } => Required::Channel {
             claims,
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by,
             approvers,
         },
@@ -1036,7 +1036,7 @@ fn a_move_that_does_not_fit_how_the_channel_moves(_: &FakeWorld) {
     let second = DeclaredChannel {
         channel: ChannelId::new(None, ChannelName::new("second")),
         policy: PromotionPolicy::Auto,
-        bound_to: Some(ChannelName::new("first")),
+        promotes_from: Some(ChannelName::new("first")),
         after: vec![InstallationName::new("first")],
         soak_time: None,
         prereleases: false,
@@ -1134,7 +1134,7 @@ fn one_judgment_for_three_callers(world: &FakeWorld) {
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![reviewed()],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![host],
             approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
@@ -1330,7 +1330,7 @@ fn offered_for_ci_under(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![ci.clone()],
             approvers: Approvers::NoneNamed(vec![ci]),
         },
@@ -1535,7 +1535,7 @@ fn beta_moved_by(world: &FakeWorld, promoters: &[&str]) {
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: promoters
                 .iter()
                 .map(|id| named(id, &[ClaimKind::Promotion], &[]))
@@ -1719,7 +1719,7 @@ fn a_key_that_signs_a_persons_move_is_refused(world: &FakeWorld) {
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![studio.clone()],
             approvers: Approvers::NoneNamed(vec![studio, crate::world::chuck()]),
         },
@@ -1849,7 +1849,7 @@ fn stable_moved_by_chuck(world: &FakeWorld, stable: &ChannelId) {
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -2418,7 +2418,7 @@ fn an_applys_check_as_of_the_moves_moment(world: &FakeWorld) {
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![soak_of_staging("1h")],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![ci.clone()],
             approvers: Approvers::NoneNamed(vec![ci]),
         },
@@ -2625,7 +2625,7 @@ fn a_required_check(world: &FakeWorld) {
             Audience::Channel(channel.clone()),
             Required::Channel {
                 claims: vec![required_check(check)],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
                 approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
             },

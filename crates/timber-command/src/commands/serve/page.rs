@@ -304,7 +304,7 @@ fn channels_html(body: &mut String, channels: &Channels) {
 fn channel_html(body: &mut String, channel: &ChannelStatus) {
     let bound = channel
         .declared
-        .bound_to
+        .promotes_from
         .as_ref()
         .map(|to| escape(to.as_str()))
         .unwrap_or_default();
@@ -477,7 +477,7 @@ fn installation_html(body: &mut String, installation: &InstallationStatus) {
         }
     };
     let moves_on = match &installation.moves_on {
-        Some(MovesOn::Asking { bound_to, at }) => {
+        Some(MovesOn::Asking { promotes_from, at }) => {
             let whom = if installation.approvers.is_empty() {
                 "any member that may claim a promotion".to_string()
             } else {
@@ -495,7 +495,10 @@ fn installation_html(body: &mut String, installation: &InstallationStatus) {
                     self::not(not)
                 }
             };
-            format!("waits on {whom} for {} at {at}", escape(bound_to.as_str()))
+            format!(
+                "waits on {whom} for {} at {at}",
+                escape(promotes_from.as_str())
+            )
         }
         Some(MovesOn::Reports { after }) => format!(
             "after {}",

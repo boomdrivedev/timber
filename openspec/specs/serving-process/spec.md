@@ -455,7 +455,7 @@ SHALL serve as a process started without the flag does.
 ### Requirement: The process's hello gives its version and who keeps it
 
 The first line of the process on `drive-store.sock` SHALL name timber,
-the number of the socket's protocol, 9 or later, the version of timber
+the number of the socket's protocol, 15 or later, the version of timber
 that runs, empty where its installer wrote none, and whether a service
 manager started it. The form of these four, of the ask to take over and
 of the line that says that the process ends SHALL stay in each later

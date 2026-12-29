@@ -547,7 +547,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
                 }],
                 asked_of: timber_seams::AskedOf::Every,
             }],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -743,7 +743,7 @@ fn a_bound_channel_takes_what_its_bound_channel_held(world: &FakeWorld) {
         ),
         Why::NeverHeld {
             channel: stable(),
-            bound_to: ChannelId::new(None, ChannelName::new(BETA)),
+            promotes_from: ChannelId::new(None, ChannelName::new(BETA)),
         },
         "a version beta never held reached stable"
     );
@@ -837,7 +837,7 @@ fn a_promotion_found_wanting(world: &FakeWorld) {
             timber_seams::Audience::Channel(stable()),
             timber_seams::Required::Channel {
                 claims,
-                bound_to: None,
+                promotes_from: None,
                 approvers: timber_seams::Approvers::NoneNamed(approvers),
                 promoted_by: vec![
                     named(GATE, &[ClaimKind::Promotion]),
@@ -1085,7 +1085,7 @@ fn given_stable(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![gate],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -1183,7 +1183,7 @@ fn stable_asked_by(world: &FakeWorld, members: &[&str]) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![gate],
             approvers: timber_seams::Approvers::NoneNamed(if members.is_empty() {
                 vec![crate::world::chuck()]
@@ -1254,7 +1254,7 @@ fn a_persons_move_of_a_channel_that_names_a_team(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![timber_seams::NamedSigner {
                 id: SignerId::new(GATE),
                 verified_by: format!("{GATE}'s key"),
@@ -1379,7 +1379,7 @@ pub(crate) fn desk_approves_stable(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         timber_seams::Required::Channel {
             claims: vec![rebuild],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(GATE), crate::world::builder()],
             approvers: Approvers::NoneNamed(vec![named("desk")]),
         },
@@ -1476,7 +1476,7 @@ fn a_signed_move_recorded_after_another_move(world: &FakeWorld) {
     let dana = dana_a_member(world, "dana");
     let Required::Channel {
         claims,
-        bound_to,
+        promotes_from,
         promoted_by,
         ..
     } = ok(
@@ -1494,7 +1494,7 @@ fn a_signed_move_recorded_after_another_move(world: &FakeWorld) {
         timber_seams::Audience::Channel(stable()),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers: Approvers::NoneNamed(vec![crate::world::chuck(), dana]),
         },

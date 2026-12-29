@@ -168,7 +168,7 @@ pub(crate) fn follows(
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims,
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },
@@ -322,7 +322,7 @@ fn an_auto_channel_bound_to_another(world: &FakeWorld) {
             Audience::Channel(channel(name)),
             Required::Channel {
                 claims: vec![],
-                bound_to: Some(ChannelName::new(BETA)),
+                promotes_from: Some(ChannelName::new(BETA)),
                 promoted_by: vec![host()],
                 approvers: Approvers::NoneNamed(vec![host()]),
             },
@@ -405,7 +405,7 @@ fn beta_promoted_by_ci(world: &FakeWorld) {
         Audience::Channel(beta()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![named("desk", &[ClaimKind::Promotion], &[])]),
         },
@@ -618,7 +618,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
         Audience::Channel(stable),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![
                 named(CI, &[ClaimKind::Promotion], &[]),
                 crate::world::builder(),
@@ -750,7 +750,7 @@ fn stable_soaking(world: &FakeWorld, held: &[(String, Digest)]) -> Vec<Envelope>
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![crate::core::check::soak_of_staging("48h")],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },
@@ -891,7 +891,7 @@ fn eu_after_uss_soak(world: &FakeWorld) {
         &[reporter],
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new("stable")),
+            promotes_from: Some(ChannelName::new("stable")),
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },
@@ -1050,7 +1050,7 @@ fn a_channel_waits_on_its_checks(world: &FakeWorld) {
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![crate::core::check::required_check(TOOLS)],
-            bound_to: Some(ChannelName::new(BETA)),
+            promotes_from: Some(ChannelName::new(BETA)),
             promoted_by: vec![host()],
             approvers: Approvers::NoneNamed(vec![host()]),
         },

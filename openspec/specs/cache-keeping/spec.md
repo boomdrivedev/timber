@@ -30,7 +30,7 @@ answer, the store not asked and nothing removed.
 ### Requirement: An entry past its keeping time is removed
 
 Prune SHALL remove each cache entry whose push moment, plus the keeping
-time in days, is at or before the moment it runs, and SHALL keep every
+time, is at or before the moment it runs, and SHALL keep every
 other, naming when its time passes (145).
 
 #### Scenario: One entry past its time and one within
@@ -40,12 +40,12 @@ other, naming when its time passes (145).
 
 #### Scenario: A keeping time the file writes
 
-- **WHEN** the policy file writes `keep_days = 7` and an entry was pushed eight days before prune runs
+- **WHEN** the policy file writes `expire_after = "7d"` and an entry was pushed eight days before prune runs
 - **THEN** that entry is removed, and the answer says the keeping time is seven days and written
 
 #### Scenario: A keeping time of none
 
-- **WHEN** the policy file writes `keep_days = 0`
+- **WHEN** the policy file writes `expire_after = "0s"`
 - **THEN** prune removes every entry the store lists
 
 ### Requirement: An entry with no push moment is removed

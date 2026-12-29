@@ -52,7 +52,7 @@ readable by a program (57).
 #### Scenario: A declared channel names its component
 
 - **WHEN** a channel a policy declares is written in its machine-readable form
-- **THEN** it names the channel's name, its component or that the repository declares none, and how it moves in the gate's words: `policy`, `auto` or `manual`; `bound_to`, the channel it is bound to, where it is bound; `after`, the installations it comes after, where an `after` makes it; and `prereleases` where an auto channel bound to no other takes them
+- **THEN** it names the channel's name, its component or that the repository declares none, and how it moves in the gate's words: `policy`, `auto` or `manual`; `promotes_from`, the channel it is bound to, where it is bound; `after`, the installations it comes after, where an `after` makes it; and `prereleases` where an auto channel bound to no other takes them
 
 #### Scenario: A channel spelled
 
@@ -1032,7 +1032,7 @@ given, and no other name or bytes another name reaches (145, 54, 100).
 
 ### Requirement: The policy answers how long cache entries are kept
 
-The policy seam SHALL answer, for a landed revision, how many days the
+The policy seam SHALL answer, for a landed revision, for how long the
 repository keeps its cache entries from their push, and whether that is
 the givens' time, which is thirty days (145, C.10, rule core.43).
 
@@ -1974,9 +1974,8 @@ may claim, in the same machine-readable form as a layout's (C.10).
 A required claim SHALL carry, beside its kind, its check, its
 installation and its signers, the suite a test is of and the soak time
 of a soak, each none where it names none and left out of its
-machine-readable form then. A soak time SHALL be text of a whole number from 1 and `m`, `h`
-or `d`, answering its seconds, a day 24 hours, and no other text
-SHALL make one.
+machine-readable form then. A soak time SHALL be a length of time of `"1s"` or more,
+answering its seconds, and no other text SHALL make one.
 
 #### Scenario: A soak read back
 
@@ -1990,7 +1989,7 @@ SHALL make one.
 
 #### Scenario: A soak time outside its form
 
-- **WHEN** a soak time is made of `"1w"`, `"0m"`, `"1.5h"` or `"h"`
+- **WHEN** a soak time is made of `"1h30m"`, `"0m"`, `"1.5h"` or `"h"`
 - **THEN** none is made, and the answer names the text
 
 ### Requirement: A test's body names its suite, its installation and its result
@@ -3523,3 +3522,14 @@ it recorded them in.
 
 - **WHEN** it is asked for `acme/site`, and the drive holds records of `acme/shop` too
 - **THEN** it answers from the records of `acme/site` alone
+
+### Requirement: A keeping time is written as a number of seconds
+
+The keeping time's machine-readable form SHALL be `seconds`, a whole
+number, beside `given`, and SHALL read back as it was written
+(`a-length-of-time-is-a-whole-number-and-one-unit`).
+
+#### Scenario: Thirty days given
+
+- **WHEN** a keeping time of thirty days, given, is written in its machine-readable form and read back
+- **THEN** its form is `{ "seconds": 2592000, "given": true }`, and it is the same keeping time

@@ -545,7 +545,7 @@ fn in_force(world: &World, channel: &ChannelId) {
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },

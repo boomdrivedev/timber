@@ -763,7 +763,7 @@ mod tests {
             channels: vec![PolicyChannel {
                 component: ComponentName::new("lib"),
                 channel: ChannelName::new("beta"),
-                bound_to: None,
+                promotes_from: None,
                 after: vec![],
                 policy: None,
                 require: vec![],

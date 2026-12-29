@@ -1,6 +1,6 @@
 //! `timber prune [revision]`: each of the repository's cache entries
 //! removed once the keeping time its policy gives at a landed revision
-//! has passed since its push, thirty days unless `[cache] keep_days`
+//! has passed since its push, thirty days unless `[cache] expire_after`
 //! says otherwise, by default at the local branch's head, as of the
 //! host's clock
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). It
@@ -86,17 +86,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Pruned>) -> io::Result<()> {
         Err(not) => return render::not(out, "", not),
     };
     writeln!(out, "{} at {}", pruned.branch, pruned.revision)?;
-    let days = pruned.keeping.days;
-    writeln!(
-        out,
-        "cache entries are kept {days} {} from their push ({})",
-        if days == 1 { "day" } else { "days" },
-        if pruned.keeping.given {
-            "given"
-        } else {
-            "written"
-        }
-    )?;
+    render::kept(out, &pruned.keeping)?;
     if pruned.entries.is_empty() {
         writeln!(out, "the store holds no cache entry")?;
     }

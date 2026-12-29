@@ -97,7 +97,7 @@ fn stable_policy(rebuilt_by: &str) -> Required {
             ClaimKind::Rebuild,
             vec![named(rebuilt_by, &[ClaimKind::Rebuild])],
         )],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![gate(), builder()],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     }
@@ -481,7 +481,7 @@ fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renam
     use crate::moves::{appended, promoter, STUDIO};
     let of_beta = |id: &str| Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![promoter(id)],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     };
@@ -502,7 +502,7 @@ fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renam
             Audience::Channel(stable()),
             Required::Channel {
                 claims,
-                bound_to: Some(ChannelName::new("beta")),
+                promotes_from: Some(ChannelName::new("beta")),
                 promoted_by,
                 approvers,
             },
@@ -761,7 +761,7 @@ fn the_verified_version_names_the_components_tag() {
         Audience::Channel(web.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate(), builder()],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -1337,7 +1337,7 @@ fn stable_follows_publishes(world: &World) {
         Audience::Channel(stable()),
         Required::Channel {
             claims,
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate(), builder()],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -1476,7 +1476,7 @@ fn an_apply_counts_a_later_claim_by_the_head() {
     let later = landed_after(&at.world, &[rebuilder(), builder(), boxed.clone()]);
     let Required::Channel {
         mut claims,
-        bound_to,
+        promotes_from,
         promoted_by,
         approvers,
     } = stable_policy(REBUILD)
@@ -1489,7 +1489,7 @@ fn an_apply_counts_a_later_claim_by_the_head() {
         Audience::Channel(stable()),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers,
         },
@@ -1530,7 +1530,7 @@ fn an_apply_holds_a_soak_its_move_counted() {
             soak_time: Some(timber_seams::SoakTime::parse("1h").unwrap()),
             ..wanted(ClaimKind::Report, vec![by.clone()])
         }],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![gate(), builder()],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     };
@@ -1657,7 +1657,7 @@ fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
     // scripts chuck under.
     let Required::Channel {
         claims,
-        bound_to,
+        promotes_from,
         promoted_by,
         ..
     } = stable_policy(REBUILD)
@@ -1675,7 +1675,7 @@ fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
         Audience::Channel(stable()),
         Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers: Approvers::NoneNamed(vec![rotated]),
         },
@@ -1820,7 +1820,7 @@ fn the_policys_head_while_a_change_waits_counts_through_the_promoters_and_names_
         crate::world::naming(
             &Required::Channel {
                 claims: stable_policy(REBUILD).claims().to_vec(),
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![gate(), builder()],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -1936,7 +1936,7 @@ fn signed_policies_read_as_last_read_make_an_apply_unreadable() {
 
 /// The fakes as one binding whose bound store is `second`, a store of its
 /// own holding nothing.
-fn bound_to(world: &World, bound: &timber_fakes::FakeStore) -> Seams {
+fn promotes_from(world: &World, bound: &timber_fakes::FakeStore) -> Seams {
     let mut seams = world.fakes.seams();
     seams.store = Box::new(bound.clone());
     seams
@@ -1952,7 +1952,7 @@ fn the_head_recorded_in_first_is_judged_there_and_handed_over_naming_first() {
     } = applying_recorded_as("first");
     let bound = timber_fakes::FakeStore::named("second");
     let before = world.fakes.store.calls().len();
-    let answer = applied_over(&world, &bound_to(&world, &bound), &ask());
+    let answer = applied_over(&world, &promotes_from(&world, &bound), &ask());
     assert!(answer.is_ok(), "{answer:?}");
     assert!(
         world.fakes.store.calls()[before..]
@@ -1980,7 +1980,7 @@ fn the_head_recorded_in_first_is_judged_there_and_handed_over_naming_first() {
 fn the_heads_report_is_attached_in_first_alone() {
     let Applying { world, second, .. } = applying_recorded_as("first");
     let bound = timber_fakes::FakeStore::named("second");
-    let answer = applied_over(&world, &bound_to(&world, &bound), &ask()).unwrap();
+    let answer = applied_over(&world, &promotes_from(&world, &bound), &ask()).unwrap();
     let report = answer.report.expect("the apply was reported");
     assert!(
         reports_on(&world, &second)
@@ -2149,7 +2149,7 @@ fn stable_requires(world: &World, checks: &[&str]) {
         Audience::Channel(stable()),
         Required::Channel {
             claims: checks.iter().map(|c| required_check(c)).collect(),
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate(), builder()],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -3371,7 +3371,7 @@ fn claim_form_soaks_from_the_first_report_by_its_moment() {
                     soak_time: Some(timber_seams::SoakTime::parse("1h").unwrap()),
                     ..wanted(ClaimKind::Report, vec![deployer.clone()])
                 }],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![gate(), builder()],
                 approvers: Approvers::NoneNamed(vec![chuck()]),
             },
@@ -5121,7 +5121,7 @@ fn a_head_that_counts_no_more_after_the_yes_is_refused() {
     let approver_gone = || {
         let Required::Channel {
             claims,
-            bound_to,
+            promotes_from,
             promoted_by,
             ..
         } = stable_policy(REBUILD)
@@ -5132,7 +5132,7 @@ fn a_head_that_counts_no_more_after_the_yes_is_refused() {
             Audience::Channel(stable()),
             Required::Channel {
                 claims,
-                bound_to,
+                promotes_from,
                 promoted_by,
                 approvers: Approvers::NoneNamed(vec![crate::world::alice()]),
             },

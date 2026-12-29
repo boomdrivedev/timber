@@ -765,9 +765,9 @@ impl Checker<'_> {
             }
             claims.retain(shown);
         }
-        if let Some(bound_to) = self.listed.bound_channel() {
+        if let Some(promotes_from) = self.listed.bound_channel() {
             notes.add(format!(
-                "whether {bound_to}, which {} is bound to, held this version",
+                "whether {promotes_from}, which {} is bound to, held this version",
                 self.listed.channel
             ));
         }

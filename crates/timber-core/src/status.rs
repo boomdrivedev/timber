@@ -120,13 +120,15 @@ pub struct Shown {
 
 /// One installation that runs a version: its name, the time its target
 /// says it converged, which status shows as since when, and the moment of
-/// the apply that reported it, which orders the reports; each copied from
+/// the apply that reported it, `reported_at` in its JSON, which orders the
+/// reports; each copied from
 /// the installation's newest counted report, as the installations part
 /// reads it (a-follow-carries-where-the-publisher-runs-each-version).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RunsOn {
     pub installation: InstallationName,
     pub converged_at: String,
+    #[serde(rename = "reported_at", with = "timber_seams::utc_text")]
     pub at: u64,
 }
 
@@ -251,6 +253,7 @@ pub struct OverviewAsk {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Overview {
     pub branch: Branch,
+    #[serde(with = "timber_seams::utc_text")]
     pub asked_at: u64,
     #[serde(serialize_with = "one_answer")]
     pub channels: SeamResult<Channels>,
@@ -1080,12 +1083,12 @@ pub struct InstallationStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
 pub enum MovesOn {
-    /// It waits: its channel moves to what `bound_to` is at only when one
+    /// It waits: its channel moves to what `promotes_from` is at only when one
     /// of its approvers asks
     /// (an-environment-that-waits-converges-only-by-a-promotion); `at` is
     /// that channel's head as this status read it.
     Asking {
-        bound_to: ChannelName,
+        promotes_from: ChannelName,
         #[serde(serialize_with = "one_answer")]
         at: SeamResult<HeadAt>,
     },
@@ -1108,6 +1111,7 @@ pub struct Runs {
     pub version: Version,
     pub index: Digest,
     pub converged_at: String,
+    #[serde(rename = "reported_at", with = "timber_seams::utc_text")]
     pub at: u64,
     pub claim: Digest,
     pub signer: SignerId,
@@ -1437,7 +1441,7 @@ fn moves_on(
     listed: Option<&DeclaredChannel>,
 ) -> Option<MovesOn> {
     let listed = listed?;
-    match &listed.bound_to {
+    match &listed.promotes_from {
         Some(_) if !listed.after.is_empty() => Some(MovesOn::Reports {
             after: listed.after.clone(),
         }),
@@ -1448,7 +1452,7 @@ fn moves_on(
                 Some(listed) => listed.at.as_ref().map(head_at).map_err(SeamError::clone),
             };
             Some(MovesOn::Asking {
-                bound_to: to.clone(),
+                promotes_from: to.clone(),
                 at,
             })
         }
@@ -1526,6 +1530,7 @@ pub enum HeadAt {
 /// answer, ordered by owner and name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Repositories {
+    #[serde(with = "timber_seams::utc_text")]
     pub asked_at: u64,
     #[serde(serialize_with = "every_answer")]
     pub repositories: Vec<SeamResult<Row>>,

@@ -58,7 +58,9 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
     let answer: Value = serde_json::from_slice(&out).unwrap();
     // A proof that is refused whole judges no move.
     let told = answer["value"]["last"]["answer"].as_str();
-    let told = told.unwrap_or_else(|| text(&answer["answer"])).to_string();
+    let told = told
+        .unwrap_or_else(|| text(&answer["error"]["kind"]))
+        .to_string();
     (told, code)
 }
 

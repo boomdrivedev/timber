@@ -25,7 +25,7 @@ use timber_fakes::{DriveStoreOp, FakeDriveStore, FakeSigner, FakeStore, SignerOp
 use timber_seams::domain::KeyLine;
 use timber_seams::keys::{HeldHead, PrincipalKind, Standing};
 use timber_seams::{
-    channel_name, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
+    channel_name, utc, Act, Approvers, AskedOf, Asker, Audience, Branch, Cause, Chain, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, Digest, DriveStore, Envelope, Held,
     InstallationName, Member, Moved, NamedSigner, Outcome, OutputName, Policy, Promotion, Read,
     Report, Required, RequiredClaim, Revision, Satisfied, Seam, SeamError, SeamResult, Signature,
@@ -41,7 +41,7 @@ const GATE: &str = "gate";
 const REBUILD: &str = "rebuild";
 
 /// The moment every promotion here is asked at.
-const AT: u64 = 1_767_225_600;
+pub(crate) const AT: u64 = 1_767_225_600;
 
 fn named(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
     NamedSigner {
@@ -81,16 +81,16 @@ fn builder() -> NamedSigner {
 }
 
 /// `stable` requires a rebuild by the second signer, is bound to
-/// `bound_to` where it names one, is promoted by the gate and the host,
+/// `promotes_from` where it names one, is promoted by the gate and the host,
 /// and is asked for by `chuck`, the one member the policy lets claim a
 /// promotion.
-fn stable_policy(bound_to: Option<&str>) -> Required {
+fn stable_policy(promotes_from: Option<&str>) -> Required {
     Required::Channel {
         claims: vec![wanted(
             ClaimKind::Rebuild,
             vec![named(REBUILD, &[ClaimKind::Rebuild])],
         )],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![gate(), builder()],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     }
@@ -234,12 +234,12 @@ pub(crate) fn to(version: &str) -> To {
 }
 
 /// The person's move `ask` asks, signed by `chuck` and recorded.
-fn promoted(world: &World, ask: &PromoteAsk) -> SeamResult<Promoted> {
+pub(crate) fn promoted(world: &World, ask: &PromoteAsk) -> SeamResult<Promoted> {
     world.chuck_moves(ask)
 }
 
 /// The move `ask` asks, as the ask answers it, nothing signed.
-fn asked(world: &World, ask: &PromoteAsk) -> SeamResult<Asked> {
+pub(crate) fn asked(world: &World, ask: &PromoteAsk) -> SeamResult<Asked> {
     promote(&world.fakes.seams(), &world.history(), ask)
 }
 
@@ -674,7 +674,7 @@ fn a_channel_no_member_may_move_is_refused_before_the_version_is_read() {
         Audience::Channel(stable()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named("main", &[ClaimKind::Promotion])],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -760,7 +760,7 @@ fn a_signed_move_is_judged_at_the_landed_head_when_it_is_recorded() {
                 ClaimKind::Review,
                 vec![named("reviewer", &[ClaimKind::Review])],
             )],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate(), builder()],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -862,7 +862,7 @@ fn a_signed_move_of_a_channel_the_policy_no_longer_lists_is_absent() {
 fn given_stable(line: Vec<RequiredClaim>) -> Required {
     Required::Channel {
         claims: line,
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![gate(), builder()],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     }
@@ -1128,7 +1128,7 @@ fn a_channel_read_as_last_read_says_when_with_the_drive_stores_words_in_the_form
     assert_eq!(said, "fatal: unable to access");
     assert_eq!(
         serde_json::to_value(answer.as_ref().unwrap()).unwrap(),
-        json!({ "state": "empty", "read": { "kept": { "at": at, "said": said } } })
+        json!({ "state": "empty", "read": { "kept": { "read_at": utc(*at), "said": said } } })
     );
     assert_eq!(
         serde_json::to_value(Channel::Empty { read: Read::Source }).unwrap(),
@@ -1148,7 +1148,7 @@ fn a_channel_read_as_last_read_says_when_with_the_drive_stores_words_in_the_form
     let json = serde_json::to_value(channel(&world.fakes.drive_store, &stable()).unwrap()).unwrap();
     assert_eq!(json["state"], "at", "{json}");
     assert_eq!(json["head"]["to"]["version"], "0.2.0", "{json}");
-    assert!(json["read"]["kept"]["at"].is_u64(), "{json}");
+    assert!(json["read"]["kept"]["read_at"].is_string(), "{json}");
 }
 
 #[test]
@@ -1233,7 +1233,7 @@ fn after_first(reporters: Vec<NamedSigner>) -> Required {
                 asked_of: AskedOf::Every,
             },
         ],
-        bound_to: Some(ChannelName::new("stable")),
+        promotes_from: Some(ChannelName::new("stable")),
         promoted_by: vec![gate(), builder()],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     }
@@ -1488,7 +1488,7 @@ fn an_attached_persons_move_a_key_signed_refuses_the_walk_as_no_members_and_appe
         Audience::Channel(stable()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![gate(), builder()],
             approvers: Approvers::NoneNamed(vec![
                 world::chuck(),
@@ -2375,7 +2375,7 @@ fn an_accounts_drive_with_no_chain_and_an_unbound_store_walks_nothing() {
 /// `stable` requiring each of `checks` from `forge`, and nothing else.
 fn stable_requires_checks(world: &World, checks: &[&str]) {
     let Required::Channel {
-        bound_to,
+        promotes_from,
         promoted_by,
         approvers,
         ..
@@ -2387,7 +2387,7 @@ fn stable_requires_checks(world: &World, checks: &[&str]) {
         Audience::Channel(stable()),
         Required::Channel {
             claims: checks.iter().map(|c| required_check(c)).collect(),
-            bound_to,
+            promotes_from,
             promoted_by,
             approvers,
         },

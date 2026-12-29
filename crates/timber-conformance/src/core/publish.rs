@@ -1245,7 +1245,7 @@ fn channels_declared_or_not(world: &FakeWorld) {
         Audience::Channel(ChannelId::new(None, ChannelName::new(crate::world::STABLE))),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -1272,7 +1272,7 @@ fn channels_declared_or_not(world: &FakeWorld) {
         Ok(vec![PolicyChannel {
             component: ComponentName::new(REPOSITORY_COMPONENT),
             channel: ChannelName::new(crate::world::STABLE),
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             policy: Some(PromotionPolicy::Manual),
             require: vec![],
@@ -2053,7 +2053,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
         Audience::Channel(channel("beta")),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
         },
@@ -2063,7 +2063,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
         Audience::Channel(channel(crate::world::STABLE)),
         Required::Channel {
             claims: vec![required_of(ClaimKind::Review, None, "qa")],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::Named(vec![Team::new("@release")]),
         },
@@ -2085,7 +2085,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
         PolicyChannel {
             component: component.clone(),
             channel: ChannelName::new("beta"),
-            bound_to: None,
+            promotes_from: None,
             after: vec![],
             policy: Some(PromotionPolicy::Auto),
             require: vec![verdict.clone()],
@@ -2094,7 +2094,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
         PolicyChannel {
             component,
             channel: ChannelName::new(crate::world::STABLE),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             after: vec![],
             policy: Some(PromotionPolicy::Manual),
             require: vec![

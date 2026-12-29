@@ -154,7 +154,7 @@ its adapter.
 #### Scenario: As JSON
 
 - **WHEN** it runs with `--json` over a policy with two parts refused
-- **THEN** it prints one JSON document whose two refusals each say unreadable, with the entry's words
+- **THEN** it prints one JSON document whose two refusals each hold an `error` of the `kind` `unreadable`, with the entry's words
 
 ### Requirement: The task that runs timber check is the repository's own
 

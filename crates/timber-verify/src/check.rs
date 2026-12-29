@@ -831,17 +831,17 @@ pub fn moves_from(
 /// as last read serves, since a chain only grows, and one it holds none
 /// of holds nothing.
 pub fn held_by(bound: &dyn Bound, listed: &DeclaredChannel, index: &Digest) -> SeamResult<()> {
-    let Some(bound_to) = listed.bound_channel() else {
+    let Some(promotes_from) = listed.bound_channel() else {
         return Ok(());
     };
-    if bound.held(&bound_to, index)? {
+    if bound.held(&promotes_from, index)? {
         return Ok(());
     }
     Err(SeamError::refused(
         &Source::new(Seam::DriveStore, BOUND),
         Why::NeverHeld {
             channel: listed.channel.clone(),
-            bound_to,
+            promotes_from,
         },
         None,
     ))
@@ -1334,7 +1334,7 @@ impl Judging {
         required: &Required,
         asker: Asker,
     ) -> SeamResult<()> {
-        let is_bound = channel.bound_to.is_some();
+        let is_bound = channel.promotes_from.is_some();
         match asker {
             Asker::Person if is_bound => Ok(()),
             Asker::Ci | Asker::Person => {

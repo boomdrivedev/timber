@@ -361,7 +361,7 @@ pub struct PolicyInstallation {
 pub struct PolicyChannel {
     pub component: ComponentName,
     pub channel: ChannelName,
-    pub bound_to: Option<ChannelName>,
+    pub promotes_from: Option<ChannelName>,
     #[serde(default)]
     pub after: Vec<InstallationName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -428,7 +428,7 @@ impl DeclaredPolicy {
                 Ok(PolicyChannel {
                     component: declared.channel.component_name(),
                     channel: declared.channel.name.clone(),
-                    bound_to: declared.bound_to.clone(),
+                    promotes_from: declared.promotes_from.clone(),
                     after: declared.after.clone(),
                     policy: Some(declared.policy),
                     require: acceptance
@@ -550,20 +550,23 @@ pub struct CloudSync {
 }
 
 /// One failure of a store's sync: its own words, and when, in seconds
-/// since the Unix epoch.
+/// since the Unix epoch and `failed_at` in its JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncFailure {
     pub words: String,
+    #[serde(rename = "failed_at", with = "crate::utc_text")]
     pub at: u64,
 }
 
 /// The cloud's refusal of a store's push: the event refused, as the
 /// store's schema names it, the cloud's reason, and since when, in seconds
-/// since the Unix epoch, so it says how long the events have waited.
+/// since the Unix epoch and `refused_at` in its JSON, so it says how long
+/// the events have waited.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushRefusal {
     pub event: String,
     pub reason: String,
+    #[serde(rename = "refused_at", with = "crate::utc_text")]
     pub since: u64,
 }
 
@@ -1022,7 +1025,7 @@ mod tests {
     fn gate(claims: Vec<RequiredClaim>, approvers: Approvers) -> Required {
         Required::Channel {
             claims,
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers,
         }
@@ -1047,11 +1050,15 @@ mod tests {
         })
     }
 
-    fn declared(name: &str, policy: PromotionPolicy, bound_to: Option<&str>) -> DeclaredChannel {
+    fn declared(
+        name: &str,
+        policy: PromotionPolicy,
+        promotes_from: Option<&str>,
+    ) -> DeclaredChannel {
         DeclaredChannel {
             channel: lib(name),
             policy,
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             after: vec![],
             soak_time: None,
             prereleases: false,
@@ -1142,10 +1149,10 @@ mod tests {
             ]
         );
         let verdict = || recorded(ClaimKind::Verdict, Some("test"), None, "landing");
-        let channel = |name: &str, policy, bound_to: Option<&str>| PolicyChannel {
+        let channel = |name: &str, policy, promotes_from: Option<&str>| PolicyChannel {
             component: lib_.clone(),
             channel: ChannelName::new(name),
-            bound_to: bound_to.map(ChannelName::new),
+            promotes_from: promotes_from.map(ChannelName::new),
             after: vec![],
             policy: Some(policy),
             require: vec![verdict()],
@@ -1311,7 +1318,7 @@ mod tests {
         let before: PolicyChannel = serde_json::from_value(json!({
             "component": "lib",
             "channel": "stable",
-            "bound_to": "beta",
+            "promotes_from": "beta",
             "after": [],
         }))
         .unwrap();

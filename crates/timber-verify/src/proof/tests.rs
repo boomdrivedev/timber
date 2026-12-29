@@ -437,7 +437,7 @@ kinds = ["report"]
 
 [channels.shop.stable]
 policy = "auto"
-bound_to = "beta"
+promotes_from = "beta"
 require = [
   {{ kind = "report", installation = "staging", soak_time = "1h", signers = ["box"] }},
   {{ kind = "check", check = "cli:slow", signers = ["forge"] }},

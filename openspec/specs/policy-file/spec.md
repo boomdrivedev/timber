@@ -56,7 +56,7 @@ claims in the order the verdict reads them, each with its `kind`, its
 `check` where it is a verdict, and the `signers` by their names in
 `[signers]` (82). A channel's table SHALL hold such a list in
 `require` or leave it out, and MAY name `policy`, `approvers`,
-`bound_to`, `prereleases`, `followers_see`, `check_schedule` or
+`promotes_from`, `prereleases`, `followers_see`, `check_schedule` or
 `timezone` (83, 37, C.10). The acceptance and layout tables SHALL name no
 channel.
 
@@ -67,13 +67,13 @@ channel.
 
 #### Scenario: A bound channel
 
-- **WHEN** `[channels.next]` names `bound_to = "edge"` and `[channels.edge]` is declared
+- **WHEN** `[channels.next]` names `promotes_from = "edge"` and `[channels.edge]` is declared
 - **THEN** the policy for the channel `next` names `edge` as the channel it is bound to
 
 #### Scenario: Acceptance naming a channel
 
-- **WHEN** `[acceptance]` names `bound_to`
-- **THEN** the answer is unreadable, naming the file and the table
+- **WHEN** `[acceptance]` or `[layout]` names `promotes_from`
+- **THEN** the answer is unreadable, naming the file, the table and the key, and saying that only a channel is bound to another
 
 #### Scenario: A signer no table names
 
@@ -198,7 +198,7 @@ table and the form to use. The profile reads only each component's
 
 ### Requirement: A channel is bound within its component
 
-A `bound_to` SHALL name a channel of the same component that the table
+A `promotes_from` SHALL name a channel of the same component that the table
 in force lists, given, switched on, declared by hand or made by an
 installation; one that names a channel of no
 such kind SHALL be unreadable naming the table and the channel it names
@@ -208,17 +208,17 @@ the two never disagree (83).
 
 #### Scenario: A binding across components
 
-- **WHEN** `[channels.lib.next]` names `bound_to = "edge"`, and only `[channels.web.edge]` declares an `edge`
+- **WHEN** `[channels.lib.next]` names `promotes_from = "edge"`, and only `[channels.web.edge]` declares an `edge`
 - **THEN** the channels are unreadable, naming `[channels.lib.next]` and `edge`, and so is the policy for `next` of `lib`
 
 #### Scenario: A binding to a channel not declared
 
-- **WHEN** `[channels.next]` names `bound_to = "edge"` and neither the file nor the fragment declares an `edge` and no installation makes one
+- **WHEN** `[channels.next]` names `promotes_from = "edge"` and neither the file nor the fragment declares an `edge` and no installation makes one
 - **THEN** the channels are unreadable, naming `[channels.next]` and `edge`
 
 #### Scenario: A binding to a given channel
 
-- **WHEN** `[channels.next]` names `bound_to = "beta"` and the file writes no line under `beta`
+- **WHEN** `[channels.next]` names `promotes_from = "beta"` and the file writes no line under `beta`
 - **THEN** `next` is bound to the given `beta`
 
 ### Requirement: The profile lists the channels the file declares
@@ -233,7 +233,7 @@ component.
 
 #### Scenario: Two components' channels
 
-- **WHEN** the file declares `lib` and `web`, `[channels.lib.next]` names `bound_to = "beta"` and `policy = "manual"`, and `[channels.web.edge]` names `policy = "auto"`
+- **WHEN** the file declares `lib` and `web`, `[channels.lib.next]` names `promotes_from = "beta"` and `policy = "manual"`, and `[channels.web.edge]` names `policy = "auto"`
 - **THEN** the channels answer `beta` of `lib` and of `web` auto, `edge` of `web` auto, `next` of `lib` manual and bound to `beta`, and `stable` of each manual and bound to its `beta`, in that order
 
 #### Scenario: No channel declared
@@ -250,7 +250,7 @@ component.
 
 A channel's table in force SHALL name its promotion policy in `policy`,
 `auto` or `manual`, and be read as `auto` where it writes none, as an
-installation's is; and SHALL be bound where it names `bound_to`
+installation's is; and SHALL be bound where it names `promotes_from`
 (`every-tools-policy-spells-a-gate-with-require-policy-and-approvers`,
 37, 131). Any other `policy` word SHALL be unreadable naming the table
 and the word.
@@ -267,12 +267,12 @@ and the word.
 
 #### Scenario: A manual channel bound to another
 
-- **WHEN** `[channels.next]` names `policy = "manual"` and `bound_to = "beta"`
+- **WHEN** `[channels.next]` names `policy = "manual"` and `promotes_from = "beta"`
 - **THEN** `next` is listed manual and bound to `beta`
 
 #### Scenario: An auto channel bound to another
 
-- **WHEN** `[channels.next]` names `bound_to = "beta"` and no `policy`
+- **WHEN** `[channels.next]` names `promotes_from = "beta"` and no `policy`
 - **THEN** `next` is listed auto and bound to `beta`
 
 #### Scenario: A policy word there is not
@@ -306,7 +306,7 @@ since such a channel takes no version from a publish of its own choosing
 
 #### Scenario: prereleases on a bound auto channel
 
-- **WHEN** `[channels.next]` names `bound_to = "beta"`, `policy = "auto"` and `prereleases = true`
+- **WHEN** `[channels.next]` names `promotes_from = "beta"`, `policy = "auto"` and `prereleases = true`
 - **THEN** the channels are unreadable naming `[channels.next]` and `prereleases`
 
 ### Requirement: approvers names who may ask
@@ -360,7 +360,7 @@ component, as `[channels.<name>]` where no component is declared and
 
 #### Scenario: A line that restates how a given moves
 
-- **WHEN** `[channels.stable]` names `policy = "manual"`, `bound_to = "beta"` and a `require`
+- **WHEN** `[channels.stable]` names `policy = "manual"`, `promotes_from = "beta"` and a `require`
 - **THEN** `stable` is listed manual and bound to `beta`, and its policy requires the line's claims
 
 #### Scenario: A fragment that does not parse
@@ -473,7 +473,7 @@ by the channel an `after` makes, of the installations it names (C.10,
 The profile SHALL list a channel an installation's `after` makes as
 bound to the channel the installations it names follow, coming after
 those installations, in the order `after` names them (131, C.10). A
-channel bound by `bound_to`, or by a manual installation, SHALL come
+channel bound by `promotes_from`, or by a manual installation, SHALL come
 after none.
 
 #### Scenario: eu after us
@@ -592,7 +592,7 @@ ruled at boomdrivedev/blueprints 088430c).
 
 A key the repository writes SHALL replace the fragment's key alone. The
 fragment's `prereleases` SHALL be left out where the repository's
-`policy` makes the channel manual or its `bound_to` binds it, unless the
+`policy` makes the channel manual or its `promotes_from` binds it, unless the
 repository writes its own `prereleases` (C.10).
 
 #### Scenario: stable made to move on each publish
@@ -607,7 +607,7 @@ repository writes its own `prereleases` (C.10).
 
 #### Scenario: A given that takes prereleases, bound by the repository
 
-- **WHEN** the fragment holds `canary`, auto with `prereleases = true`, and `[channels.canary]` names `bound_to = "beta"`
+- **WHEN** the fragment holds `canary`, auto with `prereleases = true`, and `[channels.canary]` names `promotes_from = "beta"`
 - **THEN** `canary` is listed auto and bound to `beta`, and the channels are read
 
 ### Requirement: A fragment that cannot be read makes every answer unreadable
@@ -623,14 +623,15 @@ shipped fragment SHALL parse (C.10).
 
 ### Requirement: The keeping time is read from `[cache]`, given thirty days
 
-The profile SHALL answer the keeping time from `keep_days` under the
-file's `[cache]` table, a whole number of days from 0, as written; and
-where the file writes none, or the revision holds no file, the
-fragment's `[cache] keep_days = 30`, as given (145, C.10).
+The profile SHALL answer the keeping time from `expire_after` under the
+file's `[cache]` table, a length of time of `"0s"` or more, as written;
+and where the file writes none, or the revision holds no file, the
+fragment's `[cache] expire_after = "30d"`, as given (145, C.10,
+`a-length-of-time-is-a-whole-number-and-one-unit`).
 
 #### Scenario: A time written
 
-- **WHEN** the file at the revision holds `[cache]` with `keep_days = 14`
+- **WHEN** the file at the revision holds `[cache]` with `expire_after = "14d"`
 - **THEN** the profile answers fourteen days, written
 
 #### Scenario: No time written
@@ -640,14 +641,20 @@ fragment's `[cache] keep_days = 30`, as given (145, C.10).
 
 #### Scenario: A time of none
 
-- **WHEN** the file writes `keep_days = 0`
-- **THEN** the profile answers zero days, written
+- **WHEN** the file writes `expire_after = "0s"`
+- **THEN** the profile answers no time at all, written
+
+#### Scenario: A time shorter than a day
+
+- **WHEN** the file writes `expire_after = "36h"`
+- **THEN** the profile answers 129600 seconds, written
 
 ### Requirement: A `[cache]` table outside its form is unreadable
 
-A key under `[cache]` other than `keep_days`, and a `keep_days` that is
-no whole number from 0, SHALL make the keeping time unreadable naming
-the key and the file (58, C.10).
+A key under `[cache]` other than `expire_after`, and an `expire_after`
+that is no length of time, SHALL make the keeping time unreadable naming
+the key and the file, with what to write in place of the value (58,
+C.10).
 
 #### Scenario: Another key
 
@@ -656,8 +663,8 @@ the key and the file (58, C.10).
 
 #### Scenario: A time of another form
 
-- **WHEN** the file writes `keep_days = "14d"`, or `keep_days = -1`
-- **THEN** the keeping time is unreadable naming `keep_days`
+- **WHEN** the file writes `expire_after = "1d12h"`, or `expire_after = 30`
+- **THEN** the keeping time is unreadable naming `expire_after`, the first with `36h` to write, and the second saying that `30` has no unit
 
 ### Requirement: The profile answers the repository's declarations
 
@@ -1060,7 +1067,7 @@ the table (C.10).
 
 #### Scenario: A line that restates prod's binding
 
-- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `bound_to = "stable"`, `policy = "manual"` and a `require`
+- **WHEN** the manual installation `prod` names `stable`, and `[channels.prod]` names `promotes_from = "stable"`, `policy = "manual"` and a `require`
 - **THEN** `prod` is listed manual and bound to `stable`, and its policy requires the line's claims
 
 #### Scenario: A line that makes prod auto
@@ -1421,7 +1428,7 @@ SHALL be asked of the package's artifact.
 
 #### Scenario: `[upstream]` naming a channel
 
-- **WHEN** `[upstream]` names `bound_to`
+- **WHEN** `[upstream]` names `promotes_from`
 - **THEN** the answer is unreadable, naming the file and the table
 
 ### Requirement: The given policy for upstream packages requires a fetch
@@ -1608,18 +1615,29 @@ installation with that soak time, by the signers it names.
 - **WHEN** `[acceptance]` requires `{ kind = "report", installation = "staging", soak_time = "48h", signers = ["deployer"] }`
 - **THEN** the policy file is unreadable naming `[acceptance]`
 
-### Requirement: A soak time is a whole number of minutes, hours or days
+### Requirement: A soak time is a whole number and one unit
 
-A `soak_time` SHALL be text of a whole number from 1 and `m`, `h` or
-`d`, such as `"30m"`, `"48h"` or `"2d"`, a day 24 hours, matching
-`^[1-9][0-9]*[mhd]$`, the form the cloud's version 4 of timber's store
-checks too; the profile SHALL answer it as written. Any other value
-SHALL be unreadable naming the table and the value (58).
+A `soak_time` SHALL be a length of time: text of a whole number and one
+of `s`, `m`, `h`, `d` and `w`, of `"1s"` or more, with no greatest time
+of its own (`a-length-of-time-is-a-whole-number-and-one-unit`). The
+profile SHALL answer it as written. Any other value SHALL be unreadable
+naming the table, the key and the value, with what to write in its place
+(58).
 
 #### Scenario: Two days
 
 - **WHEN** a soak names `soak_time = "2d"`
 - **THEN** the policy answers the soak time `2d`, which is 172800 seconds
+
+#### Scenario: A week and ninety seconds
+
+- **WHEN** one soak names `soak_time = "1w"` and another `soak_time = "90s"`
+- **THEN** the policy answers `1w`, which is 604800 seconds, and `90s`, which is 90
+
+#### Scenario: A soak time of two parts
+
+- **WHEN** a soak names `soak_time = "1h30m"`
+- **THEN** the policy file is unreadable naming the table, `soak_time` and `1h30m`, with `90m` to write
 
 #### Scenario: A soak time of no unit
 
@@ -1629,7 +1647,7 @@ SHALL be unreadable naming the table and the value (58).
 #### Scenario: A soak time of zero
 
 - **WHEN** a soak names `soak_time = "0h"`
-- **THEN** the policy file is unreadable naming the table and `0h`
+- **THEN** the policy file is unreadable naming the table and `0h`, and the least time, `1s`
 
 ### Requirement: A suite's or a soak's installation is one of the channel's component
 
@@ -1775,10 +1793,9 @@ serves its promotions and its agents' acts
 
 ### Requirement: An `access` is one hour or less, carried as written
 
-An `access` SHALL be text in the form of a soak's `soak_time`
-(`a-soak-names-an-installation-and-a-duration-in-timber-and-weir`): a
-whole number from 1 with no leading zero, then `m` or `h`, naming at
-most one hour, since a yes grants temporary access for at most one hour
+An `access` SHALL be a length of time in whole minutes, from `"1m"` to
+`"1h"` (`a-length-of-time-is-a-whole-number-and-one-unit`), since a yes
+grants temporary access for at most one hour
 (`a-yes-grants-temporary-access-for-one-task`). The profile SHALL carry
 it as written, and answer none where it is unwritten, which reads as one
 hour.
@@ -1811,17 +1828,32 @@ hour.
 #### Scenario: A day
 
 - **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "1d"`
-- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying an access is a whole number and `m` or `h`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying a yes grants temporary access for at most one hour
 
 #### Scenario: A number
 
 - **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = 60`
-- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying an access is a whole number and `m` or `h`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`, saying that `60` has no unit
 
 #### Scenario: No time
 
 - **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "0m"`
-- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `access` and the least time, `1m`
+
+#### Scenario: Seconds that are whole minutes
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "120s"`
+- **THEN** installations answers `prod` with the access `120s`, as written, which is two minutes
+
+#### Scenario: Seconds that are not whole minutes
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "90s"`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]`, `access` and `90s`, saying that an access is in whole minutes, with `1m` or `2m` to write
+
+#### Scenario: A text that means seconds that are not whole minutes
+
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `access = "1m30s"`, or `access = 90`
+- **THEN** the channels and the installations are unreadable naming `access` and what was written, with `1m` or `2m` to write
 
 ### Requirement: Rules for agents' acts outside their form are unreadable
 
@@ -2446,7 +2478,7 @@ key. One answer SHALL name every such key, in the file's tables by name
 
 #### Scenario: Two keys in two tables
 
-- **WHEN** `[version]` names `prefx` and `[cache]` names `keep_day`
+- **WHEN** `[version]` names `prefx` and `[cache]` names `expire_aftr`
 - **THEN** one answer names both keys, each with its table and its closest key
 
 #### Scenario: A table that is misspelled
@@ -2517,7 +2549,7 @@ timber reads only to refuse SHALL never be named as one to write.
 #### Scenario: No close key
 
 - **WHEN** `[cache]` names `colour`
-- **THEN** the words name `[cache]` and `colour`, and say that the table holds `keep_days`
+- **THEN** the words name `[cache]` and `colour`, and say that the table holds `expire_after`
 
 #### Scenario: A key close to one read only to refuse it
 
@@ -2549,8 +2581,8 @@ force and at an older one alike.
 
 #### Scenario: Acceptance bound to a channel
 
-- **WHEN** `[acceptance]` names `bound_to = "beta"`
-- **THEN** the answer says that only a channel is bound to another, and does not say that timber does not know `bound_to`
+- **WHEN** `[acceptance]` names `promotes_from = "beta"`
+- **THEN** the answer says that only a channel is bound to another, and does not say that timber does not know `promotes_from`
 
 #### Scenario: A component's table that the file does not declare
 
@@ -2604,7 +2636,7 @@ both
 
 #### Scenario: Each night in New York
 
-- **WHEN** `[channels.live]` names `bound_to = "beta"`, `check_schedule = "0 2 * * *"` and `timezone = "America/New_York"`, and requires `shop:load-test`
+- **WHEN** `[channels.live]` names `promotes_from = "beta"`, `check_schedule = "0 2 * * *"` and `timezone = "America/New_York"`, and requires `shop:load-test`
 - **THEN** the file is read, and `live` is listed bound to `beta`
 
 #### Scenario: A given channel
@@ -2654,12 +2686,12 @@ auto or manual.
 
 #### Scenario: An auto channel bound to none
 
-- **WHEN** `[channels.edge]` names `policy = "auto"` and `check_schedule = "0 2 * * *"`, and no `bound_to`
+- **WHEN** `[channels.edge]` names `policy = "auto"` and `check_schedule = "0 2 * * *"`, and no `promotes_from`
 - **THEN** the channels are unreadable naming `[channels.edge]` and `check_schedule`, and saying that `edge` promotes from no other channel
 
 #### Scenario: A manual channel bound to none
 
-- **WHEN** `[channels.edge]` names `policy = "manual"` and `check_schedule = "0 2 * * *"`, and no `bound_to`
+- **WHEN** `[channels.edge]` names `policy = "manual"` and `check_schedule = "0 2 * * *"`, and no `promotes_from`
 - **THEN** the channels are unreadable naming `[channels.edge]` and `check_schedule`
 
 ### Requirement: A schedule changes nothing of how a channel moves
@@ -2827,3 +2859,14 @@ as `<principal id>@<root>`.
 
 - **WHEN** `[signers.chuck]` names `passkey = "mbr_7Q2@acme"`
 - **THEN** the policy is unreadable naming `[signers.chuck]` and `passkey`, and saying how a person is listed
+
+### Requirement: What the refusal of a length of time says to write is taken
+
+Each value that the refusal of a `soak_time` or of an `access` tells a
+person to write SHALL be one that the same key takes
+(`a-length-of-time-is-a-whole-number-and-one-unit`).
+
+#### Scenario: Each value told
+
+- **WHEN** a `soak_time` or an `access` is refused, and each value that the refusal gives to write is written in its place
+- **THEN** each reads

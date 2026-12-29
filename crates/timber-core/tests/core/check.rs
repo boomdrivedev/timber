@@ -76,7 +76,7 @@ pub(crate) fn channel(claims: Vec<RequiredClaim>) -> Required {
     let main = named("main", &[ClaimKind::Promotion], &[]);
     Required::Channel {
         claims,
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![main.clone()],
         approvers: Approvers::NoneNamed(vec![main]),
     }
@@ -937,7 +937,7 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
         Audience::Channel(lib_beta()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -950,7 +950,7 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
         Audience::Channel(lib_stable.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: Some(lib_beta().name),
+            promotes_from: Some(lib_beta().name),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -1978,17 +1978,17 @@ fn claims_that_cannot_be_read_are_unreadable_naming_the_digest() {
 // Requirement: A move's signer is one the channel's policy names for its
 // kind
 
-/// `name` of `lib`, of `policy`, bound to `bound_to` where it names one,
+/// `name` of `lib`, of `policy`, bound to `promotes_from` where it names one,
 /// coming after no installation and taking no prerelease.
 pub(crate) fn declared(
     name: &str,
     policy: PromotionPolicy,
-    bound_to: Option<&str>,
+    promotes_from: Option<&str>,
 ) -> DeclaredChannel {
     DeclaredChannel {
         channel: ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new(name)),
         policy,
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         after: vec![],
         soak_time: None,
         prereleases: false,
@@ -2118,7 +2118,7 @@ proptest! {
     ) {
         let required = |approvers: Approvers, require: Vec<RequiredClaim>| Required::Channel {
             claims: require,
-            bound_to: None,
+            promotes_from: None,
             promoted_by: movers(promoters),
             approvers,
         };
@@ -2143,7 +2143,7 @@ proptest! {
                     Some(Cause::Reports(_)) => !after.is_empty(),
                     Some(Cause::Requirements(_)) => {
                         channel.policy == PromotionPolicy::Auto
-                            && channel.bound_to.is_some()
+                            && channel.promotes_from.is_some()
                             && (after.is_empty() || channel.soak_time.is_some())
                     }
                     None => false,
@@ -2420,7 +2420,7 @@ fn stable_of(policy: PromotionPolicy) -> (DeclaredChannel, Required) {
         declared("stable", policy, Some("beta")),
         Required::Channel {
             claims: vec![],
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![named("ci", &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -2535,7 +2535,7 @@ fn held_by_stable(held: &Holding, version: &str) -> SeamResult<()> {
 fn never_held() -> Why {
     Why::NeverHeld {
         channel: stable(),
-        bound_to: lib_beta(),
+        promotes_from: lib_beta(),
     }
 }
 
@@ -3199,7 +3199,7 @@ fn named_result_is_read_from_the_versions_landing() {
     let host = named(HOST, &[ClaimKind::Provenance, ClaimKind::Promotion], &[]);
     let by_host = Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![host.clone()],
         approvers: Approvers::NoneNamed(vec![host]),
     };
@@ -3744,7 +3744,7 @@ fn the_policys_move_on_requirements_fits_an_auto_channel_bound_to_another() {
     let stable = declared("stable", PromotionPolicy::Auto, Some("beta"));
     let required = Required::Channel {
         claims: vec![],
-        bound_to: Some(ChannelName::new("beta")),
+        promotes_from: Some(ChannelName::new("beta")),
         promoted_by: movers(0b0001),
         approvers: Approvers::NoneNamed(vec![]),
     };
@@ -4033,7 +4033,7 @@ fn beta_moved_stating(
         Audience::Channel(beta.clone()),
         Required::Channel {
             claims: vec![review],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -4169,7 +4169,7 @@ fn a_signed_move_whose_claim_names_another_revision_is_not_recorded() {
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
             approvers: Approvers::NoneNamed(vec![chuck()]),
         },
@@ -4761,7 +4761,7 @@ fn person_asks(world: &World) -> SeamResult<timber_core::Asked> {
     let kinds = [ClaimKind::Provenance, ClaimKind::Promotion];
     let required = Required::Channel {
         claims: vec![],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![named(HOST, &kinds, &[])],
         approvers: Approvers::NoneNamed(vec![chuck()]),
     };

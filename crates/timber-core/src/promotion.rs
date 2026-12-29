@@ -37,8 +37,9 @@ use std::ops::Deref;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::{Serialize, Serializer};
+use serde_json::{json, Value};
 use timber_seams::{
-    channel_name, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
+    channel_name, utc, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Executor,
     Moved, Publish, Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
     Signature, SignerId, Source, Unbuilt, UnknownKey, Version, Why, IN_TOTO,
@@ -112,6 +113,7 @@ pub enum Asked {
         from: Option<Moved>,
         predecessor: Option<Digest>,
         policy: Satisfied,
+        #[serde(serialize_with = "one_promotion")]
         promotion: Promotion,
         statement: Statement,
         signs: String,
@@ -273,7 +275,9 @@ pub enum Channel {
         read: Read,
     },
     At {
+        #[serde(serialize_with = "one_promotion")]
         head: AskedMove,
+        #[serde(serialize_with = "each_promotion")]
         chain: Vec<(Digest, AskedMove)>,
         read: Read,
     },
@@ -327,6 +331,61 @@ fn one_answer<S: Serializer>(
 /// Why, in the one form every surface renders.
 fn one_refusal<S: Serializer>(why: &SeamError, serializer: S) -> Result<S::Ok, S::Error> {
     answer_json::<()>(&Err(why.clone())).serialize(serializer)
+}
+
+/// A move as an answer shows it: the claim's body with its moment `at` as
+/// text in UTC under `moved_at` in its place, and beside it who asked where
+/// the move names that.
+fn one_promotion<P, S>(promotion: &P, serializer: S) -> Result<S::Ok, S::Error>
+where
+    P: Serialize + Moment,
+    S: Serializer,
+{
+    promotion_json(promotion).serialize(serializer)
+}
+
+fn promotion_json<P: Serialize + Moment>(promotion: &P) -> Value {
+    timed(json!(promotion), "moved_at", promotion.moment())
+}
+
+/// What an answer shows as a move, by the moment it was made.
+trait Moment {
+    fn moment(&self) -> u64;
+}
+
+impl Moment for Promotion {
+    fn moment(&self) -> u64 {
+        self.at
+    }
+}
+
+impl Moment for AskedMove {
+    fn moment(&self) -> u64 {
+        self.promotion.at
+    }
+}
+
+/// Each promotion of a chain beside its claim's digest.
+fn each_promotion<S: Serializer>(
+    chain: &[(Digest, AskedMove)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        chain
+            .iter()
+            .map(|(claim, promotion)| (claim, promotion_json(promotion))),
+    )
+}
+
+/// `body`, a claim's body as JSON, as an answer shows it: its own moment
+/// `at` taken out, and `at` given as text in UTC under `name`, which says
+/// what happened then (a-recorded-time-is-rfc-3339-in-a-field-named-at).
+pub(crate) fn timed(mut body: Value, name: &str, at: u64) -> Value {
+    if let Value::Object(members) = &mut body {
+        members.remove("at");
+        members.insert(name.into(), Value::String(utc(at)));
+    }
+    body
 }
 
 fn drive_store_source() -> Source {

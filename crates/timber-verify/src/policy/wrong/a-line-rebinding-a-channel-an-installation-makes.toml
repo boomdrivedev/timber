@@ -4,4 +4,4 @@ channel = "stable"
 policy = "manual"
 
 [channels.prod]
-bound_to = "beta"
+promotes_from = "beta"

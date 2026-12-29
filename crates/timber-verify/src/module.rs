@@ -164,7 +164,7 @@ mod tests {
 
     use super::*;
     use crate::events::{self as store, v1, v2};
-    use crate::export::{chain_of, Document, Event, HEADS_DOMAIN};
+    use crate::export::{chain_of, document_text, Document, Event, HEADS_DOMAIN};
     use crate::profiles::signer::host_key::{pae, NAMESPACE};
 
     /// The moment of the check: 2026-12-03T12:34:56Z.
@@ -309,7 +309,7 @@ mod tests {
                 signed_head(&origin, *size, root, *seed)
             })
             .collect();
-        serde_json::to_string_pretty(&document).unwrap()
+        document_text(&document)
     }
 
     /// timber's store: a promotion signed by ops at event 2, of 3, its
@@ -451,14 +451,41 @@ mod tests {
             AT_MOMENT,
         ));
         let unread = &json["value"]["stores"][1];
-        assert_eq!(unread["answer"], "unreadable", "{json}");
+        assert_eq!(unread["error"]["kind"], "unreadable", "{json}");
         assert_eq!(
-            unread["unreadable"]["source"],
+            unread["error"]["source"],
             json!({ "seam": "host", "profile": "timber_d1.json" }),
             "{json}"
         );
         assert_eq!(
-            unread["unreadable"]["what"], "the export's document timber_d1.json",
+            unread["error"]["what"], "the export's document timber_d1.json",
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn format_later_beside_one_that_reads() {
+        let later = r#"{"format": "boomdrive-export/2", "store": "timber_d1", "anchors": []}"#;
+        let json = answer(&verify(
+            &export(&[("timber_d1.json", later.into()), ("boom_d1.json", boom())]),
+            &trust(None),
+            AT_MOMENT,
+        ));
+        assert_eq!(json["answer"], "ok", "{json}");
+        assert_eq!(json["value"]["holds"], false, "{json}");
+        let stores = json["value"]["stores"].as_array().unwrap();
+        assert_eq!(stores[0]["value"]["store"], "boom_d1", "{json}");
+        assert_eq!(stores[0]["value"]["holds"], true, "{json}");
+        let unread = &stores[1]["error"];
+        assert_eq!(unread["kind"], "unreadable", "{json}");
+        assert_eq!(
+            unread["what"], "the export's document timber_d1.json",
+            "{json}"
+        );
+        assert_eq!(
+            unread["said"],
+            "its format is `boomdrive-export/2`, and this timber reads `boomdrive-export/1`: \
+             check the export with a newer timber",
             "{json}"
         );
     }
@@ -485,10 +512,10 @@ mod tests {
     /// What an unreadable answer names, and its source's profile.
     fn unread(text: &str) -> (String, String) {
         let json = answer(text);
-        assert_eq!(json["answer"], "unreadable", "{json}");
+        assert_eq!(json["error"]["kind"], "unreadable", "{json}");
         (
-            json["unreadable"]["what"].as_str().unwrap().to_string(),
-            json["unreadable"]["source"]["profile"]
+            json["error"]["what"].as_str().unwrap().to_string(),
+            json["error"]["source"]["profile"]
                 .as_str()
                 .unwrap()
                 .to_string(),
@@ -518,9 +545,9 @@ mod tests {
     #[test]
     fn export_with_no_document_is_absent() {
         let json = answer(&verify("{}", &trust(None), AT_MOMENT));
-        assert_eq!(json["answer"], "absent", "{json}");
-        assert_eq!(json["absent"]["what"], "document of the export", "{json}");
-        assert_eq!(json["absent"]["source"]["profile"], "export", "{json}");
+        assert_eq!(json["error"]["kind"], "absent", "{json}");
+        assert_eq!(json["error"]["what"], "document of the export", "{json}");
+        assert_eq!(json["error"]["source"]["profile"], "export", "{json}");
     }
 
     #[test]
@@ -607,9 +634,9 @@ mod tests {
     fn records_that_read_are_checked() {
         for sigstore in ["", TRUSTED] {
             let json = answer(&moves(NO_RECORDS, sigstore, AT_MOMENT));
-            assert_eq!(json["answer"], "absent", "{json}");
+            assert_eq!(json["error"]["kind"], "absent", "{json}");
             assert_eq!(
-                json["absent"]["what"], "the policy records of acme/shop on main",
+                json["error"]["what"], "the policy records of acme/shop on main",
                 "{json}"
             );
         }

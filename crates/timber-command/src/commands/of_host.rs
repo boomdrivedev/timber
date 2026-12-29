@@ -532,7 +532,7 @@ pub(crate) mod tests {
             assert_eq!(again["value"]["written"], false, "{again}");
             assert_eq!(again["value"]["entry"], 3, "{again}");
             let refused = gave(&host, tools_head("rollway", 2, None));
-            assert_eq!(refused["answer"], "refused", "{refused}");
+            assert_eq!(refused["error"]["kind"], "refused", "{refused}");
             let last = json!({ "entry": 3, "size": 1, "root": root });
             assert_eq!(refused["last"], last, "{refused}");
             let warning = refused["warning"].as_str().unwrap();
@@ -581,7 +581,7 @@ pub(crate) mod tests {
                 ..Host::of_state(&at.join("state"))
             };
             let answer = gave(&host, tools_head("rollway", 1, None));
-            assert_eq!(answer["answer"], "absent", "{answer}");
+            assert_eq!(answer["error"]["kind"], "absent", "{answer}");
             assert!(answer.to_string().contains("timber init"), "{answer}");
             assert_eq!(answer.get("warning"), None, "{answer}");
             assert!(!at.join("data/timber/ledger").exists());
@@ -595,11 +595,11 @@ pub(crate) mod tests {
             let mut wrong = tools_head("rollway", 1, None);
             wrong["host"] = json!("hst-0");
             let answer = gave(&host, wrong);
-            assert_eq!(answer["answer"], "unreadable", "{answer}");
+            assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
             assert!(answer.to_string().contains("host"), "{answer}");
             crate::profiles::domain::tests::attach(&host.accounts().unwrap());
             let answer = gave(&host, tools_head("rollway", 1, None));
-            assert_eq!(answer["answer"], "refused", "{answer}");
+            assert_eq!(answer["error"]["kind"], "refused", "{answer}");
             let warning = answer["warning"].as_str().unwrap();
             assert!(warning.contains("after its attach"), "{warning}");
             assert_eq!(host.ledger().entries().unwrap().len(), 2);
@@ -669,7 +669,7 @@ pub(crate) mod tests {
             of.append(Some(&one.head()), &event).unwrap();
             for about in [AboutHost::Ledger, AboutHost::SigningKey] {
                 let answer = answered(Ok(about), &of);
-                assert_eq!(answer["answer"], "unreadable", "{answer}");
+                assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
                 let words = answer.to_string();
                 assert!(words.contains("entry 2"), "{words}");
                 assert!(words.contains("by no standing owner key"), "{words}");
@@ -941,9 +941,9 @@ pub(crate) mod tests {
         let at = tempfile::TempDir::new().unwrap();
         for about in [AboutHost::Ledger, AboutHost::SigningKey] {
             let answer = answered(Ok(about), &ledger(at.path()));
-            assert_eq!(answer["answer"], "absent", "{answer}");
+            assert_eq!(answer["error"]["kind"], "absent", "{answer}");
             assert_eq!(answer["version"], 1, "{answer}");
-            let what = answer["absent"]["what"].as_str().unwrap();
+            let what = answer["error"]["what"].as_str().unwrap();
             assert!(what.contains("timber init --key"), "{what}");
         }
         assert!(!at.path().join("ledger").exists());
@@ -963,7 +963,7 @@ pub(crate) mod tests {
             // The first question opens the store, which makes its files again.
             for about in [AboutHost::Ledger, AboutHost::SigningKey, AboutHost::Ledger] {
                 let answer = answered(Ok(about), &ledger(&at));
-                assert_eq!(answer["answer"], "unreadable", "{answer}");
+                assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
                 assert!(answer.to_string().contains("holds no entry"), "{answer}");
             }
         });
@@ -976,7 +976,7 @@ pub(crate) mod tests {
         std::fs::write(at.path().join("ledger"), "a file in the folder's place").unwrap();
         for about in [AboutHost::Ledger, AboutHost::SigningKey] {
             let answer = answered(Ok(about), &ledger(at.path()));
-            assert_eq!(answer["answer"], "unreadable", "{answer}");
+            assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
         }
     }
 
@@ -987,7 +987,7 @@ pub(crate) mod tests {
         let at = tempfile::TempDir::new().unwrap();
         for about in [AboutHost::Ledger, AboutHost::SigningKey] {
             let answer = answered(Ok(about), &LocalLedger::under(None, at.path()));
-            assert_eq!(answer["answer"], "unreadable", "{answer}");
+            assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
         }
     }
 

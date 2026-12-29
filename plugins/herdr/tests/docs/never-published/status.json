@@ -1,11 +1,13 @@
 {
   "answer": "ok",
   "value": {
-    "asked_at": 1793000100,
+    "asked_at": "2026-10-26T07:35:00Z",
     "repositories": [
       {
-        "answer": "unreadable",
-        "unreadable": {
+        "error": {
+          "kind": "unreadable",
+          "message": "the host (/scratch/gadget/repo) could not read the checkout of agentplot/gadget at /scratch/gadget/repo\nfailed to resolve path '/scratch/gadget/repo': No such file or directory",
+          "next": [],
           "source": {
             "seam": "host",
             "profile": "/scratch/gadget/repo"

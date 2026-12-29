@@ -60,7 +60,7 @@ fn follows_publishes(world: &World, channel: &ChannelId) {
         Audience::Channel(channel.clone()),
         Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![promoter(STUDIO), host()],
             approvers: Approvers::NoneNamed(vec![world::chuck()]),
         },
@@ -430,7 +430,7 @@ fn a_move_to_what_only_an_uncounted_move_took_the_bound_channel_to_is_refused() 
     let Two { world, second, .. } = keyed();
     let bound = Required::Channel {
         claims: vec![],
-        bound_to: Some(ChannelName::new("beta")),
+        promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     };
@@ -464,7 +464,7 @@ fn a_move_on_requirements_passes_over_what_no_counted_move_took_the_bound_channe
     } = keyed();
     let bound = Required::Channel {
         claims: vec![],
-        bound_to: Some(ChannelName::new("beta")),
+        promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     };
@@ -503,7 +503,7 @@ fn a_move_on_requirements_is_made_anew_over_a_head_that_does_not_count() {
     let Two { world, second, .. } = keyed();
     let bound = Required::Channel {
         claims: vec![],
-        bound_to: Some(ChannelName::new("beta")),
+        promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     };
@@ -536,7 +536,7 @@ fn a_move_on_requirements_is_made_anew_over_a_head_that_does_not_count() {
 fn stable_behind_beta(world: &World) {
     let bound = Required::Channel {
         claims: vec![],
-        bound_to: Some(ChannelName::new("beta")),
+        promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     };
@@ -585,12 +585,12 @@ fn a_head_that_does_not_count_at_a_higher_version_holds_back_no_move_on_requirem
 fn promoted_at(
     world: &World,
     revision: &timber_seams::Revision,
-    (channel, bound_to): (&ChannelId, Option<&str>),
+    (channel, promotes_from): (&ChannelId, Option<&str>),
     promoters: Vec<NamedSigner>,
 ) {
     let required = Required::Channel {
         claims: vec![],
-        bound_to: bound_to.map(ChannelName::new),
+        promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: promoters,
         approvers: Approvers::NoneNamed(vec![world::chuck()]),
     };

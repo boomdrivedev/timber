@@ -458,7 +458,7 @@ fn stables_suite_and_soak(rig: &dyn PolicyRig) {
         stable.clone(),
         Required::Channel {
             claims: required.clone(),
-            bound_to: Some(ChannelName::new("beta")),
+            promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
@@ -470,7 +470,7 @@ fn stables_suite_and_soak(rig: &dyn PolicyRig) {
         "the policy answered other requirements, suites, soak times, installations or signers than it declares"
     );
     assert_eq!(
-        read.bound_to(),
+        read.promotes_from(),
         Some(&ChannelName::new("beta")),
         "stable's policy names another binding"
     );
@@ -638,7 +638,7 @@ fn acceptance_names_no_channel(rig: &dyn PolicyRig) {
             Audience::Channel(next.clone()),
             Required::Channel {
                 claims: claims(),
-                bound_to: Some(edge.clone()),
+                promotes_from: Some(edge.clone()),
                 promoted_by: vec![],
                 approvers: Approvers::NoneNamed(vec![]),
             },
@@ -653,13 +653,17 @@ fn acceptance_names_no_channel(rig: &dyn PolicyRig) {
         matches!(acceptance, Required::Acceptance { .. }),
         "the policy for acceptance answered {acceptance:?}"
     );
-    assert_eq!(acceptance.bound_to(), None, "acceptance names a channel");
+    assert_eq!(
+        acceptance.promotes_from(),
+        None,
+        "acceptance names a channel"
+    );
     let bound = ok(
         policy.policy_for(&at, &Audience::Channel(next)),
         "policy-for a bound channel",
     );
     assert_eq!(
-        bound.bound_to(),
+        bound.promotes_from(),
         Some(&edge),
         "the bound channel's policy answered {bound:?}"
     );
@@ -704,7 +708,7 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
     DeclaredChannel {
         channel: ChannelId::new(component.map(ComponentName::new), ChannelName::new(name)),
         policy,
-        bound_to: None,
+        promotes_from: None,
         after: vec![],
         soak_time: None,
         prereleases: false,
@@ -715,7 +719,7 @@ fn declared(name: &str, component: Option<&str>, policy: PromotionPolicy) -> Dec
 /// `declared`, bound to `to` of its own component.
 fn bound(declared: DeclaredChannel, to: &str) -> DeclaredChannel {
     DeclaredChannel {
-        bound_to: Some(ChannelName::new(to)),
+        promotes_from: Some(ChannelName::new(to)),
         ..declared
     }
 }
@@ -773,7 +777,7 @@ fn the_channels_a_policy_declares(rig: &dyn PolicyRig) {
         "policy-for a bound channel",
     );
     assert_eq!(
-        next.bound_to(),
+        next.promotes_from(),
         Some(&ChannelName::new("edge")),
         "policy-for and channels disagree on the channel next is bound to"
     );
@@ -826,8 +830,8 @@ fn each_way_a_channel_moves(rig: &dyn PolicyRig) {
             "policy-for a declared channel",
         );
         assert_eq!(
-            policy.bound_to().cloned(),
-            channel.bound_to.clone(),
+            policy.promotes_from().cloned(),
+            channel.promotes_from.clone(),
             "policy-for and channels disagree on what {} is bound to",
             channel.channel
         );
@@ -1298,7 +1302,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
             Audience::Channel(rc.clone()),
             Required::Channel {
                 claims: vec![promotion.clone()],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![main.clone()],
                 approvers: Approvers::Named(vec![Team::new("@release")]),
             },
@@ -1307,7 +1311,7 @@ fn a_channels_promoters_and_approvers(rig: &dyn PolicyRig) {
             Audience::Channel(edge.clone()),
             Required::Channel {
                 claims: vec![promotion],
-                bound_to: None,
+                promotes_from: None,
                 promoted_by: vec![main.clone()],
                 approvers: Approvers::NoneNamed(vec![desk]),
             },
