@@ -9,12 +9,13 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use ssh_key::{PublicKey, SshSig};
 use timber_seams::{
-    Audience, ChannelId, ChannelName, ComponentName, Digest, Envelope, Proof, Revision, IN_TOTO,
+    Audience, ChannelId, ChannelName, Claim, ComponentName, Digest, Envelope, Proof, Revision,
+    IN_TOTO,
 };
 use timber_verify::index;
 use timber_verify::policy::{Givens, Parsed, ReadFrom};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
-use timber_verify::provenance::Carried;
+use timber_verify::provenance::Provenance;
 
 mod made;
 
@@ -70,17 +71,15 @@ fn proof_example_verifies_under_the_keys_beside_it() {
     let files = files.filter(|a| a.meta.ecosystem().as_str() == "file");
     assert_eq!(files.count(), 2);
 
-    // The link, each file's record and the notes'.
-    assert_eq!((proof.claims.len(), proof.moves.len()), (4, 2));
+    // The link, each file's record, a test and the notes' record.
+    assert_eq!((proof.claims.len(), proof.moves.len()), (5, 2));
     let host = allowed("host", NAMESPACE);
     let queue = allowed("queue", RESULT_NAMESPACE);
     let mut results = 0;
     for envelope in proof.claims.iter().chain(&proof.moves) {
         assert!(verifies(envelope, &host, NAMESPACE));
-        let statement: Value = serde_json::from_slice(&envelope.payload).unwrap();
-        let carried = &statement["predicate"]["body"]["carried"];
-        for carried in carried.as_array().into_iter().flatten() {
-            let carried: Carried = serde_json::from_value(carried.clone()).unwrap();
+        let record = Claim::from_envelope(envelope).and_then(|claim| Provenance::of(&claim));
+        for carried in record.into_iter().flat_map(|record| record.carried) {
             assert!(verifies(&carried.envelope, &queue, RESULT_NAMESPACE));
             results += 1;
         }
@@ -108,7 +107,7 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
         fault(made, "key");
     }
     for claim in &proof.claims {
-        let source = "/predicate/body/buildDefinition/resolvedDependencies/0/uri";
+        let source = "/predicate/buildDefinition/resolvedDependencies/0/uri";
         let source = statement(claim).pointer(source).cloned().unwrap();
         let named = source.as_str().unwrap().strip_prefix("git+").unwrap();
         fault(named.starts_with(&format!("{repository}@")), "repository");
@@ -182,4 +181,32 @@ fn proof_cases_policy_reads() {
         .map(|signer| signer.id.as_str())
         .collect();
     assert_eq!(movers, ["host", "ada"]);
+}
+
+/// Every statement of the example is in the form that stays, whose types a
+/// reader tells the records by.
+#[test]
+fn proof_example_is_in_the_form_that_stays() {
+    let proof: Proof = serde_json::from_slice(&kept("proof.json")).unwrap();
+    let types: Vec<String> = proof
+        .claims
+        .iter()
+        .chain(&proof.moves)
+        .map(|envelope| {
+            let statement: Value = serde_json::from_slice(&envelope.payload).unwrap();
+            statement["predicateType"].as_str().unwrap().to_string()
+        })
+        .collect();
+    let record = "https://slsa.dev/provenance/v1";
+    let moved = "https://timber.dev/claim/promotion/v2";
+    let expected = [
+        "https://in-toto.io/attestation/link/v0.3",
+        record,
+        record,
+        "https://in-toto.io/attestation/test-result/v0.1",
+        record,
+        moved,
+        moved,
+    ];
+    assert_eq!(types, expected);
 }

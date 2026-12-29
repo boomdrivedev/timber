@@ -1,26 +1,26 @@
 {
   "format": "timber-proof/1",
   "indexes": {
-    "sha256:8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f": {
+    "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc": {
       "schemaVersion": 2,
       "mediaType": "application/vnd.oci.image.index.v1+json",
-      "artifactType": "application/vnd.agentplot.timber.index",
+      "artifactType": "application/vnd.timber.index.v1",
       "manifests": [
         {
           "mediaType": "application/vnd.oci.image.manifest.v1+json",
           "digest": "sha256:949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140",
           "size": 702,
-          "artifactType": "application/vnd.agentplot.timber.artifact.file",
+          "artifactType": "application/vnd.timber.artifact.file.v1",
           "annotations": {
-            "io.github.agentplot.timber.ecosystem": "file",
-            "io.github.agentplot.timber.name": "web.tar.gz",
+            "dev.timber.ecosystem": "file",
+            "dev.timber.name": "web.tar.gz",
             "org.opencontainers.image.version": "1.0.0"
           }
         }
       ],
       "annotations": {
-        "io.github.agentplot.timber.component": "shop",
-        "io.github.agentplot.timber.repository": "acme/shop",
+        "dev.timber.component": "shop",
+        "dev.timber.repository": "acme/shop",
         "org.opencontainers.image.revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
         "org.opencontainers.image.version": "1.0.0"
       }
@@ -38,37 +38,42 @@
             }
           }
         ],
-        "predicateType": "https://agentplot.github.io/timber/claim/provenance/v1",
+        "predicateType": "https://slsa.dev/provenance/v1",
         "predicate": {
-          "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
-          "build": "f95f55d88fb4d417f036c1d9284c8798931219653025378a12386c3da8948350",
-          "body": {
-            "output": "web.tar.gz",
-            "ecosystem": "file",
-            "name": "web.tar.gz",
-            "version": "1.0.0",
-            "outcome": "pass",
-            "made_by": {
-              "check": "shop:release"
+          "buildDefinition": {
+            "buildType": "https://timber.dev/build/output/v1",
+            "externalParameters": {
+              "output": "web.tar.gz",
+              "component": "shop"
             },
-            "executor": {
-              "name": "host",
-              "confined": false
+            "internalParameters": {
+              "ecosystem": "file",
+              "name": "web.tar.gz",
+              "version": "1.0.0",
+              "made_by": {
+                "check": "shop:release"
+              }
             },
-            "carried": [],
-            "buildDefinition": {
-              "externalParameters": {
-                "component": "shop"
-              },
-              "resolvedDependencies": [
-                {
-                  "name": "source",
-                  "digest": {
-                    "gitCommit": "4f2a9c1d5e6b7a8f9012345678901234567890ab"
-                  },
-                  "uri": "git+https://github.com/acme/shop@refs/heads/main"
-                }
-              ]
+            "resolvedDependencies": [
+              {
+                "name": "source",
+                "digest": {
+                  "gitCommit": "4f2a9c1d5e6b7a8f9012345678901234567890ab"
+                },
+                "uri": "git+https://github.com/acme/shop@refs/heads/main"
+              }
+            ]
+          },
+          "runDetails": {
+            "builder": {
+              "id": "https://timber.dev/publish/v1",
+              "timber_executor": {
+                "name": "host",
+                "confined": false
+              }
+            },
+            "metadata": {
+              "invocationId": "f95f55d88fb4d417f036c1d9284c8798931219653025378a12386c3da8948350"
             }
           }
         }
@@ -76,7 +81,7 @@
       "signatures": [
         {
           "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQED/j/bHNwtaPWu2aaxR6JT21fqPgmuTAY7PMlmBNI4EstVjtXBi2H\n43oUvPIDvX2rnzUsPpeEJ2R2YqxBhXfgI=\n-----END SSH SIGNATURE-----\n"
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQJec0vh9MqNzqZF5mIegWWLbUs0t2Az1yn3ab9/b+Dfa3gip6I3Tyw\nY3A1vFtSW7V2bDWOENsY77knnwixbSCQg=\n-----END SSH SIGNATURE-----\n"
         }
       ]
     }
@@ -89,7 +94,7 @@
         "subject": [
           {
             "digest": {
-              "sha256": "8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f"
+              "sha256": "fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc"
             }
           }
         ],
@@ -101,7 +106,7 @@
             "component": "shop",
             "to": {
               "version": "1.0.0",
-              "index": "sha256:8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f"
+              "index": "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc"
             },
             "from": null,
             "predecessor": null,
@@ -109,7 +114,7 @@
             "cause": {
               "publish": {
                 "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
-                "index": "sha256:8c9cb149031a44af91788b5d939768c824b0b02a174e961ebd9b89474d499b0f"
+                "index": "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc"
               }
             },
             "executor": {
@@ -119,10 +124,10 @@
             "policy": {
               "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
               "claims": [
-                "sha256:add8d03541cd4f7b9884b34c8f5e69c05f19393fe26ea3c17d0bb5824fc1bd23"
+                "sha256:08125a9d096b6646190af05b6dc139b2b6b101fac44417cf3da3f8e34bca5601"
               ]
             },
-            "at": 1797897600,
+            "at": "2026-12-22T00:00:00Z",
             "repository": "https://github.com/acme/shop"
           }
         }
@@ -130,7 +135,7 @@
       "signatures": [
         {
           "signer": "host",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQEzLO1gQouySuOLdDsMRYiNORt6i0sKItFyOu8q64A/SGMZ6BnVdkO\n9TsOFtfKcAliD6XwtgzaRMetndH4HMJQk=\n-----END SSH SIGNATURE-----\n"
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQPNT8Xw73XnOwa5fr+p0be1KArqdNvHxeagxpBBbRrQidFySEQfCj/\nY9EZiR68P9sY6JmPKJ8XMNi2ExyysOpwE=\n-----END SSH SIGNATURE-----\n"
         }
       ]
     }

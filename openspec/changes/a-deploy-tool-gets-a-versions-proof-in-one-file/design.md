@@ -248,6 +248,14 @@ the same files. A test makes each again and compares the bytes: the keys are
 made of fixed bytes that anyone can read, and an Ed25519 signature of one text
 is always the same.
 
+Each record stands in the form that stays, since deploy tools are built against
+it: the public catalogue's types, `https://timber.dev/claim/<kind>/v2`, the
+index's names `dev.timber.…`, and times as RFC 3339 text
+(`timber-signs-under-the-public-catalogue-of-claim-kinds`,
+`a-recorded-time-is-rfc-3339-in-a-field-named-at`). The fakes write that form,
+and the example adds the names at their places. The guide says beside it what the
+released timber writes instead.
+
 `cases.json` says of each case what its reader gives and what is wrong. The
 answer of `timber verify --proof` joins it with the command. With keys alone it
 is never `counts`, since a build record by a key rests on the landing (decision

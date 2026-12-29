@@ -615,16 +615,20 @@ and each signature stands as what it holds. A program reads
 <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a>,
 and verifies a signature over the payload's bytes, never over this form.
 
+The released timber writes no record of this form yet, and no index: it writes
+each as the last column [below](#names-and-records-without-them) says, and only
+the merge queue's result, which sluice signs, stands here as it is signed today.
+
 <Code code={oneFile} lang="json" title="one-file.json, opened" />
 
 A version that timber publishes has more. In
 <a href="/examples/version-proof/proof.json" download>`proof.json`</a> `shop`
 `1.1.0` has the files `api.tar.gz` and `web.tar.gz`, and the installation runs
 `1.0.0`. `claims` holds the version's link to its landing, the build record of
-each file, and the record of the version's notes, which the index names beside
-the files. The result of the check `shop:test` is in each file's build record,
-at `carried`: a whole envelope of the merge queue's, with a signature of its
-own. `moves` holds the move of `beta` to `1.0.0` and the one to `1.1.0`.
+each file, a test of `web.tar.gz`, and the record of the version's notes, which
+the index names beside the files. The result of the check `shop:test` is in each
+file's build record, at `runDetails.byproducts`: `content` is a whole envelope of
+the merge queue's in base64, with a signature of its own. `moves` holds the move of `beta` to `1.0.0` and the one to `1.1.0`.
 
 <details>
 <summary>The proof of 1.1.0, opened</summary>
@@ -661,16 +665,23 @@ the same in each, `reader`, and its policy is
 
 #### Names, and records without them
 
-Each record names the repository and the component that it is of, so a record of
-another project signed by the same key counts for nothing here:
+Each record names the repository and the component that it is of, where its type
+has a place for them, so a record of another project signed by the same key
+counts for nothing here. Each path is in the statement's `predicate`:
 
-| record | the repository | the component | in a record of an earlier timber |
+| record, and its `predicateType` | the repository | the component | as timber writes it before this form |
 |---|---|---|---|
-| a move | `repository` in the statement's `predicate.body`, under the type `https://timber.dev/claim/promotion/v2` | `component` beside it | the type is `https://agentplot.github.io/timber/claim/promotion/v1`, and the body has a `component` and no `repository` |
-| a build record, and the notes' | `buildDefinition.resolvedDependencies` in the body, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` | the type is the same, and the body has no `buildDefinition`: an output's names no component, and the notes' names it at `notes.component` |
-| the link | `materials` in the body, at `uri` of the entry named `source` | `annotations.component` of that entry | the type is the same, and the body holds `landing` alone |
+| a move, `https://timber.dev/claim/promotion/v2` | `body.repository` | `body.component` | `https://agentplot.github.io/timber/claim/promotion/v1`, with no `body.repository`, and `body.at` in seconds since 1970 |
+| a build record, and the notes', `https://slsa.dev/provenance/v1` | `buildDefinition.resolvedDependencies`, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` | `https://agentplot.github.io/timber/claim/provenance/v1`, with `revision`, `build` and a `body` that names no repository, the results at `body.carried`, and a component for the notes alone, at `body.notes.component` |
+| the link, `https://in-toto.io/attestation/link/v0.3` | `materials`, at `uri` of the entry named `source` | `annotations.component` of that entry | `https://agentplot.github.io/timber/claim/link/v1`, whose `body` holds `landing` alone |
+| a test, `https://in-toto.io/attestation/test-result/v0.1` | none: the type has no place for it | none | `https://agentplot.github.io/timber/claim/test/v1`, with the result at `body.result` |
 
-A repository with no address on a forge says so with `null`: at `repository` in a
+The index has its own names, `dev.timber.…` and `application/vnd.timber.…`, which
+timber writes before this form as `io.github.agentplot.timber.…` and
+`application/vnd.agentplot.timber.…`. Every time in a record is RFC 3339 text in
+UTC, as a move's `body.at` is.
+
+A repository with no address on a forge says so with `null`: at `body.repository` in a
 move, and at `annotations.repository` of the entry `source`, which then has no
 `uri`, in the others. That is not the same as a record that says nothing. An
 earlier record stays as it was signed, so one proof can hold both, and its
