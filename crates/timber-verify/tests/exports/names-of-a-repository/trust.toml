@@ -1,0 +1,6 @@
+[heads]
+keys = ["38nQNvdM4oS3rIKV3GJAWL9jfsXw5GGrzcEjDE+FAbk="]
+
+[signers.ops]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINtcqjFyEaMmaol+LVtnsiTbykhWKo8WZbkgjUsfqSAy ops"
+kinds = ["promotion", "report"]

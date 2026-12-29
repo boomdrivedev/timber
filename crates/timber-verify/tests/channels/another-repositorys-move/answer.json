@@ -1,0 +1,47 @@
+{
+  "answer": "ok",
+  "value": {
+    "record": "sha256:774fb363ba940795983663cb952f543bce9b1513d12c9db26b863fe6d152640c",
+    "revision": "0000000000000000000000000000000000000001",
+    "policy": "sha256:de0d52967e1263998c2dc05b1b8bbbe4e2aa44fe38d67eedb4222d2ce67a333f",
+    "moves": [
+      {
+        "answer": "ok",
+        "value": {
+          "claims": [
+            "sha256:e6247f909b7ed6c36ca70dac40f1221cf6690d6fb2f1b62420da94e7e1e3309c",
+            "sha256:57f490b09a5a8ac5027cf06beb53a5a3f720ec52ccada1e64c609a1cec0b4d15"
+          ]
+        },
+        "claim": "sha256:21bc5d4087a83c6b7b99f74e507da054a89c599daad10829014665373c88663d",
+        "version": "0.1.0",
+        "index": "sha256:40eec86999ea80d21472d12d6c9b995401c48f79631044ab02c4d59286bc1e57"
+      },
+      {
+        "answer": "refused",
+        "refused": {
+          "source": {
+            "seam": "policy",
+            "profile": "bound"
+          },
+          "why": {
+            "misnamed": {
+              "claim": "sha256:a69ccf3cafbb44c4c50401fc28ee2e6b9c0c0ab89b2e2f3ef748a658d0c012e6",
+              "kind": "promotion",
+              "why": {
+                "repository": {
+                  "named": "https://github.com/acme/site",
+                  "read_for": "https://github.com/acme/shop"
+                }
+              }
+            }
+          },
+          "said": null
+        },
+        "claim": "sha256:a69ccf3cafbb44c4c50401fc28ee2e6b9c0c0ab89b2e2f3ef748a658d0c012e6",
+        "version": "0.2.0",
+        "index": "sha256:4b9bac0ef357200840d4a39069ae3daae2b9da5063a454c13e7e20cc8851ec68"
+      }
+    ]
+  }
+}

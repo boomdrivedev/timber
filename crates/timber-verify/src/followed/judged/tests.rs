@@ -584,3 +584,251 @@ fn a_computer_that_the_policy_record_does_not_name_is_refused() {
         }
     );
 }
+
+// Requirement: A followed channel's claims are held to its repository
+
+/// The address of another repository of the same owner, whose policy may list
+/// the same signers.
+const SITE: &str = "https://github.com/acme/site";
+
+/// What the world signs from here on names `address`.
+fn at(world: &World, address: &str) {
+    world.signer.at(timber_seams::Address::parse(address));
+}
+
+/// `beta` moved from `before` to `to`, a version it may have held already, by
+/// the same signer at a later moment.
+fn moved_later(
+    world: &mut World,
+    to: &super::super::world::Published,
+    before: (&Digest, &super::super::world::Published),
+) -> Digest {
+    let mut promotion = world.promotion("beta", to, Some(before));
+    promotion.at += 60;
+    world.moves(&promotion, &to.revision, "main")
+}
+
+/// Why each claim refused for its names is, with the kind.
+fn misnamed_as(why: Why) -> (ClaimKind, timber_seams::Misnamed) {
+    match why {
+        Why::Misnamed(misnamed)
+        | Why::BuildRecord {
+            why: Unbuilt::Misnamed(misnamed),
+            ..
+        } => (misnamed.kind, misnamed.why),
+        other => panic!("refused {other:?}, over no names"),
+    }
+}
+
+#[test]
+fn names_of_another_repository_refuse_a_move_and_a_build_record() {
+    let mut world = World::under(POLICY);
+    let one = world.accepted("0.1.0", 1);
+    at(&world, SITE);
+    let moved = world.moved("beta", &one, None);
+    let (kind, why) = misnamed_as(why(world.answer(&moved)));
+    assert_eq!(kind, ClaimKind::Promotion);
+    let words = serde_json::to_string(&why).unwrap();
+    for named in [SITE, super::super::world::SHOP] {
+        assert!(words.contains(named), "{words}");
+    }
+
+    let mut world = World::under(POLICY);
+    at(&world, SITE);
+    let one = world.accepted("0.1.0", 1);
+    at(&world, super::super::world::SHOP);
+    let moved = world.moved("beta", &one, None);
+    let refused = super::super::world::why(world.answer(&moved));
+    assert_eq!(misnamed_as(refused).0, ClaimKind::Provenance);
+}
+
+#[test]
+fn names_of_another_component_refuse_a_build_record() {
+    let mut world = World::under(POLICY);
+    world.signer.component("lib");
+    let one = world.accepted("0.1.0", 1);
+    world.signer.component("shop");
+    let moved = world.moved("beta", &one, None);
+    let (kind, why) = misnamed_as(why(world.answer(&moved)));
+    assert_eq!(kind, ClaimKind::Provenance);
+    assert_eq!(
+        why,
+        timber_seams::Misnamed::Component {
+            named: ComponentName::new("lib"),
+            read_for: ComponentName::new("shop"),
+        }
+    );
+}
+
+/// The publisher's own check would count the old name by its store, which no
+/// follower reads, so it is refused for want of a signed head. A move that
+/// names another address after the present one is another repository's.
+#[test]
+fn names_of_an_earlier_address_want_a_signed_head() {
+    let mut world = World::under(POLICY);
+    at(&world, "https://github.com/acme/store");
+    let one = world.accepted("0.1.0", 1);
+    let first = world.moved("beta", &one, None);
+    at(&world, super::super::world::SHOP);
+    let two = world.accepted("0.2.0", 2);
+    let second = world.moved("beta", &two, Some((&first, &one)));
+    match why(world.answer(&first)) {
+        Why::NoSignedHead { what } => assert!(what.contains("acme/store"), "{what}"),
+        other => panic!("refused {other:?}"),
+    }
+    assert!(world.answer(&second).is_ok());
+}
+
+/// Two moves without the names and then one with them: all three count. One
+/// without them after that counts for nothing.
+#[test]
+fn names_that_a_chain_gains_count_each_move_before_them() {
+    let mut world = World::empty();
+    world.signer.unnamed();
+    let record = world.lands(POLICY, None);
+    let one = world.accepted("0.1.0", 1);
+    let two = world.accepted("0.2.0", 2);
+    let first = world.moved("beta", &one, None);
+    let second = world.moved("beta", &two, Some((&first, &one)));
+    at(&world, super::super::world::SHOP);
+    world.lands(&with("# the second"), Some(&record));
+    let three = world.accepted("0.3.0", 3);
+    let third = world.moved("beta", &three, Some((&second, &two)));
+    for claim in [&first, &second, &third] {
+        assert!(world.answer(claim).is_ok(), "{:?}", world.answer(claim));
+    }
+
+    world.signer.unnamed();
+    let late = moved_later(&mut world, &two, (&third, &three));
+    let (kind, why) = misnamed_as(why(world.answer(&late)));
+    assert_eq!(kind, ClaimKind::Promotion);
+    assert!(matches!(why, timber_seams::Misnamed::NotNamed { .. }));
+}
+
+/// A chain at a version with the names moved back to one from before them, in
+/// a move that has them; and an old version that no old move reached, which
+/// only the publisher's store can tell.
+#[test]
+fn names_of_an_old_version_count_only_where_an_old_move_reached_it() {
+    let mut world = World::under(POLICY);
+    world.signer.unnamed();
+    let one = world.accepted("0.1.0", 1);
+    let never = world.accepted("0.1.1", 9);
+    let first = world.moved("beta", &one, None);
+    at(&world, super::super::world::SHOP);
+    let two = world.accepted("0.2.0", 2);
+    let second = world.moved("beta", &two, Some((&first, &one)));
+    let back = moved_later(&mut world, &one, (&second, &two));
+    assert!(world.answer(&back).is_ok(), "{:?}", world.answer(&back));
+    let late = moved_later(&mut world, &never, (&back, &one));
+    match why(world.answer(&late)) {
+        Why::NoSignedHead { what } => assert!(what.contains("names no repository"), "{what}"),
+        other => panic!("refused {other:?}"),
+    }
+}
+
+/// A chain given from a move whose predecessor is not given: what came before
+/// it is not known, so a move of it without the names shows nothing.
+#[test]
+fn names_missing_from_a_chain_given_in_part_count_nothing() {
+    let mut world = World::under(POLICY);
+    world.signer.unnamed();
+    let one = world.accepted("0.1.0", 1);
+    let two = world.accepted("0.2.0", 2);
+    let first = world.moved("beta", &one, None);
+    let second = world.moved("beta", &two, Some((&first, &one)));
+    assert!(world.answer(&second).is_ok());
+    world.records.moves.remove(0);
+    assert!(world.answer(&second).is_err());
+}
+
+/// The policy's records are held to the repository too: one of another
+/// project's landing ends the reading, and those from before the names count
+/// before the first that has them, and never after.
+#[test]
+fn names_of_a_policy_record_are_the_followed_repositorys() {
+    let mut world = World::empty();
+    at(&world, SITE);
+    world.lands(POLICY, None);
+    let (kind, _) = misnamed_as(why(world.followed()));
+    assert_eq!(kind, ClaimKind::PolicyLanding);
+
+    let mut world = World::empty();
+    let named = world.lands(POLICY, None);
+    world.signer.unnamed();
+    world.lands(&with("# the second"), Some(&named));
+    let (kind, why) = misnamed_as(why(world.followed()));
+    assert_eq!(kind, ClaimKind::PolicyLanding);
+    assert!(matches!(why, timber_seams::Misnamed::NotNamed { .. }));
+}
+
+/// The publisher's own reading of a claim, by what its store took in the
+/// chain's order, counts each move that the follower counts, and each that
+/// the follower refuses for want of a signed head.
+#[test]
+fn names_that_a_follower_counts_the_publishers_own_check_counts() {
+    use crate::names::{held, Own, ReadFor};
+    use timber_seams::{Address, RepositoryName, Taken, Took};
+
+    let mut world = World::under(POLICY);
+    world.signer.unnamed();
+    let one = world.accepted("0.1.0", 1);
+    let first = world.moved("beta", &one, None);
+    at(&world, "https://github.com/acme/shop");
+    let two = world.accepted("0.2.0", 2);
+    let second = world.moved("beta", &two, Some((&first, &one)));
+    let third = moved_later(&mut world, &one, (&second, &two));
+    at(&world, SITE);
+    let fourth = moved_later(&mut world, &two, (&third, &one));
+
+    let root = RepositoryName {
+        owner: "acme".into(),
+        name: "shop".into(),
+    };
+    let moves = &world.records.moves;
+    let own = Own::of((
+        || Ok(Address::parse(super::super::world::SHOP)),
+        || {
+            Ok(Taken::of(moves.iter().map(|envelope| Took {
+                root: &root,
+                kind: ClaimKind::Promotion,
+                publishes: None,
+                envelope: Some(envelope),
+            })))
+        },
+    ));
+    let shop = ComponentName::new("shop");
+    let mut told = Vec::new();
+    for (claim, to) in [
+        (&first, &one),
+        (&second, &two),
+        (&third, &one),
+        (&fourth, &two),
+    ] {
+        let envelope = moves.iter().find(|e| e.digest() == *claim).unwrap();
+        let read_for = ReadFor {
+            repository: &own,
+            component: Some(&shop),
+            version: Some(&to.to.index),
+        };
+        let mut claims = vec![envelope];
+        claims.extend(
+            world
+                .records
+                .claims
+                .iter()
+                .filter(|e| Claim::from_envelope(e).is_some_and(|c| c.subject == to.artifact)),
+        );
+        let publishers = claims.iter().all(|e| held(e, &read_for).is_ok());
+        let followers = world.answer(claim).is_ok();
+        assert!(
+            publishers || !followers,
+            "{claim} counts for the follower alone"
+        );
+        told.push((publishers, followers));
+    }
+    assert_eq!(
+        told,
+        [(true, true), (true, true), (true, true), (false, false)]
+    );
+}

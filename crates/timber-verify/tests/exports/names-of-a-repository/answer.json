@@ -1,0 +1,74 @@
+{
+  "answer": "ok",
+  "value": {
+    "stores": [
+      {
+        "answer": "ok",
+        "value": {
+          "file": "timber_d1.json",
+          "store": "timber_d1",
+          "class": "TimberStore",
+          "chain": {
+            "before": 0,
+            "last": 6,
+            "answer": "holds"
+          },
+          "heads": [
+            {
+              "size": 6,
+              "root": "78c76ad8b639044bda672629a083364c78561bbb2857ea9e8efdafab0c295f33",
+              "answer": "holds"
+            }
+          ],
+          "included": [],
+          "steps": {
+            "checked": [
+              {
+                "event": 2,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:e2c2f4afc591e2b688090f0b27978525a08f0e56d702e65672de15176dd53829",
+                "made_by": "ops",
+                "answer": "holds"
+              },
+              {
+                "event": 3,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:3696d337be14ee8c74554b02238a79858ce532f19b83c8edf89a63120fe6e119",
+                "made_by": "ops",
+                "answer": "holds"
+              },
+              {
+                "event": 4,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:e7fb92fbadaca4c63995ccd059106fc0e0f537499cb96c7ab4c0e1052f9a6d13",
+                "answer": "fails",
+                "why": "its claim names no repository, and that of event 3, a promotion of acme/shop before it, names one"
+              },
+              {
+                "event": 5,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:a17712c5d56a8fb551a78d0ac804943f129fc8e102cbf0719672f944151dac09",
+                "answer": "fails",
+                "why": "its claim names the repository https://github.com/acme/site, and its event is of acme/shop"
+              },
+              {
+                "event": 6,
+                "name": "v1.Promoted",
+                "kind": "promotion",
+                "digest": "sha256:54edf8bcda0a215a82f1a1cab327ee3948459a278e63003666d4e9ed17c7d962",
+                "made_by": "ops",
+                "answer": "holds"
+              }
+            ]
+          },
+          "holds": false
+        }
+      }
+    ],
+    "holds": false
+  }
+}
