@@ -19,12 +19,22 @@ use super::{Run, RunResult};
 pub struct Files(BTreeMap<String, String>);
 
 impl Files {
-    /// The file `name` of `digest`, which is named once.
-    pub(super) fn add(&mut self, name: &str, digest: &str) -> Result<(), String> {
-        match self.0.insert(name.into(), digest.into()) {
-            None => Ok(()),
-            Some(_) => Err(format!("two subjects are named {name}")),
+    /// The file `name` of `digest`, the next that `check` names: named once,
+    /// and after each before it in the byte order of their names, as sluice
+    /// signs them.
+    pub(super) fn add(&mut self, check: &str, name: &str, digest: &str) -> Result<(), String> {
+        if self.0.contains_key(name) {
+            return Err(format!("two subjects are named {name}"));
         }
+        let last = self.0.last_key_value().map(|(last, _)| last.as_str());
+        if let Some(last) = last.filter(|last| *last > name) {
+            return Err(format!(
+                "{check} names the file {name} after {last}, and must name its files in the \
+                 byte order of their names"
+            ));
+        }
+        self.0.insert(name.into(), digest.into());
+        Ok(())
     }
 
     /// The digest of each file, which its cache entry is found by. The run
@@ -198,5 +208,23 @@ mod tests {
         let digests: Vec<Vec<Digest>> = read.results.iter().map(|r| r.files.digests()).collect();
         let sha256 = |hex: &str| Digest::parse(&format!("sha256:{hex}")).unwrap();
         assert_eq!(digests, [vec![sha256(&a), sha256(&b)], vec![]]);
+    }
+
+    #[test]
+    fn a_checks_files_stand_in_the_byte_order_of_their_names() {
+        // An uppercase letter's byte is before a lowercase one's.
+        let (first, second) = (format!("{KEY}.Zip"), format!("{KEY}.tar.gz"));
+        let digest = "a1".repeat(32);
+        let build = built("app:build", KEY, &[(&first, &digest), (&second, &digest)]);
+        let mut statement = statement("c0ffee", "linux-x64", &[build]);
+        assert!(read(&statement).is_ok());
+        statement["subject"].as_array_mut().unwrap().swap(1, 2);
+        assert_eq!(
+            read(&statement),
+            Err(format!(
+                "app:build names the file {first} after {second}, and must name its files in \
+                 the byte order of their names"
+            ))
+        );
     }
 }
