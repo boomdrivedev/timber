@@ -339,6 +339,7 @@ pub(crate) mod tests {
             ),
             ("github.com:2222", "github.com:2222"),
             ("forge.example:7999", "forge.example:7999"),
+            ("forge.example:443", "forge.example"),
         ] {
             let read = named(&format!("ssh://git@{host}/acme/shop"), &[]);
             assert_eq!(read, Ok(Some(format!("https://{is}/acme/shop"))), "{host}");

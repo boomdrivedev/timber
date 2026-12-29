@@ -86,7 +86,8 @@ ssh says" has it. No command, request or policy SHALL give it
 The host of an SSH remote, and of an SSH address that a command is given, SHALL
 be the `hostname` that `ssh -G` prints for it. That connects to nothing, and is
 asked of the ssh that git itself runs. The `port` SHALL stand in the address
-where it is not 22. The text of a host SHALL never be read as an option of ssh.
+where it is neither 22 nor 443, which an `https://` address leaves out. The text
+of a host SHALL never be read as an option of ssh.
 
 #### Scenario: A name of the SSH settings
 
@@ -102,6 +103,11 @@ where it is not 22. The text of a host SHALL never be read as an option of ssh.
 
 - **WHEN** the remote is `ssh://git@forge.example:7999/acme/shop`
 - **THEN** the address is `https://forge.example:7999/acme/shop`, another than the one at `forge.example`
+
+#### Scenario: HTTPS's port on another host
+
+- **WHEN** the remote is `ssh://git@forge.example:443/acme/shop`
+- **THEN** the address is `https://forge.example/acme/shop`
 
 ### Requirement: A forge's host for SSH on HTTPS's port is the forge
 

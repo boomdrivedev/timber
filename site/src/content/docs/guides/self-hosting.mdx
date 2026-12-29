@@ -491,8 +491,9 @@ so what one key signs for one project counts for nothing in another.
 - **An SSH alias is the host that ssh says.** With `git@gh-work:acme/shop.git`
   as the remote, timber asks `ssh -G` which host `gh-work` is, which connects
   to nothing. Where your SSH settings give it the `HostName` `github.com`, the
-  address is `https://github.com/acme/shop`. An SSH port other than 22 stands in
-  the address, since another server can answer there. The hosts that GitHub,
+  address is `https://github.com/acme/shop`. An SSH port stands in the
+  address, since another server can answer there, but for 22 and for 443, which
+  `https://` means already. The hosts that GitHub,
   GitLab and Bitbucket have for SSH on port 443, such as `ssh.github.com`, are
   the forges themselves. Where ssh says no host, timber signs nothing and names
   the alias: write the forge's own host in the remote, and give the repository
