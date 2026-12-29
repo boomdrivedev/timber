@@ -49,7 +49,7 @@
           {
             "name": "shop:test",
             "digest": {
-              "sha256": "299d009c27396fe7a3083544f770d3ede40348fbd06594791d343e4c074a36b4"
+              "sha256": "f82a97e831feffdcf91fcbf5e02d1855cf87d11ca17cc4a1486d6ac19a08110a"
             },
             "content": {
               "payload": {
@@ -81,7 +81,8 @@
                       "annotations": {
                         "system": "x86_64-linux",
                         "confined": false,
-                        "at": "2026-10-19T12:00:00Z"
+                        "at": "2026-10-19T12:00:00Z",
+                        "repository": "https://github.com/acme/shop"
                       }
                     }
                   ],
@@ -96,7 +97,7 @@
               "signatures": [
                 {
                   "keyid": "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
-                  "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAEBWj6wXPWn3t9wrtDEkZAnlwaK4ayztJdnysFu9sShapWv6yxpdVKUOSD\nsyeIxer8GY32vYOnMe+G9AyknBL20O\n-----END SSH SIGNATURE-----\n",
+                  "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAED+RkaGOkQVxZOY2GIU++ivjdFFtc6z99ZF0EzSVu2UPPVknlk4ZUUzCS\nmzZoEvMU8m5CPzkebFBmsSPq4CDzoD\n-----END SSH SIGNATURE-----\n",
                   "signer": "queue"
                 }
               ]
@@ -118,7 +119,7 @@
   "signatures": [
     {
       "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQNacyI4/0Dds5xmzaazv8Z0XIhRZhjFQgFJiEdFlrg0OOPEs5hBion\nVvEHp3S+hcEqbMYL3gaM2Yq5hP+UlNpg0=\n-----END SSH SIGNATURE-----\n",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQMMC12K+Ayt8K8B2lVn/imztsfitWr1n5fpCIbkF0n2Q5seG6eCh7N\nM7b3nuPecc3MXTU+I3Dxio7f36mYeTzwY=\n-----END SSH SIGNATURE-----\n",
       "signer": "host"
     }
   ]

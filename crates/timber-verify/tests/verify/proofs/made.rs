@@ -16,7 +16,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use ssh_key::private::Ed25519Keypair;
 use ssh_key::{HashAlg, LineEnding, PrivateKey};
-use timber_fakes::form::{self, ran};
+use timber_fakes::form::{self, ran_for, run_for};
 use timber_seams::catalogue::{self, Rebuild};
 use timber_seams::proof::Bytes;
 use timber_seams::{
@@ -154,11 +154,13 @@ struct Published {
     counted: Vec<Digest>,
 }
 
-/// What a version of the repository at `address` holds: `files` alone, or, as
-/// timber publishes one, their check's result in each build record, a test
-/// of the last file, the version's notes and its link too.
+/// What a version of the repository at `address` holds: `files`, their check's
+/// result in each build record, and, as timber publishes one, a test of the
+/// last file, the version's notes and its link too.
 struct Holds<'a> {
     address: &'static str,
+    /// The repository that the result names.
+    ran_for: &'static str,
     /// Who publishes it.
     by: By<'a>,
     files: &'static [&'static str],
@@ -179,7 +181,8 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
     let version = &format!("1.{nth}.0");
     let revision = Revision::new(COMMITS[nth]);
     let build = BuildId::new(key_of(version));
-    let result = QUEUE.signs(ran(
+    let result = QUEUE.signs(ran_for(
+        Address::parse(holds.ran_for).as_ref(),
         revision.as_str(),
         build.as_str(),
         &[("shop:test", Outcome::Pass)],
@@ -217,7 +220,7 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
                 from: None,
             }),
             executor: Some(executor.clone()),
-            carried: holds.whole.then_some(carried).into_iter().collect(),
+            carried: vec![carried],
         };
         records.push(sealed(record.claim(
             artifact,
@@ -226,8 +229,8 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
         )));
     }
     let mut counted: Vec<Digest> = records.iter().map(Envelope::digest).collect();
+    counted.push(result.digest());
     if holds.whole {
-        counted.push(result.digest());
         let tested = TestResult {
             result: TestOutcome::Passed,
             suite: Some(Suite::new("smoke")),
@@ -479,11 +482,20 @@ kinds = ["provenance", "promotion"]
 ssh = "{}"
 kinds = ["promotion"]
 
+[signers.queue]
+ssh = "{}"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
 [acceptance]
-require = [{{ kind = "provenance", signers = ["host", "ci"] }}]
+require = [
+  {{ kind = "provenance", signers = ["host", "ci"] }},
+  {{ kind = "verdict", check = "shop:test", signers = ["queue"] }},
+]
 "#,
         HOST.public(),
-        ADA.public()
+        ADA.public(),
+        QUEUE.public()
     )
 }
 
@@ -493,12 +505,20 @@ require = [{{ kind = "provenance", signers = ["host", "ci"] }}]
 fn cases() -> Vec<(String, Vec<u8>)> {
     let of = |address| Holds {
         address,
+        ran_for: address,
         by: By::Publish,
         files: ONE,
         whole: false,
     };
     let [first, second, third] = [0, 1, 2].map(|nth| published(nth, &of(SHOP)));
     let theirs = published(0, &of(SITE));
+    let their_result = published(
+        0,
+        &Holds {
+            ran_for: SITE,
+            ..of(SHOP)
+        },
+    );
     let publish = By::Publish;
 
     let one = proof(&first, chain(&[(&first, publish)]));
@@ -525,6 +545,10 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         (
             "another-repository.json",
             proof(&theirs, chain(&[(&theirs, publish)])),
+        ),
+        (
+            "another-repositorys-result.json",
+            proof(&their_result, chain(&[(&their_result, publish)])),
         ),
         ("a-gap-in-the-moves.json", proof(&third, gap)),
         ("a-changed-index.json", changed),
@@ -563,6 +587,12 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 "another-repository.json",
                 None,
                 Some("host signed the build record and the move for https://github.com/acme/site"),
+            ),
+            case(
+                "another-repositorys-result",
+                "another-repositorys-result.json",
+                None,
+                Some("queue signed the check's result for https://github.com/acme/site"),
             ),
             case(
                 "a-gap-in-the-moves",
@@ -617,6 +647,7 @@ pub fn by_workflow(signs: Workflow<'_>) -> Vec<u8> {
         0,
         &Holds {
             address: SHOP,
+            ran_for: SHOP,
             by,
             files: ONE,
             whole: false,
@@ -631,6 +662,7 @@ pub fn by_workflow(signs: Workflow<'_>) -> Vec<u8> {
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let whole = Holds {
         address: SHOP,
+        ran_for: SHOP,
         by: By::Publish,
         files: TWO,
         whole: true,
@@ -657,6 +689,7 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
 pub fn forms() -> Vec<(String, Vec<u8>)> {
     let whole = Holds {
         address: SHOP,
+        ran_for: SHOP,
         by: By::Publish,
         files: ONE,
         whole: true,
@@ -679,6 +712,7 @@ pub fn forms() -> Vec<(String, Vec<u8>)> {
     ]
     .map(|(check, key, outcome)| json!({ "check": check, "key": key, "outcome": outcome }));
     let run = form::run(revision.as_str(), "x86_64-linux", &results);
+    let run = run_for(Address::parse(SHOP).as_ref(), run);
     let run = QUEUE.signs(serde_json::to_vec(&run).unwrap());
     let rebuild = signed(Claim {
         subject: file,

@@ -2,17 +2,17 @@
   "mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1",
   "tlogs": [
     {
-      "baseUrl": "http://127.0.0.1:51631",
+      "baseUrl": "http://127.0.0.1:61150",
       "hashAlgorithm": "SHA2_256",
       "publicKey": {
-        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/51/PKe9LYVKUAEk4m2OqcOt2dgBDeUH830Ou9dJ6Lc2xF91DIrSKGjr3DWgGKQD2LPWnS4nCPoq7YsCeR6LjQ==",
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzFQP1JbzYXJds6l62ORofH2xcrcDTBFQhHX1bp5Ze3QnsAsdTTsIT0PdxWXGiYglJnteaI9PdTMZD/lvJSs3dA==",
         "keyDetails": "PKIX_ECDSA_P256_SHA_256",
         "validFor": {
           "start": "2020-01-01T00:00:00Z"
         }
       },
       "logId": {
-        "keyId": "DjiSpTcZVbwckDRzfZe44D8fZkuI8p8/8UdSGNN86so="
+        "keyId": "XBkjzCdkjEuIrslqdgqgYrQmg+CiCNiqPkg8m12Cnk0="
       }
     }
   ],
@@ -22,11 +22,11 @@
         "organization": "timber's tests",
         "commonName": "stand-in"
       },
-      "uri": "http://127.0.0.1:51631",
+      "uri": "http://127.0.0.1:61150",
       "certChain": {
         "certificates": [
           {
-            "rawBytes": "MIIBejCCAR+gAwIBAgIQRdBQTaggasn8Ewg6ASDyrzAKBggqhkjOPQQDAjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wHhcNMjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQ04xiUGOXScZgBJuPfjxsWm21mc0Z6eL8ayNkSXIsKckgbZLP+UjlNduIxknZdPUjCZPrct5BexghzBKsoYjR6oyMwITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNJADBGAiEA0JuL0hV8WKRdGircw1fSx7isacIH1kNR0d2xTpdXcRECIQD20hKr7JgIu5Uv6uQpFQwZpdl3UeMmZg7TnIy4ZcBk5Q=="
+            "rawBytes": "MIIBeTCCAR+gAwIBAgIQb78lPNDzZOOh//yiSYM5fzAKBggqhkjOPQQDAjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wHhcNMjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAsMRcwFQYDVQQKDA50aW1iZXIncyB0ZXN0czERMA8GA1UEAwwIc3RhbmQtaW4wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAShDn49VSnaVyyhswlNR0a60c8R54ojztiMK5ZZSUTgHncHmeI5R/R+M+pOM7LG2tuLkQ2cyw3YZyEKu5mgoYWPoyMwITAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNIADBFAiEAhQdXHgVP49IFU6Tqy4p9IDT4hDHiW4shAUceR7s3ErQCIDjGEYmmx+ZE4zstza1qKM9nZrEIDQziSycx7HLBMD8d"
           }
         ]
       },
@@ -37,17 +37,17 @@
   ],
   "ctlogs": [
     {
-      "baseUrl": "http://127.0.0.1:51631",
+      "baseUrl": "http://127.0.0.1:61150",
       "hashAlgorithm": "SHA2_256",
       "publicKey": {
-        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5cuzNElD50w1oPX360FlTIevbA78/GM65vC9qfu53pf/3bVMZRHKER1ABicXe9Ykks9O6ypQPMYCQmpEccDsVg==",
+        "rawBytes": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENIuIN2S/OTaZraSYbz0E3Fr4O77StucTTPwTTenZqknWh4YUEhZckoMBxFhCNKb9kOUywBGpB11UTyiNOEfFSQ==",
         "keyDetails": "PKIX_ECDSA_P256_SHA_256",
         "validFor": {
           "start": "2020-01-01T00:00:00Z"
         }
       },
       "logId": {
-        "keyId": "ooflvxIWi3KM+KOhZhGhk75C0eZtcXK19yyTh23Awyg="
+        "keyId": "ga14NiBHDMrDxoqvqw2FMyQmk+u5ofSBBDlko4KHSGo="
       }
     }
   ],

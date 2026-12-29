@@ -1523,6 +1523,7 @@ impl Judging {
             signers: checking.signers,
             entries: &self.entries,
             policy: checking.policy,
+            repository: checking.repository,
             required: channel.claims(),
             read_at: &self.policy_at,
             revision: &self.revision,
@@ -1908,8 +1909,14 @@ impl Judging {
                     };
                     let mut told = Vec::new();
                     for (carried, carrier) in vouching.each(of_it)? {
-                        let result =
-                            tell_carried(bound, (&self.entries, names), on, &carrier, carried)?;
+                        let result = tell_carried(
+                            bound,
+                            (&self.entries, names),
+                            checking.repository,
+                            on,
+                            &carrier,
+                            carried,
+                        )?;
                         if let Some(misnamed) = carrier.misnamed {
                             near.get_or_insert(WhyWanting::Misnamed(misnamed));
                         } else if !result.counts {
@@ -2040,6 +2047,7 @@ impl Judging {
         let why = |revision: &Revision, signers: &[NamedSigner]| {
             uncounted(
                 checking.signers,
+                checking.repository,
                 (revision, signers),
                 Some(requirement),
                 result,
@@ -2062,7 +2070,12 @@ impl Judging {
         if *asking.read_at == self.policy_at {
             return Ok(None);
         }
-        let told = result_by(checking.signers, &asking.wanted.signers, result)?;
+        let told = result_by(
+            checking.signers,
+            &asking.wanted.signers,
+            checking.repository,
+            result,
+        )?;
         let (Some(maker), Some(signers)) = (told.made_by, signers_at(&self.policy_at)?) else {
             return Ok(None);
         };
@@ -2215,7 +2228,7 @@ fn unbuilt(
                 Unbuilt::OtherBranch { signer, ran }
             }
             Some(ran) if ran.revision != *landed.revision => Unbuilt::OtherRevision { signer, ran },
-            _ => match off_the_result(&claim, signer, landed.results) {
+            _ => match off_the_result(&claim, signer, read_for.repository, landed.results)? {
                 None => return Ok(None),
                 Some(why) => why,
             },
@@ -2242,6 +2255,7 @@ fn unbuilt(
 /// - Where `results` is none, the check has no landing to read. A provenance
 ///   that names a signed result is held to that one in the same way, and one
 ///   that names none is asked none.
+/// - The signed result that it carries is of `repository` ([`names::of_result`]).
 ///
 /// It says what the promoter signed for and no more: no artifact's bytes are
 /// read
@@ -2249,16 +2263,17 @@ fn unbuilt(
 fn off_the_result(
     claim: &Claim,
     signer: SignerId,
+    repository: &dyn Repository,
     results: Option<&[LandedResult]>,
-) -> Option<Unbuilt> {
+) -> SeamResult<Option<Unbuilt>> {
     let provenance = Provenance::of(claim);
     let made_by = provenance.as_ref().and_then(|p| p.made_by.as_ref());
     let named: Vec<Digest> = match results {
-        Some([]) => return None,
-        Some(_) if provenance::is_of_notes(claim) => return None,
+        Some([]) => return Ok(None),
+        Some(_) if provenance::is_of_notes(claim) => return Ok(None),
         Some(results) => {
             let Some(made_by) = made_by else {
-                return Some(Unbuilt::NoResult { signer });
+                return Ok(Some(Unbuilt::NoResult { signer }));
             };
             let of_it = results.iter().filter(|r| r.check == made_by.check);
             of_it.map(|r| r.digest.clone()).collect()
@@ -2269,7 +2284,7 @@ fn off_the_result(
         }
     };
     let (Some(provenance), Some(made_by), false) = (&provenance, made_by, named.is_empty()) else {
-        return None;
+        return Ok(None);
     };
     let check = made_by.check.clone();
     let from = made_by
@@ -2281,25 +2296,31 @@ fn off_the_result(
         Some((from, carried.find(|c| c.digest() == from.result)?))
     });
     let Some((from, result)) = carried else {
-        return Some(Unbuilt::OtherResult {
+        return Ok(Some(Unbuilt::OtherResult {
             signer,
             check,
             named,
             result: made_by.from.as_ref().map(|from| from.result.clone()),
-        });
+        }));
     };
-    let made = Run::read(result).is_ok_and(|run| {
+    let run = Run::read(result).ok();
+    if let Some(run) = &run {
+        if let Some(misnamed) = names::of_result(result, run, repository)? {
+            return Ok(Some(Unbuilt::Misnamed(misnamed)));
+        }
+    }
+    let made = run.is_some_and(|run| {
         run.results
             .iter()
             .filter(|r| r.check == check.as_str())
             .filter(|r| claim.build.as_ref().is_some_and(|b| r.key == b.as_str()))
             .any(|r| r.files.digests().contains(&from.file))
     });
-    (!made).then(|| Unbuilt::OtherFile {
+    Ok((!made).then(|| Unbuilt::OtherFile {
         signer,
         check,
         file: from.file.clone(),
-    })
+    }))
 }
 
 /// Every signer that the policy at `head` lists, each let claim a

@@ -648,8 +648,9 @@ signing = "~/sigstore/signing_config.json"
     fn proof_answer_that_counts_exits_0() {
         let (code, text) = case("signed-by-a-workflow.json", &[]);
         let rest = "  starts at the channel's first move to 1.0.0, start not compared
-  web.tar.gz  provenance by ci  counts
-  move to 1.0.0 by ci           counts; no person's signature
+  web.tar.gz  provenance by ci            counts
+  web.tar.gz  verdict shop:test by queue  counts
+  move to 1.0.0 by ci                     counts; no person's signature
 as of 2026-12-22T00:00:00Z
 ";
         assert_eq!((code, text), (render::OK, format!("{FIRST}{rest}")));
@@ -660,9 +661,10 @@ as of 2026-12-22T00:00:00Z
         let runs = "sha256:8b335c6872d81da9ff54dcf7692da157dcb0db59e88ee02276c8a1ade86d7a68";
         let (code, text) = case("going-back.json", &["--from", runs]);
         let rest = "  starts at the move to 1.1.0, as given
-  web.tar.gz  provenance by host  counts
-  move to 1.1.0 by host           before the last, not judged
-  move to 1.0.0 by ada            not checked; a person's move, signed by ada
+  web.tar.gz  provenance by host          counts
+  web.tar.gz  verdict shop:test by queue  counts
+  move to 1.1.0 by host                   before the last, not judged
+  move to 1.0.0 by ada                    not checked; a person's move, signed by ada
   not checked: whether the key of ada is a person's: the ledger of the trust domain says that, \
 and the file holds none
   not checked: a landing's results: host signs by a key, and no file shows that what it signed \
@@ -677,11 +679,25 @@ as of 2026-12-26T00:00:00Z
         let (code, text) = case("wrong-key.json", &[]);
         let rest = "  starts at the channel's first move to 1.0.0, start not compared
   web.tar.gz  provenance by host                    counts
+  web.tar.gz  verdict shop:test by queue            counts
   move to 1.0.0 by no signer that the policy tells  refused: it names host as its signer, and no \
 signer that the policy lists made it; no person's signature
 as of 2026-12-22T00:00:00Z
 ";
         assert_eq!((code, text), (render::REFUSED, format!("{FIRST}{rest}")));
+    }
+
+    #[test]
+    fn proof_answer_names_the_repository_that_a_carried_result_is_of() {
+        let (code, text) = case("another-repositorys-result.json", &[]);
+        assert_eq!(code, render::REFUSED);
+        let mut lines = text.lines();
+        let result = lines.find(|line| line.contains("shop:test")).unwrap();
+        let last = lines.find(|line| line.contains("move to 1.0.0")).unwrap();
+        for line in [result, last] {
+            assert!(line.contains("refused"), "{line}");
+            assert!(line.contains("https://github.com/acme/site"), "{line}");
+        }
     }
 
     #[test]

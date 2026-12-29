@@ -189,7 +189,7 @@ repository that is read for. The refusal SHALL say so.
 
 #### Scenario: Published again
 
-- **WHEN** that version is published again at the same revision, now with the remote
+- **WHEN** the checks of that version's revision run again with the remote, and it is published again at the same revision
 - **THEN** each artifact carries a second build record that names the address, and `beta` moves
 
 ### Requirement: A claim that names an earlier address counts
@@ -249,14 +249,73 @@ read for.
 - **WHEN** the only build record of an artifact names `lib` and the move is of `web`
 - **THEN** the refusal names the record's digest, `lib` and `web`
 
-### Requirement: Another party's claim is held to no name
+### Requirement: A signed test result names its repository at its executor
 
-timber SHALL ask no name of a claim that it does not sign, a result of the
-merge queue's or a build record of another builder's, and SHALL carry it as
-it was made. The provenance that carries a result SHALL itself name the
-repository and the component.
+A result in in-toto's Test Result, a run of the merge queue's checks or a test
+that timber signs, SHALL name its repository's address as `repository` in the
+annotations of the entry `executor` of its configuration, null where the
+repository has none, and never left out. A test that names one there and
+another at `source` SHALL read as no test.
+
+#### Scenario: A run of the merge queue's checks
+
+- **WHEN** the merge queue signs a run in a clone of `git@GitHub.com:acme/shop.git`
+- **THEN** its entry `executor` has the annotation `repository` `https://github.com/acme/shop`
+
+#### Scenario: A test of a repository with no remote
+
+- **WHEN** a test is signed in a repository with no remote
+- **THEN** its entry `executor` has the annotation `repository` null
+
+### Requirement: A merge queue's result counts for its own repository alone
+
+timber SHALL count a signed result of the merge queue's only where it names
+the repository that it is read for, or says that it has no address where that
+repository has none
+(`each-claim-that-timber-signs-names-its-repository-and-its-component`). A
+refusal over one SHALL name the result's digest, what it names and what it was
+read for.
+
+#### Scenario: One key, two projects
+
+- **WHEN** the key `studio`, which the policies of `acme/shop` and `acme/site` both list, signs a pass of `web:test` for `acme/site`, and a publish in `acme/shop` reads it
+- **THEN** the publish refuses it, naming the result and both addresses
+
+#### Scenario: A result that names no repository
+
+- **WHEN** a build record carries a result by a listed signer whose entry `executor` has no `repository`
+- **THEN** the result counts for nothing, and the refusal says that it names no repository
+
+#### Scenario: A result that says there is no address
+
+- **WHEN** a result whose `repository` is null is read for `https://github.com/acme/shop`
+- **THEN** it counts for nothing, and the same result counts in a repository with no address
+
+#### Scenario: Another spelling of one address
+
+- **WHEN** a result names `https://github.com/Acme/Shop` and is read for `https://github.com/acme/shop`
+- **THEN** it counts
+
+### Requirement: Each reader of a signed result asks its repository
+
+A publish, a build record that carries a result, each check of a move, a
+layout, `timber verify`, the check of a proof, and a push and a sync of cache
+entries SHALL each hold a result to its repository, and a replay and the result
+that it stands for alike. A prune, which counts no result, SHALL keep what each
+result names whatever its repository.
+
+#### Scenario: A push of another repository's result
+
+- **WHEN** the landing in `acme/shop` names a signed result whose `repository` is `https://github.com/acme/site`, and a push runs after it
+- **THEN** the push is refused naming both addresses, and writes no entry
+
+### Requirement: Another builder's claim is held to no name
+
+timber SHALL ask no name of a build record that another builder signs, and
+SHALL carry each claim of another party as it was made. The provenance that
+carries a result SHALL itself name the repository and the component.
 
 #### Scenario: A carried result
 
-- **WHEN** a build record that names `acme/shop` and `web` carries a passing result of sluice's
-- **THEN** the result counts as it did, and its envelope is the one that sluice signed, byte for byte
+- **WHEN** a build record that names `acme/shop` and `web` carries a passing result of sluice's for `acme/shop`
+- **THEN** the result counts, and its envelope is the one that sluice signed, byte for byte

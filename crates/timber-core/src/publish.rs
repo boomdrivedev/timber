@@ -474,7 +474,7 @@ fn components(
         policy,
         recorded: None,
         named: BTreeMap::new(),
-        listed: Listed::at(policy, judging.revision()),
+        listed: Listed::at(seams, policy, judging.revision()),
         found: BTreeMap::new(),
         layout: None,
         repository: None,

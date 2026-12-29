@@ -6,11 +6,13 @@
 //! beside its other facts, null for none and never left out. A build record,
 //! a link and a test name it at the entry `source`, where SLSA and in-toto
 //! have their place for it, and a rebuild in the member of its summary that
-//! timber adds.
+//! timber adds. Each in-toto Test Result, the merge queue's of a run and a
+//! test's alike, holds `repository` in the annotations of its entry
+//! `executor`, null for none and never left out.
 
 use serde_json::{json, Map, Value};
 
-use crate::catalogue::{self, REBUILD, SOURCE};
+use crate::catalogue::{self, EXECUTOR, REBUILD, SOURCE};
 use crate::{Address, Branch, Claim, ClaimKind, ComponentName};
 
 /// The member that holds a repository's address, or null for none.
@@ -35,10 +37,11 @@ impl Origin {
 }
 
 /// The repository that a claim names.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum NamedRepository {
     /// The claim says nothing of a repository, as another builder's record
     /// may.
+    #[default]
     NotSaid,
     /// The claim says that its repository has no address.
     NoAddress,
@@ -100,6 +103,13 @@ impl Claim {
                         annotate(source, COMPONENT, json!(component));
                     }
                 }
+                if let (ClaimKind::Test, Some(entries)) = (self.kind, entries.as_array_mut()) {
+                    entries.retain(|entry| entry["name"] != EXECUTOR);
+                    entries.push(json!({
+                        "name": EXECUTOR,
+                        "annotations": { REPOSITORY: origin.address },
+                    }));
+                }
             }
             ClaimKind::Rebuild => {
                 body[REBUILD][REPOSITORY] = json!(origin.address);
@@ -124,25 +134,24 @@ impl Claim {
         let source = match self.kind {
             ClaimKind::Provenance => source(&self.body["buildDefinition"]["resolvedDependencies"]),
             ClaimKind::Link => source(&self.body["materials"]),
-            ClaimKind::Test => source(&self.body["configuration"]),
+            ClaimKind::Test => match of_source(source(&self.body["configuration"])) {
+                NamedRepository::NotSaid => {
+                    let executor = named(&self.body["configuration"], EXECUTOR);
+                    return executor
+                        .and_then(|entry| of_own(&entry["annotations"]))
+                        .unwrap_or_default();
+                }
+                said => return said,
+            },
             kind => {
                 let facts = match kind {
                     ClaimKind::Rebuild => &self.body[REBUILD],
                     _ => &self.body,
                 };
-                return of_own(facts).unwrap_or(NamedRepository::NotSaid);
+                return of_own(facts).unwrap_or_default();
             }
         };
-        let Some(source) = source else {
-            return NamedRepository::NotSaid;
-        };
-        if let Some(address) = source["uri"].as_str().and_then(Address::of_source) {
-            return NamedRepository::At(address);
-        }
-        match source["annotations"].get(REPOSITORY) {
-            Some(Value::Null) => NamedRepository::NoAddress,
-            _ => NamedRepository::NotSaid,
-        }
+        of_source(source)
     }
 
     /// The component that the claim names, none where it names none.
@@ -161,11 +170,50 @@ impl Claim {
     }
 }
 
-/// The one entry of `entries` named [`SOURCE`]; none where there is none, and
-/// where there are several, since nothing tells one from the others.
+/// The one entry of `entries` named [`SOURCE`] ([`named`]).
 fn source(entries: &Value) -> Option<&Value> {
-    let mut named = entries.as_array()?.iter().filter(|e| e["name"] == SOURCE);
+    named(entries, SOURCE)
+}
+
+/// The one entry of `entries` named `name`; none where there is none, and
+/// where there are several, since nothing tells one from the others.
+fn named<'v>(entries: &'v Value, name: &str) -> Option<&'v Value> {
+    let mut named = entries.as_array()?.iter().filter(|e| e["name"] == name);
     named.next().filter(|_| named.next().is_none())
+}
+
+/// The repository that `source`, an entry of that name, names.
+fn of_source(source: Option<&Value>) -> NamedRepository {
+    let Some(source) = source else {
+        return NamedRepository::NotSaid;
+    };
+    if let Some(address) = source["uri"].as_str().and_then(Address::of_source) {
+        return NamedRepository::At(address);
+    }
+    match source["annotations"].get(REPOSITORY) {
+        Some(Value::Null) => NamedRepository::NoAddress,
+        _ => NamedRepository::NotSaid,
+    }
+}
+
+/// Whether `body`, a test's, names one repository at most: what its entry
+/// `executor` says, where it says it, is an address or null, and is what its
+/// entry `source` says where that says one too.
+pub(crate) fn one_repository(body: &Value) -> bool {
+    let entries = &body["configuration"];
+    let executors = entries.as_array().into_iter().flatten();
+    let mut said = executors
+        .filter(|entry| entry["name"] == EXECUTOR)
+        .filter(|entry| entry["annotations"].get(REPOSITORY).is_some())
+        .map(|entry| of_own(&entry["annotations"]));
+    match (said.next(), said.next()) {
+        (None, _) => true,
+        (Some(Some(ran)), None) => {
+            let source = of_source(source(entries));
+            source == NamedRepository::NotSaid || source == ran
+        }
+        _ => false,
+    }
 }
 
 fn source_mut(entries: &mut Value) -> Option<&mut Value> {
@@ -393,6 +441,49 @@ mod tests {
             assert_eq!(named.revision, claim.revision);
             let none = back(&claim.naming(&Origin::NONE, None)).unwrap();
             assert_eq!(none.names(), NamedRepository::NoAddress);
+        }
+    }
+
+    /// A test holds `repository` at its entry `executor` too, as each in-toto
+    /// Test Result does, null where there is none.
+    #[test]
+    fn names_catalogued_test_names_its_repository_at_its_executor() {
+        let result = crate::TestResult {
+            result: crate::TestOutcome::Passed,
+            suite: None,
+            installation: None,
+        };
+        let test = result.claim(Digest::of(b"index"), Revision::new(COMMIT), None);
+        for (origin, address) in [
+            (shop(), json!("https://github.com/acme/shop")),
+            (Origin::NONE, json!(null)),
+        ] {
+            let named = test.clone().naming(&origin, Some(&web()));
+            // Naming it again leaves one entry.
+            let named = named.naming(&origin, Some(&web()));
+            let entries = named.body["configuration"].as_array().unwrap();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(
+                entries[1],
+                json!({ "name": "executor", "annotations": { "repository": address } })
+            );
+            assert_eq!(crate::TestResult::of(&named), Some(result.clone()));
+        }
+
+        // The executor alone names it where the source does not.
+        let mut alone = test.clone();
+        let entries = alone.body["configuration"].as_array_mut().unwrap();
+        entries.push(json!({
+            "name": "executor",
+            "annotations": { "repository": "https://github.com/acme/shop" },
+        }));
+        assert_eq!(alone.names(), NamedRepository::At(shop().address.unwrap()));
+
+        // One that is no address, or is another than the source's, is none.
+        for wrong in [json!("acme/shop"), json!("https://github.com/acme/site")] {
+            let mut named = test.clone().naming(&shop(), None);
+            named.body["configuration"][1]["annotations"]["repository"] = wrong.clone();
+            assert_eq!(crate::TestResult::of(&named), None, "{wrong}");
         }
     }
 

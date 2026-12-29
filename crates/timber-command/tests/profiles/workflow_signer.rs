@@ -780,7 +780,11 @@ fn a_refusal_gives_the_line_that_would_name_the_merge_queues_workflow() {
     let bound: Vec<Box<dyn Signer>> = vec![Box::new(Workflow::verifying(stand_in.instance()))];
     let at = Revision::new("4f2a9c1");
     let why = |signers: &[NamedSigner]| {
-        uncounted(&bound, (&at, signers), None, Recorded::from(&verdict))
+        let own = timber_verify::names::Own::of((
+            || Ok(Some(timber_fakes::address())),
+            || Ok(timber_seams::Taken::default()),
+        ));
+        uncounted(&bound, &own, (&at, signers), None, Recorded::from(&verdict))
             .unwrap()
             .to_string()
     };

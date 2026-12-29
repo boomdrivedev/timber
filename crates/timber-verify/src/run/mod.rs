@@ -3,8 +3,11 @@
 //! (every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue), read as
 //! [`Tested`] reads a test's. Its `configuration` names the commit that it is
 //! for, under `combination`, and what ran it, under `executor`, with the
-//! system that it ran on and when it ended; an entry of another name is
-//! another tool's, and is passed over in any shape ([`object`]). A
+//! system that it ran on, when it ended and the repository that it is for,
+//! by its address or as null for one that has none; an entry of another name
+//! is another tool's, and is passed over in any shape ([`object`]). A run that
+//! says nothing of its repository reads, and counts for none
+//! ([`crate::names::of_result`]). A
 //! subject named `<check>@<system>` is a check, its key the SHA-256, and one
 //! with no `@` is a file of the check before it ([`files`]). A check that ran
 //! is listed by its subject's name in `passedTests` or in `failedTests`, and
@@ -18,20 +21,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use timber_seams::catalogue::{Committed, Tested, TEST_RESULT};
-use timber_seams::{BuildId, Check, Envelope, Outcome, TestOutcome, IN_TOTO, STATEMENT};
+use timber_seams::catalogue::{Committed, Tested, EXECUTOR, TEST_RESULT};
+use timber_seams::{
+    Address, BuildId, Check, Envelope, NamedRepository, Outcome, TestOutcome, IN_TOTO, STATEMENT,
+};
 
 use self::files::Files;
 use self::object::{entry_of, Entry, Object};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 pub mod files;
 mod object;
 
 /// The entry of a run's configuration that names the commit it is for.
 const COMBINATION: &str = "combination";
-/// The entry of a run's configuration that says what ran it.
-const EXECUTOR: &str = "executor";
 
 /// What a statement is, read before the rest of it, so that one of another
 /// kind is told as that.
@@ -80,22 +83,34 @@ struct Combination {
 #[derive(Deserialize)]
 struct Executor {
     #[serde(default)]
-    annotations: Object<Ended>,
+    annotations: Object<Annotated>,
 }
 
 #[derive(Default, Deserialize)]
-struct Ended {
+struct Annotated {
     #[serde(default)]
     at: Option<String>,
+    #[serde(default, deserialize_with = "address_or_none")]
+    repository: NamedRepository,
+}
+
+/// The repository that a member which is there names: an address, or null for
+/// a repository that has none.
+fn address_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<NamedRepository, D::Error> {
+    let address = Option::<Address>::deserialize(from)?;
+    Ok(address.map_or(NamedRepository::NoAddress, NamedRepository::At))
 }
 
 /// What timber reads of a run: its results, the system it ran on, the
-/// commit it is for and when it ran; every other member is sluice's own.
+/// commit and the repository it is for and when it ran; every other member is
+/// sluice's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub results: Vec<RunResult>,
     pub system: String,
     pub combination: String,
+    /// The repository that the run says it is for.
+    pub repository: NamedRepository,
     /// When the run says it ended, in RFC 3339, for a person to read.
     pub at: Option<String>,
 }
@@ -149,7 +164,7 @@ impl Run {
             "the entry combination has no gitCommit, and must give the commit that the run is for",
         )?;
         let executor: Executor = entry_of(payload, &tested.configuration, EXECUTOR)?;
-        let Object(ended) = executor.annotations;
+        let Object(annotated) = executor.annotations;
         let mut outcomes = Outcomes::of(tested)?;
         let mut systems = BTreeSet::new();
         let mut named = BTreeSet::new();
@@ -202,7 +217,8 @@ impl Run {
             results,
             system: (*system).into(),
             combination: combination.to_string(),
-            at: ended.at,
+            repository: annotated.repository,
+            at: annotated.at,
         };
         files::held_to_the_form(&run)?;
         Ok(run)
@@ -366,6 +382,7 @@ mod tests {
         assert_eq!(read.system, "linux-x64");
         assert_eq!(read.combination, "f0b4e0048365b49a1ca11509b749ce04bbb4170e");
         assert_eq!(read.at.as_deref(), Some("2026-12-22T12:00:00Z"));
+        assert!(matches!(read.repository, NamedRepository::At(_)));
         let results: Vec<_> = read
             .results
             .iter()
@@ -402,6 +419,37 @@ mod tests {
         assert_eq!(ran("lint", "a1"), Some(Outcome::Fail));
         assert_eq!((ran("old", "a1"), replayed("old")), (None, true));
         assert!(!replayed("test"));
+    }
+
+    /// A run names its repository, says that it has none, or says nothing,
+    /// and each is told from the others.
+    #[test]
+    fn a_run_says_which_repository_it_is_for() {
+        let named = |change: &dyn Fn(&mut Value)| {
+            let mut statement = two();
+            change(&mut statement["predicate"]["configuration"][1]["annotations"]);
+            read(&statement).map(|run| run.repository)
+        };
+        let own = NamedRepository::At(timber_fakes::address());
+        assert_eq!(named(&|_| ()), Ok(own));
+        assert_eq!(
+            named(&|a| a["repository"] = json!(null)),
+            Ok(NamedRepository::NoAddress)
+        );
+        assert_eq!(
+            named(&|a| drop(a.as_object_mut().unwrap().remove("repository"))),
+            Ok(NamedRepository::NotSaid)
+        );
+        for other in [
+            json!("git@github.com:acme/app.git"),
+            json!("https://github.com/acme/app/"),
+            json!(""),
+            json!(7),
+        ] {
+            named(&|a| a["repository"] = other.clone()).unwrap_err();
+        }
+        let twice = "\"repository\": null, \"repository\"";
+        rewritten("\"repository\"", twice).unwrap_err();
     }
 
     /// Each point of the form that a run breaks is told.

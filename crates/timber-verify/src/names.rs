@@ -18,6 +18,7 @@ use timber_seams::{
     NamedRepository, NamedSigner, Seam, SeamError, SeamResult, Signer, Source, Taken, Why, BOUND,
 };
 
+use crate::run::Run;
 use crate::told::{tell_run, Told};
 
 /// The repository that a reader reads claims for, each question asked late.
@@ -174,6 +175,49 @@ pub fn refused(claim: MisnamedClaim) -> SeamError {
     )
 }
 
+/// Why the merge queue's signed result that `envelope` holds, whose statement
+/// is `run`, counts for nothing by its names; none where it is for
+/// `repository`. It names its repository, or says that it has none, as each
+/// claim of timber's own does. A run is of a whole repository, so it is asked
+/// no component.
+pub fn of_result(
+    envelope: &Envelope,
+    run: &Run,
+    repository: &dyn Repository,
+) -> SeamResult<Option<MisnamedClaim>> {
+    let why = of_another(&run.repository, repository)?;
+    Ok(why.map(|why| MisnamedClaim {
+        claim: envelope.digest(),
+        kind: ClaimKind::Verdict,
+        why,
+    }))
+}
+
+/// Why `names`, what a claim says of its repository, is not `repository`;
+/// none where it is.
+fn of_another(
+    names: &NamedRepository,
+    repository: &dyn Repository,
+) -> SeamResult<Option<Misnamed>> {
+    let is_its = match names {
+        NamedRepository::At(named) => repository.has(named)?,
+        NamedRepository::NoAddress => repository.has_none()?,
+        NamedRepository::NotSaid => false,
+    };
+    if is_its {
+        return Ok(None);
+    }
+    let read_for = repository.called()?;
+    Ok(Some(match names {
+        NamedRepository::At(named) => Misnamed::Repository {
+            named: named.clone(),
+            read_for,
+        },
+        NamedRepository::NoAddress => Misnamed::NoAddress { read_for },
+        NamedRepository::NotSaid => Misnamed::NotNamed { read_for },
+    }))
+}
+
 /// How far a claim is held to its names.
 enum Asks {
     /// To both, and to name its repository or to say that it has none.
@@ -215,30 +259,12 @@ fn misnamed(claim: &Claim, read_for: &ReadFor<'_>) -> SeamResult<Option<Misnamed
     if matches!(asks, Asks::Nothing) {
         return Ok(None);
     }
-    let repository = read_for.repository;
     let names = claim.names();
-    match &names {
-        NamedRepository::At(named) => {
-            if !repository.has(named)? {
-                return Ok(Some(Misnamed::Repository {
-                    named: named.clone(),
-                    read_for: repository.called()?,
-                }));
-            }
-        }
-        _ if matches!(asks, Asks::NoOther) => return Ok(None),
-        NamedRepository::NoAddress => {
-            if !repository.has_none()? {
-                return Ok(Some(Misnamed::NoAddress {
-                    read_for: repository.called()?,
-                }));
-            }
-        }
-        NamedRepository::NotSaid => {
-            return Ok(Some(Misnamed::NotNamed {
-                read_for: repository.called()?,
-            }));
-        }
+    if matches!(asks, Asks::NoOther) && !matches!(names, NamedRepository::At(_)) {
+        return Ok(None);
+    }
+    if let Some(why) = of_another(&names, read_for.repository)? {
+        return Ok(Some(why));
     }
     let (Some(component), true) = (read_for.component, has_a_component(claim.kind)) else {
         return Ok(None);

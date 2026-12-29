@@ -109,6 +109,36 @@ fn a_push_after_a_landing_takes_the_builds_that_its_results_give() {
     }
 }
 
+/// A result that another repository's run made is refused by name, named by
+/// the landing or recorded before landings named any.
+#[test]
+fn a_push_takes_no_result_of_another_repository() {
+    let world = World::new();
+    let ran = world::passed("web:dist", &BuildId::new("b7e1"), &[Digest::of(b"a file")]);
+    let run = world::result_in(&world.fakes.store, &world::signed_run(&[ran], "anyone"));
+    world.names(&[world::line("web:dist", &run)]);
+    world.verdict("test", &BuildId::new("d5f6"), Outcome::Pass, LANDING);
+    world.is_at(Some(world::SITE));
+    let refused = |world: &World| {
+        let ask = PushAsk {
+            branch: world.main.clone(),
+            revision: world.head.clone(),
+            at: CHECKOUT.into(),
+        };
+        let words = push(&world.fakes.seams(), &ask).unwrap_err().to_string();
+        for address in [world::APP, world::SITE] {
+            assert!(words.contains(address), "{words}");
+        }
+    };
+    refused(&world);
+
+    world
+        .fakes
+        .landing
+        .results(&world.head, LandedResults::Before);
+    refused(&world);
+}
+
 /// A landing with no result is refused where its merge queue is too old for
 /// timber, saying which one it takes; a landing that records no verdict by its
 /// nature is a push with no entry.

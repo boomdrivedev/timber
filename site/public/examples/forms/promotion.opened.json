@@ -20,7 +20,7 @@
         "version": "1.0.0",
         "index": "sha256:cba44dd40b1e29d484552ec42024abe4bcb3ffe6f771dc43df5831f1e975e00d"
       },
-      "predecessor": "sha256:22a40b5b409239d73353fa33e8198b8264ca3e961110c937cea306b3ce36286d",
+      "predecessor": "sha256:cdab788d93a74c4af23d66b2937f7b747ad546795ef62513f8fdf293791b3f0c",
       "asker": "ci",
       "cause": {
         "publish": {
@@ -35,8 +35,8 @@
       "policy": {
         "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
         "claims": [
-          "sha256:18e1135bd62dc0edb8d7d082d2dfea41903baafb032f44dc4ebc190a965ce336",
-          "sha256:299d009c27396fe7a3083544f770d3ede40348fbd06594791d343e4c074a36b4"
+          "sha256:78388bdb8ae9c55d74904e20df89f141e38d0e6ee44d2bf53cde6411e28b5a9d",
+          "sha256:f82a97e831feffdcf91fcbf5e02d1855cf87d11ca17cc4a1486d6ac19a08110a"
         ]
       },
       "at": "2026-12-24T00:00:00Z",
@@ -48,7 +48,7 @@
   "signatures": [
     {
       "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQMxUQNm+KkO2F8iNFL8b7OhgerY5Ra0H0uIhJpFC68GL1IygPEybRq\nVcEYyRuiiOb6PH5nnMdN01czc2x9cUAwU=\n-----END SSH SIGNATURE-----\n",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQNwVLyKYuvfg1EglM4OUCVupvb+1PrGUwtXKP4USMtLo7kfENPuxOh\nQ+RuhQLXqT6UppHUkof6/herFiZwCRjQc=\n-----END SSH SIGNATURE-----\n",
       "signer": "host"
     }
   ]

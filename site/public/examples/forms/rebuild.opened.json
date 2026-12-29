@@ -21,7 +21,7 @@
       "inputAttestations": [
         {
           "digest": {
-            "sha256": "18e1135bd62dc0edb8d7d082d2dfea41903baafb032f44dc4ebc190a965ce336"
+            "sha256": "78388bdb8ae9c55d74904e20df89f141e38d0e6ee44d2bf53cde6411e28b5a9d"
           }
         }
       ],
@@ -40,7 +40,7 @@
   "signatures": [
     {
       "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQPznCHVJL+1/VaJBkK+qKihT/3+xksvOl+UmqvCCdFtP7uoiMQ8blq\nWBZVtOFtQusbknn5G1k8gwDYyix2+HBQQ=\n-----END SSH SIGNATURE-----\n",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQAjdKjuH0xjQYxBBZLGOwf8jDKz4zweOxthHZJ4RBIhTHk3BusYW5A\nFzH1XkrbVQtEaaxFUwLY3lAndD98KCLg0=\n-----END SSH SIGNATURE-----\n",
       "signer": "host"
     }
   ]

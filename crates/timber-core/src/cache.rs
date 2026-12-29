@@ -26,6 +26,7 @@ use timber_seams::{
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
+use crate::names;
 use crate::results;
 use crate::{
     answer_json, result_by, uncounted, AskedPolicy, At, History, Landed, Recorded, Requirement,
@@ -116,14 +117,21 @@ pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> SeamResult<Writ
 /// The signers that the policy lists at a landing's judging revision, read
 /// the first time that a pass names a file and once.
 pub(crate) struct Listed<'a> {
+    /// The repository that each result has to be of.
+    own: names::Own<'a>,
     policy: &'a dyn Policy,
     judging: &'a Revision,
     read: OnceCell<SeamResult<Vec<NamedSigner>>>,
 }
 
 impl<'a> Listed<'a> {
-    pub(crate) fn at(policy: &'a dyn Policy, judging: &'a Revision) -> Listed<'a> {
+    pub(crate) fn at(
+        seams: &'a Seams,
+        policy: &'a dyn Policy,
+        judging: &'a Revision,
+    ) -> Listed<'a> {
         Listed {
+            own: names::own(seams),
             policy,
             judging,
             read: OnceCell::new(),
@@ -145,7 +153,7 @@ impl<'a> Listed<'a> {
     /// results found it.
     pub(crate) fn told(&self, seams: &Seams, result: Recorded<'_>) -> SeamResult<Told> {
         let signers = self.signers().as_ref().map_err(SeamError::clone)?;
-        result_by(&seams.signers, signers, result)
+        result_by(&seams.signers, signers, &self.own, result)
     }
 
     /// Whether the policy lists a signer of a merge queue's results. One that
@@ -180,7 +188,7 @@ impl<'a> Listed<'a> {
         };
         let mut carried = Vec::new();
         for verdict in verdicts {
-            if Recorded::from(&verdict).stands(&seams.signers, signers)? {
+            if Recorded::from(&verdict).stands(&seams.signers, signers, &self.own)? {
                 carried.push(verdict);
             }
         }
@@ -189,7 +197,7 @@ impl<'a> Listed<'a> {
 
     /// The first of `passes` that counts, whose build a publish takes; none
     /// where none does. A policy that lists no signer of results asks nothing
-    /// of one, and the first is taken.
+    /// of one but that it is of this repository, and the first such is taken.
     pub(crate) fn first_counted<'v>(
         &self,
         seams: &Seams,
@@ -197,7 +205,11 @@ impl<'a> Listed<'a> {
     ) -> SeamResult<Option<&'v Verdict>> {
         let by_results = self.asks_results()?;
         for pass in passes {
-            if !by_results || self.counts(seams, pass)? {
+            let taken = match by_results {
+                true => self.counts(seams, pass)?,
+                false => Recorded::from(*pass).misnamed(&self.own)?.is_none(),
+            };
+            if taken {
                 return Ok(Some(pass));
             }
         }
@@ -226,7 +238,13 @@ impl<'a> Listed<'a> {
         requirement: Option<Requirement<'_>>,
     ) -> Option<Uncounted> {
         let signers = self.signers().as_ref().ok()?;
-        uncounted(&seams.signers, (self.judging, signers), requirement, result)
+        uncounted(
+            &seams.signers,
+            &self.own,
+            (self.judging, signers),
+            requirement,
+            result,
+        )
     }
 
     /// Why each of `passes` that does not count does not, each answer once,
@@ -449,7 +467,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let judging = landed.judging();
     let asked = AskedPolicy::of(seams, history, &judging);
-    let listed = Listed::at(asked.policy(), judging.revision());
+    let listed = Listed::at(seams, asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
     let mut not_taken = Vec::new();
     let mut lacking = None;

@@ -174,7 +174,8 @@ fn proof_with_an_entry_that_is_no_dsse_envelope_does_not_read() {
 
 /// What of a case does not hold, read as the guide tells a reader in any
 /// language, with nothing of timber's own check: the file's index, each key,
-/// each repository, the moves' chain, and where they begin.
+/// each repository, that of the results that a build record carries too, the
+/// moves' chain, and where they begin.
 fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str>) -> Vec<String> {
     let mut faults = Vec::new();
     let mut fault = |holds: bool, what: &str| {
@@ -196,6 +197,16 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
         let source = statement(claim).pointer(source).cloned().unwrap();
         let named = source.as_str().unwrap().strip_prefix("git+").unwrap();
         fault(named.starts_with(&format!("{repository}@")), "repository");
+        let record = Claim::from_envelope(claim).and_then(|claim| Provenance::of(&claim));
+        for carried in record.into_iter().flat_map(|record| record.carried) {
+            let queue = allowed("queue", RESULT_NAMESPACE);
+            fault(verifies(&carried.envelope, &queue, RESULT_NAMESPACE), "key");
+            let run = statement(&carried.envelope);
+            let entries = run["predicate"]["configuration"].as_array().unwrap();
+            let executor = entries.iter().find(|entry| entry["name"] == "executor");
+            let named = &executor.unwrap()["annotations"]["repository"];
+            fault(*named == repository, "a result's repository");
+        }
     }
     let moves: Vec<Value> = proof
         .moves
@@ -217,7 +228,8 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
 }
 
 /// Each case that keys signed is right, or wrong in the one thing that
-/// `cases.json` says.
+/// `cases.json` says. A version of another repository carries that one's
+/// result too.
 #[test]
 fn proof_cases_are_wrong_in_one_thing_each() {
     let cases: Value = serde_json::from_slice(&kept("cases/cases.json")).unwrap();
@@ -240,7 +252,17 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("one-file", vec![]),
         ("going-back", vec![]),
         ("wrong-key", vec!["key".to_string()]),
-        ("another-repository", vec!["repository".to_string()]),
+        (
+            "another-repository",
+            vec![
+                "repository".to_string(),
+                "a result's repository".to_string(),
+            ],
+        ),
+        (
+            "another-repositorys-result",
+            vec!["a result's repository".to_string()],
+        ),
         ("a-gap-in-the-moves", vec!["moves".to_string()]),
         ("a-changed-index", vec!["index".to_string()]),
         ("an-old-file-again", vec!["start".to_string()]),

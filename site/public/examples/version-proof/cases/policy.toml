@@ -20,5 +20,13 @@ kinds = ["provenance", "promotion"]
 ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO1JKMYo0cLG6ukDOJBZlWEpWSc6XGP5NjbBRhSshzfR"
 kinds = ["promotion"]
 
+[signers.queue]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D1uPybOU"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
 [acceptance]
-require = [{ kind = "provenance", signers = ["host", "ci"] }]
+require = [
+  { kind = "provenance", signers = ["host", "ci"] },
+  { kind = "verdict", check = "shop:test", signers = ["queue"] },
+]

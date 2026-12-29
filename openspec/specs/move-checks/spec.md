@@ -1569,6 +1569,11 @@ the version's notes. The test SHALL be the same for each promoter.
 - **WHEN** the provenance carries the result at `sha256:4be1…` and names a file whose digest that result does not hold
 - **THEN** the move is refused naming the artifact, `site:release` and the file's digest
 
+#### Scenario: A result of another repository
+
+- **WHEN** the provenance carries the result at `sha256:4be1…`, whose signed statement names `https://github.com/acme/site`, and the version is read for `https://github.com/acme/shop` (`claim-names`)
+- **THEN** the move is refused naming the result and both addresses
+
 #### Scenario: A provenance that names no result
 
 - **WHEN** the landing commit names a signed result, and an output's provenance names no check that made it

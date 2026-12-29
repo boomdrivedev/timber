@@ -249,6 +249,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
                 claims.push(tell_carried(
                     &seams.signers,
                     of,
+                    &own,
                     &subject,
                     &carrier,
                     carried,

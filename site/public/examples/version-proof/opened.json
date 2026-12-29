@@ -77,7 +77,7 @@
             {
               "name": "verdict-1",
               "digest": {
-                "sha256": "299d009c27396fe7a3083544f770d3ede40348fbd06594791d343e4c074a36b4"
+                "sha256": "f82a97e831feffdcf91fcbf5e02d1855cf87d11ca17cc4a1486d6ac19a08110a"
               }
             }
           ]
@@ -87,7 +87,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQCRimBgzOfbWpi8F+J7nMzMS5sx8RN5b/Jh1T9Fl2EtssYenGNX1h3\n+hgOiMD1eMl1hH/gfQWV5E1JpWKak8dgI=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQJg+2dAXdLDaykDjdBFfnHUal0wU3e9jSUJHGCpqXm5EtEr97rQxJt\nl+byT9e4ukNVVbgs3cjmHOeEEkmRNWfAc=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]
@@ -143,7 +143,7 @@
               {
                 "name": "shop:test",
                 "digest": {
-                  "sha256": "299d009c27396fe7a3083544f770d3ede40348fbd06594791d343e4c074a36b4"
+                  "sha256": "f82a97e831feffdcf91fcbf5e02d1855cf87d11ca17cc4a1486d6ac19a08110a"
                 },
                 "content": {
                   "payload": {
@@ -175,7 +175,8 @@
                           "annotations": {
                             "system": "x86_64-linux",
                             "confined": false,
-                            "at": "2026-10-19T12:00:00Z"
+                            "at": "2026-10-19T12:00:00Z",
+                            "repository": "https://github.com/acme/shop"
                           }
                         }
                       ],
@@ -190,7 +191,7 @@
                   "signatures": [
                     {
                       "keyid": "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
-                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAEBWj6wXPWn3t9wrtDEkZAnlwaK4ayztJdnysFu9sShapWv6yxpdVKUOSD\nsyeIxer8GY32vYOnMe+G9AyknBL20O\n-----END SSH SIGNATURE-----\n",
+                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAED+RkaGOkQVxZOY2GIU++ivjdFFtc6z99ZF0EzSVu2UPPVknlk4ZUUzCS\nmzZoEvMU8m5CPzkebFBmsSPq4CDzoD\n-----END SSH SIGNATURE-----\n",
                       "signer": "queue"
                     }
                   ]
@@ -212,7 +213,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQAXzZWhyZ5T/G4asoVSYRMrIhkhaEM5eG7luxKsUFkkEKoAHuM+uKC\nSzjuFWKSc2dlKaJs6ASodBTj1mxKqhFgo=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQALKQPsxwQS8zc43hq2U+H1646gQjLTl/zzKJ6kdn1U+kdYPFqa341\nExJiZFAKnupEnVMjAB828PFctOR2qSug4=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]
@@ -268,7 +269,7 @@
               {
                 "name": "shop:test",
                 "digest": {
-                  "sha256": "299d009c27396fe7a3083544f770d3ede40348fbd06594791d343e4c074a36b4"
+                  "sha256": "f82a97e831feffdcf91fcbf5e02d1855cf87d11ca17cc4a1486d6ac19a08110a"
                 },
                 "content": {
                   "payload": {
@@ -300,7 +301,8 @@
                           "annotations": {
                             "system": "x86_64-linux",
                             "confined": false,
-                            "at": "2026-10-19T12:00:00Z"
+                            "at": "2026-10-19T12:00:00Z",
+                            "repository": "https://github.com/acme/shop"
                           }
                         }
                       ],
@@ -315,7 +317,7 @@
                   "signatures": [
                     {
                       "keyid": "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
-                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAEBWj6wXPWn3t9wrtDEkZAnlwaK4ayztJdnysFu9sShapWv6yxpdVKUOSD\nsyeIxer8GY32vYOnMe+G9AyknBL20O\n-----END SSH SIGNATURE-----\n",
+                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAED+RkaGOkQVxZOY2GIU++ivjdFFtc6z99ZF0EzSVu2UPPVknlk4ZUUzCS\nmzZoEvMU8m5CPzkebFBmsSPq4CDzoD\n-----END SSH SIGNATURE-----\n",
                       "signer": "queue"
                     }
                   ]
@@ -337,7 +339,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQNacyI4/0Dds5xmzaazv8Z0XIhRZhjFQgFJiEdFlrg0OOPEs5hBion\nVvEHp3S+hcEqbMYL3gaM2Yq5hP+UlNpg0=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQMMC12K+Ayt8K8B2lVn/imztsfitWr1n5fpCIbkF0n2Q5seG6eCh7N\nM7b3nuPecc3MXTU+I3Dxio7f36mYeTzwY=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]
@@ -367,6 +369,12 @@
                 "component": "shop"
               },
               "uri": "git+https://github.com/acme/shop@refs/heads/main"
+            },
+            {
+              "name": "executor",
+              "annotations": {
+                "repository": "https://github.com/acme/shop"
+              }
             }
           ]
         }
@@ -375,7 +383,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQKnGd6SWvuPbD1LIH6lDf9/46vymm7MmwDer4sjxqoLpf0yuJZ8JcG\n0RN65HfOLmBISkb5K9awvo2277+QPZ7gc=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQLIU6DCH0YTnA09gBH710r5ZFGYbI/9ItAvHYihdZCaDDP2pX88RXE\n/r+y7uhvwwqayv1H+fWkg29mGCtwMpcwQ=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]
@@ -470,9 +478,9 @@
           "policy": {
             "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
             "claims": [
-              "sha256:e1092b597992b784c10bbe2102617004581ce42a2baecca94a4fc302af035410",
-              "sha256:5176305ac3b1f2f4851c08a082ec9e9ac27d52cfc6942694d09fe88625b91607",
-              "sha256:52c2ae77f76e5060fc2e47bbcefc1be653a5b4cd4e98a933cee66bcf8829adc0"
+              "sha256:480c4370923003294a745d792eebfedb2649d83715f83cdadcf7d92d69cdbed7",
+              "sha256:98cfd11b96346fc2d1a8248b09aa2ac36885ba9caad2accb16db5177f1aa0d7f",
+              "sha256:2df62d252894252996704516b87d50d7a344de7705e8619b8fa67bc2cfd7f572"
             ]
           },
           "at": "2026-12-22T00:00:00Z",
@@ -484,7 +492,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQCvG//JPsfUNe1MUmQ3/iju5tPiUyZNkSJjb/AS3daEVILB3AMZo3O\nV23MQqllG7Vu++LPehU6hE5GtRVRoJLgg=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQG0NtJlI2WRh1VzawpAKvAJz2FbGQH/U8jt4NPzUdjEdzYA0quOQXC\nV71McalQbthRjTNea1I2Fc9wPZpjOrwg4=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]
@@ -511,7 +519,7 @@
             "version": "1.0.0",
             "index": "sha256:faf5f12596e9500fec4a8ca6e0a78589024f119dbee4f4433d8ba1ce9b540807"
           },
-          "predecessor": "sha256:18ea93d8ddcd76866d46ce6900af5f61aba82a85b80d4905bd55c68a3b5c2784",
+          "predecessor": "sha256:603e635ed0a673a97f0e88a8be467996f2dd408a4d5be17f9efb1b96edf730b3",
           "asker": "ci",
           "cause": {
             "publish": {
@@ -526,9 +534,9 @@
           "policy": {
             "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
             "claims": [
-              "sha256:6b0a6d5653ba64e7dac48d4bceff4f5dc32bb14cd7a4c3f8e3e7b43b3bca789d",
-              "sha256:18e1135bd62dc0edb8d7d082d2dfea41903baafb032f44dc4ebc190a965ce336",
-              "sha256:299d009c27396fe7a3083544f770d3ede40348fbd06594791d343e4c074a36b4"
+              "sha256:b5108b282df693edfb28b5898964564ce02b75f08de96980ef0e09fbabee7bb8",
+              "sha256:78388bdb8ae9c55d74904e20df89f141e38d0e6ee44d2bf53cde6411e28b5a9d",
+              "sha256:f82a97e831feffdcf91fcbf5e02d1855cf87d11ca17cc4a1486d6ac19a08110a"
             ]
           },
           "at": "2026-12-24T00:00:00Z",
@@ -540,7 +548,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQGfLekI2tKUPkNxjamMwu24Aj+Se2gI03dhDeuab52o6Lif2JX3f5r\n6zUjEcgngI5wFuq7t5bkl+kAg3ejwyKAo=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQJ9eV0ZgEYPSZJ5fjD/N6YXbzSW40yWe36soresjHLjcVuWNpm/x40\nOXdPayqRRZ0IxII3XS3xJ0Emj0Q+DTXA0=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]

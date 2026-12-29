@@ -391,6 +391,37 @@ fn claims_tell_each_result_that_a_build_record_carries() {
     assert_eq!(verdicts[0].about, "shop");
 }
 
+/// Whoever signed it, a result of another repository, one that says it has
+/// none and one that names none each count for nothing, and so the move.
+#[test]
+fn claims_carrying_a_result_that_is_not_of_the_repository_are_refused() {
+    let site = serde_json::json!(SITE);
+    for (ran_for, says) in [
+        (Some(site), SITE),
+        (Some(serde_json::Value::Null), "no address"),
+        (None, "names no repository"),
+    ] {
+        let mut case = Case::new();
+        case.world.ran_for = ran_for;
+        let one = case.world.accepted("1.0.0", 1);
+        case.world.moved("beta", &one, None);
+        let checked = case.checked(&one).unwrap();
+        let [verdict] = of_kind(&checked, ClaimKind::Verdict)[..] else {
+            panic!("one result is carried");
+        };
+        let why = refusal(verdict);
+        assert!(why.contains(says) && why.contains(SHOP), "{why}");
+        let why = refusal(&checked.last.answer);
+        assert!(why.contains(says) && why.contains(SHOP), "{why}");
+        assert!(!checked.holds);
+    }
+    let mut case = Case::new();
+    case.world.ran_for = Some(serde_json::json!("https://github.com/Acme/Shop"));
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    assert!(case.checked(&one).unwrap().holds, "compared without case");
+}
+
 #[test]
 fn claims_of_an_unknown_kind_are_passed_over_and_counted() {
     let (case, [_, two], _) = Case::moved();

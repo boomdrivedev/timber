@@ -1049,7 +1049,7 @@ fn standing(
     counted: &[Digest],
 ) -> SeamResult<Standing> {
     let policy = &world.fakes.policy;
-    let (head, bound) = (&world.head, seams(world).signers);
+    let (head, seams) = (&world.head, seams(world));
     let required = RequiredClaim {
         kind: ClaimKind::Check,
         check: Some(Check::new(TEST)),
@@ -1068,9 +1068,10 @@ fn standing(
         asked_of: AskedOf::Every,
     };
     let requiring = Requiring {
-        signers: &bound,
+        signers: &seams.signers,
         entries: &SignerEntries::at_head(policy, head, head).unwrap(),
         policy,
+        repository: &timber_core::names::own(&seams),
         required: &[required],
         read_at: head,
         revision: head,

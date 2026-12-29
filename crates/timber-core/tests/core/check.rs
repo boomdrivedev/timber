@@ -4807,6 +4807,8 @@ fn names_head_a_version_with_no_address_moves_no_channel_until_published_again()
         .any(|c| c.op == SignerOp::Sign);
     assert!(!signed, "a refused move was signed");
 
+    // Its checks run again too, since their results had no address either.
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
     world.publish_one(&world.ask_for("lib")).unwrap();
     goes_on_to_the_claims(&world);
     let asked = person_asks(&world);

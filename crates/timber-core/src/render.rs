@@ -1063,8 +1063,14 @@ pub fn judge(
                     let told = Told {
                         on: on.clone(),
                         carried_in: Some(envelope.digest()),
-                        ..result_by(&seams.signers, &wanted.signers, Recorded::from(carried))?
+                        ..result_by(
+                            &seams.signers,
+                            &wanted.signers,
+                            publisher.read_for()?.repository,
+                            Recorded::from(carried),
+                        )?
                     };
+                    uncounted.extend(told.is_misnamed().map(|not| not.to_string()));
                     if satisfies(&told, wanted) {
                         let lapsed = carrier.expired.iter();
                         vouched = lapsed.cloned().collect();

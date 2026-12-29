@@ -68,7 +68,8 @@ not ask for SHALL not refuse the move.
 
 The check SHALL refuse a claim or a move that names another repository or
 another component than the reader gave, naming both, and one of timber's own
-that names no repository (`claim-names`).
+that names no repository (`claim-names`). It SHALL hold each result that a
+build record carries to that repository in the same way.
 
 #### Scenario: One key, two projects
 
@@ -79,6 +80,11 @@ that names no repository (`claim-names`).
 
 - **WHEN** the only build record of a file, of timber's build type, names no repository
 - **THEN** it is refused, saying that it names none, and the last move is refused
+
+#### Scenario: Another repository's result
+
+- **WHEN** the policy asks for a verdict of `shop:test`, and the only one that the file's build record carries is signed by a listed key for `https://github.com/acme/site`
+- **THEN** the result and the last move are refused, each naming both addresses
 
 ### Requirement: The answer says where the moves begin
 

@@ -74,6 +74,11 @@ impl FakeRoots {
         self.state().address = address;
     }
 
+    /// The address that the repository has now, asked as no operation.
+    pub fn address_now(&self) -> Option<Address> {
+        self.state().address.clone()
+    }
+
     /// `from`, a root the repository left, bound with `store` and
     /// `drive_store`, whose clones the core is handed.
     pub fn leave(&self, from: &RepositoryName, store: &FakeStore, drive_store: &FakeDriveStore) {

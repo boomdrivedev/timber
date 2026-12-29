@@ -246,7 +246,7 @@ impl Checked<'_, '_> {
                 let (true, Some(signer)) = (told.counts, told.made_by) else {
                     continue;
                 };
-                let at = ran_at(&claim);
+                let at = ran_at(&claim, read_for.repository)?;
                 match built.iter_mut().find(|by| by.signer == signer) {
                     Some(by) => by.at = by.at.max(at),
                     None => built.push(BuiltBy {
@@ -262,14 +262,22 @@ impl Checked<'_, '_> {
 }
 
 /// When the last check that passed on the build of `claim`, a provenance,
-/// ran, as the runs that it carries say; none where it carries none.
-fn ran_at(claim: &Claim) -> Option<u64> {
-    let carried = Provenance::of(claim)?.carried;
-    carried
-        .iter()
-        .filter(|c| c.outcome == Outcome::Pass && Some(&c.build) == claim.build.as_ref())
-        .filter_map(|c| utc_seconds(&Run::read(&c.envelope).ok()?.at?))
-        .max()
+/// ran, as the runs of `repository` that it carries say; none where it carries
+/// none.
+fn ran_at(claim: &Claim, repository: &dyn names::Repository) -> SeamResult<Option<u64>> {
+    let mut last = None;
+    for carried in Provenance::of(claim).into_iter().flat_map(|p| p.carried) {
+        if carried.outcome != Outcome::Pass || Some(&carried.build) != claim.build.as_ref() {
+            continue;
+        }
+        let Ok(run) = Run::read(&carried.envelope) else {
+            continue;
+        };
+        if names::of_result(&carried.envelope, &run, repository)?.is_none() {
+            last = last.max(run.at.as_deref().and_then(utc_seconds));
+        }
+    }
+    Ok(last)
 }
 
 /// Each line of `after` that `before` lacks and each that it alone holds, in

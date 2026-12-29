@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use serde_json::json;
-use timber_fakes::form::{ran, signed_by};
+use timber_fakes::form::{ran, run_for, signed_by};
 use timber_fakes::FakeSigner;
 use timber_seams::{
     Branch, BuildId, Check, Link, Origin, Outcome, RepositoryName, Revision, SignerId, Took,
@@ -305,19 +305,25 @@ fn another_builders_build_record_and_a_fetch_are_held_to_no_name() {
     assert!(told(&fetch, &shop()).unwrap().counts);
 }
 
-/// A merge queue's result is told by its signer and its own statement: no
-/// repository is given to it.
-#[test]
-fn a_merge_queues_result_is_held_to_no_name() {
+/// A run that `builder` signed as the merge queue does, whose statement names
+/// `origin`, or nothing where that is none, told for `repository`.
+fn told_of_a_run(origin: Option<&Origin>, repository: &dyn Repository) -> Told {
     let fake = FakeSigner::new();
     fake.hold(&SignerId::new("builder"));
-    let envelope = signed_by(
-        "builder",
-        ran("4f2a9c1", "b7e1", &[("test", Outcome::Pass)]),
-    );
-    let told = result_by(
+    let run = ran("4f2a9c1", "b7e1", &[("test", Outcome::Pass)]);
+    let mut run = serde_json::from_slice(&run).unwrap();
+    match origin {
+        Some(origin) => run = run_for(origin.address.as_ref(), run),
+        None => {
+            let executor = &mut run["predicate"]["configuration"][1]["annotations"];
+            executor.as_object_mut().unwrap().remove("repository");
+        }
+    }
+    let envelope = signed_by("builder", serde_json::to_vec(&run).unwrap());
+    result_by(
         &[Box::new(fake)],
         &[builder()],
+        repository,
         Recorded {
             signer: &SignerId::new("builder"),
             check: &Check::new("test"),
@@ -327,9 +333,53 @@ fn a_merge_queues_result_is_held_to_no_name() {
             replays: &[],
         },
     )
-    .unwrap();
-    assert!(told.counts);
-    assert_eq!(told.misnamed, None);
+    .unwrap()
+}
+
+#[test]
+fn a_merge_queues_result_counts_for_its_own_repository_alone() {
+    let own = shop_that_holds(Taken::default());
+    let told = told_of_a_run(Some(&at("https://github.com/Acme/Shop")), &own);
+    assert_eq!((told.counts, told.misnamed), (true, None));
+    let read_for = || SHOP.to_string();
+    for (origin, why) in [
+        (
+            Some(at(SITE)),
+            Misnamed::Repository {
+                named: address(SITE),
+                read_for: read_for(),
+            },
+        ),
+        (
+            Some(Origin::NONE),
+            Misnamed::NoAddress {
+                read_for: read_for(),
+            },
+        ),
+        (
+            None,
+            Misnamed::NotNamed {
+                read_for: read_for(),
+            },
+        ),
+    ] {
+        let told = told_of_a_run(origin.as_ref(), &own);
+        assert!(!told.counts, "{why:?}");
+        assert_eq!(told.made_by, Some(SignerId::new("builder")));
+        let words = told.is_misnamed().unwrap().to_string();
+        assert!(words.contains("signed result"), "{words}");
+        assert_eq!(told.misnamed, Some(why));
+    }
+}
+
+/// A repository with no address counts the run that says so, and still none
+/// that names no repository or another.
+#[test]
+fn a_merge_queues_result_of_no_address_counts_where_there_is_none() {
+    let none = Own::of((|| Ok(None), || Ok(Taken::default())));
+    assert!(told_of_a_run(Some(&Origin::NONE), &none).counts);
+    assert!(!told_of_a_run(None, &none).counts);
+    assert!(!told_of_a_run(Some(&at(SITE)), &none).counts);
 }
 
 /// One whose signer the policy does not list is asked no name, so its words

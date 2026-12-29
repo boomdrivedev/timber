@@ -44,6 +44,7 @@ fn noun(kind: ClaimKind) -> &'static str {
         ClaimKind::LayoutPolicy => "layout policy",
         ClaimKind::PolicyChange => "signed policy",
         ClaimKind::PolicyLanding => "policy record",
+        ClaimKind::Verdict => "signed result",
         other => other.name(),
     }
 }
@@ -56,6 +57,7 @@ fn remedy(kind: ClaimKind) -> &'static str {
         }
         ClaimKind::PolicyLanding => "land the policy again",
         ClaimKind::Report => "apply the version again",
+        ClaimKind::Verdict => "run its checks again with the merge queue's newest version",
         _ => "publish the version again",
     }
 }

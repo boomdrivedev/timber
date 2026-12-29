@@ -61,6 +61,9 @@ pub struct Published {
 /// The publisher, and the records its reader is given.
 pub struct World {
     pub signer: FakeSigner,
+    /// The repository that each run of the merge queue names, null for one
+    /// with none, and left out where this is none.
+    pub ran_for: Option<serde_json::Value>,
     pub records: Records,
 }
 
@@ -76,6 +79,7 @@ impl World {
         signer.component("shop");
         World {
             signer,
+            ran_for: Some(serde_json::json!(SHOP)),
             records: Records {
                 repository: "acme/shop".into(),
                 branch: Branch::new("main"),
@@ -183,7 +187,14 @@ impl World {
     fn run(&self, of: &Published, build: &BuildId, by: &str) -> Envelope {
         self.signer.hold(&SignerId::new(by));
         let passed = [("cli:test", Outcome::Pass)];
-        signed_by(by, ran(of.revision.as_str(), build.as_str(), &passed))
+        let run = ran(of.revision.as_str(), build.as_str(), &passed);
+        let mut run: serde_json::Value = serde_json::from_slice(&run).unwrap();
+        let executor = &mut run["predicate"]["configuration"][1]["annotations"];
+        match &self.ran_for {
+            Some(repository) => executor["repository"] = repository.clone(),
+            None => drop(executor.as_object_mut().unwrap().remove("repository")),
+        }
+        signed_by(by, serde_json::to_vec(&run).unwrap())
     }
 
     /// The provenance of `of` by `signer`, carrying the verdict of

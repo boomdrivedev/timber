@@ -632,7 +632,7 @@ impl Checker<'_> {
             let told = vouching.each([result]).and_then(|each| {
                 let (_, carrier) = &each[0];
                 let of = (&tellers.entries, names);
-                let told = tell_carried(self.signers, of, on, carrier, result)?;
+                let told = tell_carried(self.signers, of, &self.repository, on, carrier, result)?;
                 Ok((told, carrier.clone()))
             });
             let (told, answer) = match told {
@@ -645,10 +645,13 @@ impl Checker<'_> {
                                   not count, or it is of another build"
                                 .into(),
                         },
-                        None => {
-                            let what = format!("verdict of {}", result.check);
-                            tellers.uncounted(&told, &result.envelope, &what)
-                        }
+                        None => match told.is_misnamed() {
+                            Some(claim) => misnamed(&claim),
+                            None => {
+                                let what = format!("verdict of {}", result.check);
+                                tellers.uncounted(&told, &result.envelope, &what)
+                            }
+                        },
                     };
                     (Some(told), answer)
                 }

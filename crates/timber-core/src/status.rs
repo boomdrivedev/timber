@@ -76,8 +76,8 @@ use crate::counted::move_counts;
 use crate::moves::Counting;
 use crate::promotion::{channel_and_head, HeadMove};
 use crate::{
-    also, answer_json, channels_at, declared, kept_reports, newest_of, notes, policy_at, reporters,
-    Channel, History, Landed, Noted, RepositoryName, SignerEntries, Tag, BOUND, LOCAL,
+    also, answer_json, channels_at, declared, kept_reports, names, newest_of, notes, policy_at,
+    reporters, Channel, History, Landed, Noted, RepositoryName, SignerEntries, Tag, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -587,6 +587,7 @@ pub(crate) fn standings(
         signers: &seams.signers,
         entries: &entries,
         policy,
+        repository: &names::own(seams),
         required: of.required,
         read_at: &heads.head,
         revision,

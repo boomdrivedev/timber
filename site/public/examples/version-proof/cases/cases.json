@@ -39,6 +39,14 @@
       "timber": "refused"
     },
     {
+      "case": "another-repositorys-result",
+      "proof": "another-repositorys-result.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "queue signed the check's result for https://github.com/acme/site",
+      "timber": "refused"
+    },
+    {
       "case": "a-gap-in-the-moves",
       "proof": "a-gap-in-the-moves.json",
       "sigstore": null,

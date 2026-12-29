@@ -73,7 +73,74 @@
             },
             "metadata": {
               "invocationId": "f95f55d88fb4d417f036c1d9284c8798931219653025378a12386c3da8948350"
-            }
+            },
+            "byproducts": [
+              {
+                "name": "shop:test",
+                "digest": {
+                  "sha256": "2df62d252894252996704516b87d50d7a344de7705e8619b8fa67bc2cfd7f572"
+                },
+                "content": {
+                  "payload": {
+                    "_type": "https://in-toto.io/Statement/v1",
+                    "subject": [
+                      {
+                        "name": "shop:test@x86_64-linux",
+                        "digest": {
+                          "sha256": "f95f55d88fb4d417f036c1d9284c8798931219653025378a12386c3da8948350"
+                        }
+                      }
+                    ],
+                    "predicateType": "https://in-toto.io/attestation/test-result/v0.1",
+                    "predicate": {
+                      "result": "PASSED",
+                      "configuration": [
+                        {
+                          "name": "combination",
+                          "digest": {
+                            "gitCommit": "4f2a9c1d5e6b7a8f9012345678901234567890ab"
+                          },
+                          "annotations": {
+                            "branch": "main"
+                          }
+                        },
+                        {
+                          "name": "executor",
+                          "content": "cHJvY2Vzcw==",
+                          "annotations": {
+                            "system": "x86_64-linux",
+                            "confined": false,
+                            "at": "2026-10-19T12:00:00Z",
+                            "repository": "https://github.com/acme/shop"
+                          }
+                        }
+                      ],
+                      "passedTests": [
+                        "shop:test@x86_64-linux"
+                      ],
+                      "warnedTests": [],
+                      "failedTests": []
+                    }
+                  },
+                  "payloadType": "application/vnd.in-toto+json",
+                  "signatures": [
+                    {
+                      "keyid": "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
+                      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAEDZ/utBlekIMyGEL+X6vP85YHkIMeST+2vX4gvyQXJxWAK3Z/w5UbO9EO\nsvG49toyA6NzYzaGeTamKct7vtgbIE\n-----END SSH SIGNATURE-----\n",
+                      "signer": "queue"
+                    }
+                  ]
+                },
+                "mediaType": "application/vnd.dsse.envelope.v1+json",
+                "annotations": {
+                  "build": "f95f55d88fb4d417f036c1d9284c8798931219653025378a12386c3da8948350",
+                  "result": "PASSED",
+                  "signer": "queue",
+                  "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
+                  "found": "the merge queue's records"
+                }
+              }
+            ]
           }
         }
       },
@@ -81,7 +148,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQJec0vh9MqNzqZF5mIegWWLbUs0t2Az1yn3ab9/b+Dfa3gip6I3Tyw\nY3A1vFtSW7V2bDWOENsY77knnwixbSCQg=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQHlWfsHGbZz0DWjMsUzVEyI/5XhMkVNg5CIfSlcxg+rmoeO7a1fYXp\ntN/cBh3kl90FkoanHGmMBvRGkBFY1QUAc=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]
@@ -122,7 +189,8 @@
           "policy": {
             "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
             "claims": [
-              "sha256:a1cfe6a04d3dbb3e7c2d560f843bd4fe089df21815707f3227b532a40e4060ee"
+              "sha256:98cfd11b96346fc2d1a8248b09aa2ac36885ba9caad2accb16db5177f1aa0d7f",
+              "sha256:2df62d252894252996704516b87d50d7a344de7705e8619b8fa67bc2cfd7f572"
             ]
           },
           "at": "2026-12-22T00:00:00Z",
@@ -134,7 +202,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQGJtsjUwbTrl83jJ5x8WeqBHUl6p395FLq6ewPRAYYQXeTzef9notf\nnKrtNhUucrxDVpC2HLTaT/rsOfvHK8MwE=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQGR/Goekc07qJyHSTeQs2DlMqJArRYwcpFoZ5FFHiTLKiahaOD2JAu\nyZa/lL20EEFdiksJicAXu2NWchBlscaA0=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]

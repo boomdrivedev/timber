@@ -23,6 +23,12 @@
             "component": "shop"
           },
           "uri": "git+https://github.com/acme/shop@refs/heads/main"
+        },
+        {
+          "name": "executor",
+          "annotations": {
+            "repository": "https://github.com/acme/shop"
+          }
         }
       ]
     }
@@ -31,7 +37,7 @@
   "signatures": [
     {
       "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQKnGd6SWvuPbD1LIH6lDf9/46vymm7MmwDer4sjxqoLpf0yuJZ8JcG\n0RN65HfOLmBISkb5K9awvo2277+QPZ7gc=\n-----END SSH SIGNATURE-----\n",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQLIU6DCH0YTnA09gBH710r5ZFGYbI/9ItAvHYihdZCaDDP2pX88RXE\n/r+y7uhvwwqayv1H+fWkg29mGCtwMpcwQ=\n-----END SSH SIGNATURE-----\n",
       "signer": "host"
     }
   ]

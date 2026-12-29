@@ -350,7 +350,7 @@ is for reading alone.
 #### Scenario: A run of the merge queue's checks
 
 - **WHEN** the subjects of `/examples/forms/run.opened.json` are read
-- **THEN** each check's digest is 64 hex digits, as sluice writes a check's key
+- **THEN** each check's digest is 64 hex digits, as sluice writes a check's key, and the entry `executor` names `https://github.com/acme/shop` at `annotations.repository`
 
 ### Requirement: The page of the stores lists each name in a registry
 

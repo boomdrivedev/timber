@@ -1,7 +1,7 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:d1eb4c15eaa823686c43cd720e0301330a8525334371b40c994ecc67864337e5",
+    "record": "sha256:9e43b5afff240aa2f7ca7f0dc81f32a8b5ec02d62194b35161b76b1443a6fd7e",
     "revision": "0000000000000000000000000000000000000001",
     "policy": "sha256:27495dfca23901cd1fc416160b0e3aabb4661afb4f577ce1a87ae3fd01e4922f",
     "moves": [
@@ -9,11 +9,11 @@
         "answer": "ok",
         "value": {
           "claims": [
-            "sha256:df3406d0301ab1d2a19dce1dff720a459f6cab85f79696054bc0d099d7de0b2b",
-            "sha256:e833e2f60ca621b9887e7c9469e0b7e6284914e9830dc4a3c6ba51a21d34e56a"
+            "sha256:824b14f3ccd9ab3a78d6e58e58228d2d7e2283952900d2ac6c42c028613db799",
+            "sha256:ca11b12a9ceafd7e25afab8dd926a283c6e4b2ec4a751599dbb20b4b5e33dc61"
           ]
         },
-        "claim": "sha256:08a645832ef8d3018567ccb352ac103213f97d37db1e23fdf4ff6dcb4809208f",
+        "claim": "sha256:aaaf40b94d79d52c99af4aff193918890eb4a6a5e2f438777fdf4c477b97a260",
         "version": "0.1.0",
         "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       },
@@ -38,7 +38,7 @@
           },
           "said": "the artifact sha256:a5164f1414557dd15405f8a7d2cccf35953cccd905709dd48ce62037b69d8043 of 0.2.0 lacks verdict of cli:test: no claim attached counts for it"
         },
-        "claim": "sha256:01677418792f4ca27c7d97059313a2c52ff852b66e69eff68c08d88378d8f2e4",
+        "claim": "sha256:eb4de9f6b2b5d940a703c24cb913e16ac77bc10b91a5c77b123fb43791e78482",
         "version": "0.2.0",
         "index": "sha256:5491e9177d4bb64fac7bff796fde767aee9f8fc1f62f030642236d44cba0bf77"
       }

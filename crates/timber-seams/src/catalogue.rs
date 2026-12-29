@@ -40,6 +40,9 @@ pub const NOTES_BUILD: &str = "https://timber.dev/build/notes/v1";
 pub const REBUILD: &str = "https://timber.dev/rebuild/v1";
 /// The entry that names the commit that a claim was made for.
 pub const SOURCE: &str = "source";
+/// The entry of a Test Result that says what ran it, whose annotations name
+/// the repository that the result is for.
+pub const EXECUTOR: &str = "executor";
 /// The step that a publish's link names.
 pub const PUBLISH_STEP: &str = "publish";
 
@@ -259,9 +262,13 @@ pub struct Annotated {
 
 /// The result that `body` holds, a test's: its suite and its installation as
 /// the entry that names its revision is annotated. None for a result that is
-/// not one of in-toto's words.
+/// not one of in-toto's words, and for one that names its repository in no
+/// form of an address or names two ([`crate::naming`]).
 pub(crate) fn tested(body: &Value) -> Option<TestResult> {
     let tested: Tested = serde_json::from_value(body.clone()).ok()?;
+    if !crate::naming::one_repository(body) {
+        return None;
+    }
     let annotated = commit(&body["configuration"])
         .and_then(|(at, _)| tested.configuration.get(at))
         .map(|entry| &entry.annotations);
