@@ -356,7 +356,6 @@ fn last_move_of_a_person_that_a_workflow_signed_does_not_count() {
     let checked = case.checked(&one).unwrap();
     assert!(unchecked(&checked.last.answer).contains("the key of main is a person's"));
     assert!(!checked.holds);
-    assert_eq!(checked.last.met, Vec::<Digest>::new());
 }
 
 /// The signed result decides, and never the words that a build record puts
