@@ -19,10 +19,18 @@ can be shown for another
   beside the commit, and the component among the external parameters.
 - The host that signs reads the address from its own checkout, from the
   landing's remote. It holds no user, token or path of a computer's disk.
-- **BREAKING**: timber's own kinds are signed under a new version of their
-  type, `https://timber.dev/claim/<kind>/v2`. A timber from before this
-  change reads no claim of that type, so a channel that has moved under it
-  needs the new timber on every host.
+- **BREAKING**: each claim is signed in its lasting form. A build record, a
+  link, a test and a rebuild take the public catalogue's type and layout, and
+  each kind of timber's own takes `https://timber.dev/claim/<kind>/v2`. A
+  timber from before this change reads no claim of that type, so a channel
+  that has moved under it needs the new timber on every host.
+- Each time in a claim is signed as RFC 3339 text in UTC. A target whose time
+  of convergence is no such text gets no signed report, and the answer says so.
+- Each build record names the policy file that judged its version.
+- timber reads all this in one release and signs it in the next, so a drive's
+  hosts can be brought up one by one.
+- The site says what each type of claim holds, at the addresses that the
+  claims themselves give.
 - timber counts no claim that names another repository or another component
   than the one it is read for: in the policy's move, a person's move, an
   apply, a report, a soak, a signed policy, a layout, a follower,
@@ -39,10 +47,9 @@ can be shown for another
 
 Out of scope:
 
-- Signing the catalogued kinds in SLSA's and in-toto's own layouts, and each
-  time as text. It waits on the change
-  `timber-signs-each-claim-under-a-type-that-stays`. This change puts
-  the names at the same places in either layout, so either can land first.
+- The names of the annotations in a version's index. Another unit writes the
+  lasting ones, in the same release as this change's signing.
+- The times in timber's JSON answers, which stay numbers of seconds.
 - Boomdrive Cloud's reader of moves, reports and signed policies, which must
   read `/v2` before a timber that signs it is released. That is a change of
   the cloud's repository, for the planner to place before the release.
@@ -64,11 +71,16 @@ Out of scope:
 
 ### Modified Capabilities
 
-- `seam-contracts`: a claim of timber's own kind reads under its second
-  version, the binding answers the repository's address, and the drive store
+- `seam-contracts`: each claim is signed under the type that stays, with its
+  times as text; a claim of timber's own kind reads under its second version;
+  the binding answers the repository's address, and the drive store
   answers which claims it took before the first that names a repository.
-- `publishing`: a repeat publish takes as made only a claim that counts for
+- `publishing`: a build record follows SLSA's layout and names the policy that
+  judged the version; a repeat publish takes as made only a claim that counts for
   the repository and the component.
+- `version-notes`: the notes' record follows SLSA's layout.
+- `installation-reports`: a report is signed only with a time of convergence.
+- `site`: a page says what each claim holds, at each address that one gives.
 - `attestation-verification`: the two forms count alike where each names its
   repository or was taken before the names, and verify says why a claim that
   names another counts for nothing.
@@ -87,7 +99,8 @@ Out of scope:
   verify), `timber-command` (the binding, the drive store's profiles),
   `timber-fakes`, `timber-conformance`, and `site`.
 - Every host of a drive, and the action's commit that a workflow pins, take
-  the release that holds this change before a channel moves under it.
+  the release that reads the lasting form before any takes the one that signs
+  it.
 - The events of timber's store keep their schema, no store gains a field, and
   a person writes no new name in a file.
 - The change needs nothing of the account's ledger. Its commits are to apply

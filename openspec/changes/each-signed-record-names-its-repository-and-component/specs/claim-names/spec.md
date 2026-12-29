@@ -45,7 +45,7 @@ declares none SHALL be named `repository`.
 A build record SHALL give the address, with the governed branch, as the
 `uri` of the resolved dependency `source`, beside the commit, and the
 component as the external parameter `component`, at those paths of
-`buildDefinition` in each layout that it is signed in
+`buildDefinition`
 (`timber-signs-under-the-public-catalogue-of-claim-kinds`).
 
 #### Scenario: An output's build record

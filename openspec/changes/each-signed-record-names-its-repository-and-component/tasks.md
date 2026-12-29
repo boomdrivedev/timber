@@ -59,6 +59,23 @@ stand on both bases"). New tests stand in new files where they can.
 
 - [x] 6.1 Pick this change's own commits, alone and in order, onto `main` in a scratch branch and worktree of its own, and name each conflict with its file, or say that there is none. Check there that the crates build: `sluice exec main -- cargo check --workspace --all-targets --all-features`; then remove both.
 
+## 7. The names are read a release before they are signed
+
+- [x] 7.1 Add `Roots::names_claims`, false in the host's binding: the core then signs each claim and writes each statement as before, and counts a claim without the names as before, with nothing asked of the store, while it holds one that has them to them. Test a publish and its repeat, a person's statement and its record, and a layout. The binary's test and the guides' words of what is signed stand with 8.6 and 8.7. Check: `sluice exec main -- moon run core:test-files -- --test core names_read_first_`
+
+## 8. timber signs the lasting form
+
+- [ ] 8.1 Make the catalogue's whole predicate in `Link::claim` and `TestResult::claim`, and sign a claim under the type that its body's layout has, a link's subject named `index`. Keep a claim of before what it was, and each file of `tests/signed_before` reading as it does. Check: `sluice exec main -- moon run seams:test-files -- names_lasting_`
+- [ ] 8.2 Sign the moment of a move, a report and a fetch as RFC 3339 text in UTC, and keep it a number in memory and in an answer. Check: `sluice exec main -- moon run seams:test-files -- moment::`
+- [ ] 8.3 Make an output's and the notes' build record in SLSA's layout, with the entry `policy`, what made the file, the executor and each carried verdict. Check: `sluice exec main -- moon run verify:test-files -- --lib provenance::tests::`
+- [ ] 8.4 Have the fakes sign what timber signs, and either form where a test asks for it. Check: `sluice exec main -- moon run fakes:test-files -- claim_form_`
+- [ ] 8.5 Name in each build record of a publish the policy file that judged the version, read once before a name is claimed. Turn a report's time of convergence to UTC, and sign no report where the target's text is no time, saying so. Check: `sluice exec main -- moon run core:test-files -- --test core names_lasting_`
+- [ ] 8.6 Take `Roots::names_claims` away, so that timber signs the names and holds a claim without them to the store's answer. Bring back the binary's test of 4.8, and read there the types that a publish, a move and an apply sign. Check: `sluice exec main -- moon run command:test-files -- --features tools --test end_to_end names_`
+- [ ] 8.7 Say in the guides what each claim names, in the lasting form, and that a drive's hosts take the release that reads it first, then the one that signs it, with the order of a repository's timber-action, computers and first record. Check: `sluice exec main -- moon run site:build`
+- [ ] 8.8 Add the site's page of the claims, each address that a claim gives leading to its place there. Check: `sluice exec main -- moon run site:build`
+- [ ] 8.9 Lint each crate that changed. Check: `sluice exec main -- moon run seams:lint fakes:lint verify:lint core:lint conformance:lint command:lint`
+- [ ] 8.10 Pick the change's commits onto `main` in a scratch worktree as 6.1 says, name each conflict, check that the crates build there, and remove it.
+
 ## Workflow follow-up
 
 - Run `sluice refresh` last, and never `git fetch`.
