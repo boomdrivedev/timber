@@ -24,7 +24,7 @@ use super::events;
 use super::local::LocalLedger;
 use super::map::{FIRST, LATER, MACHINE_REGISTERED, MACHINE_REVOKED, REVOKED};
 use super::open::{self, leaf, STORE_ID};
-use super::MAKERS;
+use super::{telling, MAKERS};
 use crate::profiles::drive_store::drive::open::folders;
 
 /// The check of the ledger's generated events.
@@ -1328,6 +1328,31 @@ fn a_ledger_whose_last_head_is_moved_away_is_taken_and_says_so_once() {
             }
         }
         assert!(open::last_head(&at.state).exists());
+    });
+}
+
+/// An answer with no place for words keeps no head that no one heard of,
+/// neither by its read nor by its append, and the next that has one tells it.
+#[test]
+fn what_no_one_hears_is_told_with_the_next_answer_that_has_a_place_for_it() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let kept = open::last_head(&at.state);
+        let one = LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        std::fs::remove_file(&kept).unwrap();
+        let event = later(&one, &one.head(), 2);
+        telling::with_no_words(|| {
+            let ledger = LocalLedger::at(&at);
+            ledger.append(Some(&one.head()), &event).unwrap();
+            assert_eq!(ledger.entries().unwrap().len(), 2);
+        });
+        assert!(!kept.exists(), "a head was kept that no one heard of");
+        for times in [1, 0] {
+            let (entries, words) = telling::with_words(|| LocalLedger::at(&at).entries().unwrap());
+            assert_eq!(entries.len(), 2);
+            assert_eq!(words.len(), times, "{words:?}");
+        }
+        assert!(kept.exists());
     });
 }
 

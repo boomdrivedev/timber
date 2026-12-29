@@ -381,15 +381,31 @@ backup was made (`a-key-the-ledger-has-held-is-never-registered-in-it-again`).
 ### Requirement: A computer that kept no last head says so once
 
 Where the ledger holds entries and `last-head.json` is not there, timber SHALL
-take the ledger, keep its head, and say once, on standard error, that it had
-kept none and that a person who put the ledger back from a backup revokes again
-each key that they revoked since. Where the head cannot be written, timber
+take the ledger, keep its head, and say once that it had kept none and that a
+person who put the ledger back from a backup revokes again each key that they
+revoked since. A command SHALL say it on standard error, and in the `warnings`
+of the document that `timber ledger entries`, `timber ledger head` and `timber
+keys signing` print with `--json`. The serving process SHALL give it to whoever
+asked, with the answer: in the `warnings` of each document on
+`drive-store.sock`, and on the page that a person opened. A served layout and a
+`status.json` SHALL not give it, and then no head is kept, so the next answer
+that gives it says it. Where the head cannot be written, timber
 SHALL say so and fail neither the read nor the append.
 
 #### Scenario: An emptied state folder
 
 - **WHEN** timber's state folder is emptied, and the ledger is read twice
 - **THEN** both reads give its entries, and the first alone says that no head was kept
+
+#### Scenario: A tool asks through the serving process
+
+- **WHEN** `last-head.json` is not there, and a tool asks the question `ledger` on the socket twice
+- **THEN** both answers give the entries, and the first alone says in `warnings` that no head was kept
+
+#### Scenario: An answer that no person reads
+
+- **WHEN** `last-head.json` is not there, a package manager reads a served layout, and a person then opens the repository's page
+- **THEN** the page says that no head was kept
 
 ### Requirement: The serving process and the command give one document
 

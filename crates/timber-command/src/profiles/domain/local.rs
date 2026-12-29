@@ -40,6 +40,7 @@ use weir_resident::store::{CommitError, Folders, OpenError, OpenStore};
 use super::last_head::LastHead;
 use super::map;
 use super::open::{self, STORE_ID};
+use super::telling;
 use crate::profiles::drive_store::drive::live::logged;
 use crate::profiles::drive_store::drive::open::Accounts;
 
@@ -112,8 +113,9 @@ pub struct LocalLedger {
     say: Say,
 }
 
-/// Where the ledger tells a person what refuses nothing.
-type Say = Arc<dyn Fn(&str) + Send + Sync>;
+/// Where the ledger tells a person what refuses nothing; whether someone
+/// hears it.
+type Say = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 impl LocalLedger {
     /// The ledger in timber's data folder and state folder `at`, not yet
@@ -146,7 +148,7 @@ impl LocalLedger {
             accounts: None,
             opened: Arc::default(),
             appended: Arc::default(),
-            say: Arc::new(|words| eprintln!("{words}")),
+            say: Arc::new(telling::tell),
         }
     }
 
@@ -201,10 +203,13 @@ impl LocalLedger {
     }
 
     /// The same ledger, telling `say` what refuses nothing, in place of
-    /// standard error.
+    /// whoever hears it ([`telling`]).
     #[cfg(test)]
     pub(crate) fn saying(mut self, say: impl Fn(&str) + Send + Sync + 'static) -> LocalLedger {
-        self.say = Arc::new(say);
+        self.say = Arc::new(move |words| {
+            say(words);
+            true
+        });
         self
     }
 

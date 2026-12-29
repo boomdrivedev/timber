@@ -22,7 +22,9 @@
 //!
 //! A computer that keeps no head, at its first start with this timber or with
 //! its state folder emptied, has nothing to hold its ledger to: it says so
-//! once, keeps the head that it finds, and goes on. A file that does not read
+//! once, keeps the head that it finds, and goes on. Where nobody hears it, as
+//! in a layout that the serving process serves, it keeps no head, so the next
+//! read that someone hears says it. A file that does not read
 //! is no file that is not there, and refuses the ledger
 //! (absent-refused-and-unreadable-are-three-answers).
 
@@ -68,13 +70,14 @@ impl LastHead<'_> {
     /// The words why the ledger is refused where it does not go on from there,
     /// or the file does not read; an entry that is not taken is the caller's to
     /// refuse. What a person is told and that refuses nothing goes to `say`:
-    /// that no head was kept, or that `at` could not be.
+    /// that no head was kept, after which `at` is kept only where someone
+    /// heard it, or that `at` could not be kept.
     pub fn hold(
         &self,
         events: &[Event],
         at: &HeadAt,
         taken: &dyn Fn() -> bool,
-        say: &dyn Fn(&str),
+        say: &dyn Fn(&str) -> bool,
     ) -> Result<(), String> {
         let last = self.read()?;
         match &last {
@@ -86,14 +89,15 @@ impl LastHead<'_> {
         if !taken() {
             return Ok(());
         }
-        if last.is_none() {
-            say(&format!(
+        let heard = last.is_some()
+            || say(&format!(
                 "timber kept no word of how far this computer's ledger of keys went: it takes the {} that the ledger holds, keeps that in {}, and refuses the ledger from now on where one of them is missing; if you put the ledger back from a backup, {ONCE_BACK}",
                 counted(at.size),
                 self.kept.display()
             ));
+        if heard {
+            self.keep(events, at, say);
         }
-        self.keep(events, at, say);
         Ok(())
     }
 
@@ -107,7 +111,7 @@ impl LastHead<'_> {
     /// head, whatever was kept before. The ledger holds its entries whether the
     /// file is written or not, so one that cannot be is told to `say` and fails
     /// nothing.
-    pub fn keep(&self, events: &[Event], at: &HeadAt, say: &dyn Fn(&str)) {
+    pub fn keep(&self, events: &[Event], at: &HeadAt, say: &dyn Fn(&str) -> bool) {
         let Some(first) = events.first() else {
             return;
         };
