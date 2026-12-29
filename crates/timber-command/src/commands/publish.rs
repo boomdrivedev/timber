@@ -213,7 +213,7 @@ impl<'a> Over<'a> {
         let binding = binding.as_ref().map_err(SeamError::clone)?;
         let history = binding.history(at)?;
         let branch = Branch::new(&args.branch);
-        in_aws::publish(binding, &history, &branch)?;
+        in_aws::publish(binding, &history, &branch, args.revision.as_deref())?;
         let signer = binding.signer.clone().ok_or_else(unsigned)?;
         let tree = history.workdir().ok_or_else(|| {
             SeamError::absent(
@@ -1363,28 +1363,96 @@ mod tests {
         started_by(Some(StartedBy::Ci("codebuild".into())))
     }
 
+    /// `args` refused for the build in AWS, with nothing asked or made.
+    fn refused_for_the_build(host: &Host, args: &[&str]) {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, render::REFUSED, "{args:?}: {printed}");
+        for named in [
+            "[publish] in .config/timber.toml",
+            "acme-pool-release",
+            "us-west-2",
+            "starts no build in AWS",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert!(host.fakes.store.calls().is_empty(), "the store was asked");
+        assert!(host.fakes.signer.calls().is_empty(), "a signer was asked");
+        assert_eq!(host.fakes.drive_store.published(None).unwrap(), []);
+        assert_eq!(host.fakes.drive_store.refusals_recorded(), []);
+        let tags = git2::Repository::open(&host.repo).unwrap().tag_names(None);
+        assert_eq!(tags.unwrap().len(), 0);
+    }
+
     #[test]
     fn codebuild_named_for_a_publish_refuses_it_before_anything_is_asked() {
         for args in [&["publish"][..], &["publish", "HEAD"]] {
             let host = following(&[]);
             host.fakes.policy.releases_at(&host.head, in_a_build());
-            let (code, printed) = host.run(args);
-            assert_eq!(code, render::REFUSED, "{printed}");
-            for named in [
-                "[publish] in .config/timber.toml",
-                "acme-pool-release",
-                "us-west-2",
-                "starts no build in AWS",
-            ] {
-                assert!(printed.contains(named), "{named} is not in {printed}");
-            }
-            assert!(host.fakes.store.calls().is_empty(), "the store was asked");
-            assert!(host.fakes.signer.calls().is_empty(), "a signer was asked");
-            assert_eq!(host.fakes.drive_store.published(None).unwrap(), []);
-            assert_eq!(host.fakes.drive_store.refusals_recorded(), []);
-            let tags = git2::Repository::open(&host.repo).unwrap().tag_names(None);
-            assert_eq!(tags.unwrap().len(), 0);
+            refused_for_the_build(&host, args);
         }
+    }
+
+    /// The checkout's `main` holds a commit that has not landed.
+    #[test]
+    fn codebuild_landed_beneath_an_unlanded_head_refuses_the_publish() {
+        let host = following(&[]);
+        host.fakes.policy.releases_at(&host.head, in_a_build());
+        assert_ne!(host.commit_all("feat: not pushed"), host.head);
+        refused_for_the_build(&host, &["publish", host.head.as_str()]);
+        refused_for_the_build(&host, &["publish"]);
+    }
+
+    #[test]
+    fn codebuild_landed_refuses_the_publish_in_a_checkout_with_no_such_branch() {
+        let host = following(&[]);
+        host.fakes.policy.releases_at(&host.head, in_a_build());
+        let repo = git2::Repository::open(&host.repo).unwrap();
+        let head = git2::Oid::from_str(host.head.as_str()).unwrap();
+        repo.set_head_detached(head).unwrap();
+        let main = repo.find_branch("main", git2::BranchType::Local);
+        main.unwrap().delete().unwrap();
+        refused_for_the_build(&host, &["publish", host.head.as_str()]);
+        refused_for_the_build(&host, &["publish"]);
+    }
+
+    /// `host`'s `main` left at its first commit, behind a second that landed.
+    fn behind(host: &Host) -> Revision {
+        let newest = host.commit_all("feat: landed elsewhere");
+        host.fakes.landing.land(&Branch::new("main"), &newest);
+        let repo = git2::Repository::open(&host.repo).unwrap();
+        let first = git2::Oid::from_str(host.head.as_str()).unwrap();
+        repo.reference("refs/heads/main", first, true, "behind")
+            .unwrap();
+        newest
+    }
+
+    /// The newest landing's `[publish]` counts, and not the older one that the
+    /// checkout's `main` holds.
+    #[test]
+    fn codebuild_of_the_newest_landing_counts_where_the_checkout_is_behind() {
+        let host = following(&[]);
+        let newest = behind(&host);
+        host.fakes.policy.releases_at(&newest, in_a_build());
+        refused_for_the_build(&host, &["publish"]);
+        refused_for_the_build(&host, &["publish", host.head.as_str()]);
+
+        let host = following(&[]);
+        behind(&host);
+        host.fakes.policy.releases_at(&host.head, in_a_build());
+        let (_, printed) = host.run(&["publish", host.head.as_str()]);
+        assert!(!printed.contains("AWS"), "{printed}");
+    }
+
+    /// The newest landing can't be asked for, so the revision named is judged.
+    #[test]
+    fn codebuild_at_the_named_revision_counts_where_the_newest_is_not_read() {
+        let host = following(&[]);
+        host.fakes.policy.releases_at(&host.head, in_a_build());
+        host.commit_all("feat: not pushed");
+        let fault = Fault::Unreadable("Operation timed out".into());
+        let newest = timber_fakes::LandingOp::Newest;
+        host.fakes.landing.fault(newest, fault, Times::Once);
+        refused_for_the_build(&host, &["publish", host.head.as_str()]);
     }
 
     #[test]

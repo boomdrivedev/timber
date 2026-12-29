@@ -99,9 +99,13 @@ is dated before the claims of its publish.
 
 ### 4. A command refuses where a build in AWS is named
 
-`commands/publish.rs` and `commands/apply.rs` read the binding at the landed head
-of the branch that they work on, before they ask the core. One function gives
-both their words. A policy that can't be read is left to the core, whose answer
+`commands/publish.rs` and `commands/apply.rs` read the binding before they ask
+the core. One function gives both their words. An apply reads it at the branch's
+landed head, whose policy it applies. A publish reads it at the branch's newest
+landing, as the landing answers it: a checkout's own branch can be behind that
+landing, hold a commit that has not landed, or not be there, and a publish of a
+named revision goes on in each case. Where the newest landing's policy can't be
+read, the checkout's landed head counts, and then the revision named. A policy that can't be read is left to the core, whose answer
 it is today. The core's own apply and publish read nothing of it. The refusal is
 not recorded in the drive's store, since no act began.
 

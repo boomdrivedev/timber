@@ -199,8 +199,8 @@ SHALL make no move.
 
 ### Requirement: timber starts no build in AWS, and does not take its place
 
-Where the policy at the branch's landed head names `ci = "codebuild"` for the
-publish, `timber publish` SHALL be refused, with a revision or none; where it
+Where the policy names `ci = "codebuild"` for the publish, `timber publish` SHALL
+be refused, with a revision or none; where the policy at the branch's landed head
 names it for an installation, `timber apply` of that one SHALL. The refusal SHALL
 name the table and the project, say that this timber starts no build in AWS, and
 come before anything is signed, pushed, deployed or asked of AWS.
@@ -219,3 +219,25 @@ come before anything is signed, pushed, deployed or asked of AWS.
 
 - **WHEN** `[publish]` names a kind, a scheduler, `github-actions` or nothing, and `timber publish` runs on a computer
 - **THEN** the computer publishes
+
+### Requirement: A publish is refused by the policy of the newest landing
+
+`timber publish` SHALL judge what `[publish]` names at the branch's newest
+landing, whatever the checkout's own branch holds. Where that policy can't be
+read, the one at the checkout's landed head SHALL count, and then the one at the
+landed revision that the command names.
+
+#### Scenario: A checkout whose branch has not landed, or is not there
+
+- **WHEN** the newest landing of `main` names `codebuild`, and `timber publish` with that landed revision runs in a checkout whose `main` holds a commit that has not landed, and in one with no `main`
+- **THEN** each exits 1 naming `[publish]` and `acme-pool-release`, and nothing is signed or published
+
+#### Scenario: A checkout that is behind
+
+- **WHEN** the newest landing of `main` names `codebuild`, the checkout's `main` is at an older landing that names nothing, and `timber publish` runs with no revision
+- **THEN** it exits 1 naming `[publish]` and `acme-pool-release`, and nothing is published
+
+#### Scenario: A newest landing that can't be read
+
+- **WHEN** the landing does not answer which landing of `main` is the newest, the checkout's `main` has not landed, and `timber publish` names a landed revision whose policy names `codebuild`
+- **THEN** it exits 1 naming `[publish]` and `acme-pool-release`, and nothing is published

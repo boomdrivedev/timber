@@ -30,7 +30,7 @@
 //! (timber-reads-public-packages-through-a-pull-through-cache). Where the
 //! repository's keys are is what a test sets, for every revision or for
 //! one, and none where it sets none
-//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). The
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
 //! What starts a publish, with a build's project and region, is what a test
 //! sets for one revision, and none where it sets none
 //! (a-publish-names-what-runs-it-as-an-apply-does). The

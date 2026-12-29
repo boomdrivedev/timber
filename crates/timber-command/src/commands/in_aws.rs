@@ -6,9 +6,11 @@
 //! (a-publish-names-what-runs-it-as-an-apply-does,
 //! an-apply-runs-wherever-the-operator-binds-it).
 //!
-//! A command asks it at the landed head of the branch that it works on,
-//! before anything is signed, recorded or asked of a store, a target or a
-//! person. The core reads nothing of a binding
+//! A command asks it before anything is signed, recorded or asked of a store,
+//! a target or a person. An apply is judged at the branch's landed head, whose
+//! policy it applies. A publish is judged at the branch's newest landing, as
+//! the landing answers it, since the checkout's own branch can be behind it,
+//! ahead of it or not there ([`at_newest`]). The core reads nothing of a binding
 //! (the-core-starts-nothing-after-an-offer-or-a-landing). A policy that can't
 //! be read here is left to the act itself, whose answer it is.
 
@@ -21,10 +23,15 @@ use timber_verify::policy::{CODEBUILD, POLICY_FILE};
 
 use crate::Binding;
 
-/// A publish of `branch`, refused where the policy names a build in AWS for
-/// it.
-pub(super) fn publish(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<()> {
-    let Some((_, release)) = at_head(binding, history, branch) else {
+/// A publish of `branch`, of the revision `named` or of none, refused where
+/// the policy names a build in AWS for it.
+pub(super) fn publish(
+    binding: &Binding,
+    history: &History,
+    branch: &Branch,
+    named: Option<&str>,
+) -> SeamResult<()> {
+    let Some(release) = at_newest(binding, history, branch, named) else {
         return Ok(());
     };
     match &release.publish {
@@ -68,6 +75,39 @@ pub(super) fn apply(
         }
         _ => Ok(()),
     }
+}
+
+/// What starts a publish at the newest landing of `branch`, also where the
+/// landing answers it as last fetched. Where that can't be read, it is what the
+/// checkout's own head of the branch says, and then what `named` says, each
+/// only where the branch landed it; none where none can be read. Each is read
+/// without the keys that timber does not know, as the core reads a revision
+/// that is not the checkout's head, so such a key hides no build.
+fn at_newest(
+    binding: &Binding,
+    history: &History,
+    branch: &Branch,
+    named: Option<&str>,
+) -> Option<ReleaseBinding> {
+    let landing = binding.seams.landing.as_ref();
+    let newest = landing.newest().ok().and_then(|newest| {
+        let mut landings = newest.landings.into_iter();
+        landings.find(|landing| landing.branch == *branch)
+    });
+    let mut revisions: Vec<Revision> = Vec::new();
+    for revision in [
+        newest.map(|landing| landing.revision),
+        history.head(branch).ok(),
+        named.and_then(|named| history.resolve(named).ok()),
+    ] {
+        revisions.extend(revision.filter(|revision| !revisions.contains(revision)));
+    }
+    let policy = binding.seams.policy.older();
+    revisions.iter().find_map(|revision| {
+        // The check brings a landing that the checkout does not hold yet.
+        let landed = Landed::check(landing, branch, revision).ok()?;
+        policy.release(landed.revision()).ok()
+    })
 }
 
 /// The landed head of `branch` and what starts a publish there; none where

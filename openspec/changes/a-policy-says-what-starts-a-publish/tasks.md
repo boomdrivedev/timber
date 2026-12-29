@@ -26,6 +26,8 @@ runs the bolt's tests. No test calls AWS or GitHub.
 - [x] 3.1 `timber-command`, `commands/publish.rs`: the refusal where `[publish]` names `codebuild`, with a revision and with none, before a signer or the store is asked; a policy that can't be read answered as today; and a kind, a scheduler, `github-actions` and nothing published on the computer. Check: `sluice exec main -- moon run command:test-files -- --lib commands::publish::tests::codebuild_`
 - [x] 3.2 `timber-command`, `commands/apply.rs`: the refusal for an installation, in the words of the same function, before the question at a terminal and before a target is asked. Check: `sluice exec main -- moon run command:test-files -- --lib commands::apply::tests::codebuild_`
 
+- [x] 3.3 `timber-command`, `commands/in_aws.rs`: a publish judged at the branch's newest landing, and else at the checkout's landed head or at the revision named, with tests of a head that has not landed, of no local branch, of a checkout that is behind and of a newest landing that can't be read; and the sentence on what starts a publish in the module comment of `timber-fakes`, `policy.rs`. Check: `sluice exec main -- moon run command:test-files -- --lib commands::publish::tests::codebuild_`
+
 ## 4. The workflow and the check follow the policy
 
 - [x] 4.1 `profiles/workflow/github/mod.rs`: the triggers and the header by what starts a publish, with today's bytes for `github-actions` and for none, and a snapshot for a publish elsewhere. Check: `sluice exec main -- moon run command:test-files -- --lib profiles::workflow::github::tests::publish_`
