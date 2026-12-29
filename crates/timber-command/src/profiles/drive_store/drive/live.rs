@@ -1827,6 +1827,12 @@ fn seam_of(seam: &v1::SourceSeam) -> Seam {
     }
 }
 
+/// The component that a signed policy's event names, none where it names the
+/// one of a repository that declares none, as the policy answers it.
+fn declared_component(written: v1::Component) -> Option<ComponentName> {
+    (written.0 != REPOSITORY_COMPONENT).then(|| ComponentName::new(written.0))
+}
+
 /// The signed policy a row of `signed_policies` holds, its envelope held
 /// to the row's digest.
 fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
@@ -1841,7 +1847,7 @@ fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
             .into_iter()
             .map(|moved| {
                 ChannelId::new(
-                    Some(ComponentName::new(moved.component.0)),
+                    declared_component(moved.component),
                     ChannelName::new(moved.channel.0),
                 )
             })
@@ -1849,8 +1855,7 @@ fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
         installations: installations
             .into_iter()
             .map(|moved| InstallationId {
-                component: (moved.component.0 != REPOSITORY_COMPONENT)
-                    .then(|| ComponentName::new(moved.component.0)),
+                component: declared_component(moved.component),
                 name: InstallationName::new(moved.installation.0),
             })
             .collect(),
