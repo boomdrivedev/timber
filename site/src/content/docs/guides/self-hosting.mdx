@@ -504,10 +504,10 @@ so what one key signs for one project counts for nothing in another.
   `git@work:acme/shop.git`, names the host `work`, so its claims are another
   repository's. A mirror that git's `insteadOf` puts in the address's place
   changes nothing.
-- **Install the release on every host first.** A timber from before the
-  names reads no move that has them. It refuses to apply, and moves nothing.
-  So give each host, and each workflow, the release before a channel moves
-  under it.
+- **Update in order.** A timber from before the names reads no move that has
+  them. It refuses to apply, and moves nothing. So give the workflow, and
+  then each host, the release before a channel moves under it
+  ([update timber](#update-timber)).
 - **A version with no address moves no channel.** A repository with no
   remote still publishes, for a trial on one computer. Give the repository
   its remote and publish the version again at the same revision: timber
@@ -656,6 +656,40 @@ and builds nothing again:
 services.timber.package =
   timber.packages.${pkgs.stdenv.hostPlatform.system}.default.withVersion "<version>";
 ```
+
+### Update timber
+
+Most updates need no order. The one that makes each signed record name its
+repository does. From that release, timber signs its own records in a new
+form, whose type ends in `/v2`, and an older timber can't read them. Update
+each repository in this order:
+
+1. **Its release workflow.** Each release run reads the repository's earlier
+   records, so timber's action has to run a timber that reads the new form.
+   A workflow at `boomdrivedev/timber-action@v1` gets it once `v1` is at that
+   release. Where the policy's `[workflow] action` names a commit, name one
+   of that release, run `timber init actions --force`, and land both files.
+2. **The computers that move its channels.** Install the release on each
+   computer where someone runs `timber promote`, `timber follow` or
+   `timber apply` for the repository. `timber --version` says what a computer
+   has.
+3. **Then its first record in the new form.** Publish, move a channel or
+   apply. Nothing turns the new form on: an updated timber writes it the
+   first time that it signs.
+
+:::caution
+One record in the new form before step 1 is done stops the repository's next
+release. So publish, move and apply nothing for it from an updated computer
+until its workflow is updated.
+:::
+
+An updated workflow signs the new form too, at its next release. So do step 2
+before the next landing that releases. A computer that you missed refuses to
+move or apply, and changes nothing, until you update it.
+
+Once a repository has a record in the new form, don't go back to an older
+timber for it. [What each claim names](#the-repository-that-each-claim-names)
+says what the new form is for.
 
 ## The host's serving process
 

@@ -316,10 +316,12 @@ that say nothing of names keep their meaning.
 ## Migration Plan
 
 1. Boomdrive Cloud reads `/v2`.
-2. The release is installed on every host of the drive, and the commit of
-   timber's action that each workflow pins moves to it.
-3. The first publish and the first move sign the names. From then on a claim
+2. Each repository's timber-action runs the release, since each release run
+   reads the repository's earlier records: one `/v2` record before this stops
+   the repository's next release.
+3. The release is installed on each computer that moves its channels.
+4. The first publish and the first move sign the names. From then on a claim
    without them, not held already, counts for nothing.
 
-There is no way back to an older timber after step 3, since it reads no `/v2`
+There is no way back to an older timber after step 4, since it reads no `/v2`
 move. A fault is mended by a newer release.
