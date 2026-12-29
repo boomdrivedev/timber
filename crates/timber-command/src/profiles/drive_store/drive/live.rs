@@ -2547,9 +2547,7 @@ mod tests {
     fn a_link_held_under_another_digest_is_unreadable() {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
-            let path = super::super::check::schema().join("v1/Published.schema.json");
-            let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-            let example = file["examples"][0].clone();
+            let example = open::tests::example_of("Published", 0);
             let mut event: v1::Published = serde_json::from_value(example).unwrap();
             event.repository = v1::Repository("acme/app".into());
             let another = Digest::of(b"another envelope");
@@ -2615,7 +2613,7 @@ mod tests {
                 Value::String(json) => serde_json::from_str(json).unwrap(),
                 other => other.clone(),
             };
-            assert_eq!(source["seam"], "ledger", "{source}");
+            assert_eq!(source["seam"], "drive_store", "{source}");
             let held = drive_store.refusals().unwrap();
             assert_eq!(held, vec![refused]);
             assert_eq!(held[0].source.seam, Seam::DriveStore);

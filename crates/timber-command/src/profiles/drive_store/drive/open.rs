@@ -861,7 +861,7 @@ pub async fn open(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use livestore_schema::EventInput;
     use weir_resident::health::SyncHealth;
     use weir_resident::kit::{self, Kit, Setup};
@@ -898,11 +898,15 @@ mod tests {
         Arc::new(HostCredentials::new(kit.state(), kit.tasks()))
     }
 
-    /// Example `n` of `event` of timber's store in the published schema set
-    /// the shell pins.
-    fn example_of(event: &str, n: usize) -> Value {
-        let path = super::super::check::schema().join(format!("v1/{event}.schema.json"));
-        let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    /// Example `n` of `event` in the schema that the generated events hold, the
+    /// one the store writes by.
+    pub(crate) fn example_of(event: &str, n: usize) -> Value {
+        let (_, text) = v1::SCHEMA
+            .files
+            .iter()
+            .find(|(name, _)| *name == event)
+            .unwrap_or_else(|| panic!("the schema holds no {event}"));
+        let file: Value = serde_json::from_str(text).unwrap();
         file["examples"][n].clone()
     }
 
