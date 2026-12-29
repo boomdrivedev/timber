@@ -28,6 +28,7 @@ pub enum StoreOp {
     Name,
     Resolve,
     Read,
+    BytesOf,
     Versions,
     CacheEntries,
     RemoveCacheEntry,
@@ -267,6 +268,33 @@ impl Store for FakeStore {
         )
     }
 
+    /// The bytes put, or the canonical JSON over which a manifest's digest
+    /// is computed.
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.ask(
+            StoreOp::BytesOf,
+            json!({ "digest": digest }),
+            format!("the bytes of {digest}"),
+            |s, source| {
+                let bytes = match s.held.get(digest) {
+                    Some(Held::Bytes(bytes)) => bytes.clone(),
+                    Some(Held::Manifest(manifest)) => canonical(manifest),
+                    None => return Err(SeamError::absent(source, digest.to_string())),
+                };
+                let answered = Digest::of(&bytes);
+                if answered != *digest {
+                    let expected = digest.clone();
+                    return Err(SeamError::refused(
+                        source,
+                        Why::OtherBytes { expected, answered },
+                        None,
+                    ));
+                }
+                Ok(bytes)
+            },
+        )
+    }
+
     /// The version of every name it holds that reads back as an
     /// artifact's of `ecosystem` and `name`, in the order of its names
     /// (an-artifacts-name-points-at-its-versions-index).
@@ -438,5 +466,80 @@ impl<S: Store + Clone + 'static> Stores for OneStore<S> {
 
     fn open_for(&self, store: &Source, _: &RepositoryName) -> SeamResult<Box<dyn Store>> {
         self.open(store)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use timber_seams::{Artifact, ArtifactMeta, ComponentName, IndexMeta};
+
+    use super::*;
+    use crate::{Fault, Times};
+
+    // Requirement: The store answers the bytes that it holds under a digest
+
+    /// The bytes put, an artifact's manifest and an index's each have the
+    /// digest that its put answered.
+    #[test]
+    fn bytes_of_what_was_put_have_its_digest() {
+        let store = FakeStore::new();
+        let version = Version::new("1.2.0");
+        let meta = ArtifactMeta::new(
+            Ecosystem::new("file"),
+            EcosystemName::new("site"),
+            version.clone(),
+        )
+        .unwrap();
+        let layer = store.put_bytes(b"the site").unwrap().digest;
+        let artifact = Manifest::Artifact {
+            meta: meta.clone(),
+            layers: vec![layer.clone()],
+        };
+        let artifact = store.put_artifact(&artifact).unwrap().digest;
+        let names = vec![Artifact {
+            digest: artifact.clone(),
+            meta,
+        }];
+        let index = IndexMeta::new(ComponentName::new("site"), version, names).unwrap();
+        let index = store.put_artifact(&Manifest::Index(index)).unwrap().digest;
+        assert_eq!(store.bytes_of(&layer), Ok(b"the site".to_vec()));
+        for digest in [layer, artifact, index] {
+            assert_eq!(Digest::of(&store.bytes_of(&digest).unwrap()), digest);
+        }
+    }
+
+    #[test]
+    fn bytes_of_a_digest_not_held_are_absent() {
+        let digest = Digest::of(b"never put");
+        let answer = FakeStore::new().bytes_of(&digest);
+        assert!(matches!(answer, Err(SeamError::Absent(_))), "{answer:?}");
+    }
+
+    #[test]
+    fn bytes_of_a_corrupted_digest_are_refused_naming_both() {
+        let store = FakeStore::new();
+        let expected = store.put_bytes(b"the site").unwrap().digest;
+        store.corrupt(&expected, b"another");
+        let Err(SeamError::Refused(refused)) = store.bytes_of(&expected) else {
+            panic!("other bytes were answered");
+        };
+        let answered = Digest::of(b"another");
+        assert_eq!(refused.why, Why::OtherBytes { expected, answered });
+    }
+
+    /// It fails alone: a read of the same digest still answers.
+    #[test]
+    fn bytes_of_fails_alone_where_a_test_says_so() {
+        let store = FakeStore::new();
+        let digest = store.put_bytes(b"the site").unwrap().digest;
+        let away = Fault::Unreadable("the store is away".into());
+        store.fault(StoreOp::BytesOf, away, Times::Once);
+        let answer = store.bytes_of(&digest);
+        assert!(
+            matches!(answer, Err(SeamError::Unreadable(_))),
+            "{answer:?}"
+        );
+        assert!(store.read(&digest).is_ok());
+        assert!(store.bytes_of(&digest).is_ok());
     }
 }

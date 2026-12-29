@@ -179,7 +179,7 @@ fn held(world: &FakeWorld, name: &str) -> FakeStore {
 /// claims, or a version's name resolved.
 fn read_a_version(store: &FakeStore) -> bool {
     store.calls().iter().any(|c| match c.op {
-        StoreOp::Read | StoreOp::ClaimsOf => true,
+        StoreOp::Read | StoreOp::BytesOf | StoreOp::ClaimsOf => true,
         StoreOp::Resolve => c.given["name"]
             .as_str()
             .is_some_and(|name| !name.starts_with("channel/") && name != STABLE),

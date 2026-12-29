@@ -26,7 +26,7 @@ use tempfile::TempDir;
 use timber_core::{
     artifact_name, judge, layout_policy_body, locate, miss, place, policy_for, readers, refresh,
     render, sync_checkout, Carried, CheckoutAsk, Layouts, Located, MissAsk, Own, PolicyOf,
-    Provenance, PublicPolicy, Refresh, RenderAsk, RepositoryName, Under, CACHE,
+    Provenance, PublicPolicy, Publisher, Refresh, RenderAsk, RepositoryName, Under, CACHE,
 };
 use timber_fakes::form::{ran, signed_by, signed_in};
 use timber_fakes::{
@@ -426,14 +426,24 @@ proptest! {
     }
 }
 
-/// The claims a layout requires of `index`, which carries `policies`.
+/// The index of a version of `pkg` that holds no artifact, put in `fakes`'
+/// store.
+fn bare_index(fakes: &Fakes) -> Digest {
+    index(&fakes.store, "pkg", "1.1.0", vec![])
+}
+
+/// The claims a layout requires of [`bare_index`], `index`, which carries
+/// `policies`.
 fn layout_asks(index: &Digest, policies: &[Envelope]) -> Vec<RequiredClaim> {
+    let fakes = Fakes::new();
+    assert_eq!(bare_index(&fakes), *index);
     let (policy, claims) = policy_for(
-        &Fakes::new().seams(),
+        &fakes.seams(),
         None,
         &trusts(&[CI, HOST]),
         index,
         policies,
+        &Publisher::of(&fakes.seams(), index),
     )
     .unwrap()
     .unwrap_or_else(|not| panic!("the layout policies answered {not:?}"));
@@ -449,7 +459,7 @@ fn layout_asks(index: &Digest, policies: &[Envelope]) -> Vec<RequiredClaim> {
 /// policy.
 #[test]
 fn claim_form_reads_one_layout_policy_signed_twice_as_one() {
-    let index = Digest::of(b"index");
+    let index = bare_index(&Fakes::new());
     let policy = || publishers(&index, &[promotion()], HOST);
     let (before, stays) = (policy(), signed_in(Form::Stays, policy));
     assert_ne!(before, stays);
@@ -473,7 +483,7 @@ fn claim_form_reads_one_layout_policy_signed_twice_as_one() {
 #[test]
 fn two_publishers_policies_of_different_content_are_unreadable_naming_both() {
     let fakes = Fakes::new();
-    let index = Digest::of(b"index");
+    let index = bare_index(&fakes);
     let first = publishers(&index, &[promotion()], HOST);
     let second = publishers(&index, &[provenance()], CI);
     match policy_for(
@@ -482,6 +492,7 @@ fn two_publishers_policies_of_different_content_are_unreadable_naming_both() {
         &trusts(&[CI, HOST]),
         &index,
         &[first.clone(), second.clone()],
+        &Publisher::of(&fakes.seams(), &index),
     ) {
         Ok(Err(SeamError::Unreadable(u))) => {
             assert!(u.what.contains(&first.digest().to_string()), "{}", u.what);
@@ -585,7 +596,8 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
             (&required, &provenance().signers),
             &located,
             std::slice::from_ref(&moves),
-            &on_artifact
+            &on_artifact,
+            &Publisher::of(&fakes.seams(), &located.index),
         ),
         Ok(Ok(vec![]))
     );
@@ -599,6 +611,7 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
         &located,
         &[moves],
         &other_check,
+        &Publisher::of(&fakes.seams(), &located.index),
     );
     assert_eq!(wanting(answer.unwrap()).0, verdict("test"));
 }
@@ -670,7 +683,8 @@ proptest! {
             &located,
             &[],
             &on_artifact,
-        )
+&Publisher::of(&fakes.seams(), &located.index),
+)
         .unwrap();
 
         let may = |signer: &usize| named.get(signer).is_some_and(|mask| mask & 1 != 0);
@@ -730,9 +744,16 @@ fn files_given(fakes: &Fakes, located: &Located, signers: Vec<NamedSigner>) -> V
         asked_of: AskedOf::Every,
     };
     let own = naming(vec![nobody], true, signers);
-    let (policy, claims) = policy_for(&fakes.seams(), Some(&own), &[], &located.index, &[])
-        .unwrap()
-        .unwrap();
+    let (policy, claims) = policy_for(
+        &fakes.seams(),
+        Some(&own),
+        &[],
+        &located.index,
+        &[],
+        &Publisher::of(&fakes.seams(), &located.index),
+    )
+    .unwrap()
+    .unwrap();
     assert!(matches!(policy, PolicyOf::Given { .. }), "{policy:?}");
     claims
 }
@@ -786,6 +807,7 @@ fn judged_for(
         located,
         &on_index,
         &on_artifact,
+        &Publisher::of(&fakes.seams(), &located.index),
     )
     .unwrap()
 }
@@ -944,6 +966,7 @@ fn a_landing_that_cannot_be_read_is_no_refusal() {
         &located,
         &fakes.store.claims_of(&located.index).unwrap(),
         &own_claims(&fakes, &located),
+        &Publisher::of(&fakes.seams(), &located.index),
     );
     match answer {
         Err(SeamError::Unreadable(not)) => {
@@ -1199,7 +1222,8 @@ fn a_members_person_promotion_holds_the_version_reading_no_other_artifacts_claim
             (&required, &provenance().signers),
             &located,
             &on_index,
-            &on_artifact
+            &on_artifact,
+            &Publisher::of(&fakes.seams(), &located.index),
         ),
         Ok(Ok(vec![]))
     );
@@ -1376,6 +1400,7 @@ fn a_layout_that_needs_a_ledger_the_host_lacks_is_unreadable() {
         &located,
         &on_index,
         &[],
+        &Publisher::of(&fakes.seams(), &located.index),
     ) {
         Err(SeamError::Unreadable(not)) => {
             for part in ["chuck", "acme", acme().domain.as_str()] {
@@ -1434,6 +1459,7 @@ fn under_the_hosts_trust_its_own_workflows_move_is_held_and_so_is_its_keys() {
         &trusts(&["main"]),
         &located.index,
         &[],
+        &Publisher::of(&fakes.seams(), &located.index),
     )
     .unwrap()
     .unwrap();
@@ -1454,6 +1480,7 @@ fn under_the_hosts_trust_its_own_workflows_move_is_held_and_so_is_its_keys() {
         &trusts(&["laptop"]),
         &located.index,
         &[],
+        &Publisher::of(&fakes.seams(), &located.index),
     )
     .unwrap()
     .unwrap();
@@ -2777,6 +2804,9 @@ mod pull_through {
         }
         fn read(&self, digest: &Digest) -> SeamResult<Held> {
             self.inner.read(digest)
+        }
+        fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+            self.inner.bytes_of(digest)
         }
         fn versions(
             &self,

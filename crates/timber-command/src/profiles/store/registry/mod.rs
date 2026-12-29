@@ -2070,6 +2070,19 @@ impl Store for Registry {
             .ok_or_else(|| SeamError::absent(&self.source, digest.to_string()))
     }
 
+    /// The manifest held under `digest` as the registry sends it, or the
+    /// blob, asked of the repositories that [`Store::read`] asks, in its
+    /// order.
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        let bytes_in = |repository: &str| match self.manifest(repository, digest)? {
+            Some((bytes, _)) => Ok(Some(bytes)),
+            None => self.blob(repository, digest),
+        };
+        self.find(digest, bytes_in)?
+            .map(|(_, bytes)| bytes)
+            .ok_or_else(|| SeamError::absent(&self.source, digest.to_string()))
+    }
+
     /// The versions of `name` of `ecosystem`, each tag of the name's
     /// repository read back but its index's referrers tag, which
     /// `tag::of` gives no name, every page of its tag list followed; the
@@ -5616,6 +5629,34 @@ mod tests {
             assert_eq!(site.read(&index), layout.read(&index));
             assert_eq!(site.claims_of(&index), Ok(vec![claim("it passed")]));
         }
+    }
+
+    // Requirement: The store answers the bytes that it holds under a digest
+
+    /// The registry holds the index in the bytes that another timber wrote,
+    /// and answers those.
+    #[test]
+    fn bytes_of_an_index_with_an_unread_annotation_are_the_registrys_own() {
+        let ((_dir, layout), stub) = (fresh(), Stub::start(Behaviour::default(), &[]));
+        let site = store(&stub);
+        let (artifact, index) = site_in(&layout, &Names::BEFORE);
+        let at = put_with_an_unread_annotation(&layout, &Names::BEFORE, &index);
+        let layer = site.put_bytes(b"site").unwrap().digest;
+        let ours = Manifest::Artifact {
+            meta: meta("eco", "site"),
+            layers: vec![layer.clone()],
+        };
+        assert_eq!(site.put_artifact(&ours).unwrap().digest, artifact);
+        let written = layout.bytes_of(&at).unwrap();
+        site.put_manifest(OWN, at.as_str(), IMAGE_INDEX, &written)
+            .unwrap();
+        let bytes = site.bytes_of(&at).unwrap();
+        assert_eq!(bytes, written);
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["annotations"]["org.example.later"], "a later word");
+        assert_eq!(site.bytes_of(&layer), Ok(b"site".to_vec()));
+        let absent = site.bytes_of(&Digest::of(b"never put"));
+        assert!(matches!(absent, Err(SeamError::Absent(_))), "{absent:?}");
     }
 
     /// An index whose bytes carry an annotation that timber does not read is

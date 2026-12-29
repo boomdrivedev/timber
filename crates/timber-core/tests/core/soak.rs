@@ -264,6 +264,7 @@ fn soaked_through(
     judged(
         &Chained(seams.drive_store.as_ref()),
         &seams.signers,
+        &timber_core::names::own(seams),
         &Soaking {
             installation: &installation,
             component: &component,

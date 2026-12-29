@@ -113,6 +113,7 @@ impl StoreRig for FakeStoreRig {
                 Name,
                 Resolve,
                 Read,
+                BytesOf,
             ],
         )
     }
@@ -1439,6 +1440,22 @@ impl DriveStoreRig for FakeDriveStoreRig {
         )
     }
 
+    fn repository(&self) -> timber_seams::RepositoryName {
+        timber_seams::RepositoryName {
+            owner: "acme".into(),
+            name: "app".into(),
+        }
+    }
+
+    fn record_beside(
+        &self,
+        repository: &timber_seams::RepositoryName,
+        record: &timber_seams::Record,
+    ) -> timber_seams::SeamResult<()> {
+        self.drive_store.record_beside(repository, record);
+        Ok(())
+    }
+
     fn now(&self) -> u64 {
         timber_fakes::NOW
     }
@@ -1496,6 +1513,7 @@ impl StoreRig for OtherBytesRig {
                 Name,
                 Resolve,
                 Read,
+                BytesOf,
             ],
         )
     }

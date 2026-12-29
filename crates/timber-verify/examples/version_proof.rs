@@ -1,0 +1,15 @@
+//! Writes the example of a version's proof that the site's guide to targets
+//! shows and of its cases, as the test program `verify` holds its kept files to.
+
+use std::path::Path;
+
+#[path = "../tests/verify/proofs/made.rs"]
+mod made;
+
+fn main() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(made::KEPT);
+    std::fs::create_dir_all(folder.join("cases")).unwrap();
+    for (file, bytes) in made::files() {
+        std::fs::write(folder.join(file), bytes).unwrap();
+    }
+}

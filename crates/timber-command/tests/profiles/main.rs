@@ -24,4 +24,5 @@ mod kms_signer;
 mod npm_projection;
 mod person_key_signer;
 mod projections;
+mod proof_cases;
 mod workflow_signer;

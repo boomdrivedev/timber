@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use timber_fakes::form::{ran, signed_by, signed_in};
 use timber_fakes::{FakeSigner, Form};
 use timber_seams::{
-    Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName, Digest, Ecosystem,
-    EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion, Revision,
-    RootFile, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Version, Why,
+    Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName, Digest,
+    Ecosystem, EcosystemName, Envelope, Moved, Outcome, OutputName, PolicyLanding, Promotion,
+    Revision, RootFile, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Version, Why,
 };
 
 use super::policy::WORKFLOW;
@@ -42,6 +42,9 @@ require = [
 ]
 "#;
 
+/// The address of the repository followed, `acme/shop`.
+pub const SHOP: &str = "https://github.com/acme/shop";
+
 /// The revision named `n`.
 pub fn revision(n: u32) -> Revision {
     Revision::new(format!("{n:040x}"))
@@ -72,6 +75,8 @@ impl World {
         for id in [WORKFLOW, "main", "forge"] {
             signer.in_run(&SignerId::new(id), Some(&Branch::new("main")));
         }
+        signer.at(Address::parse(SHOP));
+        signer.component("shop");
         World {
             signer,
             form: Form::Before,

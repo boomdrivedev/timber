@@ -404,6 +404,9 @@ impl Store for Prefixed {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.registry.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.registry.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,

@@ -801,7 +801,12 @@ mod tests {
         over: &timber_seams::SignedOver,
         principal: &str,
     ) -> PathBuf {
-        signed_file(host, &counted::statement(head, over).payload, principal)
+        let origin = timber_seams::Origin {
+            address: Some(timber_fakes::address()),
+            branch: None,
+        };
+        let statement = counted::statement(head, over, &origin);
+        signed_file(host, &statement.payload, principal)
     }
 
     /// `chuck`, `stable`'s counted approver, signed the policy at the head

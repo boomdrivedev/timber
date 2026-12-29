@@ -65,6 +65,9 @@ impl Store for Unconditional {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.inner.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,

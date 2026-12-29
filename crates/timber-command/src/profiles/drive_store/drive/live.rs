@@ -56,6 +56,7 @@ use timber_seams::{
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
     SignerId, Source, StoreSync, SyncFailure, Team, Version, Why,
 };
+use timber_seams::{Taken, Took};
 use timber_verify::export::{self, chain_of, Document, TreeHash};
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -815,6 +816,46 @@ impl<'a> LiveDriveStore<'a> {
         Ok(held)
     }
 
+    /// What the store took of `repository` before its claims had the names,
+    /// and each address that its links and moves name: of the bound
+    /// repository across its roots, and of another from its own records
+    /// alone, each kind's in the order recorded; unreadable with the sync's
+    /// words where the store was never read from its source
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    pub fn taken(&self, repository: &RepositoryName) -> SeamResult<Taken> {
+        let what = format!("what the store took of {repository} before the names");
+        self.read().map_err(|said| self.unreadable(&what, said))?;
+        let asked = repository.lowercased().to_string();
+        let roots = match asked == self.keeping.bound() {
+            true => self.keeping.roots().to_vec(),
+            false => vec![asked],
+        };
+        let roots: Vec<String> = roots.iter().map(|root| literal(root)).collect();
+        let mut held = Vec::new();
+        for (table, kind) in [
+            ("publishes", ClaimKind::Link),
+            ("promotions", ClaimKind::Promotion),
+            ("reports", ClaimKind::Report),
+            ("signed_policies", ClaimKind::PolicyChange),
+        ] {
+            let sql = format!(
+                "select * from \"{table}\" where repository in ({}) order by seq",
+                roots.join(", ")
+            );
+            for row in self.rows(&sql, &what)? {
+                held.push(held_of(&row, kind, &what).map_err(|said| self.unreadable(&what, said))?);
+            }
+        }
+        Ok(Taken::of(held.iter().map(
+            |(root, kind, publishes, envelope)| Took {
+                root,
+                kind: *kind,
+                publishes: publishes.as_ref(),
+                envelope: envelope.as_ref(),
+            },
+        )))
+    }
+
     /// Every policy held of the bound root, in the order recorded, each as
     /// recorded: absent where none is held, and unreadable with the sync's
     /// words where the store was never read from its source. A moved
@@ -1447,6 +1488,26 @@ fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
     })
 }
 
+/// The claim of `kind` that a row holds, its envelope held to the row's
+/// digest: the root that holds it, the index that it publishes where it is a
+/// publish, and its envelope, none for a publish with no link.
+type HeldClaim = (RepositoryName, ClaimKind, Option<Digest>, Option<Envelope>);
+
+fn held_of(row: &Map<String, Value>, kind: ClaimKind, what: &str) -> Result<HeldClaim, String> {
+    let root = text_of(row, "repository")?;
+    let root = root
+        .split_once('/')
+        .map(|(owner, name)| RepositoryName {
+            owner: owner.to_string(),
+            name: name.to_string(),
+        })
+        .ok_or_else(|| format!("{root:?} names no owner and name"))?;
+    Ok(match kind {
+        ClaimKind::Link => (root, kind, Some(digest_of(row, "index")?), link_of(row)?),
+        _ => (root, kind, None, Some(envelope_of(row, what)?)),
+    })
+}
+
 /// The refusal a row of `refusals` holds.
 fn refusal_of(row: &Map<String, Value>) -> Result<ActRefused, String> {
     let act = match text_of(row, "act")? {
@@ -1934,6 +1995,76 @@ mod tests {
                 Ok(vec![next.clone(), slow.clone(), web.clone()])
             );
             assert_eq!(old.channels(), Ok(vec![next, web]));
+        });
+    }
+
+    /// A publish of `version` of `lib` whose link names `repository`'s
+    /// address, or nothing.
+    fn linked(version: &str, repository: Option<&str>) -> Record {
+        let Record::Publish(mut made) = publish(version) else {
+            unreachable!("a publish");
+        };
+        let link = timber_seams::Link {
+            index: made.index.clone(),
+            revision: made.revision.clone(),
+            verdicts: vec![],
+        };
+        let claim = match repository {
+            Some(address) => link.claim().naming(
+                &timber_seams::Origin {
+                    address: timber_seams::Address::parse(address),
+                    branch: None,
+                },
+                Some(&made.component),
+            ),
+            None => link.claim(),
+        };
+        made.link = Some(timber_fakes::form::sealed(
+            &claim,
+            timber_fakes::Form::Before,
+            "host",
+        ));
+        Record::Publish(made)
+    }
+
+    /// The versions that `taken` holds, of those that [`linked`] publishes.
+    fn versions(taken: &Taken) -> Vec<&'static str> {
+        ["0.1.0", "0.2.0", "0.3.0", "0.4.0"]
+            .into_iter()
+            .filter(|version| taken.version(&Digest::of(version.as_bytes())))
+            .collect()
+    }
+
+    /// What the store took is answered across the bound repository's roots,
+    /// in the order the store recorded it, and of another repository of the
+    /// drive from its own records alone.
+    #[test]
+    fn names_what_it_took_across_the_roots_and_of_another_repository_apart() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let old = Keeping::new(&repository("Old"), &[]);
+            let app = Keeping::new(&repository("App"), &[repository("Old")]);
+            let site = Keeping::new(&repository("Site"), &[]);
+            let [old, app, site] =
+                [&old, &app, &site].map(|kept| LiveDriveStore::new(&store, kept, &reading));
+            old.record(&publish("0.1.0")).await.unwrap();
+            old.record(&linked("0.2.0", Some("https://github.com/acme/old")))
+                .await
+                .unwrap();
+            app.record(&linked("0.3.0", None)).await.unwrap();
+            site.record(&linked("0.4.0", None)).await.unwrap();
+
+            let taken = app.taken(&repository("App")).unwrap();
+            assert_eq!(versions(&taken), ["0.1.0"]);
+            let address = timber_seams::Address::parse("https://github.com/acme/old").unwrap();
+            assert!(taken.earlier(&address), "{taken:?}");
+
+            let beside = app.taken(&repository("Site")).unwrap();
+            assert_eq!(versions(&beside), ["0.4.0"]);
+            assert_eq!(beside.addresses, []);
+            assert_eq!(beside, site.taken(&repository("site")).unwrap());
+            assert_eq!(app.taken(&repository("None")), Ok(Taken::default()));
         });
     }
 

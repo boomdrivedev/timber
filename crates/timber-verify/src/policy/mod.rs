@@ -891,7 +891,7 @@ impl ReadFrom {
     }
 
     /// The policy file as an answer names it, with where it was read.
-    fn file(&self) -> String {
+    pub(crate) fn file(&self) -> String {
         match self {
             ReadFrom::Revision(revision) => format!("{POLICY_FILE} at {revision}"),
             ReadFrom::Checkout => in_the_checkout(POLICY_FILE),

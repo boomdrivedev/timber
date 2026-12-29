@@ -11,7 +11,7 @@
 //! does a channel that is bound to another, of the moves of that one
 //! ([`Counting`]), so no two of them count a move by rules of their own.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 
 use timber_seams::{
     Asker, Audience, ChannelId, ClaimKind, DeclaredChannel, Digest, Envelope, NamedSigner,
@@ -26,7 +26,7 @@ use timber_verify::written::{key, list, text};
 
 use crate::check::{self, Signed};
 use crate::counted::{self, Counted};
-use crate::{policy_at, History, Landed, BOUND};
+use crate::{names, policy_at, History, Landed, BOUND};
 
 /// What a check of a channel's recorded moves reads: the landed head, the
 /// channel as the policy there lists it and the policy for it; and the
@@ -45,6 +45,12 @@ pub(crate) struct Moves<'a> {
     /// Where the policy pins the domains that a key is held to: the landed
     /// head, whatever revision the channel's policy is read at.
     pinned_at: &'a Revision,
+    /// The repository that each move is read for.
+    own: names::Own<'a>,
+    /// Given where the moves are a chain that the drive's store does not hold
+    /// yet, told oldest first: whether one that has the names was passed
+    /// ([`names::Attached`]).
+    attached: Option<Cell<bool>>,
     worked: OnceCell<Counted>,
 }
 
@@ -65,6 +71,8 @@ impl<'a> Moves<'a> {
             given: None,
             as_last_read: false,
             pinned_at: at_head.revision(),
+            own: names::own(seams),
+            attached: None,
             worked: OnceCell::new(),
         }
     }
@@ -92,6 +100,35 @@ impl<'a> Moves<'a> {
             pinned_at: revision,
             ..self
         }
+    }
+
+    /// Of a chain attached in the version's store, which the drive's store
+    /// does not hold, each told oldest first.
+    pub(crate) fn attached(self) -> Moves<'a> {
+        Moves {
+            attached: Some(Cell::new(false)),
+            ..self
+        }
+    }
+
+    /// `envelope`, a move that its signer made, is one of this repository and
+    /// of the channel's component, or one from before the names; refused
+    /// naming what it names and what it was read for otherwise, `said` beside
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    fn of_this_repository(&self, envelope: &Envelope, said: Option<String>) -> SeamResult<()> {
+        let attached = self
+            .attached
+            .as_ref()
+            .map(|named| names::Attached::at(&self.own, named, envelope));
+        let read_for = names::ReadFor {
+            repository: match &attached {
+                Some(attached) => attached,
+                None => &self.own,
+            },
+            component: Some(&self.listed.channel.component_name()),
+            version: None,
+        };
+        names::held(envelope, &read_for).map_err(|not| names::beside(not, said))
     }
 
     /// The channel's counted approvers.
@@ -125,8 +162,9 @@ impl<'a> Moves<'a> {
     }
 
     /// `envelope`, a recorded move of the channel holding `promotion`, told:
-    /// by its signature, `said` beside a refusal of it, by the run that it
-    /// was made in, and by its key.
+    /// by its signature, `said` beside a refusal of it, by the repository and
+    /// the component that it names, by the run that it was made in, and by its
+    /// key.
     pub(crate) fn told(
         &self,
         envelope: &Envelope,
@@ -134,6 +172,7 @@ impl<'a> Moves<'a> {
         said: Option<String>,
     ) -> SeamResult<Signed> {
         let (seams, listed, required) = (self.seams, self.listed, self.required);
+        let of_another = said.clone();
         let signed = if promotion.asker == Some(Asker::Person) {
             let approvers = self.approvers()?;
             counted::signed(
@@ -142,6 +181,7 @@ impl<'a> Moves<'a> {
         } else {
             check::signed(seams, listed, required, envelope, promotion, said)?
         };
+        self.of_this_repository(envelope, of_another)?;
         let promoters = required.promoted_by();
         let governed = (
             self.at_head.branch(),

@@ -36,7 +36,7 @@ another revision or holds a change to a tracked file.
 #### Scenario: A stage deployed
 
 - **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, with the checkout at the index's revision, and timber runs with no terminal
-- **THEN** `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage`, `production` and `--yes`, seeing `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`
+- **THEN** `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage`, `production` and `--yes`, seeing `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES`, `TIMBER_AT` and `TIMBER_PROOF`
 
 #### Scenario: A checkout at another revision
 

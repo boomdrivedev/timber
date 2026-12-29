@@ -30,9 +30,8 @@
 
 use std::collections::BTreeMap;
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
+pub use timber_seams::proof::Bytes;
 use timber_seams::{
     answer_json, Branch, ChannelName, ComponentName, DeclaredChannel, Digest, Envelope, Revision,
     SeamError, SeamResult, Signer, Source, Version, Why,
@@ -42,10 +41,13 @@ use crate::landed;
 use crate::profiles::signer::{following, workflow::Root};
 
 mod judged;
-mod order;
+pub(crate) mod order;
 mod policy;
+mod reader;
 #[cfg(test)]
-mod world;
+mod tests;
+#[cfg(test)]
+pub(crate) mod world;
 
 /// What the check of a channel is given: the reader's own anchors, and the
 /// records they are to be held against, in any order.
@@ -63,10 +65,10 @@ pub struct Records {
     /// The channel followed: the reader's own.
     pub channel: ChannelName,
     /// The moves of the channel, and of each channel that it is bound to.
-    #[serde(with = "envelopes")]
+    #[serde(with = "timber_seams::proof::envelopes")]
     pub moves: Vec<Envelope>,
     /// The records of the policy's landings, every one.
-    #[serde(with = "envelopes")]
+    #[serde(with = "timber_seams::proof::envelopes")]
     pub policies: Vec<Envelope>,
     /// The policy file and each root file of the newest record, each by
     /// the digest asked.
@@ -74,55 +76,8 @@ pub struct Records {
     /// Each version's index as its store holds it, by the digest asked.
     pub indexes: BTreeMap<Digest, Bytes>,
     /// The claims of the versions, each about what its own payload names.
-    #[serde(with = "envelopes")]
+    #[serde(with = "timber_seams::proof::envelopes")]
     pub claims: Vec<Envelope>,
-}
-
-/// Bytes as a record holds them, base64 in its JSON.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Bytes(pub Vec<u8>);
-
-impl Serialize for Bytes {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        STANDARD.encode(&self.0).serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Bytes {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Bytes, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        STANDARD
-            .decode(&text)
-            .map(Bytes)
-            .map_err(|e| serde::de::Error::custom(format!("bytes that are no base64: {e}")))
-    }
-}
-
-/// Envelopes in a record's JSON, each its canonical JSON in base64, as an
-/// export of a drive writes one.
-mod envelopes {
-    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
-    use timber_seams::{canonical, Envelope};
-
-    use super::Bytes;
-
-    pub fn serialize<S: Serializer>(held: &[Envelope], serializer: S) -> Result<S::Ok, S::Error> {
-        let written: Vec<Bytes> = held.iter().map(|e| Bytes(canonical(e))).collect();
-        written.serialize(serializer)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Vec<Envelope>, D::Error> {
-        Vec::<Bytes>::deserialize(deserializer)?
-            .iter()
-            .map(|Bytes(bytes)| {
-                serde_json::from_slice(bytes).map_err(|e| {
-                    serde::de::Error::custom(format!("an envelope that does not read: {e}"))
-                })
-            })
-            .collect()
-    }
 }
 
 /// What the check of a channel answers: the policy record it judged under,
@@ -186,7 +141,7 @@ pub fn moves_told_by(records: &Records, signers: &[Box<dyn Signer>]) -> SeamResu
     let policy = policy::newest(records, signers)?;
     let channels = channels(records, &policy)?;
     let given = order::given(&records.moves, &channels)?;
-    let judge = judged::Judge::of(records, &policy, &channels, &given, signers);
+    let judge = judged::Judge::of(records, &policy, &channels, &given, signers)?;
     let mut moves: Vec<MoveTold> = given
         .of(&channels[0].channel)
         .iter()
@@ -243,7 +198,7 @@ fn channels(records: &Records, policy: &policy::Newest) -> SeamResult<Vec<Declar
 /// The bytes `held` gives for `digest`, which `what` names in an answer:
 /// absent naming it where none are given, and refused
 /// [`Why::OtherBytes`] naming both digests where they have another.
-fn bytes_of<'a>(
+pub(crate) fn bytes_of<'a>(
     held: &'a BTreeMap<Digest, Bytes>,
     digest: &Digest,
     source: &Source,

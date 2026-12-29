@@ -1,0 +1,215 @@
+//! The example of a version's proof that the site's guide to targets shows,
+//! which whoever builds a deploy tool reads a proof by, and the cases that
+//! they test their tool by: each kept file is the one that [`made`] makes,
+//! byte for byte, and what the guide says of it holds. `cargo run -p timber-verify --example version_proof` writes the
+//! files again.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use ssh_key::{PublicKey, SshSig};
+use timber_seams::{
+    Audience, ChannelId, ChannelName, Claim, ComponentName, Digest, Envelope, Proof, Revision,
+    IN_TOTO,
+};
+use timber_verify::index;
+use timber_verify::policy::{Givens, Parsed, ReadFrom};
+use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
+use timber_verify::provenance::Provenance;
+
+mod made;
+
+fn folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(made::KEPT)
+}
+
+fn kept(file: &str) -> Vec<u8> {
+    let path = folder().join(file);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn proof_example_is_the_one_made_here() {
+    let files = made::files();
+    for (file, bytes) in &files {
+        // No message with the bytes, which would fill the test's output.
+        assert!(kept(file) == *bytes, "{file} is not as it is made");
+    }
+    // No kept file outlives the one that was made.
+    let in_folder = |folder: PathBuf| std::fs::read_dir(folder).unwrap().count();
+    let held = in_folder(folder()) - 1 + in_folder(folder().join("cases"));
+    assert_eq!(held, files.len() + made::BY_WORKFLOW.len());
+}
+
+/// The public key that `allowed_signers` gives `signer` in `namespace`.
+fn allowed(signer: &str, namespace: &str) -> PublicKey {
+    let lines = String::from_utf8(kept("allowed_signers")).unwrap();
+    let begins = format!("{signer} namespaces=\"{namespace}\" ");
+    let key = lines.lines().find_map(|line| line.strip_prefix(&begins));
+    PublicKey::from_openssh(key.unwrap()).unwrap()
+}
+
+fn verifies(envelope: &Envelope, key: &PublicKey, namespace: &str) -> bool {
+    let sig = SshSig::from_pem(&envelope.sole().unwrap().sig).unwrap();
+    let signed = pae(IN_TOTO, &envelope.payload);
+    key.verify(namespace, &signed, &sig).is_ok()
+}
+
+/// The proof reads in this timber, its index names two files beside the
+/// notes, and each signature verifies under the key that is kept beside it:
+/// the publisher's records and moves, and the result that each file's build
+/// record carries.
+#[test]
+fn proof_example_verifies_under_the_keys_beside_it() {
+    let proof: Proof = serde_json::from_slice(&kept("proof.json")).unwrap();
+    let [(digest, bytes)] = &proof.indexes.iter().collect::<Vec<_>>()[..] else {
+        panic!("one index");
+    };
+    assert_eq!(Digest::of(&bytes.0), **digest);
+    let files = index::read(&bytes.0).unwrap();
+    let files = files.artifacts().iter();
+    let files = files.filter(|a| a.meta.ecosystem().as_str() == "file");
+    assert_eq!(files.count(), 2);
+
+    // The link, each file's record, a test and the notes' record.
+    assert_eq!((proof.claims.len(), proof.moves.len()), (5, 2));
+    let host = allowed("host", NAMESPACE);
+    let queue = allowed("queue", RESULT_NAMESPACE);
+    let mut results = 0;
+    for envelope in proof.claims.iter().chain(&proof.moves) {
+        assert!(verifies(envelope, &host, NAMESPACE));
+        let record = Claim::from_envelope(envelope).and_then(|claim| Provenance::of(&claim));
+        for carried in record.into_iter().flat_map(|record| record.carried) {
+            assert!(verifies(&carried.envelope, &queue, RESULT_NAMESPACE));
+            results += 1;
+        }
+    }
+    assert_eq!(results, 2);
+}
+
+/// What of a case does not hold, read as the guide tells a reader in any
+/// language, with nothing of timber's own check: the file's index, each key,
+/// each repository, the moves' chain, and where they begin.
+fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str>) -> Vec<String> {
+    let mut faults = Vec::new();
+    let mut fault = |holds: bool, what: &str| {
+        if !holds && !faults.iter().any(|named| named == what) {
+            faults.push(what.to_string());
+        }
+    };
+    for (digest, bytes) in &proof.indexes {
+        fault(Digest::of(&bytes.0) == *digest, "index");
+    }
+    let statement =
+        |envelope: &Envelope| -> Value { serde_json::from_slice(&envelope.payload).unwrap() };
+    for envelope in proof.claims.iter().chain(&proof.moves) {
+        let made = keys.iter().any(|key| verifies(envelope, key, NAMESPACE));
+        fault(made, "key");
+    }
+    for claim in &proof.claims {
+        let source = "/predicate/buildDefinition/resolvedDependencies/0/uri";
+        let source = statement(claim).pointer(source).cloned().unwrap();
+        let named = source.as_str().unwrap().strip_prefix("git+").unwrap();
+        fault(named.starts_with(&format!("{repository}@")), "repository");
+    }
+    let moves: Vec<Value> = proof
+        .moves
+        .iter()
+        .map(|envelope| statement(envelope)["predicate"]["body"].clone())
+        .collect();
+    for body in &moves {
+        fault(body["repository"] == repository, "repository");
+    }
+    for (before, after) in proof.moves.iter().zip(&moves[1..]) {
+        fault(after["predecessor"] == before.digest().as_str(), "moves");
+    }
+    let starts = moves[0]["to"]["index"].as_str();
+    fault(from.is_none() || from == starts, "start");
+    let last = moves.last().unwrap()["to"]["index"].as_str().unwrap();
+    let (held, _) = proof.indexes.first_key_value().unwrap();
+    fault(held.as_str() == last, "last");
+    faults
+}
+
+/// Each case that keys signed is right, or wrong in the one thing that
+/// `cases.json` says.
+#[test]
+fn proof_cases_are_wrong_in_one_thing_each() {
+    let cases: Value = serde_json::from_slice(&kept("cases/cases.json")).unwrap();
+    let keys = [allowed("host", NAMESPACE), allowed("ada", NAMESPACE)];
+    let repository = cases["reader"]["repository"].as_str().unwrap();
+    let told: Vec<(&str, Vec<String>)> = cases["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case["sigstore"].is_null())
+        .map(|case| {
+            let file = format!("cases/{}", case["proof"].as_str().unwrap());
+            let proof: Proof = serde_json::from_slice(&kept(&file)).unwrap();
+            let faults = faults(&proof, &keys, repository, case["from"].as_str());
+            assert_eq!(faults.is_empty(), case["wrong"].is_null(), "{case}");
+            (case["case"].as_str().unwrap(), faults)
+        })
+        .collect();
+    let expected = [
+        ("one-file", vec![]),
+        ("going-back", vec![]),
+        ("wrong-key", vec!["key".to_string()]),
+        ("another-repository", vec!["repository".to_string()]),
+        ("a-gap-in-the-moves", vec!["moves".to_string()]),
+        ("a-changed-index", vec!["index".to_string()]),
+        ("an-old-file-again", vec!["start".to_string()]),
+    ];
+    assert_eq!(told, expected);
+}
+
+/// The policy of the cases' reader is one that this timber reads, and `beta`
+/// is moved by the two keys and the workflow that it lists.
+#[test]
+fn proof_cases_policy_reads() {
+    let revision = Revision::new("4f2a9c1d5e6b7a8f9012345678901234567890ab");
+    let policy = Parsed::new(
+        ReadFrom::Revision(revision),
+        Givens::shipped().unwrap(),
+        Some(kept("cases/policy.toml")),
+        &|_| Ok(None),
+    )
+    .unwrap();
+    let beta = ChannelId::new(Some(ComponentName::new("shop")), ChannelName::new("beta"));
+    let required = policy.policy_for(&Audience::Channel(beta)).unwrap();
+    let mut movers: Vec<&str> = required
+        .promoted_by()
+        .iter()
+        .map(|signer| signer.id.as_str())
+        .collect();
+    movers.sort_unstable();
+    assert_eq!(movers, ["ada", "ci", "host"]);
+}
+
+/// Every statement of the example is in the form that stays, whose types a
+/// reader tells the records by.
+#[test]
+fn proof_example_is_in_the_form_that_stays() {
+    let proof: Proof = serde_json::from_slice(&kept("proof.json")).unwrap();
+    let types: Vec<String> = proof
+        .claims
+        .iter()
+        .chain(&proof.moves)
+        .map(|envelope| {
+            let statement: Value = serde_json::from_slice(&envelope.payload).unwrap();
+            statement["predicateType"].as_str().unwrap().to_string()
+        })
+        .collect();
+    let record = "https://slsa.dev/provenance/v1";
+    let moved = "https://timber.dev/claim/promotion/v2";
+    let expected = [
+        "https://in-toto.io/attestation/link/v0.3",
+        record,
+        record,
+        "https://in-toto.io/attestation/test-result/v0.1",
+        record,
+        moved,
+        moved,
+    ];
+    assert_eq!(types, expected);
+}

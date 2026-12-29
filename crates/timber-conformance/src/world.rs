@@ -768,6 +768,7 @@ impl FakeWorld {
                     StoreOp::ClaimsOf
                     | StoreOp::Resolve
                     | StoreOp::Read
+                    | StoreOp::BytesOf
                     | StoreOp::Versions
                     | StoreOp::CacheEntries => return None,
                 })

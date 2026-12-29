@@ -797,6 +797,9 @@ impl Store for Hiding {
     fn read(&self, digest: &Digest) -> SeamResult<Held> {
         self.inner.read(digest)
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.inner.bytes_of(digest)
+    }
     fn versions(
         &self,
         ecosystem: &timber_seams::Ecosystem,
@@ -2537,6 +2540,7 @@ fn soak_of(world: &FakeWorld, version: &str, soak_time: &str, at: u64) -> timber
         timber_core::soak::judged(
             &check::Chained(seams.drive_store.as_ref()),
             &seams.signers,
+            &timber_core::names::own(&seams),
             &timber_core::Soaking {
                 installation: &InstallationName::new("staging"),
                 component: &timber_seams::ComponentName::new("repository"),

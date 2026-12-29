@@ -1,0 +1,672 @@
+//! The check of a proof over records that the fake signers sign, with a
+//! reader's policy written here.
+
+use p256::ecdsa::signature::Signer as _;
+use timber_seams::{Address, Asker, Cause, Signature, Why, IN_TOTO};
+
+use super::*;
+use crate::followed::world::{absent, why, Published, World, POLICY, SHOP};
+use crate::profiles::signer::person::Persons;
+
+const SITE: &str = "https://github.com/acme/site";
+
+/// Lines beside [`POLICY`], by which `beta` asks for a review by ada.
+const REVIEW: &str = r#"
+[signers.ada]
+workflow = "https://github.com/acme/shop/.github/workflows/review.yml@refs/heads/main"
+kinds = ["review"]
+
+[channels.shop.beta]
+policy = "auto"
+require = [{ kind = "review", signers = ["ada"] }]
+"#;
+
+/// The publisher's records, and what the reader gives beside them.
+struct Case {
+    world: World,
+    policy: String,
+    channel: &'static str,
+    repository: &'static str,
+    component: &'static str,
+    from: Option<Digest>,
+    /// The signer asked after the fake, none where the fake is all.
+    then: Option<fn() -> Box<dyn Signer>>,
+}
+
+impl Case {
+    fn new() -> Case {
+        Case {
+            world: World::empty(),
+            policy: POLICY.into(),
+            channel: "beta",
+            repository: SHOP,
+            component: "shop",
+            from: None,
+            then: None,
+        }
+    }
+
+    /// `beta` moved to 1.0.0 and to 1.1.0, each with every claim that
+    /// [`POLICY`] asks.
+    fn moved() -> (Case, [Published; 2], [Digest; 2]) {
+        let mut case = Case::new();
+        let one = case.world.accepted("1.0.0", 1);
+        let two = case.world.accepted("1.1.0", 2);
+        let first = case.world.moved("beta", &one, None);
+        let second = case.world.moved("beta", &two, Some((&first, &one)));
+        (case, [one, two], [first, second])
+    }
+
+    /// `beta` moved to 1.0.0 alone, whose claims the test gives.
+    fn bare() -> (Case, Published) {
+        let mut case = Case::new();
+        let one = case.world.publishes("1.0.0", 1);
+        case.world.moved("beta", &one, None);
+        (case, one)
+    }
+
+    /// The proof of `version` with every move of the world.
+    fn proof(&self, version: &Published) -> Proof {
+        let records = &self.world.records;
+        let index = &version.to.index;
+        let of_it = |envelope: &&Envelope| {
+            Claim::from_envelope(envelope)
+                .is_none_or(|c| c.subject == version.artifact || c.subject == *index)
+        };
+        Proof::new(
+            BTreeMap::from([(index.clone(), records.indexes[index].clone())]),
+            records.claims.iter().filter(of_it).cloned().collect(),
+            records.moves.clone(),
+        )
+    }
+
+    fn checks(&self, proof: &Proof) -> SeamResult<Checked> {
+        let text = self.policy.clone().into_bytes();
+        let policy = Given::read("policy.toml", text, &|_| Ok(None))?;
+        let mut signers: Vec<Box<dyn Signer>> = vec![Box::new(self.world.signer.clone())];
+        signers.extend(self.then.map(|then| then()));
+        let anchors = Anchors {
+            policy: &policy,
+            repository: &Address::parse(self.repository).unwrap(),
+            component: &ComponentName::new(self.component),
+            channel: &ChannelName::new(self.channel),
+            branch: &Branch::new("main"),
+            from: self.from.as_ref(),
+        };
+        told_by(proof, &anchors, &signers)
+    }
+
+    fn checked(&self, version: &Published) -> SeamResult<Checked> {
+        self.checks(&self.proof(version))
+    }
+
+    /// `claim` of `kind` on `version`'s file, signed as `signer` and given.
+    fn claims(&mut self, kind: ClaimKind, version: &Published, signer: &str) {
+        let claim = Claim {
+            subject: version.artifact.clone(),
+            kind,
+            revision: version.revision.clone(),
+            build: None,
+            body: serde_json::json!({}),
+        };
+        let signed = self.world.signed(&claim, signer);
+        self.world.records.claims.push(signed);
+    }
+
+    /// The build record of `version`, by main, given.
+    fn built(&mut self, version: &Published) {
+        let record = self.world.provenance(version, "main", Some("forge"));
+        self.world.records.claims.push(record);
+    }
+}
+
+/// What a refusal in words says.
+fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+    match answer {
+        Err(SeamError::Refused(refused)) => refused.said.unwrap_or_default(),
+        other => panic!("answered {other:?}, not refused"),
+    }
+}
+
+fn refusal(answer: &Answer) -> &str {
+    match answer {
+        Answer::Refused { why } => why,
+        other => panic!("answered {other:?}, not refused"),
+    }
+}
+
+fn unchecked(answer: &Answer) -> &str {
+    match answer {
+        Answer::NotChecked { why } => why,
+        other => panic!("answered {other:?}, not as not checked"),
+    }
+}
+
+/// The answers of the claims of `kind`.
+fn of_kind(checked: &Checked, kind: ClaimKind) -> Vec<&Answer> {
+    let of = checked.claims.iter().filter(|told| told.kind == kind);
+    of.map(|told| &told.answer).collect()
+}
+
+// The moves.
+
+#[test]
+fn moves_in_any_order_begin_at_the_one_whose_predecessor_lacks() {
+    let (mut case, [_, two], [_, second]) = Case::moved();
+    let three = case.world.accepted("1.2.0", 3);
+    case.world.moved("beta", &three, Some((&second, &two)));
+    // An installation that runs 1.1.0 gets the moves from it on.
+    let begins = case.world.records.moves.split_off(1);
+    case.world.records.moves = begins.into_iter().rev().collect();
+    case.from = Some(two.to.index.clone());
+    let checked = case.checked(&three).unwrap();
+    assert!(checked.holds, "{checked:?}");
+    assert_eq!(checked.start.version, two.to.version);
+    assert!(checked.start.compared && !checked.start.first);
+    let earlier: Vec<&Digest> = checked.earlier.iter().map(|told| &told.claim).collect();
+    assert_eq!(earlier, [&second]);
+}
+
+#[test]
+fn moves_that_begin_at_another_index_are_refused_naming_both() {
+    let (mut case, [one, two], _) = Case::moved();
+    let other = Digest::of(b"what runs");
+    case.from = Some(other.clone());
+    let said = said(case.checked(&two));
+    assert!(said.contains(one.to.index.as_str()) && said.contains(other.as_str()));
+}
+
+#[test]
+fn moves_not_compared_with_a_start_say_so_and_hold() {
+    let (case, [_, two], _) = Case::moved();
+    let checked = case.checked(&two).unwrap();
+    assert!(checked.holds && checked.start.first && !checked.start.compared);
+}
+
+#[test]
+fn moves_with_the_middle_one_taken_out_are_refused_naming_it() {
+    let (mut case, [_, two], [_, second]) = Case::moved();
+    let three = case.world.accepted("1.2.0", 3);
+    let third = case.world.moved("beta", &three, Some((&second, &two)));
+    case.world.records.moves.remove(1);
+    let lacks = Why::NoPredecessor {
+        of: third,
+        missing: second,
+    };
+    assert_eq!(why(case.checked(&three)), lacks);
+}
+
+/// The first move lacks its predecessor, as it may, and so does a later one:
+/// the index that runs says which of them is the gap.
+#[test]
+fn moves_with_a_gap_after_a_cut_start_are_refused_naming_the_gap() {
+    let (mut case, [_, two], [_, second]) = Case::moved();
+    let three = case.world.accepted("1.2.0", 3);
+    let third = case.world.moved("beta", &three, Some((&second, &two)));
+    let four = case.world.accepted("1.3.0", 4);
+    let fourth = case.world.moved("beta", &four, Some((&third, &three)));
+    // The second and the fourth are left.
+    case.world.records.moves.remove(2);
+    case.world.records.moves.remove(0);
+    case.from = Some(two.to.index.clone());
+    let lacks = Why::NoPredecessor {
+        of: fourth,
+        missing: third,
+    };
+    assert_eq!(why(case.checked(&four)), lacks);
+}
+
+#[test]
+fn moves_of_one_alone_that_names_another_are_refused() {
+    let (mut case, [_, two], [first, second]) = Case::moved();
+    case.world.records.moves.remove(0);
+    let lacks = Why::NoPredecessor {
+        of: second,
+        missing: first,
+    };
+    assert_eq!(why(case.checked(&two)), lacks);
+}
+
+#[test]
+fn moves_that_fork_are_refused() {
+    let (mut case, [one, two], [first, _]) = Case::moved();
+    let three = case.world.accepted("1.2.0", 3);
+    case.world.moved("beta", &three, Some((&first, &one)));
+    assert!(matches!(why(case.checked(&two)), Why::Fork { .. }));
+}
+
+#[test]
+fn moves_of_another_channel_are_refused_naming_both() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.policy = format!("{POLICY}\n[channels.shop.stable]\npolicy = \"auto\"\n");
+    case.channel = "stable";
+    let Why::OtherChannel { names, asked, .. } = why(case.checked(&two)) else {
+        panic!("not refused for its channel");
+    };
+    assert_eq!(
+        (names.name.as_str(), asked.name.as_str()),
+        ("beta", "stable")
+    );
+}
+
+#[test]
+fn moves_of_another_component_are_refused() {
+    let (mut case, [_, two], _) = Case::moved();
+    let site = POLICY.replace("name = \"shop\"", "name = \"site\"");
+    case.policy = site;
+    case.component = "site";
+    assert!(matches!(why(case.checked(&two)), Why::OtherChannel { .. }));
+}
+
+#[test]
+fn moves_before_the_last_of_another_repository_are_refused_naming_both() {
+    let mut case = Case::new();
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.signer.at(Address::parse(SITE));
+    let first = case.world.moved("beta", &one, None);
+    case.world.signer.at(Address::parse(SHOP));
+    let two = case.world.accepted("1.1.0", 2);
+    case.world.moved("beta", &two, Some((&first, &one)));
+    let Why::Misnamed(misnamed) = why(case.checked(&two)) else {
+        panic!("not refused for its names");
+    };
+    let Misnamed::Repository { named, read_for } = misnamed.why else {
+        panic!("{misnamed:?}");
+    };
+    assert_eq!((named.as_str(), read_for.as_str()), (SITE, SHOP));
+}
+
+#[test]
+fn moves_of_a_channel_that_the_policy_lacks_are_absent() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.channel = "nightly";
+    assert!(absent(case.checked(&two)).contains("nightly"));
+}
+
+// The last move.
+
+#[test]
+fn last_move_counts_and_names_the_claims_that_met_the_policy() {
+    let (case, [_, two], [_, second]) = Case::moved();
+    let proof = case.proof(&two);
+    let checked = case.checks(&proof).unwrap();
+    assert!(checked.holds, "{checked:?}");
+    assert_eq!(checked.last.answer, Answer::Counts);
+    assert_eq!(
+        (&checked.last.claim, &checked.version),
+        (&second, &two.to.version)
+    );
+    assert!(checked.last.met.contains(&proof.claims[0].digest()));
+    assert_eq!(checked.last.met.len(), 2, "the record and the verdict");
+}
+
+#[test]
+fn last_move_is_refused_naming_a_review_that_the_proof_lacks() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.policy = format!("{POLICY}{REVIEW}");
+    let checked = case.checked(&two).unwrap();
+    assert!(!checked.holds);
+    assert!(refusal(&checked.last.answer).contains("review"));
+}
+
+#[test]
+fn last_move_to_another_index_than_the_proofs_is_refused_naming_both() {
+    let (case, [one, two], _) = Case::moved();
+    let said = said(case.checked(&one));
+    assert!(said.contains(one.to.index.as_str()) && said.contains(two.to.index.as_str()));
+}
+
+#[test]
+fn last_move_whose_index_has_other_bytes_is_refused() {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    for bytes in proof.indexes.values_mut() {
+        bytes.0.push(b' ');
+    }
+    assert!(matches!(why(case.checks(&proof)), Why::OtherBytes { .. }));
+}
+
+#[test]
+fn last_move_is_refused_under_a_policy_that_lists_none_of_the_signers() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.policy = POLICY
+        .replace("[signers.main]", "[signers.other]")
+        .replace("signers = [\"main\"]", "signers = [\"other\"]");
+    let checked = case.checked(&two).unwrap();
+    refusal(&checked.last.answer);
+    assert_eq!(checked.last.signer, None);
+    assert!(checked.last.met.is_empty() && !checked.holds);
+}
+
+// The claims.
+
+#[test]
+fn claims_of_a_stranger_are_refused_and_the_move_counts() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.claims(ClaimKind::Review, &two, "stranger");
+    let checked = case.checked(&two).unwrap();
+    let review = of_kind(&checked, ClaimKind::Review);
+    assert!(refusal(review[0]).contains("stranger"));
+    assert!(checked.holds, "nothing asks for the review");
+}
+
+#[test]
+fn claims_with_an_altered_payload_are_refused_and_so_is_the_move() {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    let payload = String::from_utf8(proof.claims[0].payload.clone()).unwrap();
+    let altered = payload.replacen("1.1.0", "1.1.1", 1);
+    assert_ne!(payload, altered);
+    proof.claims[0].payload = altered.into_bytes();
+    let checked = case.checks(&proof).unwrap();
+    refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
+    refusal(&checked.last.answer);
+}
+
+#[test]
+fn claims_for_another_project_are_refused_naming_both_addresses() {
+    let (mut case, one) = Case::bare();
+    case.world.signer.at(Address::parse(SITE));
+    case.built(&one);
+    let checked = case.checked(&one).unwrap();
+    let why = refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
+    assert!(why.contains(SITE) && why.contains(SHOP), "{why}");
+    refusal(&checked.last.answer);
+}
+
+#[test]
+fn claims_that_name_no_repository_are_not_checked_and_the_move_does_not_count() {
+    let (mut case, one) = Case::bare();
+    case.world.signer.unnamed();
+    case.built(&one);
+    let checked = case.checked(&one).unwrap();
+    unchecked(of_kind(&checked, ClaimKind::Provenance)[0]);
+    unchecked(&checked.last.answer);
+    assert!(!checked.holds);
+}
+
+#[test]
+fn claims_tell_each_result_that_a_build_record_carries() {
+    let (case, [_, two], _) = Case::moved();
+    let checked = case.checked(&two).unwrap();
+    let verdicts: Vec<_> = checked
+        .claims
+        .iter()
+        .filter(|told| told.kind == ClaimKind::Verdict)
+        .collect();
+    assert_eq!(verdicts.len(), 1);
+    assert_eq!(verdicts[0].answer, Answer::Counts);
+    assert_eq!(verdicts[0].signer, Some(SignerId::new("forge")));
+    assert_eq!(verdicts[0].check, Some(Check::new("cli:test")));
+    assert_eq!(verdicts[0].about, "shop");
+}
+
+#[test]
+fn claims_of_an_unknown_kind_are_passed_over_and_counted() {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    let statement = serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{ "digest": { "sha256": two.artifact.hex() } }],
+        "predicateType": "https://example.com/a-kind/v1",
+        "predicate": {},
+    });
+    let payload = serde_json::to_vec(&statement).unwrap();
+    proof
+        .claims
+        .push(timber_fakes::form::signed_by("main", payload));
+    let checked = case.checks(&proof).unwrap();
+    assert_eq!((checked.unknown, checked.holds), (1, true));
+}
+
+#[test]
+fn claims_about_another_file_are_refused() {
+    let (case, [one, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    proof.claims.extend(case.proof(&one).claims);
+    let checked = case.checks(&proof).unwrap();
+    let stray = checked.claims.last().unwrap();
+    assert_eq!(stray.on, one.artifact);
+    refusal(&stray.answer);
+    assert!(checked.holds);
+}
+
+// What no file can show.
+
+#[test]
+fn unshown_soak_check_and_bound_channel_are_each_named_and_the_move_does_not_count() {
+    let mut case = Case::new();
+    case.policy = format!(
+        r#"{POLICY}
+[installations.shop.staging]
+channel = "beta"
+
+[signers.box]
+workflow = "https://github.com/acme/shop/.github/workflows/apply.yml@refs/heads/main"
+kinds = ["report"]
+
+[channels.shop.stable]
+policy = "auto"
+bound_to = "beta"
+require = [
+  {{ kind = "report", installation = "staging", soak_time = "1h", signers = ["box"] }},
+  {{ kind = "check", check = "cli:slow", signers = ["forge"] }},
+]
+"#
+    )
+    .replace(
+        "checks = [\"cli:test\"]",
+        "checks = [\"cli:test\", \"cli:slow\"]",
+    );
+    case.channel = "stable";
+    let one = case.world.accepted("1.0.0", 1);
+    let mut promotion = case.world.promotion("stable", &one, None);
+    promotion.cause = Some(Cause::Requirements(vec![]));
+    case.world.moves(&promotion, &one.revision, "main");
+    let checked = case.checked(&one).unwrap();
+    let why = unchecked(&checked.last.answer);
+    assert_eq!(checked.not_checked.len(), 3, "{:?}", checked.not_checked);
+    for named in ["soak of staging", "check cli:slow", "beta"] {
+        assert!(why.contains(named), "{named}: {why}");
+    }
+    assert!(!checked.holds);
+
+    // A refusal beside them is still said.
+    let mut proof = case.proof(&one);
+    proof.claims.clear();
+    let checked = case.checks(&proof).unwrap();
+    refusal(&checked.last.answer);
+    assert_eq!(checked.not_checked.len(), 3);
+}
+
+/// `case`, whose publisher signs by a key.
+fn by_a_key(case: &Case) {
+    case.world.signer.by_key(&SignerId::new("main"));
+}
+
+#[test]
+fn unshown_landing_of_a_keys_record_is_named_and_the_move_does_not_count() {
+    let mut case = Case::new();
+    by_a_key(&case);
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    let checked = case.checked(&one).unwrap();
+    assert!(unchecked(&checked.last.answer).contains("main signs by a key"));
+    assert_eq!(checked.last.signer, Some(SignerId::new("main")));
+    assert_eq!(checked.not_checked.len(), 1, "{:?}", checked.not_checked);
+    // The record itself is signed by a listed key.
+    assert_eq!(*of_kind(&checked, ClaimKind::Provenance)[0], Answer::Counts);
+}
+
+#[test]
+fn unshown_landing_hides_no_refusal_for_a_claim_that_lacks() {
+    let mut case = Case::new();
+    by_a_key(&case);
+    case.policy = format!("{POLICY}{REVIEW}");
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    let checked = case.checked(&one).unwrap();
+    assert!(refusal(&checked.last.answer).contains("review"));
+    assert_eq!(checked.not_checked.len(), 1);
+}
+
+#[test]
+fn unshown_key_of_a_key_service_is_named_and_the_move_does_not_count() {
+    let mut case = Case::new();
+    case.then = Some(|| Box::new(Kms));
+    case.policy = POLICY.replace(
+        "[signers.forge]",
+        "[signers.cloud]\nkms = \"arn:aws:kms:us-west-2:111122223333:key/\
+         1234abcd-12ab-34cd-56ef-1234567890ab\"\nkinds = [\"promotion\"]\n\n[signers.forge]",
+    );
+    let one = case.world.accepted("1.0.0", 1);
+    let promotion = case.world.promotion("beta", &one, None);
+    let payload = promotion.claim(one.revision.clone()).payload();
+    let key = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
+    let sig: p256::ecdsa::Signature = key.sign(&payload);
+    case.world.records.moves.push(Envelope::signed(
+        IN_TOTO,
+        payload,
+        Signature {
+            signer: SignerId::new("cloud"),
+            keyid: String::new(),
+            sig: sig.to_der().as_bytes().to_vec(),
+            material: None,
+        },
+    ));
+    let checked = case.checked(&one).unwrap();
+    assert!(unchecked(&checked.last.answer).contains("arn:aws:kms"));
+    assert!(!checked.holds);
+}
+
+/// [`POLICY`] with chuck, listed by a principal's id, who may review and move.
+fn with_a_person() -> String {
+    format!(
+        r#"{POLICY}
+[roots.people]
+domain = "sha256:4c1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee9be0c1a"
+
+[signers.chuck]
+key = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@people"
+kinds = ["review", "promotion"]
+"#
+    )
+}
+
+#[test]
+fn unshown_key_of_a_person_is_named_and_the_move_does_not_count() {
+    let mut case = Case::new();
+    case.then = Some(|| Box::new(Persons));
+    case.policy = with_a_person();
+    case.world.signer.stray(&SignerId::new("chuck"));
+    let one = case.world.accepted("1.0.0", 1);
+    let mut promotion = case.world.promotion("beta", &one, None);
+    (promotion.asker, promotion.cause) = (Some(Asker::Person), None);
+    case.world.moves(&promotion, &one.revision, "chuck");
+    let checked = case.checked(&one).unwrap();
+    assert!(unchecked(&checked.last.answer).contains("chuck"));
+    assert_eq!(checked.last.person, None, "nothing shows that chuck signed");
+}
+
+#[test]
+fn unshown_review_of_a_person_that_the_policy_asks_for_refuses_no_move() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.then = Some(|| Box::new(Persons));
+    case.world.signer.stray(&SignerId::new("chuck"));
+    case.policy = format!(
+        "{}\n[channels.shop.beta]\npolicy = \"auto\"\nrequire = [{{ kind = \"review\", signers = [\"chuck\"] }}]\n",
+        with_a_person()
+    );
+    case.claims(ClaimKind::Review, &two, "chuck");
+    let checked = case.checked(&two).unwrap();
+    unchecked(of_kind(&checked, ClaimKind::Review)[0]);
+    assert!(unchecked(&checked.last.answer).contains("review"));
+}
+
+// What the answer says beside them.
+
+#[test]
+fn told_earlier_moves_have_their_signer_or_none_and_no_part_in_the_answer() {
+    let mut case = Case::new();
+    let one = case.world.publishes("1.0.0", 1);
+    let promotion = case.world.promotion("beta", &one, None);
+    let first = case.world.moves(&promotion, &one.revision, "left");
+    let two = case.world.accepted("1.1.0", 2);
+    let second = case.world.moved("beta", &two, Some((&first, &one)));
+    let three = case.world.accepted("1.2.0", 3);
+    case.world.moved("beta", &three, Some((&second, &two)));
+    let checked = case.checked(&three).unwrap();
+    let signers: Vec<_> = checked.earlier.iter().map(|told| &told.signer).collect();
+    assert_eq!(signers, [&None, &Some(SignerId::new("main"))]);
+    assert!(checked.holds);
+}
+
+#[test]
+fn told_earlier_move_from_before_the_names_leaves_the_answer_alone() {
+    let mut case = Case::new();
+    case.world.signer.unnamed();
+    let one = case.world.accepted("1.0.0", 1);
+    let first = case.world.moved("beta", &one, None);
+    case.world.signer.at(Address::parse(SHOP));
+    let two = case.world.accepted("1.1.0", 2);
+    case.world.moved("beta", &two, Some((&first, &one)));
+    let checked = case.checked(&two).unwrap();
+    assert!(!checked.earlier[0].names_repository);
+    assert!(checked.holds, "{checked:?}");
+}
+
+#[test]
+fn told_as_of_the_time_that_the_last_move_names() {
+    let (case, [_, two], _) = Case::moved();
+    let checked = case.checked(&two).unwrap();
+    assert_eq!(checked.as_of, "2023-11-14T22:13:20Z");
+    assert_eq!(checked.last.signer, Some(SignerId::new("main")));
+    assert_eq!(checked.last.person, None);
+}
+
+/// A key that the policy lists signed a person's move: the answer names its
+/// signer, and says that nothing shows the key to be a person's.
+#[test]
+fn told_person_whose_key_the_policy_lists_is_named() {
+    let mut case = Case::new();
+    case.policy = format!(
+        "{POLICY}\n[signers.ada]\nssh = \"ssh-ed25519 \
+         AAAAC3NzaC1lZDI1NTE5AAAAIO1JKMYo0cLG6ukDOJBZlWEpWSc6XGP5NjbBRhSshzfR\"\n\
+         kinds = [\"promotion\"]\n"
+    );
+    case.world.signer.by_key(&SignerId::new("ada"));
+    let one = case.world.accepted("1.0.0", 1);
+    let mut promotion = case.world.promotion("beta", &one, None);
+    (promotion.asker, promotion.cause) = (Some(Asker::Person), None);
+    case.world.moves(&promotion, &one.revision, "ada");
+    let checked = case.checked(&one).unwrap();
+    assert_eq!(checked.last.person, Some(SignerId::new("ada")));
+    assert!(unchecked(&checked.last.answer).contains("ada"));
+}
+
+#[test]
+fn told_as_three_values_of_answer() {
+    let (mut case, one) = Case::bare();
+    case.built(&one);
+    case.claims(ClaimKind::Review, &one, "stranger");
+    case.world.signer.unnamed();
+    case.built(&one);
+    let checked = case.checked(&one).unwrap();
+    let json = serde_json::to_value(&checked).unwrap();
+    let answers: BTreeSet<&str> = json["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|told| {
+            let answer = told["answer"].as_str().unwrap();
+            assert_eq!(answer == "counts", told["why"].is_null());
+            answer
+        })
+        .collect();
+    assert_eq!(
+        answers,
+        BTreeSet::from(["counts", "refused", "not_checked"])
+    );
+    assert_eq!(json["last"]["answer"], "counts");
+    assert_eq!(json["holds"], false, "a claim is not checked");
+}

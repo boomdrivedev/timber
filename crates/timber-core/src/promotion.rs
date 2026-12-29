@@ -53,6 +53,7 @@ use crate::check::{self, promotion_of, Gathered, Lacks, Subject, WhyWanting};
 use crate::counted::{self, Counted, Waits};
 use crate::heads;
 use crate::moves::{dropped, Counting, Moves};
+use crate::names;
 use crate::repair::brought;
 use crate::standing::{stands, Stands};
 use crate::stored::{self, Stored};
@@ -448,7 +449,10 @@ fn asking(
         },
         at: m.at,
     };
-    let payload = promotion.claim(prepared.revision).payload();
+    let payload = promotion
+        .claim(prepared.revision)
+        .naming(&names::origin(seams, m.branch)?, Some(&m.component.name))
+        .payload();
     also(&mut unknown_keys, prepared.kept.unknown_keys);
     let statement = Statement {
         payload_type: IN_TOTO.into(),
@@ -597,6 +601,18 @@ fn recording(
         None,
     )?;
     let promoters = found.required.promoted_by();
+    // A statement signed late, without the names, is not held yet, so nothing
+    // shows that it was made before them
+    // (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    let own = names::own(seams);
+    names::held(
+        envelope,
+        &names::ReadFor {
+            repository: &own,
+            component: Some(&channel.component_name()),
+            version: None,
+        },
+    )?;
     let governed = (&ask.branch, check::Reads::Landings);
     check::ran(
         &seams.signers,
@@ -682,8 +698,10 @@ fn recording(
     );
     check::names_revision(&revision, gathered.located()?.landed.revision())?;
     let judging = gathered.read()?;
+    judging.addressed(&gathered.checking())?;
     judging.built_for(
         &seams.signers,
+        gathered.checking().repository,
         &ask.branch,
         &found.listed,
         &found.required,
@@ -1042,8 +1060,18 @@ fn prepare(
         Asking::Person { .. } => Asker::Person,
         Asking::Policy { .. } => Asker::Ci,
     };
+    // And its build records name an address, whoever asks and whatever the
+    // channel requires ([`Judging::addressed`]).
+    judging.addressed(&gathered.checking())?;
     judging
-        .built_for(&seams.signers, m.branch, m.listed, m.required, kind)
+        .built_for(
+            &seams.signers,
+            gathered.checking().repository,
+            m.branch,
+            m.listed,
+            m.required,
+            kind,
+        )
         .map_err(|not| builder_dropped(seams, history, m, &gathered, (&kept.chain, &to), not))?;
 
     // The version judged artifact by artifact against the claims each
@@ -1258,11 +1286,13 @@ pub(crate) fn moved(
         },
         at: m.at,
     };
-    let signer = seams
-        .signers
-        .first()
-        .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
-    let envelope = signer.sign(&promotion.claim(prepared.revision), asked_by)?;
+    let envelope = names::sign(
+        seams,
+        promotion.claim(prepared.revision),
+        &names::origin(seams, m.branch)?,
+        Some(&component.name),
+        asked_by,
+    )?;
 
     // The move told as every check of it tells it, before the drive store is
     // asked to append it: its signature by one the list its kind names
@@ -1404,7 +1434,9 @@ pub(crate) fn kept(
             unknown_keys: Vec::new(),
         });
     };
-    let moves = Moves::of(seams, history, at_head, listed, required).through(counted);
+    let moves = Moves::of(seams, history, at_head, listed, required)
+        .through(counted)
+        .attached();
     for link in &attached {
         let said = Some(format!(
             "the promotion {} attached to {} does not count",

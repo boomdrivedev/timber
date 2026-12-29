@@ -25,10 +25,10 @@ use timber_seams::{
     channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
     ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
     DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
-    InstallationName, IntegrationName, NamedSigner, Outcome, OutputName, OutputSetting, Report,
-    RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult,
-    Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target, TargetProfile,
-    TargetTable, ToolTold, Untold, Verified, Version, Why,
+    InstallationName, IntegrationName, NamedSigner, Outcome, OutputName, OutputSetting, Proof,
+    Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
+    SeamResult, Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target,
+    TargetProfile, TargetTable, ToolTold, Untold, Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -827,14 +827,18 @@ fn the_verified_version_names_the_components_tag() {
         .into_iter()
         .find(|c| c.op == TargetOp::Apply)
         .expect("the target was asked to apply");
+    let handed = verified(&apply.given["version"]);
+    let proof = handed.proof().expect("a proof was gathered");
+    assert!(proof.unwrap().indexes.contains_key(&index));
+    let expected = Verified::new(
+        index,
+        Version::new("1.2.0"),
+        "web-v1.2.0",
+        crate::world::store(),
+    );
     assert_eq!(
-        apply.given["version"],
-        json!(Verified::new(
-            index,
-            Version::new("1.2.0"),
-            "web-v1.2.0",
-            crate::world::store()
-        )),
+        handed.clone(),
+        expected.with_proof(handed.proof().unwrap().cloned()),
         "the target was handed another version or tag"
     );
     assert_eq!(apply.given["version"]["tag"], json!("web-v1.2.0"));
@@ -4359,6 +4363,168 @@ fn issues_of_a_commit_that_the_history_lacks_are_unread_and_stop_nothing() {
         let said = unread["said"].as_str().unwrap();
         assert_eq!(said, format!("the history holds no commit {lacks}"));
     }
+}
+
+// Requirement: An apply hands over the version's proof
+
+/// The verified version that a fake recorded as `given`.
+fn verified(given: &Value) -> Verified {
+    serde_json::from_value(given.clone()).expect("a verified version")
+}
+
+/// The version of each apply that the target was asked for, and then of each
+/// state that the tool was told.
+fn versions_handed(it: &Applying) -> Vec<Verified> {
+    let asked = it.target.calls().into_iter();
+    let asked = asked.filter(|c| c.op == TargetOp::Apply);
+    let mut handed: Vec<Verified> = asked.map(|c| verified(&c.given["version"])).collect();
+    let told = it.world.fakes.tools.calls().into_iter();
+    let told = told.filter(|c| c.op == ToolsOp::Tell);
+    handed.extend(told.map(|c| verified(&c.given["deploy"]["version"])));
+    handed
+}
+
+/// The one proof that every version of `handed` carries.
+fn one_proof(handed: &[Verified]) -> Proof {
+    let first = handed.first().expect("a version handed over").proof();
+    for version in handed {
+        assert_eq!(version.proof(), first, "two proofs of one version");
+    }
+    first.expect("a proof was gathered").unwrap().clone()
+}
+
+/// The claims of `stable`'s chain, oldest first.
+fn stables_chain(world: &World) -> Vec<Envelope> {
+    let drive_store = &world.fakes.drive_store;
+    drive_store.chain(&stable()).unwrap().claims
+}
+
+/// How many times the store was asked for the bytes under a digest.
+fn bytes_asked(world: &World) -> usize {
+    let calls = world.fakes.store.calls().into_iter();
+    calls.filter(|c| c.op == StoreOp::BytesOf).count()
+}
+
+/// `cache` runs 0.1.0, which `stable` came back to before 0.2.0: the one
+/// proof holds the move to it and the head's own, and none before, with the
+/// head's index and the claims beside it and its artifacts.
+#[test]
+fn proof_reaches_the_target_and_each_tool_with_the_version() {
+    let it = applying_told();
+    for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
+        let to = To::Version(Version::new(version));
+        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    }
+    let store = &it.world.fakes.store;
+    let mut claims = store.claims_of(&it.second).unwrap();
+    let timber_seams::Held::Manifest(timber_seams::Manifest::Index(meta)) =
+        store.read(&it.second).unwrap()
+    else {
+        panic!("{} is no index", it.second)
+    };
+    for artifact in meta.artifacts() {
+        claims.extend(store.claims_of(&artifact.digest).unwrap());
+    }
+    let mut once = std::collections::BTreeSet::new();
+    claims.retain(|claim| once.insert(claim.digest()));
+    let answer = applied_after(&it, 180).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    let handed = versions_handed(&it);
+    assert_eq!(handed.len(), 3, "one apply and two states: {handed:?}");
+    let proof = one_proof(&handed);
+    let indexes: Vec<&Digest> = proof.indexes.keys().collect();
+    assert_eq!(indexes, [&it.second]);
+    assert_eq!(Digest::of(&proof.indexes[&it.second].0), it.second);
+    assert_eq!(proof.claims, claims);
+    let chain = stables_chain(&it.world);
+    assert_eq!((chain.len(), &proof.moves[..]), (3, &chain[1..]));
+    assert_eq!(bytes_asked(&it.world), 1, "gathered more than once");
+}
+
+/// Where the target cannot say what runs, no move is known to begin with.
+#[test]
+fn proof_holds_every_move_where_what_runs_cannot_be_read() {
+    let it = applying_told();
+    for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
+        let to = To::Version(Version::new(version));
+        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    }
+    unread(&it, TargetOp::Current);
+    let answer = applied_after(&it, 180).unwrap();
+    assert!(answer.applied && answer.current.is_err(), "{answer:?}");
+    let chain = stables_chain(&it.world);
+    assert_eq!(chain.len(), 3);
+    assert_eq!(one_proof(&versions_handed(&it)).moves, chain);
+}
+
+// Requirement: A proof that cannot be read stops no apply by itself
+
+/// The store's words stand in the proof's place, and the target that needs
+/// no proof deploys the version.
+#[test]
+fn proof_not_read_stops_no_apply_and_is_handed_over_as_that_answer() {
+    let it = applying_told();
+    let fault = Fault::Unreadable(WORDS.into());
+    let store = &it.world.fakes.store;
+    store.fault(StoreOp::BytesOf, fault, Times::Once);
+    let answer = applied(&it.world).unwrap();
+    assert!(answer.applied && answer.report.is_ok(), "{answer:?}");
+    assert_eq!(told(&it.world), ["started", "succeeded"]);
+    let handed = versions_handed(&it);
+    assert_eq!(handed.len(), 3);
+    for version in handed {
+        let Some(Err(SeamError::Unreadable(not))) = version.proof() else {
+            panic!("handed over with {:?}", version.proof())
+        };
+        assert_eq!(not.said.as_deref(), Some(WORDS));
+    }
+}
+
+/// An installation that runs the head has nothing handed over, so the store
+/// is asked for no bytes, and what a tool is told of its report has no proof.
+#[test]
+fn proof_is_not_gathered_where_the_version_runs() {
+    let it = applying_told();
+    runs_the_head(&it);
+    let answer = applied(&it.world).unwrap();
+    assert!(!answer.applied && answer.report.is_ok(), "{answer:?}");
+    assert_eq!(bytes_asked(&it.world), 0);
+    let handed = versions_handed(&it);
+    assert_eq!(handed.len(), 1, "one state: {handed:?}");
+    assert_eq!(handed[0].proof(), None);
+}
+
+/// An apply that ends before the proof tells its end with none.
+#[test]
+fn proof_is_none_where_the_apply_ends_before_it() {
+    let it = applying_told();
+    unread(&it, TargetOp::Desired);
+    applied(&it.world).unwrap_err();
+    assert_eq!(bytes_asked(&it.world), 0);
+    let handed = versions_handed(&it);
+    assert_eq!(handed.len(), 1, "one state: {handed:?}");
+    assert_eq!(handed[0].proof(), None);
+}
+
+/// The channel moves back to 0.1.0 and forward again while the person
+/// reads: the version handed over has a proof gathered anew, which ends with
+/// the move that it was judged by.
+#[test]
+fn proof_is_gathered_anew_where_the_channel_moved_while_a_person_decides() {
+    let it = applying_told();
+    let (answer, times) = asked_of(&it.world, |before, _| {
+        if before == 0 {
+            for (version, after) in [("0.1.0", 1), ("0.2.0", 2)] {
+                promote_to(&it.world, To::Version(Version::new(version)), AT + after);
+            }
+        }
+        Some(YES_AT)
+    });
+    assert!(matches!(answer, Ok(Answered::Applied(_))), "{answer:?}");
+    assert_eq!((times, bytes_asked(&it.world)), (2, 2));
+    let proof = one_proof(&versions_handed(&it));
+    let chain = stables_chain(&it.world);
+    assert_eq!((chain.len(), &proof.moves[..]), (3, &chain[1..]));
 }
 
 // Requirement: A deploy carries its move's number

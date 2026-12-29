@@ -13,14 +13,15 @@ dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'develop
 tasks:
   lint:
     command: 'cargo clippy -p timber-command --all-targets --all-features -- -D warnings'
-    inputs: ['/crates/timber-command/**/*', 'project://^?group=sources', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber-command/**/*', '/crates/timber-verify/tests/verify/proofs/made.rs', 'project://^?group=sources', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Added to what .moon/tasks/rust.yml gives: the drive profile's test reads
-  # the published schema set the shell pins, and the policy file profile's
-  # reads timber's own policy.
+  # the published schema set the shell pins, the policy file profile's reads
+  # timber's own policy, and those of a proof the cases that the site shows,
+  # one of which the example `workflow_proof` writes.
   test:
-    inputs: ['examples/**/*', '/.config/timber.toml', '/devenv.nix', '/devenv.lock']
+    inputs: ['examples/**/*', '/crates/timber-verify/tests/verify/proofs/made.rs', '/site/public/examples/version-proof/**/*', '/.config/timber.toml', '/devenv.nix', '/devenv.lock']
   # `moon run command:test-files -- --features tools --test end_to_end <filter>`
   # narrows the binary tier, whose tests start the example `timber`.
   # conformance:test-files shares the folder.

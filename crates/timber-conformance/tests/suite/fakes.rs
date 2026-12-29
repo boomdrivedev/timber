@@ -326,6 +326,18 @@ impl DriveStoreRig for KeptDriveStoreRig {
         WORDS.into()
     }
 
+    fn repository(&self) -> timber_seams::RepositoryName {
+        self.0.repository()
+    }
+
+    fn record_beside(
+        &self,
+        repository: &timber_seams::RepositoryName,
+        record: &timber_seams::Record,
+    ) -> timber_seams::SeamResult<()> {
+        self.0.record_beside(repository, record)
+    }
+
     fn now(&self) -> u64 {
         self.0.now()
     }

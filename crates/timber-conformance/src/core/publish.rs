@@ -1073,6 +1073,9 @@ macro_rules! delegate {
             fn read(&self, digest: &Digest) -> SeamResult<Held> {
                 self.0.read(digest)
             }
+            fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+                self.0.bytes_of(digest)
+            }
             fn versions(
                 &self,
                 ecosystem: &timber_seams::Ecosystem,

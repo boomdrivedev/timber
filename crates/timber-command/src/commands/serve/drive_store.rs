@@ -1032,6 +1032,12 @@ impl DriveStore for LedDriveStore {
         self.ask(Ask::Refusals)
     }
 
+    fn taken(&self, repository: &RepositoryName) -> SeamResult<timber_seams::Taken> {
+        self.ask(Ask::Taken {
+            of: repository.clone(),
+        })
+    }
+
     fn policies(&self) -> SeamResult<Vec<DeclaredPolicy>> {
         self.ask(Ask::Policies)
     }

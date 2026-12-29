@@ -336,6 +336,12 @@ mod tests {
                 None => self.store.read(digest),
             }
         }
+        fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+            match self.changed.borrow().get(digest) {
+                Some(bytes) => Ok(bytes.clone()),
+                None => self.store.bytes_of(digest),
+            }
+        }
         fn versions(
             &self,
             ecosystem: &Ecosystem,

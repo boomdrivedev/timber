@@ -166,6 +166,9 @@ impl Store for Unbound {
     fn read(&self, _: &Digest) -> SeamResult<Held> {
         Unbound::absent()
     }
+    fn bytes_of(&self, _: &Digest) -> SeamResult<Vec<u8>> {
+        Unbound::absent()
+    }
     fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
         Unbound::absent()
     }

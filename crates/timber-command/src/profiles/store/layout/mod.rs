@@ -490,6 +490,12 @@ impl Store for Layout {
         Ok(Held::Manifest(manifest))
     }
 
+    /// The blob held under `digest`, a manifest's as any other's.
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.opened()?;
+        self.read_blob(digest)
+    }
+
     /// The version of every ref name of `index.json` that reads back as
     /// an artifact's of `ecosystem` and `name`, in the order of
     /// `index.json`; nothing is written
@@ -824,6 +830,19 @@ pub(super) mod tests {
         json["annotations"]["org.example.later"] = "a later word".into();
         written.bytes = serde_json::to_vec(&json).unwrap();
         layout.put_written(&marker, written).unwrap().digest
+    }
+
+    // Requirement: The store answers the bytes that it holds under a digest
+
+    #[test]
+    fn bytes_of_an_index_with_an_unread_annotation_hold_it() {
+        let (_dir, layout) = fresh();
+        let index = Manifest::Index(site_index(&layout));
+        let at = put_with_an_unread_annotation(&layout, &Names::BEFORE, &index);
+        let bytes = layout.bytes_of(&at).unwrap();
+        assert_eq!(Digest::of(&bytes), at);
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["annotations"]["org.example.later"], "a later word");
     }
 
     /// A manifest of either set of names, read from one layout and put as a

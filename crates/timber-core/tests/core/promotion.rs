@@ -2310,7 +2310,7 @@ fn bound_to_second(world: &World, second: &FakeStore) -> timber_seams::Seams {
 /// `before`: its index or its claims, or a version's name resolved.
 fn read_a_version(store: &FakeStore, before: usize) -> bool {
     store.calls()[before..].iter().any(|c| match c.op {
-        StoreOp::Read | StoreOp::ClaimsOf => true,
+        StoreOp::Read | StoreOp::BytesOf | StoreOp::ClaimsOf => true,
         StoreOp::Resolve => c.given["name"]
             .as_str()
             .is_some_and(|name| name.contains("-v")),

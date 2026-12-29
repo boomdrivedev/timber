@@ -64,15 +64,22 @@ pub fn signed_in<T>(form: Form, act: impl FnOnce() -> T) -> T {
 /// makes, since nothing says what the other form of it is.
 pub fn payload(claim: &Claim, form: Form) -> Vec<u8> {
     let stays = catalogue::type_that_stays(claim.kind);
-    let (Form::Stays, Some(predicate_type)) = (form, stays) else {
+    let (Form::Stays, Some(mut predicate_type)) = (form, stays) else {
         return claim.payload();
     };
+    if predicate_type.starts_with(catalogue::OWN) && claim.names().said() {
+        predicate_type = claim.predicate_type();
+    }
     let mut subject = json!({ "digest": { claim.subject.algorithm(): claim.subject.hex() } });
     let predicate = match claim.kind {
         ClaimKind::Provenance => provenance(claim),
         ClaimKind::Link => {
             subject["name"] = json!("index");
-            catalogue::link(&Link::of(claim).expect("a link's body"))
+            let mut link = catalogue::link(&Link::of(claim).expect("a link's body"));
+            if let Some(named) = source(&claim.body["materials"]) {
+                link["materials"][0] = named.clone();
+            }
+            link
         }
         ClaimKind::Test => catalogue::test(
             &TestResult::of(claim).expect("a test's body"),
@@ -210,6 +217,12 @@ fn own(claim: &Claim) -> Value {
     Value::Object(predicate)
 }
 
+/// The entry of `entries` that names what a claim was made from.
+fn source(entries: &Value) -> Option<&Value> {
+    let mut entries = entries.as_array()?.iter();
+    entries.find(|entry| entry["name"] == catalogue::SOURCE)
+}
+
 /// The predicate of an output's provenance, or of the notes', which names
 /// no build, in SLSA's layout.
 fn provenance(claim: &Claim) -> Value {
@@ -233,6 +246,15 @@ fn provenance(claim: &Claim) -> Value {
             picked(&body["notes"], &["version", "last", "commits"]),
         ),
     };
+    let named = &body["buildDefinition"];
+    let mut external = external;
+    if let Some(component) = named["externalParameters"].get("component") {
+        external["component"] = component.clone();
+    }
+    let bare = json!({ "name": catalogue::SOURCE, "digest": { "gitCommit": claim.revision } });
+    let source = source(&named["resolvedDependencies"])
+        .cloned()
+        .unwrap_or(bare);
     let byproducts: Vec<Value> = body["carried"]
         .as_array()
         .into_iter()
@@ -254,9 +276,7 @@ fn provenance(claim: &Claim) -> Value {
             "buildType": build_type,
             "externalParameters": external,
             "internalParameters": internal,
-            "resolvedDependencies": [
-                { "name": catalogue::SOURCE, "digest": { "gitCommit": claim.revision } },
-            ],
+            "resolvedDependencies": [source],
         },
         "runDetails": details,
     })
@@ -427,6 +447,7 @@ mod tests {
         };
         let signer = FakeSigner::new();
         signer.hold(&host);
+        signer.unnamed();
         let claim = made(ClaimKind::Promotion);
         for form in Form::ALL {
             let envelope = signed_in(form, || signer.sign(&claim, &host).unwrap());

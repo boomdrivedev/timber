@@ -1,8 +1,9 @@
 //! A tool told by the program that the repository's definition names, run as
 //! written in the checkout, with no shell and no terminal. The deploy comes
-//! in variables: an apply's own, and [`DRIVE`] to [`ISSUES`], each unset where
-//! it has no value, and none of them the host's. At `inactive` those of the
-//! version are the ones of the version before, with no file.
+//! in variables: an apply's own, [`PROOF`] among them, and [`DRIVE`] to
+//! [`ISSUES`], each unset where it has no value, and none of them the host's.
+//! At `inactive` those of the version are the ones of the version before, with
+//! no file and no proof.
 
 use std::cell::OnceCell;
 use std::ffi::{OsStr, OsString};
@@ -18,6 +19,7 @@ use timber_seams::{
 use super::{exited, key_of, said, Bound, Told};
 use crate::profiles::run::Tool;
 use crate::profiles::target::adapter::definition::Handed;
+use crate::profiles::target::adapter::proof::{Written, PROOF};
 use crate::profiles::target::adapter::runs::{now, Held, DROPPED};
 use crate::profiles::target::file_artifact::{index, written, Words};
 
@@ -77,6 +79,9 @@ pub(super) struct Program<'a> {
     source: Source,
     /// The version's files, written before the program is first run.
     files: Option<TempDir>,
+    /// The version's proof, written before the program is first run, none
+    /// where the version carries none that was read.
+    proof: Option<Written>,
     at: OnceCell<String>,
 }
 
@@ -116,6 +121,7 @@ impl<'a> Program<'a> {
             named,
             source,
             files: None,
+            proof: None,
             at: OnceCell::new(),
         })
     }
@@ -190,6 +196,10 @@ impl<'a> Program<'a> {
         .filter_map(|(name, value)| Some((name.to_string(), value?.into())))
         .collect();
         set.extend(files.map(|files| (FILES.to_string(), files.to_os_string())));
+        if !matches!(state, DeployState::Inactive { .. }) {
+            let proof = self.proof.as_ref().map(|proof| proof.file().into());
+            set.extend(proof.map(|file| (PROOF.to_string(), file)));
+        }
         if let Some((variable, held)) = &self.key {
             set.push((variable.clone(), held.as_os_str().to_os_string()));
         }
@@ -198,9 +208,10 @@ impl<'a> Program<'a> {
 }
 
 impl Told for Program<'_> {
-    /// The version's files written, once for the telling: a later state reads
-    /// them again only where no state before it had them. `inactive` needs
-    /// none, since a store may no longer hold those of the version before;
+    /// The proof that the version carries and its files written, once for the
+    /// telling: a later state writes either again only where no state before
+    /// it had it. The store is asked nothing for the proof. `inactive` needs
+    /// neither, since a store may no longer hold those of the version before;
     /// the run says here, once, where that version's issues are not known.
     fn ready(&mut self, state: &DeployState, left: &dyn Fn() -> Duration) -> Result<(), String> {
         if let DeployState::Inactive { before } = state {
@@ -209,6 +220,14 @@ impl Told for Program<'_> {
                 bound.say_no_issues(&self.integration, version, not);
             }
             return Ok(());
+        }
+        let version = &self.deploy.version;
+        if let (None, Some(Ok(proof))) = (&self.proof, version.proof()) {
+            let written = Written::of(proof, version, &self.source);
+            self.proof = Some(written.map_err(|not| {
+                let not = said(&not);
+                format!("it was told nothing of this state, since the version's proof was not written: {not}")
+            })?);
         }
         if self.files.is_some() {
             return Ok(());

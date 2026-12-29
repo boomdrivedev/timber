@@ -76,7 +76,9 @@ pub enum Command {
     Publish(commands::publish::PublishArgs),
     /// Tell which signer the policy names made each attestation on a
     /// version, and whether each counts; or, with --export, check a
-    /// drive's export under the trusted root --trust gives alone.
+    /// drive's export under the trusted root --trust gives alone; or,
+    /// with --proof, check the proof that a deploy was handed, with your
+    /// own policy file alone.
     Verify(commands::verify::VerifyArgs),
     /// Where each channel is and the promotions that put it there, from
     /// the drive store, beside the versions this host published, from its own
@@ -199,6 +201,14 @@ impl Command {
                 return Err(SeamError::absent(
                     &Source::new(Seam::Host, "bindings"),
                     "binding, since verify of an export binds nothing it is not given",
+                ))
+            }
+            // So is a proof, which is checked on a host with nothing of
+            // timber's.
+            Command::Verify(args) if args.proof.is_some() => {
+                return Err(SeamError::absent(
+                    &Source::new(Seam::Host, "bindings"),
+                    "binding, since verify of a proof binds nothing it is not given",
                 ))
             }
             Command::Publish(_) => For::Publish,
