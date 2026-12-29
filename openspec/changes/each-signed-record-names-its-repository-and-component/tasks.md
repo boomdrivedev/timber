@@ -57,7 +57,7 @@ stand on both bases"). New tests stand in new files where they can.
 
 ## 6. The same commits stand without the ledger
 
-- [ ] 6.1 Pick this change's own commits, alone and in order, onto `main` in a scratch branch and worktree of its own, and name each conflict with its file, or say that there is none. Check there that the crates build: `sluice exec main -- cargo check --workspace --all-targets --all-features`; then remove both.
+- [x] 6.1 Pick this change's own commits, alone and in order, onto `main` in a scratch branch and worktree of its own, and name each conflict with its file, or say that there is none. Check there that the crates build: `sluice exec main -- cargo check --workspace --all-targets --all-features`; then remove both.
 
 ## Workflow follow-up
 
