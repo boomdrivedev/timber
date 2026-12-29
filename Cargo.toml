@@ -121,11 +121,11 @@ shlex = "1.3"
 # I/O, by which `timber check` reads a checkout's gates and pools, so
 # timber keeps no reading of that file (a-rule-two-tools-apply-has-one-owner);
 # and sluice's seams, whose `Setting` is the type of a signer's identity in
-# a policy that is read. Both at one revision of sluice, b2c09403, on its
-# bolt/sluice-29-december, which a refusal of the file names and
-# commands/check/gates.rs holds to Cargo.lock.
-sluice-core = { git = "https://github.com/boomdrivedev/sluice", rev = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f" }
-sluice-seams = { git = "https://github.com/boomdrivedev/sluice", rev = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f" }
+# a policy that is read. Both at one revision of sluice, a2963842, of its
+# main, which a refusal of the file names and commands/check/gates.rs holds
+# to Cargo.lock.
+sluice-core = { git = "https://github.com/boomdrivedev/sluice", rev = "a2963842066b943185b9f2c4e37ddee5969156a8" }
+sluice-seams = { git = "https://github.com/boomdrivedev/sluice", rev = "a2963842066b943185b9f2c4e37ddee5969156a8" }
 # RFC 8785's JSON, of which a store's tree leaf is the hash: timber-verify's
 # tests hold weir-tree's leaf to it
 # (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).
@@ -193,10 +193,9 @@ toml_edit = "0.25"
 # and the check that the store's committed Rust is what weir's generator
 # writes from the published schema set the shell pins, with no weir binary
 # and no Node. Every weir crate that timber names is at one revision of
-# weir, 0b7ebf94, of its main. The sluice crates above name weir a0c35e90, so
-# a build holds two copies of each weir crate that both take. The flake finds
-# a git crate's hash by its name and version, so its package builds only at
-# one revision of each, once sluice names this weir too.
+# weir, 0b7ebf94, of its main, the one that the sluice crates above name. The
+# flake finds a git crate's hash by its name and version, so its package builds
+# only at one revision of each.
 weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 # weir's one check of an event against the file of its version, which the

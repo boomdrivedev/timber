@@ -7987,7 +7987,7 @@ dependencies = [
 [[package]]
 name = "sluice-core"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/sluice?rev=b2c09403e53b3d12f21f883cd453e7cf3b32a88f#b2c09403e53b3d12f21f883cd453e7cf3b32a88f"
+source = "git+https://github.com/boomdrivedev/sluice?rev=a2963842066b943185b9f2c4e37ddee5969156a8#a2963842066b943185b9f2c4e37ddee5969156a8"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -8000,26 +8000,26 @@ dependencies = [
  "sluice-setup",
  "toml 0.9.12+spec-1.1.0",
  "tracing",
- "weir-decide 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
- "weir-delivery 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
- "weir-words 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
+ "weir-decide",
+ "weir-delivery",
+ "weir-words",
 ]
 
 [[package]]
 name = "sluice-events"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/sluice?rev=b2c09403e53b3d12f21f883cd453e7cf3b32a88f#b2c09403e53b3d12f21f883cd453e7cf3b32a88f"
+source = "git+https://github.com/boomdrivedev/sluice?rev=a2963842066b943185b9f2c4e37ddee5969156a8#a2963842066b943185b9f2c4e37ddee5969156a8"
 dependencies = [
  "livestore-schema",
  "serde",
  "serde_json",
- "weir-instance 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
+ "weir-instance",
 ]
 
 [[package]]
 name = "sluice-seams"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/sluice?rev=b2c09403e53b3d12f21f883cd453e7cf3b32a88f#b2c09403e53b3d12f21f883cd453e7cf3b32a88f"
+source = "git+https://github.com/boomdrivedev/sluice?rev=a2963842066b943185b9f2c4e37ddee5969156a8#a2963842066b943185b9f2c4e37ddee5969156a8"
 dependencies = [
  "anyhow",
  "serde",
@@ -8031,7 +8031,7 @@ dependencies = [
 [[package]]
 name = "sluice-setup"
 version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/sluice?rev=b2c09403e53b3d12f21f883cd453e7cf3b32a88f#b2c09403e53b3d12f21f883cd453e7cf3b32a88f"
+source = "git+https://github.com/boomdrivedev/sluice?rev=a2963842066b943185b9f2c4e37ddee5969156a8#a2963842066b943185b9f2c4e37ddee5969156a8"
 dependencies = [
  "serde",
  "toml 0.9.12+spec-1.1.0",
@@ -8554,12 +8554,12 @@ dependencies = [
  "url",
  "weir-attach",
  "weir-bounded",
- "weir-instance 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-instance",
  "weir-ledger",
  "weir-resident",
  "weir-schema",
- "weir-sign 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-words 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-sign",
+ "weir-words",
  "x509-cert 0.2.5",
  "yaml-rust2",
  "zeroize",
@@ -8578,7 +8578,7 @@ dependencies = [
  "timber-fakes",
  "timber-seams",
  "timber-verify",
- "weir-sign 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-sign",
 ]
 
 [[package]]
@@ -8604,7 +8604,7 @@ dependencies = [
  "timber-seams",
  "timber-verify",
  "toml 0.9.12+spec-1.1.0",
- "weir-sign 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-sign",
 ]
 
 [[package]]
@@ -8622,7 +8622,7 @@ dependencies = [
  "ssh-key",
  "timber-seams",
  "toml 0.9.12+spec-1.1.0",
- "weir-sign 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-sign",
 ]
 
 [[package]]
@@ -8637,7 +8637,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "url",
- "weir-duration 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-duration",
  "zeroize",
 ]
 
@@ -8675,9 +8675,9 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "url",
  "wasm-bindgen",
- "weir-cadence 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-duration 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-instance 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-cadence",
+ "weir-duration",
+ "weir-instance",
  "weir-tree",
 ]
 
@@ -9669,8 +9669,8 @@ dependencies = [
  "url",
  "webpki-roots 1.0.11",
  "weir-bounded",
- "weir-drive-id 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-instance 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-drive-id",
+ "weir-instance",
  "weir-tree",
  "zeroize",
 ]
@@ -9705,15 +9705,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "weir-cadence"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
-dependencies = [
- "croner",
- "jiff 0.2.46",
-]
-
-[[package]]
 name = "weir-capture"
 version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
@@ -9725,35 +9716,14 @@ dependencies = [
  "sha2 0.11.1",
  "time",
  "toml 1.1.8+spec-1.1.0",
- "weir-drive-id 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-policy 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
-]
-
-[[package]]
-name = "weir-capture"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
-dependencies = [
- "jiff 0.2.46",
- "jsonschema 0.60.2",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "time",
- "toml 1.1.8+spec-1.1.0",
- "weir-drive-id 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
- "weir-policy 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
+ "weir-drive-id",
+ "weir-policy",
 ]
 
 [[package]]
 name = "weir-decide"
 version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
-
-[[package]]
-name = "weir-decide"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
 
 [[package]]
 name = "weir-delivery"
@@ -9763,18 +9733,7 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
- "weir-capture 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
-]
-
-[[package]]
-name = "weir-delivery"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
-dependencies = [
- "serde",
- "serde_json",
- "time",
- "weir-capture 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
+ "weir-capture",
 ]
 
 [[package]]
@@ -9784,18 +9743,7 @@ source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70
 dependencies = [
  "ssh-key",
  "uuid",
- "weir-sign 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "zeroize",
-]
-
-[[package]]
-name = "weir-drive-id"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
-dependencies = [
- "ssh-key",
- "uuid",
- "weir-sign 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
+ "weir-sign",
  "zeroize",
 ]
 
@@ -9803,11 +9751,6 @@ dependencies = [
 name = "weir-duration"
 version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
-
-[[package]]
-name = "weir-duration"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
 
 [[package]]
 name = "weir-git-tree"
@@ -9821,17 +9764,7 @@ source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70
 dependencies = [
  "jsonschema 0.60.2",
  "serde_json",
- "weir-words 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
-]
-
-[[package]]
-name = "weir-instance"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
-dependencies = [
- "jsonschema 0.60.2",
- "serde_json",
- "weir-words 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
+ "weir-words",
 ]
 
 [[package]]
@@ -9846,9 +9779,9 @@ dependencies = [
  "ssh-key",
  "time",
  "weir-attach",
- "weir-instance 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-instance",
  "weir-resident",
- "weir-sign 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-sign",
  "weir-tree",
 ]
 
@@ -9863,23 +9796,8 @@ dependencies = [
  "strsim",
  "time",
  "toml 1.1.8+spec-1.1.0",
- "weir-cadence 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-duration 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
-]
-
-[[package]]
-name = "weir-policy"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
-dependencies = [
- "jiff 0.2.46",
- "serde",
- "serde_json",
- "strsim",
- "time",
- "toml 1.1.8+spec-1.1.0",
- "weir-cadence 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
- "weir-duration 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c)",
+ "weir-cadence",
+ "weir-duration",
 ]
 
 [[package]]
@@ -9915,11 +9833,11 @@ dependencies = [
  "url",
  "weir-attach",
  "weir-bounded",
- "weir-decide 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-drive-id 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
- "weir-instance 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-decide",
+ "weir-drive-id",
+ "weir-instance",
  "weir-tree",
- "weir-words 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-words",
  "zeroize",
 ]
 
@@ -9939,7 +9857,7 @@ dependencies = [
  "time",
  "typify",
  "weir-branch",
- "weir-delivery 0.0.0 (git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3)",
+ "weir-delivery",
 ]
 
 [[package]]
@@ -9949,17 +9867,6 @@ source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
- "p256 0.13.2",
- "sha2 0.11.1",
- "ssh-key",
-]
-
-[[package]]
-name = "weir-sign"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
-dependencies = [
- "base64 0.22.1",
  "p256 0.13.2",
  "sha2 0.11.1",
  "ssh-key",
@@ -9984,11 +9891,6 @@ dependencies = [
 name = "weir-words"
 version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
-
-[[package]]
-name = "weir-words"
-version = "0.0.0"
-source = "git+https://github.com/boomdrivedev/weir?rev=a0c35e905f68204ee019336e1aa685d06b20773c#a0c35e905f68204ee019336e1aa685d06b20773c"
 
 [[package]]
 name = "which"

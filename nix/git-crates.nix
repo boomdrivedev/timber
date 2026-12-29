@@ -37,20 +37,20 @@
     hash = "sha256-ASvvXLm8M6sKa8rZTNXBKxItwmqvem8c35LcPfsLBNI=";
   };
   "sluice-core-0.0.0" = {
-    rev = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f";
-    hash = "sha256-TotaJH3CUHLHC7/SCOdCI6ZCMAp3ck1gfWcr1dZZWmY=";
+    rev = "a2963842066b943185b9f2c4e37ddee5969156a8";
+    hash = "sha256-XOwsYGfobS+IUsc3zsqUw2z+54TYcrypk9qxw4qyxAM=";
   };
   "sluice-events-0.0.0" = {
-    rev = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f";
-    hash = "sha256-TotaJH3CUHLHC7/SCOdCI6ZCMAp3ck1gfWcr1dZZWmY=";
+    rev = "a2963842066b943185b9f2c4e37ddee5969156a8";
+    hash = "sha256-XOwsYGfobS+IUsc3zsqUw2z+54TYcrypk9qxw4qyxAM=";
   };
   "sluice-seams-0.0.0" = {
-    rev = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f";
-    hash = "sha256-TotaJH3CUHLHC7/SCOdCI6ZCMAp3ck1gfWcr1dZZWmY=";
+    rev = "a2963842066b943185b9f2c4e37ddee5969156a8";
+    hash = "sha256-XOwsYGfobS+IUsc3zsqUw2z+54TYcrypk9qxw4qyxAM=";
   };
   "sluice-setup-0.0.0" = {
-    rev = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f";
-    hash = "sha256-TotaJH3CUHLHC7/SCOdCI6ZCMAp3ck1gfWcr1dZZWmY=";
+    rev = "a2963842066b943185b9f2c4e37ddee5969156a8";
+    hash = "sha256-XOwsYGfobS+IUsc3zsqUw2z+54TYcrypk9qxw4qyxAM=";
   };
   "weir-attach-0.0.0" = {
     rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3";
