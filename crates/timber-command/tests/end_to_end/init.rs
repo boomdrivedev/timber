@@ -161,6 +161,11 @@ fn init_makes_a_domain_in_a_checkout_prints_its_pin_and_leaves_the_checkout_as_i
     let (home, checkout) = (scratch.path().join("home"), scratch.path().join("checkout"));
     fs::create_dir_all(checkout.join(".config")).unwrap();
     crate::scratch::git(&checkout, &["init", "-q", "-b", crate::scratch::MAIN]);
+    // A commit starts git's own upkeep, which goes on after it and holds a
+    // lock among the objects: the folder is compared whole, so git does none.
+    for (setting, value) in [("maintenance.auto", "false"), ("gc.auto", "0")] {
+        crate::scratch::git(&checkout, &["config", setting, value]);
+    }
     fs::write(
         checkout.join(crate::scratch::POLICY_FILE),
         "[cache]\nexpire_after = \"7d\"\n",
