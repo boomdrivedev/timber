@@ -6,10 +6,12 @@
 //! pool, so it runs beside the kit's paused clock.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use livestore_schema::EventInput;
 use serde_json::{json, Value};
+use timber_core::domain::ONCE_BACK;
 use timber_fakes::{SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
 use timber_seams::{Digest, SeamError, Why};
@@ -1210,5 +1212,222 @@ fn the_entries_are_the_logs_whatever_the_table_holds() {
         assert_eq!(LocalLedger::at(&at).entries().unwrap(), entries);
         let once = LocalLedger::at(&at).entries_once().unwrap();
         assert_eq!(once.as_deref(), Some(&entries[..]));
+    });
+}
+
+// Requirement: A ledger that lost its end is refused
+
+/// `from`, a folder, copied to `to` in the place of what is there, as a
+/// backup is made and put back.
+fn put_back(from: &Path, to: &Path) {
+    if to.exists() {
+        std::fs::remove_dir_all(to).unwrap();
+    }
+    copied(from, to);
+}
+
+/// The words with which `answer` is unreadable.
+fn unreadable<T: std::fmt::Debug>(answer: Result<T, SeamError>) -> String {
+    match answer {
+        Err(SeamError::Unreadable(not)) => not.said.unwrap_or_default(),
+        other => panic!("the ledger answered {other:?}"),
+    }
+}
+
+/// The ledger at `at`, and what it tells a person.
+fn telling(at: &Folders) -> (LocalLedger, Arc<Mutex<Vec<String>>>) {
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let into = Arc::clone(&told);
+    let ledger =
+        LocalLedger::at(at).saying(move |words| into.lock().unwrap().push(words.to_string()));
+    (ledger, told)
+}
+
+/// A ledger of two entries at `at`, and beside it a backup of its folder that
+/// was made at the first.
+fn with_a_backup_of_one(at: &Folders, backup: &Path) -> [Entry; 2] {
+    let one = LocalLedger::at(at).append(None, &first(1)).unwrap();
+    put_back(&open::backed_up(&at.data), backup);
+    let event = later(&one, &one.head(), 2);
+    let two = LocalLedger::at(at)
+        .append(Some(&one.head()), &event)
+        .unwrap();
+    [one, two]
+}
+
+/// A backup older than the ledger's last entry is refused by each read and by
+/// an append, naming the entry that is missing and what to do, and the folder
+/// put back whole is taken again.
+#[test]
+fn a_ledger_put_back_without_its_last_entry_is_refused_naming_it() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let (backup, whole) = (scratch.join("backup"), scratch.join("whole"));
+        let folder = open::backed_up(&at.data);
+        let [one, two] = with_a_backup_of_one(&at, &backup);
+        put_back(&folder, &whole);
+        put_back(&backup, &folder);
+        let event = later(&one, &one.head(), 3);
+        for said in [
+            unreadable(LocalLedger::at(&at).entries()),
+            unreadable(LocalLedger::at(&at).entries_once()),
+            unreadable(LocalLedger::at(&at).events_once()),
+            unreadable(LocalLedger::at(&at).append(Some(&one.head()), &event)),
+        ] {
+            let kept = open::last_head(&at.state);
+            for words in [
+                "it ends at entry 1, and timber last read 2 entries of it: entry 2 is missing",
+                &format!("Put {} back from a backup", folder.display()),
+                &format!("move {} away", kept.display()),
+                ONCE_BACK,
+            ] {
+                assert!(said.contains(words), "{said}");
+            }
+        }
+        put_back(&whole, &folder);
+        assert_eq!(LocalLedger::at(&at).entries().unwrap(), [one, two]);
+    });
+}
+
+/// With its last head moved away, as the refusal says, the older ledger is
+/// taken as it is, and it is held to that from then on.
+#[test]
+fn a_ledger_whose_last_head_is_moved_away_is_taken_and_says_so_once() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let backup = scratch.join("backup");
+        let [one, _] = with_a_backup_of_one(&at, &backup);
+        put_back(&backup, &open::backed_up(&at.data));
+        std::fs::remove_file(open::last_head(&at.state)).unwrap();
+        for times in [1, 0] {
+            let (ledger, told) = telling(&at);
+            for _ in 0..2 {
+                assert_eq!(ledger.entries().unwrap(), std::slice::from_ref(&one));
+            }
+            let told = told.lock().unwrap();
+            assert_eq!(told.len(), times, "{told:?}");
+            for said in told.iter() {
+                assert!(said.contains("the 1 entry that the ledger holds"), "{said}");
+                assert!(said.contains(ONCE_BACK), "{said}");
+            }
+        }
+        assert!(open::last_head(&at.state).exists());
+    });
+}
+
+/// A ledger's first entry says nothing of a last head, and entries that were
+/// written with none kept since are taken.
+#[test]
+fn a_ledger_that_goes_on_from_its_last_head_is_taken() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let (ledger, told) = telling(&at);
+        let one = ledger.append(None, &first(1)).unwrap();
+        let kept = std::fs::read(open::last_head(&at.state)).unwrap();
+        let event = later(&one, &one.head(), 2);
+        let two = ledger.append(Some(&one.head()), &event).unwrap();
+        let last = std::fs::read(open::last_head(&at.state)).unwrap();
+        assert_ne!(kept, last, "the append kept no head");
+        drop(ledger);
+        // As a process that ended between the entry and its head leaves it.
+        std::fs::write(open::last_head(&at.state), &kept).unwrap();
+        assert_eq!(LocalLedger::at(&at).entries().unwrap(), [one, two]);
+        assert_eq!(std::fs::read(open::last_head(&at.state)).unwrap(), last);
+        assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+    });
+}
+
+/// Other entries in the place of those that timber read are refused, whether
+/// the ledger is as long or longer, and whether its first entry is another.
+#[test]
+fn a_ledger_of_other_entries_is_refused() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let backup = scratch.join("backup");
+        let folder = open::backed_up(&at.data);
+        let [one, _] = with_a_backup_of_one(&at, &backup);
+        let kept = std::fs::read(open::last_head(&at.state)).unwrap();
+        put_back(&backup, &folder);
+        std::fs::remove_file(open::last_head(&at.state)).unwrap();
+        let mut head = one.head();
+        for seed in [3, 4] {
+            let ledger = LocalLedger::at(&at);
+            let event = later(&one, &head, seed);
+            head = ledger.append(Some(&head), &event).unwrap().head();
+            drop(ledger);
+            let now = std::fs::read(open::last_head(&at.state)).unwrap();
+            std::fs::write(open::last_head(&at.state), &kept).unwrap();
+            let said = unreadable(LocalLedger::at(&at).entries());
+            assert!(said.contains("one of its entries 1 to 2 is not"), "{said}");
+            std::fs::write(open::last_head(&at.state), now).unwrap();
+        }
+        // Another computer's ledger, whose own last head is not here.
+        let other = apart(&scratch.join("other"));
+        LocalLedger::at(&other).append(None, &first(5)).unwrap();
+        put_back(&open::backed_up(&other.data), &folder);
+        let said = unreadable(LocalLedger::at(&at).entries());
+        assert!(said.contains("another ledger"), "{said}");
+        assert!(said.contains(one.leaf.as_str()), "{said}");
+    });
+}
+
+/// A store that is there and lost every entry is refused, a first entry among
+/// what it takes; with the ledger's folder moved away, a new ledger begins.
+#[test]
+fn an_emptied_ledger_is_refused_and_a_new_one_begins_once_its_folder_is_away() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        let store = open::folder(&at.data);
+        std::fs::remove_dir_all(&store).unwrap();
+        std::fs::create_dir(&store).unwrap();
+        for said in [
+            unreadable(LocalLedger::at(&at).entries()),
+            unreadable(LocalLedger::at(&at).append(None, &first(2))),
+        ] {
+            assert!(said.contains("holds no entry"), "{said}");
+            assert!(said.contains("entry 1 is missing"), "{said}");
+        }
+        let folder = open::backed_up(&at.data);
+        std::fs::rename(&folder, scratch.join("away")).unwrap();
+        let (ledger, told) = telling(&at);
+        assert_eq!(ledger.entries().unwrap(), []);
+        let new = ledger.append(None, &first(2)).unwrap();
+        drop(ledger);
+        assert_eq!(LocalLedger::at(&at).entries().unwrap(), [new]);
+        assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+    });
+}
+
+/// A last head that does not read is not read as none.
+#[test]
+fn a_last_head_that_does_not_read_refuses_the_ledger_naming_its_file() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        let kept = open::last_head(&at.state);
+        let mut later: Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+        later["version"] = json!(2);
+        for text in ["", "{}", &later.to_string()] {
+            std::fs::write(&kept, text).unwrap();
+            let said = unreadable(LocalLedger::at(&at).entries());
+            assert!(said.contains(&kept.display().to_string()), "{said}");
+            assert!(said.contains("does not read"), "{said}");
+        }
+    });
+}
+
+/// A last head that cannot be written fails no read and no append, and the
+/// person is told.
+#[test]
+fn a_last_head_that_cannot_be_kept_is_told_and_fails_nothing() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        std::fs::create_dir_all(&at.state).unwrap();
+        std::fs::write(at.state.join("ledger"), "a file in the folder's place").unwrap();
+        let (ledger, told) = telling(&at);
+        ledger.append(None, &first(1)).unwrap();
+        let told = told.lock().unwrap();
+        assert!(told[0].contains("could not be kept"), "{told:?}");
     });
 }

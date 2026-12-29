@@ -1,0 +1,198 @@
+//! The last head of the host's own ledger that timber read: the ledger's
+//! domain, its size and its tree's root there, kept in timber's state folder,
+//! in `ledger/host/last-head.json`, and never beside the ledger, where one
+//! restore would put both back. No signature of a cloud says how many entries
+//! a computer's own ledger holds, so a ledger that ends before its last head,
+//! or gives another root there, is refused, naming what is missing and what
+//! to do, and one that goes on from it is taken
+//! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation,
+//! a-key-the-ledger-has-held-is-never-registered-in-it-again).
+//!
+//! Whether the entries go on from the last head is weir's reader's to say, by
+//! its [`Known::Last`]
+//! (a-capability-is-built-once-in-the-context-responsible-for-it). It reads
+//! each signature again too, so it is asked only where the ledger's head is
+//! not the one kept. What else it refuses of the entries, timber's own read
+//! of them refuses.
+//!
+//! A computer that keeps no head, at its first start with this timber or with
+//! its state folder emptied, has nothing to hold its ledger to: it says so
+//! once, keeps the head that it finds, and goes on. A file that does not read
+//! is no file that is not there, and refuses the ledger
+//! (absent-refused-and-unreadable-are-three-answers).
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use timber_core::domain::ONCE_BACK;
+use timber_verify::export::{leaf, Event, TreeHash};
+use weir_ledger::{Known, Ledger, Unread};
+use weir_resident::ledger_head::HeadAt;
+
+use super::signing::written;
+use crate::profiles::keys::account::words;
+
+/// The version of the file's form.
+const VERSION: u32 = 1;
+
+/// The last head as its file holds it: the digest of the ledger's first
+/// entry, its size and its tree's root there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Kept {
+    version: u32,
+    domain: String,
+    size: u64,
+    root: TreeHash,
+}
+
+/// The ledger in `ledger`, the folder that a backup puts back, and the file
+/// `kept` of its last head.
+#[derive(Clone, Copy, Debug)]
+pub struct LastHead<'a> {
+    pub kept: &'a Path,
+    pub ledger: &'a Path,
+}
+
+impl LastHead<'_> {
+    /// `events`, every entry of the ledger, whose head is `at`, held to the
+    /// last head kept, and `at` kept as the last head from then on. The words
+    /// why the ledger is refused where it does not go on from there, or the
+    /// file does not read. What a person is told and that refuses nothing goes
+    /// to `say`: that no head was kept, or that `at` could not be.
+    pub fn hold(&self, events: &[Event], at: &HeadAt, say: &dyn Fn(&str)) -> Result<(), String> {
+        match self.read()? {
+            Some(last) if last.size == at.size && last.root == at.root => return Ok(()),
+            Some(last) => self.goes_on(&last, events)?,
+            None if events.is_empty() => return Ok(()),
+            None => say(&format!(
+                "timber kept no word of how far this computer's ledger of keys went: it takes the {} that the ledger holds, keeps that in {}, and refuses the ledger from now on where one of them is missing; if you put the ledger back from a backup, {ONCE_BACK}",
+                counted(at.size),
+                self.kept.display()
+            )),
+        }
+        self.keep(events, at, say);
+        Ok(())
+    }
+
+    /// `at`, the head of `events`, kept as the last head, whatever was kept
+    /// before. The ledger holds its entries whether the file is written or
+    /// not, so one that cannot be is told to `say` and fails nothing.
+    pub fn keep(&self, events: &[Event], at: &HeadAt, say: &dyn Fn(&str)) {
+        let Some(first) = events.first() else {
+            return;
+        };
+        let kept = Kept {
+            version: VERSION,
+            domain: format!("sha256:{}", leaf(first)),
+            size: at.size,
+            root: at.root,
+        };
+        let text = serde_json::to_vec_pretty(&kept).expect("a head is plain data");
+        if let Err(error) = written(self.kept, &text) {
+            say(&format!(
+                "how far this computer's ledger of keys goes, {}, could not be kept in {}: {error}; until it is, timber does not notice where a later entry goes missing",
+                counted(at.size),
+                self.kept.display()
+            ));
+        }
+    }
+
+    /// The head that the file keeps, none where it is not there; the words why
+    /// it does not read.
+    fn read(&self) -> Result<Option<Kept>, String> {
+        let unread = |why: String| {
+            format!(
+                "{} keeps how far the ledger went, and it does not read: {why}; {}",
+                self.kept.display(),
+                self.as_it_is()
+            )
+        };
+        let text = match fs::read(self.kept) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(unread(error.to_string())),
+        };
+        let kept: Kept =
+            serde_json::from_slice(&text).map_err(|error| unread(error.to_string()))?;
+        if kept.version != VERSION {
+            return Err(unread(format!(
+                "it is of version {}, and this timber reads {VERSION}",
+                kept.version
+            )));
+        }
+        Ok(Some(kept))
+    }
+
+    /// Whether `events` go on from `last`, as weir's reader judges it; the
+    /// words of what is missing and what to do where they do not. The caller
+    /// holds `events` to be a whole log from entry 1, each in its place, so
+    /// weir comes to the last head before it refuses anything else.
+    fn goes_on(&self, last: &Kept, events: &[Event]) -> Result<(), String> {
+        let known = Known::Last {
+            domain: last.domain.clone(),
+            head: HeadAt {
+                size: last.size,
+                root: last.root,
+            },
+        };
+        let gone = match Ledger::read_entries(events.to_vec(), &known, &words()) {
+            Err(Unread::AnotherDomain { found: None, .. }) => format!(
+                "its folder is there and holds no entry, and timber last read {} of it: {} missing",
+                counted(last.size),
+                run(1, last.size)
+            ),
+            Err(Unread::AnotherDomain {
+                found: Some(found), ..
+            }) => format!(
+                "it is another ledger than the one that timber last read here: its first entry is {found}, and that one's was {}, with {}",
+                last.domain,
+                counted(last.size)
+            ),
+            Err(Unread::NotFromLast {
+                size, root: None, ..
+            }) => format!(
+                "it ends at entry {size}, and timber last read {} of it: {} missing",
+                counted(last.size),
+                run(size + 1, last.size)
+            ),
+            Err(Unread::NotFromLast { root: Some(_), .. }) => format!(
+                "one of its entries 1 to {} is not the one that timber last read there",
+                last.size
+            ),
+            _ => return Ok(()),
+        };
+        Err(format!(
+            "{gone}; a key that was revoked there would count again. Put {} back from a backup that holds every entry. With no such backup, {}",
+            self.ledger.display(),
+            self.as_it_is()
+        ))
+    }
+
+    /// How a person has timber take the ledger that is there.
+    fn as_it_is(&self) -> String {
+        format!(
+            "move {} away, and timber takes the ledger as it is; {ONCE_BACK}",
+            self.kept.display()
+        )
+    }
+}
+
+/// `count` entries, as a person reads it.
+fn counted(count: u64) -> String {
+    match count {
+        1 => "1 entry".into(),
+        n => format!("{n} entries"),
+    }
+}
+
+/// The entries from `first` to `last` as the subject of what they are.
+fn run(first: u64, last: u64) -> String {
+    if first == last {
+        format!("entry {last} is")
+    } else {
+        format!("entries {first} to {last} are")
+    }
+}

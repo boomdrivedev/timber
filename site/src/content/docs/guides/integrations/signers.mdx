@@ -878,6 +878,14 @@ put a backup back, revoke again each key that you revoked since that backup was
 made: the backup doesn't hold those revocations, so the keys count again until
 you do.
 
+timber notices a ledger that lost its end. It keeps how far the ledger went in
+`~/.local/state/timber/ledger/host/last-head.json`, outside the folder that you
+back up, and refuses a ledger that ends before that or holds other entries. The
+refusal names the entries that are missing. Put back a backup that holds them.
+With no such backup, move `last-head.json` away: timber takes the ledger as it
+is, says so once, and you revoke those keys again. A computer that has no such
+file yet says so once too, and goes on.
+
 If the ledger is gone, `timber init --key` makes no second one: it says which folder
 to put back. To begin anew, move that folder away first; nothing you signed
 before counts in a new ledger. A

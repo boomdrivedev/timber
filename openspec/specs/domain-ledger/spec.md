@@ -331,6 +331,60 @@ covers, and from no table of the store.
 - **WHEN** the log holds 2 entries, the store's table of entries lacks the second, and the ledger is read
 - **THEN** both entries are read
 
+### Requirement: A ledger that lost its end is refused
+
+timber SHALL keep the first entry's digest, the size and the tree's root of
+`ledger_local`, as it last read or wrote it, in `ledger/host/last-head.json`
+of its state folder. Where the entries do not give that root at that size, each
+read and each append SHALL be `unreadable`, and an append SHALL write nothing.
+A ledger that goes on from there SHALL be taken, and its head kept
+(`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation`).
+
+#### Scenario: An older backup put back
+
+- **WHEN** entry 5 revokes a key, and a backup of the ledger's folder that was made at entry 4 is put back
+- **THEN** the ledger is `unreadable`, saying that it ends at entry 4 and that entry 5 is missing, and the key signs nothing that counts
+
+#### Scenario: Entries after the last head
+
+- **WHEN** a process ends after it wrote entry 5 and before it kept the head, and the ledger is read again
+- **THEN** its 5 entries are read, and the head at entry 5 is kept
+
+#### Scenario: A new ledger
+
+- **WHEN** a person moves `ledger/host/` of the data folder away, and `timber init --key <file>` runs
+- **THEN** a new ledger begins, and its head is kept in the place of the old one's
+
+#### Scenario: A last head that does not read
+
+- **WHEN** `last-head.json` is there and does not read
+- **THEN** the ledger is `unreadable`, naming the file
+
+### Requirement: A refusal of a ledger that lost its end says what to do
+
+The refusal SHALL name what is missing, the folder that a backup brings back,
+and the file that a person moves away to have the ledger taken as it is. It
+SHALL say that they then revoke again each key that they revoked since that
+backup was made (`a-key-the-ledger-has-held-is-never-registered-in-it-again`).
+
+#### Scenario: What a refusal names
+
+- **WHEN** a ledger that was last read at entry 5 is put back at entry 4, and `timber keys` runs
+- **THEN** it exits 3 naming entry 5, the data folder's `ledger/host/`, `last-head.json` and the keys to revoke again
+
+### Requirement: A computer that kept no last head says so once
+
+Where the ledger holds entries and `last-head.json` is not there, timber SHALL
+take the ledger, keep its head, and say once, on standard error, that it had
+kept none and that a person who put the ledger back from a backup revokes again
+each key that they revoked since. Where the head cannot be written, timber
+SHALL say so and fail neither the read nor the append.
+
+#### Scenario: An emptied state folder
+
+- **WHEN** timber's state folder is emptied, and the ledger is read twice
+- **THEN** both reads give its entries, and the first alone says that no head was kept
+
 ### Requirement: The serving process and the command give one document
 
 The serving process SHALL answer the questions `ledger` and
@@ -372,7 +426,7 @@ never `absent`
 #### Scenario: A ledger emptied of its entries
 
 - **WHEN** the folder of `ledger_local` is there and holds no entry, and either question is asked
-- **THEN** the document says `unreadable`, that the folder holds no entry, and that a ledger may be lost
+- **THEN** the document says `unreadable`, that the folder holds no entry, and that a ledger may be lost, or which entries are missing where timber kept the ledger's last head
 
 #### Scenario: No data folder
 

@@ -11,7 +11,7 @@
 //! names: only the public half beside the file is read.
 
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -184,14 +184,16 @@ pub fn keep(ledger: &LocalLedger, file: &Path, said: Said) -> SeamResult<()> {
     written(&path, &text).map_err(|error| unreadable(&path, error))
 }
 
-/// `text` written to `path`, beside it first and renamed, so a reader never
-/// sees half of it.
-fn written(path: &Path, text: &[u8]) -> io::Result<()> {
+/// `text` written to `path`, beside it first, through to the disk, and
+/// renamed, so a reader never sees half of it.
+pub(super) fn written(path: &Path, text: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
     let beside = path.with_extension(format!("json.{}", std::process::id()));
-    fs::write(&beside, text)?;
+    let mut file = fs::File::create(&beside)?;
+    file.write_all(text)?;
+    file.sync_all()?;
     fs::rename(&beside, path)
 }
 
