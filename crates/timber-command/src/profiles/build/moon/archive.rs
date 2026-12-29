@@ -7,8 +7,8 @@
 //! from the workspace's root and its own logs under `.moon/`; the task's
 //! files are the archive's regular-file entries outside `.moon/`
 //! (the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout).
-//! Report, left and restore read through it, and report reads moon's store
-//! by digest, through `manifest`, where there is no archive.
+//! Report, left and restore read through it, and report and left read
+//! moon's store by digest, through `manifest`, where there is no archive.
 //!
 //! Nothing is written outside the checkout: a build identity that is not a
 //! task hash is refused naming it, and an archive with an entry whose path

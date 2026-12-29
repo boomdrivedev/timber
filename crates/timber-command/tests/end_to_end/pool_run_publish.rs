@@ -13,7 +13,9 @@
 //! entries, and moving no channel (a-publish-runs-no-build-tool). It holds
 //! for two outputs of the one component a repository is, and for timber's
 //! own shape: one component `timber` and its three archives, the two
-//! Linux ones and the macOS one, each an output whose name holds dots. A run whose archive is gone before the
+//! Linux ones and the macOS one, each an output whose name holds dots. It
+//! holds too where moon keeps the job's outputs by digest and writes no
+//! archive (`experiments.casOutputsCache`). A run whose archive is gone before the
 //! push is the moon profile's unit tests', and the publish's refusal of an
 //! output the store does not hold the core's. The tasks write random
 //! bytes, so bytes a task made again would differ. The hosts are homes,
@@ -58,6 +60,8 @@ struct Shape {
     outputs: &'static [(&'static str, &'static str, &'static str)],
     declared: String,
     adds: &'static str,
+    /// Whether moon keeps outputs by digest and writes no archive.
+    by_digest: bool,
 }
 
 impl Shape {
@@ -74,6 +78,7 @@ impl Shape {
                        [projections]\nnotes = \"file\"\nsite = \"file\"\n"
                 .into(),
             adds: "notes/x.txt",
+            by_digest: false,
         }
     }
 
@@ -110,6 +115,7 @@ impl Shape {
                        \"timber-aarch64-darwin.tar.gz\" = \"file\" }\n"
                 .into(),
             adds: "crates/timber/x.txt",
+            by_digest: false,
         }
     }
 
@@ -227,11 +233,13 @@ impl Pool {
             .iter()
             .map(|(name, dir)| format!("  {name}: '{dir}'\n"))
             .collect();
+        let by_digest = shape.by_digest;
         repo.write(
             ".moon/workspace.yml",
             &format!(
                 "projects:\n{projects}\
-                 vcs:\n  client: 'git'\n  defaultBranch: 'main'\ntelemetry: false\n"
+                 vcs:\n  client: 'git'\n  defaultBranch: 'main'\ntelemetry: false\n\
+                 experiments:\n  casOutputsCache: {by_digest}\n"
             ),
         );
         for (project, dir) in shape.projects {
@@ -383,6 +391,8 @@ fn published_from_the_store_with_no_moon(pool: &Pool) {
             entries.iter().any(|entry| entry["build"] == hash.as_str()),
             "{task} ran at {hash}, not pushed: {pushed}"
         );
+        let archive = format!(".moon/cache/outputs/{hash}.tar.gz");
+        assert_ne!(job.path.join(archive).exists(), pool.shape.by_digest);
     }
     fs::remove_dir_all(&job.path).unwrap();
 
@@ -432,4 +442,12 @@ fn a_check_jobs_push_is_published_from_the_store_by_a_fresh_clone() {
 #[test]
 fn timbers_archives_are_published_from_their_cache_entries_with_no_moon() {
     published_from_the_store_with_no_moon(&Pool::new(Shape::timbers()));
+}
+
+#[test]
+fn outputs_that_moon_keeps_by_digest_alone_are_published_from_their_cache_entries() {
+    published_from_the_store_with_no_moon(&Pool::new(Shape {
+        by_digest: true,
+        ..Shape::notes_and_site()
+    }));
 }
