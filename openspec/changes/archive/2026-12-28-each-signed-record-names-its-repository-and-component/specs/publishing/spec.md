@@ -106,7 +106,7 @@ SHALL name one digest (`each-check-of-a-move-works-out-the-acceptance`).
 ### Requirement: A carried verdict is a byproduct of the provenance
 
 Each verdict that a provenance carries SHALL be one of its byproducts,
-named by its check: its envelope's canonical JSON as the content, that
+named by its check: its envelope's own bytes as the content, that
 envelope's digest, and as annotations the build identity, `PASSED` or
 `FAILED`, the signer, the revision it was asked for and where the
 landing found it (12).

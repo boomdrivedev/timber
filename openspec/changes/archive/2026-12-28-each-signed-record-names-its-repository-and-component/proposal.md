@@ -24,6 +24,9 @@ can be shown for another
   each kind of timber's own takes `https://timber.dev/claim/<kind>/v2`. A
   timber from before this change reads no claim of that type, so a channel
   that has moved under it needs the new timber on every host.
+- **BREAKING**: each envelope is written in DSSE's own JSON form, so any DSSE,
+  in-toto or Sigstore library opens it, and a computer's signature gives its
+  key's fingerprint. An envelope written before keeps its bytes and its digest.
 - Each time in a claim is signed as RFC 3339 text in UTC. A target whose time
   of convergence is no such text gets no signed report, and the answer says so.
 - Each build record names the policy file that judged its version.
@@ -51,7 +54,8 @@ Out of scope:
   lasting ones, in the same release as this change's signing.
 - The times in timber's JSON answers, which stay numbers of seconds.
 - Boomdrive Cloud's reader of moves, reports and signed policies, which must
-  read `/v2` before a timber that signs it is released. That is a change of
+  read `/v2` and an envelope in DSSE's form before a timber that signs them is
+  released. That is a change of
   the cloud's repository, for the planner to place before the release.
 - Proof for a follower of an earlier address and of what the publisher's
   store took first. Both wait on the change that gives a follower the signed
@@ -72,9 +76,13 @@ Out of scope:
 ### Modified Capabilities
 
 - `seam-contracts`: each claim is signed under the type that stays, with its
-  times as text; a claim of timber's own kind reads under its second version;
+  times as text, in an envelope of DSSE's own form that keeps its bytes; a claim of timber's own kind reads under its second version;
   the binding answers the repository's address, and the drive store
   answers which claims it took before the first that names a repository.
+- `host-key-signer`: a signature gives its key's fingerprint as a hint.
+- `registry-store`: the lasting media type holds an envelope in DSSE's form
+  alone.
+- `serving-process`: an envelope crosses the socket as its bytes.
 - `publishing`: a build record follows SLSA's layout and names the policy that
   judged the version; a repeat publish takes as made only a claim that counts for
   the repository and the component.

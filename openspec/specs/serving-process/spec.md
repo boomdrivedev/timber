@@ -464,12 +464,12 @@ protocol, so a timber of any later protocol reads them.
 #### Scenario: A service manager's process
 
 - **WHEN** a client connects to a process of 0.51.0 started with `--managed`
-- **THEN** the first line names `timber`, protocol 13, `0.51.0`, and that a service manager started it
+- **THEN** the first line names `timber`, the number of its protocol, `0.51.0`, and that a service manager started it
 
 #### Scenario: A build with no version
 
 - **WHEN** a client connects to a process whose binary has no `timber.version` beside it, started without `--managed`
-- **THEN** the first line names protocol 13 and an empty version, and that no service manager started it
+- **THEN** the first line names the number of its protocol and an empty version, and that no service manager started it
 
 ### Requirement: The process answers its own user alone
 
@@ -714,3 +714,14 @@ one on purpose (`an-older-client-never-ends-a-newer-resident`).
 
 - **WHEN** a process of 0.51.0 has run and ended, and `timber status --page` of 0.50.0 runs
 - **THEN** it is unreadable with those words, and starts nothing
+
+### Requirement: An envelope crosses the socket as its bytes
+
+The serving process and its client SHALL give each other an envelope as
+the base64 of its own bytes, under a protocol number of its own, so the
+envelope that the store holds is the one that the command signed or read.
+
+#### Scenario: An envelope with another tool's spacing
+
+- **WHEN** a client asks the process to record a move whose envelope's JSON has spaces and a member that timber does not know
+- **THEN** the store holds those bytes, at their digest

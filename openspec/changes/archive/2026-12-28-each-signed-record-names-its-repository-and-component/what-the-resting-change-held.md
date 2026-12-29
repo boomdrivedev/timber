@@ -34,7 +34,7 @@ was read and written anew.
 | `form::made`, which makes a catalogued claim for a test from few facts | Not needed: a test's body of before is still sealed as one of before |
 | The site's page of the claims, with a redirect from each address | Here, 8.8 |
 | The five faults that its `verify.md` found in that page | Mended in the page here: `from` and `predecessor` are null in a first move, `asked_by` and each form of `cause` are named, `credentials` and the members of a layout policy too, a report's `converged_at` of before was text, and the link leads to a version of SLSA that lists `SLSA_BUILD_LEVEL_UNEVALUATED` |
-| Its reading of who writes and who reads each claim | It holds. Boomdrive Cloud alone reads outside timber: a move, a report and a signed policy. It is to read `/v2` before the release that signs it |
+| Its reading of who writes and who reads each claim | It holds. Boomdrive Cloud alone reads outside timber: a move, a report and a signed policy. It is to read `/v2` and DSSE's form of an envelope before the release that signs them |
 | Version 2 of timber-action, for a repository that takes the new form | Not needed: the first landing reads the lasting form, so the order of the guide is enough. The release of timber-action is the planner's |
 
 ## What it carried of other changes

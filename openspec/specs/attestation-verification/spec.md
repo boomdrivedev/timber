@@ -212,8 +212,9 @@ what verify tells (`offering-is-never-trusting`).
 
 verify, each check of a move, each apply and the check of an export
 SHALL count a claim under the type that stays and one under timber's type
-of before alike, where the kind, the signer and the facts are the same,
-and a policy SHALL name neither form
+of before alike, where the kind, the signer and the facts are the same and
+each names its repository or was taken before the names, and a policy SHALL
+name neither form
 (`verify-answers-a-claim-signed-under-timbers-old-type`).
 
 #### Scenario: One version, verified in each form
@@ -280,3 +281,14 @@ promoters (`a-channels-policy-says-which-executors-it-trusts`).
 
 - **WHEN** the same promotion was signed by a key that the head lists for provenance alone
 - **THEN** the promotion is passed over, and changes nothing of what verify tells
+
+### Requirement: Verify says why a claim's names count for nothing
+
+`timber verify` SHALL list a claim that names another repository, another
+component or none as not counted, with its signer, and SHALL say what it
+names and what it was read for.
+
+#### Scenario: A build record of another project
+
+- **WHEN** a version of `acme/shop` carries a build record by a listed signer that names `https://github.com/acme/site`
+- **THEN** verify lists it as made by that signer and not counted, and names both repositories
