@@ -11,10 +11,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use timber_conformance::fakes::WORDS;
+use timber_conformance::fakes::{STORE_OPS, WORDS};
 use timber_conformance::seams::store::{self, StoreRig};
 use timber_conformance::{run, Rig};
-use timber_fakes::{FakeStore, Fault, StoreOp, Times};
+use timber_fakes::{FakeStore, Fault, Times};
 use timber_seams::{
     Digest, Envelope, Held, Manifest, Name, Put, Seam, SeamError, SeamResult, Source, Store,
 };
@@ -140,17 +140,7 @@ impl StoreRig for LaggingRig {
     }
 
     fn unreachable(&self) -> String {
-        use StoreOp::*;
-        for op in [
-            PutBytes,
-            PutArtifact,
-            PutCopy,
-            Attach,
-            ClaimsOf,
-            Name,
-            Resolve,
-            Read,
-        ] {
+        for op in STORE_OPS {
             self.store
                 .inner
                 .fault(op, Fault::Unreadable(WORDS.into()), Times::UntilHealed);
@@ -182,10 +172,10 @@ impl StoreRig for LaggingRig {
 /// The report's words over a lagging store whose rig declares `within`,
 /// which fails the scenarios that read a name once it is moved: the move
 /// refused, the names a listing's versions resolve by
-/// (an-artifacts-name-points-at-its-versions-index), the four that
+/// (an-artifacts-name-points-at-its-versions-index), the five that
 /// read a cache entry's name once it is made
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed),
-/// the two of a signed result's name, and the upstream name read once it is made
+/// the three of a signed result's name, and the upstream name read once it is made
 /// (timber-reads-public-packages-through-a-pull-through-cache).
 fn failed(within: Duration, elsewhere: Option<Digest>) -> String {
     failed_keeping(within, elsewhere, &Rc::default())
@@ -215,8 +205,10 @@ fn failed_keeping(
             "a cache entry's removal from where it is not",
             "an upstream name at an artifact",
             "a signed result read back by its name",
-            "a signed result listed as no cache entry",
+            "a signed result listed under its own name",
+            "a signed result removed as it was listed",
             "a cache entry named again where it is",
+            "a cache entry pushed again and removed as it was listed",
         ],
         "{report}"
     );

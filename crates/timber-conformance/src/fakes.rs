@@ -48,6 +48,20 @@ use crate::Rig;
 /// What a fake made unreachable answers, as its source's own words.
 pub const WORDS: &str = "connection refused";
 
+/// Each operation of the store that a rig over the fake makes unreachable, one
+/// list for every such rig, so none answers one that it leaves out.
+pub const STORE_OPS: [StoreOp; 9] = [
+    StoreOp::PutBytes,
+    StoreOp::PutArtifact,
+    StoreOp::PutCopy,
+    StoreOp::Attach,
+    StoreOp::ClaimsOf,
+    StoreOp::Name,
+    StoreOp::Resolve,
+    StoreOp::Read,
+    StoreOp::BytesOf,
+];
+
 /// The branch the fake landing lands on.
 pub const MAIN: &str = "main";
 
@@ -101,22 +115,8 @@ impl StoreRig for FakeStoreRig {
     }
 
     fn unreachable(&self) -> String {
-        use StoreOp::*;
         let store = &self.fakes.store;
-        unreachable(
-            |op, f, t| store.fault(op, f, t),
-            &[
-                PutBytes,
-                PutArtifact,
-                PutCopy,
-                Attach,
-                ClaimsOf,
-                Name,
-                Resolve,
-                Read,
-                BytesOf,
-            ],
-        )
+        unreachable(|op, f, t| store.fault(op, f, t), &STORE_OPS)
     }
 
     /// The fake store answers every read from its one state, so a read
@@ -1577,22 +1577,8 @@ impl StoreRig for OtherBytesRig {
     }
 
     fn unreachable(&self) -> String {
-        use StoreOp::*;
         let store = &self.fakes.store;
-        unreachable(
-            |op, f, t| store.fault(op, f, t),
-            &[
-                PutBytes,
-                PutArtifact,
-                PutCopy,
-                Attach,
-                ClaimsOf,
-                Name,
-                Resolve,
-                Read,
-                BytesOf,
-            ],
-        )
+        unreachable(|op, f, t| store.fault(op, f, t), &STORE_OPS)
     }
 
     /// The fake store answers every read from its one state, so a read
