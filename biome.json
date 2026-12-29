@@ -14,6 +14,7 @@
       "!nix/tests/files",
       "!crates/timber-verify/tests/exports",
       "!crates/timber-verify/tests/channels",
+      "!site/public/examples",
       "!crates/timber-command/src/profiles/landing/sluice/fixtures"
     ]
   },

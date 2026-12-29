@@ -68,6 +68,9 @@
     # answer.
     "crates/timber-verify/tests/exports/**"
     "crates/timber-verify/tests/channels/**"
+    # The example of a version's proof that the site shows, which the same
+    # crate's tests compare byte for byte with the one that they make.
+    "site/public/examples/**"
     # sluice's run records, a host's bare envelope and a pool's Sigstore
     # bundle, kept as sluice's signers wrote them: the sluice landing's
     # tests compare each with what it writes back, byte for byte

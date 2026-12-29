@@ -5,6 +5,9 @@ sidebar:
   order: 7
 ---
 
+import { Code } from '@astrojs/starlight/components';
+import openedProof from '../../../../../public/examples/version-proof/opened.json?raw';
+
 A target is where an installation runs. An installation is a target, a
 channel it subscribes to, a policy, `auto` or `manual`, and a reconciler,
 push or pull; the target answers what the installation wants, what it
@@ -526,8 +529,8 @@ It is one JSON object with four members:
 {
   "format":  "timber-proof/1",
   "indexes": { "sha256:4c1f…": "eyJzY2hlbWFWZXJzaW9uIjoy…" },
-  "claims":  ["eyJwYXlsb2FkIjoi…", "eyJwYXlsb2FkIjoi…"],
-  "moves":   ["eyJwYXlsb2FkIjoi…"]
+  "claims":  ["eyJwYXlsb2FkX3R5cGUi…", "eyJwYXlsb2FkX3R5cGUi…"],
+  "moves":   ["eyJwYXlsb2FkX3R5cGUi…"]
 }
 ```
 
@@ -538,10 +541,24 @@ It is one JSON object with four members:
 | `claims` | every claim beside the index, and then every one beside each of its artifacts, in the index's order: build records, results and any other, whoever signed them and whatever the publisher's policy asks for |
 | `moves` | the signed moves of the installation's channel, oldest first, up to the one that this apply judged |
 
-Each entry of `claims` and `moves` is one envelope, as its signer made it, in
-base64: a payload and its signatures. timber signs neither the file nor
-anything for it. A person's yes is the move that they signed, with their own
-signature in it.
+Each entry of `claims` and `moves` is one envelope, as its signer made it: its
+JSON in base64. timber signs neither the file nor anything for it. A person's
+yes is the move that they signed, with their own signature in it. An envelope
+has these members:
+
+| member | what |
+|---|---|
+| `payload_type` | `application/vnd.in-toto+json` |
+| `payload` | the bytes that were signed, an in-toto statement, as a JSON list of numbers from 0 to 255 |
+| `signatures` | each signature: `sig`, its bytes as such a list; `signer`, a name that proves nothing; and `keyid` and `material`, each only where the signer's kind has it. A workflow identity's `material` is its certificate and its entry in the log |
+
+A signature is made over the envelope's DSSE encoding: `DSSEv1`, the length of
+`payload_type`, `payload_type`, the length of `payload` and `payload`, with one
+space between each two. A host's key signs it as `ssh-keygen -Y sign` does, in
+the namespace `timber-claim`, and sluice signs a check's result in
+`sluice-run`. A record names another by the SHA-256 of its envelope's JSON, the
+bytes that its entry holds: a move names the move before it so, at
+`predecessor`.
 
 `moves` begins with the channel's latest move to the version that the
 installation runs. Where `site/production` runs `1.0.0`, and its channel moved
@@ -556,6 +573,55 @@ write:
   each may sign: a build, a result or a move;
 - the repository, the component and the channel that it deploys;
 - the version that it was last told to run, to compare the moves' start with.
+
+#### A whole example
+
+A deploy tool can be built and tested against this proof, which timber's own
+tests make and compare byte for byte. `acme/shop` published version `1.1.0` of
+its component `shop`, with the files `api.tar.gz` and `web.tar.gz`, and the
+installation runs `1.0.0`:
+
+- <a href="/examples/version-proof/proof.json" download>`proof.json`</a> is the
+  file as `TIMBER_PROOF` names it.
+- <a href="/examples/version-proof/allowed_signers" download>`allowed_signers`</a>
+  holds the public keys that its signatures verify under, as `ssh-keygen -Y
+  verify` reads them: `host`, which publishes and moves the channel, and
+  `queue`, the merge queue. Anyone can make their private keys, so trust them
+  in a test alone.
+
+`claims` holds the version's link to its landing, the build record of each
+file, and the record of the version's notes, which the index names beside the
+files. The result of the check `shop:test` is in each file's build record, at
+`carried`: a whole envelope of the merge queue's, with a signature of its own.
+`moves` holds the move of `beta` to `1.0.0` and the one to `1.1.0`.
+
+Here is the same proof opened for reading: each base64 text, each payload and
+each signature stands as what it holds. A program reads `proof.json`, and
+verifies a signature over the payload's bytes, never over this form.
+
+<details>
+<summary>The proof, opened</summary>
+
+<Code code={openedProof} lang="json" title="proof.json, opened" />
+
+</details>
+
+Each record names the repository and the component that it is of, so a record of
+another project signed by the same key counts for nothing here:
+
+| record | the repository | the component | in a record of an earlier timber |
+|---|---|---|---|
+| a move | `repository` in the statement's `predicate.body`, under the type `https://timber.dev/claim/promotion/v2` | `component` beside it | the type is `https://agentplot.github.io/timber/claim/promotion/v1`, and the body has a `component` and no `repository` |
+| a build record, and the notes' | `buildDefinition.resolvedDependencies` in the body, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` | the type is the same, and the body has no `buildDefinition`: an output's names no component, and the notes' names it at `notes.component` |
+| the link | `materials` in the body, at `uri` of the entry named `source` | `annotations.component` of that entry | the type is the same, and the body holds `landing` alone |
+
+A repository with no address on a forge says so with `null`: at `repository` in a
+move, and at `annotations.repository` of the entry `source`, which then has no
+`uri`, in the others. That is not the same as a record that says nothing. An
+earlier record stays as it was signed, so one proof can hold both, and its
+reader decides whether a record with no repository is enough.
+
+#### What a proof cannot show
 
 The file cannot show that nothing was left out of it. An apply whose version's
 proof cannot be read answers unreadable, naming the proof, and runs no program.

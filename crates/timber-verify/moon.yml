@@ -15,6 +15,10 @@ fileGroups:
     - 'tests/channels/**/*'
 
 tasks:
+  # Added to what .moon/tasks/rust.yml gives: the example of a version's proof
+  # that the site shows, and the program that writes it.
+  test:
+    inputs: ['examples/**/*', '/site/public/examples/**/*']
   # The machine's lint, the WebAssembly module's, and the crate's
   # dependencies.
   lint:
