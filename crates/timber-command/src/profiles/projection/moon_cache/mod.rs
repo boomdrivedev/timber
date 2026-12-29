@@ -94,7 +94,7 @@ impl MoonCache {
 
     /// The archive of `build` packed from what moon keeps by digest, for a
     /// hash it left no archive of; `None` where it keeps none.
-    fn from_digests(&self, build: &BuildId) -> SeamResult<Option<Vec<u8>>> {
+    fn packed_by_digest(&self, build: &BuildId) -> SeamResult<Option<Vec<u8>>> {
         let git = self.root.join(".git");
         let common = if git.exists() {
             History::open(&self.root)?.common_dir()
@@ -226,7 +226,7 @@ impl Projection for MoonCache {
         let (bytes, same_again) = match fs::read(&archive) {
             Ok(bytes) => (bytes, false),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let bytes = self.from_digests(at)?.ok_or_else(|| {
+                let bytes = self.packed_by_digest(at)?.ok_or_else(|| {
                     SeamError::absent(&MoonCache::source(), archive.display().to_string())
                 })?;
                 (bytes, true)

@@ -1357,7 +1357,7 @@ pub(in crate::profiles) mod tests {
         ];
         under_env(&hosts, || {
             let moon = Moon::new(repo.path()).moon_program(stub.program());
-            assert_eq!(moon.moons_home(), Some(home.clone()));
+            assert_eq!(super::home(moon.home.clone()), Some(home.clone()));
             let _ = moon.ensure(&Revision::new(landed), &[handed("site", Some("web:build"))]);
         });
         let asked = stub.asked();
