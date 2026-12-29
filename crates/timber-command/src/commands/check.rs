@@ -458,11 +458,12 @@ mod tests {
     use timber_fakes::form::{ran, signed_by};
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp};
     use timber_seams::{
-        AppliedBy, Artifact, ArtifactMeta, Asker, BuildId, Cause, ChannelId, ChannelName, Check,
+        AppliedBy, Artifact, ArtifactMeta, Asker, Audience, BuildId, Cause, ChannelId, ChannelName, Check,
         CredentialName, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, LandedResult,
         LandedResults, Manifest, Moved, Origin, Outcome, OutputName, Promotion, Revision,
         Satisfied, Seams, Signer, SignerId, Store, Version,
     };
+    use timber_verify::policy::{Givens, Parsed, ReadFrom};
 
     use super::*;
     use crate::commands::init::setup::fakes::World;
@@ -936,6 +937,96 @@ jobs:
             assert_eq!(told, 1, "{table}\n{printed}");
         }
         assert_eq!(printed.lines().count(), tables.len(), "{printed}");
+    }
+
+    /// What a read of the policy in force refuses of `text`: every answer
+    /// that a command asks of it, at a revision whose other files are each
+    /// `held`.
+    fn refused_in_force(text: &[u8], held: Option<&[u8]>) -> Vec<SeamError> {
+        let read = Parsed::new(
+            ReadFrom::Checked,
+            Givens::shipped().unwrap(),
+            Some(text.to_vec()),
+            &|_| Ok(held.map(<[u8]>::to_vec)),
+        );
+        let read = match read {
+            Ok(read) => read,
+            Err(not) => return vec![not],
+        };
+        let channels = read.channels();
+        let in_force = channels.iter().flat_map(|channels| &channels.in_force);
+        let audiences = [Audience::Acceptance, Audience::Layout, Audience::Upstream]
+            .into_iter()
+            .chain(in_force.map(|c| Audience::Channel(c.channel.clone())));
+        let mut answers: Vec<SeamResult<()>> = audiences
+            .map(|audience| read.policy_for(&audience).map(drop))
+            .collect();
+        answers.extend([
+            channels.map(drop),
+            read.installations().map(drop),
+            read.cache_kept().map(drop),
+            read.declarations().map(drop),
+            read.workflow_action().map(drop),
+            read.secrets().map(drop),
+            read.tools_told().map(drop),
+        ]);
+        answers
+            .into_iter()
+            .filter_map(Result::err)
+            .filter(|not| !matches!(not, SeamError::Absent(_)))
+            .collect()
+    }
+
+    /// Each wrong policy file of the reader's own cases that a read of the
+    /// policy in force refuses is refused by the check, in the same words.
+    /// The cases that it does not refuse are those of a fragment of their
+    /// own.
+    #[test]
+    fn each_wrong_policy_file_refused_in_force_is_refused_by_the_check() {
+        let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../timber-verify/src/policy/wrong");
+        let mut judged = 0;
+        let mut hidden = Vec::new();
+        for case in fs::read_dir(cases).unwrap() {
+            let case = case.unwrap().path();
+            if case.extension().is_none_or(|e| e != "toml") {
+                continue;
+            }
+            let name = case.file_stem().unwrap().to_string_lossy().into_owned();
+            let text = fs::read(&case).unwrap();
+            let held = fs::read(case.with_extension("json")).ok();
+            let refused = refused_in_force(&text, held.as_deref());
+            if refused.is_empty() {
+                assert!(case.with_extension("givens").exists(), "{name} reads");
+                continue;
+            }
+            judged += 1;
+            let dir = TempDir::new().unwrap();
+            git2::Repository::init(dir.path()).unwrap();
+            let put = |path: &str, bytes: &[u8]| {
+                let path = dir.path().join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, bytes).unwrap();
+            };
+            put(POLICY_FILE, &text);
+            if let Some(held) = &held {
+                put(".config/timber/roots/acme.json", held);
+            }
+            let (code, printed) = check_in(dir.path(), &["check"]);
+            if code == render::OK {
+                hidden.push(format!("{name} passes"));
+            }
+            for not in refused {
+                let said = match &not {
+                    SeamError::Unreadable(u) => u.said.clone().unwrap_or_default(),
+                    not => words(POLICY_FILE, not),
+                };
+                for line in said.lines().filter(|line| !printed.contains(line)) {
+                    hidden.push(format!("{name}: {line}\n  told {printed}"));
+                }
+            }
+        }
+        assert!(judged > 100, "{judged} cases judged");
+        assert!(hidden.is_empty(), "{}", hidden.join("\n"));
     }
 
     // Requirement: timber check reads each target's settings by its adapter
