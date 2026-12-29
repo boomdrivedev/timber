@@ -197,10 +197,12 @@ core.19).
 
 ### Requirement: The credential is the host's, reached at use
 
-The registry store SHALL reach a registry's credential at the moment of
-use through the host's Docker configuration and the credential helper
-it names, and SHALL keep no credential, write none into any file, and
-name none in the bindings file (64, core.21).
+The registry profile SHALL reach a registry's credential at the moment of
+use through the Docker configuration and the credential helper it names,
+but for the registry that a sign-in marks hosted, whose credential is the
+job's identity token or the host's statement, and for a run's push, whose
+credential is the run's own login. It SHALL keep no credential,
+write none into any file, and name none in the bindings file (64, core.21).
 
 #### Scenario: A registry behind a credential helper
 
@@ -262,8 +264,9 @@ realm, and what to do (`timber-keeps-no-credential`).
 
 ### Requirement: The next address is one that the registry's own host names
 
-The registry store SHALL take the address of an upload, of a declined mount
-and of a listing's next page only from an answer of the registry's own host.
+The registry store SHALL take the address of an upload, of each next part of
+one, of a declined mount and of a listing's next page only from an answer of
+the registry's own host.
 One that is named by an answer that came from or through another host SHALL be
 refused, a path among them, naming the registry, that host's address, and
 what to do (`timber-keeps-no-credential`).
@@ -272,6 +275,11 @@ what to do (`timber-keeps-no-credential`).
 
 - **WHEN** the registry redirects the start of an upload to another host, whose answer gives a `Location` at a third host, or a path
 - **THEN** that address is asked nothing, and the upload is refused naming the registry and the other host's address
+
+#### Scenario: A part's next address that another host names
+
+- **WHEN** the registry opens an upload at an `https` address of another host, and that host answers the first part with a `Location`
+- **THEN** no further part is sent, and the upload is refused naming the registry and the other host's address
 
 #### Scenario: A next page named after a redirect
 
@@ -511,10 +519,10 @@ words verbatim and naming the repository, and nothing SHALL be retried
 ### Requirement: A write asks to pull and push its repository
 
 Where a registry answers a write, a put, an upload or a mount, with a
-`Bearer` challenge, the registry store SHALL ask the challenge's realm
+`Bearer` challenge, the registry profile SHALL ask the challenge's realm
 for a token scoped to pull and push the repository the write is for,
-whatever actions the challenge names. A read SHALL ask the scope the
-challenge names (64, C.1).
+whatever the challenge names. A read SHALL ask to pull the repository it
+is for, whatever the challenge names (64, C.1).
 
 #### Scenario: A write challenged for pull alone
 
@@ -524,7 +532,7 @@ challenge names (64, C.1).
 #### Scenario: A read challenged for pull
 
 - **WHEN** a registry answers a tag read with a `Bearer` challenge whose scope names `pull` on the repository
-- **THEN** the store asks the realm for the scope the challenge names
+- **THEN** the store asks the realm for `repository:<repository>:pull`
 
 ### Requirement: The store's scenarios pass against GitHub's registry
 
@@ -812,11 +820,11 @@ no entries (145, C.1, rule core.19).
 ### Requirement: A cache entry is removed by deleting its cache manifest
 
 The registry store SHALL remove a cache entry by deleting, through the
-distribution protocol, the cache manifest its tag names, only where the
-manifest's layer is the digest given, and SHALL delete nothing outside
-the bound build profile's cache repository and no untagged manifest
-(145, 54, record 0039). It SHALL read no mark and ask nothing of the
-repository's own (record 0042).
+distribution protocol, the cache manifest its tag names, only where that
+manifest, read right before, has the layer and the push moment given. It
+SHALL delete nothing outside the bound build profile's cache repository and
+`cache/runs`, and no untagged manifest (145, 54, record 0039). It SHALL read
+no mark and ask nothing of the repository's own (record 0042).
 
 #### Scenario: An entry removed
 
@@ -832,6 +840,16 @@ repository's own (record 0042).
 
 - **WHEN** a cache entry is removed from a root that holds the mark `moved`
 - **THEN** it is removed, and the mark was not read
+
+#### Scenario: An entry pushed again
+
+- **WHEN** an entry is named again at the same bytes after it was listed, and then removed as it was listed
+- **THEN** the removal is refused naming the new moment, no delete was sent, and the tag still resolves
+
+#### Scenario: A signed result removed
+
+- **WHEN** a signed result is removed as it was listed
+- **THEN** its cache manifest in `cache/runs` is deleted, and the build profile's cache repository was asked nothing
 
 ### Requirement: On GitHub's registry a cache entry is removed through GitHub's API
 
@@ -884,6 +902,87 @@ or, where the registry declines the mount, uploaded (3, 8, C.1).
 - **WHEN** a store bound for `acme/app` puts `left-pad` 1.3.0's bytes and artifact, attaches a fetch claim to the artifact, and makes `upstream/npm/left-pad@1.3.0` at it
 - **THEN** `<root>/upstream/npm/left-pad` holds the tag `1.3.0` at the artifact, its config and layer blobs and the fetch claim, and a store bound for `acme/site` resolves the name and reads each from there
 
+### Requirement: A blob over 64 MiB is sent in parts
+
+put-bytes SHALL send a blob of more than 64 MiB by the protocol's
+chunked upload: after the upload is opened, a `PATCH` of each part of
+64 MiB or less in order, each to the location the registry answered
+last and naming its byte range, then a `PUT` of that location naming the
+digest with no body. A blob of 64 MiB or less SHALL go in one `PUT`, as
+before (`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
+
+#### Scenario: One byte over
+
+- **WHEN** a blob of 64 MiB and one byte is put to a registry that holds no blob of its digest
+- **THEN** the store sends a `PATCH` of the first 64 MiB, naming the range `0-67108863`, a `PATCH` of the last byte to the location the first answered, naming `67108864-67108864`, and a `PUT` of the second's location naming the digest with an empty body
+
+#### Scenario: Exactly 64 MiB
+
+- **WHEN** a blob of exactly 64 MiB is put
+- **THEN** the store sends it in one `PUT` naming its digest, and sends no `PATCH`
+
+#### Scenario: A mount declined for a large blob
+
+- **WHEN** a registry declines the mount of a blob of 100 MiB and answers an upload's location
+- **THEN** the blob's bytes are read from the repository it was mounted from and sent in two parts through that upload
+
+### Requirement: A part the registry refuses ends the upload
+
+put-bytes SHALL answer a part's `PATCH` that the registry does not take:
+unreadable in the registry's words for a 5xx, refused in the registry's
+words for any other status but 202, and unreadable, naming the missing
+location, for a 202 with no `Location`. Each answer names the upload. In
+each case put-bytes SHALL send no further part and no closing `PUT`. A
+part is never sent again.
+
+#### Scenario: A part refused
+
+- **WHEN** the registry answers the first part of a 100 MiB blob with 416
+- **THEN** put-bytes is refused carrying the registry's words, and no second part and no `PUT` is sent
+
+### Requirement: Parts pass against real registries
+
+A blob of 64 MiB and one byte SHALL be put in parts and read back whole,
+its digest checked, against zot and against the reference distribution
+in the tools layer, run by hand.
+
+#### Scenario: zot and the reference distribution
+
+- **WHEN** the tools layer puts a blob of 64 MiB and one byte to a zot and to a reference distribution, each started for the test
+- **THEN** each answers the blob's digest, and a read answers the same bytes
+
+### Requirement: A job signs in to the hosted registry with its identity token
+
+For the host of the registry that a job's sign-in marks hosted, the
+registry profile SHALL answer each `Bearer` challenge by posting
+`grant_type=refresh_token` to its realm, with the job's identity token
+for the cloud's origin, asked at that moment, as the refresh token. It
+SHALL read no Docker configuration for that host. Every other host's
+credential stays the host's Docker configuration's
+(`docker-credential-timber-signs-in-to-the-clouds-registry`).
+
+#### Scenario: A hosted registry with a password beside it
+
+- **WHEN** a job's store is bound to `registry.timber.dev/acme/shop`, marked hosted with the cloud `https://app.timber.dev`, its Docker configuration holds a username and a password for `registry.timber.dev`, and the registry answers a manifest put with a challenge whose realm is `https://app.timber.dev/registry/token`
+- **THEN** the store posts `grant_type=refresh_token` with the job's identity token for the audience `https://app.timber.dev` to that realm, asks for `repository:acme/shop/acme/site:pull,push`, sends the put once more with the token answered, and sends no password
+
+#### Scenario: Another registry in the same job
+
+- **WHEN** the same job reads a store at `ghcr.io/acme-inc/shop`, which its sign-in does not mark hosted
+- **THEN** the store reaches the credential for `ghcr.io` through the Docker configuration, as before, and asks no identity token
+
+### Requirement: The job's identity token goes only to the cloud's realm
+
+Where a challenge from the hosted registry's host names a realm whose
+origin is not the cloud's origin, the registry profile SHALL refuse the
+request, naming the realm and the cloud's origin, and SHALL ask no
+identity token and send nothing to the realm.
+
+#### Scenario: A realm elsewhere
+
+- **WHEN** the hosted registry `registry.timber.dev` answers a read with a challenge whose realm is `https://tokens.example/token`, and the cloud is `https://app.timber.dev`
+- **THEN** the read is refused naming `https://tokens.example/token` and `https://app.timber.dev`, no identity token is asked, and nothing reaches `tokens.example`
+
 ### Requirement: An attestation is found through the referrers API and tag alike
 
 claims-of SHALL answer each envelope on a digest once, from a referrer of
@@ -927,6 +1026,39 @@ cache manifest of the type `application/vnd.timber.cache.v1`.
 
 - **WHEN** a cache entry is removed at the digest its name is at
 - **THEN** its cache manifest is deleted, and the other entry still resolves
+
+### Requirement: A signed result is a tag of cache/runs
+
+The registry SHALL hold a signed result as the tag `sha256-` and the 64
+hex digits of its bytes' digest, in the repository `cache/runs` under the
+repository's own, whatever build profile is bound, with a cache manifest
+that names its push moment and the bytes.
+That repository SHALL hold no attestation, whose tag has the same shape.
+
+#### Scenario: A result pushed
+
+- **WHEN** a store bound for a push for the repository `acme/site` names a signed result
+- **THEN** `<root>/acme/site/cache/runs` holds the tag, its cache manifest and the bytes, and the repository's own is asked nothing
+
+#### Scenario: A result read by a publish
+
+- **WHEN** a store bound for a publish resolves the result's name and reads the digest it answers
+- **THEN** it answers the result's bytes
+
+#### Scenario: A result pushed again
+
+- **WHEN** a result that the registry holds is named again where it is
+- **THEN** the tag is at a new cache manifest that names the same bytes and the new moment
+
+### Requirement: No build profile is named runs
+
+A store SHALL be bound for no build profile named `runs`, whose cache
+repository would be the signed results'.
+
+#### Scenario: A build profile of that name
+
+- **WHEN** a registry is bound for a build profile named `runs`
+- **THEN** the binding is refused naming it, and the registry is asked nothing
 
 ### Requirement: No answer repeats a registry's credential
 
@@ -1047,3 +1179,120 @@ answered byte for byte. A layout on disk SHALL hold to the same.
 
 - **WHEN** two envelopes are attached to one version, one of them with spaces in its JSON
 - **THEN** claims-of answers both, byte for byte, each at the digest of its bytes
+
+### Requirement: A host signs in to the hosted registry with its statement
+
+For the registry that an attached host's sign-in marks hosted, the registry
+profile SHALL answer each `Bearer` challenge as a job's, with the host's
+registry statement as the refresh token
+(`a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token`).
+It SHALL ask the serving process for a new statement at each challenge, and
+SHALL write it nowhere.
+
+#### Scenario: A host's cache entry
+
+- **WHEN** a host's push puts an entry into `registry.timber.dev/acme/shop`, marked hosted with the cloud `https://app.timber.dev`, and the registry answers with a challenge whose realm is `https://app.timber.dev/registry/token`
+- **THEN** the store posts `grant_type=refresh_token` with the host's statement for `https://app.timber.dev` to that realm, asks for `repository:acme/shop/acme/site/cache/moon:pull,push`, and sends the request once more with the token answered
+
+#### Scenario: A token that ends during a push
+
+- **WHEN** the registry takes the first entry of a push and answers the second with 401, since the token's 5 minutes are over
+- **THEN** the store asks for a second statement, and the entry is written with the new token
+
+#### Scenario: A host with no key
+
+- **WHEN** the serving process answers that the host's key cannot be read
+- **THEN** the push answers unreadable with those words, nothing is sent to the realm, and no Docker configuration is read
+
+### Requirement: The host's statement goes only to the cloud's realm
+
+Where a challenge from an attached host's hosted registry names a realm
+whose origin is not the cloud's, the registry profile SHALL refuse the
+request, naming the realm and the cloud's origin. It SHALL ask no statement
+and send nothing to the realm. No answer and no error SHALL hold a
+statement's text.
+
+#### Scenario: A realm elsewhere on a host
+
+- **WHEN** the hosted registry answers a host's push with a challenge whose realm is `https://tokens.example/token`, and the cloud is `https://app.timber.dev`
+- **THEN** the push is refused naming both, the serving process is asked no statement, and nothing reaches `tokens.example`
+
+#### Scenario: Another port or scheme
+
+- **WHEN** the cloud is `https://app.timber.dev`, and the realm is `https://app.timber.dev:8443/registry/token` or `http://app.timber.dev/registry/token`
+- **THEN** the push is refused, and no statement is asked
+
+#### Scenario: A realm that repeats the statement
+
+- **WHEN** the cloud's realm answers 401 with a body that holds the statement it was sent
+- **THEN** the push's answer names the realm and its status, and holds no text of the statement
+
+### Requirement: A record's store keeps its sign-in and its end together
+
+A store opened from a version's record with both a sign-in and an end SHALL
+sign in to the hosted registry as that sign-in says, and SHALL ask for its
+credential within the end. Once the end is over, it SHALL ask no identity
+token and no statement, and SHALL send nothing. This SHALL hold for the
+binding's own store as for a registry that the record names.
+
+#### Scenario: A read within its end
+
+- **WHEN** a store is opened with a job's sign-in and an end 60 seconds away, once as the binding's own and once from a record that names `registry registry.timber.dev/acme/shop`, and a name is read in each
+- **THEN** each read signs in with the job's identity token, and no Docker configuration is read
+
+#### Scenario: A read past its end
+
+- **WHEN** the same two stores are opened with an end that is over, and a name is read in each
+- **THEN** each read is unreadable, saying that its time was over, no identity token is asked, and nothing reaches the registry or the realm
+
+### Requirement: One login of a registry's host serves each repository of a push
+
+The registry profile SHALL look up a login in the Docker configuration by
+the registry's host alone, and SHALL trade the login's `identitytoken` at
+the challenge's realm for each repository that it writes.
+
+#### Scenario: A run's own login
+
+- **WHEN** `DOCKER_CONFIG` names a folder whose `config.json` holds one `identitytoken` under the registry's host, and a folder with an archive and `signed-result.json` is pushed to that host's `acme/shop`
+- **THEN** the realm is asked with that token for `acme/shop/acme/site/cache/moon` and for `acme/shop/acme/site/cache/runs`, and both are written
+
+### Requirement: A token is asked for the one repository of its request
+
+The registry profile SHALL form the scope of each token from the
+repository of the request and its method, and never from the challenge. It
+SHALL refuse a repository's name that is no path of letters, digits, `.`,
+`_` and `-`, naming it, before a credential is read or a realm is asked.
+
+#### Scenario: A challenge for another repository
+
+- **WHEN** a registry answers a tag read in `acme/shop` with a `Bearer` challenge whose scope names `pull,push` on `acme/other`
+- **THEN** the store asks the realm for `repository:acme/shop:pull` alone
+
+#### Scenario: A name that holds a second scope
+
+- **WHEN** a request is made for a repository named `one:pull,push repository:another`, and the registry answers with a `Bearer` challenge
+- **THEN** the request is refused naming that text, and the realm is not asked
+
+### Requirement: The signed results are listed with the entries
+
+The listing of cache entries SHALL read each tag of `cache/runs` after those
+of the bound build profile's cache repository, page by page, as a signed
+result under its tag's name with its bytes' digest and its moment. A tag
+there that is not `sha256-` and 64 hex digits SHALL be listed unreadable,
+naming it. Where the registry holds no such repository, there SHALL be no
+result.
+
+#### Scenario: Both repositories
+
+- **WHEN** `cache/moon` holds one entry and `cache/runs` one result
+- **THEN** the listing answers both, each with its digest and its moment
+
+#### Scenario: No result was ever pushed
+
+- **WHEN** the registry answers `404` for the tags of `cache/runs`
+- **THEN** the listing answers the build's entries alone
+
+#### Scenario: Another tag
+
+- **WHEN** `cache/runs` holds the tag `latest`
+- **THEN** it is listed unreadable, naming the tag, and the result beside it is listed as ever

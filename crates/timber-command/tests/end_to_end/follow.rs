@@ -215,6 +215,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a test's read started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
         .unwrap_or_else(|not| panic!("the host binds: {not}"))
@@ -245,6 +247,8 @@ impl Host {
                 accounts: None,
                 job: None,
                 start: std::sync::Arc::new(|| panic!("a test's apply started a serving process")),
+                cloud: None,
+                run_registry: None,
             },
         )
         .unwrap_or_else(|not| panic!("the host binds for an apply: {not}"));

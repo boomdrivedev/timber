@@ -169,6 +169,25 @@ pub(crate) fn read() -> impl Strategy<Value = Read> {
     ]
 }
 
+/// Each branch's newest landing, by name and once each, as the landing
+/// answers it.
+pub(crate) fn newest() -> impl Strategy<Value = Newest> {
+    (
+        prop::collection::btree_map(word(), revision(), 0..4),
+        read(),
+    )
+        .prop_map(|(landings, read)| Newest {
+            landings: landings
+                .into_iter()
+                .map(|(branch, revision)| NewestLanding {
+                    branch: Branch::new(branch),
+                    revision,
+                })
+                .collect(),
+            read,
+        })
+}
+
 /// Every kind that a claim is of.
 pub(crate) fn kind() -> impl Strategy<Value = ClaimKind> {
     prop::sample::select(ClaimKind::CLAIMED.to_vec())
@@ -539,6 +558,7 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
     use proptest::option::of;
     let of_names = prop_oneof![
         of(digest()).prop_map(|at| Why::NameAt { at }),
+        of(any::<u64>()).prop_map(|at| Why::PushedAgain { at }),
         (of(digest()), digest()).prop_map(|(head, promotion)| Why::NotHead { head, promotion }),
         prop::collection::vec(output(), 0..3).prop_map(|outputs| Why::Unmade { outputs }),
         signers().prop_map(|checked| Why::NoNamedSigner { checked }),
@@ -604,6 +624,17 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             .prop_map(|declared| Why::WhichComponent { declared }),
         not_asked(),
         (output(), build()).prop_map(|(output, build)| Why::NotInStore { output, build }),
+        (check(), digest(), of(digest()), words()).prop_map(|(check, result, file, again)| {
+            Why::ResultNotStored {
+                check,
+                result,
+                file,
+                again,
+            }
+        }),
+        (revision(), revision()).prop_map(|(landing, earlier)| Why::NoResults { landing, earlier }),
+        (revision(), of(revision()))
+            .prop_map(|(landing, later)| Why::LaterEntry { landing, later }),
         (repository(), repository()).prop_map(|(from, to)| Why::RootMoved { from, to }),
         proptest::option::of(domain_head()).prop_map(|head| Why::NotLedgersHead { head }),
         (signer(), digest(), word(), word()).prop_map(|(signer, act, store, drive)| {

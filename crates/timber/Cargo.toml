@@ -2,12 +2,21 @@
 name = "timber"
 edition.workspace = true
 license.workspace = true
-description = "Build once, sign everything, promote with proof, in your own account: the program, which holds the tree id of its files and its build and hands them to timber-command, the library that holds the command line, so a commit compiles this package alone again"
+description = "Build once, sign everything, promote with proof, in your own account: the programs, which hold the tree id of their files and their build and hand them to timber-command, the library that holds the command line, so a commit compiles this package alone again"
+default-run = "timber"
 
-# The program holds no test of its own, and Cargo would make an empty one.
+# Neither program holds a test of its own, and Cargo would make an empty one.
 [[bin]]
 name = "timber"
 path = "src/main.rs"
+test = false
+
+# The credential helper for the cloud's own registry, which Docker runs by
+# the name `credHelpers` gives it, beside `timber` in each archive and in
+# the flake's package (docker-credential-timber-signs-in-to-the-clouds-registry).
+[[bin]]
+name = "docker-credential-timber"
+path = "src/bin/docker_credential_timber.rs"
 test = false
 
 [dependencies]

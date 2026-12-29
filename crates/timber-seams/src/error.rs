@@ -445,6 +445,14 @@ pub enum Why {
     /// The name is not at the digest it was expected to be at; `at` is
     /// where it is, `None` when it names nothing.
     NameAt { at: Option<Digest> },
+    /// The cache entry is at the digest given and has another push moment
+    /// than the one given: it was pushed again. `at` is the moment that it
+    /// has, `None` where it has none
+    /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+    PushedAgain {
+        #[serde(rename = "pushed_at", with = "crate::utc_text::option")]
+        at: Option<u64>,
+    },
     /// The predecessor given is not the head of the channel's chain;
     /// `head` is the claim at the head, `None` when the chain is empty,
     /// and `promotion` the digest of the envelope the append was given
@@ -681,6 +689,33 @@ pub enum Why {
     /// every-outputs-outcome-is-read-before-anything-is-offered,
     /// a-host-pushes-only-the-cache-entries-of-its-own-tasks).
     NotInStore { output: OutputName, build: BuildId },
+    /// The store lacks the signed `result` that a landing names for
+    /// `check`, or, where `file` is given, the file at that digest that the
+    /// result names for it; `again` is the landing's whole command that
+    /// makes both again
+    /// (absent-refused-and-unreadable-are-three-answers).
+    ResultNotStored {
+        check: Check,
+        result: Digest,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<Digest>,
+        again: String,
+    },
+    /// `landing` says nothing of signed results, and `earlier`, a landing
+    /// of the branch before it, does, so an older merge queue made it
+    /// (absent-refused-and-unreadable-are-three-answers).
+    NoResults {
+        landing: Revision,
+        earlier: Revision,
+    },
+    /// `landing` landed in one push with entries after it, whose last, `later`
+    /// where the repository holds it, names the results of the whole push
+    /// (absent-refused-and-unreadable-are-three-answers).
+    LaterEntry {
+        landing: Revision,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        later: Option<Revision>,
+    },
     /// A target answered `desired` as what `channel` names, with its
     /// component (a-channel-is-its-component-and-its-name), and the
     /// channel's chain has its head at `head`, so the installation is
@@ -1117,6 +1152,13 @@ impl fmt::Display for Why {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Why::NameAt { at } => write!(f, "the name is at {}", or_nothing(at)),
+            Why::PushedAgain { at: Some(at) } => {
+                write!(f, "the entry was pushed again at {}", utc(*at))
+            }
+            Why::PushedAgain { at: None } => write!(
+                f,
+                "the entry was pushed again and now has no push moment"
+            ),
             Why::NotHead {
                 head: None,
                 promotion,
@@ -1194,22 +1236,21 @@ impl fmt::Display for Why {
             ),
             Why::Unchecked {
                 output,
-                task: Some(task),
+                task,
                 checks,
-            } => write!(
-                f,
-                "{output}'s task {task} is the check of no verdict; the verdicts are of {}",
-                list(checks)
-            ),
-            Why::Unchecked {
-                output,
-                task: None,
-                checks,
-            } => write!(
-                f,
-                "the policy names no task for {output}, so no verdict is of it; the verdicts are of {}",
-                list(checks)
-            ),
+            } => {
+                match task {
+                    Some(task) => write!(f, "{output}'s task {task} is the check of no verdict")?,
+                    None => write!(
+                        f,
+                        "the policy names no task for {output}, so no verdict is of it"
+                    )?,
+                }
+                if checks.is_empty() {
+                    return Ok(());
+                }
+                write!(f, "; the verdicts are of {}", list(checks))
+            }
             Why::NoProjection { component, output } => {
                 write!(f, "{component} names no projection for {output}")
             }
@@ -1409,6 +1450,41 @@ impl fmt::Display for Why {
             }
             Why::NotInStore { output, build } => {
                 write!(f, "{output} from {build}: no cache entry in the store")
+            }
+            Why::ResultNotStored {
+                check,
+                result,
+                file,
+                again,
+            } => {
+                match file {
+                    Some(file) => write!(
+                        f,
+                        "the store lacks the file {file} that the signed result {result} names for {check}"
+                    )?,
+                    None => write!(f, "the store lacks {check}'s signed result {result}")?,
+                }
+                write!(
+                    f,
+                    ". This commit stays without a release. To make its files and its result \
+                     again, run `{again}`: the next landing carries this commit's changes, where \
+                     it comes within 7 days of that run"
+                )
+            }
+            Why::NoResults { landing, earlier } => write!(
+                f,
+                "the landing {landing} says nothing of signed results, and the earlier landing \
+                 {earlier} does: an older sluice made {landing}"
+            ),
+            Why::LaterEntry { landing, later } => {
+                write!(
+                    f,
+                    "a later landing of the same push holds the work of {landing}"
+                )?;
+                match later {
+                    Some(later) => write!(f, ": release {later}"),
+                    None => write!(f, ", and this clone does not have it"),
+                }
             }
             Why::Desired {
                 channel,
@@ -1673,6 +1749,79 @@ mod tests {
         assert_eq!(
             not.to_string(),
             format!("the store (fake) refused: the name is at {at}; it said: {WORDS}")
+        );
+    }
+
+    #[test]
+    fn an_entry_pushed_again_names_its_moment() {
+        let words = |at| Why::PushedAgain { at }.to_string();
+        assert_eq!(
+            words(Some(1_800_000_000)),
+            "the entry was pushed again at 2027-01-15T08:00:00Z"
+        );
+        assert_eq!(
+            words(None),
+            "the entry was pushed again and now has no push moment"
+        );
+    }
+
+    #[test]
+    fn an_entry_before_the_last_names_the_last_or_says_that_it_is_not_here() {
+        let words = |later: Option<&str>| {
+            let landing = Revision::new("4f2a9c1");
+            let later = later.map(Revision::new);
+            Why::LaterEntry { landing, later }.to_string()
+        };
+        let holds = "a later landing of the same push holds the work of 4f2a9c1";
+        assert_eq!(words(Some("c0ffee1")), format!("{holds}: release c0ffee1"));
+        assert_eq!(
+            words(None),
+            format!("{holds}, and this clone does not have it")
+        );
+    }
+
+    #[test]
+    fn an_output_of_a_check_with_no_verdict_names_the_others_where_there_are_any() {
+        let words = |checks: &[&str]| {
+            Why::Unchecked {
+                output: OutputName::new("site"),
+                task: Some(BuildTask::new("site:make")),
+                checks: checks.iter().map(|check| Check::new(*check)).collect(),
+            }
+            .to_string()
+        };
+        let none = "site's task site:make is the check of no verdict";
+        assert_eq!(words(&[]), none);
+        assert_eq!(
+            words(&["web:docs"]),
+            format!("{none}; the verdicts are of web:docs")
+        );
+    }
+
+    #[test]
+    fn a_lost_result_names_the_command_and_the_next_landing() {
+        let (result, file) = (Digest::of(b"the result"), Digest::of(b"the file"));
+        let again = "sluice check 4f2a9c1 --check web:dist --again";
+        let lost = |file: Option<Digest>| Why::ResultNotStored {
+            check: Check::new("web:dist"),
+            result: result.clone(),
+            file,
+            again: again.into(),
+        };
+        let next = format!(
+            ". This commit stays without a release. To make its files and its result again, run \
+             `{again}`: the next landing carries this commit's changes, where it comes within 7 \
+             days of that run"
+        );
+        assert_eq!(
+            lost(None).to_string(),
+            format!("the store lacks web:dist's signed result {result}{next}")
+        );
+        assert_eq!(
+            lost(Some(file.clone())).to_string(),
+            format!(
+                "the store lacks the file {file} that the signed result {result} names for web:dist{next}"
+            )
         );
     }
 

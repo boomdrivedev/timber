@@ -113,11 +113,12 @@ use serde_json::{json, Value};
 use timber_seams::{
     no_serving, upstream_name, Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId,
     Check, Claim, ClaimKind, Contents, Digest, Ecosystem, EcosystemName, Envelope, FetchBody, Held,
-    Layout, Manifest, Name, NamedResult, NamedSigner, Origin, Outcome, Pin, Pinned, Policy,
+    LandedResult, Layout, Manifest, Name, NamedSigner, Origin, Outcome, Pin, Pinned, Policy,
     Projection, Promotion, Request, Required, RequiredClaim, Requirement, Revision, Seam,
     SeamError, SeamResult, Seams, SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
+use crate::cache::not_taken_json;
 use crate::check::{self, channel_of, Signed};
 use crate::names;
 use crate::publisher::Publisher;
@@ -1115,7 +1116,7 @@ struct LandingRead<'a> {
     seams: &'a Seams,
     branch: &'a Branch,
     revision: &'a Revision,
-    results: Option<Vec<NamedResult>>,
+    results: Option<Vec<LandedResult>>,
 }
 
 impl LandingRead<'_> {
@@ -1127,13 +1128,13 @@ impl LandingRead<'_> {
     /// (absent-refused-and-unreadable-are-three-answers).
     fn judged(
         &mut self,
-        test: impl Fn(Option<&[NamedResult]>) -> SeamResult<()>,
+        test: impl Fn(Option<&[LandedResult]>) -> SeamResult<()>,
     ) -> SeamResult<Result<(), String>> {
         let mut answer = test(self.results.as_deref());
         if self.results.is_none() && answer.as_ref().is_err_and(check::wants_the_landing) {
             match Landed::check(self.seams.landing.as_ref(), self.branch, self.revision) {
                 Ok(landed) => {
-                    self.results = Some(landed.results().unwrap_or_default().to_vec());
+                    self.results = landed.results(self.seams.landing.as_ref())?;
                     answer = test(self.results.as_deref());
                 }
                 Err(no @ SeamError::Unreadable(_)) => return Err(no),
@@ -2228,7 +2229,7 @@ pub struct CheckoutAsk {
 }
 
 /// What sync answers of a checkout: the cache's entries as the cache
-/// answers them, each layout of a projection that pins something, in
+/// answers them, with each signed result it did not take, each layout of a projection that pins something, in
 /// ecosystem order, and, for each of those layouts whose projection
 /// serves it, the address its clients read it at, or why the repository
 /// has none (one-serving-process-answers-a-host,
@@ -2238,6 +2239,7 @@ pub struct CheckoutSynced {
     pub branch: Branch,
     pub revision: Revision,
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
+    pub not_taken: Vec<(Check, SeamError)>,
     pub layouts: Vec<(Ecosystem, SeamResult<Refresh>)>,
     pub served: BTreeMap<Ecosystem, SeamResult<String>>,
     /// Each key that timber does not know and that the policy of an
@@ -2282,6 +2284,9 @@ impl Serialize for CheckoutSynced {
             "entries": entries,
             "layouts": layouts,
         });
+        if !self.not_taken.is_empty() {
+            value["not_taken"] = not_taken_json(&self.not_taken);
+        }
         if !self.unknown_keys.is_empty() {
             value["unknown_keys"] = json!(self.unknown_keys);
         }
@@ -2465,6 +2470,7 @@ pub fn sync_checkout(
         branch: synced.branch,
         revision: synced.revision,
         entries: synced.entries,
+        not_taken: synced.not_taken,
         layouts,
         served,
         unknown_keys,

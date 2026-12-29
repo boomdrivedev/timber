@@ -3710,6 +3710,10 @@ impl Stores for OpensOnce {
         self.inner.open(store)
     }
 
+    fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+        self.inner.cache_of(store)
+    }
+
     fn open_for(&self, store: &Source, repository: &RepositoryName) -> SeamResult<Box<dyn Store>> {
         self.inner.open_for(store, repository)
     }

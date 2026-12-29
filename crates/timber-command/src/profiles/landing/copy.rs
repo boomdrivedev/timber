@@ -1,6 +1,8 @@
 //! The host's copy of what a landing profile reads from its remote:
 //! timber's own refs under `refs/timber/landing/`, each the remote's
-//! ref name with its `refs/` dropped, remade at every fetch so its
+//! ref name with its `refs/` dropped, and each branch's newest landing,
+//! worked out from the remote's, under a name of its own, remade at every
+//! fetch so its
 //! reflog's newest entry says when it was fetched and none older is kept
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A copy
 //! the remote still lists is never deleted, so two reads of one checkout
@@ -31,6 +33,16 @@ const FETCHED: &str = "timber: fetched from the landing's remote";
 /// The copy of the remote's ref `name`.
 pub(super) fn of(name: &str) -> String {
     format!("{COPY}{}", name.strip_prefix("refs/").unwrap_or(name))
+}
+
+/// Whether git can hold no ref `one` beside `other`, since one's name is a
+/// folder of the other's.
+fn cannot_stand_beside(one: &str, other: &str) -> bool {
+    let holds = |folder: &str, name: &str| {
+        name.strip_prefix(folder)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    holds(one, other) || holds(other, one)
 }
 
 /// The copy kept in the repository at `repository`, written and read
@@ -83,7 +95,11 @@ impl Refs<'_> {
     /// never a wrong one. A listed copy is never deleted: another read of
     /// the checkout at once, as a serving process's two panes make, would
     /// find the directory it locks the copy in pruned with the last ref
-    /// under it. Each listed copy's reflog then has an entry from now, one
+    /// under it. A copy not listed whose name git cannot hold beside a
+    /// listed one's, as `fix` and `fix/a`, goes in a transaction of its own
+    /// before, since git refuses both in one; a crash between the two
+    /// leaves the copy without a ref that the remote no longer lists.
+    /// Each listed copy's reflog then has an entry from now, one
     /// written where the copy did not move, since git logs no update that
     /// leaves a ref where it was, so a crash before it leaves the earlier
     /// fetch's time, never a later one; every entry from before this
@@ -100,10 +116,16 @@ impl Refs<'_> {
             .filter(|(name, _)| under.ends_with('/') || name == under)
             .collect();
         let unmoved = |name: &String, object: &String| held.get(name) == Some(object);
-        let deleted = held
+        let (in_the_way, gone): (Vec<&String>, Vec<&String>) = held
             .keys()
             .filter(|name| !fetched.contains_key(*name))
-            .map(|name| format!("delete {}\n", of(name)));
+            .partition(|name| fetched.keys().any(|made| cannot_stand_beside(name, made)));
+        let delete = |name: &String| format!("delete {}\n", of(name));
+        let first: String = in_the_way.into_iter().map(delete).collect();
+        if !first.is_empty() {
+            self.transaction(&first)?;
+        }
+        let deleted = gone.into_iter().map(delete);
         let made = fetched
             .iter()
             .filter(|(name, object)| !unmoved(name, object))

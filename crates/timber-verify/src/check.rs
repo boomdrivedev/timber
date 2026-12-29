@@ -48,8 +48,8 @@ use serde::Serialize;
 use timber_seams::catalogue;
 use timber_seams::{
     Approvers, Asker, Audience, Branch, Cause, ChannelId, CheckStanding, CheckWanting, Claim,
-    ClaimKind, ComponentName, DeclaredChannel, Digest, Envelope, Moved, NamedRepository,
-    NamedResult, NamedSigner, Outcome, OutputName, Policy, Promotion, Required, RequiredClaim,
+    ClaimKind, ComponentName, DeclaredChannel, Digest, Envelope, LandedResult, Moved,
+    NamedRepository, NamedSigner, Outcome, OutputName, Policy, Promotion, Required, RequiredClaim,
     Revision, Satisfied, Seam, SeamError, SeamResult, Signer, SignerId, Source, Standing,
     TestResult, Unbuilt, UnknownKey, Version, Why, BOUND, REPOSITORY_COMPONENT,
 };
@@ -722,10 +722,20 @@ pub enum Reads {
 impl Reads {
     /// What a check reads whose landing names `results`, none where it read
     /// no landing ([`Landed::results`]).
-    pub fn of(results: Option<&[NamedResult]>) -> Reads {
+    pub fn of(results: Option<&[LandedResult]>) -> Reads {
         match results {
             Some(_) => Reads::Landings,
             None => Reads::SignaturesAlone,
+        }
+    }
+
+    /// What a check reads whose governed branch landed `landed`: a landing
+    /// where one said so, and signatures alone where a policy record did.
+    pub fn at(landed: &Landed) -> Reads {
+        if landed.is_asked() {
+            Reads::Landings
+        } else {
+            Reads::SignaturesAlone
         }
     }
 }
@@ -915,7 +925,7 @@ pub struct Judging {
     /// The signed results that the landing commit of the version's revision
     /// names, which its build record is held to ([`build_record`]); none
     /// where the check has no landing to ask ([`Found`]).
-    results: Option<Vec<NamedResult>>,
+    results: Option<Vec<LandedResult>>,
     each_version: Vec<RequiredClaim>,
     on_index: Vec<Envelope>,
     artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
@@ -941,7 +951,7 @@ pub struct Judging {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub revision: Revision,
-    pub results: Option<Vec<NamedResult>>,
+    pub results: Option<Vec<LandedResult>>,
     pub store: Source,
 }
 
@@ -1042,7 +1052,7 @@ pub fn placed(
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
     let promoters = head.required.promoted_by();
-    let governed = (branch, Reads::of(head.at_head.results()));
+    let governed = (branch, Reads::at(head.at_head));
     ran(checking.signers, promoters, governed, head.asker, head.made)?;
     let moved = Placing {
         listed: head.listed,
@@ -2161,7 +2171,7 @@ pub fn build_record(
 pub struct Landing<'a> {
     pub branch: &'a Branch,
     pub revision: &'a Revision,
-    pub results: Option<&'a [NamedResult]>,
+    pub results: Option<&'a [LandedResult]>,
 }
 
 /// Why `artifact`, carrying `own`, has no build record of the landing
@@ -2239,7 +2249,7 @@ fn unbuilt(
 fn off_the_result(
     claim: &Claim,
     signer: SignerId,
-    results: Option<&[NamedResult]>,
+    results: Option<&[LandedResult]>,
 ) -> Option<Unbuilt> {
     let provenance = Provenance::of(claim);
     let made_by = provenance.as_ref().and_then(|p| p.made_by.as_ref());

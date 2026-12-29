@@ -28,10 +28,21 @@
 //! git's words; where the copy holds nothing an operation needs, the
 //! remote's failure is its answer
 //! (absent-refused-and-unreadable-are-three-answers). With no remote
-//! bound, the repository's own branch is the landing.
+//! bound, the repository's own branch is the landing. Newest reads every
+//! branch's line in the same way, and answers each branch at its newest
+//! landing commit.
+//!
+//! The signed results that a landing names are in its landing commit, so
+//! they are read from the repository's commits alone: no remote and no ref
+//! of sluice's is asked for them, and the result's bytes are the store's to
+//! give ([`records::result`] reads them). The recent landings that name
+//! results are read from every branch and tag, by every parent, since a landed
+//! bolt's own landings are on the second; so they are answered from a whole
+//! clone alone, as [`whole`] says.
 
 mod asks;
 mod commit;
+mod newest;
 mod records;
 
 #[cfg(test)]
@@ -46,17 +57,19 @@ mod followed;
 mod published;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    AsksAnswered, Branch, Check, IsLanded, Landing, NamedResult, NoAsk, Read, Revision, Seam,
-    SeamError, SeamResult, Source, UnreadRecord, Verdict, Verdicts,
+    AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, Newest, NoAsk, Read,
+    RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord,
+    Verdict, Verdicts,
 };
 
-use super::copy::{Refs, HEADS};
+use super::copy::{self, Refs, HEADS};
 use super::remote::Remote;
+use super::whole;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use commit::{Commit, Named};
 
@@ -142,6 +155,30 @@ impl Sluice {
         all.extend(args.iter().map(AsRef::as_ref));
         self.git
             .output(None, &all, GIT_REPOSITORY_ENV, &[], allowed)
+    }
+
+    /// The last landing of the push that landed the commit `id`, on the line
+    /// of any branch that the repository holds: its copy of the landing's
+    /// remote, git's own of a remote, or a branch of its own.
+    fn last_of_its_push(&self, id: &str) -> SeamResult<Option<Revision>> {
+        let contains = format!("--contains={id}");
+        let mut args = vec!["for-each-ref", "--format=%(objectname)", &contains];
+        let copied = copy::of(HEADS);
+        args.extend([copied.as_str(), "refs/remotes/", HEADS]);
+        let ran = self.git(&args, &[0])?;
+        let heads = String::from_utf8_lossy(&ran.stdout);
+        let heads: BTreeSet<&str> = heads.lines().filter(|head| *head != id).collect();
+        let format = commit::line_format();
+        for head in heads {
+            let above = format!("{id}..{head}");
+            let args = ["log", "--first-parent", "--reverse", "--no-show-signature"];
+            let ran = self.git(&[&args[..], &[&format, &above]].concat(), &[0])?;
+            let above = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+            if let Some(last) = commit::last_of_its_push(id, &above) {
+                return Ok(Some(last));
+            }
+        }
+        Ok(None)
     }
 
     /// The host's copy of what is fetched from the remote.
@@ -253,6 +290,21 @@ impl Sluice {
         Ok((ran.code == Some(0)).then(|| String::from_utf8_lossy(&ran.stdout).trim().to_string()))
     }
 
+    /// Whether the repository's copy of the remote names `branch` its
+    /// default one; a repository with no such copy names none.
+    fn is_the_default(&self, branch: &Branch) -> SeamResult<bool> {
+        let Some(remote) = &self.remote else {
+            return Ok(false);
+        };
+        let copy = format!("refs/remotes/{remote}/");
+        let head = format!("{copy}HEAD");
+        // 128 is git's answer to a remote given by its address, which has no
+        // such ref.
+        let ran = self.git(&["symbolic-ref", "--quiet", &head], &[0, 1, 128])?;
+        let named = String::from_utf8_lossy(&ran.stdout);
+        Ok(ran.code == Some(0) && named.trim().strip_prefix(&copy) == Some(branch.as_str()))
+    }
+
     /// Whether the first-parent line of `head`, `head` among it, holds
     /// `commit`.
     fn on_the_line(&self, head: &str, commit: &str) -> SeamResult<bool> {
@@ -261,6 +313,16 @@ impl Sluice {
             .lines()
             .any(|line| line == commit))
     }
+}
+
+/// `word` as a shell reads it back as one word: as it is where every
+/// character is one that no shell reads, and in single quotes otherwise.
+fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "@%+=:,./-_".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        return word.into();
+    }
+    format!("'{}'", word.replace('\'', "'\\''"))
 }
 
 /// The verdicts of one combination, and each record of it that cannot be read.
@@ -276,7 +338,7 @@ impl Landing for Sluice {
     /// the-policy-is-read-from-a-landed-revision).
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
         let opened = self.open(Some(branch))?;
-        let (read, results) = self.landed_over(&opened, revision)?;
+        let read = self.landed_over(&opened, revision)?;
         let (landed, judging) = match read {
             commit::Read::NotLanded => (false, None),
             commit::Read::Landed(judging) => (true, judging),
@@ -284,7 +346,6 @@ impl Landing for Sluice {
         Ok(IsLanded {
             landed,
             judging,
-            results,
             read: opened.read,
         })
     }
@@ -301,6 +362,115 @@ impl Landing for Sluice {
             verdicts,
             unread,
             read: opened.read,
+        })
+    }
+
+    /// Each branch the remote holds, or the repository where none is
+    /// bound, at the newest landing commit on its first-parent line, by
+    /// name; a branch whose line holds none is not answered, and where the
+    /// remote does not answer, each as last answered from it.
+    fn newest(&self) -> SeamResult<Newest> {
+        self.each_newest()
+    }
+
+    /// The landing commits dated after `since` that name results, among the
+    /// commits that any branch or tag of the remote reaches, or of the
+    /// repository where none is bound, by every parent. git's own `--since` is
+    /// not asked for: it stops at the first older commit. git passes over a
+    /// tag that names no commit. `branch` landed those on the first-parent
+    /// line of its head.
+    fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
+        let refs = whole::every_ref(&self.git, &self.repository, self.remote.as_deref())?;
+        // git reads the history of `HEAD` where it is given nothing.
+        if refs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let format = commit::line_format();
+        let mut args = vec![OsStr::new("-C"), self.repository.as_os_str()];
+        args.extend(["log", "--no-show-signature"].map(OsStr::new));
+        args.extend(commit::MAY_BE_LANDINGS.map(OsStr::new));
+        args.extend([format.as_str(), "--stdin"].map(OsStr::new));
+        let objects: String = refs.values().map(|object| format!("{object}\n")).collect();
+        let ran = self
+            .git
+            .fed(None, &args, GIT_REPOSITORY_ENV, &[], objects.as_bytes())?;
+        if ran.code != Some(0) {
+            return Err(self.git.failed(&args, &ran));
+        }
+        let commits = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+        let own = match refs.get(&format!("{HEADS}{branch}")) {
+            Some(head) => {
+                let mut args = vec!["log", "--first-parent", "--no-show-signature"];
+                args.extend(commit::MAY_BE_LANDINGS);
+                args.extend(["--format=%H", head.as_str()]);
+                let ran = self.git(&args, &[0])?;
+                let ids = String::from_utf8_lossy(&ran.stdout);
+                ids.lines().map(str::to_string).collect()
+            }
+            None => BTreeSet::new(),
+        };
+        Ok(commit::recent(&commits, &own, since))
+    }
+
+    /// The results that the `Sluice-Signed-Result` lines of the revision's
+    /// landing commit name. Only where it has none are the landings before
+    /// it on its first-parent line read, for the newest that has one; and
+    /// only where it says that a later landing of its push names them are
+    /// those above it, for that landing.
+    fn results_of(
+        &self,
+        revision: &Revision,
+        of: Option<&BTreeSet<Check>>,
+    ) -> SeamResult<LandedResults> {
+        let id = self.held_commit(revision)?;
+        let format = commit::format();
+        let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
+        let commit = Commit::of(&id, &String::from_utf8_lossy(&ran.stdout));
+        match commit.results(of) {
+            Some(Ok(LandedResults::LaterEntry { .. })) => {
+                let later = self.last_of_its_push(&id)?;
+                return Ok(LandedResults::LaterEntry { later });
+            }
+            Some(Ok(said)) => return Ok(said),
+            Some(Err(why)) => {
+                let what = format!("{} of {id}", commit::SIGNED_RESULT);
+                let why = SeamError::unreadable(self.source(), what, Some(why));
+                let named = commit.each_line().0;
+                let named = named.into_iter();
+                let named = named.filter(|n| of.is_none_or(|of| of.contains(&n.check)));
+                let named = named.collect();
+                return Ok(LandedResults::Unread { why, named });
+            }
+            None => {}
+        }
+        let mut args = vec!["log", "--first-parent", "--no-show-signature"];
+        args.extend(commit::MAY_BE_LANDINGS);
+        let format = commit::line_format();
+        args.extend([format.as_str(), id.as_str()]);
+        let ran = self.git(&args, &[0])?;
+        let line = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+        Ok(match commit::newest_with_results(&line) {
+            Some(earlier) => LandedResults::Silent { earlier },
+            None => LandedResults::Before,
+        })
+    }
+
+    fn read_result(&self, bytes: &[u8]) -> SeamResult<SignedResult> {
+        records::result(self.source(), bytes)
+    }
+
+    /// `sluice check` for the commit's full id, naming the branch unless the
+    /// repository's copy of the remote says that it is the default one. A
+    /// job's clone often says nothing of it, and naming the branch is right
+    /// for any.
+    fn again(&self, branch: &Branch, revision: &Revision, check: &Check) -> SeamResult<String> {
+        let id = self.held_commit(revision)?;
+        let check = quoted(check.as_str());
+        let again = format!("sluice check {id} --check {check} --again");
+        Ok(if self.is_the_default(branch)? {
+            again
+        } else {
+            format!("{again} --branch {}", quoted(branch.as_str()))
         })
     }
 
@@ -352,21 +522,17 @@ impl Landing for Sluice {
 
 impl Sluice {
     /// `revision` read as a landing of the branch whose head `opened`
-    /// holds, with the signed results that a landing names; a branch with no head, and a revision the repository does
-    /// not hold, have landed nothing.
-    fn landed_over(
-        &self,
-        opened: &Opened,
-        revision: &Revision,
-    ) -> SeamResult<(commit::Read, Vec<NamedResult>)> {
+    /// holds; a branch with no head, and a revision the repository does not
+    /// hold, have landed nothing.
+    fn landed_over(&self, opened: &Opened, revision: &Revision) -> SeamResult<commit::Read> {
         let Some(head) = &opened.head else {
-            return Ok((commit::Read::NotLanded, Vec::new()));
+            return Ok(commit::Read::NotLanded);
         };
         let Some(id) = self.commit(revision.as_str())? else {
-            return Ok((commit::Read::NotLanded, Vec::new()));
+            return Ok(commit::Read::NotLanded);
         };
         if !self.on_the_line(head, &id)? {
-            return Ok((commit::Read::NotLanded, Vec::new()));
+            return Ok(commit::Read::NotLanded);
         }
         let format = commit::format();
         let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
@@ -377,19 +543,10 @@ impl Sluice {
                 named.push(self.judging(&landing, value)?);
             }
         }
-        let unreadable = |trailer: &str, why: String| {
-            SeamError::unreadable(self.source(), format!("{trailer} of {id}"), Some(why))
-        };
-        let read = landing
-            .read(&named)
-            .map_err(|why| unreadable(commit::JUDGED_AT, why))?;
-        let results = match read {
-            commit::Read::NotLanded => Vec::new(),
-            commit::Read::Landed(_) => landing
-                .results()
-                .map_err(|why| unreadable(commit::SIGNED_RESULT, why))?,
-        };
-        Ok((read, results))
+        landing.read(&named).map_err(|why| {
+            let what = format!("{} of {id}", commit::JUDGED_AT);
+            SeamError::unreadable(self.source(), what, Some(why))
+        })
     }
 
     /// `value`, one that `landing` gives `Sluice-Judged-At`, resolved
@@ -437,8 +594,8 @@ impl Sluice {
         self.recorded(opened, remote, &commit)
     }
 
-    /// The commit `revision` names, absent naming it where the repository
-    /// holds none.
+    /// The full id of the commit `revision` names, absent naming it where
+    /// the repository holds none.
     fn held_commit(&self, revision: &Revision) -> SeamResult<String> {
         self.commit(revision.as_str())?
             .ok_or_else(|| SeamError::absent(self.source(), format!("revision {revision}")))
@@ -465,5 +622,19 @@ impl Sluice {
             Ok(self.held(remote, &runs, None)?.0)
         })?;
         Ok((verdicts, unread))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quoted;
+
+    #[test]
+    fn a_word_that_a_shell_would_read_is_quoted() {
+        for plain in ["cli:build", "bolt/x", "@acme/cli:build"] {
+            assert_eq!(quoted(plain), plain);
+        }
+        assert_eq!(quoted("fix/$(id)"), "'fix/$(id)'");
+        assert_eq!(quoted("it's"), r"'it'\''s'");
     }
 }

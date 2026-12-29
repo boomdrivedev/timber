@@ -99,7 +99,7 @@ name claimed, and the other components SHALL go on
 
 #### Scenario: A drive's store that cannot be read
 
-- **WHEN** a landing leaves `lib` as its newest tag holds it, and the drive's store cannot be read
+- **WHEN** a landing leaves `lib` as its newest tag holds it, and the drive's store answers whether the publish's store moved and then cannot be read
 - **THEN** `lib` is answered unreadable with the drive store's words, and its version's name is resolved in no registry
 
 #### Scenario: The version finished at its tag
@@ -127,7 +127,8 @@ naming it, before the build is asked anything.
 
 ### Requirement: Every output is ensured in one asking and its outcome read
 
-Where the landing carries no verdicts for the revision, a publish SHALL
+Where the landing carries no verdicts for the revision, and the policy at
+the judging revision lists no signer of results, a publish SHALL
 ask the build seam to ensure every output the component declares in one
 asking, then read each output's build identity, outcome and files,
 before anything is packed. An output the build could not make SHALL
@@ -148,11 +149,12 @@ report.
 #### Scenario: The cache filled before the asking
 
 - **WHEN** a landing with verdicts is published and the store holds the cache entry of each output's build identity
-- **THEN** each entry's render into the checkout precedes the restore of its output, and the fake build records no ensure and no report
+- **THEN** each entry's render into the checkout precedes each restore of its output, and the fake build records no ensure and no report
 
 ### Requirement: An output is a pass only by the build and the landing together
 
-Where the landing carries no verdicts for the revision, an output SHALL
+Where the landing carries no verdicts for the revision, and the policy at
+the judging revision lists no signer of results, an output SHALL
 be a pass only where the build reports a pass. Where it carries verdicts,
 an output SHALL be a pass only where a verdict of its task, the check the
 policy names for it, passes, and its build identity SHALL be that
@@ -522,7 +524,7 @@ been built and its outcome read (core.12).
 Where the landing carries verdicts, a publish SHALL resolve the cache
 entry of each output's build identity, once each, and render each the
 store holds into the checkout through every bound projection that renders
-cache entries, before the build is asked to restore it (52, 135). It
+cache entries, before each time the build is asked to restore it (52, 135). It
 SHALL ask the store only to resolve and read for this, write nothing to
 it, and a render's refusal or unreadable answer SHALL be the publish's
 whole answer.
@@ -616,7 +618,7 @@ its store is bound for and the last root the record of claimed versions
 names (22, 62, C.1). Where the store places no name by repository it
 SHALL read and write neither. An empty record SHALL be written the bound
 root, and a record whose last root is the bound one SHALL be written
-nothing. Only a carry SHALL read the declarations to read the root.
+nothing. Only a carry of its history SHALL read the declarations here.
 
 #### Scenario: A first root recorded
 
@@ -813,7 +815,8 @@ A publish SHALL sign, for each version it publishes, a link about the
 version's index in the identity of the party running it, made for the
 landed revision and naming the digest of each verdict the landing
 recorded for that revision, every one and not only those naming the
-version's builds, or none where it recorded none (11, 78, 144,
+version's builds, or of each result that the release read where the landing
+commit names its results, or none where there is none (11, 78, 144,
 `every-publish-signs-a-link-to-its-landing`).
 
 #### Scenario: A landing that recorded two verdicts
@@ -942,13 +945,14 @@ Where the landing carries verdicts, a publish SHALL ask the build seam no
 ensure and no report. It SHALL ask the build to restore each output,
 handed its task and the build identity of its passing verdict, from the
 entry rendered from the store, and pack what the build answers. Any other
-answer of a restore SHALL be the publish's whole answer, before the name
-is claimed (`a-publish-runs-no-build-tool@425b9e23a77d`).
+answer of a restore SHALL be the publish's whole answer. Each output SHALL
+be restored before the name is claimed, so one that cannot be restored
+claims none (`a-publish-runs-no-build-tool@425b9e23a77d`).
 
 #### Scenario: Each output restored
 
 - **WHEN** a landing whose verdicts pass on both outputs' tasks is published and the store holds both entries
-- **THEN** the fake build records a restore of each output with its task and its verdict's build identity, and no ensure and no report, and each provenance claim names that build identity
+- **THEN** the fake build records restores of each output, each with its task, its verdict's build identity and its entry's digest, and no ensure and no report, and each provenance claim names that build identity
 
 #### Scenario: An entry that restores nothing
 
@@ -958,9 +962,10 @@ is claimed (`a-publish-runs-no-build-tool@425b9e23a77d`).
 ### Requirement: A component that declares no outputs asks the build nothing
 
 A publish of a component that declares no outputs SHALL ask the build
-seam nothing, and SHALL resolve and render no cache entry, whatever
-verdicts the landing carries; it SHALL offer the version with its notes
-(`a-publish-runs-no-build-tool@425b9e23a77d`).
+seam nothing, and SHALL resolve and render no build's cache entry,
+whatever verdicts the landing carries; it SHALL offer the version with its
+notes (`a-publish-runs-no-build-tool@425b9e23a77d`). The signed results
+that the landing names SHALL be read all the same, for the version's link.
 
 #### Scenario: No outputs and no verdicts
 
@@ -971,6 +976,157 @@ verdicts the landing carries; it SHALL offer the version with its notes
 
 - **WHEN** the one component declares no outputs, and a revision landed with passing verdicts whose entries the store holds is published
 - **THEN** the fake build records no call, no cache name is resolved, and the version is offered
+
+### Requirement: A publish reads whether its store moved
+
+After its root and before the policy is read or any component derived,
+a publish SHALL read the store that the drive's newest publish record
+names. Where the drive store holds no publish, or that store's name is
+the one the publish binds, it SHALL carry nothing and say nothing of a
+move. Any other answer of the drive store SHALL be the publish's answer
+(61, `a-change-of-registry-takes-effect-at-the-next-publish`).
+
+#### Scenario: A first publish
+
+- **WHEN** the drive store holds no publish of the drive, and a landed revision is published
+- **THEN** nothing is carried, and the answer says nothing of a move
+
+#### Scenario: The same store
+
+- **WHEN** the newest publish record names the store `first`, and the publish binds `first`
+- **THEN** no store but `first` is opened, and the answer says nothing of a move
+
+#### Scenario: A drive store that cannot say whether the store moved
+
+- **WHEN** the drive's store cannot be read, and a landed revision is published
+- **THEN** the publish answers unreadable in the drive store's words, before its policy is read, and no store of versions is asked
+
+### Requirement: A publish after a move carries each entry a branch's newest landing names
+
+Where the newest record names another store than the one bound, the
+publish SHALL put into the bound store each cache entry whose build
+identity a passing verdict of a branch's newest landing names, read from
+the store the record names, before any component is derived and whether
+or not the declarations can be read (52, 135,
+`each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
+Each entry SHALL be its bytes, then its name made from nothing.
+
+#### Scenario: Entries of a pushed folder after a move
+
+- **WHEN** the newest record names `first`, the publish binds `second`, and a landing's passing verdicts name the digests of files that a run pushed to `first`
+- **THEN** `second` holds each file's entry under its build identity and digest, the version is offered from them, and the answer names no entry for the identity alone that neither store holds
+
+#### Scenario: A move from one registry to another
+
+- **WHEN** the newest record names `first`, the publish binds `second`, and passing verdicts of the newest landings of `main` and `bolt/x` name entries that `first` holds and `second` does not
+- **THEN** `second` holds each of those entries at `first`'s digest before any tag is claimed, and the version is offered from them
+
+#### Scenario: A bolt's entries carried at main's publish
+
+- **WHEN** the first publish after a move is of `main`, and a passing verdict of `bolt/x`'s newest landing names an entry only `first` holds
+- **THEN** `second` holds that entry, and `bolt/x`'s later landing on `main` publishes from it
+
+#### Scenario: Declarations that cannot be read after a move
+
+- **WHEN** the newest record names `first`, the publish binds `second`, a named entry is in `first` alone, and the landing's declarations answer unreadable
+- **THEN** `second` holds the entry, the answer names the move and the declarations' unreadable answer, and no component is published
+
+#### Scenario: Nothing named
+
+- **WHEN** the newest record names `first`, the publish binds `second`, and the landing records no verdicts
+- **THEN** `first` is not opened, and the answer names the move with no entry
+
+### Requirement: A carry reads the store left only for an entry the bound store lacks
+
+A carry SHALL resolve each named entry in the bound store first, and
+SHALL open and read the store left only for an entry the bound store
+lacks. An entry the bound store holds, or whose name it holds at any
+digest when the carry makes it, SHALL be answered held already, unmoved
+(70, core.6). An entry the store left lacks SHALL be answered not held,
+and the carry SHALL go on.
+
+#### Scenario: A carry again
+
+- **WHEN** a publish carries every named entry, and a later publish reads the same move
+- **THEN** each entry is answered held already, and the store left is not opened
+
+#### Scenario: An entry the store left lacks
+
+- **WHEN** a named entry is in neither store
+- **THEN** it is answered not held, the carry goes on, and a version whose output it is refuses naming the output and its build identity
+
+### Requirement: A carry takes a file at either of its names
+
+Where a passing verdict of a branch's newest landing names a file of a
+build, a carry SHALL take the file from the store left under the build identity and digest, or under the identity
+alone. A build identity for which each landing names a file SHALL be
+answered only where its own name is held.
+
+#### Scenario: A file under its build identity's own name
+
+- **WHEN** `first` holds the file that a pass names under the build identity alone, and `second` holds other bytes under that name
+- **THEN** `second` holds the file under the identity and its digest, and leaves the other bytes as they were
+
+### Requirement: A carry that cannot finish ends the publish
+
+Any answer of either store in a carry but held, absent or a name made,
+the opening of the store left among them, SHALL be the publish's answer
+before any tag is claimed. A refusal SHALL be recorded as each refusal
+of a publish is, and an answer absent or unreadable SHALL record none.
+No publish SHALL be recorded, so the newest record still names the
+store left and the next publish carries again (58, 59).
+
+#### Scenario: A store left that cannot be read
+
+- **WHEN** the store the newest record names answers unreadable, and a named entry is not in the bound store
+- **THEN** the publish answers unreadable in that store's words, no tag is claimed, the drive store records no publish and no refusal, and its newest publish still names the store left
+
+#### Scenario: A carry the bound store refuses
+
+- **WHEN** the bound store refuses the bytes of a named entry that the store left holds
+- **THEN** the publish is refused in the bound store's words, no tag is claimed, the drive store records the refusal, and its newest publish still names the store left
+
+#### Scenario: The publish after a refused carry
+
+- **WHEN** a carry is refused after it carried one of two entries, the store left then answers, and the next publish runs
+- **THEN** the first entry is answered held already, the second carried, and the version published
+
+### Requirement: A carry acts on no landing read as last fetched
+
+Where the store moved and the landing answers the newest landings, or
+the verdicts of any one of them, from its copy as last fetched, the
+publish SHALL answer unreadable with the remote's words and when the
+copy was fetched, before the carry asks either store. No tag SHALL be
+claimed and no publish recorded, so the next publish carries again (52,
+77,
+`each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
+
+#### Scenario: A branch landed since the copy
+
+- **WHEN** the newest record names `first`, the publish binds `second`, `bolt/x` lands after the landing last answered, and the remote then does not answer
+- **THEN** the publish answers unreadable with the remote's words, `second` holds no entry, and the newest record still names `first`
+
+#### Scenario: The next publish once the remote answers
+
+- **WHEN** a carry ended so, the remote then answers, and the next publish runs
+- **THEN** it carries every entry the newest landings name, `bolt/x`'s among them
+
+#### Scenario: One revision's verdicts from the copy after a move
+
+- **WHEN** the newest landings are read from the remote, and the verdicts of one of them from the copy
+- **THEN** the publish answers unreadable with the remote's words, and nothing is carried or recorded
+
+### Requirement: A publish answers the cache entries it carried
+
+A publish's answer SHALL name the store left and the store bound, and
+each named entry's build identity, carried, held already or not held,
+with the digest of each held, and SHALL say nothing of a move where it
+carried nothing (57).
+
+#### Scenario: A carry in the answer
+
+- **WHEN** a publish carries one entry and finds another held already
+- **THEN** its answer names `first` and `second`, the first entry carried at its digest, and the second held already at its digest
 
 ### Requirement: A policy that the drive store refuses stops no component
 
@@ -991,8 +1147,8 @@ the policy of the landing's own revision, or found why it cannot, and
 before any component is derived, at the judging revision the landing
 names or at the landed revision where it names none
 (`a-publish-records-its-landings-policy-after-its-root-and-before-its-components@379bced4f93b`).
-A carry SHALL read them before the policy, and the publish SHALL then
-take the carry's answer and ask no second time.
+A carry of its history SHALL read them before the policy, and the
+publish SHALL then take that carry's answer and ask no second time.
 
 #### Scenario: The policy before the declarations
 
@@ -1125,6 +1281,268 @@ the repository and the component.
 
 - **WHEN** a version's link says that its repository has no address, and it is published again with a remote
 - **THEN** a second link names the address, and the answer names that link
+
+### Requirement: A release reads the results of its own checks alone
+
+The checks of a component's release SHALL be the task of each of its
+outputs, and each check whose verdict the policy at the judging revision
+requires of a version, of one that a channel of the component takes, or of
+a layout. Where the landing commit names signed results, a publish SHALL
+read those of these checks and no other, so a result of another check stops
+nothing, whatever its line says and whether the store holds it.
+
+#### Scenario: Another component's result is gone
+
+- **WHEN** a landing names a result for each output of `lib` and of `web`, and the store lacks the one of `lib`'s
+- **THEN** `lib` is refused, and `web`'s version is published
+
+#### Scenario: A required check's result is gone
+
+- **WHEN** a channel of the component requires a verdict of `web:docs`, which makes none of its outputs, and the store lacks the result that the landing names for it
+- **THEN** the component is refused naming `web:docs` and the result
+
+#### Scenario: No line of an output's check
+
+- **WHEN** a landing names a result of `web:docs` alone, `lib`'s output is of `lib-pack:make`, and the policy lists a signer of results
+- **THEN** `lib` is refused naming the output and `lib-pack:make`, and the build is asked nothing
+
+### Requirement: An output with no result is refused where results are signed
+
+Where the policy at the judging revision lists a signer of results, a
+publish SHALL build nothing. It SHALL refuse a version with an output that
+has no result, naming that output unchecked, before a name is claimed
+(`timber-carries-sluices-signed-results-into-its-store`). An output has none
+where no line of the landing commit is of its task, `none` among it, and
+where no landing says anything of results and no verdict was recorded.
+
+#### Scenario: No result, and a signer of results
+
+- **WHEN** the landing says that it has no result, and the policy lists a signer of results
+- **THEN** the publish is refused naming the output unchecked, the build is asked nothing, and no tag is claimed
+
+#### Scenario: Nothing said and nothing recorded
+
+- **WHEN** no landing says anything of results, this one recorded no verdict, and the policy lists a signer of results
+- **THEN** the publish is refused in the same way
+
+#### Scenario: A landing that takes the signers out of the policy
+
+- **WHEN** the landing says that it has no result, its own policy lists no signer of results, and the one at its judging revision lists one
+- **THEN** the publish is refused, as the policy at the judging revision says
+
+### Requirement: A policy with no signer of results has the build make what has no result
+
+Where the policy at the judging revision lists no signer of results, a
+publish SHALL ask the build to make each output of a component of which the
+landing gives no result.
+
+#### Scenario: No signer of results
+
+- **WHEN** the landing says that it has no result, and the policy lists no signer of results
+- **THEN** the build makes each output, and the version is published
+
+### Requirement: A checked output ships the bytes that its checks passed
+
+A publish SHALL judge every checked output of a component before it
+restores one. It SHALL restore each from its entry after the name is claimed
+and the notes are rendered, and SHALL run no command of the repository
+between that restore and the output's pack
+(`each-file-is-built-once-and-taken-everywhere-by-its-digest`).
+
+#### Scenario: A template of the notes that writes into a checked output's file
+
+- **WHEN** a command that the notes' template names writes into the file of a restored output
+- **THEN** the output's artifact holds the bytes that its checks passed
+
+#### Scenario: A refused output beside one that the store holds
+
+- **WHEN** the landing names a result for each of a component's two outputs, and the store lacks the file of one
+- **THEN** the publish is refused naming the result, the build is asked nothing, and no tag is claimed
+
+### Requirement: An entry before the last of its push is not released
+
+Where the landing commit says that a later landing of its push names the
+results, a publish SHALL refuse each version of the landing before it takes
+or builds any output and before a name is claimed. The refusal SHALL say
+that a later landing of the same push holds the work, and SHALL name that
+commit where the clone has it.
+
+#### Scenario: The last landing of the push is held
+
+- **WHEN** a landing says `later-entry`, and the clone holds the push's last landing
+- **THEN** the publish is refused naming both, the store and the build are asked for nothing of an output, and no tag is claimed
+
+#### Scenario: The last landing of the push is not held
+
+- **WHEN** the clone does not hold it
+- **THEN** the publish is refused in the same way, saying that this clone does not have it
+
+### Requirement: A release takes each result that its landing names by its hash
+
+Where the landing commit names signed results, a publish SHALL ask the
+store for each that it reads by its hash, once, and its verdicts SHALL be the
+named check's in each, and no other. A check that it does not name has no
+verdict. It SHALL ask the landing for no verdict, compare no revision with a result's, since the
+landing commit says that the result counts, and ask the build for no
+ensure and no report.
+
+#### Scenario: A version from two named results
+
+- **WHEN** a landing names a result for each of two outputs' tasks, and the store holds both and their files
+- **THEN** the version is published with each output's bytes from the entry at the digest in its result, and the fake build records no ensure and the fake landing no asking for verdicts
+
+#### Scenario: A result of an earlier combination
+
+- **WHEN** a landing names a result that an earlier landing named too
+- **THEN** the publish takes it, whatever combination it says it ran on
+
+#### Scenario: Another check of the same run
+
+- **WHEN** the named result also holds a pass of `web:lint`, which no line names
+- **THEN** the publish has no verdict of `web:lint`
+
+### Requirement: A named result is taken only where it says what the line says
+
+A publish SHALL take a named result only where its bytes give the hash,
+where they say that the named check ran and passed on the named system and
+made at least one file, and where a signer that the policy names for the
+check, at the judging revision, made it
+(`a-claim-counts-only-through-a-signer-the-policy-names`). Any other SHALL
+refuse each version whose release reads it, naming the check, the hash and why,
+before a name is claimed.
+
+#### Scenario: A result that says something else
+
+- **WHEN** the bytes give another hash, or say another system, no result of the check, a fail of it, or a pass of it with no file
+- **THEN** the publish is refused naming the check and the hash and saying which, and no tag is claimed
+
+#### Scenario: A signature that names another signer
+
+- **WHEN** the policy names the signer of a result `forge`, and the result's own signature names `box`
+- **THEN** the publish is refused naming the check, the hash and both signers, and no tag is claimed
+
+#### Scenario: A signer that the policy does not name
+
+- **WHEN** a result's signature is good and its signer is in no listing of the policy, or in none for the check
+- **THEN** the publish is refused naming the check and the hash, and no tag is claimed
+
+### Requirement: A lost result refuses the release with its repair
+
+Where the store lacks a named result, a publish SHALL refuse each version
+whose release reads it, naming the check, the hash and the whole command that makes the result again, before a name
+is claimed and with nothing packed or offered.
+
+#### Scenario: A result the store lacks
+
+- **WHEN** a landing of `bolt/x` names a result of `web:dist` that the store does not hold
+- **THEN** the publish is refused naming `web:dist`, the hash and the landing's command, and saying that the next landing must come within 7 days of its run, no tag is claimed, and the store records no put
+
+#### Scenario: Another component's result
+
+- **WHEN** the result that is gone is of a check that no output of the component names
+- **THEN** the component's version is published where the policy requires no verdict of that check, and its link names the results that its release read
+
+### Requirement: A lost file refuses the release with its repair
+
+Where the store lacks, at each digest that a named result gives for an
+output's check, the entry of the check's build, a publish SHALL refuse the
+version, naming the check, the result's hash, the file's digest and the
+command that makes both again. A file that the result names for another
+check SHALL refuse nothing.
+
+#### Scenario: The output's file is gone
+
+- **WHEN** the store holds the result of `web:dist`, and other bytes or none under the build's names
+- **THEN** the publish is refused naming `web:dist`, the result, the file's digest and the command, and nothing is claimed or offered
+
+#### Scenario: Another check's file is gone
+
+- **WHEN** the same result names a file for `web:docs` that the store lacks, and no output is of `web:docs`
+- **THEN** the version is published
+
+### Requirement: A landing that says nothing of its results is refused after one that does
+
+Where the landing says nothing of signed results, and an earlier landing
+of the branch does, a publish SHALL refuse each version of the landing,
+naming both revisions and saying that an older sluice made it, whatever
+`refs/sluice/runs` holds, before a name is claimed.
+
+#### Scenario: A landing of an older sluice
+
+- **WHEN** the landing before names results, or says that it has none, and this one says nothing of them
+- **THEN** the publish is refused naming both, the build is asked nothing, and no tag is claimed
+
+#### Scenario: A landing that names one check of two
+
+- **WHEN** a landing names a result of `web:dist` and none of `web:docs`, which an earlier landing named, and an output is of `web:docs`
+- **THEN** that output is answered as one that no verdict names is
+
+#### Scenario: A landing with no check that makes files
+
+- **WHEN** the landing says that it has no result, and the policy at the judging revision lists no signer of results
+- **THEN** the build makes each output, the version is published with no verdict, and `refs/sluice/runs` is not read
+
+### Requirement: A result in a root that the repository left is copied
+
+Where the bound root lacks a result that the landing names, a publish
+SHALL read it from each root that the repository left, the newest first,
+and, where it takes the result, put each file that it names and that root
+holds, and then the result, into the bound root. It SHALL copy no other
+cache entry, and change nothing in the root left.
+
+#### Scenario: The first landing after a rename
+
+- **WHEN** a renamed repository's landing names a result that only the root left holds, with its file
+- **THEN** the version is published, and the bound root holds the file and then the result, each at its own digest
+
+#### Scenario: A result that no root holds
+
+- **WHEN** neither the bound root nor a root left holds a named result
+- **THEN** the publish is refused as for any lost result, and nothing is copied
+
+#### Scenario: A result that is not taken
+
+- **WHEN** the root left holds the result, and its signer is none that the policy names
+- **THEN** the publish is refused, and nothing is copied
+
+### Requirement: A carry passes over a landing that names signed results
+
+After a move of the store, the carry SHALL take no cache entry of a newest
+landing whose commit has a line of signed results, in any form, or that
+comes after one that has. It SHALL ask that landing for no verdicts, and SHALL carry each
+other newest landing's entries as before.
+
+#### Scenario: A bolt whose landing names a result
+
+- **WHEN** a publish of `main` binds another store than the newest record names, `main`'s landing has no line, and `bolt/x`'s newest landing names a result
+- **THEN** `main`'s entries are carried, the answer names nothing of `bolt/x`'s, and the bound store holds none of its files
+
+#### Scenario: A bolt's line that cannot be read
+
+- **WHEN** the same publish meets a newest landing of `bolt/x` whose line is in another form, or says `later-entry`
+- **THEN** `main`'s entries are carried and its version is published
+
+### Requirement: A landing from before the first line is read the old way
+
+Where no landing of the branch up to it says anything of signed results, a
+publish SHALL take the verdicts that the landing recorded, as before a
+landing named results, and SHALL ask the store for no signed result.
+
+#### Scenario: An old landing published again
+
+- **WHEN** a landing with no line, whose signed run is under `refs/sluice/runs`, is published
+- **THEN** it gives the version, the index and the artifacts that it gave before
+
+### Requirement: A named result is carried as its signer wrote it
+
+A version's provenance and link SHALL carry each named result as any other
+verdict: its envelope byte for byte, with the store name it was read by as where it was found
+(`timber-signs-only-what-its-own-party-observed`).
+
+#### Scenario: A consumer's check of the version
+
+- **WHEN** a version published from a named result is verified under an acceptance that requires the verdict of its output's task
+- **THEN** the verdict counts, with no landing, no `refs/sluice/runs` and no signed result in the store asked
 
 ### Requirement: A computer's pass gives the digests of the files a publish takes
 
@@ -1284,34 +1702,22 @@ commit, so it is no record of the landing's.
 - **WHEN** the one pass of the archive's task is by a signer that the policy does not list, and another ref points at no commit
 - **THEN** the publish is refused, naming why the pass does not count and the ref
 
-### Requirement: A publish takes the result that its landing commit names
+### Requirement: A named result is taken over a recorded pass
 
-Where the landing commit names signed results for an output's check, a publish
-SHALL take the output's build and file only from a recorded pass that is one
-of them, by its digest, and that counts by the policy at the judging revision.
-Where none is recorded, counts and pushed a file, the version SHALL be refused
-naming the output, the check and each digest named, and nothing is offered. A
-commit that names none for the check leaves the choice as it was.
+Where the landing commit names a signed result for an output's check, a
+publish SHALL take the output's build and file from that result, whatever
+passes of the check are recorded. Where that result is not taken, no other
+pass SHALL stand in its place.
 
 #### Scenario: Two passes that count
 
-- **WHEN** two passes of `site:release` that count are recorded, and the landing commit names the second
+- **WHEN** two passes of `site:release` that count are recorded, and the landing commit names the result of the second
 - **THEN** the publish packs the file that the second names
-
-#### Scenario: The named result is not recorded
-
-- **WHEN** the landing commit names a digest for `site:release` that no recorded pass has
-- **THEN** the publish is refused naming the output, `site:release` and that digest, and nothing is offered
-
-#### Scenario: The named result is not recorded, beside a stray ref
-
-- **WHEN** the landing has no verdict, its commit names a digest for `site:release`, and a signer's ref points at no commit
-- **THEN** the publish is refused naming the output, `site:release`, that digest and the ref, and the build is asked for nothing
 
 #### Scenario: The named result does not count
 
-- **WHEN** the named pass was signed by a key that the judging revision's policy does not list for `site:release`
-- **THEN** the publish is refused saying why that pass does not count, and another pass that counts is not taken in its place
+- **WHEN** the named result was signed by a key that the judging revision's policy does not list for `site:release`, and another recorded pass counts
+- **THEN** the publish is refused saying why that result is not taken, and nothing is offered
 
 ### Requirement: A provenance names the signed result that its file came from
 
@@ -1333,7 +1739,7 @@ name neither check nor result.
 
 #### Scenario: A check that the commit does not name
 
-- **WHEN** the commit names a result for `cli:dist` alone, and the site is made by `site:release`
+- **WHEN** the commit names a result for `cli:dist` alone, the policy lists no signer of results, and the site is made by `site:release`
 - **THEN** the site's provenance names `site:release` and no result
 
 ### Requirement: Each provenance states its executor

@@ -9,6 +9,7 @@
 //! as its key id, the `SHA256:` fingerprint of that signer's own key, added to `refs/sluice/runs/<signer>`.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -28,6 +29,8 @@ pub struct Ran {
     pub key: String,
     /// `pass` or `fail`, as sluice writes an outcome.
     pub outcome: String,
+    /// The file that the check made, `<key>.tar.gz`, by its digest.
+    pub file: Option<Digest>,
     /// Whether sluice replayed it from an earlier pass of its key.
     pub replayed: bool,
 }
@@ -38,6 +41,7 @@ impl Ran {
             check: check.into(),
             key: key.into(),
             outcome: outcome.into(),
+            file: None,
             replayed: false,
         }
     }
@@ -48,6 +52,20 @@ impl Ran {
             replayed: true,
             ..Ran::new(check, key, "pass")
         }
+    }
+
+    /// A pass of `check` that made the file at `digest`.
+    pub fn made(check: &str, key: &str, digest: &Digest) -> Ran {
+        Ran {
+            file: Some(digest.clone()),
+            ..Ran::new(check, key, "pass")
+        }
+    }
+
+    /// The name of the file that the check made, and its digest in hex.
+    fn file(&self) -> Option<(String, String)> {
+        let digest = self.file.as_ref()?;
+        Some((format!("{}.tar.gz", self.key), digest.hex().into()))
     }
 }
 
@@ -66,6 +84,7 @@ pub struct Recorder {
     remote: bool,
     keys: PathBuf,
     next: Cell<u64>,
+    dated: Cell<Option<u64>>,
 }
 
 impl Recorder {
@@ -79,7 +98,14 @@ impl Recorder {
             remote,
             keys: keys.to_path_buf(),
             next: Cell::new(1),
+            dated: Cell::new(None),
         }
+    }
+
+    /// Each landing commit from here on dated `at`, in seconds since the Unix
+    /// epoch, where a landing else has the date of every scratch commit.
+    pub fn date(&self, at: u64) {
+        self.dated.set(Some(at));
     }
 
     fn number(&self) -> u64 {
@@ -125,6 +151,31 @@ impl Recorder {
         self.land_entries(&entries, done, &[&from])
     }
 
+    /// [`Recorder::land`] on `branch`, cut from `main`'s head where the
+    /// repository does not hold it yet, and `main` checked out after.
+    pub fn land_on(&self, branch: &str, entries: usize, done: bool) -> Landed {
+        self.on(branch, || self.land(entries, done))
+    }
+
+    /// What `land` lands with `branch` checked out, cut from `main`'s head
+    /// where the repository does not hold it yet, and `main` checked out after.
+    pub fn on<T>(&self, branch: &str, land: impl FnOnce() -> T) -> T {
+        if branch == MAIN {
+            return land();
+        }
+        let held = self
+            .repo
+            .git(&["for-each-ref", &format!("refs/heads/{branch}")]);
+        if held.is_empty() {
+            self.bolt(branch, MAIN);
+        } else {
+            self.repo.git(&["checkout", "-q", branch]);
+        }
+        let landed = land();
+        self.repo.git(&["checkout", "-q", MAIN]);
+        landed
+    }
+
     /// A landing of `entries`, each an entry's head, in one push: a
     /// candidate combination tested, then one commit for each entry, its
     /// parents the revision before it and the entry's head, carrying
@@ -132,27 +183,26 @@ impl Recorder {
     /// the branch moved to the last, and pushed where a remote is bound,
     /// only where `done`.
     pub fn land_entries(&self, entries: &[&str], done: bool, judged_at: &[&str]) -> Landed {
-        let judged: Vec<(&str, &str)> = judged_at
-            .iter()
-            .map(|at| ("Sluice-Judged-At", *at))
-            .collect();
-        self.land_with(entries, done, &judged)
+        self.land_naming(entries, done, judged_at, &[])
     }
 
-    /// One submission landed, its landing commit naming the revision before
-    /// it as the one whose gate judged it and carrying a
-    /// `Sluice-Signed-Result` for each of `results`; the commit's id.
-    pub fn land_naming(&self, results: &[&str]) -> String {
+    /// A landing of one submission whose commit carries a
+    /// `Sluice-Signed-Result` for each of `results`; its revision.
+    pub fn land_with(&self, results: &[&str]) -> String {
         let from = self.repo.head();
-        let entry = self.entry("feat: an entry whose check made files");
-        let mut trailers = vec![("Sluice-Judged-At", from.as_str())];
-        trailers.extend(results.iter().map(|r| ("Sluice-Signed-Result", *r)));
-        self.land_with(&[&entry], true, &trailers).commits.remove(0)
+        let entry = self.entry("feat: an entry");
+        self.land_naming(&[&entry], true, &[&from], results)
+            .commits
+            .remove(0)
     }
 
-    /// [`Recorder::land_entries`], each landing commit carrying each of
-    /// `trailers`, a key and its value, after sluice's own.
-    fn land_with(&self, entries: &[&str], done: bool, trailers: &[(&str, &str)]) -> Landed {
+    fn land_naming(
+        &self,
+        entries: &[&str],
+        done: bool,
+        judged_at: &[&str],
+        results: &[&str],
+    ) -> Landed {
         let combination = self.repo.git(&[
             "commit-tree",
             "HEAD^{tree}",
@@ -161,9 +211,13 @@ impl Recorder {
             "-m",
             "a candidate",
         ]);
-        let trailers: String = trailers
+        let judged: String = judged_at
             .iter()
-            .map(|(key, value)| format!("\n{key}: {value}"))
+            .map(|at| format!("\nSluice-Judged-At: {at}"))
+            .collect();
+        let results: String = results
+            .iter()
+            .map(|result| format!("\nSluice-Signed-Result: {result}"))
             .collect();
         let mut before = self.repo.head();
         let mut commits = Vec::new();
@@ -172,8 +226,7 @@ impl Recorder {
             let tree = self
                 .repo
                 .git(&["merge-tree", "--write-tree", &before, entry]);
-            before = self.repo.git(&[
-                "commit-tree",
+            before = self.commit_tree(&[
                 &tree,
                 "-p",
                 &before,
@@ -185,7 +238,7 @@ impl Recorder {
                      Sluice-Submission: {id}\n\
                      Sluice-From: unit/{id} (unit/{id})\n\
                      Sluice-Tested: {combination}\n\
-                     Sluice-Result: passed (1 run, 0 replayed){trailers}"
+                     Sluice-Result: passed (1 run, 0 replayed){judged}{results}"
                 ),
             ]);
             commits.push(before.clone());
@@ -197,6 +250,18 @@ impl Recorder {
             commits,
             combination,
         }
+    }
+
+    /// `git commit-tree` of `args` at the landings' date.
+    fn commit_tree(&self, args: &[&str]) -> String {
+        let mut git = git_command();
+        if let Some(at) = self.dated.get() {
+            git.env("GIT_COMMITTER_DATE", format!("@{at} +0000"));
+        }
+        let git = git.arg("-C").arg(&self.repo.path).arg("commit-tree");
+        let out = git.args(args).output().unwrap();
+        assert!(out.status.success(), "git commit-tree {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
 
     /// A commit of one parent and no trailer that an owner pushes onto the
@@ -273,19 +338,21 @@ impl Recorder {
         system: &str,
         results: &[Ran],
     ) -> (String, Vec<u8>) {
-        let results: Vec<Value> = results
-            .iter()
-            .map(|r| {
-                json!({
-                    "check": r.check,
-                    "key": r.key,
-                    "outcome": r.outcome,
-                    "replayed": r.replayed,
-                })
-            })
-            .collect();
-        let statement = form::run(combination, system, &results);
-        let payload = serde_json::to_vec(&statement).unwrap();
+        let bytes = self.sign(signer, combination, system, results);
+        let path = format!(
+            "{combination}/{}/{}.json",
+            if system.is_empty() { "any" } else { system },
+            &Digest::of(&bytes).hex()[..16]
+        );
+        self.add(signer, &path, &bytes);
+        (path, bytes)
+    }
+
+    /// A run of `results` on `system` for `combination`, signed by `signer`
+    /// as sluice signs it and recorded nowhere, with sorted keys and no
+    /// spaces, as its push writes it.
+    pub fn sign(&self, signer: &str, combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
+        let payload = Recorder::statement(combination, system, results);
         let (key, keyid) = self.key(signer);
         let mut pae = format!("DSSEv1 {} {IN_TOTO} {} ", IN_TOTO.len(), payload.len()).into_bytes();
         pae.extend_from_slice(&payload);
@@ -300,19 +367,33 @@ impl Recorder {
             .unwrap();
         assert!(out.status.success(), "{out:?}");
         let sig = fs::read(signed.with_extension("pae.sig")).unwrap();
-        let bytes = serde_json::to_vec(&json!({
+        serde_json::to_vec(&json!({
             "payload": STANDARD.encode(&payload),
             "payloadType": IN_TOTO,
             "signatures": [{ "keyid": keyid, "sig": STANDARD.encode(sig), "signer": signer }],
         }))
-        .unwrap();
-        let path = format!(
-            "{combination}/{}/{}.json",
-            if system.is_empty() { "any" } else { system },
-            &Digest::of(&bytes).hex()[..16]
-        );
-        self.add(signer, &path, &bytes);
-        (path, bytes)
+        .unwrap()
+    }
+
+    /// The statement that [`Recorder::sign`] signs.
+    pub fn statement(combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
+        let results: Vec<Value> = results
+            .iter()
+            .map(|r| {
+                let files: BTreeMap<String, String> = r.file().into_iter().collect();
+                let mut result = json!({
+                    "check": r.check,
+                    "key": r.key,
+                    "outcome": r.outcome,
+                    "replayed": r.replayed,
+                });
+                if !files.is_empty() {
+                    result["files"] = json!(files);
+                }
+                result
+            })
+            .collect();
+        serde_json::to_vec(&form::run(combination, system, &results)).unwrap()
     }
 
     /// `bytes` added at `path` to `refs/sluice/runs/<signer>` on the

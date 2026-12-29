@@ -11,7 +11,7 @@ the answers they give.
 ### Requirement: One interface per seam
 Each seam of Part B SHALL be exactly one interface holding that seam's
 operations and no other: the store (66 to 72, 138, 145), the build (74,
-75, 139), the landing (77, 78), the signer (79, 80,
+75, 139), the landing (77, 78, 145), the signer (79, 80,
 `a-listed-signer-that-cannot-be-read-is-unreadable`), the policy (82,
 131, 136, 145, `the-policy-seam-answers-the-repositorys-declarations`),
 a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
@@ -20,7 +20,7 @@ a projection (84 to 86, 137, 140), a target (88 to 91) and the drive store
 
 #### Scenario: Each seam's operations
 - **WHEN** a reader lists the operations of each seam's interface
-- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed, verdicts-of, checks-at and ask-checks; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept, declarations and domains; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply, report, credentials, outputs, settings-handed and run-gives-credentials; the drive store has append and chain; the trust domain's ledger has entries and append; and no interface has any other
+- **THEN** the store has put-bytes, put-artifact, put-copy, attach, claims-of, name, resolve, read, bytes-of, versions, cache-entries and remove-cache-entry; the build has ensure, report, left and restore; the landing has landed, verdicts-of, newest, naming-since, results-of, read-result, again, checks-at and ask-checks; the signer has sign, verify and reads; the policy has policy-for, channels, installations, cache-kept, declarations and domains; a projection has pack, render, serve, pinned, requires, satisfying and fetch; a target has desired, current, apply, report, credentials, outputs, settings-handed and run-gives-credentials; the drive store has append and chain; the trust domain's ledger has entries and append; and no interface has any other
 
 #### Scenario: The seams name no tool
 - **WHEN** the seams' code is searched for the names core.1 rules out
@@ -1008,11 +1008,11 @@ core.48).
 
 ### Requirement: The store lists and removes cache entries
 
-The store seam SHALL list every cache entry it holds for the repository
-and build profile it is bound for, each by its build identity with the
-digest its name is at and its push moment where the store holds one,
-and an entry it cannot read answered on its own. It SHALL remove one
-entry by its build identity, only where its name is at the digest
+The store seam SHALL list every cache entry it holds for the repository and
+build profile it is bound for, each by its build identity with the digest
+its name is at and its push moment where the store holds one, and an entry
+it cannot read answered on its own. It SHALL remove one entry by its build
+identity, only where its name is at the digest and has the push moment
 given, and no other name or bytes another name reaches (145, 54, 100).
 
 #### Scenario: An entry listed
@@ -1029,6 +1029,11 @@ given, and no other name or bytes another name reaches (145, 54, 100).
 
 - **WHEN** a removal names a build identity the store holds no entry for
 - **THEN** it is absent naming the entry
+
+#### Scenario: A removal of an entry pushed again
+
+- **WHEN** an entry is listed, named again where it is at a later moment, and then removed as it was listed
+- **THEN** the removal is refused naming the later moment, and the entry is still listed
 
 ### Requirement: The policy answers how long cache entries are kept
 
@@ -2073,21 +2078,33 @@ written with no `agents` SHALL NOT read.
 ### Requirement: The build restores an output from its rendered entry
 
 The build SHALL answer restore, given an output, its build task and a
-build identity whose cache entry a projection rendered on the host, with
-that build identity, a pass, and where the output's files are, read from
-that entry alone, or absent naming the output where no entry of that
-build identity holds its files. Restore SHALL run no build tool and make
+cache entry that a projection rendered on the host, with the entry's build
+identity, a pass, and where the output's files are, written from that entry
+alone, or absent naming the output where no entry of that build identity
+holds its files. Restore SHALL run no build tool and make
 nothing (`a-publish-with-verdicts-asks-the-build-seam-for-nothing@46d5e8f58815`).
 
 #### Scenario: An output restored
 
-- **WHEN** restore is asked for `site` with the build identity whose entry a projection rendered on the host
+- **WHEN** restore is asked for `site` with the entry that a projection rendered on the host
 - **THEN** the answer is that build identity, a pass and where `site`'s files are, and no build tool ran
 
 #### Scenario: No entry of the build identity
 
-- **WHEN** restore is asked for `site` with a build identity no entry on the host holds
+- **WHEN** restore is asked for `site` with an entry of a build identity that no entry on the host holds
 - **THEN** the answer is absent naming `site`
+
+### Requirement: The build restores the bytes of the entry it is given
+
+Where the host holds the build identity's entry at other bytes than the
+entry that restore is given, the build SHALL refuse the restore, naming both
+digests, and SHALL write nothing
+(`each-file-is-built-once-and-taken-everywhere-by-its-digest`).
+
+#### Scenario: An entry held at other bytes
+
+- **WHEN** restore is asked with an entry, and the host holds other bytes for its build identity
+- **THEN** it is refused naming the entry's digest and that of the bytes held, and no file is written
 
 ### Requirement: The channels answer carries the channel patterns apart
 
@@ -2194,6 +2211,55 @@ never absent, where it names none or the revision holds no policy
 
 - **WHEN** the policy at the head names no commit of timber's action
 - **THEN** the answer is none
+
+### Requirement: The landing answers each branch's newest landing
+
+The landing SHALL answer newest with each branch that it lands on and
+that the repository holds, once each, ordered by name, each with the
+newest revision that landed answers landed there, and SHALL say how it
+was read as landed does (77, 61,
+`prune-removes-each-cache-entry-once-its-keeping-time-has-passed`). A
+branch with no such revision, or one the repository no longer holds,
+SHALL not be answered.
+
+#### Scenario: Two landings on one branch
+
+- **WHEN** the landing lands one revision on `main` and then another, and newest is asked
+- **THEN** it answers `main` at the second revision, read from the landing itself
+
+#### Scenario: Two branches
+
+- **WHEN** the landing has landed on `main` and on `bolt/x`, and newest is asked
+- **THEN** it answers `bolt/x` and then `main`, each at its newest revision
+
+#### Scenario: A deleted branch
+
+- **WHEN** the landing has landed on `bolt/x`, the repository then deletes `bolt/x`, and newest is asked
+- **THEN** `bolt/x` is not answered
+
+#### Scenario: No landing yet
+
+- **WHEN** the landing has landed nothing, and newest is asked
+- **THEN** it answers no branch, which is neither absent nor unreadable
+
+### Requirement: The cache is kept only by landings read from their source
+
+The landing MAY answer newest and verdicts-of from its copy as last
+fetched, saying so. What names the cache entries to keep or carry SHALL
+take neither answer so read, and SHALL answer unreadable with the
+remote's words and when the copy was fetched (77,
+`each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store`).
+With no remote bound, the repository itself is the source.
+
+#### Scenario: Newest answered from the copy
+
+- **WHEN** newest is answered from the copy, and the entries that the newest landings name are asked for
+- **THEN** the answer is unreadable with the remote's words and the time of the copy, and no verdicts are asked
+
+#### Scenario: Verdicts answered from the copy
+
+- **WHEN** newest is answered from the remote, and the verdicts of one of its revisions from the copy
+- **THEN** the answer is unreadable, naming that revision, with the remote's words and the time of the copy
 
 ### Requirement: The landing answers the results recorded at a revision
 
@@ -2677,6 +2743,152 @@ has it, put-copy SHALL refuse naming both digests, with nothing written.
 
 - **WHEN** a manifest is put as a copy at the digest of other bytes
 - **THEN** it is refused naming that digest and the one the store would write, and a read of either is absent
+
+### Requirement: The landing answers the results that a landing names
+
+The landing SHALL answer, for a landed revision, the signed results that its
+landing commit names, each a check, a system and the SHA-256 of the result's
+bytes, an empty set where the commit says that there is none; or that a
+later landing of its push names them, with that one where the repository
+holds it; or that no landing of the branch up to it says anything of
+results; or that it says nothing of them and an earlier one does, naming
+that one.
+
+#### Scenario: Two checks named
+
+- **WHEN** a landing names a result of `app:build` and one of `site:release`
+- **THEN** the answer holds both, in the landing's order, each with its system and its digest
+
+#### Scenario: No result named
+
+- **WHEN** neither a landing nor any before it says anything of results
+- **THEN** the answer is that none does, neither absent nor unreadable
+
+### Requirement: Results in no form of the landing's are an answer
+
+Where what a landing commit says of its results is in no form of the
+landing's, the landing SHALL answer that, with why, never that the commit
+names none. That answer SHALL be apart from an unreadable one, which says
+that the landing itself could not be read.
+
+#### Scenario: A line that names no hash
+
+- **WHEN** a landing commit's one line names `app:build` and no hash
+- **THEN** the answer is that its results are unreadable, naming the commit and the line
+
+### Requirement: The landing is asked about some checks or every one
+
+An asker MAY name the checks that it asks a landing's results of. The
+landing SHALL then answer the results of those checks alone, and, where its
+commit names results and none of theirs, SHALL say so, apart from a commit
+that says that there is none.
+
+#### Scenario: One check of two
+
+- **WHEN** a landing names a result of `app:build` and one of `site:release`, and is asked of `app:build`
+- **THEN** the answer holds the result of `app:build` alone
+
+#### Scenario: No check of those named
+
+- **WHEN** the same landing is asked of `docs:build`
+- **THEN** the answer is that it names results and none of `docs:build`
+
+### Requirement: The landing reads a signed result
+
+The landing SHALL read the bytes of a signed result into its envelope, the
+system it ran on, and each check that ran in it, with its build identity,
+its outcome and the digest of each file it made. It SHALL verify no
+signature and name no signer. Bytes in no form of the landing's SHALL be
+unreadable, with why.
+
+#### Scenario: A result read
+
+- **WHEN** the bytes of a run in which `app:build` passed and made one file are read
+- **THEN** the answer holds that check with its build identity, its pass and the file's digest, and the envelope whole
+
+#### Scenario: Other bytes
+
+- **WHEN** the bytes `not a result` are read
+- **THEN** the answer is unreadable
+
+### Requirement: The landing gives the command that makes a result again
+
+The landing SHALL give, for a branch, a landed revision and a check, the
+whole command that makes the check's files and signed result again, so a
+refusal names a command that runs as written, and the core names no
+landing's program.
+
+#### Scenario: The command
+
+- **WHEN** the command is asked for a check of a landed revision
+- **THEN** it names the revision and the check
+
+### Requirement: A signed result's store name is spelled once
+
+A signed result's store name SHALL be `cache/runs/sha256-` and the 64 hex
+digits of its bytes' SHA-256, made by the seams' one function, which the
+core and every store profile call.
+
+#### Scenario: The name of a result
+
+- **WHEN** the seams spell the name of the result whose bytes' digest is `sha256:` and 64 times `a`
+- **THEN** it is `cache/runs/sha256-` and 64 times `a`
+
+### Requirement: A cache entry named again where it is gets a new moment
+
+A name under `cache/` that is made at the digest it is at already, with
+that digest expected, SHALL stay there and take the moment of that make as
+its push moment. No other name of the store SHALL change.
+
+#### Scenario: The same digest again
+
+- **WHEN** a cache entry is made at a digest, and later made at it again from it
+- **THEN** the listing answers the entry at that digest with the later moment
+
+### Requirement: A lost result is a refusal of its own
+
+The refusal for a signed result that the store lacks, or for a file that
+the result names for its check, SHALL name the check, the result's digest,
+the file's where it is the file that is gone, and the command that makes
+both again. It SHALL round-trip through the machine-readable form (57,
+58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal of a lost result and the refusal of a lost file are each written as JSON and read back
+- **THEN** each reads as the same refusal
+
+#### Scenario: The words
+
+- **WHEN** the refusal is said as text
+- **THEN** it names the check, the digest and the whole command, and says that this commit stays without a release, and that the next landing carries it where it comes within 7 days of that command's run
+
+### Requirement: A landing that says nothing of its results is a refusal of its own
+
+The refusal for a landing that says nothing of signed results, where an
+earlier landing of the branch does, SHALL name both revisions, and SHALL
+round-trip through the machine-readable form (57, 58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal naming a landing and the earlier one is written as JSON and read back
+- **THEN** it reads as the same refusal
+
+### Requirement: An entry before the last of its push is a refusal of its own
+
+The refusal for a landing whose results a later landing of the same push
+names SHALL name the landing, and the later one where it is known, and SHALL
+round-trip through the machine-readable form (57, 58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal is written as JSON and read back, with the later landing and without it
+- **THEN** each reads as the same refusal
+
+#### Scenario: The words
+
+- **WHEN** the refusal is said as text
+- **THEN** it says that a later landing of the same push holds the work, and names that landing or says that this clone does not have it
 
 ### Requirement: The landing asks for checks at a landed revision
 
@@ -3232,24 +3444,6 @@ signature that names no run is never taken for a key's.
 - **WHEN** a signer profile gives no answer of its own
 - **THEN** no listing is told as a key through it
 
-### Requirement: Landed names the signed results that the landing commit names
-
-With a yes, landed SHALL also answer each signed result that the landing
-commit names: its check, its system and the digest of the whole signed result.
-It SHALL answer none where the commit names none, and a no SHALL name none.
-The answer's JSON SHALL leave the key out where there are none, so an answer
-without it reads back as one that names none.
-
-#### Scenario: A result read back
-
-- **WHEN** landed answers yes naming the result `sha256:4be1…` of `site:release` on `darwin-arm64`, and the answer is read back from its JSON
-- **THEN** it is the same answer
-
-#### Scenario: An answer that names none
-
-- **WHEN** an answer of landed whose JSON holds no results is read
-- **THEN** it reads as one that names none
-
 ### Requirement: A provenance and a policy's move state their executor in one form
 
 The body of timber's own form of a provenance, and that of a `ci` promotion,
@@ -3525,3 +3719,85 @@ number, beside `given`, and SHALL read back as it was written
 
 - **WHEN** a keeping time of thirty days, given, is written in its machine-readable form and read back
 - **THEN** its form is `{ "seconds": 2592000, "given": true }`, and it is the same keeping time
+
+### Requirement: A signed result is listed under its own name
+
+The listing of the cache entries SHALL answer each signed result of the
+repository beside the bound build profile's entries, as `runs/sha256-` and
+the 64 hex digits of its bytes' digest, with that digest and its push
+moment. The removal SHALL take it by that name as it takes any entry.
+
+#### Scenario: A result beside an entry
+
+- **WHEN** a store holds one build's entry and one signed result, and its cache entries are listed
+- **THEN** the listing has both, the result as `runs/sha256-` and its digest's hex digits, each with its moment
+
+#### Scenario: A result removed
+
+- **WHEN** the result is removed as it was listed
+- **THEN** its name resolves to nothing, and the build's entry still resolves
+
+### Requirement: An entry pushed again is a refusal of its own
+
+The refusal of a removal whose entry has another push moment than the one
+given SHALL name the moment that the entry has, or that it has none, and
+SHALL round-trip through the machine-readable form (57, 58).
+
+#### Scenario: The refusal round-trips
+
+- **WHEN** the refusal with a moment and the one with none are each written as JSON and read back
+- **THEN** each reads as the same refusal
+
+### Requirement: The landing answers the recent landings that name results
+
+The landing SHALL answer, for a branch and a moment, each landing commit
+dated after it that a branch or a tag of the repository's remote reaches and
+that names signed results, once each, the newest first, with its revision, its
+date, its results and whether the branch landed it; an empty set where there
+is none. It SHALL answer nothing as last fetched: where the remote does not
+answer, the answer is unreadable in the remote's words (59, 77).
+
+#### Scenario: Two landings, one after the moment
+
+- **WHEN** one landing that names a result is dated before the moment, and another after it
+- **THEN** the answer holds the second alone, with its date and its results
+
+#### Scenario: A landing that names none
+
+- **WHEN** a landing after the moment says that it has no result, and another says nothing of results
+- **THEN** neither is answered
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** the remote stopped answering after the landing last read it
+- **THEN** the answer is unreadable in the remote's words
+
+### Requirement: What cannot be read of a recent landing is answered with it
+
+A recent landing SHALL carry each of its lines that is to name a signed result
+and cannot be read, as written, and whether the line has a form that the
+landing does not know or is plainly broken. One that has such a line and names
+no result SHALL be answered too. One whose date cannot be read SHALL be
+answered with none, after every other. What a revision's landing says, where a
+line of it cannot be read, SHALL carry the results that its other lines name.
+
+#### Scenario: A line beside a result
+
+- **WHEN** a landing after the moment has a line that cannot be read and one that names a result
+- **THEN** it is answered with both
+
+#### Scenario: A landing with no date
+
+- **WHEN** one landing that names a result has a date after the moment, and another has none that can be read
+- **THEN** both are answered, the second last and with no date
+
+### Requirement: A clone that is not whole answers no recent landings
+
+Asked for the recent landings, the landing SHALL refuse where the clone does
+not hold the whole history of every branch and tag of its remote, saying
+what it lacks. No other question of the landing SHALL be refused for it.
+
+#### Scenario: Another question in such a clone
+
+- **WHEN** the landing is asked in a shallow clone whether its branch landed the head, and then for the recent landings
+- **THEN** the first is answered as ever, and the second is refused

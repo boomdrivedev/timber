@@ -176,7 +176,7 @@ an entry another host made while the build's tool is out of reach.
 
 #### Scenario: An output restored with no tool
 
-- **WHEN** a revision's output is made on the second host the rig gives, its entry is rendered on the rig's host, the build's tool is put out of reach, and restore is asked of the output with the build identity the second host reported
+- **WHEN** a revision's output is made on the second host the rig gives, its entry is rendered on the rig's host, the build's tool is put out of reach, and restore is asked of the output with that entry
 - **THEN** the answer names that build identity, a pass and where the output's files are
 
 #### Scenario: A tool that cannot be reached
@@ -186,12 +186,13 @@ an entry another host made while the build's tool is out of reach.
 
 ### Requirement: The landing's contract
 
-The landing's group SHALL hold a landing to 77 and 78. The rig SHALL
-stage a landed revision from each verdict's check, build identity,
-outcome and signer, and the landing SHALL make the envelope, never the
-suite (12, core.8). The rig SHALL say whether its landing records
-verdicts; for one that records none (C.6), verdicts as the landing
-recorded them SHALL be not applicable.
+The landing's group SHALL hold a landing to 77 and 78, and to newest.
+The rig SHALL stage a landed revision from each verdict's check, build
+identity, outcome and signer, and the landing SHALL make the envelope,
+never the suite (12, core.8). The rig SHALL say whether its landing
+records verdicts; for one that records none (C.6), verdicts as the
+landing recorded them SHALL be not applicable. The rig SHALL delete a
+branch it landed on.
 
 #### Scenario: Landed and not landed
 
@@ -212,6 +213,11 @@ recorded them SHALL be not applicable.
 
 - **WHEN** the landing's group runs over a rig that says its landing records no verdicts
 - **THEN** the report names verdicts as the landing recorded them as not applicable, with the rig's reason, every other scenario of the group runs, and the run passes when they do
+
+#### Scenario: Each branch's newest landing
+
+- **WHEN** the rig lands two revisions on its branch and one on a second branch, deletes the second branch, and newest is asked
+- **THEN** the landing answers its branch at the second revision, and not the branch deleted, over every landing
 
 ### Requirement: The signer's contract
 
@@ -1422,12 +1428,13 @@ core.38).
 
 ### Requirement: The store's group lists and removes cache entries
 
-The store group SHALL hold, below its line, scenarios citing 145, 54
-and 100: an entry listed with its push moment between the moments
-before and after it was made; an entry removed, another entry and an
-artifact of the same bytes left; a removal from where the name is not
-refused; and a removal of no entry absent. Every store rig SHALL bind
-its store for a build profile, the registry's for `moon` (rule core.33).
+The store group SHALL hold, below its line, scenarios citing 145, 54 and
+100: an entry listed with its push moment between the moments before and
+after it was made; an entry removed, another entry and an artifact of the
+same bytes left; a removal from where the name is not refused; one of an
+entry pushed again refused; and a removal of no entry absent. Every store
+rig SHALL bind its store for a build profile, the registry's for `moon`
+(rule core.33).
 
 #### Scenario: The group over the fake store
 
@@ -1436,11 +1443,13 @@ its store for a build profile, the registry's for `moon` (rule core.33).
 
 ### Requirement: Prune over the fakes
 
-The core's cache group SHALL hold, below its line, scenarios citing
-145, 22, 34 and 54: an entry past its time removed and one within kept;
-an entry with no moment removed; the keeping time read from the policy
-at the landed revision; and a version published and promoted read back
-whole after its entries are removed.
+The core's cache group SHALL hold, below its line, scenarios citing 145, 22,
+34 and 54: an entry past its time removed and one within kept; one with no
+moment removed; the keeping time read at the landed revision; what a newest
+landing names kept however old, and what a recent one names; nothing removed
+where the newest landings, or one's verdicts, were read as last fetched; and
+a version published and promoted read back whole after its entries are
+removed.
 
 #### Scenario: The cache group over the fakes
 
@@ -2367,6 +2376,21 @@ fake policy and over the policy file; its scenario SHALL cite 136.
 - **WHEN** the rig declares `cache`, following `beta`, applied by the CI service `github-actions` with the setup `proto`; `stage`, following `beta`, applied by the CI service `github-actions` with the setup `mise` and then `proto`; and `prod`, manual and following `stable`, applied by the CI service `github-actions` and naming no setup, at a landed revision
 - **THEN** installations answers `cache` with the setup `proto`, `stage` with the setup `mise` and then `proto`, and `prod` naming no setup
 
+### Requirement: The cache group holds the carry after a move
+
+The core's cache group SHALL hold, over the fakes, scenarios citing 52,
+16 and 58: a publish after a move carrying each entry that a branch's
+newest landing names into the bound store, an entry the bound store
+holds answered held already with the store left not read, an entry
+neither store holds answered not held, and a store left that cannot be
+read, or newest landings or verdicts read as last fetched, ending the
+publish with that answer, no publish recorded.
+
+#### Scenario: The carry over the fakes
+
+- **WHEN** the core's cache group runs over the fakes
+- **THEN** every carry scenario passes, and each names 52 among its clauses
+
 ### Requirement: The landing's group holds the results at a revision
 
 The landing's group SHALL hold every landing to answering checks-at with
@@ -2570,6 +2594,36 @@ and over the policy file.
 - **WHEN** a rig holds one revision that names two signers and a later one that names the second alone
 - **THEN** each revision answers its own signers, and a signer that a claim names is the entry that the claim carries
 
+### Requirement: The landing group holds a landing to the results it names
+
+The landing group SHALL hold a landing that can name signed results to the
+results of a new landing, to the landing after it that says nothing, to
+its reading of a result's bytes, and to its command, which names the
+revision and the check. A rig over a landing that names none SHALL give
+its reason, and the group SHALL answer those scenarios not applicable.
+
+#### Scenario: The fake landing
+
+- **WHEN** the landing group runs over the fake landing
+- **THEN** each of the four scenarios passes
+
+#### Scenario: A plain branch
+
+- **WHEN** the landing group runs over the branch landing
+- **THEN** the four are answered not applicable with the rig's reason
+
+### Requirement: The store group holds a store to its signed results
+
+The store group SHALL hold each store to a signed result that reads back by
+its name, that the listing of cache entries answers under its own name, and
+that is removed as it was listed, and to a cache entry that takes a later
+moment when it is named again where it is.
+
+#### Scenario: The fake store
+
+- **WHEN** the store group runs over the fake store
+- **THEN** the four scenarios pass
+
 ### Requirement: The landing's group holds an ask for checks
 
 The landing's group SHALL hold every landing to answering an ask for
@@ -2741,3 +2795,21 @@ of it cannot be read (`version-proof`).
 
 - **WHEN** the fake store cannot answer the bytes of the head's index
 - **THEN** the version is applied, and the fakes record the unread answer in place of the proof
+
+### Requirement: The landing group holds a landing to its recent landings
+
+The landing group SHALL hold a landing that can name signed results to the
+recent landings: one after the moment asked is answered with its date and
+its results, one before it is not, and one of a deleted branch that another
+branch holds is. A rig over a landing that names none SHALL give its reason,
+and the group SHALL answer the scenario not applicable.
+
+#### Scenario: The fake landing
+
+- **WHEN** the landing group runs over the fake landing
+- **THEN** the scenario passes
+
+#### Scenario: A plain branch
+
+- **WHEN** the landing group runs over the branch landing
+- **THEN** the scenario is answered not applicable with the rig's reason

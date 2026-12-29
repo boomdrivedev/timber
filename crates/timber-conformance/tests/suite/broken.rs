@@ -62,9 +62,9 @@ impl Store for NeverHeldAlready {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.inner.remove_cache_entry(build, at)
+        self.inner.remove_cache_entry(build, listed)
     }
 }
 
@@ -117,7 +117,11 @@ impl StoreRig for NeverHeldAlreadyRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.store.inner.contents().now()
+    }
+
+    fn later(&self) {
+        self.store.inner.clock(self.now() + 1);
     }
 }
 
@@ -173,6 +177,7 @@ fn a_store_holding_other_bytes_under_a_digest_fails_naming_what_it_read() {
             "the same bytes put twice",
             "bytes read back",
             "an upstream name at an artifact",
+            "a signed result read back by its name",
         ],
     );
     for words in [

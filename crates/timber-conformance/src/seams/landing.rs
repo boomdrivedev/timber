@@ -1,6 +1,7 @@
 //! The landing's group: whether a branch landed a revision, the verdicts
-//! the landing recorded for it, the results recorded at it, and what it
-//! answers to an ask for checks there. The rig stages what a landing
+//! the landing recorded for it, the results recorded at it, what it
+//! answers to an ask for checks there, and each branch's newest landing.
+//! The rig stages what a landing
 //! records of each verdict, and the landing makes the rest: the signed
 //! claim is the landing's to make and timber's only to carry, so the suite
 //! makes none (timber-signs-only-what-its-own-party-observed). A landing
@@ -9,8 +10,9 @@
 //! not answer.
 
 use timber_seams::{
-    AskState, AskedCheck, Branch, BuildId, Check, Landing, Outcome, Read, Revision, Seam,
-    SeamError, SignerId, Verdict, Why, IN_TOTO,
+    AskState, AskedCheck, Branch, BuildId, Check, Digest, LandedResult, LandedResults, Landing,
+    NewestLanding, Outcome, RanCheck, Read, RecentLanding, Revision, Seam, SeamError, SignerId,
+    Verdict, Why, IN_TOTO,
 };
 
 use crate::seams::unreadable;
@@ -49,6 +51,16 @@ pub trait LandingRig: Rig {
     /// verdicts only where the rig records them.
     fn landed(&self, verdicts: &[Recorded]) -> Revision;
 
+    /// A new revision that `branch`, another than [`LandingRig::branch`],
+    /// has landed, the landing recording `verdicts` for it as
+    /// [`LandingRig::landed`] does; the branch made where the repository
+    /// does not hold it yet.
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision;
+
+    /// `branch` deleted from the repository the landing reads, the
+    /// remote's where it reads one, whatever the landing recorded of it.
+    fn delete(&self, branch: &Branch);
+
     /// `results` recorded at `revision`, one the branch has landed, as the
     /// landing records a check's run at a landed revision. The suite asks
     /// it only where the rig records verdicts.
@@ -71,6 +83,36 @@ pub trait LandingRig: Rig {
     /// line; or why the rig's landing names none, as a plain branch's does
     /// (the-policy-is-read-from-a-landed-revision).
     fn judged(&self) -> Result<(Revision, Revision), &'static str>;
+
+    /// A new revision that the branch has landed by `results`, which its
+    /// landing names; or why the rig's landing names no signed result, as a
+    /// plain branch's does.
+    fn landed_by(&self, results: &[LandedResult]) -> Result<Revision, &'static str>;
+
+    /// A new revision that `branch`, made where the repository does not hold it
+    /// yet, has landed by `results`, its landing dated `at`, in seconds since the
+    /// Unix epoch; or the reason of [`LandingRig::landed_by`].
+    fn landed_at(
+        &self,
+        branch: &Branch,
+        at: u64,
+        results: &[LandedResult],
+    ) -> Result<Revision, &'static str>;
+
+    /// [`LandingRig::branch`] lands `branch`, whose newest landing is
+    /// `landed`, so that it reaches each landing of `branch` from here on.
+    fn lands(&self, branch: &Branch, landed: &Revision);
+
+    /// A new revision that the branch has landed, whose landing says nothing
+    /// of signed results.
+    fn landed_silent(&self) -> Revision {
+        self.landed(&[])
+    }
+
+    /// The bytes of a signed result of a run of `checks` on `system`, as the
+    /// landing's signer writes them; or the reason of
+    /// [`LandingRig::landed_by`].
+    fn signed_result(&self, system: &str, checks: &[RanCheck]) -> Result<Vec<u8>, &'static str>;
 
     /// A revision the branch has not landed.
     fn not_landed(&self) -> Revision;
@@ -130,6 +172,12 @@ pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
             run: a_landing_read_as_last_fetched,
         },
         Scenario {
+            name: "each branch's newest landing",
+            plays: None,
+            cites: &[77, 145],
+            run: each_branchs_newest_landing,
+        },
+        Scenario {
             name: "results recorded at a revision",
             plays: None,
             cites: &[78, 104],
@@ -152,6 +200,36 @@ pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
             plays: None,
             cites: &[77],
             run: the_judging_revision_as_the_landing_named_it,
+        },
+        Scenario {
+            name: "the signed results a landing names",
+            plays: None,
+            cites: &[77, 78],
+            run: the_signed_results_a_landing_names,
+        },
+        Scenario {
+            name: "the recent landings that name results",
+            plays: None,
+            cites: &[59, 77],
+            run: the_recent_landings_that_name_results,
+        },
+        Scenario {
+            name: "a landing that says nothing after one that names its results",
+            plays: None,
+            cites: &[77, 78],
+            run: a_landing_that_says_nothing_after_one_that_names_its_results,
+        },
+        Scenario {
+            name: "a signed result read from its bytes",
+            plays: None,
+            cites: &[78],
+            run: a_signed_result_read_from_its_bytes,
+        },
+        Scenario {
+            name: "the command that makes a result again",
+            plays: None,
+            cites: &[78],
+            run: the_command_that_makes_a_result_again,
         },
         Scenario {
             name: "checks asked for at a revision",
@@ -409,6 +487,56 @@ fn a_landing_read_as_last_fetched(rig: &dyn LandingRig) {
     );
 }
 
+/// The rig lands two revisions on its branch and one on `bolt/x`, then
+/// deletes `bolt/x`: newest answers its branch at the second revision,
+/// read from the landing, and not the branch deleted, each branch it
+/// answers once and by name (77,
+/// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+fn each_branchs_newest_landing(rig: &dyn LandingRig) {
+    let branch = rig.branch();
+    let bolt = Branch::new("bolt/x");
+    let first = rig.landed(&[]);
+    let second = rig.landed(&[]);
+    let on_the_bolt = rig.landed_on(&bolt, &[]);
+    assert!(
+        ok(
+            rig.landing().landed(&bolt, &on_the_bolt),
+            "landed on a bolt"
+        )
+        .landed,
+        "{bolt} has not landed {on_the_bolt}, which it landed"
+    );
+    rig.delete(&bolt);
+    let newest = ok(rig.landing().newest(), "newest");
+    assert_eq!(
+        newest.read,
+        Read::Source,
+        "a landing that answers said it read a copy"
+    );
+    let names: Vec<&Branch> = newest.landings.iter().map(|l| &l.branch).collect();
+    let mut ordered = names.clone();
+    ordered.sort();
+    ordered.dedup();
+    assert_eq!(
+        names, ordered,
+        "newest answered its branches out of order or twice: {newest:?}"
+    );
+    assert!(
+        newest.landings.contains(&NewestLanding {
+            branch: branch.clone(),
+            revision: second.clone(),
+        }),
+        "newest did not answer {branch} at {second}, its newest landing: {newest:?}"
+    );
+    assert!(
+        !newest
+            .landings
+            .iter()
+            .any(|l| l.branch == bolt || l.revision == first),
+        "newest answered {bolt}, deleted, or {first}, landed before {second}: {newest:?}"
+    );
+}
+
 /// A result of `check` on the build `site@4f2a9c1`, by `signer`.
 fn result(check: &str, outcome: Outcome, signer: &str) -> Recorded {
     Recorded {
@@ -606,5 +734,123 @@ fn the_judging_revision_as_the_landing_named_it(rig: &dyn LandingRig) {
     if rig.reads_a_remote() {
         rig.unreachable();
         named("landed, the landing unreachable");
+    }
+}
+
+/// What a rig gives, or the scenario answered not applicable for its reason.
+fn given<T>(answer: Result<T, &'static str>) -> T {
+    answer.unwrap_or_else(|why| not_applicable(why))
+}
+
+/// Two results of one check, on two systems.
+fn two_results() -> [LandedResult; 2] {
+    ["darwin-arm64", "linux-x64"].map(|system| LandedResult {
+        check: Check::new("cli:build"),
+        system: system.into(),
+        digest: Digest::of(system.as_bytes()),
+    })
+}
+
+/// A landing answers the results that it names, and an empty list where it
+/// says that it has none.
+fn the_signed_results_a_landing_names(rig: &dyn LandingRig) {
+    let results = two_results();
+    let landed = given(rig.landed_by(&results));
+    let none = given(rig.landed_by(&[]));
+    for (revision, named) in [(&landed, results.to_vec()), (&none, vec![])] {
+        assert_eq!(
+            ok(rig.landing().results_of(revision, None), "results-of"),
+            LandedResults::Named(named),
+            "{revision} was answered other results than its landing names"
+        );
+    }
+}
+
+/// The landings dated after a moment that name results are answered newest
+/// first, each with its date and its results: one of a deleted branch that
+/// the rig's own branch landed among them, and none dated at or before the
+/// moment, none that names no result.
+fn the_recent_landings_that_name_results(rig: &dyn LandingRig) {
+    const SINCE: u64 = 1_790_000_000;
+    let (branch, bolt) = (rig.branch(), Branch::new("bolt/x"));
+    let results = two_results();
+    let land = |on: &Branch, at: u64, results: &[LandedResult]| RecentLanding {
+        revision: given(rig.landed_at(on, at, results)),
+        at: Some(at),
+        of_branch: on == &branch,
+        results: results.to_vec(),
+        unread: vec![],
+    };
+    land(&branch, SINCE, &results);
+    let on_the_bolt = land(&bolt, SINCE + 1, &results[..1]);
+    rig.lands(&bolt, &on_the_bolt.revision);
+    rig.delete(&bolt);
+    let last = land(&branch, SINCE + 2, &results);
+    land(&branch, SINCE + 3, &[]);
+    let asked = |since| ok(rig.landing().naming_since(&branch, since), "naming-since");
+    assert_eq!(asked(SINCE), [last, on_the_bolt]);
+    assert_eq!(asked(SINCE + 2), [], "a landing at the moment was answered");
+}
+
+/// A landing that says nothing is told from one that names no result: it
+/// answers the newest landing before it that names any, or that none does.
+fn a_landing_that_says_nothing_after_one_that_names_its_results(rig: &dyn LandingRig) {
+    let before = rig.landed_silent();
+    let earlier = given(rig.landed_by(&two_results()));
+    let silent = [rig.landed_silent(), rig.landed_silent()];
+    let of = |revision| ok(rig.landing().results_of(revision, None), "results-of");
+    assert_eq!(of(&before), LandedResults::Before);
+    for revision in &silent {
+        assert_eq!(
+            of(revision),
+            LandedResults::Silent {
+                earlier: earlier.clone()
+            },
+            "{revision} says nothing, and {earlier} is the newest before it that does"
+        );
+    }
+}
+
+/// A signed result reads back from its bytes alone: its system, and each
+/// check that ran with its build, its outcome and its files. Bytes that are
+/// no signed result are unreadable.
+fn a_signed_result_read_from_its_bytes(rig: &dyn LandingRig) {
+    let ran = |check: &str, outcome, files: &[&[u8]]| RanCheck {
+        check: Check::new(check),
+        build: BuildId::new(Digest::of(check.as_bytes()).hex()),
+        outcome,
+        files: files.iter().map(|bytes| Digest::of(bytes)).collect(),
+    };
+    let checks = [
+        ran("cli:build", Outcome::Pass, &[b"an archive"]),
+        ran("cli:lint", Outcome::Fail, &[]),
+    ];
+    let bytes = given(rig.signed_result("linux-x64", &checks));
+    let read = ok(rig.landing().read_result(&bytes), "read-result");
+    assert_eq!(read.system, "linux-x64");
+    assert_eq!(read.checks, checks);
+    assert_eq!(read.envelope.payload_type, IN_TOTO);
+    assert!(
+        !read.envelope.signatures.is_empty(),
+        "the result was read with no signature"
+    );
+    let answer = rig.landing().read_result(b"no signed result");
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(u)) if u.source.seam == Seam::Landing),
+        "bytes that are no signed result answered {answer:?}"
+    );
+}
+
+/// The command that makes a result again names the revision and the check.
+fn the_command_that_makes_a_result_again(rig: &dyn LandingRig) {
+    let results = two_results();
+    let landed = given(rig.landed_by(&results));
+    let check = &results[0].check;
+    let command = ok(rig.landing().again(&rig.branch(), &landed, check), "again");
+    for named in [landed.as_str(), check.as_str()] {
+        assert!(
+            command.contains(named),
+            "\"{command}\" does not name {named}"
+        );
     }
 }

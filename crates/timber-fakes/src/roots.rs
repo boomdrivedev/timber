@@ -103,11 +103,11 @@ impl Roots for FakeRoots {
         })
     }
 
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+    fn left(&self, from: &RepositoryName, to: &RepositoryName) -> SeamResult<RootLeft> {
         let mut found = None;
         self.ask(
             RootsOp::Left,
-            json!({ "from": from }),
+            json!({ "from": from, "to": to }),
             format!("root left {from}"),
             |s, source| match s.left.get(&from.lowercased()) {
                 Some(pair) => {

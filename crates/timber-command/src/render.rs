@@ -69,7 +69,7 @@ pub fn kept(out: &mut dyn Write, keeping: &Keeping) -> io::Result<()> {
 /// `seconds` as a whole number and the largest of `d`, `h`, `m` and `s`
 /// that holds it whole, and no time as `0s`; never as weeks, so `30d` and
 /// `7d` are shown in one unit.
-fn length_of_time(seconds: u64) -> String {
+pub(crate) fn length_of_time(seconds: u64) -> String {
     let (unit, of_unit) = [('d', 86_400), ('h', 3_600), ('m', 60)]
         .into_iter()
         .find(|(_, of_unit)| seconds > 0 && seconds.is_multiple_of(*of_unit))

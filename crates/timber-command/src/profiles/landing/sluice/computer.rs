@@ -500,6 +500,32 @@ fn of_one_computer(studio: &Computer) -> String {
     )
 }
 
+/// The archive as a run on `studio` pushed it, its result signed by the
+/// computer's key as `name`, and `world`'s landed head naming that result.
+fn archive_named(world: &FakeWorld, studio: &Computer, name: &str) {
+    let head = &world.head;
+    let key = Digest::of(b"the archive's inputs").hex().to_string();
+    let store = &world.fakes.store;
+    let archive = store.put_bytes(b"the archive").unwrap().digest;
+    let entry = cache_name_at(&BuildId::new(key.as_str()), &archive);
+    store.name(&entry, &archive, None).unwrap();
+    let result = json!({
+        "check": ARCHIVE.1,
+        "key": key,
+        "outcome": "pass",
+        "files": { format!("{key}.tar.gz"): archive.hex() },
+    });
+    let record = studio.record(name, RESULT_NAMESPACE, head.as_str(), &[result]);
+    let verdicts = records::verdicts("origin", head.as_str(), &[record], || {
+        panic!("no result was replayed")
+    })
+    .unwrap();
+    let [verdict] = <[Verdict; 1]>::try_from(verdicts).unwrap();
+    world.names_result(head, &verdict);
+    world.fakes.landing.verdict(head, verdict);
+    world.outputs(head, &[(ARCHIVE.0, Outcome::Pass)]);
+}
+
 /// One computer, and no forge: `studio`'s key signs the result that the
 /// landing commit names, the provenance of the file that this result pushed,
 /// and `beta`'s move to the version, and an apply that knows the key by the
@@ -514,27 +540,7 @@ fn one_computer_builds_moves_and_applies_a_version() {
     world.fakes.policy.makers(&[]);
     let head = &world.head;
 
-    // The check's run pushed the archive, and the landing names its result.
-    let key = Digest::of(b"the archive's inputs").hex().to_string();
-    let store = &world.fakes.store;
-    let archive = store.put_bytes(b"the archive").unwrap().digest;
-    let entry = cache_name_at(&BuildId::new(key.as_str()), &archive);
-    store.name(&entry, &archive, None).unwrap();
-    let result = json!({
-        "check": ARCHIVE.1,
-        "key": key,
-        "outcome": "pass",
-        "files": { format!("{key}.tar.gz"): archive.hex() },
-    });
-    let record = studio.record(STUDIO, RESULT_NAMESPACE, head.as_str(), &[result]);
-    let verdicts = records::verdicts("origin", head.as_str(), &[record], || {
-        panic!("no result was replayed")
-    })
-    .unwrap();
-    let [verdict] = <[Verdict; 1]>::try_from(verdicts).unwrap();
-    world.names_result(head, &verdict);
-    world.fakes.landing.verdict(head, verdict);
-    world.outputs(head, &[(ARCHIVE.0, Outcome::Pass)]);
+    archive_named(&world, &studio, STUDIO);
 
     // The one signer bound is the computer's own key.
     let signer = SignerId::new(STUDIO);
@@ -584,4 +590,32 @@ fn one_computer_builds_moves_and_applies_a_version() {
     assert_eq!((applied.version, applied.index), (version, index));
     assert_eq!((applied.asker, applied.signer), (Asker::Ci, signer));
     assert_eq!(applied.member, None);
+}
+
+/// A signature's name is covered by no signature, so a result that a listed
+/// key signed under another's name is refused naming both.
+#[test]
+fn a_result_signed_under_another_signers_name_is_refused() {
+    let studio = Computer::new();
+    let world = under(&of_one_computer(&studio));
+    world.fakes.policy.makers(&[]);
+    archive_named(&world, &studio, "box");
+    let dir = tempfile::tempdir().unwrap();
+    let signer = SignerId::new(STUDIO);
+    let mut seams = world.seams();
+    seams.signers = vec![Box::new(HostKey::new(
+        signer.clone(),
+        studio.kept(dir.path()),
+    ))];
+    let ask = Ask {
+        signer,
+        ..world.ask(&world.head)
+    };
+    let mut answered = publish(&seams, &world.history(), &ask).unwrap().components;
+    let Err(not @ SeamError::Refused(_)) = answered.remove(0).1 else {
+        panic!("a result under another signer's name was taken")
+    };
+    let words = not.to_string();
+    let why = "its signature names the signer box, and studio made it";
+    assert!(words.contains(why), "{words}");
 }

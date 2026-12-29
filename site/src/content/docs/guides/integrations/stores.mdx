@@ -72,6 +72,7 @@ does. An index with no such annotation says nothing, which is not a no.
 | Amazon ECR | C.1, an OCI registry | over the distribution protocol, under one root the host names; the credential from ECR's helper; proven by hand, outside the gate, by a push on 2026-10-25, and removing cache entries on 2026-11-19 | built |
 | GitHub Container Registry | C.1 | the same, under the owner's packages, each made on its first push, private; attestations listed by the referrers tag; cache entries removed through GitHub's API; proven by hand, outside the gate, on 2026-11-17, under a root per repository on 2026-11-18, carrying a moved repository's history on 2026-11-18, and removing cache entries on 2026-11-19 | built |
 | Harbor | C.1 | the same, in a project of the operator's | designed |
+| the cloud's registry | C.1 | the same, `registry.timber.dev`, kept by the cloud for an account, under the account's and the drive's paths; a job signs in as itself, with its identity token for the cloud's origin; to be proven by hand on the test copy, outside the gate, by `moon run command:sign-in-hosted-registry` | built |
 | zot | C.1 | the same, on a host or on object storage, attestations listed by its referrers API; proven in the gate | built |
 | the reference distribution | C.1 | the same, the smallest registry, with no referrers API, so attestations are listed by the referrers tag; proven in the gate | built |
 | an OCI layout on disk | C.2, an OCI image layout | a directory, every operation a file write under the digest's path; an artifact is an OCI manifest, an attestation an entry of `index.json` annotated with its subject, and a name an entry with a ref name, moved only from where it is | built |
@@ -99,6 +100,11 @@ record 0040):
 - **Cache entries**, `<root>/<owner>/<name>/cache/<build>`, one per build
   profile: the build identity is the tag. A push puts its bytes there
   and asks nothing of the repository's own.
+- **Signed results**, `<root>/<owner>/<name>/cache/runs`, whatever the
+  build profile: the tag is `sha256-` and the hash of the result's bytes.
+  A push of a run's folder puts the run's signed result there last, and a
+  publish finds it by the hash that the landing commit names. No build
+  profile is named `runs`.
 - **An artifact's name**, `<root>/artifact/<ecosystem>/<name>`, one
   space for the whole store and under no repository's own: the version
   is its tag, so a name's versions are its tag list, its index's
@@ -182,7 +188,10 @@ names, reached when the registry asks for one and kept nowhere (64). A
 read asks the registry's token service for the scope its challenge
 names, a delete for pulling and deleting in its repository, and any
 other write for pulling and pushing its repository, whatever the
-challenge names. Bytes a registry answers held and will not serve, as
+challenge names. A file over 64 MiB goes to every registry in parts of
+64 MiB or less, each part a request of its own through the upload,
+naming its byte range, and a last request naming the file's digest; a
+file of 64 MiB or less goes in one request. Bytes a registry answers held and will not serve, as
 GitHub's registry does in a package that holds no manifest yet, are
 unreadable in the registry's words, never absent (59).
 
@@ -230,8 +239,8 @@ repository.
 
 An account names one registry for all its drives, and each drive
 publishes under its own path in it. In a GitHub Actions job, every
-drive but `local` is an account's: publish, rebuild, push,
-`push --left` and prune reach the drive's store before anything else,
+drive but `local` is an account's: publish, rebuild, each form of push
+and prune reach the drive's store before anything else,
 trading the job's identity for the drive's sync token, and bind the
 registry the cloud's answer to that trade names. The answer names the
 account's registry, `name`, such as `ghcr.io/acme-inc`, the drive's
@@ -239,18 +248,88 @@ account's registry, `name`, such as `ghcr.io/acme-inc`, the drive's
 own, `hosted`. Each command binds `<name>/<path>`, such as
 `ghcr.io/acme-inc/shop`, whatever `hosted` says, as `[store] registry`
 binds a registry, for the checkout's repository, and never reads the
-file's `[store]`. Where the account names no registry, each of them is
+file's `[store]`. Where `hosted` is true, every registry the job's
+binding opens at that registry's host, the one it binds and each one a
+version's record names there, signs in as the job: at each challenge it
+asks the job's identity token for the cloud's origin, `TIMBER_CLOUD`'s
+or `https://app.timber.dev`, and sends it as the refresh token only to
+the cloud's token service, a token service at that origin. A challenge
+that names a token service anywhere else is refused, naming it and the
+cloud's origin, and nothing is sent. It reads no Docker configuration
+for that host, so a password a job's step wrote for it is never sent.
+Every other host's credential is its Docker configuration's, as on any
+host. Where the account names no registry, each of them is
 refused naming the drive and the account's setting, a refused publish
 recorded, and nothing is built or written. Where the cloud's answer
 names none, or names a registry in another form, each is unreadable
-naming the cloud, and the value where it named one. An attached host's
-sign-in names no registry yet, so outside a job these commands are
-unreadable for an account's drive, naming it and the host's sign-in,
-and nothing is opened.
+naming the cloud, and the value where it named one.
 
-timber reads no registry variable: no setting of the process names a
-store, `TIMBER_REGISTRY` among them. A job's registry is its trade's
-answer alone. sync and the serving process read names other
+On an attached host, outside a job, these commands bind the registry that
+the cloud names with the sync token of the drive's store. They ask the
+host's serving process, which holds that store, and start it where it does
+not run. At the cloud's own registry the host signs in with its key: at
+each challenge the serving process gives a new registry statement, signed
+with the host's key for the cloud's origin and good for 300 seconds, and
+the command sends it only to the cloud's token service. No Docker
+configuration is read for that host, and the key never leaves the serving
+process. Where the key cannot be read, the command is unreadable in those
+words and sends nothing. The serving process signs for one
+cloud alone, `https://app.timber.dev`. A process that a command starts takes
+no `TIMBER_CLOUD` from it. To sign in to another cloud, end the process that
+runs, and start `timber serve` yourself with `TIMBER_CLOUD` set to that
+cloud's address. A command speaks to a serving process of its own user
+alone. Where a `host.toml` cannot be read, and no other
+names the drive, the command is unreadable naming that file, and nothing is
+pushed.
+
+A host's push writes to the cloud's own registry alone. Where the account
+names another one, each form of push is refused naming it, before it is
+reached and with no Docker configuration read. publish, rebuild and prune
+bind it, with the host's own login of that registry.
+
+A pool's run gives its push the registry. `timber push <folder>` reads its
+address, `<host>/<root>`, in `SLUICE_REGISTRY`, and its credential in the
+Docker configuration in the folder that `DOCKER_CONFIG` names, by the
+registry's host. It takes the login that the folder's `config.json` holds,
+and runs no credential helper; with none there it is refused, and sends
+nothing. The folder is an absolute path outside the checkout, and its
+`config.json` a plain file and no symlink; any other is refused by name,
+before it is read. One `identitytoken` there serves each repository that the
+push writes. The push then makes no trade, asks for no identity token and
+reads no `[store]`. An address of another form is unreadable, naming the
+variable and the address. In a job, a variable that is set and empty is
+refused, naming it, and nothing is sent. Where it is not set, or is empty
+outside a job, the push binds as `push --left` does. A computer that is attached to an account
+binds no run's registry, whatever the drive: outside a job the variable is
+ignored, and in a job the push is refused by name, whether or not the
+variable is set, with no identity token asked and nothing sent.
+
+A job's other tools, docker among them, sign in to the cloud's registry
+through `docker-credential-timber`, the credential helper that ships
+beside `timber` in each release archive and in the flake's package. A
+Docker configuration names it for the registry's host:
+
+```json
+{"credHelpers": {"registry.timber.dev": "timber"}}
+```
+
+In a GitHub Actions job, its `get` answers the address it is given as
+`ServerURL`, `<token>` as `Username`, and, as `Secret`, the job's
+identity token, asked at that moment for the cloud's origin,
+`TIMBER_CLOUD`'s or `https://app.timber.dev`, and written nowhere.
+Outside a job, and in a job that gives no token URL or bearer, as a job
+without the `id-token: write` permission gives none, it answers
+`credentials not found in native keychain`, as Docker's helpers answer
+no credential, names why on its standard error, asks nothing, and exits
+1. Where the cloud's address is no origin, or the token cannot be had,
+it exits 1 naming `TIMBER_CLOUD` or the token URL's answer, and answers
+no credential. It keeps none: `store` and `erase` write nothing and exit
+1, `list` answers `{}`, and `version` names the version, the tree and
+the build that `timber --version` names.
+
+No other command reads a registry variable, and `TIMBER_REGISTRY` names
+nothing. But for a pool's push of a folder, a job's registry is its
+trade's answer alone. sync and the serving process read names other
 repositories' versions carry, which no record of the drive names, so
 they bind the file's `[store]`, or the given layout, whatever the
 drive.
@@ -285,6 +364,23 @@ installation's report, and the channel's name, moved in the store of the
 version it moves to. Where that store takes no write, its refusal,
 naming it, is the answer, and nothing is written to another.
 
+A move of the drive's store carries its cache entries and no version.
+The first publish whose store is another than the one the drive's
+newest publish record names carries each cache entry that a passing
+verdict of a branch's newest landing names, on main or on a bolt, from
+the store that record names into the store it binds, before it builds
+anything. An entry the bound store holds already is not read again, and
+one the store left does not hold is named in the answer and carried
+nowhere. A landing whose commit names signed results is passed over: its
+own publish copies each result, with its files, from a root that the
+repository left. Keep the store left readable, with its credential at hand,
+until that publish has run: where it cannot be read, the publish ends
+with its answer, records no publish, and the next publish carries
+again. So does a publish whose landing's remote does not answer: a list
+of landings as last fetched may lack a branch that landed since. The
+publish's text says `carried the cache from <from> to <to>` with how
+many entries it carried and found held already (52).
+
 ## Keeping cache entries
 
 A repository's cache entries are kept for as long as its policy says,
@@ -292,32 +388,89 @@ thirty days from their push unless its `.config/timber.toml` writes
 `[cache] expire_after`, a [length of
 time](/guides/self-hosting/#removing-old-cache-entries) such as `"14d"`,
 read at a landed revision; `timber policy` shows the time in force (145). `timber prune`
-lists the store's cache entries and removes each one pushed longer ago,
-at the digest it was listed at, and keeps every other; it removes
+lists the store's cache entries, the builds' and the signed results in
+`cache/runs`, and removes each one pushed longer ago that no landing
+below names; it removes
 nothing but cache entries, and no version a move reached (54), the
 record of claimed versions (22) or the promotion chains (34). timber never starts
 it: a scheduled workflow of the repository's own runs it (see
 [self-hosting](/guides/self-hosting/)). A build whose entry is
 gone builds again (54).
 
+Prune keeps what two kinds of landing name, however old it is:
+
+- **Each branch's newest landing**, on main or on a bolt. A bolt held
+  longer than the keeping time keeps its entries for as long as it lives.
+- **Each landing within the keeping time**, by the date of its landing
+  commit, that a branch or a tag still reaches. A bolt that landed on main
+  and was deleted is among them.
+
+A landing whose commit names signed results names each of them, and every
+file that one holds, of whatever check. A newest landing from before the
+first such commit names each entry that a passing verdict of it names. A
+signed result that no such landing names goes at its own time, and so does
+each of its files.
+
+Each line of a landing counts on its own, so a line that cannot be read
+leaves what the others name. On a landing of the branch that you prune,
+within the keeping time, prune says the line. A plainly broken one names
+nothing. One in a form that this timber does not know, as a newer sluice may
+write, can name any result, so prune then removes no signed result; a newer
+timber that knows the form does. In that branch's newest landing, either one
+stops the prune, as does a newest landing that says nothing of its results
+after one that does. On another branch nothing that a landing says stops the
+prune, and what it can still name stays.
+
+Prune asks the landing for all of this, and reads the named results,
+before it lists an entry. Where it cannot read them, or the landing's
+remote does not answer, it removes nothing, and answers with the remote's
+words. Run it again once the remote answers. It also refuses a clone that
+does not hold every branch whole (see
+[landings](/guides/integrations/landings/)).
+
+Right before each removal prune reads the entry again. One that was pushed
+again since the listing stays, with its new date.
+
+A result that a landing names and the store lacks is a lost result. Prune
+says it, since the files that it named are not known, and goes on; a release
+of that landing is refused whatever prune does. The text has a line for each
+of these, and `--json` carries the same (145):
+
+| line | why |
+|---|---|
+| `<build> kept, named by the newest landing of <branches>` | a branch's newest landing names it |
+| `<build> kept, named by the landing <commit>` | only a landing within the keeping time names it |
+| `<build> kept, pushed again <moment>` | it was pushed again since it was listed |
+| `<build> kept, since a line of the landing <commit> may name it` | it is a signed result past its time, and the landing has a line in a form that this timber does not know |
+| `<check>@<system>'s signed result <hash>, named by the landing <commit>, is not in the store` | the result is lost |
+| `the landing <commit> has the line "<line>", in a form that this timber does not know, so no signed result is removed` | the line may name any result |
+| `the landing <commit> has the line "<line>", which cannot be read and names no signed result` | the line is broken |
+
+None of them changes the exit.
+
 Each member says when an entry was pushed and removes one its own way
 (record 0045, beside records 0040 to 0042):
 
 - **A registry** reads the moment from the entry's cache manifest, and
   removes the entry by deleting that manifest by its digest in the
-  build profile's cache repository, through the distribution protocol's
+  build profile's cache repository, or in `cache/runs` for a signed
+  result, through the distribution protocol's
   delete, as ECR, zot and the reference distribution take it. The
   delete takes every tag at the manifest, and each name has a manifest
-  of its own, so the entry's name alone goes. Nothing outside the cache
-  repository, and no untagged manifest, is deleted (record 0039), and a
+  of its own, so the entry's name alone goes. A tag of `cache/runs` that is
+  no signed result's is answered unreadable, and stays. Nothing outside
+  those two repositories, and no untagged manifest, is deleted (record 0039), and a
   removal reads no mark of a root left.
 - **GitHub's registry** documents no delete through the distribution
   protocol, so there the entry's cache manifest is deleted through
   GitHub's REST API: the package version named by the manifest's digest,
-  in the cache repository's package of the root's namespace, with the
+  in that repository's package of the root's namespace, with the
   token the host's Docker sign-in for `ghcr.io` holds.
 - **The layout** reads the moment its index entry was stamped with when
   the name was made, and removes the entry from `index.json`.
+
+A push of bytes that the store holds already names them again, so their
+keeping time starts again.
 
 An entry pushed before cache manifests named their moment lists with
 none, and is removed at the first prune. A removed entry's bytes are the

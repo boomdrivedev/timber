@@ -122,8 +122,13 @@ require = [
 ]
 ```
 
+`timber check` refuses a verdict in `[acceptance]` of a check that makes
+no output, such as a lint: a landing names no signed result of it, so no
+release carries it.
+
 **`[cache]`.** `expire_after`, how long cache entries are kept from their
 push, a whole number and one of `s`, `m`, `h`, `d` and `w`, given `"30d"`.
+`timber check` refuses less than `"14d"`.
 
 **`[channels.<component>.<name>]`.** A channel of a component, or
 `[channels.<name>]` where no component is declared. timber gives each
@@ -329,6 +334,19 @@ where it is not
 4. Require `#check-timber` in each gate of the merge queue in the same
    change as the task. sluice lands no tree whose gate requires a check
    that no task gives (`a-gate-never-passes-on-a-check-that-nothing-gives`).
+5. End each run of the merge queue with the push of its cache entries.
+   Write into `.config/sluice.toml`, as it stands, on every machine and in
+   every pool:
+
+   ```toml
+   [cache]
+   push = "timber push {folder}"
+   ```
+
+   sluice hands it the files that the run's passed checks made, and signs
+   a pass only after it exits 0
+   (`a-run-ends-with-the-push-of-its-cache-entries`). Write no `[tests]`
+   command that fetches the branch and pushes after a landing.
 
 In moon, with timber pinned by devenv:
 
@@ -390,6 +408,14 @@ Each rule of a release that the check refuses, with its claim
   (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 - `[acceptance]` requires provenance, and the verdict of each output's own
   task (`the-policy-names-the-artifacts-each-claim-is-asked-of`).
+- No `require` has a `verdict` of a check that makes no file, one whose task
+  declares no `outputs`: take the line out, since the merge queue judges the
+  check before the landing
+  (`timber-carries-sluices-signed-results-into-its-store`). A publish and a
+  channel's move refuse it too. A channel requires a check that runs after
+  the release by an entry of the kind `check`.
+- `[cache]` keeps entries for at least 14 days, or writes no `expire_after`
+  (`prune-removes-each-cache-entry-once-its-keeping-time-has-passed`).
 - A workflow signer of provenance or promotions is `timber.yml`, one of
   verdicts is the workflow that a pool signs as, and a ref is
   `refs/heads/main` (`timber-signs-in-a-ci-job-by-its-workflow-identity`).
@@ -404,7 +430,8 @@ say so when asked, and look at each by hand:
 
 - that the runner has the task that `[build.outputs]` names;
 - that a component's paths hold every file its outputs are built from;
-- that each run of the merge queue ends with `timber push --left`.
+- that each run of the merge queue ends with the push that
+  `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`.
 
 `timber apply` judges no rule of a release.
 

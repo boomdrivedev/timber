@@ -5,14 +5,16 @@
 //! process keeps, and its answer, one line each (residents-speak-json-lines-over-a-unix-socket,
 //! timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers).
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use timber_core::given::GivenHead;
 use timber_seams::domain::KeyLine;
 use timber_seams::keys::Place;
 use timber_seams::{
-    ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName,
-    SeamResult,
+    ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName, Seam,
+    SeamError, SeamResult, Source,
 };
 
 use super::live::LiveDriveStore;
@@ -66,7 +68,11 @@ pub const SOCKET: &str = "drive-store.sock";
 /// command of an earlier version can read. Version 16 takes each output and
 /// the notes of a publish, the rules for agents' acts of a policy's
 /// installation, and the channels that a signed policy moves, which a
-/// serving process of version 15 or before would take and drop.
+/// serving process of version 15 or before would take and drop. Version 17
+/// takes the asks `registry` and `registry_statement`, which a serving process
+/// of version 16 or before cannot read
+/// (timber-binds-the-registry-of-the-checkouts-drive,
+/// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
@@ -75,7 +81,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 16;
+pub const PROTOCOL: u32 = 17;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -159,7 +165,8 @@ impl Ends {
     }
 }
 
-/// One of the drive store's operations.
+/// One of the drive store's operations, or an ask of what the drive's
+/// attachment gives.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Ask {
@@ -199,6 +206,21 @@ pub enum Ask {
     Roots {
         sizes: Vec<u64>,
     },
+    /// The drive's registry, as the cloud names it with the store's sync
+    /// token, or none where it names none.
+    Registry,
+    /// The statement that signs the host in to the cloud's registry at
+    /// `origin`, a credential, which the serving process answers itself.
+    RegistryStatement {
+        origin: String,
+    },
+}
+
+impl Ask {
+    /// Whether the answer is a credential, which no word of timber's holds.
+    pub fn answers_a_credential(&self) -> bool {
+        matches!(self, Ask::RegistryStatement { .. })
+    }
 }
 
 /// One line an asker writes: the drive whose store it asks, the
@@ -360,13 +382,31 @@ impl Line {
 }
 
 /// One line the serving process answers: what the operation answered, in
-/// its machine-readable form, or why not.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// its machine-readable form, or why not. What it answered can be a
+/// credential, so its debug text holds none of it
+/// (no-tool-repeats-a-secret-or-a-private-name).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
     pub answer: SeamResult<Value>,
 }
 
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.answer {
+            Ok(_) => f.write_str("Answer(not shown)"),
+            Err(not) => f.debug_tuple("Answer").field(not).finish(),
+        }
+    }
+}
+
+/// What an ask for a registry statement could not read, for `origin`.
+pub fn statement_for(origin: &str) -> String {
+    format!("the host's registry statement for {origin}")
+}
+
 /// `ask` answered by `drive_store`, each answer in its machine-readable form.
+/// A registry statement is unreadable here: the serving process alone reads
+/// the host's key, and answers that ask with no store.
 pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Value> {
     fn value(answer: impl Serialize) -> Value {
         serde_json::to_value(answer).expect("a seam's answer is plain data")
@@ -397,6 +437,14 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
         Ask::Read => value(drive_store.read_now()?),
         Ask::Tree => value(drive_store.tree()?),
         Ask::Roots { sizes } => value(drive_store.roots(&sizes)?),
+        Ask::Registry => value(drive_store.registry().await?),
+        Ask::RegistryStatement { origin } => {
+            return Err(SeamError::unreadable(
+                &Source::new(Seam::DriveStore, "drive"),
+                statement_for(&origin),
+                Some("the serving process alone reads the host's key, and none was asked".into()),
+            ))
+        }
     })
 }
 
@@ -407,15 +455,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_16_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_17_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":16,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":17,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":16,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":17,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
@@ -455,7 +503,7 @@ mod tests {
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
+        for protocol in [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(
@@ -570,6 +618,22 @@ mod tests {
         for of_no_host in [r#"{"question":"versions","drive":"d1"}"#, "{}", "no line"] {
             assert_eq!(read(of_no_host), None, "{of_no_host}");
         }
+    }
+
+    #[test]
+    fn the_asks_of_the_registry_are_named_in_words() {
+        assert_eq!(
+            serde_json::to_value(Ask::Registry).unwrap(),
+            serde_json::json!({ "op": "registry" })
+        );
+        let origin = "https://app.timber.dev";
+        assert_eq!(
+            serde_json::to_value(Ask::RegistryStatement {
+                origin: origin.into()
+            })
+            .unwrap(),
+            serde_json::json!({ "op": "registry_statement", "origin": origin })
+        );
     }
 
     #[test]

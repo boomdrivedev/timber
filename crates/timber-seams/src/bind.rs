@@ -110,9 +110,9 @@ pub trait Roots {
     /// spaces; none where the store places no name by repository.
     fn bound(&self) -> SeamResult<Option<RepositoryName>>;
     /// The store and the drive store bound for `from`, a root the repository
-    /// left for the bound one, reading past the mark naming the bound
-    /// one.
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft>;
+    /// left for `to`, reading past the mark naming `to`: the bound one for
+    /// the root left last, and for an older one the root after it.
+    fn left(&self, from: &RepositoryName, to: &RepositoryName) -> SeamResult<RootLeft>;
     /// The address of the repository of the binding's checkout, as its
     /// landing's remote is written, or none where it has none. A binding that
     /// is not taught it is unreadable, and never one with no address
@@ -127,7 +127,7 @@ pub trait Roots {
 }
 
 /// A root the repository left, bound: its store, which reads past the mark
-/// naming the root bound, the drive store over it, and the store's source as a
+/// naming the root it was left for, the drive store over it, and the store's source as a
 /// copy's answers name it, as `copy::End` takes it. It is no build's
 /// `Left`, which names what a checkout's run left
 /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
@@ -147,7 +147,7 @@ impl Roots for NoRoots {
         Ok(None)
     }
 
-    fn left(&self, from: &RepositoryName) -> SeamResult<RootLeft> {
+    fn left(&self, from: &RepositoryName, _: &RepositoryName) -> SeamResult<RootLeft> {
         Err(SeamError::absent(
             &Source::new(Seam::Host, "no roots"),
             format!("root left {from}"),

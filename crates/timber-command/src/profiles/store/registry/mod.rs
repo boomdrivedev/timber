@@ -4,7 +4,10 @@
 //! the layout writes, an attestation as a referrer of its subject, and a
 //! name as a tag, at bytes through a cache manifest of its own, naming the
 //! name and the moment the store put it by the store's clock
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
+//! blob of more than 64 MiB goes by the protocol's chunked upload, in parts
+//! of 64 MiB or less, and a smaller one in one request
+//! (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
 //!
 //! The host names a registry and a root, `<host>[:<port>]/<root>`, and
 //! every name of the store is a tag of a repository under the root
@@ -29,18 +32,19 @@
 //! of the repository's own spaces, as its binding answered the repository,
 //! and reads the artifact and upstream spaces as any store does.
 //!
-//! The bound build profile's cache repository is listed and its entries
-//! removed one by one
+//! The bound build profile's cache repository, and after it `cache/runs`,
+//! the signed results' own, are listed and their entries removed one by one
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed): each
 //! tag's cache manifest read for the bytes it names and the moment it was
-//! put, none where it carries none, and a removal checking the tag's cache
-//! manifest names the bytes given before deleting that manifest by its
-//! digest, which takes every tag at it, so the name alone goes and the
-//! bytes stay for the registry to collect once nothing names them. Nothing
-//! outside the cache repository is listed or deleted, nor any untagged
-//! manifest, nor a tag at any other manifest; the listing and the removal
-//! read no mark and ask nothing of the repository's own, cache entries
-//! being no history
+//! put, none where it carries none. A removal reads the tag's cache manifest
+//! right before, holds it to the bytes and the moment that were listed, and
+//! deletes that manifest by its own digest, which takes every tag at it. A
+//! later push writes another manifest, so a removal takes nothing of one;
+//! the name alone goes, and the bytes stay for the registry to collect once
+//! nothing names them. Nothing outside these two repositories is listed or
+//! deleted, nor any untagged manifest, nor a tag at any other manifest; the
+//! listing and the removal read no mark and ask nothing of the repository's
+//! own, cache entries being no history
 //! (the-registry-store-on-githubs-registry-asks-to-pull-and-push,
 //! a-moved-repositorys-first-publish-carries-its-history).
 //!
@@ -49,8 +53,8 @@
 //! GitHub's REST API, the one service beside the registry this profile
 //! speaks to, and no code outside it names
 //! (the-core-names-no-outside-system): the root's namespace read once as
-//! an organization's or a user's, the cache repository's package's
-//! versions read page by page for the one the cache manifest's digest
+//! an organization's or a user's, the versions of the package that the
+//! repository is read page by page for the one the cache manifest's digest
 //! names, and that version deleted by its id, with the token the host's
 //! Docker credential for the registry holds, reached at use
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
@@ -72,6 +76,14 @@
 //! any root: the mark guards history, and cache entries are none
 //! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
+//! A run's signed result is in the repository `cache/runs` under the
+//! repository's own, whatever build profile is bound, as the tag that its
+//! name says, `sha256-` and the hex of its bytes' digest. A referrers tag has
+//! that shape too, which no other name may take; the repository holds no
+//! attestation, so there the tag is only ever a result's, and a tag of any
+//! other shape is listed unreadable and never removed. No build profile is
+//! named `runs`.
+//!
 //! The store never makes a repository. A loopback host is spoken to over
 //! plain HTTP, as Docker speaks to one, and every other over HTTPS. A
 //! login goes to the registry's own host and to a realm that this host
@@ -83,8 +95,15 @@
 //! (absent-refused-and-unreadable-are-three-answers).
 
 mod client;
+pub mod helper;
+mod hosted;
 mod login;
 mod tag;
+
+#[cfg(test)]
+pub(crate) use client::tests::under_docker_config;
+#[cfg(test)]
+pub(crate) use hosted::stand_ins;
 
 #[cfg(test)]
 pub(crate) mod served;
@@ -92,27 +111,36 @@ pub(crate) mod served;
 pub(crate) mod stub;
 
 use std::cell::{OnceCell, RefCell};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::Deserialize;
 use timber_seams::{
-    moved_name, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest, MovedTo, Name,
-    Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Version, Why,
-    REPOSITORY_COMPONENT,
+    cache_name, moved_name, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held, Manifest,
+    MovedTo, Name, Pushed, Put, RepositoryName, Seam, SeamError, SeamResult, Source, Store,
+    Version, Why, REPOSITORY_COMPONENT, RUNS,
 };
 use ureq::http::{Method, StatusCode};
 
 use super::oci::{
     self, Descriptor, Naming, Referrers, EMPTY_JSON, IMAGE_INDEX, IMAGE_MANIFEST, OCTETS,
 };
-use super::End;
+use super::{End, SignIn};
 use client::{encoded, Address, Answered, Client};
+pub use hosted::{Asks, Hosted};
 
 /// What a cache entry's name begins with, and the space of repositories
 /// under the repository's own its entries are held in, one per build
 /// profile.
 const CACHE_SPACE: &str = "cache";
+
+/// The repository beside the build profiles' own that the signed results of
+/// runs are in, so no build profile has this name.
+const RUNS_SPACE: &str = "runs";
+
+/// What [`RUNS_SPACE`]'s repository holds, as a refusal names it.
+const RESULTS: &str = "the signed results of runs";
 
 /// What a manifest request accepts: timber's two manifest types.
 const MANIFESTS: &str = "application/vnd.oci.image.manifest.v1+json, \
@@ -124,6 +152,12 @@ const MANIFESTS: &str = "application/vnd.oci.image.manifest.v1+json, \
 /// seconds after the put, ECR for over ten
 /// (the-registry-store-checks-a-tag-before-and-after-its-put).
 const BOUND: Duration = Duration::from_secs(30);
+
+/// The most bytes one request of an upload carries: a blob of more goes
+/// in parts of this size or less, since a registry served by a Worker
+/// takes a body of 100 MB at most
+/// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
+const PART: usize = 64 * 1024 * 1024;
 
 /// The wait before a tag is read again the first time; each wait after
 /// is twice the one before.
@@ -154,6 +188,7 @@ pub struct Registry {
     pace: Box<dyn Pace>,
     github: Option<String>,
     namespace: RefCell<Option<Namespace>>,
+    part: usize,
 }
 
 /// What a tag's read back is paced by: the time passed since the pace
@@ -334,6 +369,7 @@ impl Registry {
             pace: Box::new(SystemPace::default()),
             github: (host == GHCR).then(|| GITHUB_API.to_string()),
             namespace: RefCell::new(None),
+            part: PART,
         })
     }
 
@@ -377,6 +413,26 @@ impl Registry {
         self
     }
 
+    /// The store signing in as `sign_in` says: as the job, with its
+    /// identity token for the cloud's origin, or as the attached host, with
+    /// its registry statement, where `sign_in` marks this registry's host
+    /// the cloud's own registry's, and through the host's
+    /// Docker configuration otherwise, for every other host
+    /// (docker-credential-timber-signs-in-to-the-clouds-registry).
+    pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {
+        self.client.signing_in(sign_in.at(&self.host).cloned());
+        self.client
+            .taking_a_runs_login(sign_in.run().map(Path::to_path_buf));
+        self
+    }
+
+    /// That the Docker configuration in `folder`, `DOCKER_CONFIG`'s, itself
+    /// holds a login for this registry's host; refused or unreadable naming
+    /// both where it does not, with nothing sent.
+    pub fn held_by_a_run(&self, folder: &Path) -> SeamResult<()> {
+        self.client.login_of_a_run(folder).map(drop)
+    }
+
     /// The registry with each request to it, and each run of a credential
     /// helper for it, over by `end`.
     pub fn ending(mut self, end: End) -> Registry {
@@ -390,6 +446,24 @@ impl Registry {
     pub fn carrying_to(mut self, to: RepositoryName) -> Registry {
         self.carrying = Some(to.lowercased());
         self
+    }
+
+    /// The registry bound for `build`, where one is given, as
+    /// [`Registry::bound_for`] binds it; refused naming a build profile whose
+    /// cache repository would be the signed results'.
+    pub fn bound_for_any(self, build: Option<&str>, push: bool) -> SeamResult<Registry> {
+        match build {
+            None => Ok(self),
+            Some(RUNS_SPACE) => Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(format!(
+                    "the build profile {RUNS_SPACE} would have its cache in \
+                     {CACHE_SPACE}/{RUNS_SPACE}, which is where runs' signed results are"
+                )),
+            )),
+            Some(build) => Ok(self.bound_for(build, push)),
+        }
     }
 
     /// The registry bound for the build profile `build`, whose cache
@@ -419,6 +493,15 @@ impl Registry {
     #[cfg(test)]
     pub(crate) fn paced_by(mut self, pace: impl Pace + 'static) -> Registry {
         self.pace = Box::new(pace);
+        self
+    }
+
+    /// The store sending a blob of more than `part` bytes in parts of
+    /// `part` bytes or less, in place of [`PART`], so a test puts a few
+    /// bytes in parts.
+    #[cfg(test)]
+    pub(crate) fn in_parts_of(mut self, part: usize) -> Registry {
+        self.part = part;
         self
     }
 
@@ -639,8 +722,8 @@ impl Registry {
             .ok_or_else(|| self.unread(url, "the registry answered no Content-Length".into()))
     }
 
-    /// `bytes` uploaded as the blob `digest` in one request after the
-    /// upload is opened.
+    /// `bytes` uploaded as the blob `digest` after the upload is opened,
+    /// as [`Registry::upload_to`] sends them.
     fn upload(&self, repository: &str, digest: &Digest, bytes: &[u8]) -> SeamResult<()> {
         let url = self.url_in(repository, "blobs/uploads/");
         let opened = self.send(repository, Method::POST, &url, &[], Some(&[]))?;
@@ -657,7 +740,16 @@ impl Registry {
     }
 
     /// `bytes` put as the blob `digest` of `repository` through the
-    /// upload the registry opened at `location`, in one request.
+    /// upload the registry opened at `location`: in one `PUT` naming the
+    /// digest where they are the store's part size or fewer; otherwise a
+    /// `PATCH` of each part in order, each to the location the registry
+    /// answered last and naming its byte range, then a `PUT` of the last
+    /// location naming the digest with no body. A part answered other
+    /// than 202 ends the upload, refused in the registry's words naming
+    /// the upload, or unreadable for a 5xx or a 202 with no `Location`,
+    /// and one whose `Location` another host than the registry's own gave is
+    /// refused ([`Client::location`]), and nothing more is sent; no part is sent again
+    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
     fn upload_to(
         &self,
         repository: &str,
@@ -665,18 +757,71 @@ impl Registry {
         digest: &Digest,
         bytes: &[u8],
     ) -> SeamResult<()> {
+        let mut next = None;
+        let mut body = bytes;
+        if bytes.len() > self.part {
+            for (at, part) in bytes.chunks(self.part).enumerate() {
+                let start = at * self.part;
+                let range = format!("{start}-{}", start + part.len() - 1);
+                let to = next.as_ref().unwrap_or(location);
+                next = Some(self.part_to(repository, to, &range, part)?);
+            }
+            body = &[];
+        }
+        let location = next.as_ref().unwrap_or(location);
         let url = location.asking(&format!("digest={}", encoded(digest.as_str())));
         let put = self.send(
             repository,
             Method::PUT,
             &url,
             &[("content-type", OCTETS)],
-            Some(bytes),
+            Some(body),
         )?;
         if !put.status.is_success() {
             return Err(self.other_put(repository, &url, &put));
         }
         self.named(digest, &put)
+    }
+
+    /// `part`, the bytes `range` names, sent to the upload at `location`
+    /// by a `PATCH`, answering the location the registry gives the next
+    /// request of the upload.
+    fn part_to(
+        &self,
+        repository: &str,
+        location: &Address,
+        range: &str,
+        part: &[u8],
+    ) -> SeamResult<Address> {
+        let patched = self.send(
+            repository,
+            Method::PATCH,
+            location,
+            &[("content-type", OCTETS), ("content-range", range)],
+            Some(part),
+        )?;
+        if patched.status != StatusCode::ACCEPTED {
+            if patched.status.is_server_error() {
+                return Err(self.unread(location, patched.words()));
+            }
+            return Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(format!(
+                    "the registry refused the bytes {range} of the upload {}: {}",
+                    self.client.named(location),
+                    patched.words()
+                )),
+            ));
+        }
+        self.client.location(&patched)?.ok_or_else(|| {
+            self.unread(
+                location,
+                format!(
+                    "the registry took the bytes {range} of the upload and answered no Location"
+                ),
+            )
+        })
     }
 
     /// `bytes` of `media_type` put as the manifest `reference`, a digest
@@ -974,8 +1119,8 @@ impl Registry {
     }
 
     /// Where `name` is held: the repository it is a tag of, and the tag,
-    /// read as an artifact's name first, then a cache entry's, a
-    /// channel's and a version's, so a `:` in a build identity or a
+    /// read as an artifact's name first, then a signed result's, a cache
+    /// entry's, a channel's and a version's, so a `:` in a build identity or a
     /// version is never read as a component's. An artifact's name is the
     /// tag of its version in `artifact/<ecosystem>/<name>` under the
     /// root, under no repository's own; a cache entry's the tag of its
@@ -1013,6 +1158,13 @@ impl Registry {
                 )?,
                 tag: self.tag(&Name::new(version.as_str()))?,
                 space: Space::Artifact,
+            });
+        }
+        if let Some(tag) = self.result_tag(name)? {
+            return Ok(Place {
+                repository: self.under_own(&[CACHE_SPACE, RUNS_SPACE], RESULTS)?,
+                tag,
+                space: Space::Cache,
             });
         }
         if let Some(identity) = name
@@ -1057,6 +1209,23 @@ impl Registry {
         })
     }
 
+    /// The tag of `cache/runs` that `name`, a signed result's, is; none for a
+    /// name outside that space, and refused naming one in it that is no
+    /// result's.
+    fn result_tag(&self, name: &Name) -> SeamResult<Option<String>> {
+        match name.as_str().strip_prefix(RUNS) {
+            Some(result) if !tag::is_referrers(result) => Err(SeamError::refused(
+                &self.source,
+                Why::Said,
+                Some(format!(
+                    "{name} is no signed result's name, which is {RUNS}sha256- and 64 lowercase \
+                     hex digits"
+                )),
+            )),
+            result => Ok(result.map(String::from)),
+        }
+    }
+
     /// The bound build profile's cache repository, `cache/<build>` under
     /// the repository's own; none where the store is bound for none.
     fn cache_repository(&self) -> SeamResult<Option<String>> {
@@ -1072,14 +1241,10 @@ impl Registry {
     }
 
     /// The bound build profile's cache repository, as its entries are
-    /// listed and removed: under the repository's own as the binding
-    /// answered it, with no mark read, since cache entries are no history
-    /// (a-moved-repositorys-first-publish-carries-its-history); the
-    /// binding's answer where the store is bound for no repository, and
-    /// refused where it is bound for no build profile
+    /// listed and removed; refused where the store is bound for no build
+    /// profile
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_space(&self) -> SeamResult<String> {
-        let own = self.own.as_deref().map_err(Clone::clone)?;
         let Some(build) = self.build.as_deref() else {
             return Err(SeamError::refused(
                 &self.source,
@@ -1091,13 +1256,65 @@ impl Registry {
                 ),
             ));
         };
-        tag::repository(
-            &self.host,
-            own,
-            &[CACHE_SPACE, build],
-            &format!("the cache of the build profile {build}"),
-        )
-        .map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
+        self.unread_space(build, &format!("the cache of the build profile {build}"))
+    }
+
+    /// The repository `cache/<space>`, which holds what `held` names, as its
+    /// entries are listed and removed: under the repository's own as the
+    /// binding answered it, with no mark read, since cache entries are no
+    /// history (a-moved-repositorys-first-publish-carries-its-history); the
+    /// binding's answer where the store is bound for no repository.
+    fn unread_space(&self, space: &str, held: &str) -> SeamResult<String> {
+        let own = self.own.as_deref().map_err(Clone::clone)?;
+        tag::repository(&self.host, own, &[CACHE_SPACE, space], held)
+            .map_err(|words| SeamError::refused(&self.source, Why::Said, Some(words)))
+    }
+
+    /// Every tag of `repository`, one of the two that hold cache entries,
+    /// page by page as the registry's `Link` header leads; none where the
+    /// registry holds no such repository, and unreadable naming a page after
+    /// the first that is not found. Beside a tag that holds the registry's
+    /// credential, as written or as read, the words that stand for it.
+    fn cache_tags(&self, repository: &str) -> SeamResult<Vec<(String, Option<String>)>> {
+        #[derive(Deserialize)]
+        struct Tags {
+            #[serde(default)]
+            tags: Option<Vec<String>>,
+        }
+        let mut url = self.url_in(repository, "tags/list");
+        let mut tags = Vec::new();
+        let mut first = true;
+        loop {
+            let answered = self.send(repository, Method::GET, &url, &[], None)?;
+            match answered.status {
+                StatusCode::OK => {}
+                StatusCode::NOT_FOUND if first => return Ok(tags),
+                StatusCode::NOT_FOUND => {
+                    return Err(self.unread(
+                        &url,
+                        format!(
+                            "{}/{repository} answered a page of its tag list and then not the \
+                             next, so its cache entries were not all read: {}",
+                            self.host,
+                            answered.words()
+                        ),
+                    ))
+                }
+                _ => return Err(self.other(&url, &answered)),
+            }
+            let page: Tags = answered.json().map_err(|words| self.unread(&url, words))?;
+            for written in page.tags.unwrap_or_default() {
+                let withheld = answered
+                    .withheld_in(&written)
+                    .or_else(|| answered.withheld_in(&tag::read(&written)?));
+                tags.push((written, withheld));
+            }
+            match self.client.next_page(&answered)? {
+                Some(next) => url = next,
+                None => return Ok(tags),
+            }
+            first = false;
+        }
     }
 
     /// The answer that holds the manifest `tag` of `repository` names; none
@@ -1148,6 +1365,21 @@ impl Registry {
         };
         let at = answered.cache_pushed().map_err(unreadable)?;
         Ok(Pushed { digest, at })
+    }
+
+    /// `entry` of `repository` as a listing answers it: where it is no entry
+    /// and `withheld` stands for its tag, in those words, since its own name
+    /// the tag.
+    fn as_listed(
+        &self,
+        repository: &str,
+        entry: SeamResult<Pushed>,
+        withheld: Option<String>,
+    ) -> SeamResult<Pushed> {
+        entry.map_err(|not| match withheld {
+            Some(words) => self.unnamed_entry(repository, not, words),
+            None => not,
+        })
     }
 
     /// `not`, the answer of an entry of `repository` whose tag holds the
@@ -1426,14 +1658,17 @@ impl Registry {
     /// [`Registry::mount`] holds them
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// `to` is asked of each repository it was reached in, the
-    /// repository's own and then the cache repository, as a read is, and
-    /// of the cache repository alone by a push's store, which asks
-    /// nothing of the repository's own its credential may not read
+    /// repository's own and then the cache repository, as a read is. A
+    /// push's store asks `place`'s repository and the cache repository
+    /// alone, and nothing of the repository's own, which its credential may
+    /// not read
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). Absent
     /// where `to` is neither.
     fn named_at(&self, name: &Name, place: &Place, to: &Digest) -> SeamResult<(String, Vec<u8>)> {
         let asked = if self.push && place.space == Space::Cache {
-            vec![place.repository.clone()]
+            let mut asked = vec![place.repository.clone()];
+            asked.extend(self.cache_repository()?.filter(|r| *r != place.repository));
+            asked
         } else {
             let mut asked = self.reached_in(to);
             for repository in
@@ -2139,106 +2374,86 @@ impl Store for Registry {
     }
 
     /// A cache entry for each tag of the bound build profile's cache
-    /// repository, read page by page as the registry's `Link` header
-    /// leads, a subject's referrers tag passed over; each its cache
-    /// manifest's bytes and moment, or its own answer where the tag names
-    /// another manifest or one that cannot be read
+    /// repository, a subject's referrers tag passed over, and then a signed
+    /// result for each tag of `cache/runs`; each its cache manifest's bytes
+    /// and moment, or its own answer where the tag names another manifest or
+    /// one that cannot be read, or is in `cache/runs` and no result's
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// A page that was read is listed whatever text it holds, and an entry's
     /// own answer names no tag that holds the registry's credential.
     /// A repository the registry does not hold lists none.
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
-        #[derive(Deserialize)]
-        struct Tags {
-            #[serde(default)]
-            tags: Option<Vec<String>>,
-        }
         let repository = self.cache_space()?;
-        let mut url = self.url_in(&repository, "tags/list");
         let mut entries = Vec::new();
-        let mut first = true;
-        loop {
-            let answered = self.send(&repository, Method::GET, &url, &[], None)?;
-            match answered.status {
-                StatusCode::OK => {}
-                StatusCode::NOT_FOUND if first => return Ok(entries),
-                StatusCode::NOT_FOUND => {
-                    return Err(self.unread(
-                        &url,
-                        format!(
-                            "{}/{repository} answered a page of its tag list and then not the \
-                             next, so its cache entries were not all read: {}",
-                            self.host,
-                            answered.words()
-                        ),
-                    ))
-                }
-                _ => return Err(self.other(&url, &answered)),
+        for (written, withheld) in self.cache_tags(&repository)? {
+            if tag::is_referrers(&written) {
+                continue;
             }
-            let page: Tags = answered.json().map_err(|words| self.unread(&url, words))?;
-            for written in page.tags.unwrap_or_default() {
-                if tag::is_referrers(&written) {
-                    continue;
-                }
-                let build = tag::read(&written).unwrap_or_else(|| written.clone());
-                let entry = self.cache_entry(&repository, &written).map_err(|not| {
-                    // Its words name the tag, which is the page's text.
-                    let withheld = answered.withheld_in(&written);
-                    match withheld.or_else(|| answered.withheld_in(&build)) {
-                        Some(words) => self.unnamed_entry(&repository, not, words),
-                        None => not,
-                    }
-                });
-                entries.push((BuildId::new(build), entry));
-            }
-            match self.client.next_page(&answered)? {
-                Some(next) => url = next,
-                None => return Ok(entries),
-            }
-            first = false;
+            let build = BuildId::new(tag::read(&written).unwrap_or_else(|| written.clone()));
+            let entry = self.cache_entry(&repository, &written);
+            entries.push((build, self.as_listed(&repository, entry, withheld)));
         }
+        let results = self.unread_space(RUNS_SPACE, RESULTS)?;
+        for (written, withheld) in self.cache_tags(&results)? {
+            let result = if tag::is_referrers(&written) {
+                self.cache_entry(&results, &written)
+            } else {
+                Err(SeamError::unreadable(
+                    &self.source,
+                    format!("the tag {written} of {}/{results}", self.host),
+                    Some("a signed result's tag is sha256- and 64 lowercase hex digits".into()),
+                ))
+            };
+            let result = self.as_listed(&results, result, withheld);
+            entries.push((BuildId::new(format!("{RUNS_SPACE}/{written}")), result));
+        }
+        Ok(entries)
     }
 
-    /// The entry of `build` removed by deleting the cache manifest its
-    /// tag names, once that manifest is found to name `at`; refused
-    /// naming the bytes it names otherwise, or naming the tag where it
-    /// names no cache manifest, and absent where the repository holds no
-    /// such tag, with nothing deleted
+    /// The entry of `build`, or the signed result listed as
+    /// `runs/sha256-<hex>`, removed by deleting the cache manifest its tag
+    /// names, once that manifest, read right before, is found to name the
+    /// bytes and the moment `listed`; refused naming the bytes it names or
+    /// the moment it has otherwise, or naming the tag where it names no
+    /// cache manifest, and absent where the repository holds no such tag,
+    /// with nothing deleted. The delete names the manifest by its own
+    /// digest, and a push after the read writes another manifest, so it
+    /// takes nothing of that push
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// A delete the registry answers 404 is absent, and any other answer
     /// it does not take is refused in its words, or unreadable for a 5xx
     /// (absent-refused-and-unreadable-are-three-answers).
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-        let repository = self.cache_space()?;
-        let tag = self.tag(&Name::new(build.as_str()))?;
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        let (repository, tag) = match self.result_tag(&cache_name(build))? {
+            Some(result) => (self.unread_space(RUNS_SPACE, RESULTS)?, result),
+            None => (self.cache_space()?, self.tag(&Name::new(build.as_str()))?),
+        };
         let absent = || SeamError::absent(&self.source, format!("cache entry {build}"));
         let Some(answered) = self.tagged(&repository, &tag)? else {
             return Err(absent());
         };
         let manifest = answered.digest();
-        let url = self.url_in(&repository, &format!("manifests/{tag}"));
-        match answered.cached() {
-            Ok(Some(layer)) if &layer == at => {}
-            Ok(Some(layer)) => {
-                return Err(SeamError::refused(
-                    &self.source,
-                    Why::NameAt { at: Some(layer) },
-                    None,
-                ))
-            }
-            Ok(None) => {
-                return Err(SeamError::refused(
-                    &self.source,
-                    Why::Said,
-                    Some(format!(
-                        "the tag {tag} of {}/{repository} names {manifest}, which is no cache \
-                         manifest, and a cache entry is removed only by deleting its cache \
-                         manifest",
-                        self.host
-                    )),
-                ))
-            }
-            Err(words) => return Err(self.unread(&url, words)),
+        let refused = |why, said| Err(SeamError::refused(&self.source, why, said));
+        let unreadable = |words| {
+            let url = self.url_in(&repository, &format!("manifests/{tag}"));
+            self.unread(&url, words)
+        };
+        let Some(layer) = answered.cached().map_err(unreadable)? else {
+            return refused(
+                Why::Said,
+                Some(format!(
+                    "the tag {tag} of {}/{repository} names {manifest}, which is no cache \
+                     manifest, and a cache entry is removed only by deleting its cache manifest",
+                    self.host
+                )),
+            );
+        };
+        if layer != listed.digest {
+            return refused(Why::NameAt { at: Some(layer) }, None);
+        }
+        let at = answered.cache_pushed().map_err(unreadable)?;
+        if at != listed.at {
+            return refused(Why::PushedAgain { at }, None);
         }
         match &self.github {
             Some(api) => self.delete_version(api, &repository, &manifest),
@@ -2811,6 +3026,123 @@ mod tests {
         digest
     }
 
+    /// `bytes` as an entry of theirs put at [`AT`] is listed.
+    fn pushed(bytes: &Digest) -> Pushed {
+        Pushed {
+            digest: bytes.clone(),
+            at: Some(AT),
+        }
+    }
+
+    /// The signed result of `bytes` written by a push at `at`: its bytes'
+    /// digest, and what it is listed as.
+    fn result_at(stub: &Stub, bytes: &[u8], at: u64) -> (Digest, BuildId) {
+        let push = pushing_at(stub, at);
+        let digest = push.put_bytes(bytes).unwrap().digest;
+        push.name(&timber_seams::result_name(&digest), &digest, None)
+            .unwrap();
+        let listed = BuildId::new(format!("runs/sha256-{}", digest.hex()));
+        (digest, listed)
+    }
+
+    #[test]
+    fn the_listing_reads_the_signed_results_beside_the_entries() {
+        let paged = Behaviour {
+            page: 2,
+            ..Behaviour::default()
+        };
+        let stub = Stub::start(paged, &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        let mut expected = vec![(BuildId::new("b7e1"), Ok(pushed(&entry)))];
+        for bytes in [&b"one"[..], b"two", b"three"] {
+            let (digest, listed) = result_at(&stub, bytes, AT);
+            expected.push((listed, Ok(pushed(&digest))));
+        }
+        expected[1..].sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        let mut entries = store(&stub)
+            .bound_for("moon", true)
+            .cache_entries()
+            .unwrap();
+        entries[1..].sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        assert_eq!(entries, expected);
+    }
+
+    #[test]
+    fn a_cache_runs_never_made_lists_no_result() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        assert_eq!(
+            store(&stub).bound_for("moon", true).cache_entries(),
+            Ok(vec![(BuildId::new("b7e1"), Ok(pushed(&entry)))])
+        );
+        assert!(stub.held(RUNS_OF_SITE).is_none(), "the listing made it");
+    }
+
+    #[test]
+    fn another_tag_of_cache_runs_is_listed_unreadable() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (digest, listed_as) = result_at(&stub, b"a signed result", AT);
+        let (manifest, _) = tagged(&stub, RUNS_OF_SITE, &format!("sha256-{}", digest.hex()));
+        stub.tag(RUNS_OF_SITE, "latest", &manifest);
+        let prune = store(&stub).bound_for("moon", true);
+        let entries = listed(&prune);
+        assert_eq!(entries[listed_as.as_str()], Ok(pushed(&digest)));
+        match &entries["runs/latest"] {
+            Err(SeamError::Unreadable(u)) => assert!(u.what.contains("the tag latest"), "{u:?}"),
+            other => panic!("another tag of cache/runs was listed {other:?}"),
+        }
+        assert_eq!(entries.len(), 2);
+        assert!(matches!(
+            prune.remove_cache_entry(&BuildId::new("runs/latest"), &pushed(&digest)),
+            Err(SeamError::Refused(_))
+        ));
+        assert_eq!(stub.held(RUNS_OF_SITE).unwrap().tags.len(), 2);
+    }
+
+    #[test]
+    fn a_signed_result_is_removed_from_cache_runs() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        let (digest, listed) = result_at(&stub, b"a signed result", AT);
+        let since = stub.asked().len();
+        let prune = store(&stub).bound_for("moon", true);
+        assert_eq!(prune.remove_cache_entry(&listed, &pushed(&digest)), Ok(()));
+        let asked = &stub.asked()[since..];
+        assert!(
+            asked.iter().all(|a| a.repository() == Some(RUNS_OF_SITE)),
+            "{asked:#?}"
+        );
+        let held = stub.held(RUNS_OF_SITE).unwrap();
+        assert!(held.tags.is_empty() && held.manifests.is_empty());
+        assert!(held.blobs.contains_key(&digest));
+        assert_eq!(prune.resolve(&Name::new("cache/b7e1")), Ok(entry));
+    }
+
+    #[test]
+    fn an_entry_named_again_is_not_removed_as_it_was_listed() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let entry = entry_at(&stub, "b7e1", b"a cache entry", AT);
+        let (result, listed) = result_at(&stub, b"a signed result", AT);
+        let again = pushing_at(&stub, AT + 60);
+        let prune = store(&stub).bound_for("moon", true);
+        for (build, bytes) in [(BuildId::new("b7e1"), entry), (listed, result)] {
+            let name = cache_name(&build);
+            again.name(&name, &bytes, Some(&bytes)).unwrap();
+            let since = stub.asked().len();
+            assert_eq!(
+                prune.remove_cache_entry(&build, &pushed(&bytes)),
+                Err(SeamError::refused(
+                    prune.source(),
+                    Why::PushedAgain { at: Some(AT + 60) },
+                    None
+                ))
+            );
+            let asked = &stub.asked()[since..];
+            assert!(asked.iter().all(|a| a.method != "DELETE"), "{asked:#?}");
+            assert_eq!(prune.resolve(&name), Ok(bytes));
+        }
+    }
+
     /// The entries `store` lists, by build identity.
     fn listed(store: &Registry) -> std::collections::BTreeMap<String, SeamResult<Pushed>> {
         store
@@ -2881,7 +3213,7 @@ mod tests {
         let pages = stub
             .asked()
             .iter()
-            .filter(|a| a.path.contains("/tags/list"))
+            .filter(|a| a.path.contains("/tags/list") && a.repository() == Some(CACHE_OF_SITE))
             .count();
         assert_eq!(pages, 3);
     }
@@ -2898,7 +3230,7 @@ mod tests {
         let bytes = entry_at(&stub, "b7e1", b"a cache entry", AT);
         let prune = store(&stub).bound_for("moon", true);
         assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes)),
             Err(SeamError::refused(
                 prune.source(),
                 Why::Said,
@@ -2917,12 +3249,13 @@ mod tests {
         let prune = store(&stub).bound_for("moon", false);
         assert_eq!(listed(&prune).len(), 1);
         assert_eq!(
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes),
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes)),
             Ok(())
         );
         let asked = &stub.asked()[since..];
+        let of_cache = [Some(CACHE_OF_SITE), Some(RUNS_OF_SITE)];
         assert!(
-            asked.iter().all(|a| a.repository() == Some(CACHE_OF_SITE)),
+            asked.iter().all(|a| of_cache.contains(&a.repository())),
             "{asked:#?}"
         );
         assert!(!asked.iter().any(|a| a.path.ends_with("/manifests/moved")));
@@ -2943,10 +3276,12 @@ mod tests {
         }
         let first = entry_at(&stub, "b7e1", b"a cache entry", AT);
         let second = entry_at(&stub, "c9d2", b"another entry", AT);
+        let (third, result) = result_at(&stub, b"a signed result", AT);
+        let of_cache = [CACHE_OF_SITE, RUNS_OF_SITE];
         let before: Vec<(String, stub::Held)> = stub
             .repositories()
             .into_iter()
-            .filter(|r| r != CACHE_OF_SITE)
+            .filter(|r| !of_cache.contains(&r.as_str()))
             .map(|r| (r.clone(), stub.held(&r).unwrap()))
             .collect();
         let since = stub.asked().len();
@@ -2957,16 +3292,22 @@ mod tests {
                 .keys()
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
-            ["b7e1", "c9d2"]
+            ["b7e1", "c9d2", result.as_str()]
         );
-        for (build, bytes) in [("b7e1", &first), ("c9d2", &second)] {
+        for (build, bytes) in [
+            ("b7e1", &first),
+            ("c9d2", &second),
+            (result.as_str(), &third),
+        ] {
             prune
-                .remove_cache_entry(&BuildId::new(build), bytes)
+                .remove_cache_entry(&BuildId::new(build), &pushed(bytes))
                 .unwrap();
         }
         let asked = &stub.asked()[since..];
         assert!(
-            asked.iter().all(|a| a.repository() == Some(CACHE_OF_SITE)),
+            asked
+                .iter()
+                .all(|a| a.repository().is_some_and(|r| of_cache.contains(&r))),
             "{asked:#?}"
         );
         for (repository, held) in before {
@@ -3057,8 +3398,13 @@ mod tests {
             store.delete_version(api, IN, &Digest::of(b"site")).err()
         };
         let removed: Read = |store, _| {
-            let (build, at) = (BuildId::new("b7e1"), Digest::of(b"built"));
-            store.remove_cache_entry(&build, &at).err()
+            let listed = Pushed {
+                digest: Digest::of(b"built"),
+                at: None,
+            };
+            store
+                .remove_cache_entry(&BuildId::new("b7e1"), &listed)
+                .err()
         };
         let blob: Read = |store, _| store.blob(IN, &Digest::of(b"site")).err();
         let manifest: Read = |store, _| store.manifest(IN, &Digest::of(b"site")).err();
@@ -3159,7 +3505,8 @@ mod tests {
     /// The entries that a registry lists to a store whose password is
     /// `password`, by build identity: `b7e1`, which is held, `v1_FOREIGN` and
     /// `x_held-secret`, tags of another tool at a manifest that is no cache
-    /// manifest, and `gone` and `held-secret`, whose manifests answer 404.
+    /// manifest, and `gone` and `held-secret`, whose manifests answer 404; and
+    /// `x_held-secret` in `cache/runs`, no signed result's tag.
     fn listed_under(
         password: &str,
     ) -> (
@@ -3178,6 +3525,10 @@ mod tests {
                 _ if !headers.iter().any(|(name, _)| name == "authorization") => (
                     "401 Unauthorized\r\nwww-authenticate: Basic realm=\"r\"",
                     "",
+                ),
+                "list" if path.contains("/cache/runs/") => (
+                    "200 OK",
+                    r#"{"name":"acme/store/acme/site/cache/runs","tags":["x_held-secret"]}"#,
                 ),
                 "list" => (
                     "200 OK",
@@ -3214,7 +3565,7 @@ mod tests {
     fn a_cache_listing_is_read_whatever_its_page_holds_of_the_password() {
         for password in ["another", "site", "held-secret"] {
             let (host, entries) = listed_under(password);
-            assert_eq!(entries.len(), 5, "{password}: {entries:?}");
+            assert_eq!(entries.len(), 6, "{password}: {entries:?}");
             assert_eq!(
                 entries["b7e1"],
                 Ok(Pushed {
@@ -3250,7 +3601,12 @@ mod tests {
             matches!(foreign, Err(SeamError::Unreadable(_))),
             "{foreign:?}"
         );
-        for entry in [gone, foreign] {
+        let result = &entries["runs/x_held-secret"];
+        assert!(
+            matches!(result, Err(SeamError::Unreadable(_))),
+            "{result:?}"
+        );
+        for entry in [gone, foreign, result] {
             let words = entry.as_ref().unwrap_err().to_string();
             assert!(!words.contains("held-secret"), "{words}");
             for told in ["200 OK", "repeats the credential"] {
@@ -3455,7 +3811,7 @@ mod tests {
         let (manifest, _) = tagged(&stub, CACHE_OF_SITE, "b7e1");
         let login = docker_login(&stub, "ghp_token");
         let removed = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(removed, Ok(()));
         let api = stub.api_asked();
@@ -3484,12 +3840,33 @@ mod tests {
     }
 
     #[test]
+    fn ghcr_removes_a_signed_result_of_cache_runs() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let (prune, entry) = on_github(&stub, "Organization");
+        let (digest, listed) = result_at(&stub, b"a signed result", AT);
+        let login = docker_login(&stub, "ghp_token");
+        let removed = logged_in(&login, || {
+            prune.remove_cache_entry(&listed, &pushed(&digest))
+        });
+        assert_eq!(removed, Ok(()));
+        let api = stub.api_asked();
+        let versions = "/orgs/acme/packages/container/store%2Facme%2Fsite%2Fcache%2Fruns/versions";
+        assert!(
+            api[1..].iter().all(|a| a.path.starts_with(versions)),
+            "{api:#?}"
+        );
+        assert_eq!(api.last().unwrap().method, "DELETE");
+        assert!(stub.held(RUNS_OF_SITE).unwrap().tags.is_empty());
+        assert_eq!(prune.resolve(&Name::new("cache/b7e1")), Ok(entry));
+    }
+
+    #[test]
     fn ghcr_removes_a_users_package_version() {
         let stub = Stub::start(Behaviour::default(), &[]);
         let (prune, bytes) = on_github(&stub, "User");
         let login = docker_login(&stub, "ghp_token");
         let removed = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(removed, Ok(()));
         let api = stub.api_asked();
@@ -3522,7 +3899,7 @@ mod tests {
             .with_github_api(&stub.origin());
         let login = docker_login(&stub, "ghp_token");
         let removed = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new(build.as_str()), &bytes)
+            prune.remove_cache_entry(&BuildId::new(build.as_str()), &pushed(&bytes))
         });
         assert_eq!(removed, Ok(()));
         let pages: Vec<String> = stub
@@ -3541,7 +3918,7 @@ mod tests {
         let (prune, bytes) = on_github(&stub, "Organization");
         let login = docker_login(&stub, "ghp_token");
         logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         })
         .unwrap();
         let api = stub.api_asked();
@@ -3561,7 +3938,7 @@ mod tests {
         stub.github_hides(&manifest);
         let login = docker_login(&stub, "ghp_token");
         let answered = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(
             answered,
@@ -3586,7 +3963,7 @@ mod tests {
         let (prune, bytes) = on_github(&stub, "Organization");
         let login = docker_login(&stub, "ghp_token");
         let answered = logged_in(&login, || {
-            prune.remove_cache_entry(&BuildId::new("b7e1"), &bytes)
+            prune.remove_cache_entry(&BuildId::new("b7e1"), &pushed(&bytes))
         });
         assert_eq!(
             answered,
@@ -3613,10 +3990,12 @@ mod tests {
     }
 
     /// The store group's rig over the stub: a store under a stub of its
-    /// own, bound for `acme/site` and the build profile `moon`, and one
-    /// at a host no one serves, which `unreachable` makes the rig's.
+    /// own, bound for `acme/site` and the build profile `moon`, its clock
+    /// the rig's, and one at a host no one serves, which `unreachable` makes
+    /// the rig's.
     struct StubRig {
         stub: Stub,
+        clock: std::rc::Rc<std::cell::Cell<u64>>,
         live: Registry,
         dead: Registry,
         down: std::cell::Cell<bool>,
@@ -3626,8 +4005,13 @@ mod tests {
         fn new() -> StubRig {
             let stub = Stub::start(Behaviour::default(), &[]);
             let port = served::unanswered();
+            let clock = std::rc::Rc::new(std::cell::Cell::new(AT));
+            let read = clock.clone();
             StubRig {
-                live: store(&stub).bound_for("moon", false),
+                live: store(&stub)
+                    .bound_for("moon", false)
+                    .with_clock(Box::new(move || read.get())),
+                clock,
                 dead: Registry::new(&format!("127.0.0.1:{port}/acme/store"))
                     .unwrap()
                     .for_repository(Ok(repository("acme", "site")))
@@ -3673,9 +4057,13 @@ mod tests {
             self.live.names_conditional()
         }
 
-        /// The live store's clock, fixed at [`AT`].
+        /// The live store's clock, from [`AT`].
         fn now(&self) -> u64 {
-            AT
+            self.clock.get()
+        }
+
+        fn later(&self) {
+            self.clock.set(self.now() + 1);
         }
     }
 
@@ -3689,6 +4077,82 @@ mod tests {
         assert_eq!(report.ran, store::scenarios().len());
         let not: Vec<&str> = report.not_applicable.iter().map(|n| n.scenario).collect();
         assert_eq!(not, ["a name moved from where it is not"], "{report}");
+    }
+
+    /// The repository of the signed results of `acme/site`.
+    const RUNS_OF_SITE: &str = "acme/store/acme/site/cache/runs";
+
+    #[test]
+    fn a_signed_result_is_a_tag_of_cache_runs_and_reads_back() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let push = pushing_at(&stub, AT);
+        let bytes = push.put_bytes(b"a signed result").unwrap().digest;
+        let name = timber_seams::result_name(&bytes);
+        push.name(&name, &bytes, None).unwrap();
+        assert!(
+            stub.asked()
+                .iter()
+                .all(|a| [Some(CACHE_OF_SITE), Some(RUNS_OF_SITE)].contains(&a.repository())),
+            "a push asked something else: {:#?}",
+            stub.asked()
+        );
+        let tag = format!("sha256-{}", bytes.hex());
+        let (_, manifest) = tagged(&stub, RUNS_OF_SITE, &tag);
+        assert_eq!(oci::cached(&manifest), Ok(Some(bytes.clone())));
+        assert_eq!(oci::cache_pushed(&manifest), Ok(Some(AT)));
+        let held = stub.held(RUNS_OF_SITE).unwrap();
+        assert!(held.blobs.contains_key(&bytes));
+        assert_eq!(held.tags.len(), 1);
+
+        // A publish's store, whatever build profile it is bound for.
+        for publish in [store(&stub), store(&stub).bound_for("nix", false)] {
+            assert_eq!(publish.resolve(&name), Ok(bytes.clone()));
+            assert_eq!(
+                publish.read(&bytes),
+                Ok(Held::Bytes(b"a signed result".to_vec()))
+            );
+        }
+
+        match push.name(&Name::new("cache/runs/b7e1"), &bytes, None) {
+            Err(SeamError::Refused(r)) => assert!(r.said.unwrap().contains("cache/runs/b7e1")),
+            other => panic!("a name that is no result's answered {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_signed_result_named_again_has_a_new_manifest_of_the_same_bytes() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        let bytes = Digest::of(b"a signed result");
+        let name = timber_seams::result_name(&bytes);
+        let tag = format!("sha256-{}", bytes.hex());
+        let named_at = |at, expected| {
+            let push = pushing_at(&stub, at);
+            push.put_bytes(b"a signed result").unwrap();
+            push.name(&name, &bytes, expected).unwrap();
+            tagged(&stub, RUNS_OF_SITE, &tag)
+        };
+        let (first, _) = named_at(AT, None);
+        let (again, manifest) = named_at(AT + 60, Some(&bytes));
+        assert_ne!(first, again);
+        assert_eq!(oci::cached(&manifest), Ok(Some(bytes.clone())));
+        assert_eq!(oci::cache_pushed(&manifest), Ok(Some(AT + 60)));
+    }
+
+    #[test]
+    fn a_build_profile_named_runs_is_refused() {
+        let stub = Stub::start(Behaviour::default(), &[]);
+        for push in [false, true] {
+            match store(&stub).bound_for_any(Some("runs"), push) {
+                Err(SeamError::Refused(r)) => {
+                    let said = r.said.unwrap();
+                    assert!(said.contains("the build profile runs"), "{said}");
+                }
+                Err(other) => panic!("a build profile named runs answered {other:?}"),
+                Ok(_) => panic!("a build profile named runs was bound"),
+            }
+        }
+        assert!(store(&stub).bound_for_any(Some("moon"), true).is_ok());
+        assert!(stub.asked().is_empty());
     }
 
     #[test]
@@ -5169,6 +5633,412 @@ mod tests {
         ] {
             let words = refused(Registry::new(text));
             assert!(words.contains(&format!("{text:?}")), "{text}: {words}");
+        }
+    }
+    /// A blob over the store's part size goes in parts
+    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts), at a
+    /// part size of 8 bytes in place of 64 MiB.
+    mod parts {
+        use super::super::stub::PART_REFUSED;
+        use super::*;
+
+        /// The part size these tests put at.
+        const PART: usize = 8;
+
+        /// Each request of an upload `stub` was asked since `since`: its
+        /// method, its path with query, and the range it names.
+        fn uploads(stub: &Stub, since: usize) -> Vec<(String, String, Option<String>)> {
+            stub.asked()[since..]
+                .iter()
+                .filter(|a| a.path.contains("/blobs/uploads/"))
+                .map(|a| (a.method.clone(), a.path.clone(), a.range.clone()))
+                .collect()
+        }
+
+        /// `bytes` count of bytes, each its place modulo 251.
+        fn bytes(count: usize) -> Vec<u8> {
+            (0..count).map(|i| (i % 251) as u8).collect()
+        }
+
+        #[test]
+        fn a_blob_one_byte_over_the_part_size_goes_in_two_parts_and_a_closing_put() {
+            let stub = Stub::start(Behaviour::default(), &[]);
+            let site = store(&stub).in_parts_of(PART);
+            let blob = bytes(PART + 1);
+            let before = stub.asked().len();
+            let put = site.put_bytes(&blob).unwrap();
+            assert_eq!(put.digest, Digest::of(&blob));
+
+            let own = "/v2/acme/store/acme/site/blobs/uploads/";
+            let digest = encoded(put.digest.as_str());
+            assert_eq!(
+                uploads(&stub, before),
+                [
+                    ("POST".into(), own.into(), None),
+                    ("PATCH".into(), format!("{own}1"), Some("0-7".into())),
+                    ("PATCH".into(), format!("{own}1?part=1"), Some("8-8".into())),
+                    ("PUT".into(), format!("{own}1?part=2&digest={digest}"), None),
+                ]
+            );
+            let held = stub.held("acme/store/acme/site").unwrap();
+            assert_eq!(held.blobs.get(&put.digest), Some(&blob));
+            assert_eq!(site.read(&put.digest), Ok(Held::Bytes(blob)));
+        }
+
+        #[test]
+        fn a_blob_of_the_part_size_goes_in_one_put() {
+            let stub = Stub::start(Behaviour::default(), &[]);
+            let site = store(&stub).in_parts_of(PART);
+            let blob = bytes(PART);
+            let before = stub.asked().len();
+            let put = site.put_bytes(&blob).unwrap();
+
+            let own = "/v2/acme/store/acme/site/blobs/uploads/";
+            let digest = encoded(put.digest.as_str());
+            assert_eq!(
+                uploads(&stub, before),
+                [
+                    ("POST".into(), own.into(), None),
+                    ("PUT".into(), format!("{own}1?digest={digest}"), None),
+                ]
+            );
+            let held = stub.held("acme/store/acme/site").unwrap();
+            assert_eq!(held.blobs.get(&put.digest), Some(&blob));
+        }
+
+        #[test]
+        fn a_declined_mount_of_a_large_blob_sends_it_in_parts_through_its_upload() {
+            let stub = Stub::start(
+                Behaviour {
+                    declines_mounts: true,
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let site = store(&stub).bound_for("moon", false).in_parts_of(PART);
+            let blob = bytes(PART + PART / 2);
+            let digest = site.put_bytes(&blob).unwrap().digest;
+            let before = stub.asked().len();
+            let entry = Name::new("cache/b7e1");
+            site.name(&entry, &digest, None).unwrap();
+            assert_eq!(site.resolve(&entry), Ok(digest.clone()));
+
+            let read = stub.asked()[before..]
+                .iter()
+                .position(|a| a.method == "GET" && a.path.ends_with(&format!("/blobs/{digest}")))
+                .expect("the bytes were not read from the repository they were mounted from");
+            assert_eq!(
+                stub.asked()[before + read].repository(),
+                Some("acme/store/acme/site")
+            );
+            let cache = "/v2/acme/store/acme/site/cache/moon/blobs/uploads/";
+            let mount = format!("?mount={}", encoded(digest.as_str()));
+            let into: Vec<(String, Option<String>)> = uploads(&stub, before)
+                .into_iter()
+                .filter(|(_, path, _)| path.starts_with(cache))
+                .skip_while(|(_, path, _)| !path.contains(&mount))
+                .take(4)
+                .map(|(method, _, range)| (method, range))
+                .collect();
+            assert_eq!(
+                into,
+                [
+                    ("POST".into(), None),
+                    ("PATCH".into(), Some("0-7".into())),
+                    ("PATCH".into(), Some("8-11".into())),
+                    ("PUT".into(), None),
+                ]
+            );
+            let held = stub.held("acme/store/acme/site/cache/moon").unwrap();
+            assert_eq!(held.blobs.get(&digest), Some(&blob));
+        }
+
+        #[test]
+        fn a_part_the_registry_refuses_ends_the_upload_in_its_words() {
+            let stub = Stub::start(
+                Behaviour {
+                    refuses_parts: true,
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let site = store(&stub).in_parts_of(PART);
+            let before = stub.asked().len();
+            match site.put_bytes(&bytes(PART * 2 + 1)) {
+                Err(SeamError::Refused(r)) => {
+                    assert_eq!(r.why, Why::Said);
+                    let said = r.said.unwrap();
+                    assert!(said.contains(PART_REFUSED), "{said}");
+                    assert!(said.contains("/blobs/uploads/1"), "{said}");
+                }
+                other => panic!("a refused part answered {other:?}"),
+            }
+            let sent: Vec<String> = uploads(&stub, before)
+                .into_iter()
+                .map(|(method, _, _)| method)
+                .collect();
+            assert_eq!(sent, ["POST", "PATCH"], "a part or a PUT was sent after");
+            assert!(stub.held("acme/store/acme/site").unwrap().blobs.is_empty());
+        }
+
+        #[test]
+        fn a_part_answered_with_no_location_is_unreadable_and_ends_the_upload() {
+            let stub = Stub::start(
+                Behaviour {
+                    loses_part_locations: true,
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let site = store(&stub).in_parts_of(PART);
+            let before = stub.asked().len();
+            match site.put_bytes(&bytes(PART * 2 + 1)) {
+                Err(SeamError::Unreadable(u)) => {
+                    assert!(u.what.ends_with("/blobs/uploads/1"), "{}", u.what);
+                    let said = u.said.unwrap();
+                    assert!(said.contains("answered no Location"), "{said}");
+                }
+                other => panic!("a part with no location answered {other:?}"),
+            }
+            let sent: Vec<String> = uploads(&stub, before)
+                .into_iter()
+                .map(|(method, _, _)| method)
+                .collect();
+            assert_eq!(sent, ["POST", "PATCH"], "a part or a PUT was sent after");
+        }
+    }
+
+    /// A job signs in to the cloud's own registry with its identity token
+    /// for the cloud's origin, sent only to a realm there, and reads no
+    /// Docker configuration for the registry's host
+    /// (docker-credential-timber-signs-in-to-the-clouds-registry), each
+    /// test under a Docker configuration of its own that holds a password
+    /// for the hosted host.
+    mod hosted {
+        use super::super::hosted::stand_ins::{audiences, basic, passwords, realm, signed_in};
+        use super::super::stub::Asks;
+        use super::*;
+        use crate::profiles::drive_store::drive::job::stand_ins::token_endpoint;
+        use crate::profiles::store::SignIn;
+
+        /// A store under the root `acme/shop` of `stub`, bound for
+        /// `acme/site`, signed in as `sign_in` says.
+        fn shop(stub: &Stub, sign_in: &SignIn) -> Registry {
+            Registry::new(&stub.repository("acme/shop"))
+                .unwrap()
+                .for_repository(Ok(repository("acme", "site")))
+                .with_clock(Box::new(|| AT))
+                .paced_by(Paused::default())
+                .signing_in(sign_in)
+        }
+
+        #[test]
+        fn a_hosted_registry_takes_the_jobs_identity_token_and_never_the_password_beside_it() {
+            let (cloud, asked) = realm();
+            let stub = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(cloud)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &stub);
+            let login = passwords(&[&stub]);
+            let site = shop(&stub, &sign_in);
+            let manifest = logged_in(&login, || {
+                let layer = site.put_bytes(b"a hosted artifact").unwrap().digest;
+                let manifest = Manifest::Artifact {
+                    meta: meta("eco", "site"),
+                    layers: vec![layer],
+                };
+                site.put_artifact(&manifest).unwrap().digest
+            });
+
+            let cloud = format!("http://127.0.0.1:{cloud}");
+            let realmed = asked.lock().unwrap().clone();
+            assert!(!realmed.is_empty(), "the realm was asked nothing");
+            let push = "repository:acme/shop/acme/site:pull,push";
+            for (n, ask) in realmed.iter().enumerate() {
+                assert_eq!(ask.method, "POST", "{ask:?}");
+                assert_eq!(ask.path, "/token", "{ask:?}");
+                assert_eq!(ask.authorization, None, "{ask:?}");
+                assert_eq!(ask.field("grant_type").as_deref(), Some("refresh_token"));
+                assert_eq!(
+                    ask.field("refresh_token"),
+                    Some(format!("id-{}", n + 1)),
+                    "{ask:?}"
+                );
+                assert_eq!(
+                    ask.field("service"),
+                    Some(format!("127.0.0.1:{}", stub.port))
+                );
+            }
+            assert!(
+                realmed
+                    .iter()
+                    .any(|a| a.field("scope").as_deref() == Some(push)),
+                "no token was asked to push: {realmed:#?}"
+            );
+            assert_eq!(audiences(&endpoint), vec![cloud; realmed.len()]);
+
+            let sent = stub.asked();
+            assert!(
+                sent.iter().all(|a| !a
+                    .authorization
+                    .as_deref()
+                    .is_some_and(|given| given.starts_with("Basic "))),
+                "a password was sent: {sent:#?}"
+            );
+            let bearer = format!("Bearer {push}");
+            let opened: Vec<Option<&str>> = sent
+                .iter()
+                .filter(|a| a.method == "POST" && a.path.ends_with("/blobs/uploads/"))
+                .map(|a| a.authorization.as_deref())
+                .take(2)
+                .collect();
+            assert_eq!(
+                opened,
+                [
+                    Some("Bearer repository:acme/shop/acme/site:pull"),
+                    Some(bearer.as_str())
+                ],
+                "the first write was not challenged and sent once more with the token \
+                 answered: {sent:#?}"
+            );
+            let put = sent
+                .iter()
+                .filter(|a| {
+                    a.method == "PUT" && a.path.ends_with(&format!("/manifests/{manifest}"))
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(put.len(), 1, "{put:#?}");
+            assert_eq!(put[0].authorization.as_deref(), Some(bearer.as_str()));
+            assert!(stub
+                .held("acme/shop/acme/site")
+                .unwrap()
+                .manifests
+                .contains_key(&manifest));
+        }
+
+        #[test]
+        fn another_registry_in_the_same_job_reaches_its_credential_through_the_docker_configuration(
+        ) {
+            let (cloud, hosted_realm) = realm();
+            let hosted = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(cloud)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let (other_realm, asked) = realm();
+            let other = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(other_realm)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &hosted);
+            let login = passwords(&[&hosted, &other]);
+            let site = shop(&other, &sign_in);
+            logged_in(&login, || site.put_bytes(b"an outside artifact").unwrap());
+
+            let basic = basic();
+            let realmed = asked.lock().unwrap().clone();
+            assert!(!realmed.is_empty(), "the realm was asked nothing");
+            for ask in &realmed {
+                assert_eq!(ask.method, "GET", "{ask:?}");
+                assert_eq!(
+                    ask.authorization.as_deref(),
+                    Some(format!("Basic {basic}").as_str())
+                );
+            }
+            assert!(
+                audiences(&endpoint).is_empty(),
+                "an identity token was asked"
+            );
+            assert!(hosted_realm.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_realm_at_another_origin_than_the_clouds_is_refused_and_asked_nothing() {
+            let (cloud, at_cloud) = realm();
+            let (elsewhere, asked) = realm();
+            let stub = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::TokenOf(elsewhere)),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &stub);
+            let login = passwords(&[&stub]);
+            let site = shop(&stub, &sign_in);
+            let read = logged_in(&login, || site.resolve(&Name::new("v0.1.0")));
+
+            match read {
+                Err(SeamError::Refused(r)) => {
+                    assert_eq!(r.why, Why::Said);
+                    let said = r.said.unwrap();
+                    let realm = format!("http://127.0.0.1:{elsewhere}/token");
+                    assert!(said.contains(&realm), "{said}");
+                    assert!(
+                        said.contains(&format!("http://127.0.0.1:{cloud}")),
+                        "{said}"
+                    );
+                }
+                other => panic!("a realm elsewhere answered {other:?}"),
+            }
+            assert!(
+                audiences(&endpoint).is_empty(),
+                "an identity token was asked"
+            );
+            assert!(
+                asked.lock().unwrap().is_empty(),
+                "the realm elsewhere was asked"
+            );
+            assert!(at_cloud.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_basic_challenge_from_the_hosted_host_is_its_answer() {
+            let (cloud, _) = realm();
+            let stub = Stub::start(
+                Behaviour {
+                    asks: Some(Asks::Basic),
+                    ..Behaviour::default()
+                },
+                &[],
+            );
+            let endpoint = token_endpoint();
+            let sign_in = signed_in(&endpoint, cloud, &stub);
+            let login = passwords(&[&stub]);
+            let site = shop(&stub, &sign_in);
+            let put = logged_in(&login, || site.put_bytes(b"an artifact"));
+
+            match put {
+                Err(SeamError::Refused(r)) => {
+                    let said = r.said.unwrap();
+                    assert!(
+                        said.contains("UNAUTHORIZED") || said.contains("401"),
+                        "{said}"
+                    );
+                }
+                other => panic!("a Basic challenge answered {other:?}"),
+            }
+            let sent = stub.asked();
+            assert!(
+                sent.iter().all(|a| a.authorization.is_none()),
+                "a credential was sent: {sent:#?}"
+            );
+            assert!(
+                audiences(&endpoint).is_empty(),
+                "an identity token was asked"
+            );
         }
     }
 

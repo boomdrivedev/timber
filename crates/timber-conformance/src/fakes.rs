@@ -4,27 +4,28 @@
 //! source unreachable by faulting every operation of the seam unreadable,
 //! with [`WORDS`], until healed.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::json;
 use timber_fakes::form::{ran, signed_by};
 use timber_fakes::{
-    BuildOp, DomainOp, DriveStoreOp, FakeAdapters, FakeDomainLedger, FakeDriveStore, FakePolicy,
-    FakeProjection, FakeSigner, FakeStore, FakeTarget, Fakes, Fault, PolicyOp, ProjectionOp,
-    SignerOp, StoreOp, Times, PROFILE,
+    BuildOp, DomainOp, DriveStoreOp, FakeAdapters, FakeDomainLedger, FakeDriveStore, FakeLanding,
+    FakePolicy, FakeProjection, FakeSigner, FakeStore, FakeTarget, Fakes, Fault, PolicyOp,
+    ProjectionOp, SignerOp, StoreOp, Times, PROFILE,
 };
 use timber_seams::{
     ActionCommit, Adapters, AppliedBy, Approvers, Artifact, ArtifactMeta, AskedCheck, AskedOf,
-    Audience, Branch, Build, BuildId, BuildTask, ChannelId, ChannelName, ChannelPattern, Checksum,
-    Claim, ClaimKind, ComponentName, CredentialName, Declarations, DeclaredChannel, Digest,
-    DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given, HeldChannel, Installation,
-    InstallationName, Landing, Left, Member, NamedSigner, Outcome, Output, OutputName,
-    OutputSetting, Pinned, Policy, PolicyDigests, Projection, PromotionPolicy, Ran, Range, Report,
-    Required, RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret,
-    SignedOver, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
-    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy,
+    Audience, Branch, Build, BuildId, BuildTask, CacheEntry, ChannelId, ChannelName,
+    ChannelPattern, Checksum, Claim, ClaimKind, ComponentName, CredentialName, Declarations,
+    DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given,
+    HeldChannel, Installation, InstallationName, LandedResult, LandedResults, Landing, Left,
+    Member, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned, Policy, PolicyDigests,
+    Projection, PromotionPolicy, Ran, RanCheck, Range, Report, Required, RequiredClaim,
+    Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature, SignedOver,
+    SignedResult, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
+    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
 };
 
 use timber_fakes::FakeKeys;
@@ -131,7 +132,11 @@ impl StoreRig for FakeStoreRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.fakes.store.contents().now()
+    }
+
+    fn later(&self) {
+        self.fakes.store.clock(self.now() + 1);
     }
 }
 
@@ -213,7 +218,7 @@ impl BuildRig for FakeBuildRig {
     /// The output scripted made at the revision, a pass, as `revision`
     /// scripts it; the second host is the rig's own fake build, so its
     /// entry is where the rig's host finds it.
-    fn rendered(&self, revision: &Revision, output: &OutputName) -> BuildId {
+    fn rendered(&self, revision: &Revision, output: &OutputName) -> CacheEntry {
         let build = BuildId::new(format!("{output}@{}", &revision.as_str()[32..]));
         self.second.made(
             revision,
@@ -224,7 +229,10 @@ impl BuildRig for FakeBuildRig {
                 files: vec![format!("dist/{output}")],
             },
         );
-        build
+        CacheEntry {
+            digest: Digest::of(format!("the archive of {build}").as_bytes()),
+            build,
+        }
     }
 
     /// The fake runs no task, so it is handed each output's own name.
@@ -249,6 +257,7 @@ pub struct FakeLandingRig {
     pub fakes: Fakes,
     records: bool,
     revisions: Cell<u32>,
+    named: RefCell<Option<Revision>>,
 }
 
 impl FakeLandingRig {
@@ -258,11 +267,12 @@ impl FakeLandingRig {
             fakes: Fakes::new(),
             records: true,
             revisions: Cell::new(0),
+            named: RefCell::new(None),
         }
     }
 
     /// The same fake, saying it records no verdicts and its landing names
-    /// no judging revision, as a plain branch does.
+    /// no judging revision and no signed result, as a plain branch does.
     pub fn recording_none() -> Self {
         FakeLandingRig {
             records: false,
@@ -328,17 +338,25 @@ impl LandingRig for FakeLandingRig {
     }
 
     fn landed(&self, verdicts: &[Recorded]) -> Revision {
+        self.landed_on(&self.branch(), verdicts)
+    }
+
+    fn landed_on(&self, branch: &Branch, verdicts: &[Recorded]) -> Revision {
         assert!(
             self.records || verdicts.is_empty(),
             "a landing that records no verdicts was handed {} to record",
             verdicts.len()
         );
         let at = revision(&self.revisions);
-        self.fakes.landing.land(&self.branch(), &at);
+        self.fakes.landing.land(branch, &at);
         for recorded in verdicts {
             self.fakes.landing.verdict(&at, signed(&at, recorded));
         }
         at
+    }
+
+    fn delete(&self, branch: &Branch) {
+        self.fakes.landing.delete(branch);
     }
 
     fn checked(&self, at: &Revision, results: &[Recorded]) {
@@ -372,6 +390,67 @@ impl LandingRig for FakeLandingRig {
             .landing
             .land_judged(&self.branch(), &at, &judging);
         Ok((at, judging))
+    }
+
+    fn landed_by(&self, results: &[LandedResult]) -> Result<Revision, &'static str> {
+        if !self.records {
+            return Err("the landing names no signed result");
+        }
+        let at = self.landed(&[]);
+        let named = LandedResults::Named(results.to_vec());
+        self.fakes.landing.results(&at, named);
+        *self.named.borrow_mut() = Some(at.clone());
+        Ok(at)
+    }
+
+    fn landed_at(
+        &self,
+        branch: &Branch,
+        at: u64,
+        results: &[LandedResult],
+    ) -> Result<Revision, &'static str> {
+        if !self.records {
+            return Err("the landing names no signed result");
+        }
+        let landed = self.landed_on(branch, &[]);
+        let named = LandedResults::Named(results.to_vec());
+        self.fakes.landing.results(&landed, named);
+        self.fakes.landing.dated(&landed, at);
+        Ok(landed)
+    }
+
+    /// The fake keeps no history, so it is told that `landed` is reached.
+    fn lands(&self, _: &Branch, landed: &Revision) {
+        self.fakes.landing.reached(landed);
+    }
+
+    /// A revision landed, scripted as saying nothing after the last one that
+    /// the rig landed by named results, where there is one.
+    fn landed_silent(&self) -> Revision {
+        let at = self.landed(&[]);
+        if let Some(earlier) = self.named.borrow().clone() {
+            let silent = LandedResults::Silent { earlier };
+            self.fakes.landing.results(&at, silent);
+        }
+        at
+    }
+
+    fn signed_result(&self, system: &str, checks: &[RanCheck]) -> Result<Vec<u8>, &'static str> {
+        if !self.records {
+            return Err("the landing names no signed result");
+        }
+        let payload = json!({ "system": system }).to_string().into_bytes();
+        let signature = Signature {
+            signer: SignerId::new("landing"),
+            keyid: String::new(),
+            sig: Digest::of(&payload).as_str().as_bytes().to_vec(),
+            material: None,
+        };
+        Ok(FakeLanding::written(&SignedResult {
+            envelope: Envelope::signed(IN_TOTO, payload, signature),
+            system: system.into(),
+            checks: checks.to_vec(),
+        }))
     }
 
     fn not_landed(&self) -> Revision {
@@ -1529,7 +1608,11 @@ impl StoreRig for OtherBytesRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.fakes.store.contents().now()
+    }
+
+    fn later(&self) {
+        self.fakes.store.clock(self.now() + 1);
     }
 }
 

@@ -814,9 +814,9 @@ impl Store for Hiding {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.inner.remove_cache_entry(build, at)
+        self.inner.remove_cache_entry(build, listed)
     }
 }
 

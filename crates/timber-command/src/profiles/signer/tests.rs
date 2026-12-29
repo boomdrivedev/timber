@@ -55,6 +55,8 @@ fn binding_of(
             accounts: None,
             job: None,
             start: std::sync::Arc::new(|| panic!("a signer's test started a serving process")),
+            cloud: None,
+            run_registry: None,
         },
     )
 }

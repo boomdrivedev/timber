@@ -18,17 +18,18 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     no_cache_entries, printable, Branch, BuildId, CacheEntry, Check, ClaimKind, Contents, Digest,
-    Ecosystem, NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam, SeamError,
-    SeamResult, Seams, Source, UnknownKey, Verdict, Why,
+    Ecosystem, LandedResults, NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam,
+    SeamError, SeamResult, Seams, Source, UnknownKey, Verdict, Why,
 };
 
 /// The cache name's one spelling, the seams'
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
+use crate::results;
 use crate::{
     answer_json, result_by, uncounted, AskedPolicy, At, History, Landed, Recorded, Requirement,
-    Uncounted, BOUND,
+    Told, Uncounted, BOUND,
 };
 
 /// What a write answers: the entry packed, the projection that packed
@@ -136,9 +137,15 @@ impl<'a> Listed<'a> {
     /// Whether `verdict` counts, as [`result_by`] tells every result
     /// (a-claim-counts-only-through-a-signer-the-policy-names).
     fn counts(&self, seams: &Seams, verdict: &Verdict) -> SeamResult<bool> {
+        Ok(self.told(seams, Recorded::from(verdict))?.counts)
+    }
+
+    /// What [`result_by`] tells of `result` by the signers that the policy
+    /// lists at the judging revision, whichever reading of the landing's
+    /// results found it.
+    pub(crate) fn told(&self, seams: &Seams, result: Recorded<'_>) -> SeamResult<Told> {
         let signers = self.signers().as_ref().map_err(SeamError::clone)?;
-        let told = result_by(&seams.signers, signers, Recorded::from(verdict))?;
-        Ok(told.counts)
+        result_by(&seams.signers, signers, result)
     }
 
     /// Whether the policy lists a signer of a merge queue's results. One that
@@ -210,6 +217,18 @@ impl<'a> Listed<'a> {
         self.why_not(seams, naming, None)
     }
 
+    /// Why `result` does not count, with what `requirement` lacks where there
+    /// is one; none where it counts, and where the policy does not answer.
+    pub(crate) fn why(
+        &self,
+        seams: &Seams,
+        result: Recorded<'_>,
+        requirement: Option<Requirement<'_>>,
+    ) -> Option<Uncounted> {
+        let signers = self.signers().as_ref().ok()?;
+        uncounted(&seams.signers, (self.judging, signers), requirement, result)
+    }
+
     /// Why each of `passes` that does not count does not, each answer once,
     /// with what `requirement` lacks where there is one.
     pub(crate) fn why_not<'v>(
@@ -218,13 +237,9 @@ impl<'a> Listed<'a> {
         passes: impl Iterator<Item = &'v Verdict>,
         requirement: Option<Requirement<'_>>,
     ) -> Vec<Uncounted> {
-        let Ok(signers) = self.signers() else {
-            return Vec::new();
-        };
         let mut answers: Vec<Uncounted> = Vec::new();
         for pass in passes {
-            let by = (self.judging, signers.as_slice());
-            let why = uncounted(&seams.signers, by, requirement, Recorded::from(pass));
+            let why = self.why(seams, Recorded::from(pass), requirement);
             answers.extend(why.filter(|why| !answers.contains(why)));
         }
         answers
@@ -301,6 +316,7 @@ pub(crate) fn find(
     (build, check): (&BuildId, &Check),
     verdicts: &[Verdict],
 ) -> SeamResult<Digest> {
+    let store = &seams.store;
     let mut named: Vec<&Digest> = Vec::new();
     for verdict in verdicts {
         if names_files(verdict, build, check) && listed.counts(seams, verdict)? {
@@ -308,23 +324,9 @@ pub(crate) fn find(
         }
     }
     if named.is_empty() {
-        return seams.store.resolve(&cache_name(build));
+        return store.resolve(&cache_name(build));
     }
-    at_one_of(seams, build, named)
-}
-
-/// The first of `files` that a name of the cache entry of `build` is at, an
-/// entry at any other bytes being none of them
-/// (a-pass-names-the-digest-of-each-file-its-check-made); absent where the
-/// store holds none.
-pub(crate) fn at_one_of<'v>(
-    seams: &Seams,
-    build: &BuildId,
-    files: impl IntoIterator<Item = &'v Digest>,
-) -> SeamResult<Digest> {
-    let store = &seams.store;
-    let files: Vec<&Digest> = files.into_iter().collect();
-    for digest in &files {
+    for digest in &named {
         for name in [cache_name_at(build, digest), cache_name(build)] {
             match store.resolve(&name) {
                 Ok(at) if at == **digest => return Ok(at),
@@ -333,7 +335,7 @@ pub(crate) fn at_one_of<'v>(
             }
         }
     }
-    let digests: Vec<&str> = files.iter().map(|d| d.as_str()).collect();
+    let digests: Vec<&str> = named.iter().map(|d| d.as_str()).collect();
     Err(SeamError::absent(
         &Source::new(Seam::Store, BOUND),
         format!("cache entry of {build} at {}", digests.join(" or ")),
@@ -358,6 +360,10 @@ pub struct Synced {
     /// the verdicts name them, with the answer for it: the digest and
     /// the projections that rendered it, or why not.
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
+    /// The check of each signed result that the landing names and that is
+    /// not taken, in the landing's order, with why: none of its entries is
+    /// among `entries`.
+    pub not_taken: Vec<(Check, SeamError)>,
     /// Each key that timber does not know and that the policy of an older
     /// judging revision was read without, where its signers were asked
     /// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
@@ -387,11 +393,27 @@ impl Serialize for Synced {
             "revision": self.revision,
             "entries": entries,
         });
+        if !self.not_taken.is_empty() {
+            value["not_taken"] = not_taken_json(&self.not_taken);
+        }
         if !self.unknown_keys.is_empty() {
             value["unknown_keys"] = json!(self.unknown_keys);
         }
         value.serialize(serializer)
     }
+}
+
+/// Each signed result not taken, as a program reads it: its answer, with its
+/// check beside it.
+pub(crate) fn not_taken_json(not_taken: &[(Check, SeamError)]) -> Value {
+    not_taken
+        .iter()
+        .map(|(check, not)| {
+            let mut value = answer_json(&Err::<(), _>(not.clone()));
+            value["check"] = json!(check);
+            value
+        })
+        .collect()
 }
 
 /// The cache entries `ask.revision`'s passing verdicts name, each
@@ -403,7 +425,11 @@ impl Serialize for Synced {
 /// not be read stops nothing, since the landing says that its gate passed. An
 /// entry whose name the store does
 /// not hold is answered by what resolve answered, and every other entry
-/// is rendered all the same. Sync asks the store only to resolve, and the
+/// is rendered all the same. Where the landing names signed results, its
+/// verdicts are what a publish takes from them, and one that is not taken is
+/// answered beside the entries and stops no other; one that says nothing of
+/// them after a landing that does, or that a later landing of its push names
+/// them, is refused. Sync asks the store only to resolve, and the
 /// policy only for its signers at the judging revision, where a pass names
 /// a file (only-a-publish-makes-an-artifact-of-a-cache-entry,
 /// a-pass-names-the-digest-of-each-file-its-check-made).
@@ -413,7 +439,22 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let asked = AskedPolicy::of(seams, history, &judging);
     let listed = Listed::at(asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
-    let verdicts = seams.landing.verdicts_of(landed.revision())?.verdicts;
+    let mut not_taken = Vec::new();
+    let verdicts = match seams.landing.results_of(landed.revision(), None)? {
+        LandedResults::Named(named) => results::each(seams, &listed, &landed, &named)
+            .into_iter()
+            .filter_map(|(check, answer)| answer.map_err(|not| not_taken.push((check, not))).ok())
+            .collect(),
+        LandedResults::Before => seams.landing.verdicts_of(landed.revision())?.verdicts,
+        LandedResults::Silent { earlier } => {
+            return Err(results::silent(landed.revision(), earlier))
+        }
+        LandedResults::LaterEntry { later } => {
+            return Err(results::before_the_last(landed.revision(), later))
+        }
+        LandedResults::OfOthers => Vec::new(),
+        LandedResults::Unread { why, .. } => return Err(why),
+    };
     for verdict in &verdicts {
         if verdict.outcome == Outcome::Pass && !builds.contains(&verdict.build) {
             builds.push(verdict.build.clone());
@@ -449,6 +490,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
         branch: ask.branch.clone(),
         revision: ask.revision.clone(),
         entries,
+        not_taken,
         unknown_keys,
     })
 }

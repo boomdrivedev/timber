@@ -578,6 +578,7 @@ fn only_qualify_asks_the_landing_for_a_check() {
     let (world, _) = grown(0);
     stable_on(&world, vec![from_ci(LOAD)], true);
     let revision = world.next("feat: lib grows again");
+    world.made_at(&revision, &["lib-pack", "lib-docs"]);
     let publish = timber_core::Ask {
         revision: revision.clone(),
         signer: SignerId::new(GATE),

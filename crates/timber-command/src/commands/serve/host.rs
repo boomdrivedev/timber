@@ -16,9 +16,10 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -150,6 +151,8 @@ impl Host {
                 accounts: self.accounts(),
                 job: None,
                 start: crate::profiles::drive_store::drive::client::detached(self.state.clone()),
+                cloud: None,
+                run_registry: None,
             },
         )
     }
@@ -301,7 +304,7 @@ pub fn name(
     checkout: &Path,
     drive: &DriveId,
 ) -> SeamResult<()> {
-    fs::create_dir_all(&host.state).map_err(|e| written(&host.state, e))?;
+    private(&host.state)?;
     let lock_path = host.state.join(NAMING);
     let lock = OpenOptions::new()
         .create(true)
@@ -713,10 +716,24 @@ pub fn reached(
     find_or_start(address, || reaching.start())
 }
 
+/// The state directory `state`, made where it is not there, and its user's
+/// alone, whatever the process's umask: what lies in it, the stores' socket
+/// among it, is reached by no other user.
+pub fn private(state: &Path) -> SeamResult<()> {
+    let made = || {
+        fs::create_dir_all(state)?;
+        match fs::metadata(state)?.permissions().mode() & 0o077 {
+            0 => Ok(()),
+            _ => fs::set_permissions(state, Permissions::from_mode(0o700)),
+        }
+    };
+    made().map_err(|e| written(state, e))
+}
+
 /// The serving lock in the state directory `state`, opened and made where
 /// it is not there, and not yet taken.
 pub fn serving_lock(state: &Path) -> SeamResult<File> {
-    fs::create_dir_all(state).map_err(|e| written(state, e))?;
+    private(state)?;
     let path = state.join(SERVING);
     OpenOptions::new()
         .create(true)

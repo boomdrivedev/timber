@@ -17,8 +17,8 @@ use timber_core::{
     answer_json, publish, Ask, Attached, Declares, Publish, Published, BOUND, NOTES,
 };
 use timber_fakes::{
-    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, PolicyOp, Recording, SignerOp,
-    StoreOp, Times, NOW,
+    BuildOp, DriveStoreOp, FakeDriveStore, FakeProjection, Fault, LandingOp, PolicyOp, Recording,
+    SignerOp, StoreOp, Times, NOW,
 };
 use timber_seams::DriveStore as _;
 use timber_seams::{
@@ -27,10 +27,10 @@ use timber_seams::{
 };
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
-    Contents, Digest, Envelope, Fetched, Held, IndexMeta, Layout, Link, Manifest, Miss, Name,
-    NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Record, Rendered, Request,
-    Required, RequiredClaim, Requirement, Response, Revision, Seam, SeamError, SeamResult,
-    SignedAs, SignerId, Source, Store, Upstream, Version, Why,
+    Contents, Digest, Envelope, Fetched, Held, IndexMeta, LandedResult, LandedResults, Layout,
+    Link, Manifest, Miss, Name, NamedSigner, Output, PackAt, Packed, Pin, Pinned, Projection,
+    Range, Record, Rendered, Request, Required, RequiredClaim, Requirement, Response, Revision,
+    Seam, SeamError, SeamResult, SignedAs, SignerId, Source, Store, Upstream, Version, Why,
 };
 use timber_verify::profiles::signer::host_key::RESULT_NAMESPACE;
 
@@ -198,15 +198,18 @@ fn a_publish_with_verdicts_restores_each_output_and_asks_no_ensure_or_report() {
     let calls = world.fakes.build.calls();
     assert_eq!(
         calls.iter().map(|c| c.op).collect::<Vec<_>>(),
-        [BuildOp::Restore, BuildOp::Restore]
+        [BuildOp::Restore; 4]
     );
-    for (call, o) in calls.iter().zip(LIB) {
+    for (call, o) in calls.iter().zip([LIB, LIB].concat()) {
         assert_eq!(
             call.given,
             serde_json::json!({
                 "revision": world.head.as_str(),
                 "output": { "output": o, "task": format!("{o}:make") },
                 "build": world::build_of(o, &world.head).as_str(),
+                "digest": Digest::of(
+                    format!("the archive of {}", world::build_of(o, &world.head)).as_bytes(),
+                ),
             })
         );
     }
@@ -253,7 +256,7 @@ impl timber_seams::Build for Restoring {
         &self,
         revision: &timber_seams::Revision,
         output: &timber_seams::OutputTask,
-        build: &BuildId,
+        entry: &timber_seams::CacheEntry,
     ) -> SeamResult<timber_seams::Report> {
         let rendered = self
             .projections
@@ -271,7 +274,7 @@ impl timber_seams::Build for Restoring {
         self.seen
             .borrow_mut()
             .push((output.output.as_str().to_string(), rendered));
-        self.inner.restore(revision, output, build)
+        self.inner.restore(revision, output, entry)
     }
 }
 
@@ -294,8 +297,8 @@ fn the_entry_of_each_outputs_build_is_rendered_before_its_restore() {
         .1
         .unwrap();
     let seen = seen.borrow();
-    assert_eq!(seen.len(), 2, "{seen:?}");
-    for ((output, rendered), o) in seen.iter().zip(LIB) {
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    for ((output, rendered), o) in seen.iter().zip([LIB, LIB].concat()) {
         assert_eq!(output, o);
         assert!(
             rendered.contains(&world::build_of(o, &world.head)),
@@ -431,13 +434,9 @@ fn two_passing_verdicts_of_one_task_take_the_first() {
         .iter()
         .map(|c| c.given["build"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(
-        restored,
-        [
-            first.to_string(),
-            world::build_of("lib-docs", &world.head).to_string()
-        ]
-    );
+    let taken = [first.clone(), world::build_of("lib-docs", &world.head)];
+    let taken = taken.map(|build| build.to_string());
+    assert_eq!(restored, [taken.clone(), taken].concat());
     let Published::Version { artifacts, .. } = &published else {
         panic!("{published:?}")
     };
@@ -468,6 +467,626 @@ fn a_restore_that_answers_absent_is_the_publishs_answer_and_claims_nothing() {
         other => panic!("answered {other:?}"),
     }
     none_offered_since(&world, since);
+}
+
+// Requirement: A release takes each result that its landing names by its hash
+
+/// The questions asked of the world's landing about what it recorded for a
+/// revision.
+fn asked_of_the_landing(world: &World) -> Vec<LandingOp> {
+    world
+        .fakes
+        .landing
+        .calls()
+        .into_iter()
+        .map(|c| c.op)
+        .filter(|op| matches!(op, LandingOp::VerdictsOf | LandingOp::ResultsOf))
+        .collect()
+}
+
+/// The digest that each cache entry was rendered at by a projection.
+fn rendered(world: &World) -> std::collections::BTreeSet<(String, String)> {
+    let renders = world.fakes.projections.values().flat_map(|p| p.calls());
+    renders
+        .filter(|c| c.op == timber_fakes::ProjectionOp::Render)
+        .flat_map(|c| {
+            let entries = c.given["contents"]["cache_entries"].as_array().cloned();
+            entries.unwrap_or_default()
+        })
+        .map(|e| {
+            let of = |key: &str| e[key].as_str().unwrap().to_string();
+            (of("build"), of("digest"))
+        })
+        .collect()
+}
+
+/// The names of signed results resolved since the store's `since`th call.
+fn results_resolved(world: &World, since: usize) -> Vec<String> {
+    let mut names = cache_names_resolved(world, since);
+    names.retain(|name| name.starts_with("cache/runs/"));
+    names
+}
+
+#[test]
+fn a_version_is_made_from_the_results_its_landing_names() {
+    let world = World::new();
+    let lines = world.results_in(&world.fakes.store, &LIB);
+    world.names(&lines);
+    let mut files = std::collections::BTreeSet::new();
+    for o in LIB {
+        let build = world::build_of(o, &world.head);
+        // Another run's bytes are under the build's own name.
+        world::file_in(&world.fakes.store, &build, "another run's bytes");
+        let other = Digest::of(b"another run's bytes");
+        let name = timber_core::cache_name(&build);
+        world.fakes.store.name(&name, &other, None).unwrap();
+        let file = Digest::of(format!("the archive of {build}").as_bytes());
+        files.insert((build.to_string(), file.to_string()));
+    }
+    let since = world.fakes.store.calls().len();
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+
+    let ops: Vec<BuildOp> = world.fakes.build.calls().iter().map(|c| c.op).collect();
+    assert_eq!(ops, [BuildOp::Restore; 4]);
+    assert_eq!(rendered(&world), files);
+    assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+    let hashes: Vec<String> = lines
+        .iter()
+        .map(|line| timber_seams::result_name(&line.digest).to_string())
+        .collect();
+    assert_eq!(results_resolved(&world, since), hashes);
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, o) in artifacts.iter().zip(LIB) {
+        assert_eq!(artifact.build, world::build_of(o, &world.head));
+    }
+}
+
+#[test]
+fn a_result_of_another_combination_is_taken() {
+    let mut world = World::new();
+    let lines = world.results_in(&world.fakes.store, &LIB);
+    world.names(&lines);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+
+    // The next landing's checks were not run again.
+    let earlier = world.head.clone();
+    world.head = world.next("feat: lib grows again");
+    for o in LIB {
+        let report = timber_seams::Report {
+            build: world::build_of(o, &earlier),
+            outcome: timber_seams::Outcome::Pass,
+            files: vec![format!("dist/{o}.tar")],
+        };
+        world.fakes.build.made(&world.head, &output(o), report);
+    }
+    world.names(&lines);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, o) in artifacts.iter().zip(LIB) {
+        assert_eq!(artifact.build, world::build_of(o, &earlier));
+    }
+}
+
+#[test]
+fn a_check_no_line_names_has_no_verdict() {
+    let world = World::new();
+    let store = &world.fakes.store;
+    let ran = LIB.map(|o| {
+        let build = world::build_of(o, &world.head);
+        let file = world::file_in(store, &build, &format!("the archive of {build}"));
+        world::passed(&format!("{o}:make"), &build, &[file])
+    });
+    let run = world::result_in(store, &world::signed_run(&ran, world::LANDING));
+    world.names(&[world::line("lib-pack:make", &run)]);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-docs", &["lib-pack:make"]));
+}
+
+/// Why `lib`'s output `o` is refused where only `checks` have a verdict.
+fn unchecked(o: &str, checks: &[&str]) -> Why {
+    Why::Unchecked {
+        output: output(o),
+        task: Some(timber_seams::BuildTask::new(format!("{o}:make"))),
+        checks: checks.iter().map(|c| Check::new(*c)).collect(),
+    }
+}
+
+// Requirement: A lost result refuses the release with its repair
+
+#[test]
+fn a_lost_result_claims_nothing_for_the_component_that_takes_it() {
+    let mut world = World::new();
+    world.head = world.next_touching("feat: both grow", &["crates/lib", "site"]);
+    let mut lines = world.results_in(&world.fakes.store, &["lib-pack", "lib-docs", "site"]);
+    let gone = Digest::of(b"a result that is gone");
+    lines[0].digest = gone.clone();
+    world.names(&lines);
+    let answer = world.publish(&world.ask()).unwrap();
+    let mut components = answer.components.into_iter().map(|(_, answer)| answer);
+    let (lib, web) = (components.next().unwrap(), components.next().unwrap());
+    assert_eq!(
+        refused(lib).why,
+        Why::ResultNotStored {
+            check: Check::new("lib-pack:make"),
+            result: gone,
+            file: None,
+            again: format!("fake again main {} lib-pack:make", world.head),
+        }
+    );
+    // `web` takes no file of that check.
+    assert!(matches!(web, Ok(Published::Version { .. })), "{web:?}");
+    assert_eq!(
+        world
+            .fakes
+            .build
+            .calls()
+            .iter()
+            .filter(|c| c.op == BuildOp::Ensure)
+            .count(),
+        0
+    );
+    let tags = world.repo.tags(None);
+    assert!(!tags.iter().any(|t| t.starts_with("lib-v0.2")), "{tags:?}");
+}
+
+// Requirement: A release reads the results of its own checks alone
+
+/// The results named for `lib`'s own outputs, with `other` beside them.
+fn beside(world: &World, other: LandedResult) {
+    let mut lines = world.results_in(&world.fakes.store, &LIB);
+    lines.push(other);
+    world.names(&lines);
+}
+
+#[test]
+fn a_lost_result_of_a_check_that_the_release_does_not_take_stops_nothing() {
+    let world = World::new();
+    beside(&world, world::line("web:docs", &Digest::of(b"gone")));
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let (_, index) = version_of(&published);
+    let claims = world.fakes.store.claims_of(index).unwrap();
+    let mut links = claims.iter().filter_map(Claim::from_envelope);
+    let link = links.find_map(|claim| Link::of(&claim)).expect("a link");
+    assert_eq!(link.verdicts.len(), LIB.len());
+}
+
+/// The policy requires the check's verdict of each version, or of one that a
+/// channel takes, so the version carries it or is not made.
+#[test]
+fn a_lost_result_of_a_check_that_the_policy_requires_refuses_the_release() {
+    let stable = ChannelId::new(Some(ComponentName::new("lib")), ChannelName::new("stable"));
+    let claims = vec![RequiredClaim {
+        kind: ClaimKind::Verdict,
+        check: Some(Check::new("web:docs")),
+        installation: None,
+        suite: None,
+        soak_time: None,
+        signers: Vec::new(),
+        asked_of: AskedOf::Version,
+    }];
+    let of_a_channel = Required::Channel {
+        claims: claims.clone(),
+        promotes_from: None,
+        promoted_by: Vec::new(),
+        approvers: Approvers::NoneNamed(Vec::new()),
+    };
+    for (audience, required) in [
+        (Audience::Acceptance, Required::Acceptance { claims }),
+        (Audience::Channel(stable), of_a_channel),
+    ] {
+        let world = World::new();
+        let gone = Digest::of(b"gone");
+        beside(&world, world::line("web:docs", &gone));
+        world.fakes.policy.require(audience.clone(), required);
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        let Why::ResultNotStored { check, result, .. } = r.why else {
+            panic!("{audience:?}: {r:?}")
+        };
+        assert_eq!((check, result), (Check::new("web:docs"), gone));
+    }
+}
+
+#[test]
+fn an_output_whose_check_no_line_names_is_refused_and_not_built() {
+    let world = World::new();
+    world.names(&[world::line("web:docs", &Digest::of(b"gone"))]);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-pack", &[]));
+    assert_eq!(world.fakes.build.calls(), []);
+}
+
+// Requirement: A landing before the last of its push is refused
+
+#[test]
+fn an_entry_before_the_last_of_its_push_is_refused_naming_the_last() {
+    for world in [World::new(), lib_with_no_outputs()] {
+        world.tasks_passed(&LIB);
+        world.pushed(&LIB);
+        for later in [Some(Revision::new("1a57")), None] {
+            world.fakes.landing.results(
+                &world.head,
+                LandedResults::LaterEntry {
+                    later: later.clone(),
+                },
+            );
+            let since = world.fakes.store.calls().len();
+            let r = refused(world.publish_one(&world.ask_for("lib")));
+            assert_eq!(
+                r.why,
+                Why::LaterEntry {
+                    landing: world.head.clone(),
+                    later,
+                }
+            );
+            assert_eq!(world.fakes.build.calls(), []);
+            none_offered_since(&world, since);
+        }
+        assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf; 2]);
+    }
+}
+
+// Requirement: A lost file refuses the release with its repair
+
+#[test]
+fn a_lost_file_is_refused_with_the_command_and_another_checks_is_not() {
+    for another in [false, true] {
+        let world = World::new();
+        let store = &world.fakes.store;
+        let gone = Digest::of(b"a file that is gone");
+        let mut lines = world.results_in(store, &LIB);
+        let build = world::build_of("lib-pack", &world.head);
+        // The run of `lib-pack` is one that names the lost file, for its own
+        // check or for one that no output is of.
+        let ran = if another {
+            let file = world::file_in(store, &build, "the archive");
+            let docs = BuildId::new("the docs' build");
+            vec![
+                world::passed("lib-pack:make", &build, &[file]),
+                world::passed("web:docs", &docs, std::slice::from_ref(&gone)),
+            ]
+        } else {
+            vec![world::passed(
+                "lib-pack:make",
+                &build,
+                std::slice::from_ref(&gone),
+            )]
+        };
+        let run = world::result_in(store, &world::signed_run(&ran, world::LANDING));
+        lines[0].digest = run.clone();
+        lines.push(world::line(&ran.last().unwrap().check.to_string(), &run));
+        world.names(&lines);
+        let since = store.calls().len();
+        let answer = world.publish_one(&world.ask_for("lib"));
+        if another {
+            answer.unwrap();
+            continue;
+        }
+        assert_eq!(
+            refused(answer).why,
+            Why::ResultNotStored {
+                check: Check::new("lib-pack:make"),
+                result: run,
+                file: Some(gone),
+                again: format!("fake again main {} lib-pack:make", world.head),
+            }
+        );
+        assert_eq!(world.fakes.build.calls(), []);
+        none_offered_since(&world, since);
+    }
+}
+
+// Requirement: A landing that says nothing of its results is refused after one that does
+
+#[test]
+fn a_landing_that_says_nothing_after_one_that_does_is_refused_naming_both() {
+    for world in [World::new(), lib_with_no_outputs()] {
+        world.tasks_passed(&LIB);
+        world.pushed(&LIB);
+        let earlier = world.start.clone();
+        world.fakes.landing.results(
+            &world.head,
+            LandedResults::Silent {
+                earlier: earlier.clone(),
+            },
+        );
+        let since = world.fakes.store.calls().len();
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        assert_eq!(
+            r.why,
+            Why::NoResults {
+                landing: world.head.clone(),
+                earlier,
+            }
+        );
+        assert_eq!(world.fakes.build.calls(), []);
+        assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+        none_offered_since(&world, since);
+    }
+}
+
+#[test]
+fn a_check_that_the_landing_does_not_name_has_no_verdict_whatever_an_earlier_one_names() {
+    let world = World::new();
+    let lines = world.results_in(&world.fakes.store, &LIB);
+    let earlier = LandedResults::Named(lines.clone());
+    world.fakes.landing.results(&world.start, earlier);
+    world.names(&lines[..1]);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-docs", &["lib-pack:make"]));
+}
+
+// Requirement: An output that no line of the landing names
+
+/// The one signer of a merge queue's results that a policy lists.
+fn a_signer_of_results() -> [NamedSigner; 1] {
+    [world::verdicts_by(world::LANDING, Vec::new())]
+}
+
+/// `lib` with its two outputs at a landing that says that it has no result.
+fn at_none() -> World {
+    let world = World::new();
+    world.tasks_passed(&LIB);
+    let none = LandedResults::Named(Vec::new());
+    world.fakes.landing.results(&world.head, none);
+    world
+}
+
+/// The build's operations, in order.
+fn asked_of_the_build(world: &World) -> Vec<BuildOp> {
+    world.fakes.build.calls().iter().map(|c| c.op).collect()
+}
+
+const BUILT: [BuildOp; 3] = [BuildOp::Ensure, BuildOp::Report, BuildOp::Report];
+
+#[test]
+fn an_output_with_no_result_is_unchecked_where_the_policy_lists_a_signer_of_results() {
+    let world = at_none();
+    world.fakes.policy.signers(&a_signer_of_results());
+    let (since, tags) = (world.fakes.store.calls().len(), world.repo.tags(None));
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-pack", &[]));
+    assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+    assert_eq!(asked_of_the_build(&world), []);
+    assert_eq!(world.repo.tags(None), tags, "a tag was claimed");
+    none_offered_since(&world, since);
+}
+
+/// The landing says that it has no result, that its results are of other
+/// checks, or nothing at all, and recorded nothing: nothing is built.
+#[test]
+fn a_publish_builds_nothing_where_the_policy_lists_a_signer_of_results() {
+    let none = LandedResults::Named(Vec::new());
+    for said in [Some(none), Some(LandedResults::OfOthers), None] {
+        let world = World::new();
+        world.fakes.policy.signers(&a_signer_of_results());
+        if let Some(said) = said.clone() {
+            world.fakes.landing.results(&world.head, said);
+        }
+        let (since, tags) = (world.fakes.store.calls().len(), world.repo.tags(None));
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        assert_eq!(r.why, unchecked("lib-pack", &[]), "{said:?}");
+        assert_eq!(asked_of_the_build(&world), [], "{said:?}");
+        assert_eq!(world.repo.tags(None), tags, "a tag was claimed");
+        none_offered_since(&world, since);
+    }
+}
+
+/// The landing's own policy says the other thing each time.
+#[test]
+fn an_output_with_no_result_is_judged_by_the_policy_before_the_landing() {
+    for listed_before in [true, false] {
+        let world = at_none();
+        judged_at_the_start(&world);
+        let policy = &world.fakes.policy;
+        let (with, without) = if listed_before {
+            (&world.start, &world.head)
+        } else {
+            (&world.head, &world.start)
+        };
+        policy.signers_at(with, &a_signer_of_results());
+        policy.signers_at(without, &[]);
+        let answer = world.publish_one(&world.ask_for("lib"));
+        if listed_before {
+            assert_eq!(refused(answer).why, unchecked("lib-pack", &[]));
+            assert_eq!(asked_of_the_build(&world), []);
+        } else {
+            answer.unwrap();
+            assert_eq!(asked_of_the_build(&world), BUILT);
+        }
+    }
+}
+
+/// Every output is judged before one is restored, whichever the component
+/// declares first.
+#[test]
+fn a_named_output_that_the_store_lacks_has_nothing_restored_beside_it() {
+    for named in LIB {
+        let world = at_none();
+        let build = world::build_of(named, &world.head);
+        let task = format!("{named}:make");
+        let lost = world::passed(&task, &build, &[Digest::of(b"never pushed")]);
+        let run = world::signed_run(&[lost], world::LANDING);
+        let result = world::result_in(&world.fakes.store, &run);
+        let mut lines = world.results_in(&world.fakes.store, &LIB);
+        for line in &mut lines {
+            if line.check.as_str() == task {
+                *line = world::line(&task, &result);
+            }
+        }
+        world.names(&lines);
+        let (since, tags) = (world.fakes.store.calls().len(), world.repo.tags(None));
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        assert!(matches!(r.why, Why::ResultNotStored { .. }), "{r:?}");
+        assert_eq!(asked_of_the_build(&world), []);
+        assert_eq!(world.repo.tags(None), tags, "a tag was claimed");
+        none_offered_since(&world, since);
+    }
+}
+
+/// The files of the checkout that a restore and the packs share, each path's
+/// words.
+type Files = std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<String, String>>>;
+
+/// The fake build over `files`, into which a restore writes the checked file.
+/// After each restore before the version's name is claimed, the file holds
+/// other words, as a command of the repository can leave there until the notes
+/// are rendered. It keeps whether the name was claimed at each restore.
+struct Overwriting {
+    world: std::rc::Rc<World>,
+    files: Files,
+    claimed: std::rc::Rc<std::cell::RefCell<Vec<bool>>>,
+}
+
+impl timber_seams::Build for Overwriting {
+    fn ensure(&self, at: &Revision, outputs: &[timber_seams::OutputTask]) -> SeamResult<()> {
+        self.world.fakes.build.ensure(at, outputs)
+    }
+
+    fn report(
+        &self,
+        at: &Revision,
+        output: &timber_seams::OutputTask,
+    ) -> SeamResult<timber_seams::Report> {
+        self.world.fakes.build.report(at, output)
+    }
+
+    fn left(&self, at: &str) -> SeamResult<Vec<timber_seams::Left>> {
+        self.world.fakes.build.left(at)
+    }
+
+    fn restore(
+        &self,
+        at: &Revision,
+        output: &timber_seams::OutputTask,
+        entry: &timber_seams::CacheEntry,
+    ) -> SeamResult<timber_seams::Report> {
+        let report = self.world.fakes.build.restore(at, output, entry)?;
+        let tags = self.world.repo.tags(None);
+        let claimed = tags.iter().any(|tag| tag == "lib-v0.2.0");
+        let words = if claimed { "checked" } else { "overwritten" };
+        for file in &report.files {
+            self.files.borrow_mut().insert(file.clone(), words.into());
+        }
+        self.claimed.borrow_mut().push(claimed);
+        Ok(report)
+    }
+}
+
+/// The projection, whose artifact's bytes are the words of the output's one
+/// file as the pack finds them in `files`.
+struct Reading {
+    inner: FakeProjection,
+    files: Files,
+}
+
+impl Projection for Reading {
+    fn pack(
+        &self,
+        output: &Output,
+        at: &BuildId,
+        version: Option<&PackAt<'_>>,
+    ) -> SeamResult<Packed> {
+        let bytes = self.files.borrow()[&output.files[0]].clone().into_bytes();
+        let packed = self.inner.pack(output, at, version)?;
+        Ok(Packed { bytes, ..packed })
+    }
+
+    fn render(&self, contents: Contents<'_>, at: &str) -> SeamResult<Rendered> {
+        self.inner.render(contents, at)
+    }
+
+    fn serve(&self, layout: &Layout, request: &Request, miss: Miss<'_>) -> SeamResult<Response> {
+        self.inner.serve(layout, request, miss)
+    }
+
+    fn pinned(&self, checkout: &str) -> SeamResult<Vec<Pin>> {
+        self.inner.pinned(checkout)
+    }
+
+    fn requires(&self, held: &Artifact) -> SeamResult<Vec<Requirement>> {
+        self.inner.requires(held)
+    }
+
+    fn satisfying(&self, range: &Range, versions: &[Version]) -> SeamResult<Vec<Version>> {
+        self.inner.satisfying(range, versions)
+    }
+
+    fn fetch(&self, upstream: &Upstream, pin: &Pinned) -> SeamResult<Fetched> {
+        self.inner.fetch(upstream, pin)
+    }
+}
+
+#[test]
+fn a_checked_outputs_own_bytes_ship_whatever_is_written_before_the_last_restore() {
+    let world = std::rc::Rc::new(World::new());
+    world.names(&world.results_in(&world.fakes.store, &LIB));
+    let (files, claimed) = (Files::default(), std::rc::Rc::default());
+    let mut seams = world.fakes.seams();
+    seams.build = Box::new(Overwriting {
+        world: std::rc::Rc::clone(&world),
+        files: files.clone(),
+        claimed: std::rc::Rc::clone(&claimed),
+    });
+    for (ecosystem, inner) in &world.fakes.projections {
+        let reading = Reading {
+            inner: inner.clone(),
+            files: files.clone(),
+        };
+        seams
+            .projections
+            .insert(ecosystem.clone(), Box::new(reading));
+    }
+    let mut answer = publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
+    let published = answer.components.remove(0).1.unwrap();
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, o) in artifacts.iter().zip(LIB) {
+        assert_eq!(artifact.output, output(o));
+        assert_eq!(artifact.bytes, Digest::of(b"checked"), "{o}");
+    }
+    // Each once before the name is claimed, and again after the notes, whose
+    // template can run a command of the repository.
+    assert_eq!(*claimed.borrow(), [false, false, true, true]);
+}
+
+#[test]
+fn a_landing_that_says_it_has_no_result_reads_no_ref_and_builds_with_no_signer_of_results() {
+    let world = at_none();
+    world.fakes.policy.signers(&[]);
+    let since = world.fakes.store.calls().len();
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
+    assert_eq!(cache_names_resolved(&world, since), Vec::<String>::new());
+    assert_eq!(asked_of_the_build(&world), BUILT);
+}
+
+// Requirement: A landing from before the first line is read the old way
+
+#[test]
+fn a_landing_from_before_the_first_line_gives_the_same_version() {
+    let world = World::new();
+    let recorded = world.tasks_passed(&LIB);
+    world.pushed(&LIB);
+    let since = world.fakes.store.calls().len();
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(version_of(&first), version_of(&again));
+    assert_eq!(results_resolved(&world, since), Vec::<String>::new());
+
+    let (_, index) = version_of(&first);
+    let link = world.fakes.store.claims_of(index).unwrap();
+    let link = link
+        .iter()
+        .filter_map(Claim::from_envelope)
+        .find_map(|claim| Link::of(&claim))
+        .expect("a link");
+    let named: Vec<Digest> = recorded.iter().map(|v| v.envelope.digest()).collect();
+    assert_eq!(link.verdicts, named);
 }
 
 // Requirement: A publish refused for an entry names the pass that did not
@@ -1535,7 +2154,7 @@ fn a_version_published_before_notes_is_published_again_with_none_added() {
 
 /// The installation `name` of `component`, following its channel
 /// `channel` and applied by `applied_by`.
-fn installation(
+pub(crate) fn installation(
     component: &str,
     name: &str,
     channel: &str,
@@ -1594,6 +2213,7 @@ fn a_policy_the_store_refuses_stops_no_component() {
         Fault::Refused("the store takes no policy now".into()),
         Times::UntilHealed,
     );
+    world.made_at(&world.head, &LIB);
     let publish = world.publish(&world.ask_for("lib")).unwrap();
     let Err(SeamError::Refused(refusal)) = &publish.policy else {
         panic!("the policy answered {:?}", publish.policy)
@@ -1668,6 +2288,7 @@ fn a_publish_records_each_channels_gate() {
             approvers: Approvers::Named(vec![Team::new("@release")]),
         },
     );
+    world.made_at(&world.head, &LIB);
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     let (version, _) = version_of(&published);
     assert_eq!(version, &Version::new("0.2.0"));
@@ -1986,7 +2607,12 @@ fn a_newest_tag_with_no_record_is_published_under_either_name_the_bound_store_ho
 fn a_drive_store_that_cannot_be_read_is_the_unchanged_components_answer() {
     let world = prereleased();
     let site = world.next_touching("docs: the site", &["site"]);
-    world.fakes.drive_store.unreachable("no route to the store");
+    // The first reading says whether the store moved, and answers.
+    world.fakes.drive_store.fault(
+        DriveStoreOp::Published,
+        Fault::Unreadable("no route to the store".into()),
+        Times::AfterNext,
+    );
     let since = world.fakes.store.calls().len();
     match lib_at(&world, &site) {
         Err(SeamError::Unreadable(u)) => {

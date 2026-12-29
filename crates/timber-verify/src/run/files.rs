@@ -91,7 +91,7 @@ fn names_a_file_of(file: &str, key: &str) -> bool {
 }
 
 /// Whether `digest` is 64 lowercase hex digits.
-fn is_sha256(digest: &str) -> bool {
+pub fn is_sha256(digest: &str) -> bool {
     digest.len() == 64
         && digest
             .bytes()

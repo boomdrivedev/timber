@@ -10,10 +10,12 @@
 //! written, by the layout's clock, the system's unless a test sets one.
 //! The layout lists each name under `cache/` with the digest it names
 //! and that moment, none where its entry carries none, and removes one
-//! such entry under the index's lock where it names the digest given,
-//! the blob left on disk: a layout keeps no count of what reaches a blob,
+//! such entry under the index's lock where it names the digest and has the
+//! moment given, the blob left on disk: a layout keeps no count of what reaches a blob,
 //! and the disk is the host's own
-//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
+//! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
+//! name made again where it is has the new moment. A run's signed result,
+//! under `cache/runs/`, is listed and removed as any such name is.
 //!
 //! A layout is made only by [`Layout::create`]. Every operation begins by
 //! reading `oci-layout`, so a layout that is gone or unreadable is
@@ -334,6 +336,27 @@ impl Layout {
     }
 }
 
+impl Layout {
+    /// The moment that `entry`, which `name` is, was stamped with, none
+    /// where it carries none; unreadable naming the name where the moment is
+    /// not written as `utc` writes one.
+    fn moment(&self, name: &str, entry: &Descriptor) -> SeamResult<Option<u64>> {
+        let Some(written) = entry.annotations.get(CREATED) else {
+            return Ok(None);
+        };
+        utc_seconds(written).map(Some).ok_or_else(|| {
+            SeamError::unreadable(
+                &self.source,
+                format!("the name {name}"),
+                Some(format!(
+                    "its entry's {CREATED} is \"{written}\", and a moment is written \
+                     YYYY-MM-DDTHH:MM:SSZ"
+                )),
+            )
+        })
+    }
+}
+
 impl Store for Layout {
     fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         self.opened()?;
@@ -496,10 +519,9 @@ impl Store for Layout {
             .collect())
     }
 
-    /// Each entry of `index.json` whose ref name begins `cache/`, in its
-    /// order, with the digest it names and the moment its entry was
-    /// stamped with, none where it carries none; unreadable naming the
-    /// name where the moment is not written as `utc` writes one
+    /// Each entry of `index.json` whose ref name begins `cache/`, a signed
+    /// result's among them, in its order, with the digest it names and its
+    /// [`moment`](Layout::moment)
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
         self.opened()?;
@@ -508,20 +530,7 @@ impl Store for Layout {
             .name_entries()
             .filter_map(|(name, entry)| {
                 let build = name.strip_prefix(CACHE)?;
-                let at = match entry.annotations.get(CREATED) {
-                    None => Ok(None),
-                    Some(written) => utc_seconds(written).map(Some).ok_or_else(|| {
-                        SeamError::unreadable(
-                            &self.source,
-                            format!("the name {name}"),
-                            Some(format!(
-                                "its entry's {CREATED} is \"{written}\", and a moment is \
-                                 written YYYY-MM-DDTHH:MM:SSZ"
-                            )),
-                        )
-                    }),
-                };
-                let pushed = at.map(|at| Pushed {
+                let pushed = self.moment(name, entry).map(|at| Pushed {
                     digest: entry.digest.clone(),
                     at,
                 });
@@ -531,30 +540,33 @@ impl Store for Layout {
     }
 
     /// The entry of `build`'s name removed from `index.json` under the
-    /// lock its changes are written under, only where it names `at`;
-    /// refused naming where it is otherwise and absent where there is
-    /// none, with nothing written
+    /// lock its changes are written under, only where it names the digest
+    /// and has the moment `listed`; refused naming where it is, or the
+    /// moment that it has, otherwise, and absent where there is none, with
+    /// nothing written
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     /// The blob stays on disk.
-    fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
         let marker = self.opened()?;
         let name = cache_name(build);
         self.change_index(&marker, |index| {
-            match index.named(name.as_str()).map(|d| d.digest.clone()) {
-                None => Err(SeamError::absent(
+            let Some(entry) = index.named(name.as_str()) else {
+                return Err(SeamError::absent(
                     &self.source,
                     format!("cache entry {build}"),
-                )),
-                Some(held) if &held != at => Err(SeamError::refused(
-                    &self.source,
-                    Why::NameAt { at: Some(held) },
-                    None,
-                )),
-                Some(_) => {
-                    index.remove_name(name.as_str());
-                    Ok(())
-                }
+                ));
+            };
+            let refused = |why| Err(SeamError::refused(&self.source, why, None));
+            if entry.digest != listed.digest {
+                let at = Some(entry.digest.clone());
+                return refused(Why::NameAt { at });
             }
+            let at = self.moment(name.as_str(), entry)?;
+            if at != listed.at {
+                return refused(Why::PushedAgain { at });
+            }
+            index.remove_name(name.as_str());
+            Ok(())
         })
     }
 }
@@ -1074,5 +1086,78 @@ pub(super) mod tests {
                 })
             )])
         );
+    }
+
+    #[test]
+    fn a_signed_result_reads_back_and_is_listed_and_removed_by_its_name() {
+        let (_dir, layout) = at(AT);
+        let result = layout.put_bytes(b"a signed result").unwrap().digest;
+        let name = timber_seams::result_name(&result);
+        layout.name(&name, &result, None).unwrap();
+        let entry = layout.put_bytes(b"a cache entry").unwrap().digest;
+        layout.name(&Name::new("cache/b7e1"), &entry, None).unwrap();
+        assert_eq!(layout.resolve(&name), Ok(result.clone()));
+        assert_eq!(
+            layout.read(&result),
+            Ok(Held::Bytes(b"a signed result".to_vec()))
+        );
+        let written = entry_of(&layout, name.as_str()).unwrap();
+        assert_eq!(written["annotations"][CREATED], utc(AT));
+        let pushed = |digest: &Digest| Pushed {
+            digest: digest.clone(),
+            at: Some(AT),
+        };
+        let listed = BuildId::new(format!("runs/sha256-{}", result.hex()));
+        let of_build = (BuildId::new("b7e1"), Ok(pushed(&entry)));
+        assert_eq!(
+            layout.cache_entries(),
+            Ok(vec![
+                (listed.clone(), Ok(pushed(&result))),
+                of_build.clone()
+            ])
+        );
+        layout
+            .remove_cache_entry(&listed, &pushed(&result))
+            .unwrap();
+        assert_eq!(layout.cache_entries(), Ok(vec![of_build]));
+        assert!(matches!(layout.resolve(&name), Err(SeamError::Absent(_))));
+        assert!(layout.read(&result).is_ok(), "the bytes went too");
+    }
+
+    #[test]
+    fn an_entry_named_again_is_not_removed_as_it_was_listed() {
+        let (_dir, layout) = at(AT);
+        let bytes = layout.put_bytes(b"a cache entry").unwrap().digest;
+        let name = Name::new("cache/b7e1");
+        layout.name(&name, &bytes, None).unwrap();
+        let (build, listed) = layout.cache_entries().unwrap().remove(0);
+        let later = layout.clone().with_clock(|| AT + 60);
+        later.name(&name, &bytes, Some(&bytes)).unwrap();
+        assert_eq!(
+            layout.remove_cache_entry(&build, &listed.unwrap()),
+            Err(SeamError::refused(
+                layout.source(),
+                Why::PushedAgain { at: Some(AT + 60) },
+                None
+            ))
+        );
+        assert_eq!(layout.resolve(&name), Ok(bytes));
+    }
+
+    #[test]
+    fn an_entry_named_again_where_it_is_has_the_later_moment() {
+        let (_dir, layout) = at(AT);
+        let bytes = layout.put_bytes(b"a cache entry").unwrap().digest;
+        let (name, other) = (Name::new("cache/b7e1"), Name::new("cache/c9d2"));
+        layout.name(&name, &bytes, None).unwrap();
+        layout.name(&other, &bytes, None).unwrap();
+        let untouched = entry_of(&layout, "cache/c9d2");
+        let an_hour_later = layout.clone().with_clock(|| AT + 3600);
+        an_hour_later.name(&name, &bytes, Some(&bytes)).unwrap();
+        let entry = entry_of(&layout, "cache/b7e1").unwrap();
+        assert_eq!(entry["annotations"][CREATED], utc(AT + 3600));
+        assert_eq!(entry_of(&layout, "cache/c9d2"), untouched);
+        let (blobs, entries) = held(&layout);
+        assert_eq!((blobs, entries.as_array().unwrap().len()), (1, 2));
     }
 }

@@ -182,6 +182,35 @@ impl History {
         }
     }
 
+    /// The path of each file under `folder` in the landed revision's tree,
+    /// however deep, in git's order; empty where the tree holds no such
+    /// folder.
+    pub fn files_under(&self, landed: &Landed, folder: &str) -> SeamResult<Vec<String>> {
+        let what = format!("{folder} at {}", landed.revision());
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), what.clone(), words(&e));
+        let tree = self.commit(landed.revision())?.tree().map_err(unreadable)?;
+        let entry = match tree.get_path(Path::new(folder)) {
+            Ok(entry) => entry,
+            Err(e) if e.code() == ErrorCode::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(unreadable(e)),
+        };
+        let object = entry.to_object(&self.git).map_err(unreadable)?;
+        let Ok(under) = object.into_tree() else {
+            return Ok(Vec::new());
+        };
+        let mut files = Vec::new();
+        under
+            .walk(git2::TreeWalkMode::PreOrder, |parent, entry| {
+                if entry.kind() == Some(ObjectType::Blob) {
+                    let name = String::from_utf8_lossy(entry.name_bytes());
+                    files.push(format!("{folder}/{parent}{name}"));
+                }
+                git2::TreeWalkResult::Ok
+            })
+            .map_err(unreadable)?;
+        Ok(files)
+    }
+
     /// The commits the landed revision reaches, after `since` where it is
     /// given, that change a file matching one of `paths`, matched by
     /// git-cliff's own path filter

@@ -7,19 +7,20 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use serde_json::json;
 use timber_core::{
     cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
     Publish, Published, RecordAsk, NOTES,
 };
-use timber_fakes::form::{self, ran, signed_by};
-use timber_fakes::{FakeProjection, FakeSigner, FakeStore, Fakes};
+use timber_fakes::form::{self, ran, run, signed_by};
+use timber_fakes::{FakeLanding, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
-    Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
+    result_name, Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
     ComponentName, Contents, Declarations, Digest, Ecosystem, Envelope, Fetched, Held, IndexMeta,
-    Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output, OutputName, PackAt, Packed, Pin,
-    Pinned, Projection, Put, Range, Rendered, Report, Request, RequiredClaim, Requirement,
-    Response, Revision, Root, Seam, SeamResult, Seams, Signature, SignedAs, Signer, SignerId,
-    Source, Store, Upstream, Verdict, Version,
+    LandedResult, LandedResults, Layout, Manifest, Miss, Name, NamedSigner, Outcome, Output,
+    OutputName, PackAt, Packed, Pin, Pinned, Projection, Put, RanCheck, Range, Rendered, Report,
+    Request, RequiredClaim, Requirement, Response, Revision, Root, Seam, SeamResult, Seams,
+    Signature, SignedAs, SignedResult, Signer, SignerId, Source, Store, Upstream, Verdict, Version,
 };
 
 use crate::common::{Fixture, Repo, CLIFF_TOML, POLICY_FILE};
@@ -411,6 +412,73 @@ pub fn misspelled(
     }]
 }
 
+/// The system that every signed run of a test ran on.
+pub const SYSTEM: &str = "x86_64-linux";
+
+/// A pass of `check` at `build` that made `files`.
+pub fn passed(check: &str, build: &BuildId, files: &[Digest]) -> RanCheck {
+    RanCheck {
+        check: Check::new(check),
+        build: build.clone(),
+        outcome: Outcome::Pass,
+        files: files.to_vec(),
+    }
+}
+
+/// The bytes of a run of `checks` on [`SYSTEM`], signed by `signer`, as the
+/// fake landing reads them.
+pub fn signed_run(checks: &[RanCheck], signer: &str) -> Vec<u8> {
+    let results: Vec<_> = checks
+        .iter()
+        .map(|ran| json!({ "check": ran.check, "key": ran.build, "outcome": ran.outcome }))
+        .collect();
+    let statement = serde_json::to_vec(&run("a combination", SYSTEM, &results)).unwrap();
+    FakeLanding::written(&SignedResult {
+        envelope: signed_by(signer, statement),
+        system: SYSTEM.into(),
+        checks: checks.to_vec(),
+    })
+}
+
+/// `bytes` held in `store` as a signed result, and their digest.
+pub fn result_in(store: &FakeStore, bytes: &[u8]) -> Digest {
+    let digest = store.put_bytes(bytes).unwrap().digest;
+    store.name(&result_name(&digest), &digest, None).unwrap();
+    digest
+}
+
+/// `bytes` held in `store` as a file that `build` made, under the name of
+/// both, and their digest.
+pub fn file_in(store: &FakeStore, build: &BuildId, bytes: &str) -> Digest {
+    let digest = store.put_bytes(bytes.as_bytes()).unwrap().digest;
+    let name = timber_core::cache_name_at(build, &digest);
+    store.name(&name, &digest, None).unwrap();
+    digest
+}
+
+/// The line of a landing commit that names the result at `digest` for
+/// `check`.
+pub fn line(check: &str, digest: &Digest) -> LandedResult {
+    LandedResult {
+        check: Check::new(check),
+        system: SYSTEM.into(),
+        digest: digest.clone(),
+    }
+}
+
+/// `signer`, listed for the verdicts of `checks`.
+pub fn verdicts_by(signer: &str, checks: Vec<Check>) -> NamedSigner {
+    NamedSigner {
+        id: SignerId::new(signer),
+        verified_by: format!("{signer}'s key"),
+        kinds: vec![ClaimKind::Verdict],
+        checks,
+        root: None,
+        machines: None,
+        installations: None,
+    }
+}
+
 impl World {
     /// `channel`'s approvers changed by the head and no signature over it
     /// held: the first policy at `start`, landed, whose policy for the
@@ -688,6 +756,48 @@ impl World {
             .collect()
     }
 
+    /// The landing of the head names `lines` as its signed results, whose
+    /// signer the policy lists as [`LANDING`] for each check they name.
+    pub fn names(&self, lines: &[LandedResult]) {
+        let named = LandedResults::Named(lines.to_vec());
+        self.fakes.landing.results(&self.head, named);
+        let checks = lines.iter().map(|line| line.check.clone()).collect();
+        self.fakes.policy.signers(&[verdicts_by(LANDING, checks)]);
+    }
+
+    /// A signed run of each of `outputs`' tasks held in `store` with the
+    /// file that each made, and the line that names it for each, in order.
+    pub fn results_in(&self, store: &FakeStore, outputs: &[&str]) -> Vec<LandedResult> {
+        outputs
+            .iter()
+            .map(|o| {
+                let build = build_of(o, &self.head);
+                let file = file_in(store, &build, &format!("the archive of {build}"));
+                let task = format!("{o}:make");
+                let bytes = signed_run(&[passed(&task, &build, &[file])], LANDING);
+                line(&task, &result_in(store, &bytes))
+            })
+            .collect()
+    }
+
+    /// Each of `outputs`' tasks passed at `revision` as
+    /// [`tasks_passed`](World::tasks_passed) has it, and the store holds its
+    /// cache entry, so a publish there takes each under a policy that lists a
+    /// signer of results.
+    pub fn made_at(&self, revision: &Revision, outputs: &[&str]) {
+        for o in outputs {
+            let build = build_of(o, revision);
+            let task = format!("{o}:make");
+            for verdict in verdict_at(revision, &[(&task, Outcome::Pass)], &build, MAKER) {
+                self.fakes.landing.verdict(revision, verdict);
+            }
+            let bytes = format!("the archive of {build}");
+            let digest = self.fakes.store.put_bytes(bytes.as_bytes()).unwrap().digest;
+            let name = cache_name(&build);
+            self.fakes.store.name(&name, &digest, None).unwrap();
+        }
+    }
+
     /// The cache entry of each of `outputs`' build identities at the head
     /// held in the store under `cache/<build identity>`, as a check job's
     /// push before the landing leaves it
@@ -853,9 +963,9 @@ impl Store for BeforeNotes {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.0.remove_cache_entry(build, at)
+        self.0.remove_cache_entry(build, listed)
     }
 }
 
@@ -913,9 +1023,9 @@ impl Store for BeforeLinks {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.0.remove_cache_entry(build, at)
+        self.0.remove_cache_entry(build, listed)
     }
 }
 

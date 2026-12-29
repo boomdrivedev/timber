@@ -24,6 +24,7 @@ use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
 use weir_bounded::Halt;
 use weir_resident::check::{Fields, Spoken};
 use weir_resident::children::Children;
+use weir_resident::registry_statement::RegistryStatements;
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens, Tokens};
 use weir_resident::tasks::Tasks;
@@ -353,29 +354,60 @@ impl Accounts {
     /// `local`, or where none does
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
     pub fn naming(&self, drive: &DriveId) -> Option<PathBuf> {
+        self.named(drive).ok().flatten()
+    }
+
+    /// [`Accounts::naming`], but unreadable naming the file where none that
+    /// reads names `drive` and one does not read, or the accounts folder
+    /// where that does not: the file may name the drive, so it is no answer
+    /// that none does (absent-refused-and-unreadable-are-three-answers).
+    pub fn named(&self, drive: &DriveId) -> SeamResult<Option<PathBuf>> {
         if is_local(drive) {
-            return None;
+            return Ok(None);
         }
-        self.host_tomls().into_iter().find(|path| {
-            matches!(weir_attach::read_attachment(path), Ok(Some(attachment))
-                if attachment.syncs(STORE, drive.as_str()))
+        let mut unread = None;
+        for path in self.host_tomls()? {
+            match weir_attach::read_attachment(&path) {
+                Ok(Some(attachment)) if attachment.syncs(STORE, drive.as_str()) => {
+                    return Ok(Some(path))
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    unread.get_or_insert_with(|| unattached(&path, &error));
+                }
+            }
+        }
+        unread.map_or(Ok(None), Err)
+    }
+
+    /// Whether this computer is attached to an account: a `host.toml` of
+    /// these accounts is there, whether or not it reads, or their folder is
+    /// there and does not.
+    pub fn attach_this_computer(&self) -> bool {
+        self.host_tomls().map_or(true, |paths| {
+            paths
+                .iter()
+                .any(|path| !matches!(weir_attach::read_attachment(path), Ok(None)))
         })
     }
 
-    /// The path of each account's `host.toml`, in the order of the
-    /// accounts' folders' ids.
-    fn host_tomls(&self) -> Vec<PathBuf> {
-        let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.is_dir())
-            .collect();
-        folders.sort();
-        folders
-            .into_iter()
-            .map(|folder| folder.join(HOST_TOML))
-            .collect()
+    /// Where each account's `host.toml` is or would be, in the order of the
+    /// accounts' ids; none where there is no accounts folder.
+    fn host_tomls(&self) -> SeamResult<Vec<PathBuf>> {
+        let unread = |error: std::io::Error| unattached(&self.folder, &error);
+        let entries = match std::fs::read_dir(&self.folder) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            entries => entries.map_err(unread)?,
+        };
+        let mut paths = Vec::new();
+        for entry in entries {
+            let folder = entry.map_err(unread)?.path();
+            if folder.metadata().map_or(true, |found| found.is_dir()) {
+                paths.push(folder.join(HOST_TOML));
+            }
+        }
+        paths.sort();
+        Ok(paths)
     }
 
     /// The accounts whose `host.toml` attaches the host, that of `drive`
@@ -383,7 +415,11 @@ impl Accounts {
     pub fn attaching(&self, drive: &DriveId) -> Attaching {
         let mut attaching = Attaching::default();
         let first = self.naming(drive);
-        for path in self.host_tomls() {
+        let paths = self.host_tomls().unwrap_or_else(|not| {
+            attaching.unread.push(not.to_string());
+            Vec::new()
+        });
+        for path in paths {
             match weir_attach::read_attachment(&path) {
                 Ok(Some(attachment)) if first.as_ref() == Some(&path) => {
                     attaching.accounts.insert(0, (attachment.account_id, path));
@@ -410,15 +446,9 @@ impl Accounts {
     /// folders' ids, that reads as an attachment, whatever drives it
     /// names: the host's attach; none where none does.
     pub fn first_attachment(&self) -> Option<PathBuf> {
-        let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.folder)
+        self.host_tomls()
             .ok()?
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.is_dir())
-            .collect();
-        folders.sort();
-        folders
             .into_iter()
-            .map(|folder| folder.join(HOST_TOML))
             .find(|path| matches!(weir_attach::read_attachment(path), Ok(Some(_))))
     }
 
@@ -450,6 +480,26 @@ impl Accounts {
             tokens: Arc::new(tokens),
         }
     }
+
+    /// The registry statements of the hosts these accounts attach, each
+    /// signed by weir with the host's key, read at its ask
+    /// (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach).
+    pub fn statements(&self, host: &Arc<HostCredentials>) -> RegistryStatements {
+        let keys: Arc<dyn KeyStore + Send + Sync> = match &self.given {
+            Some(Given::Keys(keys)) => keys.clone(),
+            _ => host.clone(),
+        };
+        RegistryStatements::new(keys, call_labels())
+    }
+}
+
+/// A host's attachment at `path` that does not read, in the words `said`.
+fn unattached(path: &Path, said: &dyn std::fmt::Display) -> SeamError {
+    SeamError::unreadable(
+        &Source::host(path),
+        format!("the host's attachment at {}", path.display()),
+        Some(said.to_string()),
+    )
 }
 
 /// The accounts folder of flume's configuration: `flume/accounts/` under

@@ -383,7 +383,7 @@ impl<'a> Gathered<'a> {
         let located = self.located()?;
         Ok(Found {
             revision: located.landed.revision().clone(),
-            results: located.landed.results().map(<[_]>::to_vec),
+            results: located.landed.results(self.seams.landing.as_ref())?,
             store: located.stored.name.clone(),
         })
     }

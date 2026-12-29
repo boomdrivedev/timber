@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
 use timber_seams::{
-    printable, BuildId, Check, Envelope, Outcome, Replay, SeamError, SeamResult, SignerId, Source,
-    UnreadRecord, Verdict,
+    printable, BuildId, Check, Digest, Envelope, Outcome, RanCheck, Replay, SeamError, SeamResult,
+    SignedResult, SignerId, Source, UnreadRecord, Verdict,
 };
 use timber_verify::run::{Run, RunResult};
 
@@ -60,6 +60,42 @@ pub(super) fn no_commit(source: &Source, remote: &str, signer: &str) -> SeamErro
     )
 }
 
+/// The signed result that `bytes`, read from the store, hold: the run's
+/// envelope as it was written, its system, and each result that ran in it
+/// with the digests of the files that it names; a replayed result is no
+/// one's observation and is left out
+/// (a-replay-counts-only-through-a-trusted-pass-for-its-key). Unreadable
+/// naming the bytes' digest, with why.
+pub(super) fn result(source: &Source, bytes: &[u8]) -> SeamResult<SignedResult> {
+    let Record { envelope, run } = read(bytes).map_err(|why| {
+        let what = format!("the signed result {}", Digest::of(bytes));
+        SeamError::unreadable(source, what, Some(printable(&why)))
+    })?;
+    let ran = |result: &RunResult| {
+        Some(RanCheck {
+            check: Check::new(result.check.clone()),
+            build: BuildId::new(result.key.clone()),
+            outcome: result.outcome?,
+            files: result.files.digests(),
+        })
+    };
+    Ok(SignedResult {
+        checks: run.results.iter().filter_map(ran).collect(),
+        envelope,
+        system: run.system,
+    })
+}
+
+/// The run that `bytes` hold, or why they hold none: they are no DSSE
+/// envelope, it holds no run's statement, or the run breaks sluice's form of
+/// the files that it names.
+fn read(bytes: &[u8]) -> Result<Record, String> {
+    let envelope =
+        Envelope::read(bytes).map_err(|e| format!("the record is not a DSSE envelope: {e}"))?;
+    let run = Run::read(&envelope)?;
+    Ok(Record { envelope, run })
+}
+
 /// The record `bytes` hold, found under `signer`'s ref at `path` on
 /// `remote`; unreadable naming the ref and the path, with the parser's
 /// words, when they are no DSSE envelope, a signature names another signer
@@ -75,10 +111,8 @@ pub(super) fn record(
     path: &str,
     bytes: &[u8],
 ) -> SeamResult<Record> {
-    let read = || -> Result<Record, String> {
-        let envelope =
-            Envelope::read(bytes).map_err(|e| format!("the record is not a DSSE envelope: {e}"))?;
-        for (n, signature) in envelope.signatures.iter().enumerate() {
+    let read = read(bytes).and_then(|record| {
+        for (n, signature) in record.envelope.signatures.iter().enumerate() {
             let named = signature.signer.as_str();
             if named != signer {
                 return Err(format!(
@@ -87,10 +121,9 @@ pub(super) fn record(
                 ));
             }
         }
-        let run = Run::read(&envelope)?;
-        Ok(Record { envelope, run })
-    };
-    read().map_err(|why| {
+        Ok(record)
+    });
+    read.map_err(|why| {
         // The parser's words hold what the file itself says.
         SeamError::unreadable(source, found(remote, signer, path), Some(printable(&why)))
     })
@@ -593,6 +626,54 @@ pub(super) mod tests {
                 );
             }
             other => panic!("answered {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_stored_result_reads_with_its_files_and_no_replay() {
+        let (key, digest) = ("4".repeat(64), "b".repeat(64));
+        let mut built = result("cli:build", &key, "pass", false);
+        built["files"] = json!({ format!("{key}.tar.gz"): digest });
+        let results = [
+            built,
+            result("cli:test", "4863a9af", "fail", false),
+            result("site:archive", "6de6b709", "pass", true),
+        ];
+        let bytes = run("c0ffee", "linux-x64", &results, "box");
+        let read = super::result(&source(), &bytes).unwrap();
+        assert_eq!(read.envelope.written(), bytes);
+        assert_eq!(read.envelope.digest(), Digest::of(&bytes));
+        assert_eq!(read.system, "linux-x64");
+        let ran = |check: &str, build: &str, outcome, files| RanCheck {
+            check: Check::new(check),
+            build: BuildId::new(build),
+            outcome,
+            files,
+        };
+        let file = Digest::parse(&format!("sha256:{digest}")).unwrap();
+        assert_eq!(
+            read.checks,
+            [
+                ran("cli:build", &key, Outcome::Pass, vec![file]),
+                ran("cli:test", "4863a9af", Outcome::Fail, vec![]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stored_result_of_another_statement_is_unreadable_naming_its_type() {
+        let mut other = statement("c0ffee", "linux-x64", &[]);
+        other["predicateType"] = json!("https://slsa.dev/provenance/v1");
+        let bytes = signed(&other, "k");
+        match super::result(&source(), &bytes) {
+            Err(SeamError::Unreadable(u)) => {
+                assert!(u.what.contains(Digest::of(&bytes).as_str()), "{u:?}");
+                assert_eq!(
+                    u.said.as_deref(),
+                    Some("the statement's predicate is https://slsa.dev/provenance/v1, not a run")
+                );
+            }
+            answer => panic!("another statement answered {answer:?}"),
         }
     }
 

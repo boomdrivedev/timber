@@ -141,6 +141,24 @@ one that requires provenance alone counts the provenance (S13, 15,
 - **WHEN** S13 plays over a rig binding the branch landing and the moon build, and publishes a revision of a branch no landing gate runs
 - **THEN** the version is offered with no verdict carried; verify under a policy requiring a verdict counts none, and under one requiring provenance alone counts the provenance
 
+### Requirement: Newest is each branch's head
+
+The branch landing SHALL answer newest with each branch the remote
+holds where one is bound, and the repository's otherwise, at its head,
+since the branch's history holds each revision it landed (77, C.6).
+Read from the copy, it SHALL answer each branch the copy holds, as last
+fetched.
+
+#### Scenario: Two branches
+
+- **WHEN** the repository holds `main` and `bolt/x`, and newest is asked
+- **THEN** it answers `bolt/x` and `main`, each at its head
+
+#### Scenario: A branch deleted
+
+- **WHEN** `bolt/x` is deleted on the remote, and newest is asked
+- **THEN** it does not answer `bolt/x`
+
 ### Requirement: A plain branch holds no results at a revision
 
 Checks-at SHALL answer an empty set for every revision the repository
@@ -171,6 +189,18 @@ revision is then published and judged under its own revision's policy.
 - **WHEN** a commit on the plain branch carries `Sluice-Submission` and `Sluice-Judged-At` trailers naming its parent, and landed is asked of it
 - **THEN** it answers landed with no judging revision
 
+### Requirement: The branch landing names no signed result
+
+The landing over a plain branch SHALL answer that no landing of the branch
+says anything of signed results, whatever lines its message carries: on a plain branch a
+commit's author writes its message. Asked to read a result or for the
+command that makes one, it SHALL answer absent.
+
+#### Scenario: A commit that carries sluice's line
+
+- **WHEN** a commit on a plain branch carries `Sluice-Signed-Result: app:build@linux-x64 sha256:` and 64 hex digits
+- **THEN** the landing answers that none says anything of results
+
 ### Requirement: A plain branch runs no check when asked
 
 The branch landing SHALL refuse every ask for checks, naming the revision
@@ -181,3 +211,21 @@ is bound or not and with nothing read.
 
 - **WHEN** `shop:accessibility` is asked for at a landed revision
 - **THEN** it is refused naming the landing `branch`, the revision and `shop:accessibility`, and git is not run
+
+### Requirement: A plain branch has no recent landing that names a result
+
+Asked for the recent landings that name results, the landing over a plain
+branch SHALL answer none, whatever lines a message carries. It SHALL refuse
+a shallow clone, a partial clone and one that lacks a branch of its remote
+as the landing over sluice does, and be unreadable where the remote does not
+answer.
+
+#### Scenario: A commit that carries sluice's line
+
+- **WHEN** a commit of today on a plain branch carries a `Sluice-Signed-Result` line
+- **THEN** the answer is empty
+
+#### Scenario: A shallow clone
+
+- **WHEN** the clone was made with a depth of one
+- **THEN** the answer is refused, saying that the clone is shallow

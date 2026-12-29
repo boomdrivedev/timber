@@ -160,10 +160,7 @@ impl<'a> Moves<'a> {
         };
         self.of_this_repository(envelope, of_another)?;
         let promoters = required.promoted_by();
-        let governed = (
-            self.at_head.branch(),
-            check::Reads::of(self.at_head.results()),
-        );
+        let governed = (self.at_head.branch(), check::Reads::at(self.at_head));
         check::ran(
             &seams.signers,
             promoters,

@@ -156,6 +156,17 @@ tasks:
     env: {CARGO_TARGET_DIR: 'target/sign-in-registry'}
     options: {cache: false}
     tags: [check-sign-in-registry]
+  # A job's publish to the cloud's own registry, which staging's sign-in marks
+  # hosted, run on GitHub on a push of a repository registered with a staging
+  # drive whose account keeps that registry. Uncached, so each run reaches
+  # GitHub. It needs a released timber-action that carries the hosted sign-in.
+  sign-in-hosted-registry:
+    extends: 'end-to-end'
+    script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end live::hosted_registry:: -- --nocapture'
+    inputs: ['$TIMBER_TOOLS_HOSTED_REPOSITORY', '$TIMBER_TOOLS_HOSTED_REGISTRY', '$TIMBER_TOOLS_HOSTED_TOKEN', '/devenv.nix', '/devenv.lock']
+    env: {CARGO_TARGET_DIR: 'target/sign-in-hosted-registry'}
+    options: {cache: false}
+    tags: [check-sign-in-hosted-registry]
   # Against a throwaway public cache, `<cache>#<token file>`.
   cachix:
     extends: 'end-to-end'

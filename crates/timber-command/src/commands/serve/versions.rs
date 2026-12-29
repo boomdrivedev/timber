@@ -374,6 +374,10 @@ mod tests {
         fn open_for(&self, store: &Source, of: &RepositoryName) -> SeamResult<Box<dyn Store>> {
             self.stores.open_for(store, of)
         }
+
+        fn cache_of(&self, store: &Source) -> SeamResult<Box<dyn Store>> {
+            self.stores.cache_of(store)
+        }
     }
 
     impl Checkout {

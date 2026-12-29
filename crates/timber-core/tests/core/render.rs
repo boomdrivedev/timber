@@ -37,8 +37,8 @@ use timber_seams::keys::Standing;
 use timber_seams::{
     Artifact, ArtifactMeta, AskedOf, Asker, Audience, Branch, BuildId, Cause, Check, Claim,
     ClaimKind, ComponentName, Digest, DriveStore as _, Ecosystem, EcosystemName, Envelope,
-    IndexMeta, Manifest, Moved, NamedResult, NamedSigner, Outcome, OutputName, Pin, Pinned,
-    Promotion, Ran, Range, Required, RequiredClaim, Requirement, Revision, Satisfied, Seam,
+    IndexMeta, LandedResult, Manifest, Moved, NamedSigner, Outcome, OutputName, Pin, Pinned,
+    Promotion, Pushed, Ran, Range, Required, RequiredClaim, Requirement, Revision, Satisfied, Seam,
     SeamError, Signer, SignerId, Store, Verdict, Version, Why,
 };
 
@@ -1037,12 +1037,12 @@ fn a_layout_that_reads_the_landing_holds_a_file_to_its_named_result() {
         fakes.store.attach(&artifact.digest, &built).unwrap();
     }
     fakes.landing.land(&governed(), &released());
-    let result = NamedResult {
+    let result = LandedResult {
         check: Check::new("site:release"),
         system: "linux-x64".into(),
         digest: Digest::of(b"the signed result"),
     };
-    fakes.landing.names_result(&governed(), &released(), result);
+    fakes.landing.names_result(&released(), result);
     let required = files_given(&fakes, &located, vec![laptop_key()]);
     let words = uncounted(judged_for(&fakes, "main", &required, &located), &["laptop"]);
     assert!(
@@ -2856,8 +2856,8 @@ mod pull_through {
         fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<timber_seams::Pushed>)>> {
             self.inner.cache_entries()
         }
-        fn remove_cache_entry(&self, build: &BuildId, at: &Digest) -> SeamResult<()> {
-            self.inner.remove_cache_entry(build, at)
+        fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+            self.inner.remove_cache_entry(build, listed)
         }
     }
 

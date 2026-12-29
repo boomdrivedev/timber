@@ -40,7 +40,7 @@
 //! newer one another host recorded.
 
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use base64::Engine;
 use livestore_schema::EventInput;
@@ -64,6 +64,7 @@ use weir_resident::store::{DriveId, OpenStore};
 use weir_words::Known;
 
 use super::events::{v1, Event};
+use super::job::SignedIn;
 use super::open::{store_id, LOCAL, STORE};
 
 /// The folder of timber's state that holds when each store was last read
@@ -284,6 +285,10 @@ fn said_of(not: &SeamError) -> String {
 fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
+
+/// How long an ask for the drive's registry waits for the cloud, while the
+/// serving process answers no other ask of the store.
+const REGISTRY_WITHIN: Duration = Duration::from_secs(20);
 
 /// The drive store over one open store, for one repository.
 pub struct LiveDriveStore<'a> {
@@ -1021,6 +1026,23 @@ impl<'a> LiveDriveStore<'a> {
     /// alone.
     fn events_to(&self, last: u64, what: &str) -> SeamResult<Vec<export::Event>> {
         logged(self.store, last).map_err(|said| self.unreadable(what, said))
+    }
+
+    /// The drive's registry, as the cloud names it with the sync token that
+    /// the store's sync holds, none where it names none; unreadable with
+    /// weir's words where the store has no such sync or the cloud gives no
+    /// token (timber-binds-the-registry-of-the-checkouts-drive).
+    pub async fn registry(&self) -> SeamResult<Option<SignedIn>> {
+        let named = self
+            .store
+            .registry(REGISTRY_WITHIN)
+            .await
+            .map_err(|error| self.unreadable("the drive's registry", error.to_string()))?;
+        Ok(named.map(|registry| SignedIn {
+            name: registry.name,
+            path: registry.path,
+            hosted: registry.hosted,
+        }))
     }
 
     /// The store's sync, read with no call to a remote.
@@ -2012,6 +2034,55 @@ mod tests {
             );
             store.shut().await.unwrap();
             tasks.tracker().close();
+        });
+    }
+
+    /// A publish refused for a signed result that its registry lacks keeps
+    /// the hash and the command that makes the result again, whole: the check
+    /// of an event's fields takes neither for a secret or a path.
+    #[test]
+    fn a_refusal_of_a_result_not_stored_reads_back_whole() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+            let source = Source::new(Seam::Store, "registry registry.timber.dev/acme/shop");
+            let (result, file) = (Digest::of(b"signed"), Digest::of(b"an archive"));
+            let refusal = timber_seams::SeamError::refused(
+                &source,
+                timber_seams::Why::ResultNotStored {
+                    check: Check::new("web:dist"),
+                    result: result.clone(),
+                    file: Some(file.clone()),
+                    again: format!(
+                        "sluice check {} --check web:dist --again",
+                        "4f2a9c1b".repeat(5)
+                    ),
+                },
+                None,
+            );
+            let refused = ActRefused {
+                act: Act::Publish,
+                branch: Some(Branch::new("main")),
+                revision: Some(Revision::new("4f2a9c1b".repeat(5))),
+                component: None,
+                version: None,
+                channel: None,
+                installation: None,
+                index: None,
+                source,
+                words: refusal.to_string(),
+                at: 1_793_000_000,
+            };
+            drive_store
+                .record(&Record::Refusal(refused.clone()))
+                .await
+                .unwrap();
+            for hash in [result, file] {
+                assert!(refused.words.contains(hash.as_str()), "{}", refused.words);
+            }
+            assert_eq!(drive_store.refusals(), Ok(vec![refused]));
         });
     }
 

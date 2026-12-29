@@ -83,9 +83,9 @@ impl Store for Unconditional {
     fn remove_cache_entry(
         &self,
         build: &timber_seams::BuildId,
-        at: &timber_seams::Digest,
+        listed: &timber_seams::Pushed,
     ) -> SeamResult<()> {
-        self.inner.remove_cache_entry(build, at)
+        self.inner.remove_cache_entry(build, listed)
     }
 }
 
@@ -137,7 +137,11 @@ impl StoreRig for UnconditionalRig {
     }
 
     fn now(&self) -> u64 {
-        timber_fakes::NOW
+        self.store.inner.contents().now()
+    }
+
+    fn later(&self) {
+        self.store.inner.clock(self.now() + 1);
     }
 }
 

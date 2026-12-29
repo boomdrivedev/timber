@@ -18,7 +18,11 @@
 //!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
-//! core's answer carries it; then the policy it handed the drive store, by its
+//! core's answer carries it; then, where the store moved, the store left,
+//! the store bound and how many cache entries it carried and found held
+//! already, with a line for each the store left did not hold
+//! (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store);
+//! then the policy it handed the drive store, by its
 //! revision and how many installations and channels it declares, or why
 //! it handed none (timbers-records-are-events-of-its-store-for-each-drive);
 //! then, where the landing named the revision whose gate judged it, that
@@ -39,11 +43,12 @@ use clap::Args;
 use ssh_key::rand_core::{OsRng, RngCore as _};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
 use timber_core::{
-    answer_json, publish, Ask, DeclaredAt, Declares, Publish, Published, Said, Unsaid, LOCAL,
+    answer_json, publish, Ask, DeclaredAt, Declares, Moved, MovedEntry, Publish, Published, Said,
+    Unsaid, LOCAL,
 };
 use timber_seams::{printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, Source};
 
-use crate::commands::now;
+use crate::commands::{asked, now};
 use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
@@ -134,13 +139,16 @@ fn ask(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         )
     })?;
     let branch = Branch::new(&args.branch);
+    let revision = history.resolve(&args.revision)?;
+    let component = args.component.as_ref().map(ComponentName::new);
+    asked::publish(binding, &history, &branch, &revision, component.as_ref())?;
     let ask = Ask {
         visibility: visibility::read(&history, &branch),
         drive: args.drive.clone(),
         fresh_mark: fresh_mark()?,
         branch,
-        revision: history.resolve(&args.revision)?,
-        component: args.component.as_ref().map(ComponentName::new),
+        revision,
+        component,
         signer,
         store: binding.store.clone(),
         tree: tree.display().to_string(),
@@ -213,6 +221,24 @@ fn root(out: &mut dyn Write, rooted: &Rooted) -> io::Result<()> {
                 "  {} made at {}, its head {}",
                 channel.channel, channel.index, channel.head
             )?;
+        }
+    }
+    Ok(())
+}
+
+/// The move of the store a publish read: the store left, the store
+/// bound and how many entries were carried and held already, then a line
+/// per entry the store left did not hold.
+fn moved(out: &mut dyn Write, moved: &Moved) -> io::Result<()> {
+    let (carried, held) = moved.counts();
+    writeln!(
+        out,
+        "carried the cache from {} to {}: {carried} carried, {held} held already",
+        moved.from.profile, moved.to.profile
+    )?;
+    for (build, entry) in &moved.entries {
+        if *entry == MovedEntry::NotHeld {
+            writeln!(out, "  {build} not held in {}", moved.from.profile)?;
         }
     }
     Ok(())
@@ -293,6 +319,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
     };
     if let Some(rooted) = &publish.rooted {
         root(out, rooted)?;
+    }
+    if let Some(carried) = &publish.moved {
+        moved(out, carried)?;
     }
     match &publish.policy {
         Ok(policy) => writeln!(
@@ -431,6 +460,7 @@ mod tests {
         );
         Publish {
             rooted: None,
+            moved: None,
             policy: Ok(nothing()),
             components: if declared { vec![unchanged()] } else { vec![] },
             declarations,
@@ -447,6 +477,7 @@ mod tests {
     fn printed(rooted: Rooted) -> String {
         written(Publish {
             rooted: Some(rooted),
+            moved: None,
             policy: Ok(nothing()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -474,6 +505,7 @@ mod tests {
     fn a_heads_warning_is_written_after_the_answer_as_text_and_as_json() {
         let publish = Publish {
             rooted: None,
+            moved: None,
             policy: Ok(nothing()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -552,6 +584,7 @@ mod tests {
         };
         let publish = Publish {
             rooted: None,
+            moved: None,
             policy: Ok(nothing()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -701,6 +734,7 @@ mod tests {
             rooted: Some(Rooted::Recorded {
                 root: root("acme", "site"),
             }),
+            moved: None,
             policy: Ok(policy.clone()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -766,6 +800,7 @@ mod tests {
         );
         let publish = Publish {
             rooted: None,
+            moved: None,
             policy: Err(unreadable.clone()),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -797,6 +832,7 @@ mod tests {
         );
         let publish = Publish {
             rooted: None,
+            moved: None,
             policy: Err(refused),
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
@@ -863,6 +899,58 @@ mod tests {
                  policy at 4f2a9c1: 0 installations, 0 channels\n\
                  no component was touched since its last release\n"
             )
+        );
+    }
+
+    /// A publish carries two entries, and one is not held in the store
+    /// left: the text names both stores, two entries carried, and the
+    /// build identity the store left did not hold, before the policy; and
+    /// the JSON carries the move as `moved`.
+    #[test]
+    fn publish_text_names_the_cache_it_carried() {
+        let from = Source::new(Seam::Store, "registry ghcr.io/acme");
+        let to = Source::new(Seam::Store, "registry registry.timber.dev/acme");
+        let carried = |what: &[u8]| MovedEntry::Carried {
+            digest: Digest::of(what),
+        };
+        let publish = Publish {
+            rooted: None,
+            moved: Some(Moved {
+                from,
+                to,
+                entries: vec![
+                    (
+                        timber_seams::BuildId::new("lib-docs@4f2a9c1"),
+                        carried(b"docs"),
+                    ),
+                    (
+                        timber_seams::BuildId::new("lib-pack@4f2a9c1"),
+                        carried(b"pack"),
+                    ),
+                    (
+                        timber_seams::BuildId::new("site@4f2a9c1"),
+                        MovedEntry::NotHeld,
+                    ),
+                ],
+            }),
+            policy: Ok(nothing()),
+            declarations: Ok(declared_at(false)),
+            unknown_keys: vec![],
+            components: vec![unchanged()],
+        };
+        assert_eq!(
+            written(publish.clone()),
+            "carried the cache from registry ghcr.io/acme to registry registry.timber.dev/acme: \
+             2 carried, 0 held already\n\
+             \x20 site@4f2a9c1 not held in registry ghcr.io/acme\n\
+             policy at 4f2a9c1: 0 installations, 0 channels\n\
+             lib unchanged since lib-v0.1.0\n"
+        );
+        let json = answer_json(&Ok(publish));
+        assert_eq!(
+            json["value"]["moved"]["entries"][2],
+            serde_json::json!({ "build": "site@4f2a9c1", "entry": "not_held" }),
+            "{json}"
         );
     }
 

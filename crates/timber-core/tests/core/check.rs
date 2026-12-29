@@ -20,7 +20,7 @@ use timber_seams::{
     catalogue, Act, ActRefused, Approvers, AskedOf, Asker, Audience, Branch, BuildId, BuildTask,
     Cause, ChannelId, ChannelName, Check, CheckWanting, Claim, ClaimKind, Component, ComponentName,
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, Executor, InstallationName,
-    InstallationReport, Moved, NamedResult, NamedSigner, Outcome, OutputName, Promotion,
+    InstallationReport, LandedResult, Moved, NamedSigner, Outcome, OutputName, Promotion,
     PromotionPolicy, Ran, Record, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult,
     SignedAs, Signer, SignerId, SoakTime, Source, Standing, Store, Suite, Team, TestOutcome,
     TestResult, Unbuilt, Unmet, Verdict, Version, Why,
@@ -398,6 +398,7 @@ fn a_landing_that_adds_to_acceptance_binds_the_next_version() {
     assert!(matches!(count, Count::Counted { .. }), "{count:?}");
     assert_eq!(judging.acceptance_at, world.start);
 
+    world.made_at(&next, &["lib-pack", "lib-docs"]);
     let version = published_next(&world, &next);
     let (judging, count) = judged(&world, &Subject::Named(version), &channel(vec![])).unwrap();
     assert_eq!(wanting(count).1, linted());
@@ -1599,7 +1600,7 @@ fn a_verdict_attached_on_its_own_does_not_count() {
             claims: vec![provenance(), tested()],
         },
     );
-    world.pushed(&["lib-pack", "lib-docs"]);
+    world.made_at(&world.head, &["lib-pack", "lib-docs"]);
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
     for artifact in artifacts(&published) {
         let build = build_of("lib-pack", &world.head);
@@ -2753,7 +2754,7 @@ impl Executors {
     fn record(
         &self,
         promoters: &[&str],
-        results: Option<&[NamedResult]>,
+        results: Option<&[LandedResult]>,
         (artifact, own): (&Digest, &[timber_seams::Envelope]),
     ) -> Result<(), Why> {
         let bound: Vec<Box<dyn Signer>> = vec![Box::new(self.0.clone())];
@@ -2918,8 +2919,8 @@ fn made(check: &str, file: &Digest) -> timber_seams::Envelope {
 }
 
 /// The landing commit's name for the signed result `result` of `check`.
-fn names(check: &str, result: &timber_seams::Envelope) -> NamedResult {
-    NamedResult {
+fn names(check: &str, result: &timber_seams::Envelope) -> LandedResult {
+    LandedResult {
         check: Check::new(check),
         system: "darwin-arm64".into(),
         digest: result.digest(),
@@ -3219,7 +3220,7 @@ fn named_result_is_read_from_the_versions_landing() {
     assert_eq!(asked(), Ok(()));
     let result = names(RELEASE, &made(RELEASE, &Digest::of(b"the archive")));
     let landing = &world.fakes.landing;
-    landing.names_result(&world.main, &world.head, result);
+    landing.names_result(&world.head, result);
     let Err(Why::BuildRecord { why, .. }) = asked() else {
         panic!("a version was not held to the result that its landing names")
     };

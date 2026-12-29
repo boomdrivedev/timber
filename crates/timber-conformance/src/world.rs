@@ -22,13 +22,13 @@ use timber_fakes::{
 };
 use timber_seams::catalogue::{self, Rebuild};
 use timber_seams::{
-    Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask, ChannelId,
-    ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents, Declarations, Digest,
-    Ecosystem, EcosystemName, Envelope, Fetched, Held, IndexMeta, Installation, InstallationName,
-    Layout, Manifest, Miss, Name, NamedResult, NamedSigner, Outcome, Output, OutputName, PackAt,
-    Packed, Pin, Pinned, Projection, Range, Rendered, Report, Request, Requirement, Response,
-    Revision, Seam, SeamResult, Seams, Signer, SignerId, Source, Store, TargetProfile, Upstream,
-    Verdict, Version,
+    result_name, Approvers, Artifact, ArtifactMeta, Audience, Branch, BuildId, BuildTask,
+    ChannelId, ChannelName, Check, Claim, ClaimKind, Component, ComponentName, Contents,
+    Declarations, Digest, Ecosystem, EcosystemName, Envelope, Fetched, Held, IndexMeta,
+    Installation, InstallationName, LandedResult, Layout, Manifest, Miss, Name, NamedSigner,
+    Outcome, Output, OutputName, PackAt, Packed, Pin, Pinned, Projection, RanCheck, Range,
+    Rendered, Report, Request, Requirement, Response, Revision, Seam, SeamResult, Seams,
+    SignedResult, Signer, SignerId, Source, Store, TargetProfile, Upstream, Verdict, Version,
 };
 
 use crate::fixture::{Fixture, Repo, Snapshot, MAIN};
@@ -577,16 +577,35 @@ impl FakeWorld {
     }
 
     /// `revision`'s landing commit names the signed result that `verdict` was
-    /// read from, for its check.
+    /// read from, for its check, and the store holds that result.
     pub fn names_result(&self, revision: &Revision, verdict: &Verdict) {
-        let result = NamedResult {
+        let system = "x86_64-linux";
+        let bytes = self.fakes.landing.signed(&SignedResult {
+            envelope: verdict.envelope.clone(),
+            system: system.into(),
+            checks: vec![RanCheck {
+                check: verdict.check.clone(),
+                build: verdict.build.clone(),
+                outcome: verdict.outcome,
+                files: verdict.files.clone(),
+            }],
+        });
+        let store = &self.fakes.store;
+        let from = store.calls().len();
+        let digest = store
+            .put_bytes(&bytes)
+            .expect("the fake store holds bytes")
+            .digest;
+        store
+            .name(&result_name(&digest), &digest, None)
+            .expect("the result's name is made from nothing");
+        self.seeded.borrow_mut().extend(from..store.calls().len());
+        let result = LandedResult {
             check: verdict.check.clone(),
-            system: "x86_64-linux".into(),
-            digest: verdict.envelope.digest(),
+            system: system.into(),
+            digest,
         };
-        self.fakes
-            .landing
-            .names_result(&self.main, revision, result);
+        self.fakes.landing.names_result(revision, result);
     }
 
     /// How many of the store's calls the world asked itself to hold what
