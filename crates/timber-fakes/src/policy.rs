@@ -1134,7 +1134,7 @@ mod tests {
         let channel = |name: &str| Audience::Channel(ChannelId::new(None, ChannelName::new(name)));
         let of_channel = Required::Channel {
             claims: vec![],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         };

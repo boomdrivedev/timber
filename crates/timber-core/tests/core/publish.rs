@@ -2773,7 +2773,7 @@ fn a_landing_that_mends_a_channels_table_is_published() {
     let stable = Audience::Channel(lib("stable"));
     let required = Required::Channel {
         claims: vec![required(ClaimKind::Review, "qa")],
-        bound_to: None,
+        promotes_from: None,
         promoted_by: vec![],
         approvers: Approvers::NoneNamed(vec![]),
     };

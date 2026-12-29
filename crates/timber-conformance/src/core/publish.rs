@@ -2151,7 +2151,7 @@ fn a_gates_policy_that_cannot_be_read(world: &FakeWorld) {
         stable.clone(),
         Required::Channel {
             claims: vec![required_of(ClaimKind::Verdict, Some("test"), LANDING)],
-            bound_to: None,
+            promotes_from: None,
             promoted_by: vec![],
             approvers: Approvers::NoneNamed(vec![]),
         },
