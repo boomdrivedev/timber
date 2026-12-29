@@ -100,17 +100,18 @@ by its verdicts and the store (61).
 
 ### Requirement: A landing on one host replays on another
 
-A landing whose checks moon ran on one host, and whose cache entries were
-pushed there, SHALL replay on a second host that shares the store and syncs
-the landed revision: moon on the second host SHALL answer every task the
-landing ran from the cache (52, C.3). On a sluice host the push is the
-command that `.config/sluice.toml` names in `[cache]`, which ends the run
-(`a-run-ends-with-the-push-of-its-cache-entries`).
+A landing whose checks moon ran on one host SHALL replay on a second host
+that shares the store and syncs the landed revision: moon there SHALL
+answer every task whose entry was pushed from the cache (52, C.3). On a
+sluice host the push is the one that `[cache]` of `.config/sluice.toml`
+names. It gets the files that checks made
+(`a-run-ends-with-the-push-of-its-cache-entries`), so a task that declares
+no output runs again.
 
-#### Scenario: Every task the landing ran replays
+#### Scenario: Every task that made a file replays
 
 - **WHEN** sluice lands a revision on one host whose checks run moon tasks with and without declared outputs, the push runs there, and a clone on a second host sharing the store runs `timber sync` for that revision and then moon over the same tasks
-- **THEN** moon's run report on the second host names every task the landing ran as cached, and each declared output holds the bytes the first host's build wrote
+- **THEN** moon's run report on the second host names each task with declared outputs as cached and no other, and each declared output holds the bytes the first host's build wrote
 
 ### Requirement: A push before the landing writes what the checkout's run left
 

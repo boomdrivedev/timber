@@ -112,8 +112,8 @@ fetched among them (93, core.33).
 
 #### Scenario: A real landing
 
-- **WHEN** sluice itself lands a revision of a scratch repository whose gate requires one moon task, signing as `box`
-- **THEN** landed answers landed, and verdicts-of answers that task's verdict by `box` with moon's hash, carrying the envelope sluice wrote under `refs/sluice/runs/box`
+- **WHEN** sluice itself lands a revision of a scratch repository whose gate requires one moon task that declares an output and whose `[cache]` names a push, signing as `box`
+- **THEN** landed answers landed, the landing names one signed result, of that task, whose digest is that of the `signed-result.json` which the run's push got, and that result reads as signed by `box`, with the task passed at moon's hash and the digest of its file
 
 ### Requirement: A run record is a Test Result in a DSSE envelope
 

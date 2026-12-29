@@ -453,16 +453,3 @@ impl Recorder {
         indexed(&["write-tree"])
     }
 }
-
-/// The repository the recorder's remote holds, for a test that reads it
-/// as sluice's own.
-pub fn remote_file(remote: &Path, reference: &str, path: &str) -> Vec<u8> {
-    let out = git_command()
-        .arg("--git-dir")
-        .arg(remote)
-        .args(["show", &format!("{reference}:{path}")])
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    out.stdout
-}

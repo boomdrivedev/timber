@@ -16,7 +16,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use scratch::gate::{Gate, SIGNER};
-use scratch::recorder::{remote_file, Ran, Recorder};
+use scratch::recorder::{Ran, Recorder};
 use scratch::{git_fails, moon_hash, moon_workspace, Scratch, Task, MAIN};
 use timber_command::profiles::landing::sluice::Sluice;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
@@ -252,7 +252,8 @@ fn the_landing_group_over_sluice() {
 }
 
 /// sluice itself lands a submission whose gate requires one moon task,
-/// signing as `box`; the landing reads it.
+/// signing as `box`; its landing commit names the result that the run's push
+/// got, and the landing reads both.
 #[test]
 fn a_real_landing() {
     let scratch = Scratch::new();
@@ -263,7 +264,9 @@ fn a_real_landing() {
     scratch.repo.commit("feat: the app and its test");
     scratch.repo.push();
     let recorder = Recorder::new(&scratch.repo, true, &scratch.path().join("keys"));
-    let gate = Gate::new(&scratch, &recorder, &["app:test"]);
+    let run = scratch.path().join("run");
+    let push = format!("cp -R {{folder}} '{}'", run.display());
+    let gate = Gate::new(&scratch, &recorder, &["app:test"], &push);
     let landed = Revision::new(gate.land("x", &[("app/x.txt", "x")]));
 
     let landing = Sluice::new(&scratch.repo.path, Some("origin".into()));
@@ -271,18 +274,31 @@ fn a_real_landing() {
         landing.landed(&main_branch(), &landed).map(|l| l.landed),
         Ok(true)
     );
-    let [verdict] =
-        <[Verdict; 1]>::try_from(landing.verdicts_of(&landed).unwrap().verdicts).unwrap();
-    assert_eq!(verdict.check.as_str(), "app:test");
-    assert_eq!(verdict.signer.as_str(), SIGNER);
-    assert_eq!(verdict.outcome, Outcome::Pass);
+    let results = landing.results_of(&landed, None).unwrap();
+    let LandedResults::Named(named) = results else {
+        panic!("the landing names no signed result: {results:?}")
+    };
+    let [named] = named.as_slice() else {
+        panic!("the landing names other than one result: {named:?}")
+    };
+    assert_eq!(named.check.as_str(), "app:test");
+    let pushed = fs::read(run.join("signed-result.json")).unwrap();
+    assert_eq!(named.digest, Digest::of(&pushed));
+    let read = landing.read_result(&pushed).unwrap();
+    assert_eq!(read.system, named.system);
+    let [ran] = read.checks.as_slice() else {
+        panic!("the run holds other than one check: {:?}", read.checks)
+    };
+    assert_eq!(ran.check.as_str(), "app:test");
+    assert_eq!(ran.outcome, Outcome::Pass);
     let at = scratch.clone_as("at-the-landing");
     at.git(&["checkout", "-q", "--detach", landed.as_str()]);
-    assert_eq!(verdict.build.as_str(), moon_hash(&at.path, "app:test"));
-    assert!(verdict.found.starts_with("origin refs/sluice/runs/box:"));
-    let held = remote_file(&scratch.remote, "refs/sluice/runs/box", path_of(&verdict));
-    assert_eq!(verdict.envelope.written(), held);
-    assert_eq!(verdict.envelope.signatures[0].keyid, recorder.key(SIGNER).1);
+    assert_eq!(ran.build.as_str(), moon_hash(&at.path, "app:test"));
+    let file = fs::read(run.join(format!("{}.tar.gz", ran.build.as_str()))).unwrap();
+    assert_eq!(ran.files, [Digest::of(&file)]);
+    let by = read.envelope.sole().map(|signed| signed.signer.as_str());
+    assert_eq!(by, Some(SIGNER));
+    assert_eq!(read.envelope.signatures[0].keyid, recorder.key(SIGNER).1);
 }
 
 impl SluiceRig {
@@ -1241,20 +1257,23 @@ fn a_record_that_cannot_be_read_is_passed_over_and_named() {
 /// A signer's ref that names a file, a tag of one or a folder holds no commit
 /// of records: it is answered as that signer's record that cannot be read, and
 /// every other signer's records are read. One that names a tag of a commit
-/// holds that commit's.
+/// holds that commit's, each signed by the ref's own signer.
 #[test]
 fn a_ref_that_points_at_no_commit_is_passed_over_and_named() {
     let rig = SluiceRig::new();
     let landed = rig.recorder.land(1, true);
     let results = [Ran::new("app:test", &"a".repeat(64), "pass")];
-    rig.recorder
-        .record("box", &landed.combination, SYSTEM, &results);
+    for signer in ["box", "whole"] {
+        rig.recorder
+            .record(signer, &landed.combination, SYSTEM, &results);
+    }
     let remote = |args: &[&str]| scratch::git(&rig.scratch.remote, args);
     let commit = remote(&["rev-parse", "refs/sluice/runs/box"]);
+    let whole = remote(&["rev-parse", "refs/sluice/runs/whole"]);
     let tree = remote(&["rev-parse", &format!("{commit}^{{tree}}")]);
     let listed = remote(&["ls-tree", "-r", &commit]);
     let file = listed.split_whitespace().nth(2).unwrap().to_string();
-    for (name, object) in [("of-a-file", &file), ("of-a-commit", &commit)] {
+    for (name, object) in [("of-a-file", &file), ("of-a-commit", &whole)] {
         remote(&["tag", "-a", "-m", "a tag", name, object]);
     }
     for (signer, object) in [
