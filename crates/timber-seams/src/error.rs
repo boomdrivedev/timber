@@ -133,7 +133,9 @@ impl SeamError {
         }
     }
 
-    /// The reason for a person: timber's own words, then on a new line the
+    /// The reason for a person: timber's own words on one line,
+    /// [`printable`](crate::printable) since they can name what came from
+    /// outside, then on a new line the
     /// source's words, unchanged, where it gave any, and last, where the
     /// drive store could not record a refusal, a line that says so
     /// (absent-refused-and-unreadable-are-three-answers).
@@ -149,7 +151,7 @@ impl SeamError {
             SeamError::Refused(r) => (r.said.as_deref(), r.unrecorded.as_deref()),
             SeamError::Unreadable(u) => (u.said.as_deref(), None),
         };
-        let mut message = format!("{indent}{}", self.reason());
+        let mut message = format!("{indent}{}", crate::printable(&self.reason()));
         let mut line = |text: &str| {
             if !message.ends_with('\n') {
                 message.push('\n');
