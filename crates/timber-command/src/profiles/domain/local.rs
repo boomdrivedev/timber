@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use timber_core::domain::ONCE_BACK;
+use timber_core::domain::{self, ONCE_BACK};
 use timber_seams::domain::{head_of, Entry, Head, KeyEvent, Ledger};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, Why};
 use timber_verify::export::{self, chain_of, Document};
@@ -398,8 +398,15 @@ impl LocalLedger {
         Ok((events, head))
     }
 
+    /// Whether each of `events`, the store's log from the first, passes the
+    /// checks of the ledger ([`domain::read`]).
+    fn taken(events: &[export::Event]) -> bool {
+        Self::entries_of(events).is_ok_and(|entries| domain::read(&entries).is_ok())
+    }
+
     /// Every event of the store's log, whole, where it goes on from the last
-    /// head that timber read of the ledger, which its head is from then on;
+    /// head that timber read of the ledger, which its head is from then on
+    /// where each entry passes its checks, which are the caller's to refuse;
     /// unreadable naming what is missing otherwise. A store that this opening
     /// made, where the host had none, begins a ledger of its own, which has no
     /// last head until its first entry.
@@ -409,10 +416,11 @@ impl LocalLedger {
             return Ok(events);
         }
         self.last_head(|last| {
-            last.hold(&events, &head, &*self.say).map_err(|said| {
-                let what = format!("this computer's ledger of keys, {}", last.ledger.display());
-                Self::unreadable(&what, said)
-            })
+            last.hold(&events, &head, &|| Self::taken(&events), &*self.say)
+                .map_err(|said| {
+                    let what = format!("this computer's ledger of keys, {}", last.ledger.display());
+                    Self::unreadable(&what, said)
+                })
         })??;
         Ok(events)
     }
@@ -518,9 +526,9 @@ impl Ledger for LocalLedger {
     /// head otherwise, and refused naming the event and why where the
     /// store's check of the event as the cloud speaks it refuses it, the
     /// store holding none of it. The ledger's head with the entry is kept as
-    /// its last before the append answers. A store's head is refused naming the
-    /// account's `host.toml` where one is in flume's accounts folder, with
-    /// the store not opened.
+    /// its last before the append answers, where each entry passes its checks.
+    /// A store's head is refused naming the account's `host.toml` where one is
+    /// in flume's accounts folder, with the store not opened.
     fn append(&self, after: Option<&Head>, event: &KeyEvent) -> SeamResult<Entry> {
         if let (KeyEvent::Head(_), Some(host_toml)) = (event, self.attachment()) {
             return Err(Self::refused(
@@ -552,10 +560,18 @@ impl Ledger for LocalLedger {
                 })?;
             self.appended.fetch_add(1, Ordering::SeqCst);
             let next = head.map_or(1, |head| head.number + 1);
-            // The entries before it went on from the last head under this same
-            // hold of the store, or begin a ledger, so its head is the last.
+            // The entries before it begin a ledger, or their head is the one
+            // kept under this same hold of the store, so each of them was
+            // taken. A store's head after them refuses no ledger, so no
+            // signature is read again for one.
             let (events, now) = Self::log(opened)?;
-            self.last_head(|last| last.keep(&events, &now, &*self.say))?;
+            self.last_head(|last| {
+                let whole = entries.is_empty() || last.is_at(next - 1);
+                let a_head = !entries.is_empty() && matches!(event, KeyEvent::Head(_));
+                if whole && (a_head || Self::taken(&events)) {
+                    last.keep(&events, &now, &*self.say);
+                }
+            })?;
             Self::entries_of(&events)?
                 .into_iter()
                 .find(|entry| entry.number == next)

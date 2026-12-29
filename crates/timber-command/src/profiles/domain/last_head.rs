@@ -15,6 +15,11 @@
 //! not the one kept. What else it refuses of the entries, timber's own read
 //! of them refuses.
 //!
+//! A head is kept only once every entry up to it is judged and taken: a
+//! ledger with an entry that fails a check is refused by whoever reads it, and
+//! the backup that brings it back ends before that entry, so the head kept
+//! stays where the ledger was last whole.
+//!
 //! A computer that keeps no head, at its first start with this timber or with
 //! its state folder emptied, has nothing to hold its ledger to: it says so
 //! once, keeps the head that it finds, and goes on. A file that does not read
@@ -58,28 +63,50 @@ pub struct LastHead<'a> {
 
 impl LastHead<'_> {
     /// `events`, every entry of the ledger, whose head is `at`, held to the
-    /// last head kept, and `at` kept as the last head from then on. The words
-    /// why the ledger is refused where it does not go on from there, or the
-    /// file does not read. What a person is told and that refuses nothing goes
-    /// to `say`: that no head was kept, or that `at` could not be.
-    pub fn hold(&self, events: &[Event], at: &HeadAt, say: &dyn Fn(&str)) -> Result<(), String> {
-        match self.read()? {
+    /// last head kept, and `at` kept as the last head from then on where each
+    /// of them is `taken`, which is asked only of a head that is not kept yet.
+    /// The words why the ledger is refused where it does not go on from there,
+    /// or the file does not read; an entry that is not taken is the caller's to
+    /// refuse. What a person is told and that refuses nothing goes to `say`:
+    /// that no head was kept, or that `at` could not be.
+    pub fn hold(
+        &self,
+        events: &[Event],
+        at: &HeadAt,
+        taken: &dyn Fn() -> bool,
+        say: &dyn Fn(&str),
+    ) -> Result<(), String> {
+        let last = self.read()?;
+        match &last {
             Some(last) if last.size == at.size && last.root == at.root => return Ok(()),
-            Some(last) => self.goes_on(&last, events)?,
+            Some(last) => self.goes_on(last, events)?,
             None if events.is_empty() => return Ok(()),
-            None => say(&format!(
+            None => {}
+        }
+        if !taken() {
+            return Ok(());
+        }
+        if last.is_none() {
+            say(&format!(
                 "timber kept no word of how far this computer's ledger of keys went: it takes the {} that the ledger holds, keeps that in {}, and refuses the ledger from now on where one of them is missing; if you put the ledger back from a backup, {ONCE_BACK}",
                 counted(at.size),
                 self.kept.display()
-            )),
+            ));
         }
         self.keep(events, at, say);
         Ok(())
     }
 
-    /// `at`, the head of `events`, kept as the last head, whatever was kept
-    /// before. The ledger holds its entries whether the file is written or
-    /// not, so one that cannot be is told to `say` and fails nothing.
+    /// Whether the head kept is at `size`: once [`LastHead::hold`] took a
+    /// ledger of that size, whether its own head is the one kept.
+    pub fn is_at(&self, size: u64) -> bool {
+        matches!(self.read(), Ok(Some(last)) if last.size == size)
+    }
+
+    /// `at`, the head of `events`, each of which was taken, kept as the last
+    /// head, whatever was kept before. The ledger holds its entries whether the
+    /// file is written or not, so one that cannot be is told to `say` and fails
+    /// nothing.
     pub fn keep(&self, events: &[Event], at: &HeadAt, say: &dyn Fn(&str)) {
         let Some(first) = events.first() else {
             return;

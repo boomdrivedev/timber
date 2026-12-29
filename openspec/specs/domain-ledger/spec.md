@@ -337,7 +337,8 @@ timber SHALL keep the first entry's digest, the size and the tree's root of
 `ledger_local`, as it last read or wrote it, in `ledger/host/last-head.json`
 of its state folder. Where the entries do not give that root at that size, each
 read and each append SHALL be `unreadable`, and an append SHALL write nothing.
-A ledger that goes on from there SHALL be taken, and its head kept
+A ledger that goes on from there SHALL be taken, and its head kept once each
+entry up to it passes its checks, and never before
 (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation`).
 
 #### Scenario: An older backup put back
@@ -349,6 +350,11 @@ A ledger that goes on from there SHALL be taken, and its head kept
 
 - **WHEN** a process ends after it wrote entry 5 and before it kept the head, and the ledger is read again
 - **THEN** its 5 entries are read, and the head at entry 5 is kept
+
+#### Scenario: An entry that fails its check
+
+- **WHEN** the ledger was last read at entry 4, entry 5 fails its check, and a backup that was made at entry 4 is put back
+- **THEN** the ledger is `unreadable` naming entry 5 while it holds it, and the backup is taken
 
 #### Scenario: A new ledger
 

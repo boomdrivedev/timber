@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use livestore_schema::EventInput;
 use serde_json::{json, Value};
-use timber_core::domain::ONCE_BACK;
+use timber_core::domain::{domain_made, holds, owner_registered, read, NAMESPACE, ONCE_BACK};
 use timber_fakes::{SoftKey, SoftType};
 use timber_seams::domain::{Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Sshsig};
 use timber_seams::{Digest, SeamError, Why};
@@ -48,15 +48,15 @@ fn key(seed: u8) -> SoftKey {
     SoftKey::new(SoftType::Plain, seed)
 }
 
-fn signed(key: &SoftKey, words: &str) -> Sshsig {
-    Sshsig::new(key.sign("timber-key", words.as_bytes()).unwrap())
+fn signed(key: &SoftKey, words: impl AsRef<[u8]>) -> Sshsig {
+    Sshsig::new(key.sign(NAMESPACE, words.as_ref()).unwrap())
 }
 
 /// A domain's first entry, registering the key made from `seed`.
 fn first(seed: u8) -> KeyEvent {
     KeyEvent::First {
         key: key(seed).line(),
-        signature: signed(&key(seed), "domain-made"),
+        signature: signed(&key(seed), &domain_made(&key(seed).line(), AT)),
         at: AT.into(),
     }
 }
@@ -64,13 +64,19 @@ fn first(seed: u8) -> KeyEvent {
 /// The owner's later key, the key made from `seed`, after `head`, in the
 /// domain whose first entry is `first`.
 fn later(first: &Entry, head: &Head, seed: u8) -> KeyEvent {
+    later_by(&key(1), first, &first.leaf, head, seed)
+}
+
+/// [`later`] signed by the key `by`, after the owner's key event `previous`.
+fn later_by(by: &SoftKey, first: &Entry, previous: &Digest, head: &Head, seed: u8) -> KeyEvent {
+    let (domain, new) = (&first.leaf, key(seed));
     KeyEvent::Later {
-        principal: Principal::Owner(first.leaf.clone()),
-        key: SoftKey::new(SoftType::Plain, seed).line(),
-        previous: first.leaf.clone(),
+        principal: Principal::Owner(domain.clone()),
+        key: new.line(),
+        previous: previous.clone(),
         head: head.clone(),
-        signature: signed(&key(1), "owner-registered"),
-        possession: signed(&SoftKey::new(SoftType::Plain, seed), "holds"),
+        signature: signed(by, &owner_registered(domain, &new.line(), previous, head)),
+        possession: signed(&new, &holds(domain, &new.line())),
         at: "2026-12-13T09:01:00Z".into(),
     }
 }
@@ -1226,6 +1232,16 @@ fn put_back(from: &Path, to: &Path) {
     copied(from, to);
 }
 
+/// The words with which `act` is unreadable over the ledger at `at`, which is
+/// let go again before the next act opens it.
+fn refused_at<T: std::fmt::Debug>(
+    at: &Folders,
+    act: impl FnOnce(&LocalLedger) -> Result<T, SeamError>,
+) -> String {
+    let ledger = LocalLedger::at(at);
+    unreadable(act(&ledger))
+}
+
 /// The words with which `answer` is unreadable.
 fn unreadable<T: std::fmt::Debug>(answer: Result<T, SeamError>) -> String {
     match answer {
@@ -1269,10 +1285,10 @@ fn a_ledger_put_back_without_its_last_entry_is_refused_naming_it() {
         put_back(&backup, &folder);
         let event = later(&one, &one.head(), 3);
         for said in [
-            unreadable(LocalLedger::at(&at).entries()),
-            unreadable(LocalLedger::at(&at).entries_once()),
-            unreadable(LocalLedger::at(&at).events_once()),
-            unreadable(LocalLedger::at(&at).append(Some(&one.head()), &event)),
+            refused_at(&at, |ledger| ledger.entries()),
+            refused_at(&at, LocalLedger::entries_once),
+            refused_at(&at, LocalLedger::events_once),
+            refused_at(&at, |ledger| ledger.append(Some(&one.head()), &event)),
         ] {
             let kept = open::last_head(&at.state);
             for words in [
@@ -1337,6 +1353,41 @@ fn a_ledger_that_goes_on_from_its_last_head_is_taken() {
     });
 }
 
+/// An entry that fails its check moves no last head, whichever read or append
+/// comes upon it, so the backup made before it is taken; with no head kept,
+/// nothing is said of a ledger that whoever reads it refuses.
+#[test]
+fn an_entry_that_fails_its_check_moves_no_last_head() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let (backup, folder) = (scratch.join("backup"), open::backed_up(&at.data));
+        let kept = open::last_head(&at.state);
+        let one = LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        put_back(&folder, &backup);
+        let whole = std::fs::read(&kept).unwrap();
+
+        let (ledger, told) = telling(&at);
+        let bad = later_by(&key(3), &one, &one.leaf, &one.head(), 2);
+        let two = ledger.append(Some(&one.head()), &bad).unwrap();
+        ledger.append(Some(&two.head()), &store_head()).unwrap();
+        let entries = ledger.entries().unwrap();
+        assert!(read(&entries).is_err(), "the entry passed its check");
+        assert_eq!(std::fs::read(&kept).unwrap(), whole);
+        std::fs::remove_file(&kept).unwrap();
+        ledger.events_once().unwrap();
+        assert!(!kept.exists(), "a head was kept past the entry");
+        drop(ledger);
+
+        std::fs::write(&kept, &whole).unwrap();
+        put_back(&backup, &folder);
+        let (ledger, also) = telling(&at);
+        assert_eq!(ledger.entries().unwrap(), [one]);
+        for told in [told, also] {
+            assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+        }
+    });
+}
+
 /// Other entries in the place of those that timber read are refused, whether
 /// the ledger is as long or longer, and whether its first entry is another.
 #[test]
@@ -1352,7 +1403,7 @@ fn a_ledger_of_other_entries_is_refused() {
         let mut head = one.head();
         for seed in [3, 4] {
             let ledger = LocalLedger::at(&at);
-            let event = later(&one, &head, seed);
+            let event = later_by(&key(1), &one, &head.leaf, &head, seed);
             head = ledger.append(Some(&head), &event).unwrap().head();
             drop(ledger);
             let now = std::fs::read(open::last_head(&at.state)).unwrap();
@@ -1382,8 +1433,8 @@ fn an_emptied_ledger_is_refused_and_a_new_one_begins_once_its_folder_is_away() {
         std::fs::remove_dir_all(&store).unwrap();
         std::fs::create_dir(&store).unwrap();
         for said in [
-            unreadable(LocalLedger::at(&at).entries()),
-            unreadable(LocalLedger::at(&at).append(None, &first(2))),
+            refused_at(&at, |ledger| ledger.entries()),
+            refused_at(&at, |ledger| ledger.append(None, &first(2))),
         ] {
             assert!(said.contains("holds no entry"), "{said}");
             assert!(said.contains("entry 1 is missing"), "{said}");
