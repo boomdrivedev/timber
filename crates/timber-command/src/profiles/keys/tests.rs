@@ -7,14 +7,14 @@ use std::io::Write as _;
 use std::os::unix::net::UnixListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use timber_fakes::{all_own, none_own, SoftKey, SoftType};
+use timber_fakes::{all_own, none_own, SoftKey};
 use timber_seams::domain::Ledger as _;
 use timber_seams::keys::PrincipalKind;
 use timber_seams::{ClaimKind, NamedSigner, SignedAs, Signer as _, SignerId, IN_TOTO};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE as CLAIMS};
 
-use super::stand_in::{act, answering, dana, host_key, member, owner, write_to, Host, Log};
-use super::stand_in::{ACCOUNT, CHUCK, DANA, DRIVE};
+use super::stand_in::{act, answering, dana, host_key, key_of, member, owner, write_to, Host, Log};
+use super::stand_in::{ACCOUNT, ANOTHER, CHUCK, DANA, DRIVE};
 use super::*;
 use crate::profiles::drive_store::drive::open::{folders, local};
 use crate::profiles::drive_store::drive::protocol::{Hello, PROTOCOL, SOCKET};
@@ -143,24 +143,32 @@ fn an_accounts_domain_starts_the_serving_process_where_none_answers() {
 fn a_let_go_reads_the_ledgers_again() {
     let host = Host::new();
     let (mut log, domain) = chucks();
+    let registered = log.host_key(ANOTHER);
+    let line = key_of(ANOTHER).line();
+    let principal = Digest::parse(&log.digest(registered)).unwrap();
+    let held = |revoked| {
+        Ok(Holder::Held {
+            principal: principal.clone(),
+            kind: PrincipalKind::Host,
+            registered,
+            revoked,
+        })
+    };
     let cloud = host.attach(ACCOUNT, &[], &log);
     host.serve(&host.leading());
     let (start, _) = starting(|| ());
     let keys = keys(&host, false, start);
     let second = keys.clone();
-    assert_eq!(keys.holder(&domain, &member().line()), held(&domain, None));
-    let revoked = log.revoke(CHUCK, &member(), &member());
+    assert_eq!(keys.holder(&domain, &line), held(None));
+    let revoked = log.host_revoked(ANOTHER);
     write_to(&cloud, &log.from(revoked));
     assert_eq!(
-        second.holder(&domain, &member().line()),
-        held(&domain, None),
+        second.holder(&domain, &line),
+        held(None),
         "a second handle read on its own"
     );
     keys.let_go()();
-    assert_eq!(
-        second.holder(&domain, &member().line()),
-        held(&domain, Some(revoked))
-    );
+    assert_eq!(second.holder(&domain, &line), held(Some(revoked)));
 }
 
 /// account-ledger-copy: A process that a newer timber started.
@@ -263,14 +271,13 @@ fn in_a_ci_job_an_accounts_domain_is_unreadable_naming_it() {
     assert!(!host.holds_copy(ACCOUNT), "the serving process was asked");
 }
 
-/// What the profile of a person's key tells of a move that `key` signed,
-/// where the policy lists `principal` as a person of `domain`.
-fn told(
-    person: &PersonKey,
+/// A move that `key` signed, and a listing of `principal` as a person of
+/// `domain`.
+fn a_move(
     domain: &Digest,
     key: &SoftKey,
     principal: &Digest,
-) -> SeamResult<timber_seams::Made> {
+) -> (timber_seams::Envelope, NamedSigner) {
     let claim = timber_seams::Claim {
         subject: Digest::of(b"an index"),
         kind: ClaimKind::Promotion,
@@ -302,56 +309,60 @@ fn told(
         machines: None,
         installations: None,
     };
+    (envelope, listing)
+}
+
+/// What the profile of a person's key tells of a move that `key` signed,
+/// where the policy lists `principal` as a person of `domain`.
+fn told(
+    person: &PersonKey,
+    domain: &Digest,
+    key: &SoftKey,
+    principal: &Digest,
+) -> SeamResult<timber_seams::Made> {
+    let (envelope, listing) = a_move(domain, key, principal);
     person.verify(&envelope, &[listing], SignedAs::Claim)
 }
 
-/// `answer`, a machine's move told as a person's, is refused naming the
-/// machine.
-fn is_a_machines(answer: SeamResult<timber_seams::Made>) {
+/// `answer`, the move of a principal of `kind`, which is no person, told as a
+/// person's, is refused naming the kind.
+fn is_no_persons(answer: SeamResult<timber_seams::Made>, kind: PrincipalKind) {
     match answer {
         Err(SeamError::Refused(refused)) => {
             let said = refused.said.unwrap_or_default();
-            assert!(said.contains("for the machine"), "{said}");
+            assert!(said.contains(&format!("for the {kind}")), "{said}");
         }
-        other => panic!("a machine's move answered {other:?}"),
+        other => panic!("the {kind}'s move answered {other:?}"),
     }
 }
 
 /// Only a member's key makes a person's act in an account's ledger, which
-/// answers a machine's key as a machine's. Both keys are plain ones, which
-/// mark no touch.
+/// answers a host's key as a host's. The check of the member's signature is a
+/// fake that answers that it holds and a touch made it, since no key of a
+/// test marks one (no-gate-task-signs-with-a-persons-key).
 #[test]
 fn only_a_members_key_makes_a_persons_act_in_an_accounts_ledger() {
     let host = Host::new();
-    let (chuck, desk) = (
-        SoftKey::new(SoftType::Plain, 21),
-        SoftKey::new(SoftType::Plain, 22),
-    );
-    let mut log = Log::new();
-    let first = log.first_key(CHUCK, &chuck);
-    let registered = log.machine_key("desk", &desk, CHUCK, &chuck);
-    let id = |entry| Digest::parse(&log.digest(entry)).unwrap();
-    let domain = id(first);
+    let (mut log, domain) = chucks();
+    let registered = log.host_key(ANOTHER);
+    let principal = Digest::parse(&log.digest(registered)).unwrap();
     let _cloud = host.attach(ACCOUNT, &[], &log);
     host.serve(&host.leading());
     let (start, _) = starting(|| ());
-    let keys = keys(&host, false, start);
-    assert_eq!(
-        keys.holder(&domain, &desk.line()),
-        Ok(Holder::Held {
-            principal: id(registered),
-            kind: PrincipalKind::Machine,
-            registered,
-            revoked: None,
+    let person = PersonKey::new(Box::new(keys(&host, false, start)));
+    let (envelope, listing) = a_move(&domain, &member(), &domain);
+    let made = person
+        .told_by_a_fake(&envelope, &[listing], &|_| {
+            Ok((member().public_key(), weir_sign::Touch::Yes))
         })
-    );
-    let person = PersonKey::new(Box::new(keys));
-    let member = told(&person, &domain, &chuck, &domain)
         .unwrap()
         .member
         .unwrap();
-    assert_eq!(member.principal, domain);
-    is_a_machines(told(&person, &domain, &desk, &id(registered)));
+    assert_eq!((made.principal, made.touch), (domain.clone(), true));
+    is_no_persons(
+        told(&person, &domain, &key_of(ANOTHER), &principal),
+        PrincipalKind::Host,
+    );
 }
 
 /// Only the owner's key makes a person's act in the host's own domain,
@@ -373,7 +384,10 @@ fn only_the_owners_key_makes_a_persons_act_in_the_hosts_own_ledger() {
         panic!("the host's key is no machine's");
     };
     let person = PersonKey::new(Box::new(keys));
-    is_a_machines(told(&person, &domain, &desk, &principal));
+    is_no_persons(
+        told(&person, &domain, &desk, &principal),
+        PrincipalKind::Machine,
+    );
     assert_eq!(starts.load(Ordering::SeqCst), 0);
 }
 

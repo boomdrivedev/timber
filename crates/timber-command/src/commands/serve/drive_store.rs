@@ -1108,7 +1108,7 @@ pub(super) mod tests {
     use crate::profiles::drive_store::drive::conformance::nth;
     use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
     use crate::profiles::keys::stand_in::{
-        dana, member, write_to, Host as KeysHost, Log, ACCOUNT, CHUCK, DANA, DRIVE,
+        dana, key_of, member, write_to, Host as KeysHost, Log, ACCOUNT, ANOTHER, CHUCK, DANA, DRIVE,
     };
 
     fn app() -> RepositoryName {
@@ -2184,19 +2184,34 @@ pub(super) mod tests {
     #[test]
     fn a_connection_answers_from_one_read_and_the_next_names_the_revocation() {
         let (host, mut log) = (KeysHost::new(), chucks());
+        let registered = log.host_key(ANOTHER);
+        let (key, principal) = (
+            key_of(ANOTHER).line(),
+            Digest::parse(&log.digest(registered)).unwrap(),
+        );
+        let held = |revoked| {
+            Ok(serde_json::to_value(Holder::Held {
+                principal: principal.clone(),
+                kind: timber_seams::keys::PrincipalKind::Host,
+                registered,
+                revoked,
+            })
+            .unwrap())
+        };
         let cloud = host.attach(ACCOUNT, &[], &log);
         let leading = host.leading();
         let mut first = connected(&leading);
-        assert_eq!(
-            ask_keys(&mut first, "local", holder(&log)),
-            held(&log, None)
-        );
-        let revoked = log.revoke(CHUCK, &member(), &member());
+        let holder = AskKeys::Holder {
+            domain: Digest::parse(&log.domain()).unwrap(),
+            key: key.clone(),
+        };
+        assert_eq!(ask_keys(&mut first, "local", holder.clone()), held(None));
+        let revoked = log.host_revoked(ANOTHER);
         write_to(&cloud, &log.from(revoked));
         let standing = AskKeys::Standing {
             domain: Digest::parse(&log.domain()).unwrap(),
-            key: member().line(),
-            principal: Digest::parse(&log.digest(1)).unwrap(),
+            key,
+            principal: principal.clone(),
             head: None,
         };
         assert_eq!(
@@ -2208,10 +2223,7 @@ pub(super) mod tests {
             ask_keys(&mut next, "local", standing),
             Ok(serde_json::to_value(Standing::Revoked { entry: revoked }).unwrap())
         );
-        assert_eq!(
-            ask_keys(&mut next, "local", holder(&log)),
-            held(&log, Some(revoked))
-        );
+        assert_eq!(ask_keys(&mut next, "local", holder), held(Some(revoked)));
     }
 
     /// Scenario: The cloud cannot be reached; and a copy that has taken no
