@@ -3,7 +3,9 @@
 //! authority issued for a CI job's ID token, logged in the instance's
 //! transparency log, told apart offline under a trusted root timber is
 //! given by the identity its certificate names, naming the run it was made
-//! in. The signature carries its certificate and the log's entry in its
+//! in. A workflow of a private repository signs by GitHub's own instance,
+//! which keeps no log: a timestamp stands in the entry's place. The signature
+//! carries its certificate and the log's entry or the timestamp in its
 //! material, with the media type that names their form, as Sigstore's bundle
 //! writes both ([`Material`]), and verify rebuilds the bundle from the
 //! envelope and that material and tells it under the root, reaching no
@@ -41,6 +43,9 @@ pub use listing::{listed, means_workflow, WorkflowIdentity, ISSUER};
 pub struct Root {
     trusted: Arc<TrustedRoot>,
     named: String,
+    /// The root of an instance that keeps no log, which tells a signature
+    /// with no log entry.
+    unlogged: Option<Arc<TrustedRoot>>,
 }
 
 impl fmt::Debug for Root {
@@ -50,17 +55,21 @@ impl fmt::Debug for Root {
 }
 
 impl Root {
-    /// Sigstore's public-good instance's trusted root, as the pinned
-    /// Sigstore crates carry it; no file is read and nothing is reached.
+    /// Sigstore's public-good instance's trusted root, and beside it that of
+    /// GitHub's own instance, by which a workflow of a private repository
+    /// signs, as the pinned Sigstore crates carry both; no file is read and
+    /// nothing is reached.
     pub fn public_good() -> Root {
-        Root {
-            trusted: Arc::new(
-                SigstoreInstance::PublicGood
-                    .embedded_trusted_root()
-                    .expect("the pinned crates carry the public-good trusted root"),
-            ),
-            named: "Sigstore's public-good instance".into(),
-        }
+        let carried = |instance: SigstoreInstance| {
+            instance
+                .embedded_trusted_root()
+                .expect("the pinned crates carry the trusted root")
+        };
+        Root::new(
+            carried(SigstoreInstance::PublicGood),
+            "Sigstore's public-good instance",
+        )
+        .beside_unlogged(carried(SigstoreInstance::GitHub))
     }
 
     /// The trusted root `trusted` of the instance that `named` names.
@@ -68,6 +77,36 @@ impl Root {
         Root {
             trusted: Arc::new(trusted),
             named: named.into(),
+            unlogged: None,
+        }
+    }
+
+    /// The same root, with `unlogged`, an instance's that keeps no log, for a
+    /// signature with no log entry.
+    pub fn beside_unlogged(self, unlogged: TrustedRoot) -> Root {
+        Root {
+            unlogged: Some(Arc::new(unlogged)),
+            ..self
+        }
+    }
+
+    /// The root that tells `bundle`, and what it asks of it beside
+    /// `identity`. An entry in a log that the root names is asked for, and a
+    /// certificate log's timestamp, but where the root names no log of either
+    /// kind: its instance keeps none, and the verifier then takes the time
+    /// from a timestamp authority that the root names, and no signature
+    /// without one (Sigstore's client specification).
+    fn telling(&self, bundle: &Bundle, identity: &str) -> (&TrustedRoot, VerificationPolicy) {
+        let logged = !bundle.verification_material.tlog_entries.is_empty();
+        let root = match &self.unlogged {
+            Some(unlogged) if !logged => unlogged,
+            _ => &self.trusted,
+        };
+        let policy = VerificationPolicy::new(identity, ISSUER);
+        let keeps_none = root.tlogs.is_empty() && root.ctlogs.is_empty();
+        match keeps_none && !logged {
+            true => (root, policy.skip_tlog_unsafe().skip_sct()),
+            false => (root, policy),
         }
     }
 
@@ -150,7 +189,9 @@ impl Signer for Workflow {
     /// certificate authority the root names and names that identity,
     /// issued by GitHub Actions' token issuer; its certificate's timestamp
     /// is a certificate log's the root names; its log entry is included
-    /// under a log key the root names and describes this signature; and it
+    /// under a log key the root names and describes this signature, or, for
+    /// an instance that keeps no log, a timestamp authority the root names
+    /// signed the time ([`Root::telling`]); and it
     /// verifies over the envelope's payload and type (142, 143). The name
     /// the envelope gives its signer decides nothing (core.7). It is never
     /// told expired, and it names the run the certificate names: its
@@ -160,7 +201,7 @@ impl Signer for Workflow {
     /// is unreadable naming its signer whatever the envelope carries
     /// (`a-listed-signer-that-cannot-be-read-is-unreadable`). Then
     /// refused, reaching nothing, for an envelope with no signature
-    /// carrying a certificate and a log entry, as a key's, and naming the
+    /// carrying a certificate, as a key's, and naming the
     /// signers checked and the identity the certificate names where none
     /// of them made it (80).
     fn verify(
@@ -192,7 +233,7 @@ impl Signer for Workflow {
             .collect();
         if carried.is_empty() {
             return Err(refused(
-                "the envelope holds no signature carrying a certificate and a log entry".into(),
+                "the envelope holds no signature carrying a certificate".into(),
             ));
         }
         if identities.is_empty() {
@@ -214,13 +255,6 @@ impl Signer for Workflow {
                 "the envelope's payload is no in-toto statement about a SHA-256 digest".into(),
             ));
         };
-        let verifier = Verifier::new(&self.root.trusted).map_err(|e| {
-            SeamError::unreadable(
-                &source,
-                format!("the trusted root of {}", self.root.named),
-                Some(e.to_string()),
-            )
-        })?;
         let mut said: Vec<String> = Vec::new();
         for held in &carried {
             let bundle = match rebuilt(attestation, held) {
@@ -237,7 +271,14 @@ impl Signer for Workflow {
                 }
             }
             for (named, identity) in &identities {
-                let policy = VerificationPolicy::new(identity.as_str(), ISSUER);
+                let (root, policy) = self.root.telling(&bundle, identity.as_str());
+                let verifier = Verifier::new(root).map_err(|e| {
+                    SeamError::unreadable(
+                        &source,
+                        format!("the trusted root of {}", self.root.named),
+                        Some(e.to_string()),
+                    )
+                })?;
                 match verifier.verify(Artifact::Digest(subject.clone()), &bundle, &policy) {
                     Ok(result) => {
                         return Ok(Made {
@@ -366,4 +407,23 @@ fn ran(result: &VerificationResult) -> Option<Ran> {
             .map(Branch::new),
         revision: Revision::new(revision),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The root that a host is given holds GitHub's own instance beside the
+    /// public one, and only a signature with no log entry is told by it.
+    #[test]
+    fn the_public_root_holds_githubs_own_instance_beside_it() {
+        let root = Root::public_good();
+        let github = root.unlogged.unwrap();
+        assert!(github.tlogs.is_empty() && github.ctlogs.is_empty());
+        assert!(!github.timestamp_authorities.is_empty());
+        for authority in &github.certificate_authorities {
+            assert_eq!(authority.uri, "fulcio.githubapp.com");
+        }
+        assert!(!root.trusted.tlogs.is_empty());
+    }
 }

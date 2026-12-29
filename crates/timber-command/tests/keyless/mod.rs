@@ -37,10 +37,13 @@ use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::EncodePublicKey;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
+use sigstore_trust_root::TrustedRoot;
 use tempfile::TempDir;
 use timber_command::profiles::signer::workflow::{Instance, Job, ISSUER, TOKEN_BEARER, TOKEN_URL};
 use timber_seams::{Envelope, SignerId};
-use x509_cert::der::asn1::{BitString, Ia5String, OctetString, UtcTime, Utf8StringRef};
+use x509_cert::der::asn1::{
+    BitString, GeneralizedTime, Ia5String, OctetString, UtcTime, Utf8StringRef,
+};
 use x509_cert::der::{Decode, Encode};
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::ext::pkix::{
@@ -458,6 +461,27 @@ impl StandIn {
     /// The bytes of the instance's trusted root.
     pub fn root_bytes(&self) -> Vec<u8> {
         std::fs::read(&self.root).unwrap()
+    }
+
+    /// The trusted root of this instance.
+    pub fn trusted(&self) -> TrustedRoot {
+        TrustedRoot::from_json(&std::fs::read_to_string(&self.root).unwrap()).unwrap()
+    }
+
+    /// The trusted root of an instance that keeps no log, as GitHub's own: the
+    /// stand-in's certificate authority, and `stamps` for the time.
+    pub fn trusted_with_no_log(&self, stamps: &Stamps) -> TrustedRoot {
+        let mut root: Value = serde_json::from_slice(&self.root_bytes()).unwrap();
+        root["tlogs"] = json!([]);
+        root["ctlogs"] = json!([]);
+        let chain = [&stamps.certificate, &stamps.root].map(|c| STANDARD.encode(c));
+        root["timestampAuthorities"] = json!([{
+            "subject": { "organization": "timber's tests", "commonName": "the time" },
+            "uri": self.address,
+            "certChain": { "certificates": chain.map(|c| json!({ "rawBytes": c })) },
+            "validFor": { "start": SINCE },
+        }]);
+        TrustedRoot::from_json(&root.to_string()).unwrap()
     }
 
     /// The instance as the profile is bound to it.
@@ -896,6 +920,154 @@ fn log(body: &[u8], keys: &Keys, state: &Mutex<State>, address: &str) -> (u16, V
             }
         }),
     )
+}
+
+/// A timestamp authority: the key that it signs each time with, that key's
+/// certificate, and the root that certified it.
+pub struct Stamps {
+    key: SigningKey,
+    certificate: Vec<u8>,
+    root: Vec<u8>,
+}
+
+const TIME_STAMPING: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.8");
+const SIGNED_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.2");
+const TIME_INFO: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.16.1.4");
+const CONTENT_TYPE: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.3");
+const MESSAGE_DIGEST: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.4");
+const SHA_256: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
+/// The policy of a stand-in's times, of no one's.
+const STAMPED_UNDER: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.3.4.1");
+
+/// `parts` as the content of one DER value under `tag`.
+fn der(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
+    let content = parts.concat();
+    let mut value = vec![tag];
+    match content.len() {
+        short @ 0..=127 => value.push(short as u8),
+        middle @ 128..=255 => value.extend([0x81, middle as u8]),
+        long => {
+            value.push(0x82);
+            value.extend((long as u16).to_be_bytes());
+        }
+    }
+    value.extend(content);
+    value
+}
+
+const SEQUENCE: u8 = 0x30;
+const SET: u8 = 0x31;
+const OCTETS: u8 = 0x04;
+/// The first member of a value that names its members by number.
+const FIRST: u8 = 0xa0;
+
+impl Stamps {
+    pub fn new() -> Stamps {
+        let (root, key) = (key(), key());
+        let tbs = TbsCertificate {
+            version: Version::V3,
+            serial_number: serial(),
+            signature: algorithm(),
+            issuer: ca_name(),
+            validity: Validity {
+                not_before: time(Duration::from_secs(1_577_836_800)),
+                not_after: time(Duration::from_secs(2_524_607_999)),
+            },
+            subject: "CN=the time,O=timber's tests".parse().unwrap(),
+            subject_public_key_info: SubjectPublicKeyInfoOwned::from_der(&spki_der(&key)).unwrap(),
+            issuer_unique_id: None,
+            subject_unique_id: None,
+            extensions: Some(vec![extension(
+                EXTENDED_KEY_USAGE,
+                true,
+                ExtendedKeyUsage(vec![TIME_STAMPING]).to_der().unwrap(),
+            )]),
+        };
+        Stamps {
+            certificate: certificate(tbs, &root),
+            root: ca_certificate(&root),
+            key,
+        }
+    }
+
+    /// The RFC 3161 token that says that `signature` was there at `at`, a time
+    /// since 1970: the time and the signature's hash in CMS's signed data.
+    fn token(&self, signature: &[u8], at: Duration) -> Vec<u8> {
+        let id = |id: ObjectIdentifier| id.to_der().unwrap();
+        let sha_256 = der(SEQUENCE, &[&id(SHA_256)]);
+        let one = [2, 1, 1];
+        let hash = der(OCTETS, &[&sha256(signature)]);
+        let at = GeneralizedTime::from_unix_duration(at).unwrap();
+        let info = der(
+            SEQUENCE,
+            &[
+                &one,
+                &id(STAMPED_UNDER),
+                &der(SEQUENCE, &[&sha_256, &hash]),
+                &one,
+                &at.to_der().unwrap(),
+            ],
+        );
+        let attribute = |name, value: Vec<u8>| der(SEQUENCE, &[&id(name), &der(SET, &[&value])]);
+        let digest = der(OCTETS, &[&sha256(&info)]);
+        let mut attributes = [
+            attribute(CONTENT_TYPE, id(TIME_INFO)),
+            attribute(MESSAGE_DIGEST, digest),
+        ];
+        attributes.sort();
+        let attributes = attributes.concat();
+        let own = Certificate::from_der(&self.certificate).unwrap();
+        let signer = der(
+            SEQUENCE,
+            &[
+                &one,
+                &der(
+                    SEQUENCE,
+                    &[
+                        &own.tbs_certificate.issuer.to_der().unwrap(),
+                        &own.tbs_certificate.serial_number.to_der().unwrap(),
+                    ],
+                ),
+                &sha_256,
+                &der(FIRST, &[&attributes]),
+                &algorithm().to_der().unwrap(),
+                &der(OCTETS, &[&signed(&self.key, &der(SET, &[&attributes]))]),
+            ],
+        );
+        let content = der(FIRST, &[&der(OCTETS, &[&info])]);
+        let data = der(
+            SEQUENCE,
+            &[
+                &[2, 1, 3],
+                &der(SET, &[&sha_256]),
+                &der(SEQUENCE, &[&id(TIME_INFO), &content]),
+                &der(SET, &[&signer]),
+            ],
+        );
+        der(SEQUENCE, &[&id(SIGNED_DATA), &der(FIRST, &[&data])])
+    }
+
+    /// `envelope` as GitHub's own instance has a private repository's workflow
+    /// sign it: with no entry of a log, and this authority's word that its
+    /// signature was there `after` now in the entry's place.
+    pub fn in_place_of_the_log(&self, envelope: &Envelope, after: Duration) -> Envelope {
+        let token = self.token(&envelope.sole().unwrap().sig, now() + after);
+        without_the_log(envelope).changed(|held| {
+            let material = held.signatures[0].material.as_mut().unwrap();
+            material["verificationMaterial"]["timestampVerificationData"] = json!({
+                "rfc3161Timestamps": [{ "signedTimestamp": STANDARD.encode(&token) }],
+            });
+        })
+    }
+}
+
+/// `envelope` with no log entry beside its signature's certificate.
+pub fn without_the_log(envelope: &Envelope) -> Envelope {
+    envelope.changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        let held = material["verificationMaterial"].as_object_mut().unwrap();
+        held.remove("tlogEntries").expect("a log entry");
+    })
 }
 
 /// What timber's envelope carries of `bundle`, a Sigstore bundle, beside the

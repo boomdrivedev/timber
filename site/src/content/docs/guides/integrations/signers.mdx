@@ -689,16 +689,22 @@ log is public: each signature logs the repository's owner and name, the
 workflow, the ref and the revision there, for good, so a private
 repository names an instance of its own.
 
+A pool's workflow in a private repository signs its results by GitHub's own
+instance, which keeps no log: a timestamp that GitHub signs says when. timber
+holds that instance's root beside the public one and counts such a result by
+the timestamp, with nothing for you to set. With a `[sigstore]` of your own,
+that root alone counts.
+
 Every host binds the workflow identity verify-only. verify reaches no
 service, the instance's included: it rebuilds Sigstore's bundle from the
-envelope and the signature's certificate and log entry, for a claim of
+envelope and the signature's certificate and log entry or timestamp, for a claim of
 timber's and a verdict of sluice's pool alike, and
 tells it under the bound trusted root, the certificate chaining to a certificate
 authority the root names and naming the listed identity with GitHub
 Actions' token issuer, its certificate timestamp from a log the root
 names, its entry included under a log key the root names, and the
 signature over the envelope (142). A certificate lives minutes and is
-told at the time the log gives, so a workflow identity is never told
+told at the time the log or the timestamp gives, so a workflow identity is never told
 expired (81). verify names the run the signature was made in, from the
 certificate: the branch it ran on, where its ref is a branch, and the
 revision it ran at, which every check of the policy's move asks.
