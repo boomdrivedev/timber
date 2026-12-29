@@ -451,12 +451,14 @@ mod tests {
 
     use clap::Parser;
     use tempfile::TempDir;
+    use timber_core::provenance::{Carried, Found, Provenance};
+    use timber_fakes::form::{ran, signed_by};
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, TargetOp};
     use timber_seams::{
-        AppliedBy, Artifact, ArtifactMeta, Asker, Cause, ChannelId, ChannelName, Check, Claim,
-        ClaimKind, CredentialName, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta,
-        LandedResult, LandedResults, Manifest, Moved, Promotion, Revision, Satisfied, Seams,
-        Signer, SignerId, Store, Version,
+        AppliedBy, Artifact, ArtifactMeta, Asker, BuildId, Cause, ChannelId, ChannelName, Check,
+        CredentialName, Digest, DriveStore, Ecosystem, EcosystemName, IndexMeta, LandedResult,
+        LandedResults, Manifest, Moved, Origin, Outcome, OutputName, Promotion, Revision,
+        Satisfied, Seams, Signer, SignerId, Store, Version,
     };
 
     use super::*;
@@ -1241,7 +1243,7 @@ jobs:
         assert_eq!(printed.lines().count(), 1, "{printed}");
         let start = format!("{POLICY_FILE}: [cache]: expire_after = \"13d\" ");
         assert!(printed.starts_with(&start), "{printed}");
-        assert!(printed.contains("write 14 or more"), "{printed}");
+        assert!(printed.contains("write \"14d\" or more"), "{printed}");
 
         for passes in ["[cache]\nexpire_after = \"14d\"\n", ""] {
             let (code, printed) = Scratch::of(passes).check();
@@ -1696,7 +1698,7 @@ kinds = [\"verdict\"]
         let digest = fakes.store.put_artifact(&artifact).unwrap().digest;
         let artifacts = vec![Artifact {
             digest: digest.clone(),
-            meta,
+            meta: meta.clone(),
         }];
         let index = IndexMeta::new(web.clone(), version.clone(), artifacts)
             .unwrap()
@@ -1710,13 +1712,39 @@ kinds = [\"verdict\"]
         let job = FakeSigner::new();
         job.hold(&main);
         job.in_run(&main, Some(&Branch::new(MAIN)));
-        let provenance = Claim {
-            subject: digest.clone(),
-            kind: ClaimKind::Provenance,
-            revision: s.head.clone(),
-            build: None,
-            body: json!({ "buildDefinition": { "resolvedDependencies": [timber_seams::catalogue::source(&s.head)] } }),
+        // The build record carries the pass of `web:dist` that the acceptance
+        // asks of what a check built.
+        let build = BuildId::new("b7e1");
+        let passed = [("web:dist", Outcome::Pass)];
+        let result = ran(s.head.as_str(), build.as_str(), &passed);
+        let provenance = Provenance {
+            output: OutputName::new("web.tar.gz"),
+            ecosystem: meta.ecosystem().clone(),
+            name: meta.name().clone(),
+            version: version.clone(),
+            outcome: Outcome::Pass,
+            made_by: None,
+            executor: None,
+            carried: vec![Carried {
+                found: Found {
+                    seam: Seam::Landing,
+                    revision: s.head.clone(),
+                    at: "the landing's record".into(),
+                },
+                check: Check::new("web:dist"),
+                build: build.clone(),
+                outcome: Outcome::Pass,
+                signer: SignerId::new("sluice"),
+                envelope: signed_by("sluice", result),
+            }],
         };
+        let origin = Origin {
+            address: Some(timber_fakes::address()),
+            branch: Some(Branch::new(MAIN)),
+        };
+        let provenance = provenance
+            .claim(digest.clone(), s.head.clone(), build)
+            .naming(&origin, Some(&web));
         let provenance = job.sign(&provenance, &main).unwrap();
         fakes.store.attach(&digest, &provenance).unwrap();
         let beta = ChannelName::new("beta");

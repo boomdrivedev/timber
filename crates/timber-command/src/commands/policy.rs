@@ -663,7 +663,7 @@ mod tests {
     fn a_pinned_domain_is_shown_beneath_the_keeping_time() {
         let shown = shown_with(kept(), Ok(vec![local()]));
         let (_, below) = shown
-            .split_once("cache entries are kept 30 days from their push (given)\n")
+            .split_once("cache entries are kept 30d from their push (given)\n")
             .expect(&shown);
         assert!(
             below.starts_with(&format!("trust domains\n  local pins {LOCAL}\n")),
@@ -687,7 +687,7 @@ mod tests {
         let shown = shown_with(kept(), Ok(vec![]));
         assert!(
             shown.contains(
-                "cache entries are kept 30 days from their push (given)\npins no trust domain\n"
+                "cache entries are kept 30d from their push (given)\npins no trust domain\n"
             ),
             "{shown}"
         );
