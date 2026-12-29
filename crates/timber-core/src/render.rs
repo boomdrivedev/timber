@@ -783,7 +783,7 @@ pub fn policy_for(
     let counted_by = readers(own, trusted, ClaimKind::LayoutPolicy, None);
     let mut found: Vec<(Digest, Claim)> = Vec::new();
     for envelope in on_index {
-        let Some(claim) = Claim::from_envelope(envelope) else {
+        let Some(claim) = Claim::on(envelope, index) else {
             continue;
         };
         if claim.kind != ClaimKind::LayoutPolicy || claim.subject != *index {

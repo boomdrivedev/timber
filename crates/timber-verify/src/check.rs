@@ -1877,7 +1877,7 @@ impl Judging {
         let mut near = None;
         let mut passes: Vec<(provenance::Carried, bool)> = Vec::new();
         for (on, envelope) in attached {
-            let Some(claim) = Claim::from_envelope(envelope) else {
+            let Some(claim) = Claim::on(envelope, on) else {
                 continue;
             };
             if claim.revision != self.revision {
@@ -2099,7 +2099,7 @@ impl Judging {
     ) -> SeamResult<Vec<SignerId>> {
         let mut makers = Vec::new();
         for envelope in own {
-            let Some(claim) = Claim::from_envelope(envelope) else {
+            let Some(claim) = Claim::on(envelope, artifact) else {
                 continue;
             };
             let of_it = claim.subject == *artifact && claim.revision == self.revision;

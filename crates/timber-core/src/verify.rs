@@ -195,7 +195,7 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         std::iter::once(index.clone()).chain(meta.artifacts().iter().map(|a| a.digest.clone()));
     for subject in subjects {
         for envelope in store.claims_of(&subject)? {
-            let claim = Claim::from_envelope(&envelope);
+            let claim = Claim::on(&envelope, &subject);
             let (told, _) = names::tell_for(
                 &seams.signers,
                 &entries.of(names, &envelope),

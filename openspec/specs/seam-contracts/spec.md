@@ -108,13 +108,18 @@ index metadata naming neither SHALL still be read (13, 138).
 
 ### Requirement: A claim is about one digest by one signer
 
-A claim SHALL be about exactly one digest, SHALL name its kind and the
+A claim that timber signs SHALL be about one digest, SHALL name its kind and the
 revision it was made for, and SHALL name the build identity where it
 has one (7, 13). A signed envelope SHALL have a digest of its own by
 which a promotion names its predecessor (105, 120). An envelope holding
 a claim of timber's form SHALL hold exactly one claim and the
 signature of exactly one signer, and one holding any other number of
 signatures SHALL be read as no claim of timber's form (7).
+
+#### Scenario: A second signature
+
+- **WHEN** a second signature is added to a move's envelope
+- **THEN** it is read as no claim of timber's form, and a move that names it as its predecessor names another digest
 
 #### Scenario: A claim with no build identity
 

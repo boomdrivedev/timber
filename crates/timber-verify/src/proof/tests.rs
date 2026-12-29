@@ -709,6 +709,30 @@ fn unshown_test_of_a_person_that_the_policy_asks_for_refuses_no_move() {
     assert!(unchecked(&checked.last.answer).contains("test"));
 }
 
+/// A build record about two files counts for the one that the version has.
+#[test]
+fn claims_of_two_subjects_count_for_the_one_that_is_asked_about() {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    let made = proof.claims[0].sole().unwrap().clone();
+    let mut statement: serde_json::Value =
+        serde_json::from_slice(&proof.claims[0].payload).unwrap();
+    let other = Digest::of(b"a file of another version");
+    let subjects = statement["subject"].as_array_mut().unwrap();
+    subjects.insert(
+        0,
+        serde_json::json!({ "digest": { "sha256": other.hex() } }),
+    );
+    let both = timber_fakes::form::signed_by(
+        made.signer.as_str(),
+        serde_json::to_vec(&statement).unwrap(),
+    );
+    proof.claims[0] = both.changed(|held| held.signatures[0].material = made.material);
+    let checked = case.checks(&proof).unwrap();
+    assert!(checked.holds, "{checked:?}");
+    assert!(checked.claims.iter().all(|told| told.on == two.artifact));
+}
+
 // What the answer says beside them.
 
 #[test]

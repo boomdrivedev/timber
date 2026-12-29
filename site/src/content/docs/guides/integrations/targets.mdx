@@ -543,7 +543,7 @@ It is one JSON object with five members:
 
 | member | what |
 |---|---|
-| `format` | the file's form. A later form has a greater number, and a reader refuses one that it does not know |
+| `format` | the file's form. A new member comes with a greater number, so a reader refuses a form that it does not know, and a member at the top that this form does not have |
 | `indexes` | the version's index alone, its exact bytes in base64 under its digest, which is the one in `TIMBER_INDEX` |
 | `manifests` | the manifest of each artifact that the index names, its exact bytes in base64 under the digest that the index gives. A file's manifest has one layer, whose `digest` is the SHA-256 of the file's own bytes |
 | `claims` | every claim beside the index, and then every one beside each of its artifacts, in the index's order: build records, results and any other, whoever signed them and whatever the publisher's policy asks for |
@@ -576,8 +576,10 @@ values cut short:
 | `payloadType` | `application/vnd.in-toto+json` |
 | `signatures` | each signature: `sig`, its bytes in base64, and `keyid`, left out where the signer's kind has none. timber adds `signer`, and `material` where the key alone does not verify the signature |
 
-A reader passes over a member of an envelope that it does not know, as DSSE
-asks, and so a library passes over `signer` and `material`.
+Within an entry it is the other way: a reader passes over a member of an
+envelope or of a record that it does not know, as DSSE asks
+([how a record can grow](/claims/#how-a-record-can-grow)). So a library passes
+over `signer` and `material`.
 
 `moves` begins with the channel's first move to the version that the
 installation runs, so it holds the move that a tool last took, whichever of the

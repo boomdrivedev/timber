@@ -63,8 +63,8 @@ impl<'a> Judge<'a> {
             records.claims.iter().map(|e| (e.digest(), e)).collect();
         let mut claims: BTreeMap<Digest, Vec<&Envelope>> = BTreeMap::new();
         for envelope in by_digest.into_values() {
-            if let Some(claim) = Claim::from_envelope(envelope) {
-                claims.entry(claim.subject).or_default().push(envelope);
+            for subject in Claim::subjects(envelope) {
+                claims.entry(subject).or_default().push(envelope);
             }
         }
         Ok(Judge {

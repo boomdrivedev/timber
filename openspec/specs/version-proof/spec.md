@@ -69,8 +69,9 @@ that keys signed.
 
 ### Requirement: A form that a reader does not know is refused
 
-timber's reader of a proof SHALL refuse a `format` or a member that it does
-not know, naming it. A later form of the file SHALL have a greater number. A
+timber's reader of a proof SHALL refuse a `format` or a member at the top that
+it does not know, naming it. A form with another member SHALL have a greater
+number. A
 claim of a kind that the reader does not know SHALL be passed over.
 
 #### Scenario: A later form

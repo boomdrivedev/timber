@@ -1242,7 +1242,7 @@ impl<'a> Run<'a> {
         };
         let body = layout_policy_body(required.claims());
         for envelope in seams.store.claims_of(index)? {
-            let carried = Claim::from_envelope(&envelope).is_some_and(|c| {
+            let carried = Claim::on(&envelope, index).is_some_and(|c| {
                 c.subject == *index
                     && layout_policy_claims(&c).is_some_and(|claims| claims == required.claims())
             });
@@ -1798,7 +1798,7 @@ impl<'a> Run<'a> {
         let mut claims = Vec::new();
         let (mut signed, mut by_another) = (false, false);
         for envelope in self.seams.store.claims_of(digest)? {
-            let is_record = Claim::from_envelope(&envelope)
+            let is_record = Claim::on(&envelope, digest)
                 .is_some_and(|c| c.kind == ClaimKind::Provenance && c.subject == *digest);
             if !is_record {
                 continue;

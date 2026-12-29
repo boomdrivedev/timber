@@ -432,7 +432,7 @@ pub fn tell_run(
 ) -> SeamResult<(Told, Option<Made>)> {
     let signers = &by_a_key(signers);
     let made = made_by(bound, signers, envelope, SignedAs::Claim)?;
-    let claim = Claim::from_envelope(envelope);
+    let claim = Claim::on(envelope, on);
     // What is signed names what it is about: where it hangs says nothing.
     let of_it = claim.as_ref().is_some_and(|claim| claim.subject == *on);
     // What a report reports of `on`, none where its body is no report's of

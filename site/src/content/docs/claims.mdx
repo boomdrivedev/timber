@@ -702,11 +702,26 @@ part of a fetch, so it has no `revision`.
 Every time in a claim is text in UTC, as in `2025-12-24T01:58:00Z`. A report's
 `converged_at` can also hold a fraction of a second, where the target gave one.
 
-## A member that you do not know
+## How a record can grow
 
-A later timber can add a member to a claim. If you read a member that this page
-does not list, pass over it: it changes nothing about what the others mean. An
-addition that did change it would come under a new version of the type.
+A later timber can change what it writes in these ways and no others. A reader
+that follows them today reads the records of tomorrow.
+
+- **A member that you do not know.** Pass over it: it changes nothing about what
+  the others mean. A member that would restrict something, so that a reader who
+  passes over it would count too much, never joins a type that is here. It comes
+  under a new type name, and a reader counts no record of a type that it does
+  not know.
+- **More than one subject.** Each record that timber signs has one subject today,
+  and one may have two. Look for the digest that you ask about among them, and
+  refuse no record because it has others.
+- **An envelope never changes once it is signed.** No byte of it is written again,
+  and no second signature is added: another signer makes a record of its own. So
+  a move's digest is the SHA-256 of its exact bytes, and a changed one breaks the
+  chain and is refused.
+
+A [version's proof](/guides/integrations/targets/#the-versions-proof) is a file,
+not a record, and is stricter: it takes a new number for each new member.
 
 SLSA asks a verifier to refuse an unknown member of `externalParameters`. If
 yours does, the tables above list every one that timber writes.

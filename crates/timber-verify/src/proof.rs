@@ -386,15 +386,17 @@ fn files(proof: &Proof, index: &IndexMeta) -> SeamResult<Vec<File>> {
     Ok(files)
 }
 
-/// The claims of `proof` by the digest that each one's signed payload names
-/// as its subject, each envelope once.
+/// The claims of `proof` by each digest that a claim's signed payload names as
+/// a subject, each envelope once.
 fn by_subject(proof: &Proof) -> BTreeMap<Digest, Vec<&Envelope>> {
     let mut seen = BTreeSet::new();
     let mut claims: BTreeMap<Digest, Vec<&Envelope>> = BTreeMap::new();
     for envelope in &proof.claims {
-        let claim = Claim::from_envelope(envelope).filter(|_| seen.insert(envelope.digest()));
-        if let Some(claim) = claim {
-            claims.entry(claim.subject).or_default().push(envelope);
+        if !seen.insert(envelope.digest()) {
+            continue;
+        }
+        for subject in Claim::subjects(envelope) {
+            claims.entry(subject).or_default().push(envelope);
         }
     }
     claims
@@ -605,7 +607,10 @@ impl Checker<'_> {
         let of_it = |subject: &Digest| subjects.iter().any(|(held, _)| held == subject);
         for (subject, envelopes) in self.claims.iter().filter(|(subject, _)| !of_it(subject)) {
             for envelope in envelopes {
-                let claim = Claim::from_envelope(envelope).expect("a claim that was read");
+                if Claim::subjects(envelope).iter().any(of_it) {
+                    continue;
+                }
+                let claim = Claim::on(envelope, subject).expect("a claim that was read");
                 told.push(ClaimTold {
                     about: "nothing of this version".into(),
                     on: subject.clone(),
@@ -637,7 +642,7 @@ impl Checker<'_> {
         envelope: &Envelope,
         all: &mut Vec<ClaimTold>,
     ) -> SeamResult<()> {
-        let claim = Claim::from_envelope(envelope).expect("a claim that was read");
+        let claim = Claim::on(envelope, on).expect("a claim that was read");
         let read_for = self.read_for();
         let one = |told: Option<Told>, kind, check, answer| ClaimTold {
             about: about.to_string(),

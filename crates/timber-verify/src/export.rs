@@ -556,7 +556,7 @@ fn digests(
     let envelope =
         Envelope::read(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
     let claim =
-        Claim::from_envelope(&envelope).ok_or("its envelope holds no claim of timber's form")?;
+        Claim::on(&envelope, index).ok_or("its envelope holds no claim of timber's form")?;
     if claim.kind != kind {
         return Err(format!(
             "its claim is of the kind {}, not {kind}",
