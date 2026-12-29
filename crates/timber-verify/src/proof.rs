@@ -798,11 +798,11 @@ impl Checker<'_> {
             Err(not) => {
                 let maker = self.maker(link)?;
                 let what = unshown(&not).or_else(|| self.a_persons_key(link, &not, maker.as_ref()));
-                let why = match &not {
-                    SeamError::Refused(refused) => &refused.why,
-                    _ => return Err(not),
-                };
-                let unmade = matches!(why, Why::NotApprover { .. } | Why::NotPromoter { .. });
+                let unmade = matches!(
+                    &not,
+                    SeamError::Refused(refused)
+                        if matches!(refused.why, Why::NotApprover { .. } | Why::NotPromoter { .. })
+                );
                 match what {
                     Some(what) => notes.add(what),
                     None if maker.is_none() && unmade => {
