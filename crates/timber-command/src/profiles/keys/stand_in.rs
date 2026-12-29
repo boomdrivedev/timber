@@ -43,15 +43,22 @@ pub(crate) const DRIVE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 pub(crate) const CHUCK: &str = "mbr-00000000-0000-4000-9000-000000000001";
 pub(crate) const DANA: &str = "mbr-00000000-0000-4000-9000-000000000002";
 
-/// [`CHUCK`]'s key, a plain one, whose signature marks no touch
-/// (no-gate-task-signs-with-a-persons-key).
+/// Another host of the account than [`HOST`].
+pub(crate) const ANOTHER: &str = "hst-00000000000000000000000000000002";
+
+/// The attach code of each host's registration.
+const CODE: &str = "2a9d4f6c-3e1b-4a7d-8c5e-9f0b1d2e3c4a";
+
+/// [`CHUCK`]'s key, of the one type that the schema of
+/// `v1.FirstKeyRegistered` takes. Its signature marks no touch
+/// (no-gate-task-signs-with-a-persons-key), so weir's reader counts none.
 pub(crate) fn member() -> SoftKey {
-    SoftKey::new(SoftType::Plain, 1)
+    SoftKey::new(SoftType::EcdsaSk, 1)
 }
 
-/// [`DANA`]'s key, a plain one.
+/// [`DANA`]'s key, of [`member`]'s type.
 pub(crate) fn dana() -> SoftKey {
-    SoftKey::new(SoftType::Plain, 2)
+    SoftKey::new(SoftType::EcdsaSk, 2)
 }
 
 /// The key of the owner of the host's own domain, a plain one, which signs
@@ -90,7 +97,7 @@ pub(crate) fn runtime() -> tokio::runtime::Runtime {
 }
 
 /// A ledger's events, each `(name, args)` in order, and the digest of each
-/// member's last key event.
+/// principal's last key event.
 #[derive(Debug, Default)]
 pub(crate) struct Log {
     events: Vec<(&'static str, Value)>,
@@ -154,7 +161,9 @@ impl Log {
     }
 
     /// Appends the revocation of the member `of`'s `key` by themself,
-    /// signed by `signer`, and gives its entry.
+    /// signed by `signer`, and gives its entry. No key of a test marks a
+    /// touch, so weir's reader refuses it: a revocation that counts is
+    /// [`Log::host_revoked`]'s.
     pub(crate) fn revoke(&mut self, of: &str, key: &SoftKey, signer: &SoftKey) -> u64 {
         let previous = self.last[of].clone();
         let line = key.line();
@@ -180,54 +189,32 @@ impl Log {
         self.push_key(of, "v1.MemberKeyRevoked", args)
     }
 
-    /// Appends the first key of the machine `machine`, registered by the
-    /// member `by` with `signer`, who read the ledger to its end, and gives
-    /// its entry.
-    pub(crate) fn machine_key(
-        &mut self,
-        machine: &str,
-        key: &SoftKey,
-        by: &str,
-        signer: &SoftKey,
-    ) -> u64 {
-        let size = self.events.len() as u64;
-        let (head, line) = (self.digest(size), key.line());
-        let act: String = [
-            "timber-key/1",
-            "machine-registered",
-            &self.domain(),
-            machine,
-            line.as_str(),
-            "",
-            "",
-            &size.to_string(),
-            &head,
-            by,
-        ]
-        .map(|line| format!("{line}\n"))
-        .concat();
-        let args = json!({
-            "machine": machine,
-            "key": line,
-            "size": size,
-            "head": head,
-            "by": by,
-            "signature": signer.sign("timber-key", act.as_bytes()).unwrap(),
-            "at": "2026-12-14T10:00:00Z",
-        });
-        self.push_key(machine, "v2.MachineKeyRegistered", args)
-    }
-
     /// Appends the registration of the key of `host`, [`key_of`], as the
     /// cloud writes it at the host's attach, and gives its entry.
     pub(crate) fn host_key(&mut self, host: &str) -> u64 {
         let args = json!({
             "host": host,
             "key": key_of(host).line(),
-            "code": "2a9d4f6c-3e1b-4a7d-8c5e-9f0b1d2e3c4a",
+            "code": CODE,
             "at": "2026-12-14T09:30:00Z",
         });
         self.push_key(host, "v1.HostKeyRegistered", args)
+    }
+
+    /// Appends the revocation of the key of `host` by a reset of a stage's
+    /// test drives, the one revocation that the ledger holds with no
+    /// member's signature, so weir's reader counts it here, and gives its
+    /// entry.
+    pub(crate) fn host_revoked(&mut self, host: &str) -> u64 {
+        let args = json!({
+            "host": host,
+            "key": key_of(host).line(),
+            "code": CODE,
+            "by": "test-drives:00000000-0000-4000-9000-0000000000ac",
+            "previous": self.last[host],
+            "at": "2026-12-14T11:00:00Z",
+        });
+        self.push_key(host, "v1.HostKeyRevoked", args)
     }
 
     /// Appends a head of timber's store in [`DRIVE`] at `size`, and gives

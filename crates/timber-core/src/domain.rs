@@ -514,14 +514,19 @@ fn public_key(line: &KeyLine) -> Result<PublicKey, String> {
         .map_err(|error| format!("its key {} is not an OpenSSH public key: {error}", line))
 }
 
+/// A check of a signature over a message by a key: whether a touch made it,
+/// or the words why it does not hold. The ledger's decision takes it, so
+/// this module's tests decide with a signature that no key made; every
+/// caller outside the module decides with [`verifies`].
+type Check<'a> = &'a dyn Fn(&KeyLine, &[u8], &Sshsig) -> Result<Touch, String>;
+
 /// That `signature` verifies over `message` by `key`, in [`NAMESPACE`], a
 /// security key's with the user-presence flag; or the check's words why
 /// not. A plain key's marks no touch, and counts as its holder's
 /// (timbers-key-store-decides-which-key-signs).
-fn verifies(key: &KeyLine, message: &[u8], signature: &Sshsig) -> Result<(), String> {
+fn verifies(key: &KeyLine, message: &[u8], signature: &Sshsig) -> Result<Touch, String> {
     let public = public_key(key)?;
     weir_sign::verify(NAMESPACE, &public, message, signature.as_str())
-        .map(drop)
         .map_err(|refused| refused.to_string())
 }
 
@@ -590,9 +595,10 @@ pub fn kms_arn(arn: &str) -> bool {
 /// Why the first entry, `event`, fails its check, where it does not count:
 /// it is no domain's first entry, or its signature is not its own key's
 /// over its own fields.
-fn first_counts(event: &KeyEvent) -> Result<(), String> {
+fn first_counts(event: &KeyEvent, verifies: Check) -> Result<(), String> {
     match event {
         KeyEvent::First { key, signature, at } => verifies(key, &domain_made(key, at), signature)
+            .map(drop)
             .map_err(|why| format!("its signature does not count: {why}")),
         KeyEvent::Later { .. }
         | KeyEvent::Revoked { .. }
@@ -746,7 +752,12 @@ enum Change {
 /// The fingerprint of the standing owner key of `domain` whose
 /// `signature` verifies over `message`; refused where it is by none,
 /// naming each key's words.
-fn by_an_owner(domain: &Domain, message: &[u8], signature: &Sshsig) -> Result<String, String> {
+fn by_an_owner(
+    domain: &Domain,
+    message: &[u8],
+    signature: &Sshsig,
+    verifies: Check,
+) -> Result<String, String> {
     let mut whys = Vec::new();
     let signer = domain.keys.iter().find(|standing| {
         verifies(&standing.key, message, signature)
@@ -843,6 +854,7 @@ fn counts(
     domain: &Domain,
     event: &KeyEvent,
     head_held: &dyn Fn(&Head) -> bool,
+    verifies: Check,
 ) -> Result<(Change, String), String> {
     let digest = &domain.digest;
     match event {
@@ -862,6 +874,7 @@ fn counts(
                 domain,
                 &owner_registered(digest, key, previous, head),
                 signature,
+                verifies,
             )?;
             verifies(key, &holds(digest, key), possession)
                 .map_err(|why| format!("its new key's own signature does not count: {why}"))?;
@@ -898,6 +911,7 @@ fn counts(
                 domain,
                 &owner_revoked(digest, key, previous, head),
                 signature,
+                verifies,
             )?;
             Ok((Change::OwnerRevoked(key.clone()), signer))
         }
@@ -967,6 +981,7 @@ fn counts(
                     by,
                 ),
                 signature,
+                verifies,
             )?;
             let change = Change::MachineKey {
                 machine: machine.clone(),
@@ -1018,6 +1033,7 @@ fn counts(
                 domain,
                 &machine_revoked(digest, machine, key, previous, head, by),
                 signature,
+                verifies,
             )?;
             let change = Change::MachineRevoked {
                 machine: machine.clone(),
@@ -1159,10 +1175,15 @@ pub fn unreadable_at(number: u64, why: &str) -> SeamError {
 /// would leave a key that signs. A store's head that is not proved is named
 /// among the uncounted heads, and refuses nothing.
 pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
+    read_with(entries, &verifies)
+}
+
+/// [`read`], each key event's signature held to `verifies`.
+fn read_with(entries: &[Entry], verifies: Check) -> SeamResult<Option<Domain>> {
     let Some(first) = entries.first() else {
         return Ok(None);
     };
-    first_counts(&first.event).map_err(|why| unreadable_at(first.number, &why))?;
+    first_counts(&first.event, verifies).map_err(|why| unreadable_at(first.number, &why))?;
     let key = first
         .event
         .key()
@@ -1215,7 +1236,7 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
                 .iter()
                 .any(|e| e.number == head.number && e.leaf == head.leaf)
         };
-        let (change, signed_by) = counts(&domain, &entry.event, &head_held)
+        let (change, signed_by) = counts(&domain, &entry.event, &head_held, verifies)
             .map_err(|why| unreadable_at(entry.number, &why))?;
         apply(&mut domain, entry, change, signed_by);
         domain.head = entry.head();
@@ -1230,12 +1251,12 @@ pub fn read(entries: &[Entry]) -> SeamResult<Option<Domain>> {
 /// refused while two keys sign as an owner, which [`read`] does not ask.
 pub fn check(domain: Option<&Domain>, event: &KeyEvent) -> Result<(), String> {
     match domain {
-        None => first_counts(event),
+        None => first_counts(event, &verifies),
         Some(domain) => {
             if matches!(event, KeyEvent::Later { .. }) && domain.keys.len() >= OWNER_KEYS {
                 return Err(format!("{OWNER_KEYS} keys sign as an owner already"));
             }
-            counts(domain, event, &|head| *head == domain.head).map(|_| ())
+            counts(domain, event, &|head| *head == domain.head, &verifies).map(|_| ())
         }
     }
 }
@@ -2333,3 +2354,6 @@ fn ask_computer(
     let ask = ask_machine_key(domain, &by.line, &name, &key, None, at)?;
     Ok(Some((name, fingerprint(&key), ask)))
 }
+
+#[cfg(test)]
+mod tests;

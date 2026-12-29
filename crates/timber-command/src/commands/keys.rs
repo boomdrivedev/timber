@@ -1745,16 +1745,11 @@ mod tests {
             .clone();
         let dir = tempfile::TempDir::new().unwrap();
         assert_eq!(still_listed(dir.path(), &key), None);
-        let git = |args: &[&str]| {
-            let ran = std::process::Command::new("git")
-                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-                .args(args)
-                .current_dir(dir.path())
-                .output()
-                .unwrap();
-            assert!(ran.status.success(), "{ran:?}");
-        };
-        git(&["init", "--initial-branch=main"]);
+        let git = git2::Repository::init_opts(
+            dir.path(),
+            git2::RepositoryInitOptions::new().initial_head("main"),
+        )
+        .unwrap();
         std::fs::create_dir(dir.path().join(".config")).unwrap();
         let policy = dir.path().join(".config/timber.toml");
         let laptop = format!(
@@ -1762,9 +1757,15 @@ mod tests {
             delta().line()
         );
         std::fs::write(&policy, laptop).unwrap();
-        git(&["add", ".config/timber.toml"]);
-        git(&["commit", "--no-gpg-sign", "-m", "feat: the laptop signs"]);
+        let mut index = git.index().unwrap();
+        index.add_path(Path::new(".config/timber.toml")).unwrap();
+        let tree = git.find_tree(index.write_tree().unwrap()).unwrap();
+        let author = git2::Signature::now("t", "t@example.com").unwrap();
+        let message = "feat: the laptop signs";
+        git.commit(Some("HEAD"), &author, &author, message, &tree, &[])
+            .unwrap();
         std::fs::write(&policy, "").unwrap();
+        let _git = crate::profiles::landing::checkout::git();
         let listed = still_listed(dir.path(), &key).unwrap().unwrap();
         assert_eq!(listed.signers, [SignerId::new("laptop")]);
     }

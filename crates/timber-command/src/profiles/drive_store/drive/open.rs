@@ -1185,6 +1185,31 @@ mod tests {
         });
     }
 
+    /// No digest and no envelope of an event is taken for a secret: the store
+    /// takes each published example of each event of each version.
+    #[test]
+    fn every_example_of_every_event_is_committed() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit, &local(), None).await;
+            for name in events::NAMES {
+                let (version, event) = name.split_once('.').unwrap();
+                let version = version.trim_start_matches('v').parse().unwrap();
+                let examples = (0..).map(|n| example_of(version, event, n));
+                let mut taken = 0;
+                for args in examples.take_while(|args| !args.is_null()) {
+                    let input = Event::write(name, args).unwrap().input().unwrap();
+                    store
+                        .commit(vec![input])
+                        .await
+                        .unwrap_or_else(|why| panic!("example {taken} of {name}: {why}"));
+                    taken += 1;
+                }
+                assert!(taken > 0, "{name} has no example");
+            }
+            store.shut().await.unwrap();
+        });
+    }
+
     /// A json column's value, as the store answers it: its text read back,
     /// or the value itself.
     fn json_of(column: &Value) -> Value {

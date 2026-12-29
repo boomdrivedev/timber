@@ -336,6 +336,33 @@ fn only_an_owners_or_a_members_key_makes_a_persons_act() {
     }
 }
 
+/// What the profile tells once the check of the signature has answered, the
+/// check a fake: a touch is told where one made the signature and not where
+/// none did, and a signature that does not hold is refused with the check's
+/// words, no ledger asked.
+#[test]
+fn the_answer_of_the_check_decides_the_person_and_the_touch() {
+    let key = SoftKey::new(Soft::EcdsaSk, 7);
+    let (keys, profile) = holding(&[(CHUCK, &key)]);
+    let envelope = a_move(&key);
+    let told = |answer: Checked| profile.told_by_a_fake(&envelope, &[chuck()], &|_| answer.clone());
+    for (touch, told_touch) in [(Touch::Yes, true), (Touch::No, false)] {
+        let member = told(Ok((key.public_key(), touch))).unwrap().member.unwrap();
+        assert_eq!(
+            member,
+            Member {
+                principal: Digest::parse(CHUCK).unwrap(),
+                key: line(&key),
+                touch: told_touch,
+            }
+        );
+    }
+    let asked = keys.calls().len();
+    let said = refused(told(Err("it does not hold".into())), &["chuck"]);
+    assert!(said.contains("it does not hold"), "{said}");
+    assert_eq!(keys.calls().len(), asked);
+}
+
 /// One domain is asked once, however many of its principals are listed,
 /// and the first listing in order whose domain holds the key for its
 /// principal is named.

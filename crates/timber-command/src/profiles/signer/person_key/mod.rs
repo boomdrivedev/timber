@@ -73,62 +73,14 @@ impl PersonKey {
             )
         })
     }
-}
 
-/// The one signature that `attestation` holds as a person makes it, checked
-/// over the envelope: its key and whether a touch made it, or why it is
-/// none.
-fn signed(attestation: &Envelope) -> Result<(PublicKey, Touch), String> {
-    let held = attestation.sole().ok_or_else(|| {
-        format!(
-            "the envelope holds {} signatures, and a person's holds one",
-            attestation.signatures.len()
-        )
-    })?;
-    let text = std::str::from_utf8(&held.sig)
-        .map_err(|_| "the signature is not an SSH signature".to_string())?;
-    let key = weir_sign::signing_key(text)
-        .ok_or_else(|| "the signature is not an SSH signature".to_string())?;
-    let act = pae(&attestation.payload_type, &attestation.payload);
-    let touch = weir_sign::verify(NAMESPACE, &key, &act, text).map_err(|refusal| {
-        let by = weir_sign::fingerprint(&key);
-        match refusal {
-            Refusal::NotPresent => format!(
-                "the signature carries no presence flag: the key {by} signed with no one present"
-            ),
-            other => format!("signed by the key {by}: {other}"),
-        }
-    })?;
-    Ok((key, touch))
-}
-
-impl Signer for PersonKey {
-    /// Absent for every identity, reaching nothing: a person signs with
-    /// their own key, and no host holds one that signs as a person.
-    fn sign(&self, _claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
-        Err(SeamError::absent(
-            &PersonKey::source(),
-            format!(
-                "identity {identity}: a person signs with their own key, and this host holds \
-                 none that signs as one"
-            ),
-        ))
-    }
-
-    /// The first of `signers`, in order, that lists the person, a domain's
-    /// owner or an account's member and never a machine or a host, for whom
-    /// the domain its root pins holds the key that made the envelope's one
-    /// signature, with that principal, the key and whether a touch made it.
-    /// It is never told expired, and is named though its key was revoked
-    /// since. The name the envelope gives its signer decides nothing. The
-    /// keys are asked only of a signature in timber's namespace that
-    /// verifies over the envelope, and only for a listing that may claim
-    /// its kind.
-    fn verify(
+    /// The answer of [`Signer::verify`], the envelope's one signature read by
+    /// `signed`, which is asked once a listing may claim the envelope's kind.
+    fn told(
         &self,
         attestation: &Envelope,
         signers: &[NamedSigner],
-        _signed_as: SignedAs,
+        signed: &dyn Fn(&Envelope) -> Checked,
     ) -> SeamResult<Made> {
         let refused = |said: String| {
             SeamError::refused(
@@ -221,6 +173,81 @@ impl Signer for PersonKey {
             weir_sign::fingerprint(&public),
             found.join(", and ")
         )))
+    }
+
+    /// [`PersonKey::told`] for a test, whose `signed` answers for a signature
+    /// that no key made.
+    #[cfg(test)]
+    pub(crate) fn told_by_a_fake(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed: &dyn Fn(&Envelope) -> Checked,
+    ) -> SeamResult<Made> {
+        self.told(attestation, signers, signed)
+    }
+}
+
+/// What an envelope's one signature is as a person's, once checked: its key
+/// and whether a touch made it, or why it is none.
+type Checked = Result<(PublicKey, Touch), String>;
+
+/// The one signature that `attestation` holds as a person makes it, checked
+/// over the envelope: its key and whether a touch made it, or why it is
+/// none.
+fn signed(attestation: &Envelope) -> Checked {
+    let held = attestation.sole().ok_or_else(|| {
+        format!(
+            "the envelope holds {} signatures, and a person's holds one",
+            attestation.signatures.len()
+        )
+    })?;
+    let text = std::str::from_utf8(&held.sig)
+        .map_err(|_| "the signature is not an SSH signature".to_string())?;
+    let key = weir_sign::signing_key(text)
+        .ok_or_else(|| "the signature is not an SSH signature".to_string())?;
+    let act = pae(&attestation.payload_type, &attestation.payload);
+    let touch = weir_sign::verify(NAMESPACE, &key, &act, text).map_err(|refusal| {
+        let by = weir_sign::fingerprint(&key);
+        match refusal {
+            Refusal::NotPresent => format!(
+                "the signature carries no presence flag: the key {by} signed with no one present"
+            ),
+            other => format!("signed by the key {by}: {other}"),
+        }
+    })?;
+    Ok((key, touch))
+}
+
+impl Signer for PersonKey {
+    /// Absent for every identity, reaching nothing: a person signs with
+    /// their own key, and no host holds one that signs as a person.
+    fn sign(&self, _claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        Err(SeamError::absent(
+            &PersonKey::source(),
+            format!(
+                "identity {identity}: a person signs with their own key, and this host holds \
+                 none that signs as one"
+            ),
+        ))
+    }
+
+    /// The first of `signers`, in order, that lists the person, a domain's
+    /// owner or an account's member and never a machine or a host, for whom
+    /// the domain its root pins holds the key that made the envelope's one
+    /// signature, with that principal, the key and whether a touch made it.
+    /// It is never told expired, and is named though its key was revoked
+    /// since. The name the envelope gives its signer decides nothing. The
+    /// keys are asked only of a signature in timber's namespace that
+    /// verifies over the envelope, and only for a listing that may claim
+    /// its kind.
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        _signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        self.told(attestation, signers, &signed)
     }
 
     /// Whether `listing` is a person's, a principal's id under a root that

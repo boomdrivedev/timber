@@ -17,6 +17,7 @@ use weir_resident::check::Spoken;
 use weir_resident::store::{Folders, OpenError, OpenStore, Opening, STORES};
 
 use super::events::{self, v1, v2, v3, v4};
+use super::fields::fields;
 use super::moved::moved;
 use super::MAKERS;
 use crate::profiles::drive_store::drive::open::{build, folders, LOCAL};
@@ -179,8 +180,8 @@ pub fn schema() -> SchemaBuilder {
 /// Opens the store `ledger_local`, in `ledger/host/` of the data folder of
 /// `at`, moved there first where the state folder of `at` holds it,
 /// through weir-resident on the current runtime, with [`spoken`],
-/// [`schema`], what weir's reader of the ledger says of its events' fields
-/// and no backend. Its end runs on `tasks`, when `stop` is
+/// [`schema`], the public fields of its events ([`fields`]) and no
+/// backend. Its end runs on `tasks`, when `stop` is
 /// cancelled or the store is shut. Another opening holding it is
 /// [`OpenError::Held`].
 pub async fn open(
@@ -197,6 +198,6 @@ pub async fn open(
         spoken(),
         build(),
     );
-    opening.fields = weir_ledger::fields();
+    opening.fields = fields();
     weir_resident::store::open(opening, tasks, stop).await
 }

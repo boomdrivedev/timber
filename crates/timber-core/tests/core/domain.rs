@@ -1061,17 +1061,34 @@ fn the_published_example_of_a_machines_key_verifies_over_the_cores_message() {
     );
 }
 
-/// An owner's key event that a person signs once with a security key of
-/// their own, from `tests/core/touched/`: `key.pub`, its public half, and
-/// `first.sig`, its signature in `timber-key` of the message of a domain's
-/// first entry at [`AT`]. No software key stands in for it
-/// (no-gate-task-signs-with-a-persons-key).
+/// What a real key's touch alone shows, owed to one sitting of a person
+/// before version 4 of the ledger is marked stable. They sign with a
+/// security key and a passkey made for these files alone, never with one of
+/// their own, and no software key stands in for either
+/// (no-gate-task-signs-with-a-persons-key). Three things are owed:
 ///
-/// Whoever holds such a key makes both files with one command, run in
-/// `crates/timber-core`, with `key` the key's file; it asks for one touch:
+/// 1. A domain's first entry, which this test reads.
+/// 2. In an account's ledger, a member's revocation of a key and their
+///    registration of a machine's key, read through weir's reader, which
+///    checks each signature itself. The tests of an account's ledger show a
+///    revocation by a host's key, whose removal by a reset of test drives
+///    has no signature.
+/// 3. A person's move in the namespace `timber-claim`, by the security key
+///    and by the passkey, told as made with a touch.
+///
+/// OpenSSH's published examples show that such a signature and its touch are
+/// read rightly (`touch.rs`), and the units over a fake check show what
+/// follows from the answer (`src/domain/tests.rs`, and timber-command's
+/// profile of a person's key).
+///
+/// The first is two files in `tests/core/touched/`: `key.pub`, the key's
+/// public half, and `first.sig`, its signature in `timber-key` of the message
+/// of a domain's first entry at [`AT`].
+/// One command, run in `crates/timber-core` with a security key plugged in,
+/// makes the key and both files, and asks for two touches:
 ///
 /// ```console
-/// $ key=~/.ssh/id_ed25519_sk; mkdir -p tests/core/touched && cd tests/core/touched && cut -d' ' -f1,2 "$key.pub" > key.pub && printf 'timber-key/1\ndomain-made\n%s\n2026-12-13T09:00:00Z\n' "$(cat key.pub)" | ssh-keygen -Y sign -f "$key" -n timber-key > first.sig
+/// $ key=$(mktemp -d)/key && ssh-keygen -q -t ed25519-sk -N '' -C '' -f "$key" && mkdir -p tests/core/touched && cd tests/core/touched && cut -d' ' -f1,2 "$key.pub" > key.pub && printf 'timber-key/1\ndomain-made\n%s\n2026-12-13T09:00:00Z\n' "$(cat key.pub)" | ssh-keygen -Y sign -f "$key" -n timber-key > first.sig
 /// ```
 #[test]
 #[ignore = "waits for a signature that a person makes once with a security key"]

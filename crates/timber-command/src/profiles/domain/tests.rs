@@ -263,6 +263,163 @@ fn an_event_its_check_refuses_is_refused_whole_naming_the_event() {
     });
 }
 
+/// The arguments of `name`, an event of members' plain keys, whose schema
+/// gives no example: those of version 1's, by keys that the test makes.
+fn made(name: &str) -> Value {
+    let public = |args: &mut Value| {
+        args["key"] = json!(key(7).line().as_str());
+        args["signature"] = json!(signed(&key(1), name).as_str());
+    };
+    match name {
+        "v4.MemberKeyRegistered" => {
+            let mut args = example("v1.MemberKeyRegistered", 0);
+            public(&mut args);
+            args["possession"] = json!(signed(&key(7), "holds").as_str());
+            args
+        }
+        "v4.MemberKeyRevoked" => {
+            let mut args = example("v1.MemberKeyRevoked", 0);
+            public(&mut args);
+            args
+        }
+        "v4.PlainKeyPolicyChanged" => json!({
+            "setting": "allowed",
+            "by": example("v1.MemberKeyRevoked", 0)["by"],
+            "signature": signed(&key(1), name).as_str(),
+            "at": AT,
+        }),
+        other => panic!("{other} has no example, and no test makes one"),
+    }
+}
+
+/// Each published example of `name`, or the one that the test makes where
+/// the schema gives none.
+fn examples(name: &str) -> Vec<Value> {
+    let (version, event) = name.split_once('.').unwrap();
+    let path = check::schema()
+        .unwrap()
+        .join(version)
+        .join(format!("{event}.schema.json"));
+    let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    match file["examples"].as_array() {
+        Some(examples) if !examples.is_empty() => examples.clone(),
+        _ => vec![made(name)],
+    }
+}
+
+/// A person's public key, a signature and a tree's root are no secret: the
+/// ledger takes each example of each event of each version.
+#[test]
+fn every_example_of_every_event_is_committed() {
+    kit::run(Setup::default(), |kit| async move {
+        let tasks = kit.tasks();
+        let store = open::open(
+            &folders(kit.state()),
+            tasks.tracker(),
+            tasks.token().child_token(),
+        )
+        .await
+        .unwrap();
+        for name in events::NAMES {
+            for (n, args) in examples(name).into_iter().enumerate() {
+                let event = events::Event::write(name, args)
+                    .unwrap_or_else(|why| panic!("example {n} of {name}: {why}"));
+                store
+                    .commit(vec![event.input().unwrap()])
+                    .await
+                    .unwrap_or_else(|why| panic!("example {n} of {name}: {why}"));
+            }
+        }
+        store.shut().await.unwrap();
+    });
+}
+
+/// A private key's text is a secret in each field that holds a public value,
+/// and the refusal names the field alone.
+#[test]
+fn a_private_key_in_a_public_field_is_refused_naming_the_field_alone() {
+    let private =
+        ssh_key::PrivateKey::random(&mut ssh_key::rand_core::OsRng, ssh_key::Algorithm::Ed25519)
+            .unwrap()
+            .to_openssh(ssh_key::LineEnding::LF)
+            .unwrap();
+    let (spoken, fields) = (open::spoken(), super::fields::fields());
+    for name in events::NAMES {
+        let of_event = fields.identifiers.iter().filter(|(event, _)| event == name);
+        for (_, field) in of_event {
+            let mut held = 0;
+            for mut args in examples(name) {
+                let Some(value) = args.pointer_mut(field) else {
+                    continue;
+                };
+                *value = json!(private.as_str());
+                held += 1;
+                let refused = weir_resident::check::check(
+                    &spoken, &fields, None, "client", None, name, &args,
+                )
+                .unwrap_err();
+                assert_eq!(
+                    refused,
+                    Unfit::Secret {
+                        field: (*field).to_string()
+                    },
+                    "{name}"
+                );
+            }
+            assert!(held > 0, "no example of {name} holds {field}");
+        }
+    }
+}
+
+/// The first entry with a private key's text in `key` is refused by the
+/// store itself, which takes nothing of it.
+#[test]
+fn a_first_entry_that_holds_a_private_key_is_refused_and_writes_nothing() {
+    in_kit(|state| {
+        let ledger = LocalLedger::at(&folders(&state));
+        let private = ssh_key::PrivateKey::random(
+            &mut ssh_key::rand_core::OsRng,
+            ssh_key::Algorithm::Ed25519,
+        )
+        .unwrap()
+        .to_openssh(ssh_key::LineEnding::LF)
+        .unwrap();
+        let KeyEvent::First { signature, at, .. } = first(1) else {
+            unreachable!()
+        };
+        let event = KeyEvent::First {
+            key: KeyLine::new(private.as_str()),
+            signature,
+            at,
+        };
+        let refused = format!("{:?}", ledger.append(None, &event).unwrap_err());
+        for line in private.lines() {
+            assert!(!refused.contains(line), "the refusal repeats the key");
+        }
+        assert_eq!(ledger.entries().unwrap(), []);
+    });
+}
+
+/// Every version of the schema is read for its public fields, and each shared
+/// type whose form takes base64 is one of the public ones, or names a drive
+/// or a store. So a new type of key fails here until someone says which it is.
+#[test]
+fn each_shared_type_that_can_look_like_a_secret_is_named_public_or_is_a_name() {
+    let versions: Vec<u32> = super::fields::SCHEMAS.iter().map(|v| v.number).collect();
+    assert_eq!(versions, events::VERSIONS);
+    for version in &super::fields::SCHEMAS {
+        let shared: Value = serde_json::from_str(version.shared.unwrap()).unwrap();
+        for (name, of) in shared["$defs"].as_object().unwrap() {
+            let mixed = of["pattern"]
+                .as_str()
+                .is_some_and(|pattern| pattern.contains("A-Za-z0-9"));
+            let known = super::fields::PUBLIC.contains(&name.as_str())
+                || ["drive", "store"].contains(&name.as_str());
+            assert!(!mixed || known, "v{}: {name}", version.number);
+        }
+    }
+}
+
 #[test]
 fn an_append_of_an_event_its_check_refuses_is_refused_and_writes_nothing() {
     in_kit(|state| {
