@@ -197,8 +197,9 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
 
 /// What each publish is asked over: the history of the checkout, the branch,
 /// the one component where it names one, the host's signer and the working tree
-/// that cache entries are rendered into. A publish that a build in AWS makes is
-/// refused before the signer is asked for.
+/// that cache entries are rendered into. A checkout with no working tree is
+/// answered before anything is asked, and a publish that a build in AWS makes
+/// is refused before the signer is asked for.
 struct Over<'a> {
     binding: &'a Binding,
     history: History,
@@ -213,8 +214,6 @@ impl<'a> Over<'a> {
         let binding = binding.as_ref().map_err(SeamError::clone)?;
         let history = binding.history(at)?;
         let branch = Branch::new(&args.branch);
-        in_aws::publish(binding, &history, &branch, args.revision.as_deref())?;
-        let signer = binding.signer.clone().ok_or_else(unsigned)?;
         let tree = history.workdir().ok_or_else(|| {
             SeamError::absent(
                 &Source::history(LOCAL),
@@ -224,6 +223,8 @@ impl<'a> Over<'a> {
                 ),
             )
         })?;
+        in_aws::publish(binding, &history, &branch, args.revision.as_deref())?;
+        let signer = binding.signer.clone().ok_or_else(unsigned)?;
         let tree = tree.display().to_string();
         Ok(Over {
             binding,
@@ -1217,6 +1218,9 @@ mod tests {
     };
 
     use crate::commands::command_line::Host;
+    use crate::profiles::drive_store::drive::alone::Alone;
+    use crate::profiles::drive_store::drive::live::{Keeping, Reading};
+    use crate::profiles::drive_store::drive::open;
 
     fn listed(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         NamedSigner {
@@ -1261,6 +1265,12 @@ mod tests {
         host
     }
 
+    /// `drive_store` holds no publish, which it answers as absent.
+    fn nothing_recorded(drive_store: &dyn DriveStore) {
+        let held = drive_store.published(None);
+        assert!(matches!(held, Err(SeamError::Absent(_))), "{held:?}");
+    }
+
     fn document(printed: &str) -> serde_json::Value {
         serde_json::from_str(printed).unwrap_or_else(|e| panic!("{e}: {printed}"))
     }
@@ -1285,6 +1295,43 @@ mod tests {
         assert_eq!(reports["answer"], "ok", "{printed}");
         assert_eq!(printed["drive"], "local", "{printed}");
         assert_eq!(printed.get("value"), None, "{printed}");
+    }
+
+    /// A project's first publish, recorded in timber's own store of a drive,
+    /// which holds nothing yet and answers absent for it; the next start finds
+    /// that publish there.
+    #[test]
+    fn branch_published_first_in_a_drives_store_that_holds_no_publish() {
+        let host = following(&[]);
+        let state = tempfile::TempDir::new().unwrap();
+        let opened = || {
+            let repository = RepositoryName {
+                owner: "acme".into(),
+                name: "app".into(),
+            };
+            let drive = open::local();
+            let reading = Reading::new(state.path(), &drive, false);
+            let keeping = Keeping::new(&repository, &[]);
+            Alone::open(state.path(), &drive, None, keeping, reading).unwrap()
+        };
+        nothing_recorded(&opened());
+
+        for promoted in ["moved", "there"] {
+            let (code, printed) = host.run_recording_in(Box::new(opened()), &["publish", "--json"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let printed = document(&printed);
+            let of_publish = &printed["publish"]["value"]["components"][0]["value"];
+            assert_eq!(of_publish["version"], "0.1.0", "{printed}");
+            let beta = &printed["follow"][0]["value"]["channels"][0];
+            assert_eq!(beta["value"]["promoted"], promoted, "{printed}");
+
+            let held = opened().published(None).unwrap();
+            let [first] = held.as_slice() else {
+                panic!("not one publish: {held:?}")
+            };
+            assert_eq!(first.version.as_str(), "0.1.0");
+        }
+        nothing_recorded(&host.fakes.drive_store);
     }
 
     #[test]
@@ -1329,7 +1376,7 @@ mod tests {
             assert_eq!(code, render::UNREADABLE, "{printed}");
             assert!(printed.contains(words), "{printed}");
         }
-        assert_eq!(host.fakes.drive_store.published(None).unwrap(), []);
+        nothing_recorded(&host.fakes.drive_store);
     }
 
     /// With a revision, the answer has the one form of a publish and no
@@ -1377,7 +1424,7 @@ mod tests {
         }
         assert!(host.fakes.store.calls().is_empty(), "the store was asked");
         assert!(host.fakes.signer.calls().is_empty(), "a signer was asked");
-        assert_eq!(host.fakes.drive_store.published(None).unwrap(), []);
+        nothing_recorded(&host.fakes.drive_store);
         assert_eq!(host.fakes.drive_store.refusals_recorded(), []);
         let tags = git2::Repository::open(&host.repo).unwrap().tag_names(None);
         assert_eq!(tags.unwrap().len(), 0);
