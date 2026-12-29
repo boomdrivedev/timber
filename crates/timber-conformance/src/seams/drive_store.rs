@@ -1213,7 +1213,7 @@ fn a_store_with_claims_that_name_an_address_and_none(rig: &dyn DriveStoreRig) {
     let taken = ok(drive_store.taken(&repository), "what the store took");
     let held = HeldAddress {
         address: address(&repository),
-        root: repository,
+        root: repository.lowercased(),
     };
     assert_eq!(taken.addresses, [held], "the address that two links name");
 }
@@ -1336,7 +1336,7 @@ fn signed_policy(rig: &dyn DriveStoreRig, revision: &str, n: u32) -> SignedPolic
         revision: Revision::new(revision),
         policy: Digest::of(format!("the policy at {revision}").as_bytes()),
         envelope: rig.promotion(&stable(), n),
-        channels: vec![],
+        channels: vec![stable()],
         installations: vec![],
     }
 }

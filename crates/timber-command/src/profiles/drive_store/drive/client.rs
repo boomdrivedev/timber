@@ -875,7 +875,7 @@ mod tests {
                     material: None,
                 },
             ),
-            channels: vec![],
+            channels: vec![beta()],
             installations: vec![],
         }
     }
