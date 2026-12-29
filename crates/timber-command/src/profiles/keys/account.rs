@@ -507,6 +507,8 @@ impl Read {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use timber_fakes::all_own;
+    use timber_seams::keys::first_own;
     use weir_resident::kit::cloud::{HOST, OTHER_SEED, SEED};
 
     use super::*;
@@ -524,7 +526,9 @@ mod tests {
     }
 
     /// How the act at `place` that `line` signed as `principal` stands in
-    /// `read`, each head that reaches it of its store's own tree.
+    /// `read`, each head that reaches it of its store's own tree, the first
+    /// that holds it told as the host's keys tell it, so one by an unlisted
+    /// key holds nothing.
     fn standing(
         read: &Read,
         line: &KeyLine,
@@ -532,7 +536,7 @@ mod tests {
         place: Option<&Place>,
     ) -> SeamResult<Standing> {
         let head = match place {
-            Some(place) => read.heads(place)?.into_iter().next(),
+            Some(place) => first_own(&read.heads(place)?, &all_own)?,
             None => None,
         };
         read.standing(line, principal, head.map(|head| head.entry))

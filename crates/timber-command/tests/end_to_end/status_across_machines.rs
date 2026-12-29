@@ -9,7 +9,10 @@
 //! person's move through `timber_command::run`, `chuck`, the owner of the
 //! host's own trust domain, signing the answered statement with a
 //! plain key in the test and `timber promote --signed` recording it,
-//! the repository pinning that domain; and machine B, a second clone on a host with
+//! the repository pinning that domain, whose ledger holds the host key as
+//! machine A's, so each move counts for good with its record and is
+//! attached in the layout, where a deleted store's chain is read back from
+//! (a-release-moves-only-on-a-yes-that-counts-for-good); and machine B, a second clone on a host with
 //! no bindings file, bound to the givens
 //! (a-host-with-no-bindings-file-is-bound-to-the-givens); both keeping
 //! their records in the one drive's store of a state directory between
@@ -39,9 +42,10 @@ use timber_command::commands::serve::{serve_with, Started};
 use timber_command::profiles::store::layout::Layout;
 use timber_command::{run, Binding, Cli};
 use timber_core::{History, RepositoryName};
+use timber_seams::domain::KeyLine;
 use timber_seams::{
-    Claim, ClaimKind, ComponentName, Digest, IndexMeta, Manifest, Name, Revision, SeamResult,
-    SignerId, Version,
+    channel_name, ChannelId, ChannelName, Claim, ClaimKind, ComponentName, Digest, IndexMeta,
+    Manifest, Name, Revision, SeamResult, SignerId, Store as _, Version,
 };
 
 /// The identity machine A signs as: a host key at the desk.
@@ -124,7 +128,8 @@ struct Two {
 }
 
 impl Two {
-    /// The desk's key the policy's for provenance and promotion, `chuck` a
+    /// The desk's key the policy's for provenance and promotion and a
+    /// machine's in the host's own domain, `chuck` a
     /// member of the host's own domain that may claim a promotion, and
     /// each channel requiring the desk's provenance.
     fn new() -> Two {
@@ -133,6 +138,8 @@ impl Two {
         let state = scratch.path().join("state");
         let person = Person::owning(&host_ledger(&state), 1);
         let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
+        let desk = KeyLine::new(key.public_key().to_openssh().unwrap());
+        person.adds_machine(&host_ledger(&state), DESK, &desk);
         let a = scratch.repo.clone();
         a.write(
             POLICY_FILE,
@@ -220,6 +227,7 @@ impl Two {
         ] {
             let (code, printed) = two.moves(args);
             assert_eq!(code, 0, "{args:?}: {printed}");
+            assert!(printed.contains("it counts for good"), "{printed}");
         }
         two
     }
@@ -471,10 +479,19 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
     assert_eq!(channel(&rebuilt, "rc")["at"]["value"]["state"], "empty");
 
     // The next move of rc, a person's move chuck signed, brings back its
-    // chain from the claims attached in the store, then appends after it.
+    // chain from the claims attached in the store, then appends after it. It
+    // counts for good under a head of the rebuilt store, though the ledger
+    // holds heads of the one deleted, so the layout's name moves.
     let (code, printed) = two.moves(&["promote", "0.1.0", "--to", "rc", "--from", "0.2.0"]);
     assert_eq!(code, 0, "{printed}");
+    assert!(printed.contains("it counts for good"), "{printed}");
     let after = status(&two.bind_b(), &two.b.path);
+    let head = &channel(&after, "rc")["at"]["value"]["head"]["to"];
+    assert_eq!(head["version"], "0.1.0", "{after}");
+    let rc = ChannelId::new(None, ChannelName::new("rc"));
+    let layout = Layout::open(two.scratch.path().join("a/layout")).unwrap();
+    let named = layout.resolve(&channel_name(&rc)).unwrap();
+    assert_eq!(head["index"], named.to_string(), "{after}");
     let chain = channel(&after, "rc")["at"]["value"]["chain"]
         .as_array()
         .cloned()
