@@ -844,7 +844,7 @@ preview (`an-apply-runs-wherever-the-operator-binds-it`).
 
 #### Scenario: A preview
 
-- **WHEN** `[installations.control-plane.preview]` names `channel = "alpha/*"` and `runs = { preview = "sluice" }`
+- **WHEN** `[channels.control-plane."alpha/*"]` names `branches = "bolt/*"`, and `[installations.control-plane.preview]` names `channel = "alpha/*"` and `runs = { preview = "sluice" }`
 - **THEN** the installations answer `preview` of `control-plane`, run as a preview by `sluice`
 
 ### Requirement: An installation that writes no `runs` names nothing that runs its apply
@@ -1886,6 +1886,24 @@ SHALL be read as a channel pattern of its component, naming in
 
 - **WHEN** the file declares `site` and `api`, and `[channels.site."alpha/*"]` names `branches = "bolt/*"`
 - **THEN** the channels answer carries the pattern `alpha/*` of `site` naming `bolt/*`, and none of `api`
+
+### Requirement: An installation follows a channel pattern of its component
+
+An installation SHALL follow a channel pattern that a table of its own
+component declares, by the pattern's name, as it follows a channel
+(`a-bolts-preview-is-deployed-by-timber-or-run-by-sluice-as-its-installation-says`).
+One that names a pattern no such table declares SHALL be unreadable, as one
+that names no channel is.
+
+#### Scenario: A preview of each bolt
+
+- **WHEN** `[channels."alpha/*"]` names `branches = "bolt/*"`, and `[installations.a]` names `channel = "alpha/*"`
+- **THEN** the installations answer `a` following `alpha/*`
+
+#### Scenario: A pattern that no table declares
+
+- **WHEN** `[installations.a]` names `channel = "alpha/*"`, and the file declares no channel pattern
+- **THEN** the channels and the installations are unreadable naming `[installations.a]` and `alpha/*`
 
 ### Requirement: A channel pattern is no channel in force
 

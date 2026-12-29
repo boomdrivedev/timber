@@ -2120,7 +2120,12 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     let known = |id: &ChannelId| resolved.contains_key(id);
     for (inst_table, scope, channel) in &follows {
         let id = ChannelId::new(scope.clone(), channel.clone());
-        if !known(&id) {
+        // A preview follows the pattern that makes each bolt's channel
+        // (a-bolts-preview-is-deployed-by-timber-or-run-by-sluice-as-its-installation-says).
+        let of_a_pattern = patterns
+            .iter()
+            .any(|p| p.component == *scope && p.name == channel.as_str());
+        if !known(&id) && !of_a_pattern {
             return Err(unknown(
                 inst_table,
                 "follows",

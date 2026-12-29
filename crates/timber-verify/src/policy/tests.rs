@@ -1804,14 +1804,13 @@ fn the_policy_of_a_channel_an_after_makes_that_soaks() {
 #[test]
 fn each_binding_of_what_runs_an_apply_is_answered_as_written() {
     let repo = Repo::new();
-    let at = repo.at(
-        "[installations.a]\nchannel = \"stable\"\nruns = { ci = \"github-actions\" }\n\n\
+    let at = repo.at("[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+         [installations.a]\nchannel = \"stable\"\nruns = { ci = \"github-actions\" }\n\n\
          [installations.b]\nchannel = \"stable\"\nruns = { kind = \"acme/apply@2\" }\n\n\
          [installations.c]\nchannel = \"stable\"\nruns = { schedule = \"dagu\" }\n\n\
          [installations.d]\nchannel = \"alpha/*\"\nruns = { preview = \"sluice\" }\n\n\
          [installations.e]\nchannel = \"alpha/*\"\nruns = { preview = \"another\" }\n\n\
-         [installations.f]\nchannel = \"stable\"\n",
-    );
+         [installations.f]\nchannel = \"stable\"\n");
     assert_eq!(
         repo.policy()
             .installations(&at)
@@ -1825,6 +1824,21 @@ fn each_binding_of_what_runs_an_apply_is_answered_as_written() {
             None,
         ])
     );
+}
+
+/// An installation follows a pattern of its own component alone: one that no
+/// table declares is no channel to follow.
+#[test]
+fn a_preview_follows_a_pattern_that_its_component_declares() {
+    let repo = Repo::new();
+    let follows = "[installations.a]\nchannel = \"alpha/*\"\nruns = { preview = \"sluice\" }\n";
+    let pattern = "[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n";
+    let declared = repo.at(&format!("{pattern}{follows}"));
+    let installations = repo.policy().installations(&declared).unwrap();
+    assert_eq!(installations[0].channel, id(None, "alpha/*"));
+    let refused = repo.policy().installations(&repo.at(follows));
+    let words = refused.expect_err("a pattern of no table").to_string();
+    assert!(words.contains("follows alpha/*"), "{words}");
 }
 
 /// `[installations.web.production]` of `web` following `stable`, its
