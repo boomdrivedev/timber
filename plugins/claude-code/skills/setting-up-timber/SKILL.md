@@ -173,6 +173,30 @@ folder = "site"
 credentials = { CLOUDFLARE_API_TOKEN = "CF_STAGING" }
 ```
 
+**`[publish]` and `[ci.codebuild]`.** `[publish] runs` names what starts a
+publish after a merge, one of `{ ci = "github-actions" }`,
+`{ kind = "<kind>" }`, `{ schedule = "<scheduler>" }` and
+`{ ci = "codebuild" }`
+(`a-publish-names-what-runs-it-as-an-apply-does`). Leave the table out where
+the timber workflow publishes at each merge: that is what a policy with no
+`[publish]` means.
+
+```toml
+[publish]
+runs = { schedule = "launchd" }
+```
+
+- A scheduler, a kind or a person runs the one command `timber publish`, with
+  no revision. It publishes the newest merged commit and then makes the
+  policy's moves, and a second start does no harm. `timber publish <revision>`
+  moves nothing.
+- `codebuild`, in `[publish]` or in an installation's `runs`, needs
+  `[ci.codebuild]` with `project`, the release project's name, and `region`.
+  No timber starts that build yet: `timber publish` and `timber apply` refuse
+  there. Say so before you write it.
+- A change of `[publish]` changes the workflow. Write it again with
+  `timber init actions --force` in the same change, as part 6 says.
+
 **`[integrations.<name>]`.** A tool that the repository turns on by its
 name, with a table for each component that has releases there. timber gives
 two: `github`, a GitHub release of each version that the channel takes, and
@@ -386,8 +410,8 @@ Each rule of a release that the check refuses, with its claim
 (`each-family-rule-of-a-release-is-a-refusal-of-the-tool-that-owns-it`):
 
 - `timber.yml` means what `timber init actions` writes from the policy,
-  and a checkout holds it where an installation runs in `github-actions`
-  or a signer is a workflow `timber.yml`
+  and a checkout holds it where `[publish]` or an installation names
+  `github-actions`, or a signer is a workflow `timber.yml`
   (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 - With `--strict-workflows` alone, no other workflow publishes or deploys
   by steps of its own
@@ -447,7 +471,8 @@ when the person asks you to.
 
 One workflow, `timber.yml`, runs at every merge into main or into a
 bolt, at each deploy that the cloud asks for, and when a bolt's branch
-is deleted. Its one job runs one step, timber's action, and timber
+is deleted. Where `[publish]` names anything but `github-actions`, it runs
+at the cloud's deploys alone. Its one job runs one step, timber's action, and timber
 writes the workflow from the policy
 (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 
@@ -463,7 +488,8 @@ writes the workflow from the policy
 
 No one edits a line of `.github/workflows/timber.yml` by hand. A change
 of its triggers, its branches or its action's commit is a change of the
-policy: a channel pattern's `branches`, or `[workflow] action`. In the
+policy: `[publish]`, a channel pattern's `branches`, or
+`[workflow] action`. In the
 same change, write the workflow again with `timber init actions --force`,
 and land both together. To run the workflow on a push of each `release/*`
 branch, declare a channel pattern whose `branches` is `release/*`, as in

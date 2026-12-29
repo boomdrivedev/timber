@@ -3,7 +3,10 @@
 //! policy seam answers it: what acceptance and a layout require, and
 //! every channel, the givens beside the repository's own, with how each
 //! moves, whether a following one takes prereleases, the claims it
-//! requires, its promoters and who may ask for it; and beneath them each
+//! requires, its promoters and who may ask for it; what starts a publish,
+//! with the project and the region of a build in AWS, or that the policy
+//! names nothing that does (a-publish-names-what-runs-it-as-an-apply-does);
+//! and beneath the channels each
 //! given held off, with how it would move and the line that switches it
 //! on, from the same channels answer
 //! (a-channel-is-its-component-and-its-name,
@@ -47,8 +50,9 @@ use timber_core::counted::{self, PolicyHeld, SignedPolicyAsk};
 use timber_core::{also, in_force, ChannelInForce, InForce, InForceAsk, Waits};
 use timber_seams::{
     AskedOf, Branch, ChannelId, DeclaredChannel, HeldChannel, Keeping, NamedSigner, PinnedDomain,
-    Read, Required, RequiredClaim, SeamError, SeamResult, UnknownKey,
+    Read, ReleaseBinding, Required, RequiredClaim, SeamError, SeamResult, StartedBy, UnknownKey,
 };
+use timber_verify::policy::CODEBUILD;
 
 use crate::commands::{now, signed_file};
 use crate::{render, Binding};
@@ -190,6 +194,7 @@ fn text(out: &mut dyn Write, in_force: &InForce) -> io::Result<()> {
     required(out, &in_force.acceptance)?;
     writeln!(out, "layout")?;
     required(out, &in_force.layout)?;
+    release(out, &in_force.release)?;
     cache(out, &in_force.cache)?;
     domains(out, &in_force.domains, &in_force.layout)?;
     writeln!(out)?;
@@ -286,6 +291,38 @@ fn waiting(out: &mut dyn Write, channels: &[ChannelInForce]) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// What starts a publish: a CI service, a kind or a scheduler by its name,
+/// `codebuild` with its project and its region; or that the policy names
+/// nothing, and what then runs `timber publish`; or the answer that was not
+/// one (a-publish-names-what-runs-it-as-an-apply-does).
+fn release(out: &mut dyn Write, answer: &SeamResult<ReleaseBinding>) -> io::Result<()> {
+    let release = match answer {
+        Ok(release) => release,
+        Err(not) => {
+            writeln!(out, "what starts a publish")?;
+            return render::not(out, "  ", not);
+        }
+    };
+    let started_by = match &release.publish {
+        None => {
+            return writeln!(
+                out,
+                "names nothing that starts a publish: a workflow of the repository, a scheduler or a person runs timber publish"
+            )
+        }
+        Some(StartedBy::Ci(service)) => match &release.codebuild {
+            Some(build) if service == CODEBUILD => format!(
+                "the CI service {service}, the project {} in {}",
+                build.project, build.region
+            ),
+            _ => format!("the CI service {service}"),
+        },
+        Some(StartedBy::Kind(kind)) => format!("the kind {kind}"),
+        Some(StartedBy::Schedule(scheduler)) => format!("the scheduler {scheduler}"),
+    };
+    writeln!(out, "a publish is started by {started_by}")
 }
 
 /// How long cache entries are kept from their push, and whether the
@@ -539,6 +576,7 @@ mod tests {
                 &Source::new(Seam::Policy, "policy file"),
                 "policy for layout in .config/timber.toml",
             )),
+            release: Ok(ReleaseBinding::default()),
             cache,
             domains,
             channels: Ok(ChannelsInForce {
@@ -555,6 +593,113 @@ mod tests {
             seconds: 2_592_000,
             given: true,
         })
+    }
+
+    // Requirement: timber policy shows what starts a publish
+
+    /// The policy in force naming `publish`, with a build in AWS named
+    /// beside it; its text and its JSON.
+    fn releasing(publish: Option<StartedBy>) -> (String, Value) {
+        let answer = InForce {
+            release: Ok(ReleaseBinding {
+                publish,
+                codebuild: Some(timber_seams::CodeBuild {
+                    project: "acme-pool-release".into(),
+                    region: "us-west-2".into(),
+                }),
+            }),
+            ..in_force(kept(), Ok(vec![]))
+        };
+        let text = text_of(&answer);
+        (text, timber_core::answer_json(&Ok::<_, SeamError>(answer)))
+    }
+
+    /// A build in AWS is shown with its project and its region, and the
+    /// JSON's `publish` is the file's own form.
+    #[test]
+    fn release_by_a_build_in_aws_is_shown_with_its_project() {
+        let (text, json) = releasing(Some(StartedBy::Ci("codebuild".into())));
+        insta::assert_snapshot!(text, @r"
+        main at 4f2a9c1
+
+        acceptance
+          requires no claim
+        layout
+          the policy (policy file) holds no policy for layout in .config/timber.toml
+        a publish is started by the CI service codebuild, the project acme-pool-release in us-west-2
+        cache entries are kept 30d from their push (given)
+        pins no trust domain
+
+        channels
+        ");
+        insta::assert_snapshot!(json["value"]["publish"], @r#"{"ci":"codebuild"}"#);
+    }
+
+    /// Every other binding is shown by its name alone.
+    #[test]
+    fn release_by_each_other_binding_is_shown_by_its_name() {
+        let shown = [
+            StartedBy::Ci("github-actions".into()),
+            StartedBy::Kind("timber/publish".into()),
+            StartedBy::Schedule("launchd".into()),
+        ]
+        .map(|publish| {
+            let (text, json) = releasing(Some(publish));
+            let line = text
+                .lines()
+                .find(|line| line.starts_with("a publish is started by"))
+                .expect("a line of what starts a publish");
+            format!("{line}\n{}", json["value"]["publish"])
+        });
+        insta::assert_snapshot!(shown.join("\n"), @r#"
+        a publish is started by the CI service github-actions
+        {"ci":"github-actions"}
+        a publish is started by the kind timber/publish
+        {"kind":"timber/publish"}
+        a publish is started by the scheduler launchd
+        {"schedule":"launchd"}
+        "#);
+    }
+
+    /// A policy that names nothing says what runs `timber publish` then, and
+    /// its JSON holds no `publish`.
+    #[test]
+    fn release_of_a_policy_that_names_nothing_says_so() {
+        let (text, json) = releasing(None);
+        insta::assert_snapshot!(text, @r"
+        main at 4f2a9c1
+
+        acceptance
+          requires no claim
+        layout
+          the policy (policy file) holds no policy for layout in .config/timber.toml
+        names nothing that starts a publish: a workflow of the repository, a scheduler or a person runs timber publish
+        cache entries are kept 30d from their push (given)
+        pins no trust domain
+
+        channels
+        ");
+        assert_eq!(json["value"].get("publish"), None, "{json}");
+    }
+
+    /// The answer that was not one is shown in its own words, and stands as
+    /// `publish` in the JSON.
+    #[test]
+    fn release_that_cannot_be_read_is_shown_in_its_words() {
+        let not = SeamError::unreadable(
+            &Source::new(Seam::Policy, "policy file"),
+            ".config/timber.toml at 4f2a9c1",
+            Some("[publish] names no runs".into()),
+        );
+        let answer = InForce {
+            release: Err(not),
+            ..in_force(kept(), Ok(vec![]))
+        };
+        let text = text_of(&answer);
+        assert!(text.contains("\nwhat starts a publish\n"), "{text}");
+        assert!(text.contains("[publish] names no runs"), "{text}");
+        let json = timber_core::answer_json(&Ok::<_, SeamError>(answer));
+        assert_eq!(json["value"]["publish"]["answer"], "unreadable", "{json}");
     }
 
     #[test]

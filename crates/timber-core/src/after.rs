@@ -573,7 +573,7 @@ fn channel_policy(seams: &Seams, at_head: &Landed, channel: &ChannelId) -> SeamR
 /// Each promotion of `channel`'s chain, in order, with its envelope's
 /// digest; none where the drive store holds none of it. A chain read as
 /// last read serves, since a chain only grows (a-channels-head-is-read-from-its-chain).
-fn promotions(
+pub(crate) fn promotions(
     drive_store: &dyn DriveStore,
     channel: &ChannelId,
 ) -> SeamResult<Vec<(Digest, Promotion)>> {

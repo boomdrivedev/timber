@@ -431,6 +431,20 @@ pub(crate) fn applied_by() -> impl Strategy<Value = AppliedBy> {
     ]
 }
 
+pub(crate) fn started_by() -> impl Strategy<Value = StartedBy> {
+    prop_oneof![
+        words().prop_map(StartedBy::Ci),
+        words().prop_map(StartedBy::Kind),
+        words().prop_map(StartedBy::Schedule),
+    ]
+}
+
+pub(crate) fn release_binding() -> impl Strategy<Value = ReleaseBinding> {
+    let build = (words(), words()).prop_map(|(project, region)| CodeBuild { project, region });
+    (prop::option::of(started_by()), prop::option::of(build))
+        .prop_map(|(publish, codebuild)| ReleaseBinding { publish, codebuild })
+}
+
 pub(crate) fn moved() -> impl Strategy<Value = Moved> {
     (version(), digest()).prop_map(|(version, index)| Moved { version, index })
 }
@@ -1492,6 +1506,7 @@ pub(crate) fn tool_told() -> impl Strategy<Value = ToolTold> {
 /// among it or none, and where its keys are or nothing.
 pub(crate) fn workflow_policy() -> impl Strategy<Value = WorkflowPolicy> {
     (
+        prop::option::of(started_by()),
         prop::collection::vec(channel_pattern(), 0..3),
         prop::collection::vec(declared_installation(), 0..3),
         prop::collection::vec(tool_told(), 0..3),
@@ -1501,7 +1516,8 @@ pub(crate) fn workflow_policy() -> impl Strategy<Value = WorkflowPolicy> {
         })),
     )
         .prop_map(
-            |(patterns, installations, tools, action, secrets)| WorkflowPolicy {
+            |(publish, patterns, installations, tools, action, secrets)| WorkflowPolicy {
+                publish,
                 patterns,
                 installations,
                 tools,

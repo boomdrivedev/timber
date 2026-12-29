@@ -13,6 +13,8 @@
 //! member's signature over the policy is about, with the first policy
 //! reached from a revision
 //! (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
+//! and what starts a publish, at a revision and in the checkout
+//! (a-publish-names-what-runs-it-as-an-apply-does);
 //! and what the checkout alone declares for timber's workflow
 //! (the-policy-is-read-from-a-landed-revision); and the tools it tells of
 //! deploys; and a key that timber does
@@ -25,12 +27,12 @@ use std::collections::BTreeMap;
 
 use timber_seams::{
     AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience, BranchPattern,
-    BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, Component, ComponentName,
-    CredentialName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem, HeldChannel,
-    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner,
-    OutputName, Policy, PolicyDigests, PromotionPolicy, Required, RequiredClaim, Revision, Seam,
-    SeamError, SetupName, SignerId, SoakTime, Suite, TargetProfile, TargetTable, Team, ToolTold,
-    UnknownKey, WorkflowPolicy,
+    BuildTask, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, CodeBuild, Component,
+    ComponentName, CredentialName, Declarations, DeclaredChannel, DeclaredInstallation, Ecosystem,
+    HeldChannel, InstallationAddress, InstallationId, InstallationName, IntegrationName,
+    NamedSigner, OutputName, Policy, PolicyDigests, PromotionPolicy, ReleaseBinding, Required,
+    RequiredClaim, Revision, Seam, SeamError, SetupName, SignerId, SoakTime, StartedBy, Suite,
+    TargetProfile, TargetTable, Team, ToolTold, UnknownKey, WorkflowPolicy,
 };
 
 use crate::seams::{absent, unreadable};
@@ -146,12 +148,19 @@ pub trait PolicyRig: Rig {
         reporters: &[NamedSigner],
     ) -> Revision;
 
-    /// The checkout's policy, at no revision, declares `pattern`,
-    /// `installation` as written and `action` as the commit of timber's
+    /// A landed revision at which the repository names what starts a
+    /// publish, and a build in AWS, as `release` does, and declares nothing
+    /// else; every revision made before it answers as it did
+    /// (a-publish-names-what-runs-it-as-an-apply-does).
+    fn releases(&self, release: &ReleaseBinding) -> Revision;
+
+    /// The checkout's policy, at no revision, declares `publish` as what
+    /// starts a publish, `pattern`, `installation` as written and `action` as the commit of timber's
     /// action, so no landed revision declares any of them
     /// (the-policy-is-read-from-a-landed-revision).
     fn checkout_declares(
         &self,
+        publish: &StartedBy,
         pattern: &ChannelPattern,
         installation: &Declares,
         action: &ActionCommit,
@@ -379,6 +388,12 @@ pub fn scenarios() -> Vec<Scenario<dyn PolicyRig>> {
             plays: None,
             cites: &[136],
             run: installations_setup,
+        },
+        Scenario {
+            name: "what starts a publish",
+            plays: None,
+            cites: &[136],
+            run: what_starts_a_publish,
         },
         Scenario {
             name: "the workflow's policy",
@@ -1084,10 +1099,49 @@ fn installations_setup(rig: &dyn PolicyRig) {
     );
 }
 
-/// What the checkout alone declares for timber's workflow, a channel
+/// What starts a publish is answered at the revision that declares it: each
+/// of a CI service, a kind and a scheduler, a build in AWS with its project
+/// and its region; and at the revision before, which declares none, the
+/// policy answers none, not absent
+/// (a-publish-names-what-runs-it-as-an-apply-does).
+fn what_starts_a_publish(rig: &dyn PolicyRig) {
+    let before = rig.at(&[(
+        Audience::Acceptance,
+        Required::Acceptance { claims: claims() },
+    )]);
+    let build = CodeBuild {
+        project: "acme-pool-release".into(),
+        region: "us-west-2".into(),
+    };
+    for (publish, codebuild) in [
+        (StartedBy::Ci("codebuild".into()), Some(build)),
+        (StartedBy::Ci("github-actions".into()), None),
+        (StartedBy::Kind("timber/publish".into()), None),
+        (StartedBy::Schedule("launchd".into()), None),
+    ] {
+        let release = ReleaseBinding {
+            publish: Some(publish),
+            codebuild,
+        };
+        let at = rig.releases(&release);
+        assert_eq!(
+            ok(rig.policy().release(&at), "release"),
+            release,
+            "the policy answered another start of a publish than the one declared"
+        );
+    }
+    assert_eq!(
+        ok(rig.policy().release(&before), "release"),
+        ReleaseBinding::default(),
+        "a revision that names nothing that starts a publish answered one"
+    );
+}
+
+/// What the checkout alone declares for timber's workflow, what starts a
+/// publish, a channel
 /// pattern, an installation applied in CI and the commit of timber's
 /// action, is the workflow's policy, and the landed revision declares no
-/// installation (the-policy-is-read-from-a-landed-revision).
+/// start of a publish and no installation (the-policy-is-read-from-a-landed-revision).
 fn the_workflows_policy(rig: &dyn PolicyRig) {
     let landed = rig.at(&[(
         Audience::Acceptance,
@@ -1109,10 +1163,12 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
         agents: None,
     };
     let action = ActionCommit::new("ac1f56638787cfcb935fb41984584ae95ca201f5");
-    rig.checkout_declares(&pattern, &cache, &action);
+    let publish = StartedBy::Schedule("launchd".into());
+    rig.checkout_declares(&publish, &pattern, &cache, &action);
     assert_eq!(
         ok(rig.policy().workflow(), "workflow"),
         WorkflowPolicy {
+            publish: Some(publish),
             patterns: vec![pattern],
             installations: vec![cache.answered()],
             tools: vec![],
@@ -1125,6 +1181,11 @@ fn the_workflows_policy(rig: &dyn PolicyRig) {
         ok(rig.policy().installations(&landed), "installations"),
         [],
         "the landed revision answered an installation the checkout alone declares"
+    );
+    assert_eq!(
+        ok(rig.policy().release(&landed), "release"),
+        ReleaseBinding::default(),
+        "the landed revision answered a start of a publish the checkout alone declares"
     );
 }
 
@@ -1582,6 +1643,7 @@ fn a_revision_with_an_unknown_key(rig: &dyn PolicyRig) {
             ("signed-over", policy.signed_over(&at).map(drop)),
             ("first-counted", policy.first_counted(&at).map(drop)),
             ("workflow-action", policy.workflow_action(&at).map(drop)),
+            ("release", policy.release(&at).map(drop)),
         ]
     };
     for (asked, answer) in answers(policy) {
@@ -1630,6 +1692,7 @@ fn a_revision_with_no_unknown_key(rig: &dyn PolicyRig) {
     assert_eq!(older.signed_over(&at), policy.signed_over(&at));
     assert_eq!(older.first_counted(&at), policy.first_counted(&at));
     assert_eq!(older.workflow_action(&at), policy.workflow_action(&at));
+    assert_eq!(older.release(&at), policy.release(&at));
     ok(policy.channels(&at), "channels");
     assert_eq!(policy.unknown_keys(&at), Ok(vec![]));
 }

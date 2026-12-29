@@ -168,6 +168,34 @@ fn installations_in_ci_name_what_runs_each() {
     assert!(host.calls().is_empty(), "the host's target was asked");
 }
 
+/// The service is the one that the words are of: an installation that a build
+/// in AWS applies is no part of it, though a CI service runs that too, and one
+/// that would join into its name stops nothing.
+#[test]
+fn service_that_the_words_name_gives_its_installations_alone() {
+    let mut world = World::new();
+    let codebuild = || Some(AppliedBy::Ci("codebuild".into()));
+    naming(&mut world, "cloudflare", "live", &["CF_PRODUCTION"]);
+    let staging = naming(&mut world, "pages", "staging", &["CF_STAGING"]);
+    let declared = vec![
+        installation(Some("a"), "live", "cloudflare", json!({}), in_ci()),
+        installation(Some("a"), "staging", "pages", json!({}), codebuild()),
+        installation(Some("a-b"), "c", "pages", json!({}), codebuild()),
+        installation(Some("a"), "b-c", "pages", json!({}), codebuild()),
+    ];
+    let seams = world.fakes.seams();
+    let given = given(&seams, declared, &[]).unwrap();
+    let [live] = given.as_slice() else {
+        panic!("not live alone: {given:?}")
+    };
+    assert_eq!(live.name.as_str(), "live");
+    assert_eq!(
+        live.credentials,
+        [CredentialName::of("CF_PRODUCTION").unwrap()]
+    );
+    assert_eq!(staging.calls(), [], "the other service's target was asked");
+}
+
 /// The code that gives the installations names no service: what GitHub's
 /// workflow holds is GitHub's profile's.
 #[test]

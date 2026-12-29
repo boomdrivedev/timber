@@ -1,0 +1,3 @@
+# A [publish] that a preview would run.
+[publish]
+runs = { preview = "sluice" }

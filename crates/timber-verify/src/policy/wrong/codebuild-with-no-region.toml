@@ -1,0 +1,3 @@
+# A [ci.codebuild] naming no region.
+[ci.codebuild]
+project = "acme-pool-release"

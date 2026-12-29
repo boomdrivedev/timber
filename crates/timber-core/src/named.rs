@@ -386,7 +386,7 @@ fn named_by(
 /// unreadable naming `what`, with when the copy was fetched and the
 /// remote's words, where it answered as last fetched
 /// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
-fn from_the_source(read: &Read, what: impl FnOnce() -> String) -> SeamResult<()> {
+pub(crate) fn from_the_source(read: &Read, what: impl FnOnce() -> String) -> SeamResult<()> {
     match read {
         Read::Source => Ok(()),
         Read::Kept { at, said } => Err(SeamError::unreadable(

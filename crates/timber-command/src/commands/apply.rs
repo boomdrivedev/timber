@@ -22,6 +22,9 @@
 //! (a-forges-entry-of-a-deploy-decides-nothing): the exit is the worst of the
 //! apply's and the report's (absent-refused-and-unreadable-are-three-answers).
 //!
+//! An installation that the policy binds to a build in AWS is refused before
+//! any of it ([`in_aws`]).
+//!
 //! At a terminal a person sees what the apply changes before it puts the
 //! version live, and is asked ([`question`]). `--yes` skips the question
 //! alone. With `--json`, in a job or with no terminal it asks and shows
@@ -31,10 +34,10 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk};
+use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, History};
 use timber_seams::{Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult};
 
-use crate::commands::now;
+use crate::commands::{in_aws, now};
 use crate::{render, unsigned, Binding};
 
 mod question;
@@ -112,8 +115,10 @@ fn run_before(
 
 fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Applied> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let history = binding.history(at)?;
+    in_aws_is_refused(args, binding, &history)?;
     let ask = asked(args, binding)?;
-    apply(&binding.seams, &binding.history(at)?, &ask)
+    apply(&binding.seams, &history, &ask)
 }
 
 /// [`ask`], the person at the terminal shown what it changes and asked, or
@@ -126,13 +131,26 @@ fn ask_person(
     typed: &mut Typed<'_>,
 ) -> SeamResult<Answered> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
+    let history = binding.history(at)?;
+    in_aws_is_refused(args, binding, &history)?;
     let ask = asked(args, binding)?;
     let mut again = false;
-    apply_asking(&binding.seams, &binding.history(at)?, &ask, &mut |shown| {
+    apply_asking(&binding.seams, &history, &ask, &mut |shown| {
         let yes = question::asked(out, shown, again, args.yes, typed);
         again = true;
         yes
     })
+}
+
+/// The installation that `args` name refused where a build in AWS applies it.
+fn in_aws_is_refused(args: &ApplyArgs, binding: &Binding, history: &History) -> SeamResult<()> {
+    in_aws::apply(
+        binding,
+        history,
+        &Branch::new(&args.branch),
+        args.component.as_ref().map(ComponentName::new).as_ref(),
+        &InstallationName::new(&args.installation),
+    )
 }
 
 /// What `args` ask of the core, as the host that `binding` names.
@@ -1745,5 +1763,70 @@ mod tests {
         assert_eq!((code, answered), (render::REFUSED, 0), "{printed}");
         assert!(!printed.contains("[y/N]"), "{printed}");
         assert!(!s.handed());
+    }
+
+    // Requirement: timber starts no build in AWS, and does not take its place
+
+    /// `cache` following `beta`, applied by `applied_by`, in a repository
+    /// whose builds in AWS are `acme-pool-release`'s and whose `[publish]`
+    /// names them too.
+    fn cache_applied_by(applied_by: Option<timber_seams::AppliedBy>) -> Scratch {
+        let s = Scratch::new();
+        s.fakes.policy.declares_at(
+            &s.head,
+            DeclaredInstallation {
+                name: InstallationName::new("cache"),
+                channel: of("beta"),
+                waits: false,
+                approvers: vec![],
+                target: Some(TargetTable {
+                    profile: TargetProfile::new("fake"),
+                    settings: json!({}),
+                    definition: None,
+                }),
+                applied_by,
+                setup: vec![],
+                address: None,
+                agents: AgentRules::default(),
+            },
+        );
+        let release = timber_seams::ReleaseBinding {
+            publish: Some(timber_seams::StartedBy::Ci("codebuild".into())),
+            codebuild: Some(timber_seams::CodeBuild {
+                project: "acme-pool-release".into(),
+                region: "us-west-2".into(),
+            }),
+        };
+        s.fakes.policy.releases_at(&s.head, release);
+        s
+    }
+
+    #[test]
+    fn codebuild_that_applies_an_installation_refuses_the_apply_and_asks_nobody() {
+        let s = cache_applied_by(Some(timber_seams::AppliedBy::Ci("codebuild".into())));
+        let (code, before_a_person, answered) = s.run_before(&["apply", "cache"], &["y"]);
+        assert_eq!((code, answered), (render::REFUSED, 0), "{before_a_person}");
+        let (code, in_a_script) = s.run(&["apply", "cache", "--json"]);
+        assert_eq!(code, render::REFUSED, "{in_a_script}");
+        for printed in [before_a_person, in_a_script] {
+            for named in [
+                "[installations.swancloud-srv.cache] in .config/timber.toml",
+                "acme-pool-release",
+                "starts no build in AWS",
+            ] {
+                assert!(printed.contains(named), "{named} is not in {printed}");
+            }
+        }
+        assert!(s.target.calls().is_empty(), "the target was asked");
+        assert_eq!(s.reports_on(&s.second), []);
+    }
+
+    /// The publish's binding is none of the installation's.
+    #[test]
+    fn codebuild_for_the_publish_alone_leaves_the_apply_to_the_computer() {
+        let s = cache_applied_by(None);
+        let (code, printed) = s.run(&["apply", "cache"]);
+        assert_eq!(code, render::OK, "{printed}");
+        assert!(s.handed());
     }
 }

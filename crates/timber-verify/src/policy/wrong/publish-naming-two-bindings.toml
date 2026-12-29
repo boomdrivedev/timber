@@ -1,0 +1,3 @@
+# A [publish] naming two bindings, a CI service and a scheduler.
+[publish]
+runs = { ci = "codebuild", schedule = "launchd" }

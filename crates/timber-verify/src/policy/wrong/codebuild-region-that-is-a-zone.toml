@@ -1,0 +1,4 @@
+# A [ci.codebuild] whose region is a zone of one.
+[ci.codebuild]
+project = "acme-pool-release"
+region = "us-west-2a"

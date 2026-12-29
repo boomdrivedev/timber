@@ -22,10 +22,11 @@ use timber_seams::{
     DeclaredChannel, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Fingerprint, Given,
     HeldChannel, Installation, InstallationName, LandedResult, LandedResults, Landing, Left,
     Member, NamedSigner, Outcome, Output, OutputName, OutputSetting, Pinned, Policy, PolicyDigests,
-    Projection, PromotionPolicy, Ran, RanCheck, Range, Report, Required, RequiredClaim,
-    Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature, SignedOver,
-    SignedResult, Signer, SignerId, SoakTime, Source, Store, Target, TargetProfile, ToolTold,
-    UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy, IN_TOTO,
+    Projection, PromotionPolicy, Ran, RanCheck, Range, ReleaseBinding, Report, Required,
+    RequiredClaim, Requirement, Revision, Root, RootFile, Seam, Seams, Secret, Signature,
+    SignedOver, SignedResult, Signer, SignerId, SoakTime, Source, StartedBy, Store, Target,
+    TargetProfile, ToolTold, UnknownKey, Upstream, Verdict, Verified, Version, WorkflowPolicy,
+    IN_TOTO,
 };
 
 use timber_fakes::FakeKeys;
@@ -788,15 +789,24 @@ impl PolicyRig for FakePolicyRig {
         at
     }
 
-    /// The three set for the checkout alone.
+    /// `release` set at a new revision.
+    fn releases(&self, release: &ReleaseBinding) -> Revision {
+        let at = revision(&self.revisions);
+        self.policy.releases_at(&at, release.clone());
+        at
+    }
+
+    /// The four set for the checkout alone.
     fn checkout_declares(
         &self,
+        publish: &StartedBy,
         pattern: &ChannelPattern,
         installation: &Declares,
         action: &ActionCommit,
     ) {
         self.policy.in_checkout(|checkout| {
             *checkout = WorkflowPolicy {
+                publish: Some(publish.clone()),
                 patterns: vec![pattern.clone()],
                 installations: vec![installation.answered()],
                 tools: vec![],
@@ -850,6 +860,7 @@ impl PolicyRig for FakePolicyRig {
                 PolicyOp::SignedOver,
                 PolicyOp::FirstCounted,
                 PolicyOp::WorkflowAction,
+                PolicyOp::Release,
                 PolicyOp::UnknownKeys,
                 PolicyOp::Workflow,
             ],

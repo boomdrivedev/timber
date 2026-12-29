@@ -30,7 +30,10 @@
 //! (timber-reads-public-packages-through-a-pull-through-cache). Where the
 //! repository's keys are is what a test sets, for every revision or for
 //! one, and none where it sets none
-//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42). The
+//! (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42).
+//! What starts a publish, with a build's project and region, is what a test
+//! sets for one revision, and none where it sets none
+//! (a-publish-names-what-runs-it-as-an-apply-does). The
 //! tools told of each deploy are what a test sets for one revision, and none
 //! where it sets none. What the
 //! checkout declares for timber's workflow is what a test sets for the
@@ -54,8 +57,8 @@ use timber_seams::{
     given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
     ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, PinnedDomain, Policy, PolicyChannels, PromotionPolicy,
-    Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets, SignedOver, SoakTime,
-    Source, ToolTold, UnknownKey, WorkflowPolicy,
+    ReleaseBinding, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets,
+    SignedOver, SoakTime, Source, ToolTold, UnknownKey, WorkflowPolicy,
 };
 
 /// The givens' keeping time, thirty days in seconds, which the fake answers
@@ -79,6 +82,7 @@ pub enum PolicyOp {
     FirstCounted,
     WorkflowAction,
     Secrets,
+    Release,
     ToolsTold,
     Written,
     WrittenFor,
@@ -99,7 +103,8 @@ pub enum PolicyOp {
 /// at each revision is about, the first policy, from every revision
 /// and from one, the commit of timber's action the policy names for its
 /// workflow at every revision, where the repository's keys are, at every
-/// revision and at one, the tools told of each deploy at each revision, the
+/// revision and at one, what starts a publish at each revision, the tools
+/// told of each deploy at each revision, the
 /// keys that timber does not know at each
 /// revision, and what the checkout, no revision,
 /// declares for timber's workflow.
@@ -133,6 +138,7 @@ pub struct PolicyState {
     action: Option<ActionCommit>,
     secrets: Option<Secrets>,
     secrets_at: BTreeMap<Revision, Secrets>,
+    releases: BTreeMap<Revision, ReleaseBinding>,
     tools: BTreeMap<Revision, Vec<ToolTold>>,
     /// The policy as written at each revision, and its tables of one
     /// installation and its channel.
@@ -464,6 +470,14 @@ impl FakePolicy {
         self.state().secrets_at.insert(revision.clone(), secrets);
     }
 
+    /// The policy at `revision` names what starts a publish, and a build's
+    /// project and region, as `release` says; the checkout's is set by
+    /// [`FakePolicy::in_checkout`]
+    /// (a-publish-names-what-runs-it-as-an-apply-does).
+    pub fn releases_at(&self, revision: &Revision, release: ReleaseBinding) {
+        self.state().releases.insert(revision.clone(), release);
+    }
+
     /// The policy at `revision` tells `tools` of each deploy, answered as
     /// set.
     pub fn tells_at(&self, revision: &Revision, tools: Vec<ToolTold>) {
@@ -656,6 +670,10 @@ impl Policy for FakePolicy {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.plain().secrets(revision)
+    }
+
+    fn release(&self, revision: &Revision) -> SeamResult<ReleaseBinding> {
+        self.plain().release(revision)
     }
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
@@ -973,6 +991,18 @@ impl Policy for Asked<'_> {
         )
     }
 
+    /// What the test set at `revision`; none of each where it set none.
+    fn release(&self, revision: &Revision) -> SeamResult<ReleaseBinding> {
+        let given = self.given(json!({ "revision": revision }));
+        self.of(
+            revision,
+            PolicyOp::Release,
+            given,
+            format!("what starts a publish at {revision}"),
+            |s, _| Ok(s.releases.get(revision).cloned().unwrap_or_default()),
+        )
+    }
+
     /// What the test set at `revision`; an empty list where it set none.
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
         let given = self.given(json!({ "revision": revision }));
@@ -1053,8 +1083,8 @@ mod tests {
     use super::*;
     use crate::{Fault, Times};
     use timber_seams::{
-        AgentRules, Approvers, ChannelName, CredentialName, Digest, InstallationId,
-        InstallationName, IntegrationName, RootFile, SignerId, TargetProfile,
+        AgentRules, Approvers, ChannelName, CodeBuild, CredentialName, Digest, InstallationId,
+        InstallationName, IntegrationName, RootFile, SignerId, StartedBy, TargetProfile,
     };
 
     fn chuck() -> NamedSigner {
@@ -1192,6 +1222,48 @@ mod tests {
         assert_eq!(policy.calls()[1].op, PolicyOp::FirstCounted);
     }
 
+    /// What starts a publish is answered as a test sets it at a revision and
+    /// for the checkout, each on its own and none where it sets none; each
+    /// call names the revision; and a test scripts it unreadable.
+    #[test]
+    fn release_set_at_a_revision_is_that_revisions_alone() {
+        let policy = FakePolicy::new();
+        let (a, b) = (Revision::new("a"), Revision::new("b"));
+        let release = ReleaseBinding {
+            publish: Some(StartedBy::Kind("timber/publish".into())),
+            codebuild: Some(CodeBuild {
+                project: "acme-pool-release".into(),
+                region: "us-west-2".into(),
+            }),
+        };
+        policy.releases_at(&a, release.clone());
+        assert_eq!(policy.release(&a), Ok(release));
+        assert_eq!(policy.release(&b), Ok(ReleaseBinding::default()));
+        assert_eq!(policy.workflow().unwrap().publish, None);
+
+        let launchd = StartedBy::Schedule("launchd".into());
+        policy.in_checkout(|checkout| checkout.publish = Some(launchd.clone()));
+        assert_eq!(policy.workflow().unwrap().publish, Some(launchd));
+        assert_eq!(policy.release(&b), Ok(ReleaseBinding::default()));
+
+        policy.fault(
+            PolicyOp::Release,
+            Fault::Unreadable("not read".into()),
+            Times::Once,
+        );
+        assert!(matches!(policy.release(&a), Err(SeamError::Unreadable(_))));
+        let asked: Vec<_> = policy
+            .calls()
+            .into_iter()
+            .filter(|call| call.op == PolicyOp::Release)
+            .map(|call| call.given)
+            .collect();
+        assert_eq!(
+            asked,
+            ["a", "b", "b", "a"].map(|at| json!({ "revision": at }))
+        );
+    }
+
     /// Where the keys are is answered as a test sets it, at every revision,
     /// and none where it sets none; and a test scripts it unreadable, each
     /// call naming the revision.
@@ -1307,6 +1379,7 @@ mod tests {
                 policy.first_counted(at).map(drop),
                 policy.workflow_action(at).map(drop),
                 policy.secrets(at).map(drop),
+                policy.release(at).map(drop),
                 policy.tools_told(at).map(drop),
             ]
         };

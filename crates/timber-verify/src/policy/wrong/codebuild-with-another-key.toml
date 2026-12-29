@@ -1,0 +1,5 @@
+# A [ci.codebuild] with a key that it does not hold.
+[ci.codebuild]
+project = "acme-pool-release"
+region = "us-west-2"
+account = "111122223333"
