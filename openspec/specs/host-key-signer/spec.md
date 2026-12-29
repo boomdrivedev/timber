@@ -128,7 +128,8 @@ reads the refusal can tell whose claim it was (S5, 9, 80).
 
 ### Requirement: An envelope this profile cannot read is refused, not unreadable
 
-An envelope whose signature is no SSH signature, or one made in another
+An envelope whose signature is no SSH signature, one that is not the text of
+the `.sig` file byte for byte as `ssh-keygen` writes it, or one made in another
 namespace, SHALL be refused as made by none of the signers checked, never
 unreadable, so the core asks the next signer bound (80). A signer given
 whose verifier is not an SSH public key SHALL be passed over and still
@@ -138,6 +139,11 @@ named among those checked.
 
 - **WHEN** an envelope signed by the fake signer is verified by this profile
 - **THEN** verify is refused, saying none of the signers checked made it
+
+#### Scenario: A signature with Windows line ends
+
+- **WHEN** an envelope's signature is the listed key's `.sig` file with `\r\n` at the end of each line
+- **THEN** verify is refused, its words saying that the signature is not the text of a `.sig` file as `ssh-keygen` writes it
 
 #### Scenario: A signature in another namespace
 

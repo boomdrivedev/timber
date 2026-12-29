@@ -727,7 +727,8 @@ This is how each part is read:
   manifest's one layer is the SHA-256 of the file.
 - **A host's key or a person's plain SSH key** signs the PAE as `ssh-keygen -Y
   sign` does, in the namespace `timber-claim`. `sig` decodes to the armored text that
-  begins `-----BEGIN SSH SIGNATURE-----`. sluice signs a check's result so, in
+  begins `-----BEGIN SSH SIGNATURE-----`, the `.sig` file byte for byte: one
+  with Windows line ends is refused. sluice signs a check's result so, in
   the namespace `sluice-run`.
 - **A key in AWS KMS** signs with ECDSA on P-256 over the SHA-256 of the PAE.
   `sig` decodes to the signature's DER bytes, with no text around them. KMS does not

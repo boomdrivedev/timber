@@ -9,7 +9,7 @@
 //! binary's host key profile signs, and calls this half for `verify`,
 //! `listing_of` and `reads`.
 
-use ssh_key::{HashAlg, PublicKey, SshSig};
+use ssh_key::{HashAlg, LineEnding, PublicKey, SshSig};
 use timber_seams::{
     Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, SignedAs, Signer,
     SignerId, Source, Why,
@@ -183,12 +183,17 @@ impl Signer for HostKey {
 }
 
 /// One of an envelope's signatures, read as an SSH signature in
-/// `namespace`, or the words saying why it is none.
+/// `namespace`, or the words saying why it is none. It is the text of the
+/// `.sig` file byte for byte as `ssh-keygen` writes it: with other ends of its
+/// lines it would be another envelope of the same act.
 fn read_sig(held: &Signature, namespace: &str) -> Result<SshSig, String> {
-    let sig = std::str::from_utf8(&held.sig)
+    let (pem, sig) = std::str::from_utf8(&held.sig)
         .ok()
-        .and_then(|pem| SshSig::from_pem(pem).ok())
+        .and_then(|pem| Some((pem, SshSig::from_pem(pem).ok()?)))
         .ok_or_else(|| "the signature is not an SSH signature".to_string())?;
+    if sig.to_pem(LineEnding::LF).ok().as_deref() != Some(pem) {
+        return Err("the signature is not the text of a .sig file as ssh-keygen writes it".into());
+    }
     if sig.namespace() != namespace {
         return Err(format!(
             "the signature was made in the signing name {}, not {namespace}",
