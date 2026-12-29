@@ -109,6 +109,36 @@ fn a_push_after_a_landing_takes_the_builds_that_its_results_give() {
     }
 }
 
+/// A landing with no result is refused where its merge queue is too old for
+/// timber, saying which one it takes; a landing that records no verdict by its
+/// nature is a push with no entry.
+#[test]
+fn a_push_after_an_older_sluices_landing_says_which_sluice_it_needs() {
+    let world = World::new();
+    let ask = PushAsk {
+        branch: world.main.clone(),
+        revision: world.head.clone(),
+        at: CHECKOUT.into(),
+    };
+    let left = vec![left("b7e1", "test", Outcome::Pass)];
+    world.fakes.build.left_in(CHECKOUT, left);
+    assert_eq!(push(&world.fakes.seams(), &ask).unwrap().entries, []);
+
+    world.fakes.landing.older(&world.head);
+    match push(&world.fakes.seams(), &ask) {
+        Err(not @ SeamError::Refused(_)) => {
+            let words = not.to_string();
+            let needs = "timber needs a sluice later than 0.150.1";
+            assert!(words.contains(needs), "{words}");
+            assert!(words.contains(world.head.as_str()), "{words}");
+        }
+        other => panic!("answered {other:?}"),
+    }
+    let writes = world.fakes.store.calls();
+    let puts = writes.iter().filter(|c| c.op == StoreOp::PutBytes);
+    assert_eq!(puts.count(), 0);
+}
+
 /// A folder of a run's files, each a name and its bytes.
 fn folder(files: &[(&str, &str)]) -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();

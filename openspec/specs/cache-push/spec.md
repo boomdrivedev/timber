@@ -50,6 +50,23 @@ written (77).
 - **WHEN** the push is asked for a revision its branch has not landed
 - **THEN** it is refused naming the branch and the revision, and the store and every projection are asked nothing
 
+### Requirement: A push after an older sluice's landing says which sluice it needs
+
+Where a landing has no verdict because an older sluice made it, the push
+SHALL be refused naming the landing and the sluice that timber needs, and
+SHALL write nothing. It SHALL NOT answer with no entry, which reads as a push
+that is done (`absent-refused-and-unreadable-are-three-answers`).
+
+#### Scenario: An older sluice's landing with no result
+
+- **WHEN** the landing commit has no `Sluice-Signed-Result` line, no verdict of it can be read, and the push is asked for it
+- **THEN** it is refused saying that timber needs a sluice later than 0.150.1, and the store is asked to put nothing
+
+#### Scenario: A landing that records no verdict
+
+- **WHEN** the landing is a plain branch's, and the push is asked for it
+- **THEN** the push answers no entry, and is no refusal
+
 ### Requirement: Each build identity is answered on its own
 
 The push SHALL answer each build identity it is asked on its own:

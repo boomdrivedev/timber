@@ -1341,6 +1341,22 @@ landing gives no result.
 - **WHEN** the landing says that it has no result, and the policy lists no signer of results
 - **THEN** the build makes each output, and the version is published
 
+### Requirement: A publish of an older sluice's landing says which sluice it needs
+
+Where a landing has no verdict because an older sluice made it, a publish
+that is refused for an output with no result, or whose build cannot be asked
+to make one, SHALL say beside its own reason which sluice timber needs.
+
+#### Scenario: Results are signed
+
+- **WHEN** an older sluice made the landing, no verdict of it can be read, and the policy lists a signer of results
+- **THEN** the publish is refused naming the output unchecked, and says that timber needs a sluice later than 0.150.1
+
+#### Scenario: The build cannot be asked
+
+- **WHEN** an older sluice made the landing, no verdict of it can be read, the policy lists no signer of results, and `moon` is not there
+- **THEN** the publish is unreadable in the build's words, and says beside them that timber needs a sluice later than 0.150.1
+
 ### Requirement: A checked output ships the bytes that its checks passed
 
 A publish SHALL judge every checked output of a component before it

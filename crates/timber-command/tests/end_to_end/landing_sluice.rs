@@ -1186,6 +1186,33 @@ fn a_landing_with_no_line_names_the_earlier_one_that_has_one() {
     }
 }
 
+/// Only a landing commit with no line and no verdict is an older sluice's: one
+/// with a verdict is read by it, one that says `none` has no result, and an
+/// owner's commit is no landing.
+#[test]
+fn a_landing_with_no_line_and_no_verdict_is_an_older_sluices() {
+    let rig = SluiceRig::new();
+    let lacking = |revision: &Revision| {
+        let answered = rig.landing.verdicts_of(revision).unwrap();
+        answered.lacking.map(|not| not.to_string())
+    };
+    let old = rig.recorder.land(1, true);
+    let revision = Revision::new(&old.commits[0]);
+    let said = lacking(&revision).expect("the landing's sluice is older");
+    assert!(said.contains(revision.as_str()), "{said}");
+    assert!(said.contains("a sluice later than 0.150.1"), "{said}");
+
+    let results = [Ran::new("app:test", &"a".repeat(64), "pass")];
+    rig.recorder
+        .record("box", &old.combination, SYSTEM, &results);
+    assert_eq!(lacking(&revision), None);
+    let none = rig.recorder.land_with(&["none"]);
+    let owners = rig.recorder.owners_push();
+    for revision in [none, owners] {
+        assert_eq!(lacking(&Revision::new(revision)), None);
+    }
+}
+
 #[test]
 fn the_command_names_the_branch_unless_it_is_the_default_one() {
     let rig = SluiceRig::new();

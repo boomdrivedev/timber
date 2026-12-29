@@ -660,12 +660,38 @@ struct Read {
     /// Whether the landing commit names a signed result of any check.
     names_results: bool,
     unread: Vec<UnreadRecord>,
+    /// Why the landing gives no result, where the merge queue that made it is
+    /// too old for its results to be read.
+    lacking: Option<SeamError>,
 }
 
 impl Read {
-    /// Each record of the landing's own that could not be read, as a refusal
-    /// where no pass counts names it; none where each was read.
+    /// Why no pass counts, beside a refusal that says so: the merge queue too
+    /// old for its results to be read, and each record of the landing's own
+    /// that could not be; none where each was read.
     fn unread(&self) -> Option<String> {
+        let lacking = self.lacking.as_ref().map(|not| not.to_string());
+        let words: Vec<String> = lacking.into_iter().chain(self.records()).collect();
+        (!words.is_empty()).then(|| words.join("; "))
+    }
+
+    /// `not`, the build's own answer, with why it was asked to make what the
+    /// landing gives no result of, where an older merge queue is why.
+    fn asked_for(&self, mut not: SeamError) -> SeamError {
+        let said = match &mut not {
+            SeamError::Refused(refused) => &mut refused.said,
+            SeamError::Unreadable(unreadable) => &mut unreadable.said,
+            SeamError::Absent(_) => return not,
+        };
+        if let Some(lacking) = &self.lacking {
+            let words = said.take().into_iter().chain([lacking.to_string()]);
+            *said = Some(words.collect::<Vec<_>>().join("; "));
+        }
+        not
+    }
+
+    /// Each record of the landing's own that could not be read.
+    fn records(&self) -> Option<String> {
         let words: Vec<String> = self
             .unread
             .iter()
@@ -794,6 +820,7 @@ impl<'a> Run<'a> {
             Ok(Read {
                 verdicts: recorded.verdicts,
                 unread: recorded.unread,
+                lacking: recorded.lacking,
                 ..Read::default()
             })
         });
@@ -931,7 +958,8 @@ impl<'a> Run<'a> {
     ) -> SeamResult<Vec<Judged<'a>>> {
         let (build, revision) = (&self.seams.build, self.landed.revision());
         let handed: Vec<OutputTask> = outputs.iter().map(|(h, _, _)| h.clone()).collect();
-        build.ensure(revision, &handed)?;
+        let ensured = build.ensure(revision, &handed);
+        ensured.map_err(|not| read.asked_for(not))?;
         let mut judged = Vec::new();
         for (handed, ecosystem, projection) in outputs {
             let report = build.report(revision, &handed)?;

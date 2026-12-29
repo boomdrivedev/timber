@@ -100,6 +100,7 @@ pub struct LandingState {
     dates: BTreeMap<Revision, Option<u64>>,
     unread: BTreeMap<Revision, Vec<UnreadLine>>,
     reached: BTreeSet<Revision>,
+    older: BTreeSet<Revision>,
     lacks: Option<String>,
     asks: BTreeMap<Check, AskState>,
     refuses: Option<(NoAsk, Option<String>)>,
@@ -252,6 +253,12 @@ impl FakeLanding {
         self.state().dates.insert(revision.clone(), Some(at));
     }
 
+    /// A merge queue too old for timber to read its results made `revision`'s
+    /// landing, so its verdicts, where it has none, say so.
+    pub fn older(&self, revision: &Revision) {
+        self.state().older.insert(revision.clone());
+    }
+
     /// `revision`'s landing commit has a date that cannot be read.
     pub fn undated(&self, revision: &Revision) {
         self.state().dates.insert(revision.clone(), None);
@@ -368,13 +375,19 @@ impl Landing for FakeLanding {
         let given = json!({ "revision": revision });
         let what = format!("the verdicts of {revision}");
         self.ask(LandingOp::VerdictsOf, given, what.clone(), |s, source| {
+            let older = s.older.contains(revision);
             let ((verdicts, unread), read) = s.read(LandingOp::VerdictsOf, source, what, |h| {
                 let unread = h.unread.get(revision).cloned().unwrap_or_default();
                 (h.verdicts(revision), unread)
             })?;
+            let lacking = (verdicts.is_empty() && older).then(|| {
+                let landing = revision.clone();
+                SeamError::refused(source, Why::OlderSluice { landing }, None)
+            });
             Ok(Verdicts {
                 verdicts,
                 unread,
+                lacking,
                 read,
             })
         })
@@ -466,6 +479,7 @@ impl Landing for FakeLanding {
             Ok(Verdicts {
                 verdicts,
                 unread,
+                lacking: None,
                 read,
             })
         })

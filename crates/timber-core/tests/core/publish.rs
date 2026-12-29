@@ -875,6 +875,32 @@ fn a_publish_builds_nothing_where_the_policy_lists_a_signer_of_results() {
     }
 }
 
+/// The sluice to take is named beside the refusal where results are signed,
+/// and beside the build's own failure where none are.
+#[test]
+fn a_publish_of_an_older_sluices_landing_says_which_sluice_it_needs() {
+    let needs = "timber needs a sluice later than 0.150.1";
+    let world = World::new();
+    world.fakes.landing.older(&world.head);
+    world.fakes.policy.signers(&a_signer_of_results());
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!(r.why, unchecked("lib-pack", &[]));
+    let said = r.said.unwrap();
+    assert!(said.contains(needs), "{said}");
+
+    let world = World::new();
+    world.fakes.landing.older(&world.head);
+    let fault = Fault::Unreadable("no moon".into());
+    let build = &world.fakes.build;
+    build.fault(BuildOp::Ensure, fault, Times::UntilHealed);
+    let Err(SeamError::Unreadable(u)) = world.publish_one(&world.ask_for("lib")) else {
+        panic!("a build that cannot be asked made the outputs")
+    };
+    let said = u.said.unwrap();
+    assert!(said.starts_with("no moon; "), "{said}");
+    assert!(said.contains(needs), "{said}");
+}
+
 /// The landing's own policy says the other thing each time.
 #[test]
 fn an_output_with_no_result_is_judged_by_the_policy_before_the_landing() {

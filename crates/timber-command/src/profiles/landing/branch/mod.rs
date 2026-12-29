@@ -216,6 +216,7 @@ impl PlainBranch {
             Some(_) => Ok(Verdicts {
                 verdicts: vec![],
                 unread: vec![],
+                lacking: None,
                 read,
             }),
             None => Err(SeamError::absent(

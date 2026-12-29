@@ -785,6 +785,24 @@ SHALL print each, once, beside its answer and never within an answer in JSON.
 - **WHEN** a result was replayed, and a file that is no record is under another commit
 - **THEN** verdicts-of answers the pass that ran and nothing unread, and the command names the file
 
+### Requirement: A landing with no line and no verdict is an older sluice's
+
+A sluice that signs results in timber's form writes a `Sluice-Signed-Result`
+line on each landing commit, `none` among them. Where a landing commit has no
+such line and verdicts-of finds no verdict, it SHALL say beside the empty
+answer that an older sluice made the landing, naming it and the sluice that
+timber needs. It SHALL say so of no other commit.
+
+#### Scenario: No line and no verdict
+
+- **WHEN** a landing commit has no `Sluice-Signed-Result` line, and no record of its combination can be read
+- **THEN** verdicts-of answers no verdict, and that timber needs a sluice later than 0.150.1
+
+#### Scenario: A landing that says none
+
+- **WHEN** a landing commit says `none`, or has no line and a signed record that can be read, or an owner pushed the commit
+- **THEN** verdicts-of says nothing of an older sluice
+
 ### Requirement: A signer's ref that points at no commit is a record that cannot be read
 
 A signer's ref that points at a file, a folder or a tag of one holds no commit

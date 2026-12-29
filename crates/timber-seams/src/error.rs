@@ -720,6 +720,11 @@ pub enum Why {
         landing: Revision,
         earlier: Revision,
     },
+    /// `landing` and every landing of the branch before it say nothing of
+    /// signed results, and no verdict of it can be read, so an older merge
+    /// queue made it
+    /// (absent-refused-and-unreadable-are-three-answers).
+    OlderSluice { landing: Revision },
     /// `landing` landed in one push with entries after it, whose last, `later`
     /// where the repository holds it, names the results of the whole push
     /// (absent-refused-and-unreadable-are-three-answers).
@@ -1491,6 +1496,12 @@ impl fmt::Display for Why {
                 f,
                 "the landing {landing} says nothing of signed results, and the earlier landing \
                  {earlier} does: an older sluice made {landing}"
+            ),
+            Why::OlderSluice { landing } => write!(
+                f,
+                "the landing {landing} gives no result that timber can read: an older sluice \
+                 made it. timber needs a sluice later than 0.150.1, whose landing commits have a \
+                 `Sluice-Signed-Result` line"
             ),
             Why::LaterEntry { landing, later } => {
                 write!(

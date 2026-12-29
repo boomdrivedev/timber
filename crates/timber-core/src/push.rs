@@ -290,7 +290,10 @@ fn keep(store: &dyn Store, file: &Path, name: impl Fn(&Digest) -> Name) -> SeamR
 /// (`a-host-pushes-only-the-cache-entries-of-its-own-tasks`). A build
 /// identity named only by verdicts that did not pass is not written: an
 /// entry carries no outcome. One build identity's answer never stops the
-/// next; a `left` that cannot be read is the whole answer.
+/// next; a `left` that cannot be read is the whole answer. So is a landing
+/// whose merge queue is too old for its results to be read: an answer with no
+/// entry would read as a push that is done
+/// (absent-refused-and-unreadable-are-three-answers).
 pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<(BuildId, Check)> = Vec::new();
@@ -305,7 +308,11 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
                 .collect()
         }
         LandedResults::Before => {
-            let verdicts = seams.landing.verdicts_of(at.1)?.verdicts.into_iter();
+            let recorded = seams.landing.verdicts_of(at.1)?;
+            if let Some(lacking) = recorded.lacking {
+                return Err(lacking);
+            }
+            let verdicts = recorded.verdicts.into_iter();
             verdicts
                 .filter(|verdict| verdict.outcome == Outcome::Pass)
                 .map(|verdict| (verdict.build, verdict.check))

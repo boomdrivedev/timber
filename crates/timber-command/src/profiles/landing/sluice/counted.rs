@@ -382,6 +382,7 @@ fn a_record_that_cannot_be_read_leaves_a_check_that_names_its_signer_unreadable(
         let answered = Verdicts {
             verdicts: passes.clone(),
             unread: vec![record.clone()],
+            lacking: None,
             read: Read::Source,
         };
         let standing = standing(&world, &studio, answered, counted);
@@ -1033,6 +1034,7 @@ fn stands(world: &FakeWorld, studio: &Computer, results: Vec<Verdict>) -> Standi
     let answered = Verdicts {
         verdicts: results,
         unread: vec![],
+        lacking: None,
         read: Read::Source,
     };
     standing(world, studio, answered, &[]).unwrap()

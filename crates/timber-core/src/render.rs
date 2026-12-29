@@ -118,7 +118,7 @@ use timber_seams::{
     SeamError, SeamResult, Seams, SignerId, Source, Store, UnknownKey, Upstream, Version, Why,
 };
 
-use crate::cache::not_taken_json;
+use crate::cache::{lacking_json, not_taken_json};
 use crate::check::{self, channel_of, Signed};
 use crate::names;
 use crate::publisher::Publisher;
@@ -2240,6 +2240,9 @@ pub struct CheckoutSynced {
     pub revision: Revision,
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
     pub not_taken: Vec<(Check, SeamError)>,
+    /// Why the landing gives no result, as [`Synced`](crate::Synced) says it:
+    /// it stops no layout.
+    pub lacking: Option<SeamError>,
     pub layouts: Vec<(Ecosystem, SeamResult<Refresh>)>,
     pub served: BTreeMap<Ecosystem, SeamResult<String>>,
     /// Each key that timber does not know and that the policy of an
@@ -2286,6 +2289,9 @@ impl Serialize for CheckoutSynced {
         });
         if !self.not_taken.is_empty() {
             value["not_taken"] = not_taken_json(&self.not_taken);
+        }
+        if let Some(lacking) = &self.lacking {
+            value["lacking"] = lacking_json(lacking);
         }
         if !self.unknown_keys.is_empty() {
             value["unknown_keys"] = json!(self.unknown_keys);
@@ -2471,6 +2477,7 @@ pub fn sync_checkout(
         revision: synced.revision,
         entries: synced.entries,
         not_taken: synced.not_taken,
+        lacking: synced.lacking,
         layouts,
         served,
         unknown_keys,

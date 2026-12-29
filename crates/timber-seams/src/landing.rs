@@ -88,6 +88,13 @@ pub struct Verdicts {
     /// (absent-refused-and-unreadable-are-three-answers).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<UnreadRecord>,
+    /// Why there is no verdict, where the program that made the landing is too
+    /// old for its results to be read, naming the one it takes: a push is
+    /// refused with it, and a sync and a publish say it. None where there is a
+    /// verdict, and where the landing records none by its nature
+    /// (absent-refused-and-unreadable-are-three-answers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lacking: Option<SeamError>,
     pub read: Read,
 }
 

@@ -453,6 +453,30 @@ fn a_sync_of_a_landing_that_says_nothing_after_one_that_does_is_refused() {
     }
 }
 
+#[test]
+fn a_sync_of_an_older_sluices_landing_says_why_it_has_no_entry() {
+    let fakes = landed_with(&[], &["b7e1"]);
+    assert_eq!(synced(&fakes).lacking, None);
+    fakes.landing.older(&landed());
+    let answer = synced(&fakes);
+    assert_eq!(answer.entries, []);
+    let landing = landed();
+    assert!(
+        matches!(&answer.lacking, Some(SeamError::Refused(r))
+            if r.why == Why::OlderSluice { landing }),
+        "{answer:?}"
+    );
+    let json = serde_json::to_value(&answer).unwrap();
+    let why = &json["lacking"]["error"]["why"];
+    assert_eq!(why["older_sluice"]["landing"], json!(landed()), "{json}");
+
+    fakes
+        .landing
+        .verdict(&landed(), verdict("b7e1", Outcome::Pass));
+    let answer = synced(&fakes);
+    assert_eq!((answer.entries.len(), answer.lacking), (1, None));
+}
+
 // Requirement: A computer's pass gives the digests of the files a publish
 // takes
 

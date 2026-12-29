@@ -64,7 +64,7 @@ use std::path::PathBuf;
 use timber_seams::{
     AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, Newest, NoAsk, Read,
     RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord,
-    Verdict, Verdicts,
+    Verdict, Verdicts, Why,
 };
 
 use super::copy::{self, Refs, HEADS};
@@ -354,13 +354,20 @@ impl Landing for Sluice {
     /// on the remote, of the combination the revision's `Sluice-Tested`
     /// trailer names. With no remote bound, sluice signed nothing, and a
     /// revision no trailer names was landed on no verdict: both answer
-    /// an empty set.
+    /// an empty set. Where the set is empty and an older sluice made the
+    /// landing, the answer says so.
     fn verdicts_of(&self, revision: &Revision) -> SeamResult<Verdicts> {
         let opened = self.open(None)?;
         let (verdicts, unread) = self.verdicts_over(&opened, revision)?;
+        let lacking = if verdicts.is_empty() {
+            self.by_an_older_sluice(revision)?
+        } else {
+            None
+        };
         Ok(Verdicts {
             verdicts,
             unread,
+            lacking,
             read: opened.read,
         })
     }
@@ -423,9 +430,7 @@ impl Landing for Sluice {
         of: Option<&BTreeSet<Check>>,
     ) -> SeamResult<LandedResults> {
         let id = self.held_commit(revision)?;
-        let format = commit::format();
-        let ran = self.git(&["log", "-1", "--no-show-signature", &format, &id], &[0])?;
-        let commit = Commit::of(&id, &String::from_utf8_lossy(&ran.stdout));
+        let commit = self.read_commit(&id)?;
         match commit.results(of) {
             Some(Ok(LandedResults::LaterEntry { .. })) => {
                 let later = self.last_of_its_push(&id)?;
@@ -485,6 +490,7 @@ impl Landing for Sluice {
         Ok(Verdicts {
             verdicts,
             unread,
+            lacking: None,
             read: opened.read,
         })
     }
@@ -592,6 +598,28 @@ impl Sluice {
         };
         let commit = self.held_commit(revision)?;
         self.recorded(opened, remote, &commit)
+    }
+
+    /// The commit `id` by its parents and its trailers.
+    fn read_commit(&self, id: &str) -> SeamResult<Commit> {
+        let format = commit::format();
+        let ran = self.git(&["log", "-1", "--no-show-signature", &format, id], &[0])?;
+        Ok(Commit::of(id, &String::from_utf8_lossy(&ran.stdout)))
+    }
+
+    /// That an older sluice made `revision`, where it is a landing commit with
+    /// no `Sluice-Signed-Result` line: a sluice that writes them writes one on
+    /// each landing, `none` among them.
+    fn by_an_older_sluice(&self, revision: &Revision) -> SeamResult<Option<SeamError>> {
+        let Some(id) = self.commit(revision.as_str())? else {
+            return Ok(None);
+        };
+        let commit = self.read_commit(&id)?;
+        let older = commit.is_a_landing() && commit.signed_results.is_empty();
+        Ok(older.then(|| {
+            let landing = revision.clone();
+            SeamError::refused(self.source(), Why::OlderSluice { landing }, None)
+        }))
     }
 
     /// The full id of the commit `revision` names, absent naming it where
