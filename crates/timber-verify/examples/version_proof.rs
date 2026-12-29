@@ -1,5 +1,7 @@
 //! Writes the example of a version's proof that the site's guide to targets
-//! shows and of its cases, and one record of each kind and one error, as the test program `verify` holds its kept files to.
+//! shows and of its cases, and one record of each kind, as it is signed and
+//! opened, and one error, as the test program `verify` holds its kept files
+//! to.
 
 use std::path::Path;
 

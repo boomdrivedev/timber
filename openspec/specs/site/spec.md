@@ -324,6 +324,25 @@ place on that page.
 - **WHEN** a reader of a build record opens `https://timber.dev/build/output/v1`
 - **THEN** the site leads to what an output's build record holds
 
+### Requirement: Each example of a record is given as it is signed and opened
+
+The site SHALL give, for each kind of record that timber reads, two files
+under `/examples/forms/`: `<kind>.json`, the envelope's own bytes as its
+signer wrote them, and `<kind>.opened.json`, the same envelope with its
+payload and its signatures decoded. The page that says what each claim holds
+SHALL link both, and SHALL say which one a DSSE library opens and which one
+is for reading alone.
+
+#### Scenario: A record copied from the site
+
+- **WHEN** a public DSSE library reads the bytes of `/examples/forms/promotion.json`
+- **THEN** it opens the envelope, and gives the payload that `/examples/forms/promotion.opened.json` shows
+
+#### Scenario: A run of the merge queue's checks
+
+- **WHEN** the subjects of `/examples/forms/run.opened.json` are read
+- **THEN** each check's digest is 64 hex digits, as sluice writes a check's key
+
 ### Requirement: The reference page lists each kind of error and each exit code
 
 The site SHALL hold the page `/reference/errors/`, titled `Errors and exit

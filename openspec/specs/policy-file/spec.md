@@ -2503,7 +2503,10 @@ adapter that reads it.
 
 The words SHALL name the closest key of the same table where one is close.
 Where none is, they SHALL name every key that the table holds. A key that
-timber reads only to refuse SHALL never be named as one to write.
+timber reads only to refuse SHALL never be named as one to write. A key's
+former name is a key that timber does not know, and the same words say what
+to write in its place
+(`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`).
 
 #### Scenario: A close key
 

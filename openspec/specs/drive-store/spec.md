@@ -51,6 +51,17 @@ is refused whole on the host before the store takes it
 - **WHEN** the events timber speaks are read beside the events of the generated Rust
 - **THEN** they are the same
 
+### Requirement: The store reads each event in its newest form alone
+
+timber SHALL read an event in the form of the pinned schema set alone, and
+SHALL refuse an event of any other form as one that the set does not hold
+(`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`).
+
+#### Scenario: An event in an older form
+
+- **WHEN** an event of a version that the pinned set does not hold is read
+- **THEN** it is refused as any event that the set does not hold, and nothing says which form it had before
+
 ### Requirement: A command's drive is the one it names, else local
 
 A command SHALL take its drive from `--drive`, else `TIMBER_DRIVE`, else

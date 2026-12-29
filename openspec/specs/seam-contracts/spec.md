@@ -3600,7 +3600,9 @@ that digest SHALL be refused naming both digests
 ### Requirement: An envelope is read in DSSE's own form alone
 
 timber SHALL read one form wherever it reads an envelope, a key's and a
-workflow's alike, and SHALL pass over a member that it does not know.
+workflow's alike
+(`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`),
+and SHALL pass over a member that it does not know.
 `material` SHALL hold Sigstore's verification material alone.
 
 #### Scenario: An envelope in another form

@@ -44,9 +44,10 @@ fn proof_example_is_the_one_made_here() {
     assert_eq!(held, files.len() + made::BY_WORKFLOW.len());
 }
 
-/// One record of each kind and one error, each kept as it is made here; and
-/// each record of a type of its own, but a run of checks and a test, which are
-/// of one.
+/// One record of each kind and one error, each kept as it is made here. A
+/// public library opens each record from its file's bytes as they are, and
+/// gives the payload that the file beside it shows opened. Each record is of a
+/// type of its own, but a run of checks and a test, which are of one.
 #[test]
 fn forms_are_the_ones_made_here() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(made::FORMS);
@@ -55,9 +56,22 @@ fn forms_are_the_ones_made_here() {
     for (file, bytes) in &files {
         let held = std::fs::read(folder.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
         assert!(held == *bytes, "{file} is not as it is made");
-        let form: Value = serde_json::from_slice(bytes).unwrap();
-        if let Some(named) = form["payload"]["predicateType"].as_str() {
-            types.insert(named.to_string());
+        let Some(kind) = file.strip_suffix(".opened.json") else {
+            continue;
+        };
+        let shown: Value = serde_json::from_slice(bytes).unwrap();
+        let signed = std::fs::read(folder.join(format!("{kind}.json"))).unwrap();
+        let signed: DsseEnvelope = serde_json::from_slice(&signed).unwrap();
+        assert_eq!(signed.payload_type, IN_TOTO, "{kind}");
+        let payload: Value = serde_json::from_slice(signed.payload.as_bytes()).unwrap();
+        assert_eq!(shown["payload"], payload, "{kind}");
+        types.insert(payload["predicateType"].as_str().unwrap().to_string());
+        // sluice names a check by its key, the hex digits of a SHA-256.
+        if kind == "run" {
+            for check in payload["subject"].as_array().unwrap() {
+                let key = check["digest"]["sha256"].as_str().unwrap();
+                assert!(Digest::parse(&format!("sha256:{key}")).is_ok(), "{key}");
+            }
         }
     }
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), files.len());

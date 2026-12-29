@@ -50,6 +50,30 @@ it is a hint. What counts is the key that made the signature, and that the
 An envelope's digest is the SHA-256 of its bytes as they were written. A claim
 that names another names it by that digest, so keep the bytes that you read.
 
+### An example of each kind
+
+Each claim here is in two files. The signed one is the envelope byte for byte as
+its signer writes it, and a DSSE library opens it. The opened one is for reading
+alone: its payload and its signatures stand as what their base64 holds, so no
+library opens it and no signature verifies over it.
+
+| kind | signed | opened, for reading |
+|---|---|---|
+| `provenance` | <a href="/examples/forms/provenance.json" download>`provenance.json`</a> | <a href="/examples/forms/provenance.opened.json" download>`provenance.opened.json`</a> |
+| `link` | <a href="/examples/forms/link.json" download>`link.json`</a> | <a href="/examples/forms/link.opened.json" download>`link.opened.json`</a> |
+| `test` | <a href="/examples/forms/test.json" download>`test.json`</a> | <a href="/examples/forms/test.opened.json" download>`test.opened.json`</a> |
+| `rebuild` | <a href="/examples/forms/rebuild.json" download>`rebuild.json`</a> | <a href="/examples/forms/rebuild.opened.json" download>`rebuild.opened.json`</a> |
+| `promotion` | <a href="/examples/forms/promotion.json" download>`promotion.json`</a> | <a href="/examples/forms/promotion.opened.json" download>`promotion.opened.json`</a> |
+| `report` | <a href="/examples/forms/report.json" download>`report.json`</a> | <a href="/examples/forms/report.opened.json" download>`report.opened.json`</a> |
+| `layout_policy` | <a href="/examples/forms/layout_policy.json" download>`layout_policy.json`</a> | <a href="/examples/forms/layout_policy.opened.json" download>`layout_policy.opened.json`</a> |
+| `policy_change` | <a href="/examples/forms/policy_change.json" download>`policy_change.json`</a> | <a href="/examples/forms/policy_change.opened.json" download>`policy_change.opened.json`</a> |
+| `policy_landing` | <a href="/examples/forms/policy_landing.json" download>`policy_landing.json`</a> | <a href="/examples/forms/policy_landing.opened.json" download>`policy_landing.opened.json`</a> |
+| `fetch` | <a href="/examples/forms/fetch.json" download>`fetch.json`</a> | <a href="/examples/forms/fetch.opened.json" download>`fetch.opened.json`</a> |
+| [a run of the merge queue's checks](#a-run-of-the-merge-queues-checks) | <a href="/examples/forms/run.json" download>`run.json`</a> | <a href="/examples/forms/run.opened.json" download>`run.opened.json`</a> |
+
+The keys of these examples are made for them, and anyone can make their private
+halves, so trust none of them.
+
 ## The predicate
 
 Each example below is the `predicate` of a claim as timber writes it. A

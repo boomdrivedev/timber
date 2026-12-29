@@ -16,7 +16,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use ssh_key::private::Ed25519Keypair;
 use ssh_key::{HashAlg, LineEnding, PrivateKey};
-use timber_fakes::form::ran;
+use timber_fakes::form::{self, ran};
 use timber_seams::catalogue::{self, Rebuild};
 use timber_seams::proof::Bytes;
 use timber_seams::{
@@ -36,8 +36,9 @@ use timber_verify::reports::Reported;
 /// this crate's.
 pub const KEPT: &str = "../../site/public/examples/version-proof";
 
-/// The folder of one record of each kind that timber reads, and of one error,
-/// seen from this crate's.
+/// The folder of one record of each kind that timber reads, each as it is
+/// signed and opened for a person to read, and of one error, seen from this
+/// crate's.
 #[allow(dead_code)]
 pub const FORMS: &str = "../../site/public/examples/forms";
 
@@ -164,12 +165,20 @@ struct Holds<'a> {
     whole: bool,
 }
 
+/// The key of a check whose inputs `named` tells apart, as sluice writes one:
+/// the 64 hex digits of a SHA-256.
+fn key_of(named: &str) -> String {
+    Digest::of(format!("the inputs of {named}").as_bytes())
+        .hex()
+        .to_string()
+}
+
 /// The `nth` version of `shop`, 1.0.0 the first, published with what `holds`
 /// says.
 fn published(nth: usize, holds: &Holds<'_>) -> Published {
     let version = &format!("1.{nth}.0");
     let revision = Revision::new(COMMITS[nth]);
-    let build = BuildId::new(Digest::of(format!("the inputs of {version}").as_bytes()).hex());
+    let build = BuildId::new(key_of(version));
     let result = QUEUE.signs(ran(
         revision.as_str(),
         build.as_str(),
@@ -640,8 +649,9 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
 }
 
 /// Each file of [`FORMS`] with its bytes: a record of each kind by the name of
-/// its kind, its envelope opened for a person to read, and an error as every
-/// command answers it. Each is of `acme/shop`, made by the code that timber
+/// its kind, `<kind>.json` its envelope's own bytes and `<kind>.opened.json`
+/// the same opened for a person to read, and an error as every command
+/// answers it. Each is of `acme/shop`, made by the code that timber
 /// makes one with.
 #[allow(dead_code)]
 pub fn forms() -> Vec<(String, Vec<u8>)> {
@@ -663,11 +673,13 @@ pub fn forms() -> Vec<(String, Vec<u8>)> {
     };
     let file = Claim::from_envelope(provenance).unwrap().subject;
 
-    let run = QUEUE.signs(ran(
-        revision.as_str(),
-        "the inputs of 1.1.0",
-        &[("shop:test", Outcome::Pass), ("shop:lint", Outcome::Fail)],
-    ));
+    let results = [
+        ("shop:test", key_of("1.1.0"), Outcome::Pass),
+        ("shop:lint", key_of("shop:lint at 1.1.0"), Outcome::Fail),
+    ]
+    .map(|(check, key, outcome)| json!({ "check": check, "key": key, "outcome": outcome }));
+    let run = form::run(revision.as_str(), "x86_64-linux", &results);
+    let run = QUEUE.signs(serde_json::to_vec(&run).unwrap());
     let rebuild = signed(Claim {
         subject: file,
         kind: ClaimKind::Rebuild,
@@ -777,9 +789,12 @@ pub fn forms() -> Vec<(String, Vec<u8>)> {
     ];
     let mut files: Vec<(String, Vec<u8>)> = records
         .iter()
-        .map(|(kind, envelope)| {
+        .flat_map(|(kind, envelope)| {
             let read = entries(std::slice::from_ref(envelope));
-            (format!("{kind}.json"), pretty(&read[0]))
+            [
+                (format!("{kind}.json"), envelope.written().to_vec()),
+                (format!("{kind}.opened.json"), pretty(&read[0])),
+            ]
         })
         .collect();
     let error = timber_seams::error::answer_json::<()>(&Err(refused));
