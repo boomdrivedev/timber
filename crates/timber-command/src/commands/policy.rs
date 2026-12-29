@@ -141,7 +141,7 @@ fn record(
 
 /// A signed policy recorded, as a person reads it: the revision and the
 /// policy's digest it is over, the member who signed it and each channel
-/// it counts for, how it stands beneath it, then each key that a policy it
+/// and each installation it counts for, how it stands beneath it, then each key that a policy it
 /// rests on was read without; or its refusal, naming who may sign each
 /// change that waits.
 fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result<()> {
@@ -156,6 +156,11 @@ fn held_text(out: &mut dyn Write, answer: &SeamResult<PolicyHeld>) -> io::Result
                 held.channels
                     .iter()
                     .map(ToString::to_string)
+                    .chain(
+                        held.installations
+                            .iter()
+                            .map(|installation| format!("the installation {installation}"))
+                    )
                     .collect::<Vec<_>>()
                     .join(", "),
                 held.stands

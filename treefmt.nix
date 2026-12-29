@@ -78,6 +78,9 @@
     # tests compare each with what it writes back, byte for byte
     # (timber-signs-only-what-its-own-party-observed).
     "crates/timber-command/src/profiles/landing/sluice/fixtures/**"
+    # The cloud's table of the changes of a policy that a reader takes and
+    # refuses, copied byte for byte.
+    "crates/timber-command/src/profiles/drive_store/drive/cases.json"
     # timber's events as `weir schema gen` writes them from the published
     # schema set the shell pins, laid
     # out by weir's own printer: rustfmt would lay them out again, and

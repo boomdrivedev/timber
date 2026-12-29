@@ -546,7 +546,8 @@ value as JSON, or the digest of a file that the policy names.
 The drive store SHALL write no waiting change with a null value. It SHALL
 answer the policies as unreadable where an event's change names both or
 neither of `channel` and `installation`, or has a line with neither `from`
-nor `to`. A null beside a value reads as left out.
+nor `to`, or a null one. It SHALL answer each case of the cloud's table
+`stores/timber/cases.json`, copied byte for byte, as the table says.
 
 #### Scenario: A change of both a channel and an installation
 
@@ -670,16 +671,21 @@ both ends check (`a-stores-schema-gives-only-limits-both-ends-check`).
 
 Each signed policy that the drive store holds SHALL be one
 `v1.PolicySigned` event of the repository, the branch, the landed revision,
-the policy's digest, each channel whose counted policy it moves, and its
-offer, null where a person signed with timber's command. It carries the envelope
-whole, as the member signed it, with its digest, so a verify checks its
-signature as it checks a move's. The signed policies SHALL be the
-`PolicySigned` events in their order.
+the policy's digest, each channel and each installation whose counted
+policy it moves, and its offer, null where a person signed with timber's
+command. It carries the envelope whole, as the member signed it, with its
+digest. The signed policies SHALL be the `PolicySigned` events in their
+order.
 
 #### Scenario: A signed policy's event
 
 - **WHEN** `chuck` signs the policy at revision `4f2a9c1` on `main`, and it is recorded
 - **THEN** the store holds one `v1.PolicySigned` event naming `4f2a9c1`, `main` and the policy's digest, whose envelope is byte for byte the one `chuck` signed
+
+#### Scenario: A signed policy that moves no installation
+
+- **WHEN** a signed policy that moves `stable` and no installation is recorded
+- **THEN** its `v1.PolicySigned` event holds `installations` empty
 
 ### Requirement: The signed policy event takes the promotion's permission
 
@@ -698,7 +704,7 @@ record the signed policy that decides who signs it.
 The store's tables SHALL keep one row of `signed_policies` for each
 `PolicySigned` event, by its sequence. The row names the repository, the
 branch, the revision, the policy's digest, the envelope's digest, the
-envelope and the channels, as the event holds them.
+envelope, the channels and the installations, as the event holds them.
 
 #### Scenario: Two signed policies of one repository
 

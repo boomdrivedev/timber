@@ -1062,6 +1062,7 @@ mod tests {
             policy: Digest::of(b"the policy file"),
             envelope: policy.clone(),
             channels: vec![],
+            installations: vec![],
         };
         drive_store.append(&beta, &promotion, None).unwrap();
         drive_store.record(&Record::SignedPolicy(signed)).unwrap();
@@ -1182,6 +1183,7 @@ mod tests {
                 }
             }),
             channels: vec![],
+            installations: vec![],
         }
     }
 

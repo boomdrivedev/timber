@@ -20,9 +20,9 @@ use crate::keys::Place;
 use crate::{
     AgentRules, AppliedBy, Approvers, Branch, BuildId, ChannelId, ChannelName, Check, Claim,
     ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName, Envelope,
-    Executor, IndexMeta, InstallationAddress, InstallationName, Name, PolicyChannels,
-    PromotionPolicy, Read, RepositoryName, Required, RequiredClaim, Revision, SeamResult, SignerId,
-    SoakTime, Source, Suite, Team, Version, NOTES,
+    Executor, IndexMeta, InstallationAddress, InstallationId, InstallationName, Name,
+    PolicyChannels, PromotionPolicy, Read, RepositoryName, Required, RequiredClaim, Revision,
+    SeamResult, SignerId, SoakTime, Source, Suite, Team, Version, NOTES,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -625,8 +625,8 @@ impl DeclaredPolicy {
 /// A member's signed policy as the drive store holds it: the branch whose
 /// landed revision it is of, that revision, the digest of the policy file
 /// there, which its claim is about, its envelope as the member signed
-/// it, and each channel whose counted policy it moves, in the order the
-/// policy answers them (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// it, and each channel and each installation whose counted policy it moves,
+/// in the order the policy answers them (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedPolicy {
     pub branch: Branch,
@@ -635,6 +635,7 @@ pub struct SignedPolicy {
     #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
     pub channels: Vec<ChannelId>,
+    pub installations: Vec<InstallationId>,
 }
 
 /// The signed policies the drive store holds, in the order recorded, and how

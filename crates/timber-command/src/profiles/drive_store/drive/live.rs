@@ -52,13 +52,13 @@ use timber_seams::{
     utc, utc_seconds, AccessTime, Act, ActRefused, AgentRules, AppliedBy, Branch, Chain, ChangeOf,
     ChannelId, ChannelName, Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy,
     Digest, Ecosystem, EcosystemName, Envelope, HeldReport, HeldReports, HeldSignedPolicies,
-    InstallationAddress, InstallationName, LineValues, NotesFrom, Placed, PolicyChannel,
-    PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish, PushRefusal, Read,
-    Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy, SignerId,
-    SoakTime, Source, StoreSync, Suite, SyncFailure, Team, Version, VersionNotes, VersionOutput,
-    WaitingChange, WaitingLine, Why,
+    InstallationAddress, InstallationId, InstallationName, LineValues, NotesFrom, Placed,
+    PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
+    PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
+    SignerId, SoakTime, Source, StoreSync, Suite, SyncFailure, Team, Version, VersionNotes,
+    VersionOutput, WaitingChange, WaitingLine, Why,
 };
-use timber_seams::{Taken, Took};
+use timber_seams::{Taken, Took, REPOSITORY_COMPONENT};
 use timber_verify::export::{self, chain_of, Document, TreeHash};
 use weir_resident::health::SyncHealth;
 use weir_resident::store::{DriveId, OpenStore};
@@ -611,6 +611,17 @@ impl<'a> LiveDriveStore<'a> {
                             channel: v1::Channel(moved.name.to_string()),
                         })
                         .collect(),
+                    installations: signed
+                        .installations
+                        .iter()
+                        .map(|moved| v1::PolicySignedInstallationsItem {
+                            component: v1::Component(moved.component.as_ref().map_or_else(
+                                || REPOSITORY_COMPONENT.to_string(),
+                                ToString::to_string,
+                            )),
+                            installation: v1::Installation(moved.name.to_string()),
+                        })
+                        .collect(),
                 })
             }
             Record::Policy(policy) => {
@@ -624,9 +635,7 @@ impl<'a> LiveDriveStore<'a> {
                         &what,
                     )?;
                     let held = match newest.first() {
-                        Some(row) => policy_of(row)
-                            .map_err(|said| self.unreadable(&what, said))?
-                            .declares_the_same(policy),
+                        Some(row) => self.policy_in(row, &what)?.declares_the_same(policy),
                         None => policy.declares_nothing(),
                     };
                     if held {
@@ -868,6 +877,39 @@ impl<'a> LiveDriveStore<'a> {
         })))
     }
 
+    /// The policy that `row` of `policies` holds. Where a change waits in
+    /// it, its event is read from the store's log, since a line's null is
+    /// told from a value left out there alone: the event's generated type
+    /// holds the two alike.
+    fn policy_in(&self, row: &Map<String, Value>, what: &str) -> SeamResult<DeclaredPolicy> {
+        let unreadable = |said: String| self.unreadable(what, said);
+        let policy = policy_of(row).map_err(unreadable)?;
+        if policy.waits.is_empty() {
+            return Ok(policy);
+        }
+        let seq = row
+            .get("seq")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| unreadable("a row holds no seq".into()))?;
+        let events = logged_as(
+            self.store,
+            EventQuery {
+                filter: Some(vec![<v1::Declared as livestore_schema::Event>::NAME.into()]),
+                batch_size: Some(usize::try_from(seq).unwrap_or(usize::MAX)),
+                ..EventQuery::default()
+            },
+        )
+        .map_err(unreadable)?;
+        let event = events
+            .iter()
+            .find(|event| event.number == seq)
+            .ok_or_else(|| unreadable(format!("the log holds no event {seq}")))?;
+        if holds_null_line(&event.args) {
+            return Err(unreadable(LINE_WITH_NULL.into()));
+        }
+        Ok(policy)
+    }
+
     /// Every policy held of the bound root, in the order recorded, each as
     /// recorded: absent where none is held, and unreadable with the sync's
     /// words where the store was never read from its source. A moved
@@ -884,7 +926,7 @@ impl<'a> LiveDriveStore<'a> {
                 what,
             )?
             .iter()
-            .map(|row| policy_of(row).map_err(|said| self.unreadable(what, said)))
+            .map(|row| self.policy_in(row, what))
             .collect::<SeamResult<Vec<DeclaredPolicy>>>()?;
         if held.is_empty() {
             return Err(SeamError::absent(&self.source(), "policies"));
@@ -1056,15 +1098,21 @@ impl<'a> LiveDriveStore<'a> {
 /// store's tree reads it; none that LiveStore keeps on the client alone. The
 /// words why they cannot be read otherwise, a number below 0 among them.
 pub(crate) fn logged(store: &OpenStore, last: u64) -> Result<Vec<export::Event>, String> {
+    logged_as(
+        store,
+        EventQuery {
+            batch_size: Some(usize::try_from(last).unwrap_or(usize::MAX)),
+            ..EventQuery::default()
+        },
+    )
+}
+
+/// The events of `store`'s log that `query` asks, as [`logged`] gives them.
+fn logged_as(store: &OpenStore, query: EventQuery) -> Result<Vec<export::Event>, String> {
     let log = store
         .log()
         .ok_or_else(|| format!("the store {} is shut", store.id()))?;
-    let events = log
-        .events(&EventQuery {
-            batch_size: Some(usize::try_from(last).unwrap_or(usize::MAX)),
-            ..EventQuery::default()
-        })
-        .map_err(|error| error.to_string())?;
+    let events = log.events(&query).map_err(|error| error.to_string())?;
     events
         .into_iter()
         .map(|event| {
@@ -1495,10 +1543,23 @@ fn change_written(change: &WaitingChange) -> Result<v1::DeclaredWaitsItem, Strin
     })
 }
 
+/// Whether a line that waits holds a null in `args`, a `v1.Declared` event's
+/// arguments as the store's log holds them.
+fn holds_null_line(args: &Value) -> bool {
+    let items = |of: &Value, key: &str| of[key].as_array().cloned().unwrap_or_default();
+    items(args, "waits").iter().any(|change| {
+        items(change, "changes").iter().any(|line| {
+            ["from", "to"]
+                .iter()
+                .any(|side| line.get(side) == Some(&Value::Null))
+        })
+    })
+}
+
 /// A change that waits read back from the event, or why it does not read:
 /// the store takes one that names both or neither of a channel and an
-/// installation, or a line with no value. A null beside a value reads as
-/// left out, since the event's generated type holds the two alike.
+/// installation, or a line with no value. The event's generated type holds a
+/// null as left out, so [`holds_null_line`] tells one.
 fn change_read(written: &v1::DeclaredWaitsItem) -> Result<WaitingChange, String> {
     let of = match (&written.channel, &written.installation) {
         (Some(channel), None) => ChangeOf::Channel(ChannelName::new(channel.0.as_str())),
@@ -1770,6 +1831,7 @@ fn seam_of(seam: &v1::SourceSeam) -> Seam {
 /// to the row's digest.
 fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
     let channels: Vec<v1::PolicySignedChannelsItem> = json_column(row, "channels")?;
+    let installations: Vec<v1::PolicySignedInstallationsItem> = json_column(row, "installations")?;
     Ok(SignedPolicy {
         branch: Branch::new(text_of(row, "branch")?),
         revision: Revision::new(text_of(row, "revision")?),
@@ -1782,6 +1844,14 @@ fn signed_policy_of(row: &Map<String, Value>) -> Result<SignedPolicy, String> {
                     Some(ComponentName::new(moved.component.0)),
                     ChannelName::new(moved.channel.0),
                 )
+            })
+            .collect(),
+        installations: installations
+            .into_iter()
+            .map(|moved| InstallationId {
+                component: (moved.component.0 != REPOSITORY_COMPONENT)
+                    .then(|| ComponentName::new(moved.component.0)),
+                name: InstallationName::new(moved.installation.0),
             })
             .collect(),
     })
@@ -1948,6 +2018,16 @@ mod tests {
                 },
             ),
             channels: vec![of("lib", "stable")],
+            installations: vec![
+                InstallationId {
+                    component: Some(ComponentName::new("lib")),
+                    name: InstallationName::new("production"),
+                },
+                InstallationId {
+                    component: None,
+                    name: InstallationName::new("preview"),
+                },
+            ],
         }
     }
 
@@ -2927,6 +3007,42 @@ mod tests {
             made.waits[0].changes[0].values = values;
             let refused = declared(v1::Repository("acme/app".into()), &made).unwrap_err();
             assert_eq!(refused, LINE_WITH_NULL);
+        }
+    }
+
+    /// The cloud's table of the changes that a reader takes and refuses, each
+    /// case as a store that another writer reached holds it: `stores/timber/cases.json`
+    /// of boomdrive-cloud, byte for byte, which the cloud's readers are held
+    /// to too.
+    #[test]
+    fn each_case_of_the_clouds_table_is_taken_or_refused_as_it_says() {
+        let table: Value = serde_json::from_str(include_str!("cases.json")).unwrap();
+        let cases = table["waits"].as_array().unwrap();
+        assert!(cases.iter().any(|case| case["taken"] == true));
+        assert!(cases.iter().any(|case| case["taken"] == false));
+        for case in cases {
+            let mut args = table["policy"].clone();
+            args["repository"] = serde_json::json!("acme/app");
+            args["waits"] = case["waits"].clone();
+            let case = case.clone();
+            kit::run(Setup::default(), |kit| async move {
+                let store = opened(&kit).await;
+                store
+                    .commit(vec![EventInput::raw("v1.Declared", args)])
+                    .await
+                    .unwrap_or_else(|error| panic!("{}: {error}", case["case"]));
+                let answer = held(&kit, &store);
+                match (&answer, case["taken"].as_bool().unwrap()) {
+                    (Ok(policies), true) => assert_eq!(
+                        policies[0].waits.len(),
+                        case["waits"].as_array().unwrap().len(),
+                        "{}",
+                        case["case"]
+                    ),
+                    (Err(SeamError::Unreadable(_)), false) => {}
+                    _ => panic!("{} answered {answer:?}", case["case"]),
+                }
+            });
         }
     }
 

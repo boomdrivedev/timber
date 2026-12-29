@@ -790,8 +790,13 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
         (
             signer(),
             prop::collection::vec(
-                (channel(), signers())
-                    .prop_map(|(channel, may_sign)| Waiting { channel, may_sign }),
+                (channel(), proptest::option::of(installation()), signers()).prop_map(
+                    |(channel, installation, may_sign)| Waiting {
+                        channel,
+                        installation,
+                        may_sign,
+                    }
+                ),
                 0..3
             )
         )
@@ -1186,14 +1191,19 @@ pub(crate) fn signed_policy() -> impl Strategy<Value = SignedPolicy> {
         digest(),
         envelope(),
         prop::collection::vec(channel(), 1..3),
+        prop::collection::vec((channel(), installation()), 0..3),
     )
         .prop_map(
-            |(branch, revision, policy, envelope, channels)| SignedPolicy {
+            |(branch, revision, policy, envelope, channels, installations)| SignedPolicy {
                 branch,
                 revision,
                 policy,
                 envelope,
                 channels,
+                installations: installations
+                    .iter()
+                    .map(|(channel, name)| InstallationId::of(channel, name))
+                    .collect(),
             },
         )
 }

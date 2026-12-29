@@ -1613,6 +1613,7 @@ fn a_signed_policy_by_an_approver_of_the_head_alone(world: &FakeWorld) {
             signer: SignerId::new(crate::world::ALICE),
             waiting: vec![timber_seams::Waiting {
                 channel: stable(),
+                installation: None,
                 may_sign: vec![SignerId::new(CHUCK)],
             }],
         },

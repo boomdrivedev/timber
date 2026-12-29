@@ -13,9 +13,9 @@ use serde_json::{json, Value};
 
 use crate::{
     standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
-    CheckWanting, ClaimKind, ComponentName, Digest, InstallationName, MisnamedClaim, Moved,
-    Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran, RepositoryName, RequiredClaim,
-    Revision, SignerId, SoakTime, Suite, Team,
+    CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
+    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran, RepositoryName,
+    RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -925,12 +925,16 @@ pub enum Why {
     Said,
 }
 
-/// A channel whose change of approvers waits, and the counted approvers
-/// who may sign it
-/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+/// A channel whose change of approvers waits, or an installation whose
+/// change waits beside the channel whose approvers may sign it, and the
+/// counted approvers who may
+/// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it,
+/// a-changed-policy-counts-once-an-approver-signs-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waiting {
     pub channel: ChannelId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installation: Option<InstallationName>,
     pub may_sign: Vec<SignerId>,
 }
 
@@ -1607,11 +1611,19 @@ impl fmt::Display for Why {
                 "{signer}'s signed policy counts for no channel; {}",
                 waiting
                     .iter()
-                    .map(|w| format!(
-                        "the change of {} waits for one of {} to sign it",
-                        w.channel,
-                        list(&w.may_sign)
-                    ))
+                    .map(|w| {
+                        let of = match &w.installation {
+                            Some(name) => format!(
+                                "the installation {}",
+                                InstallationId::of(&w.channel, name)
+                            ),
+                            None => w.channel.to_string(),
+                        };
+                        format!(
+                            "the change of {of} waits for one of {} to sign it",
+                            list(&w.may_sign)
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join("; ")
             ),
@@ -2207,6 +2219,7 @@ mod tests {
             signer: SignerId::new("alice"),
             waiting: vec![Waiting {
                 channel: stable(),
+                installation: None,
                 may_sign: vec![SignerId::new("chuck")],
             }],
         };

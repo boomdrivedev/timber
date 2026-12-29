@@ -876,6 +876,7 @@ mod tests {
                 },
             ),
             channels: vec![],
+            installations: vec![],
         }
     }
 

@@ -182,6 +182,8 @@ const REPOSITORY_NAMES: &[(&str, &str)] = &[
     ("v1.PolicySigned", "/envelope"),
     ("v1.PolicySigned", "/channels/*/component"),
     ("v1.PolicySigned", "/channels/*/channel"),
+    ("v1.PolicySigned", "/installations/*/component"),
+    ("v1.PolicySigned", "/installations/*/installation"),
     ("v1.Promoted", "/component"),
     ("v1.Promoted", "/channel"),
     ("v1.Promoted", "/envelope"),
@@ -620,6 +622,7 @@ pub static SIGNED_POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("digest"))
         .column(Column::text("envelope"))
         .column(Column::json("channels"))
+        .column(Column::json("installations"))
 });
 
 /// The sequence of the event a materializer is given, its place in the
@@ -684,6 +687,7 @@ pub fn schema() -> SchemaBuilder {
                     ("digest", json!(e.digest.0)),
                     ("envelope", json!(e.envelope.0)),
                     ("channels", json!(e.channels)),
+                    ("installations", json!(e.installations)),
                 ],
             )
         })
@@ -1205,6 +1209,7 @@ mod tests {
             let first = example_of("PolicySigned", 0);
             assert_eq!(signed[0]["seq"], 8);
             assert_eq!(json_of(&signed[0]["channels"]), first["channels"]);
+            assert_eq!(json_of(&signed[0]["installations"]), first["installations"]);
             for column in [
                 "repository",
                 "branch",

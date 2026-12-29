@@ -1505,8 +1505,8 @@ SHALL not be asked.
 `timber policy --signed <path>` SHALL read the file at `path` as
 `timber promote --signed` reads one, and hand it to the core to record,
 taking `--branch`, `--drive` and `--json` beside it. It SHALL print the
-revision, the policy's digest, the person who signed and each channel
-that the signed policy counts for.
+revision, the policy's digest, the person who signed and each channel and
+each installation that the signed policy counts for.
 
 #### Scenario: A signed policy recorded
 

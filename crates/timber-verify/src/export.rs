@@ -2141,6 +2141,7 @@ mod tests {
                     channel: v1::Channel("stable".into()),
                     component: v1::Component("lib".into()),
                 }],
+                installations: vec![],
             },
         )
     }

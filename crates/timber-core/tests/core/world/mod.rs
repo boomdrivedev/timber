@@ -532,6 +532,7 @@ impl World {
             policy: over.policy,
             envelope: device.sign(&claim, &SignerId::new(signer)).unwrap(),
             channels: vec![],
+            installations: vec![],
         }
     }
 

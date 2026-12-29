@@ -1337,6 +1337,7 @@ fn signed_policy(rig: &dyn DriveStoreRig, revision: &str, n: u32) -> SignedPolic
         policy: Digest::of(format!("the policy at {revision}").as_bytes()),
         envelope: rig.promotion(&stable(), n),
         channels: vec![],
+        installations: vec![],
     }
 }
 
