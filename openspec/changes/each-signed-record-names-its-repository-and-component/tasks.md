@@ -90,7 +90,7 @@ stand on both bases"). New tests stand in new files where they can.
 - [x] 10.3 Count whole a chain that goes from moves of before to new ones, the first new one naming the last old one by its bytes' digest. Check: `sluice exec main -- moon run core:test-files -- --test core promotion::envelope_`
 - [x] 10.4 Show the envelope on the site's page of the claims. Check: `sluice exec main -- moon run site:build`
 - [x] 10.5 Lint each crate that changed. Check: `sluice exec main -- moon run seams:lint fakes:lint verify:lint core:lint conformance:lint command:lint`
-- [ ] 10.6 Pick the change's commits onto `main` in a scratch worktree as 6.1 says, name each conflict, check that the crates build there, and remove it.
+- [x] 10.6 Pick the change's commits onto `main` in a scratch worktree as 6.1 says, name each conflict, check that the crates build there, and remove it.
 
 ## Workflow follow-up
 
