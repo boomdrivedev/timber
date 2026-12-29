@@ -1,9 +1,9 @@
 ---
 source: crates/timber-verify/src/policy/tests.rs
-expression: "asked(&text, &givens)"
+expression: "asked(&text, &givens, held.as_deref())"
 input_file: crates/timber-verify/src/policy/wrong/acceptance-required.toml
 ---
-acceptance: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [acceptance] requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it
-layout: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [layout] requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it
-upstream packages, channels, the channel beta, installations, cache, declarations, domains: answered
-the channel stable: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.stable] requires an acceptance, and timber signs none: each check of a move works out from a version's claims whether it carries every claim [acceptance] requires; remove it
+acceptance: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [acceptance]: unknown variant `acceptance`, expected one of `provenance`, `verdict`, `test`, `review`, `rebuild`, `promotion`, `layout_policy`, `report`, `link`, `policy_change`, `fetch`, `policy_landing`, `check`
+layout: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [layout]: unknown variant `acceptance`, expected one of `provenance`, `verdict`, `test`, `review`, `rebuild`, `promotion`, `layout_policy`, `report`, `link`, `policy_change`, `fetch`, `policy_landing`, `check`
+upstream packages, cache, declarations, domains: answered
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [channels.stable]: unknown variant `acceptance`, expected one of `provenance`, `verdict`, `test`, `review`, `rebuild`, `promotion`, `layout_policy`, `report`, `link`, `policy_change`, `fetch`, `policy_landing`, `check`
