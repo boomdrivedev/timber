@@ -251,7 +251,12 @@ fn limited<T>(
     read: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<T> {
     // No wait at all is no limit to the system, so the least is a moment.
-    stream.set_read_timeout(wait.map(|wait| wait.max(Duration::from_millis(1))))?;
+    match stream.set_read_timeout(wait.map(|wait| wait.max(Duration::from_millis(1)))) {
+        // macOS takes no limit on a stream whose other end has closed. What
+        // that end wrote is still there, and a read of it waits for nothing.
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+        set => set?,
+    }
     let read = read();
     let _ = stream.set_read_timeout(None);
     read
