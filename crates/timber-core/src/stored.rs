@@ -4,7 +4,7 @@
 //! binds for writing (a-published-version-stays-where-it-was-published).
 //! A version is found by its record three ways, by its version, by its
 //! index and by its tag. Where the drive store holds no record of it, the
-//! bound store is read in its place, as before records: a drive of no
+//! bound store is read in its place: a drive of no
 //! account binds the file's store, and an account's drive binds none, its
 //! store `unbound` holding nothing, so its answer is absent naming the
 //! version's name. The core needs no test of the drive's kind.

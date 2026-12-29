@@ -494,9 +494,9 @@ form, and the record's part SHALL still answer. Status SHALL exit 0
 whenever it answers, each part carrying its own answer, and exit with
 the code of its answer only where it cannot read the repository at all.
 
-#### Scenario: A ledger that cannot be bound
+#### Scenario: A bindings file that cannot be read
 
-- **WHEN** `timber status --json` runs on a host whose bindings file names a `[ledger]` that cannot be bound, in a repository whose host record holds one entry
+- **WHEN** `timber status --json` runs on a host whose bindings file names a table that the file does not bind, in a repository whose host record holds one entry
 - **THEN** the channels' part is that binding's answer, the record's part names the entry, and the exit is 0
 
 ### Requirement: A default that cannot be made binds nothing

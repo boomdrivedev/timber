@@ -1399,7 +1399,7 @@ fn runs_written(applied_by: &AppliedBy) -> v1::DeclaredInstallationsItemRuns {
         kind: None,
         machine: None,
         schedule: None,
-        sluice: None,
+        preview: None,
     };
     match applied_by {
         AppliedBy::Ci(name) => runs.ci = Some(name.clone()),
@@ -1417,7 +1417,7 @@ fn runs_read(written: &v1::DeclaredInstallationsItemRuns) -> Result<AppliedBy, S
             ci,
             kind,
             schedule,
-            sluice: None,
+            preview: None,
             machine: None,
         } => match (ci, kind, schedule) {
             (Some(name), None, None) => Ok(AppliedBy::Ci(name.clone())),

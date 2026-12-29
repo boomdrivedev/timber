@@ -191,11 +191,6 @@ table and the form to use. The profile reads only each component's
 - **WHEN** the file declares `lib` and holds `[channels.app.edge]`
 - **THEN** the channels are unreadable, naming `[channels.app.edge]` and `app`
 
-#### Scenario: The component key of before
-
-- **WHEN** the file declares `lib` and holds `[channels.edge]` naming `component = "lib"`
-- **THEN** the channels are unreadable naming `[channels.edge]` and `[channels.lib.edge]` as the form to use
-
 ### Requirement: A channel is bound within its component
 
 A `promotes_from` SHALL name a channel of the same component that the table
@@ -853,7 +848,7 @@ An installation whose table writes no `runs` SHALL be read as written,
 and the installations answer SHALL carry it with nothing that runs its
 apply, never a binding the profile chose for it.
 
-#### Scenario: A file from before `runs`
+#### Scenario: A table with no `runs`
 
 - **WHEN** `[installations.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`, and no `runs`
 - **THEN** the installations answer `site` with its target and nothing that runs its apply
@@ -1209,25 +1204,6 @@ of the keys alone, and of one that names `release` its form too
 - **WHEN** the file defines `[adapters.fly]` holding `apply = "flyctl deploy"`, a known key whose value is not of its form
 - **THEN** the installations answer carries that definition as written, and the profile answers no refusal of it
 
-### Requirement: The table of before is refused naming the installations' table
-
-A file that declares an installation under the table of before SHALL
-make the channels, the installations and the policy for any channel
-unreadable, naming the file, the revision, the table as written and
-`[installations]` as the form to use, as a channel's table of a form
-timber no longer reads is
-(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
-
-#### Scenario: An installation declared under the table of before
-
-- **WHEN** the file holds `[environments.site]` naming `channel = "stable"` <!-- boom: allow environment -->
-- **THEN** the channels and the installations are unreadable, naming `[environments.site]` and `[installations.site]` as the form to use, and so is the policy for any channel <!-- boom: allow environment -->
-
-#### Scenario: One declared under its component in the table of before
-
-- **WHEN** the file declares `lib` and holds `[environments.lib.site]` <!-- boom: allow environment -->
-- **THEN** the channels are unreadable, naming `[environments.lib.site]` and `[installations.lib.site]` as the form to use <!-- boom: allow environment -->
-
 ### Requirement: An installation's `address` is one https URL, carried as written
 
 An installation's `address` SHALL be text naming one https URL where the
@@ -1258,7 +1234,7 @@ An installation whose table writes no `address` SHALL be read as written,
 and the installations answer SHALL carry it with no address, never one
 the profile made from its name, its target or the repository.
 
-#### Scenario: A file from before `address`
+#### Scenario: A table with no `address`
 
 - **WHEN** `[installations.site]` names `channel = "stable"` and `target.nix_cache = { attic = "fleet:site" }`, and no `address`
 - **THEN** the installations answer `site` with its target and no address
@@ -1307,24 +1283,6 @@ password, and never repeating the address as written
 
 - **WHEN** `[installations.site]` names `address = "https://deploy:hunter2@site.acme.example"`
 - **THEN** the channels and the installations are unreadable naming `[installations.site]` and `address`, and the words hold no `hunter2`
-
-### Requirement: on_each_publish is unreadable, naming policy
-
-`on_each_publish` in a channel's table of the repository's file SHALL
-be unreadable naming the table and the key, and saying that `policy`
-takes its place: `auto` for a channel that takes each publish whose
-required checks pass, and `manual` for one that waits for an approval
-(`timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it`).
-
-#### Scenario: beta's line of before
-
-- **WHEN** `[channels.beta]` names `on_each_publish = true`
-- **THEN** the channels are unreadable naming `[channels.beta]` and `on_each_publish`, and saying that `policy` takes its place, `auto` or `manual`
-
-#### Scenario: A channel moved by a person alone, spelled as before
-
-- **WHEN** `[channels.edge]` names `on_each_publish = false` and a `require`
-- **THEN** the channels are unreadable naming `[channels.edge]` and `on_each_publish`, and so is the policy for `edge`
 
 ### Requirement: approvers under an auto channel is unreadable
 
@@ -2006,7 +1964,7 @@ An installation whose table writes no `setup`, or writes `setup = []`,
 SHALL be answered naming no setup, never a setup the profile chose for
 it.
 
-#### Scenario: A file from before `setup`
+#### Scenario: A table with no `setup`
 
 - **WHEN** `[installations.site]` names `channel = "stable"` and `runs = { ci = "github-actions" }`, and no `setup`
 - **THEN** the installations answer `site` applied by the CI service `github-actions`, naming no setup
@@ -2391,7 +2349,7 @@ installation.
 - **WHEN** four signers, listed by an SSH key, a workflow identity, a KMS key and a member's passkey, each name `kinds = ["report"]` and `installations = ["srv"]`, and the file declares `[installations.srv]` and no component
 - **THEN** each is answered with its verifier as written and `srv` as the one installation its reports count for
 
-#### Scenario: A policy of before
+#### Scenario: A signer with no list
 
 - **WHEN** `[signers.deployer]` names `kinds = ["report"]` and no `installations`
 - **THEN** `deployer` may claim a report of every installation the file declares, and the policy is answered with no list
@@ -2704,30 +2662,6 @@ moves or of what it requires, and timber SHALL start nothing by them.
 - **WHEN** one file names both keys on `live` and another is the same without them
 - **THEN** the channels and the policy for `live` are answered the same for both
 
-### Requirement: A GitHub release's `assets` is read as `files`
-
-Where an `[installations]` table names `target.github_release` with
-`assets`, and the file defines no `[adapters.github_release]`, the profile
-SHALL carry the setting as `files`, its value as written, at each revision.
-A table that names both SHALL make the file unreadable naming the table,
-`assets` and `files`. `assets` in an integration's release table SHALL be
-carried as written, and so refused by the adapter.
-
-#### Scenario: A release named the old way
-
-- **WHEN** `[installations.cli.github]` names `target.github_release = { credential = "CLI_RELEASES", assets = ["cli.tar.gz"] }`
-- **THEN** the installation's target is `github_release` with `credential = "CLI_RELEASES"` and `files = ["cli.tar.gz"]`
-
-#### Scenario: Both names
-
-- **WHEN** a `target.github_release` names `assets` and `files`
-- **THEN** the policy is unreadable naming the installation's table, `assets` and `files`
-
-#### Scenario: The old name in a release table
-
-- **WHEN** `[integrations.github.releases.cli]` names `assets = ["cli.tar.gz"]`
-- **THEN** `timber check` is refused naming `cli/github`, `assets` and `files`
-
 ### Requirement: A root may pin a trust domain by its first entry
 
 A `[roots.<name>]` table MAY pin a trust domain by `domain`, the
@@ -2848,17 +2782,6 @@ table and what is wrong with it (58).
 
 - **WHEN** `[signers.chuck]` names `key = "mbr_7Q2@acme"`
 - **THEN** the policy is unreadable naming `[signers.chuck]`, saying a person is listed by their principal's id
-
-### Requirement: `passkey` is no key of a signer's table
-
-A `[signers.<name>]` table that names `passkey` SHALL make the policy
-unreadable, naming the table, and saying that a person is listed by `key`
-as `<principal id>@<root>`.
-
-#### Scenario: A listing of before
-
-- **WHEN** `[signers.chuck]` names `passkey = "mbr_7Q2@acme"`
-- **THEN** the policy is unreadable naming `[signers.chuck]` and `passkey`, and saying how a person is listed
 
 ### Requirement: What the refusal of a length of time says to write is taken
 

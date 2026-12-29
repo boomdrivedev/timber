@@ -288,7 +288,7 @@ the digest given, leaving the bytes on disk (145, 54, 100).
 - **WHEN** a cache entry is removed at the digest it names
 - **THEN** its index entry is gone, the blob is still on disk, and an artifact holding those bytes still reads
 
-#### Scenario: An entry from before
+#### Scenario: An entry with no moment
 
 - **WHEN** a layout holds a `cache/` entry with no moment
 - **THEN** the listing answers it with none

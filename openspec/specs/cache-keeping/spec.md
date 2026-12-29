@@ -51,13 +51,13 @@ other, naming when its time passes (145).
 ### Requirement: An entry with no push moment is removed
 
 Prune SHALL remove a cache entry the store lists with no push moment,
-since it was pushed before push moments were written, and SHALL answer
+since nothing says that its keeping time has not passed, and SHALL answer
 it removed with no moment (145, 54).
 
-#### Scenario: An entry from before
+#### Scenario: An entry with no moment
 
 - **WHEN** the store lists an entry with no push moment
-- **THEN** prune removes it and answers it removed, pushed before push times were kept
+- **THEN** prune removes it and answers it removed, with no moment
 
 ### Requirement: Each entry is answered on its own
 

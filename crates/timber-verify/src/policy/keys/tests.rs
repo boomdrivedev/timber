@@ -319,11 +319,11 @@ fn unknown_key_approvals_names_no_key_to_write() {
 /// named as one to write.
 #[test]
 fn unknown_key_is_no_key_read_only_to_refuse_it() {
-    let (found, _) = walked(&format!(
-        "[{TABLE_OF_BEFORE}.live]\n[acceptance]\nrequire = []\npromotes_from = \"beta\"\n\
-         [channels.stable]\nheld = true\non = true\non_each_publish = true\n\
-         [installations.live]\nchannel = \"beta\"\nagents = {{ require = [] }}\n"
-    ));
+    let (found, _) = walked(
+        "[acceptance]\nrequire = []\npromotes_from = \"beta\"\n\
+         [channels.stable]\nheld = true\non = true\n\
+         [installations.live]\nchannel = \"beta\"\nagents = { require = [] }\n",
+    );
     assert_eq!(found, []);
     let (found, _) = walked("[acceptance]\nbound_o = \"beta\"\n");
     assert_eq!(found[0].instead, None);

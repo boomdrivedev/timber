@@ -1155,7 +1155,7 @@ fn reported(
     // The revision the index names, which the claim names
     // (every-claim-names-its-revision-and-its-build,
     // an-artifacts-name-points-at-its-versions-index); for an index
-    // published before indexes named one, the revision its version's tag
+    // that names none, the revision its version's tag
     // names, as a promotion finds it.
     let revision = match store.read(index)? {
         Held::Manifest(Manifest::Index(meta)) => match meta.revision() {

@@ -437,7 +437,7 @@ fn an_earlier_pass_moves_a_channel_only_through_a_listed_signers_replay() {
     }
 }
 
-/// The policy of before lists no signer of results, and the landing brings
+/// The policy that judges lists no signer of results, and the landing brings
 /// `studio` and `mini`, of whom `beta` requires `mini`'s pass of the archive's
 /// task. A replay by a signer whom the landing itself lists is signed by none
 /// that the judging policy lists, as one by a key that nobody lists is, so

@@ -139,7 +139,7 @@ const REPOSITORY_NAMES: &[(&str, &str)] = &[
     ("v1.Declared", "/installations/*/runs/ci"),
     ("v1.Declared", "/installations/*/runs/kind"),
     ("v1.Declared", "/installations/*/runs/schedule"),
-    ("v1.Declared", "/installations/*/runs/sluice"),
+    ("v1.Declared", "/installations/*/runs/preview"),
     ("v1.Declared", "/installations/*/runs/machine"),
     ("v1.Declared", "/installations/*/address"),
     ("v1.Declared", "/installations/*/agents/approvers/*"),

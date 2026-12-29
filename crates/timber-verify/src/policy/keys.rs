@@ -20,7 +20,7 @@ use std::fmt;
 use timber_seams::{ComponentName, Revision, UnknownKey};
 use toml::{Table, Value};
 
-use super::{table_name, DOMAIN, MACHINES, TABLE_OF_BEFORE, TRUSTED_ROOT};
+use super::{table_name, DOMAIN, MACHINES, TRUSTED_ROOT};
 use crate::trust::KEY;
 
 /// The keys of one table: those that timber reads, in the order that an
@@ -96,17 +96,14 @@ const TOP: Keys = Keys {
         "workflow",
         "secrets",
     ],
-    refused: &[TABLE_OF_BEFORE],
+    refused: &[],
     not_yet: &[],
     also: "",
 };
 
 /// The keys by which a signer's profile verifies it.
-const VERIFIERS: [&str; 6] = ["ssh", "workflow", "key", "machines", "kms", "passkey"];
+const VERIFIERS: [&str; 5] = ["ssh", "workflow", "key", "machines", "kms"];
 
-/// `passkey` listed a person before a policy pinned a trust domain, and its
-/// reader says how one is listed now
-/// (a-policy-pins-its-trust-domain-by-its-first-entry).
 const SIGNER: Keys = Keys {
     read: &[
         "ssh",
@@ -118,7 +115,7 @@ const SIGNER: Keys = Keys {
         "checks",
         "installations",
     ],
-    refused: &["passkey"],
+    refused: &[],
     not_yet: &[],
     also: "",
 };
@@ -163,7 +160,7 @@ pub(super) const CHANNEL: Keys = Keys {
         "timezone",
         "branches",
     ],
-    refused: &["on_each_publish", "held", "on"],
+    refused: &["held", "on"],
     not_yet: &["approvals"],
     also: "",
 };

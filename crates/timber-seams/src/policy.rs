@@ -41,8 +41,7 @@ pub enum Audience {
 /// artifacts it is asked of
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool), every
 /// artifact where it names none. A suite or a soak time it names none of
-/// is left out of its JSON, so a claim made before reads and writes as it
-/// did.
+/// is left out of its JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RequiredClaim {
     pub kind: ClaimKind,
@@ -547,10 +546,8 @@ pub struct PolicyChannels {
     pub held: Vec<HeldChannel>,
     /// Every channel pattern the policy declares, once each, ordered by
     /// name and then component, each with its component and the branches
-    /// whose merges move it; never a channel in force or held, and none
-    /// where an answer written before patterns carries none
+    /// whose merges move it; never a channel in force or held
     /// (each-bolt-moves-an-alpha-channel-of-its-own).
-    #[serde(default)]
     pub patterns: Vec<ChannelPattern>,
 }
 
@@ -746,9 +743,8 @@ fn past_the_hour(text: &str) -> bool {
 /// and the longest temporary access a yes may grant, none where it is
 /// unwritten, which reads as one hour
 /// (a-yes-grants-temporary-access-for-one-task). An answer with no access
-/// writes no `access` key. Its default, `manual` with no approver and no
-/// access, is what an answer written before the rules reads as, so an
-/// answer from before never reads as letting an act through.
+/// writes no `access` key. Its default is `manual` with no approver and no
+/// access, which lets no act through.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentRules {
     pub policy: PromotionPolicy,
@@ -800,12 +796,10 @@ pub struct DeclaredInstallation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
     /// The installation's rules for an agent's act through a connection
-    /// that names it, as the policy answers them, written or not; `manual`
-    /// with no approver and no access where an answer written before them
-    /// carries none (an-agents-act-passes-its-installations-rules). The
+    /// that names it, as the policy answers them, written or not
+    /// (an-agents-act-passes-its-installations-rules). The
     /// policy carries them and acts on none of them: no apply, publish,
     /// check or move reads them.
-    #[serde(default)]
     pub agents: AgentRules,
 }
 
@@ -1469,8 +1463,7 @@ mod tests {
     }
 
     /// A channel's followers see the installations the policy names, in
-    /// its order, written as `followers_see` only where it names any; a
-    /// channel written before reads as one whose followers see none
+    /// its order, written as `followers_see` only where it names any
     /// (a-follow-carries-where-the-publisher-runs-each-version).
     #[test]
     fn the_installations_a_channels_followers_see_are_written_as_the_policy_names_them() {
@@ -1501,15 +1494,6 @@ mod tests {
         let json = serde_json::to_value(&none).unwrap();
         assert!(json.get("followers_see").is_none(), "{json}");
         round_trip(none.clone());
-
-        let before: DeclaredChannel = serde_json::from_value(json!({
-            "channel": { "component": null, "name": "stable" },
-            "policy": "manual",
-            "promotes_from": "beta",
-        }))
-        .unwrap();
-        assert_eq!(before, none);
-        assert!(before.followers_see.is_empty());
     }
 
     /// The channels answer writes each channel pattern as `patterns`,
@@ -1548,18 +1532,18 @@ mod tests {
         round_trip(answer);
     }
 
-    /// A channels answer written before patterns reads as one with no
-    /// pattern (each-bolt-moves-an-alpha-channel-of-its-own).
+    /// A channels answer names its patterns, if only that it has none
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
     #[test]
-    fn channel_patterns_absent_from_an_answer_read_as_none() {
-        let read: PolicyChannels =
-            serde_json::from_value(json!({ "in_force": [], "held": [] })).unwrap();
-        assert_eq!(read, PolicyChannels::default());
-        assert!(read.patterns.is_empty());
+    fn a_channels_answer_with_no_patterns_does_not_read() {
+        let answer = json!({ "in_force": [], "held": [] });
+        let not = serde_json::from_value::<PolicyChannels>(answer).unwrap_err();
+        assert!(not.to_string().contains("patterns"), "{not}");
+        round_trip(PolicyChannels::default());
     }
 
     #[test]
-    fn a_layout_policy_written_before_asks_every_artifact() {
+    fn a_layout_policy_that_names_no_artifacts_asks_every_one() {
         let read: Required = serde_json::from_value(json!({
             "layout": { "claims": [
                 { "kind": "verdict", "check": "test", "signers": [] },
@@ -1658,26 +1642,11 @@ mod tests {
         let json = serde_json::to_value(&none).unwrap();
         assert!(json.get("address").is_none(), "{json}");
         round_trip(none.clone());
-
-        let before: DeclaredInstallation = serde_json::from_value(json!({
-            "name": "staging",
-            "channel": { "component": "web", "name": "beta" },
-            "waits": false,
-            "approvers": [],
-            "target": null,
-        }))
-        .unwrap();
-        assert_eq!(before, none);
-        assert!(serde_json::to_value(&before)
-            .unwrap()
-            .get("address")
-            .is_none());
     }
 
     /// An installation's setup is written under `setup` as a list of its
     /// names in the order of their install, and read back the same; an
-    /// installation with no setup writes no `setup`, and one written
-    /// before setups reads as naming none
+    /// installation with no setup writes no `setup`
     /// (an-installation-applied-in-ci-names-its-setup).
     #[test]
     fn setup_is_written_and_read_back() {
@@ -1714,28 +1683,11 @@ mod tests {
         let json = serde_json::to_value(&none).unwrap();
         assert!(json.get("setup").is_none(), "{json}");
         round_trip(none.clone());
-
-        let before: DeclaredInstallation = serde_json::from_value(json!({
-            "name": "staging",
-            "channel": { "component": "control-plane", "name": "beta" },
-            "waits": false,
-            "approvers": [],
-            "target": null,
-            "applied_by": { "ci": "github-actions" },
-        }))
-        .unwrap();
-        assert_eq!(before.setup, Vec::<SetupName>::new());
-        assert_eq!(before, none);
-        assert!(serde_json::to_value(&before)
-            .unwrap()
-            .get("setup")
-            .is_none());
     }
 
     /// An installation's rules for agents' acts are written under
     /// `agents`, `access` only where there is one, and read back the
-    /// same; an installation written before them reads as `manual`,
-    /// naming no approver and no access
+    /// same; an installation written with none does not read
     /// (an-agents-act-passes-its-installations-rules).
     #[test]
     fn agents_rules_are_written_and_read_back() {
@@ -1789,20 +1741,15 @@ mod tests {
         assert!(json["agents"].get("access").is_none(), "{json}");
         round_trip(staging);
 
-        let before: DeclaredInstallation = serde_json::from_value(json!({
+        let bare = json!({
             "name": "production",
             "channel": { "component": "control-plane", "name": "stable" },
             "waits": true,
             "approvers": ["@release"],
             "target": null,
-        }))
-        .unwrap();
-        assert_eq!(before.agents, AgentRules::default());
-        assert_eq!(before.agents.policy, PromotionPolicy::Manual);
-        assert_eq!(
-            serde_json::to_value(&before).unwrap()["agents"],
-            json!({ "policy": "manual", "approvers": [] })
-        );
+        });
+        let not = serde_json::from_value::<DeclaredInstallation>(bare).unwrap_err();
+        assert!(not.to_string().contains("agents"), "{not}");
     }
 
     /// A keeping time's JSON is its seconds, a number, and whether it is the

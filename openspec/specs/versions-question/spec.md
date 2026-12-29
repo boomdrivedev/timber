@@ -132,7 +132,7 @@ this departs from
 `a-versions-notes-are-rendered-by-the-version-rules-tool@990a3f831b04`,
 as each surface does: the notes are rendered at each read.
 
-#### Scenario: A version offered before records carried notes
+#### Scenario: A version whose record names no notes
 
 - **WHEN** the publish of 0.1.0 of `lib` says nothing of notes
 - **THEN** 0.1.0's notes are absent, naming `lib` and 0.1.0

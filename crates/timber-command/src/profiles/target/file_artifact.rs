@@ -128,8 +128,7 @@ pub fn artifact_of<'a>(
 /// named by the index's component
 /// (a-versions-notes-are-rendered-by-the-version-rules-tool); refused
 /// naming the version and what `words` says the notes carry where it
-/// names none, as an index of a version published before its notes were
-/// made names none.
+/// names none.
 pub fn notes_of<'a>(
     index: &'a IndexMeta,
     words: Words,

@@ -92,8 +92,7 @@ A publish of a revision whose version's index is held SHALL render the
 notes again and compare their digest with the bytes of the `notes`
 artifact the index names. The same, nothing SHALL be written; different,
 the publish SHALL be refused naming the notes and both digests, and
-nothing SHALL be offered. An index that names no notes, one published
-before notes were carried, SHALL be left as it is and no notes added
+nothing SHALL be offered. An index that names no notes SHALL be left as it is and no notes added
 (18, 134).
 
 #### Scenario: The same notes again
@@ -106,7 +105,7 @@ before notes were carried, SHALL be left as it is and no notes added
 - **WHEN** a revision is published, the notes the index names are replaced in the fake store's index by other bytes' artifact, and the revision is published again
 - **THEN** the second publish is refused naming the notes, the digest the index names and the digest rendered now, and the store records no put
 
-#### Scenario: A version published before notes
+#### Scenario: A version whose index names no notes
 
 - **WHEN** a revision whose index names no `notes` artifact is published again
 - **THEN** the publish writes nothing, answers the same index, and answers no notes

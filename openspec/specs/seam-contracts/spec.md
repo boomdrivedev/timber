@@ -101,7 +101,7 @@ index metadata naming neither SHALL still be read (13, 138).
 - **WHEN** index metadata naming a revision and the repository `acme/site` is written in its machine-readable form and read back
 - **THEN** it is the same value, naming that revision and that owner and name
 
-#### Scenario: An index written before it named where it came from
+#### Scenario: An index that names no origin
 
 - **WHEN** index metadata in the machine-readable form that names no revision and no repository is read
 - **THEN** it is read, naming neither, and written again it gives the same form
@@ -513,15 +513,15 @@ the artifacts it is asked of: every artifact a version names; a built
 artifact alone, leaving a rendered artifact unasked (82, 134); or, for a
 required check, none, being asked of the version once. The core reads it
 from the policy and decides none of it (core.7). Its machine-readable
-form SHALL read a required claim naming none as asked of every artifact,
-and write one so asked as it wrote it before (57).
+form SHALL name nothing of the artifacts where a claim is asked of every
+one, and SHALL read it so (57).
 
 #### Scenario: A required claim written and read back
 
 - **WHEN** a claim required of built artifacts alone, and one required of every artifact, are written in their machine-readable form and read back
 - **THEN** each is the same value, the first naming built artifacts and the second naming nothing of the artifacts it is asked of
 
-#### Scenario: A layout-policy claim written before
+#### Scenario: A required claim asked of every artifact
 
 - **WHEN** a layout-policy claim's body whose required claims name nothing of the artifacts they are asked of is read
 - **THEN** each required claim reads as asked of every artifact
@@ -589,16 +589,16 @@ every other refusal does (57, 58).
 The channels answer SHALL carry, for a bound channel an installation's
 `after` makes, the installations it comes after, each by its name within
 the channel's component (125, 131, C.10). A bound channel that no
-`after` makes SHALL carry none. Its machine-readable form SHALL read a
-bound channel written with no installations as coming after none, and
-SHALL write such a channel as it wrote it before (57).
+`after` makes SHALL carry none. Its machine-readable form SHALL name no
+installation for a bound channel that comes after none, and SHALL read it
+so (57).
 
 #### Scenario: second after first
 
 - **WHEN** the channels answer lists `second`, bound to `first`, made by `second`'s `after = ["first"]`
 - **THEN** `second` names `first` as the one installation it comes after
 
-#### Scenario: A bound channel written before
+#### Scenario: A bound channel that comes after none
 
 - **WHEN** a channels answer whose bound channel names no installations is read
 - **THEN** the channel reads as bound and coming after none, and writes back the same
@@ -1282,7 +1282,7 @@ SHALL read an installation written with no `applied_by` as naming none
 - **WHEN** an installations answer holding `production`, applied by the CI service `github-actions`, is written in its machine-readable form and read back
 - **THEN** `production` is written with `applied_by` `{ "ci": "github-actions" }`, and reads back the same
 
-#### Scenario: An answer written before
+#### Scenario: An installation that names none
 
 - **WHEN** an installations answer whose installations carry no `applied_by` is read
 - **THEN** each installation reads as naming nothing that runs its apply, and writes back with no `applied_by`
@@ -1589,7 +1589,7 @@ none (57).
 - **WHEN** an installations answer holding `staging` at `https://staging.acme.example` is written in its machine-readable form and read back
 - **THEN** `staging` is written with `address` `"https://staging.acme.example"`, and reads back the same
 
-#### Scenario: An answer written before addresses
+#### Scenario: An installation with no address
 
 - **WHEN** an installations answer whose installations carry no `address` is read
 - **THEN** each installation reads as having no address, and writes back with no `address`
@@ -1773,18 +1773,18 @@ waits. A refusal of its record SHALL name the act `policy` (58).
 
 The refusal of a person's move that a signer who is no counted approver
 signed SHALL name the change that waits, by its revision, where that
-signer is an approver of the head's policy alone. Read back, a refusal
-that names no such change SHALL be the refusal as it was before.
+signer is an approver of the head's policy alone. A refusal
+with no such change SHALL name none, written and read back.
 
 #### Scenario: An approver of the head alone
 
 - **WHEN** a person's move of `stable` signed by `alice` is refused naming `chuck` as the counted approver, and `alice` is an approver at the head, whose change waits
 - **THEN** the refusal names the head's revision as the change that waits
 
-#### Scenario: A refusal from before, read back
+#### Scenario: A refusal with no change that waits
 
-- **WHEN** a refusal of a person's move recorded before this change is read back
-- **THEN** it names no change that waits, and is otherwise the same refusal
+- **WHEN** a refusal of a person's move where no change waits is written and read back
+- **THEN** it is the same refusal, and names no change that waits
 
 ### Requirement: The policy's channels carry the installations each one's followers see
 
@@ -1811,14 +1811,14 @@ A channel of the channels answer SHALL be written with `followers_see`,
 a list of installation names in the policy's order, where its followers
 see any, and with no `followers_see` key where they see none. A channel
 written with no `followers_see` key SHALL read as one whose followers
-see none, so an answer written before reads as written.
+see none.
 
 #### Scenario: A channel whose followers see two installations
 
 - **WHEN** `stable`, whose followers see `production` and `staging`, is written and read back
 - **THEN** it is written with `"followers_see": ["production", "staging"]` and reads back the same
 
-#### Scenario: A channel written before
+#### Scenario: A channel whose followers see none
 
 - **WHEN** a channel written with no `followers_see` key is read
 - **THEN** it reads as a channel whose followers see no installation
@@ -2052,9 +2052,8 @@ check or move reads an installation's rules for agents' acts.
 The installations answer's machine-readable form SHALL write an
 installation's rules for agents' acts under `agents`, as `policy`,
 `approvers`, a list of teams, and `access`, as written, writing no
-`access` where it has none. It SHALL read an installation written with
-no `agents` as `manual`, naming no approver and no access, and an
-`agents` written with no `access` as having none (57).
+`access` where it has none, and SHALL read it so (57). An installation
+written with no `agents` SHALL NOT read.
 
 #### Scenario: Written and read back
 
@@ -2066,10 +2065,10 @@ no `agents` as `manual`, naming no approver and no access, and an
 - **WHEN** an installations answer holding `staging`, its agents' acts `auto`, is written in its machine-readable form
 - **THEN** `staging` is written with `agents` `{ "policy": "auto", "approvers": [] }`, and no `access`
 
-#### Scenario: An answer written before the rules
+#### Scenario: An installation with no rules
 
 - **WHEN** an installations answer whose installations carry no `agents` is read
-- **THEN** each installation reads as its agents' acts `manual`, naming no approver and no access, and writes back with `agents` `{ "policy": "manual", "approvers": [] }`
+- **THEN** it does not read, naming `agents`
 
 ### Requirement: The build restores an output from its rendered entry
 
@@ -2096,18 +2095,17 @@ The same channels answer SHALL carry, apart from the channels in force
 and the held givens, each channel pattern the policy declares, once
 each, ordered by name and then component, each with its component and
 the branches whose merges move it, written as `patterns`; an empty list
-where it declares none, and an answer written before patterns reads as
-none (`each-bolt-moves-an-alpha-channel-of-its-own`).
+where it declares none (`each-bolt-moves-an-alpha-channel-of-its-own`).
 
 #### Scenario: A pattern written and read back
 
 - **WHEN** the channels answer carries `beta` and `stable` in force and the pattern `alpha/*` naming `bolt/*`
 - **THEN** its machine-readable form writes `patterns` holding `alpha/*` with `bolt/*`, and reads back the same answer
 
-#### Scenario: An answer from before patterns
+#### Scenario: An answer with no `patterns`
 
 - **WHEN** a channels answer's machine-readable form holds `in_force` and `held` and no `patterns`
-- **THEN** it reads with no pattern
+- **THEN** it does not read, naming `patterns`
 
 ### Requirement: A target answers the credentials its installation names
 
@@ -2174,7 +2172,7 @@ naming none (57).
 - **WHEN** an installations answer holding `staging`, with the setup `proto`, is written in its machine-readable form and read back
 - **THEN** `staging` is written with `setup` `["proto"]`, and reads back the same
 
-#### Scenario: An answer written before setups
+#### Scenario: An installation with no setup
 
 - **WHEN** an installations answer whose installations carry no `setup` is read
 - **THEN** each installation reads as naming no setup, and writes back with no `setup`
@@ -2389,7 +2387,7 @@ A signer as a policy names it SHALL carry the installations its reports
 count for, each as the policy writes it, or none where the policy names
 none, which is every installation
 (`a-report-signer-that-names-installations-counts-only-for-them`). A
-listing with none SHALL be written with the bytes it had before.
+listing with none SHALL name no `installations`.
 
 #### Scenario: Written and read back
 
@@ -2399,7 +2397,7 @@ listing with none SHALL be written with the bytes it had before.
 #### Scenario: A listing with no list
 
 - **WHEN** a listing that names no installations is written as JSON
-- **THEN** it holds no `installations` member, and JSON written before the member reads as that listing
+- **THEN** it holds no `installations` member, and reads back the same listing
 
 ### Requirement: A target is handed the credentials it answered
 

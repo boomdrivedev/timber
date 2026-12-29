@@ -167,10 +167,6 @@ fn head_keys(named: &str, heads: &toml::Value) -> SeamResult<Vec<HeadKey>> {
 /// (a-policy-pins-its-trust-domain-by-its-first-entry).
 pub const KEY: &str = "key";
 
-/// A key no `[signers.<name>]` table names: a person is listed by
-/// [`KEY`], and each table that names it is told so.
-const PASSKEY: &str = "passkey";
-
 /// The roots a file names, by name: each with the trust domain it pins,
 /// none where it names a trusted root's file.
 pub type Roots = BTreeMap<String, Option<Digest>>;
@@ -184,11 +180,6 @@ pub type Roots = BTreeMap<String, Option<Digest>>;
 /// export's trusted root each read their `[signers.<name>]` with it, in
 /// the same form; a trusted root names no roots, so it lists no person.
 pub fn signer(name: &str, table: &toml::Table, roots: &Roots) -> Result<NamedSigner, String> {
-    if table.contains_key(PASSKEY) {
-        return Err(format!(
-            "[signers.{name}] names {PASSKEY}, and a person is listed by {KEY}, as {KEY} = \"<principal id>@<root>\""
-        ));
-    }
     let verifiers: Vec<(&String, &toml::Value)> = table
         .iter()
         .filter(|(key, _)| !matches!(key.as_str(), "kinds" | "checks" | "installations"))
@@ -471,22 +462,6 @@ signing = "~/sigstore/signing_config.json"
             }
         );
         assert_eq!(read.principal(), Some(Digest::parse(CHUCK).unwrap()));
-    }
-
-    /// `passkey` is refused naming the table, itself and how a person is
-    /// listed, beside another key and alone (policy-file: `passkey` is no
-    /// key of a signer's table).
-    #[test]
-    fn a_passkey_is_refused_saying_how_a_person_is_listed() {
-        for line in [
-            "passkey = \"mbr_7Q2@acme\"".to_string(),
-            format!("passkey = \"mbr_7Q2@acme\"\nkey = \"{CHUCK}@acme\""),
-        ] {
-            assert_eq!(
-                listed(&line).unwrap_err(),
-                "[signers.chuck] names passkey, and a person is listed by key, as key = \"<principal id>@<root>\""
-            );
-        }
     }
 
     /// A `key` of another form is refused naming the table and what is

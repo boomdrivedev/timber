@@ -1318,36 +1318,6 @@ fn prereleases_on_a_channel_that_takes_no_publish_of_its_own_is_unreadable() {
     }
 }
 
-// Requirement: on_each_publish is unreadable, naming policy
-
-/// `on_each_publish`, written as `true` or as `false`, is unreadable
-/// naming the table and the key and saying that `policy` takes its
-/// place, `auto` or `manual`; and so is the policy for its channel
-/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
-#[test]
-fn on_each_publish_is_unreadable_naming_policy() {
-    for (line, channel) in [
-        ("[channels.beta]\non_each_publish = true\n", "beta"),
-        (
-            "[channels.edge]\non_each_publish = false\nrequire = []\n",
-            "edge",
-        ),
-    ] {
-        let (channels, policy) = unreadable_with(line, channel);
-        assert!(
-            channels.starts_with(&format!(
-                "[channels.{channel}] names on_each_publish, and policy takes its place:"
-            )),
-            "{line}: {channels}"
-        );
-        assert!(
-            channels.contains("policy = \"auto\"") && channels.contains("policy = \"manual\""),
-            "{line}: {channels}"
-        );
-        assert_eq!(policy, channels, "{line}");
-    }
-}
-
 // Requirement: approvers under an auto channel is unreadable
 
 /// `[signers.ci]` a workflow that may claim a promotion, and `chuck` and
@@ -1900,64 +1870,6 @@ fn an_installation_carries_the_repositorys_definition_of_its_adapter() {
         "[adapters.alchemy]\napply = [[\"alchemy\"]]\n",
     ));
     assert_eq!(the_target(&repo, &at).definition, None);
-}
-
-// Requirement: A GitHub release's `assets` is read as `files`
-
-/// `[installations.cli.github]`, its `target.github_release` holding
-/// `settings`, beside `adapters`, the file's `[adapters]` as written.
-fn github_of_cli(settings: &str, adapters: &str) -> String {
-    format!(
-        "{}{adapters}\n[installations.cli.github]\nchannel = \"stable\"\n\
-         target.github_release = {{ {settings} }}\n",
-        component("cli")
-    )
-}
-
-/// The old name reads as the new one of the policy in force, of an older
-/// revision and of the checkout, its value as written.
-#[test]
-fn assets_of_a_github_release_are_carried_as_files() {
-    let repo = Repo::new();
-    let text = github_of_cli(
-        "credential = \"CLI_RELEASES\", assets = [\"cli.tar.gz\"]",
-        "",
-    );
-    let at = repo.at(&text);
-    let files = serde_json::json!({ "credential": "CLI_RELEASES", "files": ["cli.tar.gz"] });
-    let target = the_target(&repo, &at);
-    assert_eq!(target.profile, TargetProfile::new("github_release"));
-    assert_eq!(target.settings, files);
-    let policy = repo.policy();
-    let older = policy.older().installations(&at).unwrap();
-    assert_eq!(older, policy.installations(&at).unwrap());
-    let checkout = policy.workflow().unwrap().installations;
-    assert_eq!(checkout, older);
-}
-
-/// A repository's own `github_release` reads its own settings, so its
-/// table is carried as written.
-#[test]
-fn assets_of_the_repositorys_own_github_release_stay_as_written() {
-    let repo = Repo::new();
-    let at = repo.at(&github_of_cli(
-        "assets = [\"cli.tar.gz\"]",
-        "[adapters.github_release]\napply = [[\"tool\"]]\n",
-    ));
-    assert_eq!(
-        the_target(&repo, &at).settings,
-        serde_json::json!({ "assets": ["cli.tar.gz"] })
-    );
-}
-
-#[test]
-fn assets_beside_files_are_unreadable_naming_both() {
-    let repo = Repo::new();
-    let at = repo.at(&github_of_cli("assets = [], files = []", ""));
-    let words = said(repo.policy().installations(&at));
-    for named in ["[installations.cli.github]", "assets", "files"] {
-        assert!(words.contains(named), "{words}");
-    }
 }
 
 /// A target's settings are carried as written, each value as its JSON
@@ -3499,12 +3411,11 @@ fn the_policy_answers_each_domain_it_pins_and_no_trusted_root() {
     assert_eq!(repo.policy().domains(&no_file), Ok(vec![]));
 }
 
-// Requirement: A person's listing outside its form is unreadable,
-// Requirement: `passkey` is no key of a signer's table, and
+// Requirement: A person's listing outside its form is unreadable, and
 // Requirement: A root table that cannot be read is unreadable: the cases
 // of `wrong/` a-person-under-a-trusted-roots-file,
 // a-person-under-a-root-no-table-names, a-person-by-no-principals-id,
-// a-person-listed-by-a-passkey, a-root-naming-both,
+// a-root-naming-both,
 // a-root-naming-neither, a-domain-of-no-digests-form,
 // a-root-the-revision-lacks and a-root-outside-the-repository, and here
 // the words each says.
@@ -3548,16 +3459,6 @@ fn a_person_listed_outside_the_form_is_unreadable_naming_their_table_and_what_is
         assert!(said.starts_with("[signers.chuck] "), "{said}");
         assert!(said.contains(says), "{said}");
     }
-}
-
-#[test]
-fn a_listing_by_passkey_is_unreadable_saying_how_a_person_is_listed() {
-    let said = refused(&format!(
-        "{}[signers.chuck]\npasskey = \"mbr_7Q2@acme\"\nkinds = [\"promotion\"]\n",
-        acme_pinned()
-    ));
-    assert!(said.starts_with("[signers.chuck] names passkey"), "{said}");
-    assert!(said.contains("<principal id>@<root>"), "{said}");
 }
 
 #[test]
@@ -4586,15 +4487,12 @@ fn a_signers_installations_are_written_with_their_component_where_one_is_declare
     assert!(words.contains("names web.staging,"), "{words}");
 }
 
-/// Where a signer names a list, a file that holds the table of before, or
-/// an installation's table out of its form, answers that table's words,
-/// and where none does acceptance never reads the installations.
+/// Where a signer names a list, a file that holds an installation's table
+/// out of its form answers that table's words, and where none does
+/// acceptance never reads the installations.
 #[test]
 fn a_signers_installations_beside_a_table_out_of_form_answer_its_words() {
     let job = listed_signer("job", &["report"], "installations = [\"staging\"]\n");
-    let before = format!("[{TABLE_OF_BEFORE}.staging]\nchannel = \"beta\"\n");
-    let words = refused_in_every_answer(&format!("{job}{before}"));
-    assert!(words.contains("which timber no longer reads"), "{words}");
     let nested = "[installations.web.staging]\nchannel = \"beta\"\n";
     let words = refused_in_every_answer(&format!("{job}{nested}"));
     assert!(words.contains("names the component web"), "{words}");
@@ -4602,10 +4500,8 @@ fn a_signers_installations_beside_a_table_out_of_form_answer_its_words() {
     let acceptance = "[acceptance]\nrequire = []\n";
     let every = listed_signer("job", &["report"], "");
     let repo = Repo::new();
-    for broken in [before.as_str(), nested] {
-        let at = repo.at(&format!("{every}{broken}\n{acceptance}"));
-        assert!(repo.policy().policy_for(&at, &Audience::Acceptance).is_ok());
-    }
+    let at = repo.at(&format!("{every}{nested}\n{acceptance}"));
+    assert!(repo.policy().policy_for(&at, &Audience::Acceptance).is_ok());
 }
 
 /// `eu`, after `us`, `ca` and `br`, requires a report of each by the

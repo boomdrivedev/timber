@@ -913,7 +913,7 @@ pub(crate) mod tests {
         });
     }
 
-    /// A ledger made before timber kept the key's file names how to say it,
+    /// A ledger of no kept key's file names how to say it,
     /// and a public half that is gone is no absence.
     #[test]
     fn a_ledger_with_no_key_named_is_absent_and_a_lost_public_half_unreadable() {

@@ -615,8 +615,7 @@ pub enum Why {
     /// policy lets only `approvers` ask (offering-is-never-trusting);
     /// where `asker` is an approver of the landed head's policy alone,
     /// `waits` names the head, whose change of the approvers waits for
-    /// one of them to sign it. A refusal that names none writes none, so
-    /// one recorded before reads back as it was
+    /// one of them to sign it. A refusal that names none writes none
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     NotApprover {
         channel: ChannelId,
@@ -2202,11 +2201,10 @@ mod tests {
         }
     }
 
-    /// A person's refusal names the change that waits where it is set,
-    /// and one recorded before, naming none, reads back and is written as
-    /// it was (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
+    /// A person's refusal names the change that waits where it is set, and
+    /// is written with none where it is not (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     #[test]
-    fn a_persons_refusal_names_the_change_that_waits_and_one_from_before_reads_as_it_was() {
+    fn a_persons_refusal_names_the_change_that_waits_or_none() {
         let waits = Why::NotApprover {
             channel: stable(),
             asker: SignerId::new("alice"),
@@ -2219,12 +2217,12 @@ mod tests {
         );
         crate::round_trip(waits);
 
-        let before = json!({"not_approver": {
+        let none = json!({"not_approver": {
             "channel": {"component": null, "name": "stable"},
             "asker": "alice",
             "approvers": ["chuck"],
         }});
-        let read: Why = serde_json::from_value(before.clone()).unwrap();
+        let read: Why = serde_json::from_value(none.clone()).unwrap();
         assert_eq!(
             read,
             Why::NotApprover {
@@ -2234,7 +2232,7 @@ mod tests {
                 waits: None,
             }
         );
-        assert_eq!(serde_json::to_value(&read).unwrap(), before);
+        assert_eq!(serde_json::to_value(&read).unwrap(), none);
         assert_eq!(
             read.to_string(),
             "alice may not ask for stable; ask one of chuck: a person's move is signed by a member"
@@ -2492,8 +2490,8 @@ mod tests {
         );
     }
 
-    /// The words of a build record that is wanting: those of before for a
-    /// workflow's, exactly, and no run in any of the rest, each naming what
+    /// The words of a build record that is wanting: those of a run for a
+    /// workflow's, and no run in any of the rest, each naming what
     /// it names (a-channels-policy-says-which-executors-it-trusts).
     #[test]
     fn a_build_records_words_name_a_run_only_for_a_workflow() {

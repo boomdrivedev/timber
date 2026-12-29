@@ -1377,8 +1377,7 @@ pub enum Refresh {
 /// package's artifact's digest and the upstream name it was read
 /// through, with no index
 /// (timber-reads-public-packages-through-a-pull-through-cache), and the
-/// policy that judged it. A record written before names every index and
-/// no upstream name, and reads as it was.
+/// policy that judged it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldEntry {
     pub name: EcosystemName,

@@ -47,11 +47,6 @@ refuses, each once, and a part that is refused SHALL hide no other.
 - **WHEN** `[installations.web.live]` names `runs = { ci = "jenkins" }`
 - **THEN** it refuses, naming `[installations.web.live]` and `runs.ci`
 
-#### Scenario: The table of the older form
-
-- **WHEN** the file holds `[environments.web.live]` <!-- boom: allow environment -->
-- **THEN** it refuses, naming that table and the `[installations]` table to write in its place
-
 #### Scenario: A workflow table that cannot be read
 
 - **WHEN** `[workflow]` names `action = "v1"`

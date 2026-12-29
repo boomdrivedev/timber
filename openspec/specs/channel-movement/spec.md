@@ -37,11 +37,6 @@ takes prereleases as well as releases (37, 83, 125, 131,
 - **WHEN** a policy file declares a channel naming `promotes_from` and `prereleases = true`
 - **THEN** the channels answer is unreadable naming the channel's table, and no channel of it is listed
 
-#### Scenario: A channel spelled as before
-
-- **WHEN** a policy file declares a channel with `on_each_publish = true`
-- **THEN** the channels answer is unreadable naming the channel's table, and no channel of it is listed
-
 ### Requirement: A channel is its component and its name
 
 A channel SHALL be known everywhere by its component and its name

@@ -1,8 +1,7 @@
 //! The installations that the policy file declares by an integration's
 //! release table, read with git at three revisions of a scratch repository:
-//! one landed with the table of before, `[installations.cli.github]` and its
-//! `assets`; the landed head, which moved to the release table and lists one
-//! more file; and a branch's, which turns on a second integration that has
+//! one that declares the release as `[installations.cli.github]`, with a target
+//! of its own; the landed head, whose release table lists one more file; and a branch's, which turns on a second integration that has
 //! not landed (the-policy-is-read-from-a-landed-revision). The reader's
 //! judgment of each table is its unit tests'.
 //!
@@ -27,14 +26,14 @@ prefix = \"v\"
 
 ";
 
-const OLD: &str = "\
+const TARGETED: &str = "\
 [installations.cli.github]
 channel = \"stable\"
 runs = { ci = \"github-actions\" }
-target.github_release = { credential = \"CLI_RELEASES\", assets = [\"cli-linux.tar.gz\"] }
+target.github_release = { credential = \"CLI_RELEASES\", files = [\"cli-linux.tar.gz\"] }
 ";
 
-const NEW: &str = "\
+const RELEASED: &str = "\
 [integrations.github.releases.cli]
 channel = \"stable\"
 files = [\"cli-linux.tar.gz\", \"cli-darwin.tar.gz\"]
@@ -71,11 +70,11 @@ fn a_release_is_read_at_each_landed_revision_and_a_branchs_is_not_the_heads() {
         repo.write(POLICY_FILE, &format!("{CLI}{tables}"));
         repo.commit("feat: a policy")
     };
-    let before = commit(OLD);
-    let head = commit(NEW);
+    let before = commit(TARGETED);
+    let head = commit(RELEASED);
     repo.push();
     repo.git(&["checkout", "-q", "-b", "mirror"]);
-    let branch = commit(&format!("{NEW}{SECOND}"));
+    let branch = commit(&format!("{RELEASED}{SECOND}"));
     let landed = repo.git(&["rev-parse", &format!("origin/{MAIN}")]);
     assert_eq!(landed, head);
 

@@ -603,7 +603,7 @@ program SHALL be run (134).
 - **WHEN** a definition's apply names `["tool", "--notes-file", "{{notes}}"]`, and the version applied holds its notes
 - **THEN** `tool` is given `--notes-file` and a file holding the notes' bytes, which is gone once the apply ends
 
-#### Scenario: A version published before notes
+#### Scenario: A version whose index names no notes
 
 - **WHEN** the version's index names no artifact of the ecosystem `notes`
 - **THEN** apply is refused naming the version and its notes, and no program is run

@@ -168,8 +168,8 @@ pub enum Published {
         /// (every-publish-signs-a-link-to-its-landing).
         link: Attached,
         artifacts: Vec<PublishedArtifact>,
-        /// The notes the index names; none for an index offered before
-        /// notes were carried
+        /// The notes the index names; none for an index that
+        /// names none
         /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
         #[serde(skip_serializing_if = "Option::is_none")]
         notes: Option<PublishedNotes>,
@@ -1588,8 +1588,8 @@ impl<'a> Run<'a> {
     /// with what the index holds, before anything is put; all the same,
     /// the artifacts as the index names them with the claims this host
     /// attached to them, read and not signed again but where none counts for
-    /// this repository and the component ([`Run::records`]). An index naming no
-    /// notes was offered before notes were carried, and none are added
+    /// this repository and the component ([`Run::records`]). None are added to an
+    /// index that names no notes
     /// (a-versions-notes-are-rendered-by-the-version-rules-tool).
     fn again(
         &self,

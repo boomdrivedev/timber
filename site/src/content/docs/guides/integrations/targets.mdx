@@ -1826,32 +1826,6 @@ timber refuses these, naming the table and the key:
   timber nor the repository defines;
 - a release whose name an `[installations]` table of the same component has.
 
-### From the table under `[installations]`
-
-A GitHub release was an installation with a target of its own before, and
-that table still reads:
-
-```toml
-[installations.cli.github]
-channel = "stable"
-runs = { ci = "github-actions" }
-target.github_release = { credential = "CLI_RELEASES", assets = ["cli-x86_64-linux.tar.gz"] }
-```
-
-To move a repository from it:
-
-1. Name the table `[integrations.github.releases.cli]`. Its installation
-   keeps its name, so its reports go on.
-2. Write `files` for `assets`, in the table itself and not under `target`.
-3. Remove `runs` and `credential`, where `github-actions` runs it.
-4. Run `timber init actions --force`, and land both files in one change.
-
-The setting `files` was named `assets`. Under `[installations]`, `assets`
-reads as `files`, unless the repository defines `github_release` itself, and
-a table that names both is refused. A release's table takes `files` alone. A
-definition of a host's or a repository's that names
-`code = "github_release"` names the setting `files`.
-
 ### Deployments on GitHub
 
 GitHub shows each deploy of the repository's installations once the policy

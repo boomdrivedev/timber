@@ -58,7 +58,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// Version 13 takes the head of another tool's store ([`OfStore`]), which a
 /// serving process of version 12 or before reads as an ask that does not read.
 /// Version 14 carries each envelope as its own bytes in base64, where a
-/// serving process of version 13 or before reads an object of the form of before.
+/// serving process of version 13 or before reads an object.
 /// Version 15 gives an error of an answer to a question as one object
 /// `error` (every-tool-prints-an-error-in-one-json-form), and each time of an
 /// answer as text in UTC, in a field whose name ends in `_at`

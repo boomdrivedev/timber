@@ -272,7 +272,7 @@ github='.installations.timber.github'
   fail "installations.timber.github: its GitHub release names no credential TIMBER_RELEASES"
 printf '%s\n' "$outputs" | while read -r component output task system; do
   [ "$component" = timber ] || continue
-  [ "$(of "$timber" "$github.target.github_release.assets // [] | index(\$v) != null" "$output")" = true ] ||
+  [ "$(of "$timber" "$github.target.github_release.files // [] | index(\$v) != null" "$output")" = true ] ||
     echo "release: installations.timber.github: its GitHub release holds no $output"
 done >"$scratch/installation"
 said "$scratch/installation"

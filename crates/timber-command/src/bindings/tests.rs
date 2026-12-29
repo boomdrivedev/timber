@@ -404,43 +404,6 @@ fn upstreams_and_no_signer_bind_no_key() {
     assert!(!host.data().exists(), "sync wrote under the data directory");
 }
 
-// Requirement: A `[credentials]` table is unreadable
-
-/// A file of before makes every command unreadable, naming the file,
-/// `[credentials]` and SecretSpec and none of the table's names or paths;
-/// a file it names, which no one may open, is not opened, and nothing is
-/// made.
-#[test]
-fn a_file_of_before_naming_credentials_binds_nothing() {
-    let host = Host::new();
-    let layout = host.dir.path().join("layout");
-    host.write(&format!(
-        "[store]\nlayout = \"{}\"\n\n[landing]\nbranch = {{}}\n\n\
-         [credentials]\ndash0-dashboards = \"~/.local/share/secrets/dash0-dashboards\"\n",
-        layout.display()
-    ));
-    let before = files(host.dir.path());
-    for command in [For::Publish, For::Apply, For::Status, For::Init] {
-        match host.bind(host.dir.path(), command) {
-            Err(SeamError::Unreadable(u)) => {
-                let answer = format!("{u:?}");
-                for named in [
-                    &*host.file().display().to_string(),
-                    "[credentials]",
-                    "SecretSpec",
-                ] {
-                    assert!(answer.contains(named), "{command:?}: {answer}");
-                }
-                assert!(!answer.contains("dash0"), "{command:?}: {answer}");
-            }
-            Err(other) => panic!("{command:?} answered {other:?}, not unreadable"),
-            Ok(_) => panic!("{command:?} bound a file that holds [credentials]"),
-        }
-    }
-    assert!(!layout.exists(), "a command made {}", layout.display());
-    assert_eq!(files(host.dir.path()), before, "a command made a file");
-}
-
 /// The host's directory made a git checkout on `main` whose `origin` is
 /// at `url`, in the test's own process.
 fn checkout_of(host: &Host, url: &str) {
@@ -1073,8 +1036,6 @@ fn a_push_before_a_landing_binds_with_a_store_alone() {
         "the moon cache is not bound"
     );
 }
-
-// Requirement: A file that writes `[gate]` is unreadable
 
 // Requirement: Status needs only what it asks
 

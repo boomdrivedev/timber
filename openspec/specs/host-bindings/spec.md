@@ -410,22 +410,22 @@ given host key, which lies in weir's store of keys, its public half at
 
 #### Scenario: A promote with no ledger table
 
-- **WHEN** the file names no `[ledger]` and `timber promote --signed` records a move a member signed, in a checkout whose one remote is `origin`
+- **WHEN** `timber promote --signed` records a move a member signed, in a checkout whose one remote is `origin`
 - **THEN** the move is appended to the channel's chain in the drive's store, and nothing is fetched from or pushed to `origin` for it
 
 #### Scenario: A checkout with no remote and no ledger table
 
-- **WHEN** the file names no `[ledger]` and `timber promote` runs in a checkout with no remote
+- **WHEN** `timber promote` runs in a checkout with no remote
 - **THEN** the promotion is unreadable naming the landing's remote, since every event of the drive's store names its repository by it, and nothing is appended or pushed
 
 #### Scenario: A written landing with no remote
 
-- **WHEN** the file names `[landing] branch = {}` and no `[ledger]`, in a checkout whose remote is `origin`
+- **WHEN** the file names `[landing] branch = {}`, in a checkout whose remote is `origin`
 - **THEN** the landing reads the repository's own branches, `origin` is not read, and the drive store answers each operation unreadable naming the landing's remote, which names no repository
 
 #### Scenario: A written landing's remote carries the given ledger
 
-- **WHEN** the file names a `[landing]` whose `remote` is `upstream`, and no `[ledger]`
+- **WHEN** the file names a `[landing]` whose `remote` is `upstream`
 - **THEN** each channel's chain is read from and appended to the drive's store, and no ref is fetched from or pushed to `upstream` or `origin` for it
 
 ### Requirement: The given landing is sluice where the repository is set up for it
@@ -662,7 +662,7 @@ from the bound root's (61, 62).
 
 #### Scenario: A root left with the git ref ledger
 
-- **WHEN** a host whose file names no `[ledger]` binds the root left `acme/app`
+- **WHEN** a host binds the root left `acme/app`
 - **THEN** its drive store reads the chains of `acme/app` in the drive's store, and no ref under `refs/timber/ledger/` of the repository is read
 
 ### Requirement: Prune binds the landing, the policy and the store's cache alone
@@ -682,56 +682,6 @@ absent naming the binding, and no signer reached (145, 135).
 
 - **WHEN** a host whose given store is a layout that does not exist is bound for prune
 - **THEN** no layout is made, and the store's answers say the layout is not there
-
-### Requirement: A ledger table is unreadable
-
-A `[ledger]` table SHALL be unreadable naming it, saying that each
-chain is kept in timber's store for the drive, and every command bound
-by the file SHALL answer so before anything it binds is read or written.
-Status SHALL still answer its record's part and the store's sync from
-the drive's store, as it does for any file it cannot read
-(every-record-is-readable-with-no-timber-process-running).
-
-#### Scenario: A file that still names a git ref ledger
-
-- **WHEN** the bindings file names `[ledger] git_ref = { remote = "origin" }`
-- **THEN** every command bound by the file answers unreadable naming `[ledger]`, and no ref, remote or bound store is read or written
-
-#### Scenario: Status with a ledger table
-
-- **WHEN** the bindings file names `[ledger]` and `timber status` runs
-- **THEN** its channels' part is unreadable naming `[ledger]`, and its record's part and the store's sync are answered from the drive's store
-
-### Requirement: A file that writes `[gate]` is unreadable
-
-A `[gate]` table SHALL be unreadable naming it, saying that no gate is
-told and that main's CI job runs `timber follow`, and every command
-bound by the file SHALL answer so before anything it binds is read or
-written, binding nothing given in its place. Status
-SHALL still answer its record's part and the store's sync from the
-drive's store, as it does for any file it cannot read
-(every-record-is-readable-with-no-timber-process-running,
-a-channel-move-is-signed-by-whoever-makes-it).
-
-#### Scenario: A file that still names the host's own publish
-
-- **WHEN** the bindings file names `[gate] publish = {}`
-- **THEN** every command bound by the file answers unreadable naming `[gate]` and saying main's CI job runs `timber follow`, nothing is read or written, and the layout the file names is not made
-
-#### Scenario: A file that still names a job
-
-- **WHEN** the bindings file names `[gate] job = "the release job a push to main wakes"`
-- **THEN** every command bound by the file answers unreadable naming `[gate]`, and nothing of timber starts or reaches that job
-
-#### Scenario: A gate table naming no key
-
-- **WHEN** the bindings file names `[gate]` holding no key
-- **THEN** publish and verify answer unreadable naming the file and `[gate]`, and nothing is written
-
-#### Scenario: Status with a gate table
-
-- **WHEN** the bindings file names `[gate]` and `timber status` runs
-- **THEN** its channels' part is unreadable naming `[gate]`, and its record's part and the store's sync are answered from the drive's store
 
 ### Requirement: `timber follow` binds the host's signer to sign each move
 
@@ -1168,24 +1118,25 @@ any other variable, SHALL change no binding.
 - **WHEN** a job of the drive `d1` sets `TIMBER_REGISTRY` to `localhost:5000/other`, and its trade answer names `localhost:5000/acme/shop`
 - **THEN** publish writes under `localhost:5000/acme/shop`, and nothing under `localhost:5000/other`
 
-### Requirement: A `[credentials]` table is unreadable
+### Requirement: A table that the file does not bind is unreadable
 
-A file that holds `[credentials]` SHALL make every command bound by the
-file unreadable, naming the file and `[credentials]` and saying that
-each credential comes through SecretSpec from the installation's own
-store, and SHALL bind nothing (rule core.53). No name or value of the
-table SHALL be in its words, and no file it names SHALL be opened
-(`timber-keeps-no-credential@9f1fbdd83602`).
+A file that holds a table of a name it does not bind SHALL make every
+command bound by the file unreadable, naming the file, the table and the
+tables that the file binds, and SHALL bind nothing. No name or value of the
+table SHALL be in its words, so a credential written there is not repeated
+(`timber-keeps-no-credential@9f1fbdd83602`). Status SHALL still answer its
+record's part and the store's sync from the drive's store
+(every-record-is-readable-with-no-timber-process-running).
 
-#### Scenario: A file of before
-
-- **WHEN** the file names `[credentials] dash0-dashboards = "~/.local/share/secrets/dash0-dashboards"`
-- **THEN** every command bound by the file answers unreadable naming the file, `[credentials]` and SecretSpec, and nothing is read or written
-
-#### Scenario: A credential's text in the table
+#### Scenario: A credential's text in a table
 
 - **WHEN** the file names `[credentials] dash0 = "auth_abc"`
-- **THEN** the answer's words hold no `auth_abc`
+- **THEN** every command bound by the file answers unreadable naming the file and `[credentials]`, the words hold no `auth_abc`, and nothing is read or written
+
+#### Scenario: Status with a table that the file does not bind
+
+- **WHEN** the bindings file names `[deploy]` and `timber status` runs
+- **THEN** its channels' part is unreadable naming `[deploy]`, and its record's part and the store's sync are answered from the drive's store
 
 ### Requirement: Qualify binds as status does, with a landing that can ask
 

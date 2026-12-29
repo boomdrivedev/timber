@@ -311,7 +311,7 @@ What a tool does with `breaking`:
 |---|---|---|
 | `ok` with `true` | a commit of the version holds a breaking change | treats the version as it treats a new major version |
 | `ok` with `false` | no commit of the version holds one | goes by the version's number |
-| an `error`, `absent` | the index was published before indexes said this | goes by the version's number, and knows that nobody said no |
+| an `error`, `absent` | the index does not say | goes by the version's number, and knows that nobody said no |
 | an `error`, `unreadable` | the store did not answer, or there is no checkout here, or the time ran out | takes the version as not read, and asks again later |
 
 timber reads each version's index once and keeps it while the serving

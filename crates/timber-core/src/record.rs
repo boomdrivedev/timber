@@ -15,8 +15,7 @@
 //! a-versions-notes-are-rendered-by-the-version-rules-tool). Its link is
 //! the first envelope the store holds beside that index, in the store's
 //! order, that reads as a link about it made for the tag's revision, or
-//! none where the store holds none, as an index published before links
-//! carries none; a rebuild signs no link
+//! none where the store holds none; a rebuild signs no link
 //! (every-publish-signs-a-link-to-its-landing,
 //! timbers-records-are-events-of-its-store-for-each-drive). A tag whose
 //! name the store does not hold gets no publish, as a publish that
@@ -35,8 +34,8 @@
 //! only a move appends
 //! (the-ledger-is-a-signed-chain-held-behind-a-seam), and a refusal is
 //! kept in the store alone. A record the drive store holds already is left as
-//! it is, held or refused, a publish compared on every part but its link,
-//! since one recorded before links holds none, and nothing is removed.
+//! it is, held or refused, a publish compared on every part but its link
+//! and its notes' text, and nothing is removed.
 
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};

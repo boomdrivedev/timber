@@ -103,7 +103,7 @@ impl<'a> Judge<'a> {
     /// check of a
     /// chain's head that an apply asks ([`check::head`]), its version's
     /// revision the one that its index names, or that the claim names for
-    /// an index published before indexes named one.
+    /// an index that names none.
     fn judge(&self, listed: &DeclaredChannel, link: &Link<'_>) -> SeamResult<Vec<Digest>> {
         let Link {
             digest,

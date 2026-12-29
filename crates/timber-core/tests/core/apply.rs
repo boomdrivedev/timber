@@ -2717,7 +2717,7 @@ fn report_credentials_are_left_out_where_the_target_names_none() {
 }
 
 #[test]
-fn report_credentials_absent_from_a_report_of_before_leave_it_counted() {
+fn report_credentials_absent_from_a_report_leave_it_counted() {
     let Applying { world, target, .. } = applying();
     let before = applied(&world).unwrap().report.unwrap();
     assert_eq!(signed(&world).len(), 1);
@@ -2727,7 +2727,7 @@ fn report_credentials_absent_from_a_report_of_before_leave_it_counted() {
     assert_eq!(
         again.report,
         Ok(before),
-        "the report of before did not count"
+        "the report with no credential did not count"
     );
     assert_eq!(signed(&world).len(), 1, "a report was signed again");
 }

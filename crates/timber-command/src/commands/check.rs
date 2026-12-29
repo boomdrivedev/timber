@@ -782,19 +782,6 @@ jobs:
     }
 
     #[test]
-    fn the_table_of_the_older_form_is_refused_naming_the_one_to_write() {
-        let older = "[environments.web.live]\nchannel = \"stable\"\n"; // boom: allow environment
-        let (code, printed) = Scratch::of(older).check();
-        assert_eq!(code, render::UNREADABLE, "{printed}");
-        for named in [
-            "[environments.web.live]", // boom: allow environment
-            "[installations.web.live]",
-        ] {
-            assert!(printed.contains(named), "{printed}");
-        }
-    }
-
-    #[test]
     fn a_workflow_table_that_cannot_be_read_is_refused() {
         let (code, printed) = Scratch::of("[workflow]\naction = \"v1\"\n").check();
         assert_eq!(code, render::UNREADABLE, "{printed}");

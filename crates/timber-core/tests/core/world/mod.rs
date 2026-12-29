@@ -797,7 +797,7 @@ pub fn resolved_since(store: &FakeStore, since: usize) -> Vec<String> {
 }
 
 /// A store that puts as its fake does, but an index with no artifact of
-/// the notes' ecosystem, as a publisher before notes put it.
+/// the notes' ecosystem, as a publisher that names none put it.
 pub struct BeforeNotes(pub FakeStore);
 
 impl Store for BeforeNotes {
@@ -860,7 +860,7 @@ impl Store for BeforeNotes {
 }
 
 /// A store that holds as its fake does but drops each link attached to
-/// it, as a store a publish before links left holds none.
+/// it, as a store that a publish with no link left.
 pub struct BeforeLinks(pub FakeStore);
 
 impl Store for BeforeLinks {
@@ -919,7 +919,7 @@ impl Store for BeforeLinks {
     }
 }
 
-/// `world`'s `lib` published by a publisher before links: its index
+/// `world`'s `lib` published by a publisher that signs no link: its index
 /// carries no link, whatever its publish recorded.
 pub fn published_before_links(world: &World) -> Published {
     let history = world.history();
@@ -929,7 +929,7 @@ pub fn published_before_links(world: &World) -> Published {
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// `world`'s `lib` published by a publisher before notes: its index names
+/// `world`'s `lib` published by a publisher that makes no notes: its index names
 /// the two outputs' artifacts and no notes, and its publish recorded
 /// through the drive store names no notes' commits, as that publisher recorded
 /// it.
@@ -942,7 +942,7 @@ pub fn published_before_notes(world: &World) -> Published {
     publish.components.into_iter().next().unwrap().1.unwrap()
 }
 
-/// The drive store of a publisher before notes: each publish recorded naming
+/// The drive store of a publisher that makes no notes: each publish recorded naming
 /// no notes' commits.
 struct NoNotes(timber_fakes::FakeDriveStore);
 

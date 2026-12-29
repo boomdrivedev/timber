@@ -149,7 +149,7 @@
 //! handed with that root's name and domain
 //! (a-policy-pins-its-trust-domain-by-its-first-entry); one with no `@`,
 //! an id of no digest's form, or a root that no table holds or that pins
-//! no domain, is unreadable naming the signer's table, as is a `passkey`.
+//! no domain, is unreadable naming the signer's table.
 //! `installations`, on a
 //! signer whose `kinds` hold `report`, lists the installations its reports
 //! count for, each one the file declares, written `<name>` where the file
@@ -303,10 +303,7 @@
 //! `prereleases = true` takes prereleases too on an auto channel bound to
 //! none alone, `prereleases` on a manual channel or one bound to another
 //! being unreadable naming the table and the key, since it takes no
-//! version from a publish of its own choosing (37). `on_each_publish`,
-//! which `policy` takes the place of, is unreadable naming the table and
-//! saying so, as a key a person writes in the form of before is
-//! (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
+//! version from a publish of its own choosing (37).
 //! An installation whose `policy` is `manual`, or that names `after`, is
 //! given a channel named for it, bound to the channel it names or to the
 //! one the installations it comes after follow, and taking its
@@ -521,12 +518,6 @@ enum RootTable {
 /// the repository, as its reader answers it: `None` where it holds none.
 pub type Blob<'a> = &'a dyn Fn(&str) -> SeamResult<Option<Vec<u8>>>;
 
-/// The top-level table a repository declared its installations under
-/// before timber named them installations. A file that holds it is
-/// unreadable naming `[installations]` as the form to use
-/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it).
-const TABLE_OF_BEFORE: &str = "environments"; // boom: allow environment
-
 /// The given channels shipped with timber, a fragment in the policy
 /// file's own form.
 pub const GIVENS: &str = include_str!("givens.toml");
@@ -597,10 +588,6 @@ struct File {
     adapters: Option<toml::Value>,
     workflow: Option<toml::Value>,
     secrets: Option<toml::Value>,
-    /// The table of before, as written, read apart from the rest of the
-    /// file only to refuse it ([`TABLE_OF_BEFORE`]).
-    #[serde(skip)]
-    before: Option<toml::Value>,
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
@@ -633,7 +620,7 @@ const UPSTREAM: &str = "[upstream]";
 /// `check_schedule` and `timezone`, when its checks are asked for, as
 /// written until [`check_times_of`] judges them, which nothing else reads
 /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version);
-/// `on_each_publish`, `held` and `on` are read only to refuse them; and
+/// `held` and `on` are read only to refuse them; and
 /// `branches`, as written until [`pattern_of`] reads it, the branches
 /// whose merges move a channel pattern, which only a pattern's table
 /// names (each-bolt-moves-an-alpha-channel-of-its-own). Its other keys
@@ -644,7 +631,6 @@ struct ChannelTable {
     require: Vec<Entry>,
     policy: Option<String>,
     promotes_from: Option<ChannelName>,
-    on_each_publish: Option<toml::Value>,
     prereleases: Option<bool>,
     approvers: Option<Vec<String>>,
     held: Option<bool>,
@@ -1209,51 +1195,6 @@ fn listed(components: &[ComponentName]) -> String {
         .join(", ")
 }
 
-/// The words that refuse the table of before ([`TABLE_OF_BEFORE`]) where
-/// the file holds it: each table written under it, the form an
-/// installation is declared in, and each table to write in its place;
-/// `None` where the file holds none. A table under a declared component
-/// that holds only tables is read as that component's installations.
-fn before(file: &File, components: &[ComponentName]) -> Option<String> {
-    let value = file.before.as_ref()?;
-    let mut written = Vec::new();
-    let mut write = Vec::new();
-    for (key, value) in value.as_table().into_iter().flatten() {
-        let nested = value.as_table().filter(|table| {
-            components.contains(&ComponentName::new(key))
-                && !table.is_empty()
-                && table.values().all(toml::Value::is_table)
-        });
-        match nested {
-            Some(table) => {
-                for name in table.keys() {
-                    written.push(format!("[{TABLE_OF_BEFORE}.{key}.{name}]"));
-                    write.push(format!("[installations.{key}.{name}]"));
-                }
-            }
-            None => {
-                written.push(format!("[{TABLE_OF_BEFORE}.{key}]"));
-                write.push(format!("[installations.{key}]"));
-            }
-        }
-    }
-    if written.is_empty() {
-        written.push(format!("[{TABLE_OF_BEFORE}]"));
-        write.push("[installations]".into());
-    }
-    let form = if components.is_empty() {
-        "[installations.<name>]"
-    } else {
-        "[installations.<component>.<name>]"
-    };
-    Some(format!(
-        "{} {} under [{TABLE_OF_BEFORE}], which timber no longer reads: an installation is declared as {form}, here {}",
-        written.join(", "),
-        if written.len() == 1 { "is" } else { "are" },
-        write.join(", ")
-    ))
-}
-
 /// The name a table of `section` takes for `name` in `component`:
 /// `[<section>.<name>]` where no component is declared, and
 /// `[<section>.<component>.<name>]` where one is.
@@ -1398,47 +1339,9 @@ fn installation_tables(
         &keys::INSTALLATION,
         components,
     )?;
-    let own = |adapters: &toml::Value| adapters.get(GITHUB_RELEASE).is_some();
-    if !file.adapters.as_ref().is_some_and(own) {
-        for (_, _, table, installation) in &mut found {
-            assets_as_files(table, &mut installation.target)?;
-        }
-    }
     let (releases, turned) = integrations::turned(file, components, &found)?;
     found.extend(releases);
     Ok((found, turned))
-}
-
-/// timber's own adapter of a GitHub release, whose setting `files` a
-/// repository wrote as `assets` before.
-const GITHUB_RELEASE: &str = "github_release";
-
-/// The `assets` of `target.github_release` in the installation's table
-/// `table` carried as `files`, its value as written, at each revision, so a
-/// version judged under the old name and a head with the new one name one
-/// setting. This departs from
-/// timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it
-/// until each repository that wrote the old name has changed, since a
-/// refusal would stop its workflow. A table with both names is the words
-/// that make the file unreadable.
-fn assets_as_files(table: &str, target: &mut Option<toml::Value>) -> Result<(), String> {
-    let Some(settings) = target
-        .as_mut()
-        .and_then(|target| target.get_mut(GITHUB_RELEASE))
-        .and_then(toml::Value::as_table_mut)
-    else {
-        return Ok(());
-    };
-    let Some(assets) = settings.remove("assets") else {
-        return Ok(());
-    };
-    if settings.contains_key("files") {
-        return Err(format!(
-            "{table} names target.{GITHUB_RELEASE} with assets and files, which are one setting: files took the place of assets, so keep files alone"
-        ));
-    }
-    settings.insert("files".into(), assets);
-    Ok(())
 }
 
 /// Each list of installations a signer of `signers` names is in its form:
@@ -1448,8 +1351,8 @@ fn assets_as_files(table: &str, target: &mut Option<toml::Value>) -> Result<(), 
 /// (a-report-signer-that-names-installations-counts-only-for-them);
 /// otherwise the words that make the file unreadable, naming the signer's
 /// table, `installations` and the entry. The installations' tables are
-/// read only where a signer names a list, and one that breaks its form, or
-/// the table of before, is the words.
+/// read only where a signer names a list, and one that breaks its form is
+/// the words.
 fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), String> {
     let lists: Vec<(&NamedSigner, &Vec<String>)> = signers
         .iter()
@@ -1472,9 +1375,6 @@ fn reporters_installations(file: &File, signers: &[NamedSigner]) -> Result<(), S
         }
     }
     let components = components(file);
-    if let Some(words) = before(file, &components) {
-        return Err(words);
-    }
     let (installed, turned) = installation_tables(file, &components)?;
     let declared: BTreeSet<String> = installed
         .into_iter()
@@ -1769,19 +1669,11 @@ fn in_force<'a>(file: &'a File, givens: &Givens) -> InForce<'a> {
 /// a-channel-is-its-component-and-its-name): its `policy`, `auto` where
 /// it writes none, as an installation's is; bound where it names
 /// `promotes_from`; and, for an auto channel bound to no other, prereleases
-/// too where it names `prereleases = true`. `on_each_publish`, which
-/// `policy` takes the place of
-/// (timber-reads-a-renamed-key-as-made-and-refuses-it-where-a-person-writes-it),
-/// a policy word other than `auto` or `manual`, and `prereleases` on a
+/// too where it names `prereleases = true`. A policy word other than `auto` or `manual`, and `prereleases` on a
 /// manual channel or one bound to another, which takes no version from a
 /// publish of its own choosing (37), are the words that make the file
 /// unreadable.
 fn gate_of(full: &str, keys: &ChannelTable) -> Result<Movement, String> {
-    if keys.on_each_publish.is_some() {
-        return Err(format!(
-            "{full} names on_each_publish, and policy takes its place: policy = \"auto\" for a channel that takes each publish whose required checks pass, or policy = \"manual\" for one that waits for an approval (C.10)"
-        ));
-    }
     let policy = match keys.policy.as_deref() {
         None | Some("auto") => PromotionPolicy::Auto,
         Some("manual") => PromotionPolicy::Manual,
@@ -1856,9 +1748,6 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // 1: the components, or none.
     let components = components(table.file);
     let scopes = scopes(&components);
-    if let Some(words) = before(table.file, &components) {
-        return Err(words);
-    }
 
     // 2: the channels' tables.
     let written: Vec<(Option<ComponentName>, String, String, ChannelTable)> = tables(
@@ -3819,7 +3708,6 @@ impl File {
     /// The tables that this file holds as written, taken from `top`, the
     /// same file walked, so none holds a key that timber does not know.
     fn walked(&mut self, mut top: toml::Table) {
-        self.before = top.remove(TABLE_OF_BEFORE);
         self.adapters = top.remove("adapters");
         self.integrations = top.remove("integrations");
         self.workflow = top.remove("workflow");
@@ -3873,7 +3761,6 @@ impl File {
             adapters: None,
             workflow: None,
             secrets: None,
-            before: None,
         }
     }
 }

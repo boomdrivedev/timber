@@ -51,8 +51,7 @@
 //! publish moves nothing, and a host that signs as one of a channel's
 //! promoters runs `timber follow` as a step of its own after a publish
 //! (a-channel-move-is-signed-by-whoever-makes-it,
-//! the-core-starts-nothing-after-an-offer-or-a-landing). A `[gate]` table
-//! is unreadable naming it, as a `[ledger]` table is. `[trust.<signer>]` names a
+//! the-core-starts-nothing-after-an-offer-or-a-landing). `[trust.<signer>]` names a
 //! signer the host trusts, one table each, by its one key, whose text is
 //! what the signer's profile verifies it by, as the policy file's
 //! `[signers]` names one but with no `kinds` or `checks`: a public key,
@@ -63,8 +62,7 @@
 //! a consumer reads through them every claim its policy file names no
 //! signer for, and every claim where it has no policy file, what each may
 //! claim being the reader's to say. The file names no credential: an apply
-//! gets each through SecretSpec from the installation's own place, so a
-//! `[credentials]` table is unreadable, naming it and none of its text
+//! gets each through SecretSpec from the installation's own place
 //! (timber-gets-each-credential-through-secretspec,
 //! timber-keeps-no-credential). This
 //! module reads each table generically and names no tool or service
@@ -117,9 +115,7 @@
 //! for its own length, but that an apply lets it go while its target
 //! applies. It keeps the records of the repository the
 //! landing's remote names, and a root left's drive store is the same store's,
-//! keeping that root's records apart. A `[ledger]` table is unreadable
-//! naming it, saying that each chain is kept in timber's store for the
-//! drive.
+//! keeping that root's records apart.
 //!
 //! In a GitHub Actions job, the drive store of a drive other than
 //! `local` syncs by the job's identity at `TIMBER_CLOUD`, else timber's
@@ -514,28 +510,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
         match name.as_str() {
             "store" => bindings.store = Some(seam(file, home, "store", table)?),
             "landing" => bindings.landing = Some(seam(file, home, "landing", table)?),
-            "ledger" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: each chain is kept in timber's store for the \
-                         drive, which the file does not bind; remove {at}"
-                    ),
-                ))
-            }
-            "gate" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: no gate accepts a version, and one of a \
-                         channel's promoters runs `timber follow` as a step of its own after a \
-                         publish; \
-                         remove {at}"
-                    ),
-                ))
-            }
             "signing" => bindings.signing = Some(profiles::signer::read(file, home, table)?),
             "sigstore" => {
                 bindings.sigstore = Some(timber_verify::trust::read_sigstore(
@@ -548,17 +522,6 @@ pub fn read(file: &Path, home: Option<&Path>) -> SeamResult<Bindings> {
                 for (id, value) in table {
                     bindings.trust.push(trusted(file, id, value)?);
                 }
-            }
-            "credentials" => {
-                return Err(unreadable(
-                    file,
-                    Some(&at),
-                    format!(
-                        "{at} binds nothing: an apply gets each credential through SecretSpec \
-                         from the installation's own store, by the SecretSpec name its target \
-                         gives; keep each there and remove {at}"
-                    ),
-                ))
             }
             "adapters" => {
                 for (name, value) in table {

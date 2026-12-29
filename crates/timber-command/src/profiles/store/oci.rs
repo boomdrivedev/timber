@@ -415,8 +415,7 @@ pub(super) fn cache(digest: &Digest, size: u64, name: &Name, at: u64) -> Vec<u8>
 }
 
 /// When a cache manifest's `bytes` say it was put, in seconds since the
-/// Unix epoch; none where it carries no moment, as one written before
-/// moments were; the parser's or timber's words where they hold no JSON,
+/// Unix epoch; none where it carries no moment; the parser's or timber's words where they hold no JSON,
 /// or a moment not written `YYYY-MM-DDTHH:MM:SSZ`
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) fn cache_pushed(bytes: &[u8]) -> Result<Option<u64>, String> {

@@ -232,7 +232,7 @@ pub fn state(xdg_state_home: Option<&OsStr>, home: Option<&Path>) -> Option<Path
 
 /// One repository's entry: the checkout that last named it, and the
 /// drive whose store that command read, from which its page is read; an
-/// entry written before entries named a drive reads the drive `local`
+/// entry that names none reads the drive `local`
 /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1104,7 +1104,7 @@ mod tests {
         assert!(file.contains("drive = \"d1\""), "{file}");
         assert_eq!(drive_for(&host, &dir.path().join("elsewhere")), local());
 
-        // An entry written before entries named a drive reads local.
+        // An entry that names no drive reads local.
         fs::write(
             host.state.join(REPOSITORIES),
             format!(

@@ -71,13 +71,12 @@ with any file reader (118). A host needs none: the file is for pointing
 a host at a registry or a key service. It names the store, the landing
 and the signer, and nothing the repository binds (92). It names no store of
 timber's own records: those are timber's store for the command's drive
-(see [timber's store](/guides/integrations/ledgers/)), and a
-`[ledger]` table, which once named a git ref or the store's claims, is
-gone and is unreadable, naming it. It names no gate either: a `[gate]`
-table is unreadable, naming it, since no gate accepts a version. And it
-names no credential: a `[credentials]` table is unreadable, naming
-SecretSpec, through which an apply gets each one from
-[its installation's own place](#each-installations-credentials):
+(see [timber's store](/guides/integrations/ledgers/)). It names no
+gate, since no gate accepts a version. And it names no credential: an apply
+gets each one through SecretSpec from
+[its installation's own place](#each-installations-credentials). A table
+that the file does not bind is unreadable, naming it and the tables that
+the file binds:
 
 ```toml
 [store]
@@ -268,12 +267,9 @@ the repository's own refs. An empty file is no file.
   `timber promote --signed`. No ref under
   `refs/timber/ledger/`, which held a chain before the store did, is
   read or written.
-- `[credentials]` binds nothing, and a file that holds one is unreadable,
-  saying so, for every command, since a file that seemed to work would
-  apply with no credential. Keep each credential in the place of the
-  installation that uses it, under the SecretSpec name its target gives,
-  as [each installation's credentials](#each-installations-credentials)
-  says, and remove the table and the files it named.
+- The file binds no credential. Keep each in the place of the installation
+  that uses it, under the SecretSpec name its target gives, as
+  [each installation's credentials](#each-installations-credentials) says.
 - The build and the projections are the repository's to bind, not the
   host's: moon is the build, and the policy file names each output's task
   and the projection that packs it. A `[build]` or `[projections]` table
@@ -435,22 +431,6 @@ A credential needs to write only where its job writes:
 
 So a credential scoped to one component's repository makes that
 component's versions and moves its channels and no other component's.
-
-#### A store from before
-
-A store written before each repository kept its own root keeps every
-byte it holds, and nothing carries it (record 0041):
-
-- **Read by nothing now:** its undeclared component's version and
-  channel tags in the root itself; its declared components'
-  repositories, `<root>/<component>`; its cache, `<root>/cache/<build>`,
-  where an entry gone is a build again (54); and the claims held in the
-  root alone.
-- **Where they were:** its artifact names, `<root>/artifact/…`, which a
-  consumer still resolves; their claims stay where they were written.
-- **Before following anything there**, a host binds a new root, or
-  publishes and promotes again under the old one, so each version's
-  names, channels and claims are written where they are read now.
 
 #### When a repository moves
 
@@ -984,10 +964,8 @@ makes, and prereleases too only where its line says
 `prereleases = true`; `prereleases` under a manual channel, or under one
 bound to another, is unreadable naming the table and the key, since
 such a channel takes no version from a publish of its own choosing (37).
-`on_each_publish`, the key of before, is unreadable naming the table and
-saying that `policy` takes its place: write `policy = "auto"` for a
-channel that took each publish, and `policy = "manual"` for one that
-waited for a person. A line never
+Write `policy = "auto"` for a channel that takes each publish, and
+`policy = "manual"` for one that waits for a person. A line never
 widens who signs a given channel's move: a signer it names for a
 promotion is a claim the version must carry, and the promoters stay the
 signers but people `[signers]` lets claim one. Bindings that come round to where they began are unreadable
@@ -2301,10 +2279,7 @@ do so, whatever `credential` the table names
 ([what GitHub shows](/guides/integrations/targets/#deployments-on-github)).
 
 So the first release of a repository changes the file, and so do the first
-`deployments` of GitHub and the
-move of a table that named a `credential` under `[installations]`
-([how to move it](/guides/integrations/targets/#from-the-table-under-installations)):
-run `timber init actions --force` in the same change.
+`deployments` of GitHub: run `timber init actions --force` in the same change.
 
 Keep no variable `SECRETSPEC_PROVIDER` and no secret `TIMBER_SIGN_IN_*` of
 the whole repository or organization: a job of an installation with none of

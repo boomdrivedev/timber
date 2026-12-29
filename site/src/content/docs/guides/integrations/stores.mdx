@@ -47,8 +47,8 @@ every store (49). It is made from nothing and never moved: a publish
 reads every artifact's name first, leaves one already at this index,
 and refuses the version, naming the name and both indexes, where one is
 at another (70). A second publish of a revision makes any name the
-store lacks at its index, so a version published before artifacts were
-named gets its names the next time it is published.
+store lacks at its index, so a version that lacks a name gets it the
+next time it is published.
 
 A version's own name is its tag, `v1.2.0`, where the repository declares
 no component, and `<component>:<tag>`, `lib:lib-v1.2.0`, where it

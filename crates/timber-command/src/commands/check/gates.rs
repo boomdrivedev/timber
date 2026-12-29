@@ -192,13 +192,13 @@ signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04" }
 
 [branches."bolt/*"]
-required = ["#check-static"]
+require = ["#check-static"]
 
 [branches."teamless/deneb"]
-required = ["#check-static"]
+require = ["#check-static"]
 
 [branches.main]
-required = ["#check-static", "web:dist"]
+require = ["#check-static", "web:dist"]
 "##;
 
     fn gate(pattern: &str, require: &[&str]) -> Gate {
@@ -226,17 +226,6 @@ required = ["#check-static", "web:dist"]
                 command: None,
             }
         );
-        // The names of before, `required` and `[place]`, read as the names now.
-        for (table, key) in [
-            ("place", "required"),
-            ("place", "require"),
-            ("runs_on", "required"),
-            ("runs_on", "require"),
-        ] {
-            let text = POOLED.replace("required =", &format!("{key} ="));
-            let text = format!("{text}\n[{table}]\n\"web:dist\" = [\"forge\"]\n");
-            assert_eq!(read(&text).as_ref(), Ok(&gates), "{text}");
-        }
         assert_eq!(gates.main.unwrap().table(), "[branches.main]");
         assert_eq!(gates.bolts[0].table(), "[branches.\"bolt/*\"]");
     }
@@ -249,14 +238,14 @@ required = ["#check-static", "web:dist"]
 
     #[test]
     fn the_gate_of_main_is_the_one_sluice_gives_it() {
-        let gates = read("[branches.\"*\"]\nrequired = [\"web:dist\"]\n").unwrap();
+        let gates = read("[branches.\"*\"]\nrequire = [\"web:dist\"]\n").unwrap();
         assert_eq!(gates.main, Some(gate("*", &["web:dist"])));
         assert_eq!(gates.bolts, []);
     }
 
     #[test]
     fn a_policy_with_no_table_for_main_gives_main_no_gate() {
-        let gates = read("[branches.\"bolt/*\"]\nrequired = [\"web:dist\"]\n").unwrap();
+        let gates = read("[branches.\"bolt/*\"]\nrequire = [\"web:dist\"]\n").unwrap();
         assert_eq!(gates.main, None);
         assert_eq!(gates.bolts, [gate("bolt/*", &["web:dist"])]);
         assert_eq!(gates.pools, []);

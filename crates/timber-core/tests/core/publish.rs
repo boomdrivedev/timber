@@ -1037,7 +1037,7 @@ fn breaking_elsewhere_in_the_repository_is_not_said_of_a_component() {
 
 // Requirement: A repeat publish leaves what the index says of a break
 
-/// A version published before indexes said it, whose revision holds a
+/// A version whose index does not say it, whose revision holds a
 /// break, is published again to the same index, which still says nothing.
 #[test]
 fn breaking_is_not_written_by_a_repeat_publish() {
@@ -1379,7 +1379,7 @@ fn a_version_named_before_its_link_takes_one_on_a_repeat() {
     assert_eq!(
         links(&world, &first),
         [],
-        "the store before links holds one"
+        "the store with no link holds one"
     );
     let calls = world.fakes.store.calls().len();
 

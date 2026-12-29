@@ -194,7 +194,7 @@ main's gate built. `stable` SHALL stay as timber gives it.
 
 #### Scenario: An archive left off the release
 
-- **WHEN** `target.github_release` names `assets = ["timber-x86_64-linux.tar.gz"]`
+- **WHEN** `target.github_release` names `files = ["timber-x86_64-linux.tar.gz"]`
 - **THEN** `root:release` fails, naming `timber-aarch64-linux.tar.gz`
 
 ### Requirement: The pool's checks job pushes each archive's cache entry by timber's action
