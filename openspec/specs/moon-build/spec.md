@@ -79,29 +79,38 @@ core.10).
 
 ### Requirement: moon runs with no setting of the host's environment
 
-Ensure SHALL run moon with no `MOON_*` variable of timber's own
-environment but `MOON_BUILTIN_REGISTRY_NAMESPACE`, which says where
-moon's own plugins come from and sets nothing of the repository's.
+Every run of moon SHALL have no `MOON_*` variable of timber's own
+environment but two: `MOON_BUILTIN_REGISTRY_NAMESPACE`, which says where
+moon's own plugins come from and sets nothing of the repository's, and
+`MOON_HOME`, by which timber finds the store that worktrees share. moon's
+home is `MOON_HOME`, else `moon` in `XDG_DATA_HOME`, else `~/.moon`. timber
+SHALL write no workspace file and set no variable that changes how moon
+keeps outputs.
 
-#### Scenario: A computer that holds none of moon's plugins
+#### Scenario: moon's variables
 
-- **WHEN** ensure runs moon where timber's environment sets `MOON_BUILTIN_REGISTRY_NAMESPACE`, `MOON_HOME` and `MOON_CACHE`
-- **THEN** moon's environment holds `MOON_BUILTIN_REGISTRY_NAMESPACE` with its value, and neither of the other two
+- **WHEN** ensure runs moon where timber's environment sets `MOON_BUILTIN_REGISTRY_NAMESPACE`, `MOON_HOME`, `MOON_CACHE` and `MOON_EXPERIMENTS_CAS_OUTPUTS_CACHE`
+- **THEN** moon's environment holds the first two with their values, and neither of the others
 
 ### Requirement: Report reads moon's own record
 
 Report SHALL answer, for an output at a revision, the hash moon gave its
 task as the build identity, a pass where moon ran it to success or from
-its cache and a fail where it failed, and for a pass the files that the
-archive of that hash holds outside `.moon/` and the revision's checkout
-holds, with no run of moon (75, C.3). An output whose task moon has no record of there,
-or whose passing task left no archive, SHALL be answered absent naming
-the output.
+its cache and a fail where it failed, and for a pass the files that moon
+holds of that hash outside `.moon/` and the revision's checkout holds,
+with no run of moon (75, C.3). An output whose task moon has no record of
+there, or whose passing task left neither an archive nor a manifest, SHALL
+be answered absent naming the output.
 
 #### Scenario: A failed task's report
 
 - **WHEN** a task fails after writing its declared files, and its output is reported
 - **THEN** report answers the task's hash, a fail and no files, since moon archives no task that fails
+
+#### Scenario: A passing task that left neither
+
+- **WHEN** a task passes, and moon holds no archive and no manifest of its hash, and its output is reported
+- **THEN** the answer is absent naming the output
 
 #### Scenario: Nothing ensured
 
@@ -112,6 +121,89 @@ the output.
 
 - **WHEN** a task passes, and its archive holds its declared file and moon's logs, and its output is reported
 - **THEN** report answers the task's hash, a pass and the declared file alone, where the checkout holds it
+
+### Requirement: A hash with no archive is read from moon's store by digest
+
+Where moon's outputs directory holds no archive of a task's hash, report
+SHALL read moon's manifest of that hash, at `manifests/` with its first two
+digits, `/` and the rest, and each file's bytes, at `blobs/` with its SHA-256
+split so, beside it, and name the files as it names an archive's, in the same
+order. An archive SHALL be taken before a
+manifest, and no setting of the workspace SHALL be read to choose.
+
+#### Scenario: A task kept by digest
+
+- **WHEN** the workspace sets `experiments.casOutputsCache: true`, a task passes, and its output is reported
+- **THEN** report answers the task's hash, a pass and its declared file, and moon holds no archive of the hash
+
+#### Scenario: An archive and a manifest of one hash
+
+- **WHEN** moon holds both an archive and a manifest of a hash, that name other files, and the output is reported
+- **THEN** report names the archive's files
+
+### Requirement: A manifest's paths are held as an archive's are
+
+A path of a manifest that is absolute or leaves the checkout SHALL be
+refused naming the entry.
+A link that a manifest names, and a file under `.moon/`, SHALL be no file
+of the task.
+
+#### Scenario: A manifest's path that leaves the checkout
+
+- **WHEN** the manifest of the hash names a file or a link at `../outside.txt`
+- **THEN** report is refused naming that entry
+
+#### Scenario: A manifest that names a link
+
+- **WHEN** the manifest names the file `web/dist/site.txt` and a link to it at `web/dist/latest.txt`
+- **THEN** report answers the file alone
+
+### Requirement: Each file of a manifest is held to its digest and its size
+
+Report SHALL hold the bytes of each file that a manifest names outside
+`.moon/` to its SHA-256 and its size before a file is answered. A file whose bytes are missing or differ SHALL be refused naming
+the file and the hash. A file of size 0 SHALL need no bytes in the store,
+since moon can hold none for it.
+
+#### Scenario: A file's bytes are missing
+
+- **WHEN** the store holds the manifest of the hash and not the bytes of one file that it names
+- **THEN** report is refused naming that file and the hash
+
+#### Scenario: A file's bytes differ
+
+- **WHEN** the store holds other bytes than the manifest's SHA-256 or size names for a file
+- **THEN** report is refused naming that file and the hash
+
+### Requirement: A manifest in a form that timber does not know is unreadable
+
+A manifest with a field that timber does not know, or without one that moon
+writes, SHALL be unreadable naming the manifest, since moon promises
+nothing of its layout.
+
+#### Scenario: A manifest in another form
+
+- **WHEN** the manifest of the hash is not JSON, lacks a field or holds one that timber does not know
+- **THEN** report answers unreadable naming the manifest
+
+### Requirement: The checkout's store is read before the shared one
+
+A manifest SHALL be looked for in `.moon/cache` of the revision's checkout,
+then in the store that linked worktrees share
+(`cache.unstable_sharedWorktreeCache`): `.moon/cache` of the repository's
+own checkout, then `cache/shared` in moon's home. A link at any of them
+SHALL be followed, and the bytes read from the store that held the
+manifest.
+
+#### Scenario: Each place
+
+- **WHEN** the manifest and the bytes of a hash are in the revision's checkout, in the repository's own checkout or in `cache/shared` of moon's home, and nowhere else
+- **THEN** report answers the output's files from there
+
+#### Scenario: A shared store that is a link
+
+- **WHEN** `cache/shared` in moon's home is a link to another directory, which holds the manifest and the bytes
+- **THEN** report answers the output's files from there
 
 ### Requirement: One build identity on every host
 
@@ -189,6 +281,16 @@ A checkout with no run report SHALL answer an empty list.
 - **WHEN** a task passes and its archive is removed from the outputs directory before left is asked
 - **THEN** left does not name its hash
 
+### Requirement: Left names no task that moon keeps by digest alone
+
+Left SHALL name no task of whose hash moon holds a manifest and no archive,
+since a push takes a build's archive.
+
+#### Scenario: A task kept by digest alone
+
+- **WHEN** a task passes, and moon holds the manifest of its hash and no archive
+- **THEN** left does not name its hash
+
 ### Requirement: Ensure answers the outputs present, or refused naming those it could not make
 
 Ensure SHALL answer the outputs present, or refused naming every output
@@ -236,7 +338,7 @@ output.
 
 #### Scenario: No archive of the hash
 
-- **WHEN** restore is asked for an output with a hash whose archive the outputs directory does not hold
+- **WHEN** restore is asked for an output with a hash of which the outputs directory holds no archive
 - **THEN** the answer is absent naming the output, and nothing is written in the checkout
 
 #### Scenario: An archive of logs alone
@@ -254,6 +356,18 @@ file from the bytes that it compared.
 
 - **WHEN** the archive of the hash is written again with other files after its entry was rendered, and restore is asked with that entry
 - **THEN** restore is refused naming the archive's digest and the entry's, and nothing is written in the checkout
+
+### Requirement: Restore takes nothing of moon's store by digest
+
+Restore SHALL answer absent naming the output where moon holds a manifest of
+the hash and no archive, and SHALL write nothing: a manifest is the host's own
+word, and nothing shows its files to be the bytes of the entry
+(`a-pass-names-the-digest-of-each-file-its-check-made`).
+
+#### Scenario: A manifest and no archive
+
+- **WHEN** moon holds the manifest and the bytes of the hash and no archive, and restore is asked with an entry of that hash
+- **THEN** the answer is absent naming the output, and the checkout holds what it held
 
 ### Requirement: Restore writes nothing outside the checkout
 

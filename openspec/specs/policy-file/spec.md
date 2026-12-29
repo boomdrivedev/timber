@@ -2521,10 +2521,7 @@ adapter that reads it.
 
 The words SHALL name the closest key of the same table where one is close.
 Where none is, they SHALL name every key that the table holds. A key that
-timber reads only to refuse SHALL never be named as one to write. A key's
-former name is a key that timber does not know, and the same words say what
-to write in its place
-(`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`).
+timber reads only to refuse SHALL never be named as one to write.
 
 #### Scenario: A close key
 
@@ -2540,6 +2537,35 @@ to write in its place
 
 - **WHEN** `[channels.stable]` names `heldd`
 - **THEN** the words list the channel's keys, and `held` is not among them
+
+### Requirement: The refusal of a key's former name says the line to write
+
+`bound_to` is the former name of a channel's `promotes_from`, and `keep_days`
+that of `expire_after` in `[cache]`. The refusal of each SHALL name the new key and say
+the line to write, with the file's value in the new key's form. Where that
+value gives no line, the words SHALL say what the new key takes, and where the
+table holds the new key too, to remove the old one. No value SHALL be read
+under the new key.
+
+#### Scenario: A channel's former key
+
+- **WHEN** `[channels.stable]` names `bound_to = "beta"`
+- **THEN** the words are `[channels.stable] names bound_to, which is promotes_from now: write promotes_from = "beta" in its place`
+
+#### Scenario: The cache's former key
+
+- **WHEN** `[cache]` names `keep_days = 14`
+- **THEN** the words are `[cache] names keep_days, which is expire_after now: write expire_after = "14d" in its place`
+
+#### Scenario: A former key beside the new one
+
+- **WHEN** `[channels.stable]` names `bound_to = "beta"` and `promotes_from = "beta"`
+- **THEN** the words say to remove `bound_to`, since the table names `promotes_from` too
+
+#### Scenario: A former key whose value says nothing to write
+
+- **WHEN** `[cache]` names `keep_days = -1`
+- **THEN** the words say to write `expire_after`, a whole number and one unit
 
 ### Requirement: A setting that timber does not read yet says so
 

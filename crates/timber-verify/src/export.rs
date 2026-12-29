@@ -31,11 +31,13 @@
 //! it opens (the-page-checks-each-link-of-a-history-as-it-opens), so the
 //! page and the binary run this one check.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use serde::{Deserialize, Serialize, Serializer};
+use serde::de::{Error as _, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedRepository, NamedSigner,
@@ -88,18 +90,88 @@ fn is_later(text: &str) -> bool {
 
 /// The document of a store whose file in an export is `bytes`, or the words
 /// why it does not read: no JSON, a format that this timber does not read, a
-/// member it lacks, or a member of no form. Its `format` is read first,
-/// wherever in the text it stands, and a document of another format is
-/// judged by nothing else, so its owner learns which timber reads it
+/// member it lacks, a member of no form, or a member that one object of it
+/// gives twice, of which a map would keep the last in silence. Its `format`
+/// is read first, wherever in the text it stands, and a document of another
+/// format is judged by nothing else, so its owner learns which timber reads it
 /// (a-drives-export-is-a-folder-of-one-json-document-for-each-store).
 pub fn read_document(bytes: &[u8]) -> Result<Document, String> {
-    let mut held: serde_json::Map<String, Value> =
-        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let format = held.remove("format");
+    /// The format alone, which two of would each name another reader.
+    #[derive(Deserialize)]
+    struct Named {
+        #[serde(default)]
+        format: Option<Value>,
+    }
+    let said = |e: serde_json::Error| e.to_string();
+    let mut held: serde_json::Map<String, Value> = serde_json::from_slice(bytes).map_err(said)?;
+    let Named { format } = serde_json::from_slice(bytes).map_err(said)?;
     if format.as_ref().and_then(Value::as_str) != Some(FORMAT) {
         return Err(another_format(format));
     }
-    serde_json::from_value(Value::Object(held)).map_err(|e| e.to_string())
+    let _: Once = serde_json::from_slice(bytes).map_err(said)?;
+    held.remove("format");
+    serde_json::from_value(Value::Object(held)).map_err(said)
+}
+
+/// Any JSON in which each object gives each of its members once. It keeps
+/// nothing, and a member given twice is refused by its name.
+struct Once;
+
+impl<'de> Deserialize<'de> for Once {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Once, D::Error> {
+        struct Each;
+
+        impl<'de> Visitor<'de> for Each {
+            type Value = Once;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("JSON")
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Once, E> {
+                Ok(Once)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Once, E> {
+                Ok(Once)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Once, E> {
+                Ok(Once)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Once, E> {
+                Ok(Once)
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Once, E> {
+                Ok(Once)
+            }
+
+            fn visit_unit<E>(self) -> Result<Once, E> {
+                Ok(Once)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut all: A) -> Result<Once, A::Error> {
+                while all.next_element::<Once>()?.is_some() {}
+                Ok(Once)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut all: A) -> Result<Once, A::Error> {
+                let mut given = BTreeSet::new();
+                while let Some(name) = all.next_key::<String>()? {
+                    if given.contains(&name) {
+                        return Err(A::Error::custom(format!("it gives `{name}` twice")));
+                    }
+                    given.insert(name);
+                    all.next_value::<Once>()?;
+                }
+                Ok(Once)
+            }
+        }
+
+        from.deserialize_any(Each)
+    }
 }
 
 /// `document` as its file in an export holds it: its format first.
@@ -855,6 +927,43 @@ mod tests {
             "before":["AB"]}"#;
         let why = read_document(short.as_bytes()).unwrap_err();
         assert!(why.contains("`AB`"), "{why}");
+    }
+
+    /// A part given twice is refused by its name at any depth, whatever the
+    /// two hold, and a later format is still judged by its format alone.
+    #[test]
+    fn document_that_gives_one_part_twice() {
+        let whole = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore","events":[{"number":1,"parent":0,"name":"v1.Declared","args":{"a":{"b":1}},"client":"c1","session":"s1"}],"heads":[]}"#;
+        assert!(read_document(whole.as_bytes()).is_ok());
+        for (part, twice) in [
+            ("store", r#""store":"timber_d2","store":"#),
+            ("class", r#""class":"TimberStore","class":"#),
+            ("events", r#""events":[],"events":"#),
+            ("heads", r#""heads":["a"],"heads":"#),
+            ("number", r#""number":2,"number":"#),
+            ("args", r#""args":null,"args":"#),
+            ("b", r#""b":2,"b":"#),
+        ] {
+            let text = whole.replacen(&format!(r#""{part}":"#), twice, 1);
+            assert_ne!(text, whole, "{part}");
+            let why = read_document(text.as_bytes()).unwrap_err();
+            assert!(
+                why.starts_with(&format!("it gives `{part}` twice")),
+                "{why}"
+            );
+        }
+
+        let formats = whole.replacen('{', r#"{"format":"boomdrive-export/2","#, 1);
+        let why = read_document(formats.as_bytes()).unwrap_err();
+        assert!(why.contains("duplicate field `format`"), "{why}");
+
+        let later = whole.replacen("export/1", "export/2", 1).replacen(
+            r#""heads":"#,
+            r#""heads":[],"heads":"#,
+            1,
+        );
+        let why = read_document(later.as_bytes()).unwrap_err();
+        assert!(why.contains("with a newer timber"), "{why}");
     }
 
     #[test]

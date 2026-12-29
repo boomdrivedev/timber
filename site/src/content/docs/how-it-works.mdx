@@ -26,8 +26,8 @@ input. Neither sluice nor moon knows timber exists.
 Each run of the merge queue ends with `timber push <folder>`, which puts
 the files that the run's passed checks made in the store's cache. The
 repository's `.config/sluice.toml` names it as
-`[cache] push = "timber push {folder}"`, and a pass is signed only after
-it exits 0. The queue names each file by its task
+`[cache] push = "timber push {folder}"`, and no pass counts before it
+exits 0. The queue names each file by its task
 hash, and timber writes each one under that hash and the digest of its
 bytes. The file `signed-result.json` is the run's signed result. timber
 writes it last, under the hash of its bytes, once the store has given
@@ -43,6 +43,11 @@ Two other forms are run by hand, in the checkout that ran the checks.
 landing passed and that checkout's own run left, under its task hash, and
 answers every other absent, naming the checkout. `timber push --left`
 writes what the checkout's own run left, and asks no landing.
+
+timber needs a sluice that names the signed results in its landing
+commits: `git log -1` on the branch shows a line that starts with
+`Sluice-Signed-Result:`. A landing without one was made by an older sluice,
+and timber reads no result of it.
 
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it

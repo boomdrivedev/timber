@@ -343,10 +343,16 @@ where it is not
    push = "timber push {folder}"
    ```
 
-   sluice hands it the files that the run's passed checks made, and signs
-   a pass only after it exits 0
+   sluice hands it the files that the run's passed checks made and the
+   run's signed result, and no pass counts before it exits 0
    (`a-run-ends-with-the-push-of-its-cache-entries`). Write no `[tests]`
    command that fetches the branch and pushes after a landing.
+
+   timber needs a sluice later than 0.150.1 for this. After a landing, run
+   `git log -1` on the branch, as its remote holds it, and look for a line
+   that starts with `Sluice-Signed-Result:`. With no such line, an older
+   sluice made the landing and timber reads no result of it: tell the person
+   to update sluice.
 
 In moon, with timber pinned by devenv:
 

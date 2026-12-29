@@ -63,6 +63,39 @@ refuses, each once, and a part that is refused SHALL hide no other.
 - **WHEN** `[acceptance]` requires provenance by `laptop`, and the file names no signer `laptop`
 - **THEN** it refuses, naming `[acceptance]` and `laptop`
 
+### Requirement: timber check passes no policy that would be refused in force
+
+`timber check` SHALL refuse as well each part that no apply reads and that
+another command asks of the policy in force: the claims that `[layout]`,
+`[upstream]` and each channel require, whether an installation follows the
+channel or not, and the keeping time of `[cache]`. One run SHALL name each such
+part, in the words that a read of the policy in force gives.
+
+#### Scenario: A layout that requires a signer not named
+
+- **WHEN** `[layout]` requires provenance by `laptop`, and the file names no signer `laptop`
+- **THEN** it refuses, naming `[layout]` and `laptop`, and exits 3
+
+#### Scenario: Upstream packages
+
+- **WHEN** `[upstream]` requires provenance by `laptop`, and the file names no signer `laptop`
+- **THEN** it refuses, naming `[upstream]` and `laptop`
+
+#### Scenario: Two wrong channels that nothing follows
+
+- **WHEN** `[channels.web.edge]` and `[channels.web.night]` each require provenance by `laptop`, whom the file does not name, and no installation follows either
+- **THEN** it answers two refusals, one naming each channel's table
+
+#### Scenario: A keeping time of two parts
+
+- **WHEN** `[cache]` names `expire_after = "1h30m"`
+- **THEN** it refuses, naming `expire_after` and `90m`
+
+#### Scenario: Each wrong policy file of the reader's cases
+
+- **WHEN** it runs over each wrong policy file that the policy's reader is tested with
+- **THEN** it refuses each one that a read of the policy in force refuses, in the same words
+
 ### Requirement: timber check reads each target's settings by its adapter
 
 `timber check` SHALL read each installation's target settings as the
