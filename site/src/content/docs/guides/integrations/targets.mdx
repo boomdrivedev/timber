@@ -50,7 +50,8 @@ a job or with no terminal, it applies at once.
 
 An installation converges when something runs `timber apply` for it. Its
 table names what that is with `runs`, a table of exactly one key, `ci`,
-`kind` or `schedule`, whose value is a name:
+`kind`, `schedule` or `preview`. The key says how the apply is run, and
+its value names what runs it:
 
 ```toml
 [installations.control-plane.production]
@@ -63,13 +64,15 @@ runs = { ci = "github-actions" }    # or { kind = "timber/apply" } or { schedule
 | `{ ci = "github-actions" }` | the repository's CI: the cloud starts the job that timber's setup writes |
 | `{ kind = "timber/apply" }` | a kind: the cloud offers a launch of the kind, and any host of the drive that can take it runs the apply |
 | `{ schedule = "dagu" }` | a scheduler, such as Dagu, cron or a systemd timer, which runs `timber apply` on its own clock; nothing starts it |
+| `{ preview = "sluice" }` | a preview: the program named runs the version on a host that a member picks, and the cloud starts no apply |
 
 `github-actions` is the one CI service `ci` takes, since it is the one
 whose job the cloud starts. Another CI service, such as GitLab or
 Buildkite, runs as a `schedule`, by a scheduled pipeline of its own. A
-kind's name and a scheduler's are carried as written: flume reads a
-kind's name when the cloud offers its launch, and a scheduler's name is
-for a person to read.
+kind's name, a scheduler's and a preview's are carried as written, and
+timber holds no list of them: flume reads a kind's name when the cloud
+offers its launch, a scheduler's name is for a person to read, and a
+preview's is that of the program that runs it.
 
 An installation whose `runs` names `ci` names the setup of its job with
 `setup`: one name, or a list of names in the order of their install,
@@ -94,7 +97,7 @@ timber carries the names as written and judges only their form, and
 
 A binding names no workflow, token or host: there is no key to write one
 under. A `runs` that is no table, that names no key or two, that names a
-key but `ci`, `kind` and `schedule`, or whose value is no name or is
+key but `ci`, `kind`, `schedule` and `preview`, or whose value is no name or is
 empty, makes the policy unreadable, naming the installation's table and
 the key; so does a `ci` that names another service. A `setup` that is no
 name and no list, an empty name, a list holding anything but names or

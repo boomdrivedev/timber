@@ -1798,7 +1798,8 @@ fn the_policy_of_a_channel_an_after_makes_that_soaks() {
 }
 
 /// What runs an installation's apply is its `runs`' one key, its name as
-/// written: the repository's CI, a kind, or a scheduler; and nothing where
+/// written: the repository's CI, a kind, a scheduler, or what runs a preview, whatever
+/// its name; and nothing where
 /// it writes none (an-apply-runs-wherever-the-operator-binds-it).
 #[test]
 fn each_binding_of_what_runs_an_apply_is_answered_as_written() {
@@ -1807,7 +1808,9 @@ fn each_binding_of_what_runs_an_apply_is_answered_as_written() {
         "[installations.a]\nchannel = \"stable\"\nruns = { ci = \"github-actions\" }\n\n\
          [installations.b]\nchannel = \"stable\"\nruns = { kind = \"acme/apply@2\" }\n\n\
          [installations.c]\nchannel = \"stable\"\nruns = { schedule = \"dagu\" }\n\n\
-         [installations.d]\nchannel = \"stable\"\n",
+         [installations.d]\nchannel = \"alpha/*\"\nruns = { preview = \"sluice\" }\n\n\
+         [installations.e]\nchannel = \"alpha/*\"\nruns = { preview = \"another\" }\n\n\
+         [installations.f]\nchannel = \"stable\"\n",
     );
     assert_eq!(
         repo.policy()
@@ -1817,6 +1820,8 @@ fn each_binding_of_what_runs_an_apply_is_answered_as_written() {
             Some(AppliedBy::Ci("github-actions".into())),
             Some(AppliedBy::Kind("acme/apply@2".into())),
             Some(AppliedBy::Schedule("dagu".into())),
+            Some(AppliedBy::Preview("sluice".into())),
+            Some(AppliedBy::Preview("another".into())),
             None,
         ])
     );

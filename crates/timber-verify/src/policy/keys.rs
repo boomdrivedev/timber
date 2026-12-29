@@ -208,7 +208,7 @@ pub(super) const INTEGRATION: Keys = Keys {
 /// An integration's `deployments` where it is a table.
 const DEPLOYMENTS: Keys = Keys::of(&["only"]);
 
-const RUNS: Keys = Keys::of(&["ci", "kind", "schedule"]);
+const RUNS: Keys = Keys::of(&["ci", "kind", "schedule", "preview"]);
 
 const AGENTS: Keys = Keys {
     read: &["policy", "approvers", "access"],

@@ -277,7 +277,7 @@ words, and status SHALL exit 0 (58, 59, 60).
 
 Status SHALL answer, with each installation it shows, what runs its
 apply as the policy's installations answer it at the landed head, a CI
-service, a kind or a scheduler with its name, or nothing where the
+service, a kind, a scheduler or a preview with its name, or nothing where the
 installation names none (`an-apply-runs-wherever-the-operator-binds-it`).
 It SHALL read it from the policy alone and reach nothing that it names.
 
@@ -294,7 +294,7 @@ It SHALL read it from the policy alone and reach nothing that it names.
 ### Requirement: What runs each apply on the command line
 
 `timber status` SHALL print what runs an installation's apply on the
-installation's line as `applied by`, then `ci`, `kind` or `schedule`,
+installation's line as `applied by`, then `ci`, `kind`, `schedule` or `preview`,
 then the name, and nothing of it for an installation that names none;
 `--json` SHALL carry it as the installation's `applied_by`, as the
 policy's installations answer writes it, and no `applied_by` for one

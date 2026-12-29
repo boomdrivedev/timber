@@ -1405,6 +1405,7 @@ fn runs_written(applied_by: &AppliedBy) -> v1::DeclaredInstallationsItemRuns {
         AppliedBy::Ci(name) => runs.ci = Some(name.clone()),
         AppliedBy::Kind(name) => runs.kind = Some(name.clone()),
         AppliedBy::Schedule(name) => runs.schedule = Some(name.clone()),
+        AppliedBy::Preview(name) => runs.preview = Some(name.clone()),
     }
     runs
 }
@@ -1417,13 +1418,14 @@ fn runs_read(written: &v1::DeclaredInstallationsItemRuns) -> Result<AppliedBy, S
             ci,
             kind,
             schedule,
-            preview: None,
+            preview,
             machine: None,
-        } => match (ci, kind, schedule) {
-            (Some(name), None, None) => Ok(AppliedBy::Ci(name.clone())),
-            (None, Some(name), None) => Ok(AppliedBy::Kind(name.clone())),
-            (None, None, Some(name)) => Ok(AppliedBy::Schedule(name.clone())),
-            _ => Err("an installation's runs name no one of ci, kind and schedule".into()),
+        } => match (ci, kind, schedule, preview) {
+            (Some(name), None, None, None) => Ok(AppliedBy::Ci(name.clone())),
+            (None, Some(name), None, None) => Ok(AppliedBy::Kind(name.clone())),
+            (None, None, Some(name), None) => Ok(AppliedBy::Schedule(name.clone())),
+            (None, None, None, Some(name)) => Ok(AppliedBy::Preview(name.clone())),
+            _ => Err("an installation's runs name no one of ci, kind, schedule and preview".into()),
         },
         _ => Err("an installation's runs name what this timber does not know".into()),
     }
@@ -2534,6 +2536,11 @@ mod tests {
                         access: Some(AccessTime::new("30m")),
                     },
                 ),
+                (
+                    "preview",
+                    Some(AppliedBy::Preview("sluice".into())),
+                    AgentRules::default(),
+                ),
                 ("none", None, AgentRules::default()),
             ] {
                 made.installations.push(PolicyInstallation {
@@ -2548,11 +2555,12 @@ mod tests {
                     .unwrap();
             let written = |n: usize, key: &str| event["installations"][n].get(key).cloned();
             assert_eq!(
-                (0..4).map(|n| written(n, "runs")).collect::<Vec<_>>(),
+                (0..5).map(|n| written(n, "runs")).collect::<Vec<_>>(),
                 [
                     Some(serde_json::json!({ "ci": "github-actions" })),
                     Some(serde_json::json!({ "kind": "timber/apply" })),
                     Some(serde_json::json!({ "schedule": "dagu" })),
+                    Some(serde_json::json!({ "preview": "sluice" })),
                     None,
                 ],
                 "{event}"

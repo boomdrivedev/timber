@@ -770,6 +770,7 @@ fn runs(applied_by: Option<&AppliedBy>) -> String {
         Some(AppliedBy::Ci(service)) => format!("runs in {service}"),
         Some(AppliedBy::Kind(kind)) => format!("is run by the kind {kind}"),
         Some(AppliedBy::Schedule(schedule)) => format!("is run by the schedule {schedule}"),
+        Some(AppliedBy::Preview(program)) => format!("is run as a preview by {program}"),
         None => "names nothing that runs it".to_string(),
     }
 }

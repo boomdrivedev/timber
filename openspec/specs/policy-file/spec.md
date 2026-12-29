@@ -819,13 +819,13 @@ naming the file, the revision and that table.
 - **WHEN** the file writes `[adapters]` with `fly = "flyctl deploy"`
 - **THEN** the channels and the installations are unreadable naming `[adapters.fly]`
 
-### Requirement: An installation's `runs` names one of three bindings
+### Requirement: An installation's `runs` names one of four bindings
 
 An installation's `runs` SHALL be a table of exactly one key, `ci`,
-`kind` or `schedule`, whose value is a string of at least one
+`kind`, `schedule` or `preview`, whose value is a string of at least one
 character, and the profile SHALL answer it with the installation as
-written: the repository's CI service, a kind, or a scheduler
-(`an-apply-runs-wherever-the-operator-binds-it`).
+written: the repository's CI service, a kind, a scheduler, or what runs a
+preview (`an-apply-runs-wherever-the-operator-binds-it`).
 
 #### Scenario: The repository's CI
 
@@ -842,6 +842,11 @@ written: the repository's CI service, a kind, or a scheduler
 - **WHEN** `[installations.close]` names `channel = "stable"` and `runs = { schedule = "dagu" }`
 - **THEN** the installations answer `close`, applied by the scheduler `dagu`
 
+#### Scenario: A preview
+
+- **WHEN** `[installations.control-plane.preview]` names `channel = "alpha/*"` and `runs = { preview = "sluice" }`
+- **THEN** the installations answer `preview` of `control-plane`, run as a preview by `sluice`
+
 ### Requirement: An installation that writes no `runs` names nothing that runs its apply
 
 An installation whose table writes no `runs` SHALL be read as written,
@@ -856,20 +861,20 @@ apply, never a binding the profile chose for it.
 ### Requirement: A `runs` outside its form is unreadable
 
 A `runs` that is no table, that names no key or two, that names a key
-but `ci`, `kind` and `schedule`, or whose value is no string or is
+but `ci`, `kind`, `schedule` and `preview`, or whose value is no string or is
 empty, SHALL make the channels and the installations unreadable, naming
 the installation's table and the key, and saying that a binding names
-`ci`, `kind` or `schedule` and no workflow, token or host.
+`ci`, `kind`, `schedule` or `preview` and no workflow, token or host.
 
 #### Scenario: A workflow inside the binding
 
 - **WHEN** `[installations.site]` names `runs = { ci = "github-actions", workflow = "deploy.yml" }`
-- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.workflow`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.workflow`, saying a binding names `ci`, `kind`, `schedule` or `preview` and no workflow, token or host
 
 #### Scenario: A host as the binding
 
 - **WHEN** `[installations.site]` names `runs = { host = "deneb" }`
-- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.host`, saying a binding names `ci`, `kind` or `schedule` and no workflow, token or host
+- **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.host`, saying a binding names `ci`, `kind`, `schedule` or `preview` and no workflow, token or host
 
 #### Scenario: Two bindings
 
@@ -909,12 +914,13 @@ that a CI service the cloud does not start is bound as a `schedule`
 - **WHEN** `[installations.site]` names `runs = { ci = "gitlab" }`
 - **THEN** the channels and the installations are unreadable naming `[installations.site]` and `gitlab`, saying that a CI service the cloud does not start is bound as a `schedule`
 
-### Requirement: A kind's and a scheduler's names are carried as written
+### Requirement: The names of a kind, a scheduler and a preview are carried as written
 
-The profile SHALL carry a `kind` binding's name and a `schedule`
-binding's name as written, and SHALL judge neither but for being empty:
-flume reads a kind's name when the cloud offers its launch, and nothing
-starts a scheduler.
+The profile SHALL carry the name that a `kind`, a `schedule` or a
+`preview` binding gives as written, and SHALL judge none but for being
+empty: flume reads a kind's name when the cloud offers its launch, nothing
+starts a scheduler, and a preview's name is the program's that answers to
+it.
 
 #### Scenario: A kind of another source at a version
 
@@ -2010,9 +2016,9 @@ or a list of names in the order of their install, each named once.
 ### Requirement: Only an installation applied in CI names a setup
 
 A `setup` that names a setup, on an installation whose `runs` is a
-`kind` or a `schedule` binding or that writes no `runs`, SHALL make the
-channels and the installations unreadable, naming the installation's
-table and `setup`, and saying that only an installation whose `runs`
+`kind`, a `schedule` or a `preview` binding or that writes no `runs`,
+SHALL make the channels and the installations unreadable, naming the
+installation's table and `setup`, and saying that only an installation whose `runs`
 names `ci` names a setup: a kind's host and a scheduler's machine keep
 their own tools (`an-installation-applied-in-ci-names-its-setup`).
 

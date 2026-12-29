@@ -1271,8 +1271,8 @@ it cannot read, before any target is asked anything
 ### Requirement: What runs an installation's apply, written and read back
 
 The installations answer's machine-readable form SHALL write what runs
-an installation's apply under `applied_by`, as one key, `ci`, `kind` or
-`schedule`, whose value is the name, as the policy file writes `runs`,
+an installation's apply under `applied_by`, as one key, `ci`, `kind`,
+`schedule` or `preview`, whose value is the name, as the policy file writes `runs`,
 and SHALL write no `applied_by` for an installation that names none. It
 SHALL read an installation written with no `applied_by` as naming none
 (57).
@@ -2830,7 +2830,7 @@ the deploy, one state, or which version the deploy replaced.
 
 ### Requirement: A target says whether what runs an installation gives its credentials
 
-Asked of what runs an installation, a CI service, a kind or a schedule, a
+Asked of what runs an installation, a CI service, a kind, a schedule or a preview, a
 target SHALL answer whether that gives the installation's credentials itself.
 Where it does, the credentials are no keys of the installation's place. A
 target SHALL answer it from its own code alone, run nothing and open no

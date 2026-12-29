@@ -65,8 +65,8 @@ four counts, how many run what they should, are behind, wait on a
 person and cannot be read, each installation in exactly one; then a line
 for each installation, its state, the channel it follows, what it runs
 and since when, what it should run, and what its channel moves on. The
-line ends with what runs its apply, `applied by` then `ci`, `kind` or
-`schedule` and the name, where the installation's `runs` names one, and
+line ends with what runs its apply, `applied by` then `ci`, `kind`,
+`schedule` or `preview` and the name, where the installation's `runs` names one, and
 with nothing of it where it names none (see
 [what runs an installation's apply](/guides/integrations/targets/#what-runs-an-installations-apply)).
 It then names the installation's setup, `setup` then its names in the
@@ -160,7 +160,7 @@ words, and one channel's or one
 installation's answer leaves every other shown (58, 59).
 `timber status --json` prints the same answer as one document, each
 installation carrying what runs its apply as `applied_by`, one key, `ci`,
-`kind` or `schedule`, whose value is the name, as the policy file writes
+`kind`, `schedule` or `preview`, whose value is the name, as the policy file writes
 `runs`, and no `applied_by` where it names none. Each channel carries
 `followers_see`, the installations its followers see, and none where it
 names none. Each version published carries `runs` in the one answer

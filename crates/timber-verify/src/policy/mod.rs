@@ -327,10 +327,11 @@
 //! value is a table, that target's own settings, which this profile carries
 //! as written, a date or a time as its text, and reads nothing of
 //! (timber-keeps-no-credential). `runs` is a table of exactly one key,
-//! `ci`, `kind` or `schedule`, whose value is a name: the repository's CI
+//! `ci`, `kind`, `schedule` or `preview`, which says how the apply is run,
+//! and whose value is the name of what runs it: the repository's CI
 //! service, which is `github-actions` alone, the cloud starting no other; a
-//! kind, carried as written for flume to read; or a scheduler, carried as
-//! written for a person to read. It names no workflow, token or host, and
+//! kind, a scheduler, or what runs a preview on a host that a member picks,
+//! each carried as written and judged by no list. It names no workflow, token or host, and
 //! an installation that writes none names nothing that runs its apply
 //! (an-apply-runs-wherever-the-operator-binds-it). `setup` is one name or a
 //! list of names in the order of their install, each named once, `[]`
@@ -2353,20 +2354,20 @@ fn target_of(
 
 /// The form an installation's `runs` takes, as an answer that refuses one
 /// says it (an-apply-runs-wherever-the-operator-binds-it).
-const RUNS_FORM: &str = "a binding is runs with one of ci, kind or schedule, whose value is a name, and names no workflow, token or host";
+const RUNS_FORM: &str = "a binding is runs with one of ci, kind, schedule or preview, whose value is a name, and names no workflow, token or host";
 
 /// The CI services whose job the cloud starts, the one each `ci` binding
 /// names; a service the cloud comes to start is one more entry.
 const CI_SERVICES: [&str; 1] = ["github-actions"];
 
 /// What runs the apply of the installation whose table `table` names
-/// `runs`: its one key, `ci`, `kind` or `schedule`, with its name as
-/// written; none where it names no `runs`, which nothing starts. A kind's
-/// name is flume's to read and a scheduler's a person's, so neither is
-/// judged here but for being empty; a `ci` names a service in
+/// `runs`: its one key, `ci`, `kind`, `schedule` or `preview`, with its name
+/// as written; none where it names no `runs`, which nothing starts. A kind's
+/// name is flume's to read, a scheduler's a person's, and a preview's the
+/// program's that answers to it, so none is judged here but for being empty; a `ci` names a service in
 /// [`CI_SERVICES`], since the cloud starts no other
 /// (an-apply-runs-wherever-the-operator-binds-it). A `runs` that is no
-/// table, names a key but the three, names none or several, or whose
+/// table, names a key but the four, names none or several, or whose
 /// value is no name, is the words that make the file unreadable, naming
 /// the table and `runs` or its key.
 fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<AppliedBy>, String> {
@@ -2409,6 +2410,7 @@ fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<Appli
             ))
         }
         "kind" => AppliedBy::Kind(name.to_string()),
+        "preview" => AppliedBy::Preview(name.to_string()),
         _ => AppliedBy::Schedule(name.to_string()),
     }))
 }

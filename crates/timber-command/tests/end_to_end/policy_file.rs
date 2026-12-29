@@ -316,6 +316,7 @@ fn installations_file(installations: &[Declares], given: &[DeclaredChannel]) -> 
                 AppliedBy::Ci(name) => ("ci", name),
                 AppliedBy::Kind(name) => ("kind", name),
                 AppliedBy::Schedule(name) => ("schedule", name),
+                AppliedBy::Preview(name) => ("preview", name),
             };
             text.push_str(&format!("runs = {{ {key} = {} }}\n", quoted(name)));
         }

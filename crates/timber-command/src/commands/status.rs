@@ -583,7 +583,7 @@ fn counts(out: &mut dyn Write, counts: &InstallationCounts) -> io::Result<()> {
 /// One installation's line: its state and the channel it follows, what it
 /// runs with when it converged, what it should run, what its channel
 /// moves on, what runs its apply where it names one, `applied by` then
-/// `ci`, `kind` or `schedule` and the name
+/// `ci`, `kind`, `schedule` or `preview` and the name
 /// (an-apply-runs-wherever-the-operator-binds-it), its setup where it
 /// names one, `setup` then the names in the order of their install joined
 /// by `, `, and nothing of it where it names none
@@ -652,6 +652,7 @@ fn installation(
             AppliedBy::Ci(name) => format!("applied by ci {name}"),
             AppliedBy::Kind(name) => format!("applied by kind {name}"),
             AppliedBy::Schedule(name) => format!("applied by schedule {name}"),
+            AppliedBy::Preview(name) => format!("applied by preview {name}"),
         });
     }
     if !installation.setup.is_empty() {

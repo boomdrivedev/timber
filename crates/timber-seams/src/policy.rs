@@ -598,16 +598,20 @@ pub struct TargetTable {
 }
 
 /// What runs an installation's apply, as the policy writes `runs`: the
-/// repository's CI service, a kind that a host of the drive takes, or a
-/// scheduler on its own clock, each by its one name as written
-/// (an-apply-runs-wherever-the-operator-binds-it). It is written as one
-/// key, `ci`, `kind` or `schedule`, the file's own form.
+/// repository's CI service, a kind that a host of the drive takes, a
+/// scheduler on its own clock, or what runs a preview on a host that a
+/// member picks, each by its one name as written
+/// (an-apply-runs-wherever-the-operator-binds-it,
+/// a-bolts-preview-is-deployed-by-timber-or-run-by-sluice-as-its-installation-says).
+/// It is written as one key, `ci`, `kind`, `schedule` or `preview`, the
+/// file's own form.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AppliedBy {
     Ci(String),
     Kind(String),
     Schedule(String),
+    Preview(String),
 }
 
 text! {

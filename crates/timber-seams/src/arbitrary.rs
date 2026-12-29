@@ -402,6 +402,7 @@ pub(crate) fn applied_by() -> impl Strategy<Value = AppliedBy> {
         words().prop_map(AppliedBy::Ci),
         words().prop_map(AppliedBy::Kind),
         words().prop_map(AppliedBy::Schedule),
+        words().prop_map(AppliedBy::Preview),
     ]
 }
 
