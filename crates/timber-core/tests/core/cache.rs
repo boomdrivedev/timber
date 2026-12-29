@@ -11,7 +11,7 @@ use crate::world;
 use serde_json::json;
 use timber_core::cache::Written;
 use timber_core::{cache_name, cache_name_at, sync, write, Filled, SyncAsk, Synced, BOUND};
-use timber_fakes::form::{ran, signed_by};
+use timber_fakes::form::{ran, ran_for, signed_by};
 use timber_fakes::{Call, Fakes, LandingOp, StoreOp};
 use timber_seams::{
     result_name, Artifact, ArtifactMeta, Branch, BuildId, Check, ClaimKind, Contents, Digest,
@@ -516,6 +516,40 @@ fn a_sync_takes_no_build_of_another_repositorys_result() {
         for address in [world::APP, world::SITE] {
             assert!(not.to_string().contains(address), "{not}");
         }
+    }
+}
+
+// Requirement: A merge queue's result counts for its own repository alone
+
+/// In a repository with no address, a result that has none gives its build
+/// where this computer's own merge queue signed it, and none where another
+/// computer's did, whether the landing names it or recorded it.
+#[test]
+fn a_result_with_no_address_counts_by_this_computers_own_key_alone() {
+    let run = |build: &str| ran_for(None, LANDED, build, &[("test", Outcome::Pass)]);
+    for own in [Some("the key of landing"), Some("another key"), None] {
+        let fakes = landed_with(&[], &["b7e1"]);
+        fakes.roots.set_address(None);
+        fakes.roots.signs_results_by(own);
+        let signer = SignerId::new("landing");
+        fakes.signer.lists(&signer, "the key of landing");
+        let pass = Verdict {
+            envelope: signed_by("landing", run("b7e1")),
+            ..verdict("b7e1", Outcome::Pass)
+        };
+        fakes.landing.verdict(&landed(), pass);
+        let answer = synced(&fakes);
+        if own == Some("the key of landing") {
+            assert_eq!(answer.entries.len(), 1, "{answer:?}");
+            assert!(answer.not_taken.is_empty(), "{answer:?}");
+            continue;
+        }
+        assert!(answer.entries.is_empty(), "{answer:?}");
+        let [(_, not)] = answer.not_taken.as_slice() else {
+            panic!("{answer:?}")
+        };
+        let words = "another key than this computer's own signed it";
+        assert!(not.to_string().contains(words), "{not}");
     }
 }
 

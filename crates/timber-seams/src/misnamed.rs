@@ -23,6 +23,9 @@ pub enum Misnamed {
     },
     /// It says that its repository has no address.
     NoAddress { read_for: String },
+    /// It says that its repository has no address, as the one that it was read
+    /// for has none, and another key than this computer's own signed it.
+    NotSignedHere,
     /// It names no repository, as another builder's record may.
     NotNamed { read_for: String },
 }
@@ -82,6 +85,13 @@ impl fmt::Display for MisnamedClaim {
                 f,
                 "says that its repository has no address, and it was read for {read_for}; give the \
                  repository a remote and {}",
+                remedy(self.kind)
+            ),
+            Misnamed::NotSignedHere => write!(
+                f,
+                "is of a repository with no address, as this one is, and another key than this \
+                 computer's own signed it, so nothing says that the two are one repository; give \
+                 the repository a remote and {}",
                 remedy(self.kind)
             ),
             Misnamed::NotNamed { read_for } => write!(
@@ -179,6 +189,21 @@ mod tests {
             assert!(said.contains(SHOP), "{said}");
             assert!(said.ends_with(remedy), "{said}");
         }
+    }
+
+    /// A result by another computer's key, where neither side has an address,
+    /// is told so, with what to do.
+    #[test]
+    fn names_refusal_of_another_computers_result_says_what_to_do() {
+        let refused = misnamed(ClaimKind::Verdict, Misnamed::NotSignedHere);
+        let said = refused.to_string();
+        for part in [
+            "another key than this computer's own",
+            "give the repository a remote",
+        ] {
+            assert!(said.contains(part), "{part} is not in: {said}");
+        }
+        crate::round_trip(Why::Misnamed(refused));
     }
 
     /// The refusal of an artifact's build record has the same words.

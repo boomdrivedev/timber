@@ -122,4 +122,9 @@ impl Repository for Reader {
     fn has_none(&self) -> SeamResult<bool> {
         Ok(false)
     }
+
+    /// A reader of files is on no computer that signs results.
+    fn signed_here(&self, _: &Envelope) -> SeamResult<bool> {
+        Ok(false)
+    }
 }

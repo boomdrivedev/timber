@@ -11,11 +11,11 @@
 use std::cell::{OnceCell, RefCell};
 
 use timber_seams::{
-    Address, ComponentName, Digest, Held, Manifest, RepositoryName, Seam, SeamError, SeamResult,
-    Seams, Source, BOUND,
+    Address, ComponentName, Digest, Envelope, Held, Manifest, RepositoryName, Seam, SeamError,
+    SeamResult, Seams, Source, BOUND,
 };
 
-use crate::names::{ReadFor, Repository};
+use crate::names::{self, ReadFor, Repository};
 
 /// Who published the version whose index is `index`, read from the store the
 /// first time that a claim needs it, and once.
@@ -146,5 +146,9 @@ impl Repository for Publisher<'_> {
             Of::Index { repository, .. } => repository.is_none(),
             Of::NoOne => true,
         })
+    }
+
+    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
+        names::signed_here(self.seams, result)
     }
 }

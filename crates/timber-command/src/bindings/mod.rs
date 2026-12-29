@@ -250,6 +250,7 @@ use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{self as cloud, JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::keys::HostKeys;
+use crate::profiles::landing::sluice::own_key;
 use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::person_key::PersonKey;
@@ -1807,6 +1808,8 @@ pub fn bind_in(
                 sign_in,
                 repository: named_repository.clone(),
                 address,
+                sluice: own_key::host_file(file),
+                home: home.map(Path::to_path_buf),
                 drive_store: client,
                 named: named.clone(),
             }),
@@ -1852,6 +1855,10 @@ struct HostRoots {
     sign_in: SignIn,
     repository: SeamResult<RepositoryName>,
     address: SeamResult<Option<timber_seams::Address>>,
+    /// The host file of this computer's own sluice, read where a result asks
+    /// for the key that it names.
+    sluice: Option<PathBuf>,
+    home: Option<PathBuf>,
     drive_store: Client,
     named: Source,
 }
@@ -1878,6 +1885,13 @@ impl Roots for HostRoots {
 
     fn address(&self) -> SeamResult<Option<timber_seams::Address>> {
         self.address.clone()
+    }
+
+    fn results_key(&self) -> SeamResult<Option<timber_seams::domain::KeyLine>> {
+        match &self.sluice {
+            Some(file) => own_key::own_key(file, self.home.as_deref()),
+            None => Ok(None),
+        }
     }
 }
 

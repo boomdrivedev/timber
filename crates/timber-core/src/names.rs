@@ -6,7 +6,7 @@
 
 use timber_seams::{
     Address, Branch, Claim, ComponentName, Envelope, Origin, RepositoryName, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Taken, BOUND,
+    SeamResult, Seams, SignedAs, SignerId, Source, Taken, BOUND,
 };
 
 pub use timber_verify::names::*;
@@ -38,6 +38,21 @@ impl Asked for Bound<'_> {
             None => Ok(Taken::default()),
         }
     }
+
+    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
+        signed_here(self.0, result)
+    }
+}
+
+/// Whether the key by which this computer's own merge queue signs made
+/// `result`; by none where it signs by none ([`timber_seams::Roots::results_key`]).
+pub(crate) fn signed_here(seams: &Seams, result: &Envelope) -> SeamResult<bool> {
+    let Some(own) = seams.roots.results_key()? else {
+        return Ok(false);
+    };
+    let mut bound = seams.signers.iter();
+    let made = bound.find_map(|signer| signer.listing_of(result, SignedAs::Result));
+    Ok(made.is_some_and(|made| made == own.as_str()))
 }
 
 /// What a claim that the host signs on `branch` names of its repository: the

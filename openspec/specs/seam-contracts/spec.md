@@ -981,6 +981,9 @@ repository, and, asked for a root the repository left, the store and
 the drive store bound for it (92, C.1). A binding that moves no repository
 SHALL answer no root and bind no root left.
 
+They SHALL answer the public half of the key by which the computer's own
+merge queue signs its results, none where it signs by none (`claim-names`).
+
 #### Scenario: No roots
 
 - **WHEN** a binding with no roots is asked its root and a root left

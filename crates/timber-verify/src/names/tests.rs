@@ -372,14 +372,41 @@ fn a_merge_queues_result_counts_for_its_own_repository_alone() {
     }
 }
 
-/// A repository with no address counts the run that says so, and still none
-/// that names no repository or another.
+/// A repository with no address, on a computer whose own merge queue signs as
+/// this names.
+struct Trial(&'static str);
+
+impl Asked for Trial {
+    fn address(&self) -> SeamResult<Option<Address>> {
+        Ok(None)
+    }
+
+    fn taken(&self) -> SeamResult<Taken> {
+        Ok(Taken::default())
+    }
+
+    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
+        Ok(result.sole().is_some_and(|s| s.signer.as_str() == self.0))
+    }
+}
+
+/// A repository with no address counts the run that says so where this
+/// computer's own key signed it, and still none that names no repository or
+/// another.
 #[test]
-fn a_merge_queues_result_of_no_address_counts_where_there_is_none() {
-    let none = Own::of((|| Ok(None), || Ok(Taken::default())));
+fn a_merge_queues_result_of_no_address_counts_by_this_computers_own_key_alone() {
+    let none = Own::of(Trial("builder"));
     assert!(told_of_a_run(Some(&Origin::NONE), &none).counts);
     assert!(!told_of_a_run(None, &none).counts);
     assert!(!told_of_a_run(Some(&at(SITE)), &none).counts);
+
+    for elsewhere in [Own::of(Trial("another")), Own::of(Trial(""))] {
+        let told = told_of_a_run(Some(&Origin::NONE), &elsewhere);
+        assert!(!told.counts);
+        assert_eq!(told.misnamed, Some(Misnamed::NotSignedHere));
+    }
+    let untaught = Own::of((|| Ok(None), || Ok(Taken::default())));
+    assert!(!told_of_a_run(Some(&Origin::NONE), &untaught).counts);
 }
 
 /// One whose signer the policy does not list is asked no name, so its words

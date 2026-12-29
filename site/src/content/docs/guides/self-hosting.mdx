@@ -492,6 +492,11 @@ so what one key signs for one project counts for nothing in another.
   remote still publishes, for a trial on one computer. Give the repository
   its remote and publish the version again at the same revision: timber
   signs each claim again beside the one there, and channels take it.
+- **A test result with no address stays on its computer.** In a repository
+  with no address, timber counts a signed result that names none only where
+  this computer's own sluice signed it, by the key that `[signing]` of
+  `~/.config/sluice/config.toml` names. For another computer's results to
+  count, give the repository its remote and run the checks again.
 
 A refusal over the names gives the claim's digest and kind, what it names
 and what it was read for:
@@ -500,7 +505,8 @@ and what it was read for:
 | --- | --- |
 | names the repository `<address>`, and it was read for another | It was made for the other project, or in a checkout whose remote is written another way. Correct the remote with `git remote set-url origin <address>`. Then publish the version again, ask for the move again or apply again. |
 | names the component `<name>`, and it was read for another | It is about another component's version. Name the right one with `--component`, or publish the version of this one. |
-| says that its repository has no address | Give the repository a remote, and publish the version again. |
+| says that its repository has no address, and was read for one that has | Give the repository a remote, and publish the version again. |
+| is a test result of a repository with no address, and another key than this computer's own signed it | Give the repository a remote, and run its checks again. |
 | names no repository: a build record or a link | Publish the version again. A layout asks it of the version's publisher. |
 
 Where timber's store can't be read, a check that needs it is unreadable, and

@@ -1214,10 +1214,20 @@ pub const APP: &str = "https://github.com/acme/app";
 /// The address of another repository, whose policy lists the same signers.
 pub const SITE: &str = "https://github.com/acme/site";
 
+/// The listing of the key that this computer's own merge queue signs by.
+pub const OWN_KEY: &str = "ssh-ed25519 own";
+
 impl World {
     /// The checkout's repository is at `address` from now, none for one with
-    /// no address, and so is that of each claim that a test leaves unnamed.
+    /// no address, and so is that of each claim that a test leaves unnamed. The
+    /// results of one with none are by this computer's own key.
     pub fn is_at(&self, address: Option<&str>) {
+        if address.is_none() {
+            for signer in [LANDING, MAKER] {
+                self.fakes.signer.lists(&SignerId::new(signer), OWN_KEY);
+            }
+            self.fakes.roots.signs_results_by(Some(OWN_KEY));
+        }
         let address = address.map(|at| timber_seams::Address::parse(at).unwrap());
         self.fakes.roots.set_address(address.clone());
         self.fakes.signer.at(address);

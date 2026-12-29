@@ -381,8 +381,9 @@ no `@` is a file that the check before it made.
 
 `combination` is the commit that the run is for. `repository` is the address of
 its repository, `null` where it has none, and never left out. timber counts no
-run that names another repository or leaves it out, and one that says `null`
-counts only in a repository with no address. The run says nothing of the push
+run that names another repository or leaves it out. One that says `null` counts
+only in a repository with no address, on the computer whose own sluice signed
+it. The run says nothing of the push
 of its files, which comes after it is signed. A check that the run answered from
 an earlier one has `"replayed": true` in its subject's `annotations` and is in
 neither list: the earlier run's record holds its outcome.

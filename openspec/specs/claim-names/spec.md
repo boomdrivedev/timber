@@ -271,9 +271,12 @@ another at `source` SHALL read as no test.
 
 timber SHALL count a signed result of the merge queue's only where it names
 the repository that it is read for, or says that it has no address where that
-repository has none
-(`each-claim-that-timber-signs-names-its-repository-and-its-component`). A
-refusal over one SHALL name the result's digest, what it names and what it was
+repository has none and this computer's own key signed it
+(`each-claim-that-timber-signs-names-its-repository-and-its-component`). That
+key SHALL be the one that `[signing]` of sluice's own host file names,
+`sluice/config.toml` beside timber's configuration folder, read where such a
+result asks for it. A reader of a proof or of followed claims SHALL count no
+result with no address. A refusal over one SHALL name the result's digest, what it names and what it was
 read for.
 
 #### Scenario: One key, two projects
@@ -289,7 +292,12 @@ read for.
 #### Scenario: A result that says there is no address
 
 - **WHEN** a result whose `repository` is null is read for `https://github.com/acme/shop`
-- **THEN** it counts for nothing, and the same result counts in a repository with no address
+- **THEN** it counts for nothing
+
+#### Scenario: No address on either side
+
+- **WHEN** a result whose `repository` is null is read in a repository with no address
+- **THEN** it counts where the key of this computer's own sluice signed it, and by any other key it counts for nothing, and the refusal says that another key than this computer's own signed it
 
 #### Scenario: Another spelling of one address
 

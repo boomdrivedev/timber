@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
+use timber_seams::domain::KeyLine;
 use timber_seams::{Address, RepositoryName, RootLeft, Roots, Seam, SeamError, SeamResult, Source};
 
 use crate::{Fake, FakeDriveStore, FakeStore, PROFILE};
@@ -16,6 +17,7 @@ pub enum RootsOp {
     Bound,
     Left,
     Address,
+    ResultsKey,
 }
 
 /// The address that the fakes' repository has until a test gives another:
@@ -34,6 +36,7 @@ pub fn address() -> Address {
 pub struct RootsState {
     bound: Option<RepositoryName>,
     address: Option<Address>,
+    results_key: Option<KeyLine>,
     left: BTreeMap<RepositoryName, (FakeStore, FakeDriveStore)>,
 }
 
@@ -42,6 +45,7 @@ impl Default for RootsState {
         RootsState {
             bound: None,
             address: Some(address()),
+            results_key: None,
             left: BTreeMap::new(),
         }
     }
@@ -72,6 +76,12 @@ impl FakeRoots {
     /// The repository is at `address` from now, or has none.
     pub fn set_address(&self, address: Option<Address>) {
         self.state().address = address;
+    }
+
+    /// This computer's own merge queue signs its results by the key of
+    /// `listing` from now, or by none.
+    pub fn signs_results_by(&self, listing: Option<&str>) {
+        self.state().results_key = listing.map(KeyLine::new);
     }
 
     /// The address that the repository has now, asked as no operation.
@@ -105,6 +115,13 @@ impl Roots for FakeRoots {
         let what = "the repository's address";
         self.ask(RootsOp::Address, json!({}), what, |s, _| {
             Ok(s.address.clone())
+        })
+    }
+
+    fn results_key(&self) -> SeamResult<Option<KeyLine>> {
+        let what = "the key of the computer's own results";
+        self.ask(RootsOp::ResultsKey, json!({}), what, |s, _| {
+            Ok(s.results_key.clone())
         })
     }
 

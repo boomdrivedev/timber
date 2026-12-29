@@ -31,6 +31,11 @@ pub trait Repository {
     fn has(&self, named: &Address) -> SeamResult<bool>;
     /// Whether it has no address at all.
     fn has_none(&self) -> SeamResult<bool>;
+    /// Whether the key by which this computer's own merge queue signs made
+    /// `result`, a signed result that says its repository has no address. Two
+    /// repositories with no address have no name that tells them apart, so
+    /// only what this computer signed is known to be of one that it holds.
+    fn signed_here(&self, result: &Envelope) -> SeamResult<bool>;
 }
 
 /// What a claim is read for: the repository; and the component, none where
@@ -45,13 +50,21 @@ pub struct ReadFor<'a> {
 const NO_ADDRESS: &str = "a repository that has none";
 
 /// Where the repository of a checkout is asked: its present address, none
-/// where it has none, and the addresses that the drive's store holds of it.
+/// where it has none, the addresses that the drive's store holds of it, and
+/// whether a result is by the computer's own key.
 pub trait Asked {
     fn address(&self) -> SeamResult<Option<Address>>;
     fn taken(&self) -> SeamResult<Taken>;
+    /// Whether the key by which this computer's own merge queue signs made
+    /// `result` ([`Repository::signed_here`]); by none where it isn't taught
+    /// one.
+    fn signed_here(&self, _result: &Envelope) -> SeamResult<bool> {
+        Ok(false)
+    }
 }
 
-/// The two, each as its own function answers it.
+/// The first two, each as its own function answers it, on a computer whose
+/// merge queue signs by no key.
 impl<A, T> Asked for (A, T)
 where
     A: Fn() -> SeamResult<Option<Address>>,
@@ -117,6 +130,10 @@ impl<A: Asked> Repository for Own<A> {
     fn has_none(&self) -> SeamResult<bool> {
         Ok(self.present()?.is_none())
     }
+
+    fn signed_here(&self, result: &Envelope) -> SeamResult<bool> {
+        self.asked.signed_here(result)
+    }
 }
 
 /// What [`tell_run`] tells of `envelope`, held to `read_for`: a claim that a
@@ -178,14 +195,22 @@ pub fn refused(claim: MisnamedClaim) -> SeamError {
 /// Why the merge queue's signed result that `envelope` holds, whose statement
 /// is `run`, counts for nothing by its names; none where it is for
 /// `repository`. It names its repository, or says that it has none, as each
-/// claim of timber's own does. A run is of a whole repository, so it is asked
-/// no component.
+/// claim of timber's own does. One that says there is none counts in a
+/// repository with none by this computer's own key alone
+/// ([`Repository::signed_here`]). A run is of a whole repository, so it is
+/// asked no component.
 pub fn of_result(
     envelope: &Envelope,
     run: &Run,
     repository: &dyn Repository,
 ) -> SeamResult<Option<MisnamedClaim>> {
-    let why = of_another(&run.repository, repository)?;
+    let mut why = of_another(&run.repository, repository)?;
+    if why.is_none()
+        && run.repository == NamedRepository::NoAddress
+        && !repository.signed_here(envelope)?
+    {
+        why = Some(Misnamed::NotSignedHere);
+    }
     Ok(why.map(|why| MisnamedClaim {
         claim: envelope.digest(),
         kind: ClaimKind::Verdict,
