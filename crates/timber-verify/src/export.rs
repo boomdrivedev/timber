@@ -31,14 +31,13 @@
 //! it opens (the-page-checks-each-link-of-a-history-as-it-opens), so the
 //! page and the binary run this one check.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use std::collections::BTreeMap;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use serde::de::{Error as _, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
+use timber_seams::once::Once;
 use timber_seams::{
     answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedRepository, NamedSigner,
     RepositoryName, Seam, SeamError, SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
@@ -111,67 +110,6 @@ pub fn read_document(bytes: &[u8]) -> Result<Document, String> {
     let _: Once = serde_json::from_slice(bytes).map_err(said)?;
     held.remove("format");
     serde_json::from_value(Value::Object(held)).map_err(said)
-}
-
-/// Any JSON in which each object gives each of its members once. It keeps
-/// nothing, and a member given twice is refused by its name.
-struct Once;
-
-impl<'de> Deserialize<'de> for Once {
-    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Once, D::Error> {
-        struct Each;
-
-        impl<'de> Visitor<'de> for Each {
-            type Value = Once;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("JSON")
-            }
-
-            fn visit_bool<E>(self, _: bool) -> Result<Once, E> {
-                Ok(Once)
-            }
-
-            fn visit_i64<E>(self, _: i64) -> Result<Once, E> {
-                Ok(Once)
-            }
-
-            fn visit_u64<E>(self, _: u64) -> Result<Once, E> {
-                Ok(Once)
-            }
-
-            fn visit_f64<E>(self, _: f64) -> Result<Once, E> {
-                Ok(Once)
-            }
-
-            fn visit_str<E>(self, _: &str) -> Result<Once, E> {
-                Ok(Once)
-            }
-
-            fn visit_unit<E>(self) -> Result<Once, E> {
-                Ok(Once)
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut all: A) -> Result<Once, A::Error> {
-                while all.next_element::<Once>()?.is_some() {}
-                Ok(Once)
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut all: A) -> Result<Once, A::Error> {
-                let mut given = BTreeSet::new();
-                while let Some(name) = all.next_key::<String>()? {
-                    if given.contains(&name) {
-                        return Err(A::Error::custom(format!("it gives `{name}` twice")));
-                    }
-                    given.insert(name);
-                    all.next_value::<Once>()?;
-                }
-                Ok(Once)
-            }
-        }
-
-        from.deserialize_any(Each)
-    }
 }
 
 /// `document` as its file in an export holds it: its format first.

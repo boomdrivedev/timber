@@ -16,6 +16,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::once::Once;
 use crate::{Digest, Envelope};
 
 /// The form of a proof that this timber writes, and the one it reads. A
@@ -48,7 +49,7 @@ impl<'de> Deserialize<'de> for Bytes {
 /// and the moves of its channel, oldest first. Each envelope stands as its
 /// signer made it. Its JSON begins with [`FORMAT`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Value")]
+#[serde(try_from = "Once")]
 pub struct Proof {
     format: Format,
     pub indexes: BTreeMap<Digest, Bytes>,
@@ -98,12 +99,12 @@ struct Members {
     moves: Vec<Envelope>,
 }
 
-impl TryFrom<Value> for Proof {
+impl TryFrom<Once> for Proof {
     type Error = String;
 
     /// The form is read first, so a later one is refused by its name and
     /// not by a member that it added.
-    fn try_from(value: Value) -> Result<Proof, String> {
+    fn try_from(Once(value): Once) -> Result<Proof, String> {
         let Value::Object(mut members) = value else {
             return Err("a proof is one JSON object".into());
         };
@@ -247,6 +248,14 @@ mod tests {
         written["trusted"] = json!(["ci"]);
         let said = refused(written);
         assert!(said.contains("trusted"), "{said}");
+    }
+
+    #[test]
+    fn a_member_that_stands_twice_is_refused_by_its_name() {
+        let written = serde_json::to_string(&proof(b"index", &[], &[])).unwrap();
+        let twice = written.replace(r#""moves":[]"#, r#""moves":[],"moves":[]"#);
+        let not = serde_json::from_str::<Proof>(&twice).unwrap_err();
+        assert!(not.to_string().contains("it gives `moves` twice"), "{not}");
     }
 
     #[test]

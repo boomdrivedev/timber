@@ -19,6 +19,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::once::Once;
 use crate::{canonical, Digest, SignerId};
 
 /// A payload signed: what it holds, and the bytes that it was written in.
@@ -229,10 +230,12 @@ impl Envelope {
         Envelope { held, written }
     }
 
-    /// The envelope that `bytes` are, which it keeps as they are.
+    /// The envelope that `bytes` are, which it keeps as they are. Bytes that
+    /// give a member twice are none, since two readers would read two.
     pub fn read(bytes: &[u8]) -> Result<Envelope, serde_json::Error> {
+        let Once(read) = serde_json::from_slice(bytes)?;
         Ok(Envelope {
-            held: serde_json::from_slice::<Dsse>(bytes)?.held()?,
+            held: serde_json::from_value::<Dsse>(read)?.held()?,
             written: bytes.to_vec(),
         })
     }
@@ -369,6 +372,10 @@ mod tests {
             (
                 br#"{"payloadType":"t","payload":"%","signatures":[]}"#,
                 "its payload is not base64",
+            ),
+            (
+                br#"{"payloadType":"t","payload":"e30=","signatures":[],"later":{"a":1,"a":2}}"#,
+                "it gives `a` twice",
             ),
         ] {
             let said = Envelope::read(given).unwrap_err().to_string();

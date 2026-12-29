@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::catalogue;
 use crate::domain::KeyLine;
 use crate::naming;
+use crate::once::Once;
 use crate::{
     canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName, Envelope,
     InstallationName, Revision, SeamError, SeamResult, Source, Upstream, Version, Why,
@@ -172,9 +173,10 @@ struct Subject {
 
 impl Statement {
     /// The in-toto statement that `envelope`'s payload is, none where it is
-    /// another.
+    /// another, and where it gives a member twice.
     fn of(envelope: &Envelope) -> Option<Statement> {
-        let held: Statement = serde_json::from_slice(&envelope.payload).ok()?;
+        let Once(held) = serde_json::from_slice(&envelope.payload).ok()?;
+        let held: Statement = serde_json::from_value(held).ok()?;
         (held.statement == STATEMENT).then_some(held)
     }
 
