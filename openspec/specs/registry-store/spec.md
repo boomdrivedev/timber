@@ -82,6 +82,17 @@ last SHALL hold at least that least length, where it is not over the largest
 - **WHEN** a blob of 600 MiB is put, and the registry names a largest part of 500 MiB and a least of 100 MiB
 - **THEN** each part but the last holds 100 MiB
 
+### Requirement: A blob is stored only by the registry's 201
+
+The registry store SHALL count a blob that it uploads as stored only where the
+registry answers 201 to the upload's last request. Another answer that is a
+success SHALL be `unreadable`, naming the address and the status.
+
+#### Scenario: A last request answered 202
+
+- **WHEN** a blob is put, and the registry answers 202 to the request that names its digest
+- **THEN** the put is `unreadable` naming the status, and the blob is not counted as stored
+
 ### Requirement: A blob not taken whole is sent again from its first byte
 
 A part that is not taken SHALL end the put. The next put SHALL open an upload

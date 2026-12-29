@@ -730,7 +730,10 @@ impl Registry {
     /// where that answer names a largest part that they exceed, in parts and
     /// then a request with no bytes that names the digest of the whole
     /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts). A largest
-    /// part that no file is sent in is refused with nothing sent.
+    /// part that no file is sent in is refused with nothing sent. The blob is
+    /// stored by the registry's 201 to the last request alone: another answer
+    /// that takes the request does not say that the registry holds it, and is
+    /// unreadable.
     fn upload_to(
         &self,
         repository: &str,
@@ -756,8 +759,18 @@ impl Registry {
             &[("content-type", OCTETS)],
             Some(bytes),
         )?;
-        if !put.status.is_success() {
-            return Err(self.other_put(repository, &url, &put));
+        if put.status != StatusCode::CREATED {
+            return Err(if put.status.is_success() {
+                self.unread(
+                    &url,
+                    format!(
+                        "the registry answered {} to the upload's last request, and only a 201 says that it holds the file",
+                        put.status
+                    ),
+                )
+            } else {
+                self.other_put(repository, &url, &put)
+            });
         }
         self.named(digest, &put)
     }
@@ -5580,6 +5593,33 @@ mod tests {
                 other => panic!("a largest part of {largest} answered {other:?}"),
             }
             assert!(sent(&stub).is_empty(), "{largest}");
+        }
+    }
+
+    /// Another answer than a 201 to an upload's last request, sent whole or in
+    /// parts, is no word that the file is held.
+    #[test]
+    fn a_file_is_stored_only_by_a_201_to_its_last_request() {
+        for (closes, largest) in [
+            (200, None),
+            (202, None),
+            (204, None),
+            (202, Some("1048576")),
+        ] {
+            let stub = Stub::start(
+                Behaviour {
+                    closes_uploads_with: Some(closes),
+                    ..naming(largest, None)
+                },
+                &[],
+            );
+            match store(&stub).put_bytes(&FILE) {
+                Err(SeamError::Unreadable(not)) => {
+                    let said = not.said.unwrap();
+                    assert!(said.contains(&format!("answered {closes}")), "{said}");
+                }
+                other => panic!("a {closes} to the last request answered {other:?}"),
+            }
         }
     }
 

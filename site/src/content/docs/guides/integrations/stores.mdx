@@ -197,7 +197,8 @@ larger file goes in parts that it takes, each a request of its own that
 names its byte range, and a last request names the file's digest. The
 cloud's own registry names one. timber refuses a larger file where the
 largest part named is under 1 MiB, and a registry with a limit that it
-doesn't name refuses one itself.
+doesn't name refuses one itself. The file counts as stored only once the
+registry answers 201 to the last request.
 
 zot and the reference distribution are proven in the gate, each started
 for the test. ECR needs a person's live AWS session, which the gate does
