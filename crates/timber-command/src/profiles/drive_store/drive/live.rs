@@ -1164,8 +1164,8 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
 
 /// The event of `policy`, recorded under the root `bound` now, in the policy
 /// file's own keys: what runs each installation's apply as the file's `runs`,
-/// a table of one key, and its address as written, each left out where it
-/// has none
+/// with a CI job's machine beside `ci`, and its address as written, each left
+/// out where it has none
 /// (an-installations-address-is-declared-in-its-policy), and its rules for
 /// an agent's act, always; and each channel with the channel it promotes
 /// from and the installations its followers see, each left out where there
@@ -1210,15 +1210,17 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> Result<v1::Declar
         installations: policy
             .installations
             .iter()
-            .map(|e| v1::DeclaredInstallationsItem {
-                component: v1::Component(e.component.to_string()),
-                installation: v1::Installation(e.installation.to_string()),
-                channel: v1::Channel(e.channel.to_string()),
-                runs: e.applied_by.as_ref().map(runs_written),
-                address: e.address.as_ref().map(ToString::to_string),
-                agents: agents_written(&e.agents),
+            .map(|e| {
+                Ok(v1::DeclaredInstallationsItem {
+                    component: v1::Component(e.component.to_string()),
+                    installation: v1::Installation(e.installation.to_string()),
+                    channel: v1::Channel(e.channel.to_string()),
+                    runs: runs_written(e)?,
+                    address: e.address.as_ref().map(ToString::to_string),
+                    agents: agents_written(&e.agents),
+                })
             })
-            .collect(),
+            .collect::<Result<_, String>>()?,
         channels,
         waits: vec![],
         withdrawn: vec![],
@@ -1413,13 +1415,24 @@ fn claim_read(written: &v1::DeclaredChannelsItemRequireItem) -> Result<PolicyCla
     })
 }
 
-/// What runs an apply as the event writes it, the policy file's `runs`: a
-/// table whose one key names the binding.
-fn runs_written(applied_by: &AppliedBy) -> v1::DeclaredInstallationsItemRuns {
+/// What runs an installation's apply as the event writes it, the policy
+/// file's `runs`: a table with one key for the binding, and the CI job's
+/// machine beside `ci` where the policy names one. A machine beside any
+/// other binding, or beside none, is refused.
+fn runs_written(
+    installation: &PolicyInstallation,
+) -> Result<Option<v1::DeclaredInstallationsItemRuns>, String> {
+    let applied_by = &installation.applied_by;
+    if installation.machine.is_some() && !matches!(applied_by, Some(AppliedBy::Ci(_))) {
+        return Err(MACHINE_ALONE.into());
+    }
+    let Some(applied_by) = applied_by else {
+        return Ok(None);
+    };
     let mut runs = v1::DeclaredInstallationsItemRuns {
         ci: None,
         kind: None,
-        machine: None,
+        machine: installation.machine.clone(),
         schedule: None,
         preview: None,
     };
@@ -1429,27 +1442,32 @@ fn runs_written(applied_by: &AppliedBy) -> v1::DeclaredInstallationsItemRuns {
         AppliedBy::Schedule(name) => runs.schedule = Some(name.clone()),
         AppliedBy::Preview(name) => runs.preview = Some(name.clone()),
     }
-    runs
+    Ok(Some(runs))
 }
 
-/// What runs an apply, read back from the event's `runs`, or why it names
-/// nothing that this timber knows.
+/// Why `runs` with a machine and no `ci` is neither written nor read.
+const MACHINE_ALONE: &str = "an installation's runs name a machine with no ci beside it";
+
+/// What runs an apply, read back from the event's `runs`, or why it names no
+/// one binding. A machine stands beside `ci` alone
+/// (the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies).
 fn runs_read(written: &v1::DeclaredInstallationsItemRuns) -> Result<AppliedBy, String> {
-    match written {
-        v1::DeclaredInstallationsItemRuns {
-            ci,
-            kind,
-            schedule,
-            preview,
-            machine: None,
-        } => match (ci, kind, schedule, preview) {
-            (Some(name), None, None, None) => Ok(AppliedBy::Ci(name.clone())),
-            (None, Some(name), None, None) => Ok(AppliedBy::Kind(name.clone())),
-            (None, None, Some(name), None) => Ok(AppliedBy::Schedule(name.clone())),
-            (None, None, None, Some(name)) => Ok(AppliedBy::Preview(name.clone())),
-            _ => Err("an installation's runs name no one of ci, kind, schedule and preview".into()),
-        },
-        _ => Err("an installation's runs name what this timber does not know".into()),
+    let v1::DeclaredInstallationsItemRuns {
+        ci,
+        kind,
+        schedule,
+        preview,
+        machine,
+    } = written;
+    if machine.is_some() && ci.is_none() {
+        return Err(MACHINE_ALONE.into());
+    }
+    match (ci, kind, schedule, preview) {
+        (Some(name), None, None, None) => Ok(AppliedBy::Ci(name.clone())),
+        (None, Some(name), None, None) => Ok(AppliedBy::Kind(name.clone())),
+        (None, None, Some(name), None) => Ok(AppliedBy::Schedule(name.clone())),
+        (None, None, None, Some(name)) => Ok(AppliedBy::Preview(name.clone())),
+        _ => Err("an installation's runs name no one of ci, kind, schedule and preview".into()),
     }
 }
 
@@ -1484,6 +1502,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                     installation: InstallationName::new(e.installation.0.as_str()),
                     channel: ChannelName::new(e.channel.0.as_str()),
                     applied_by: e.runs.as_ref().map(runs_read).transpose()?,
+                    machine: e.runs.as_ref().and_then(|runs| runs.machine.clone()),
                     address: e.address.as_deref().map(InstallationAddress::new),
                     agents: agents_read(&e.agents),
                 })
@@ -1797,6 +1816,7 @@ mod tests {
                 installation: InstallationName::new(installation),
                 channel: ChannelName::new("beta"),
                 applied_by,
+                machine: None,
                 address: None,
                 agents: AgentRules::default(),
             }],
@@ -2351,6 +2371,8 @@ mod tests {
         });
     }
 
+    /// The published example of a publish, a right record, its link then held
+    /// under the digest of other bytes.
     #[test]
     fn a_link_held_under_another_digest_is_unreadable() {
         kit::run(Setup::default(), |kit| async move {
@@ -2358,8 +2380,18 @@ mod tests {
             let path = super::super::check::schema().join("v1/Published.schema.json");
             let file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
             let example = file["examples"][0].clone();
-            let event: v1::Published = serde_json::from_value(example.clone()).unwrap();
-            let link = event.link.clone().expect("the first example has a link");
+            let mut event: v1::Published = serde_json::from_value(example).unwrap();
+            event.repository = v1::Repository("acme/app".into());
+            let another = Digest::of(b"another envelope");
+            let link = event.link.as_mut().expect("the first example has a link");
+            link.digest = v1::Digest(another.to_string());
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&link.envelope.0)
+                .unwrap();
+            let named = format!(
+                "the publish of {} of {}",
+                event.version.0, event.component.0
+            );
             store
                 .commit(vec![Event::Published(event).input().unwrap()])
                 .await
@@ -2367,14 +2399,11 @@ mod tests {
             let keeping = Keeping::new(&repository("App"), &[]);
             let reading = Reading::new(kit.state(), &local(), false);
             let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(&link.envelope.0)
-                .unwrap();
             match drive_store.published(None) {
                 Err(SeamError::Unreadable(u)) => {
                     let said = u.said.unwrap_or_default();
-                    assert!(said.contains("the publish of 0.2.0 of lib"), "{said}");
-                    assert!(said.contains(&link.digest.0), "{said}");
+                    assert!(said.contains(&named), "{said}");
+                    assert!(said.contains(another.as_str()), "{said}");
                     assert!(said.contains(Digest::of(&bytes).as_str()), "{said}");
                 }
                 other => panic!("a link under another digest answered {other:?}"),
@@ -2420,46 +2449,6 @@ mod tests {
             let held = drive_store.refusals().unwrap();
             assert_eq!(held, vec![refused]);
             assert_eq!(held[0].source.seam, Seam::DriveStore);
-        });
-    }
-
-    #[test]
-    fn applied_by_is_written_as_by_and_name_and_read_back() {
-        kit::run(Setup::default(), |kit| async move {
-            let store = opened(&kit).await;
-            let keeping = Keeping::new(&repository("App"), &[]);
-            let reading = Reading::new(kit.state(), &local(), false);
-            let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
-            let made = [
-                (
-                    policy("a1", "srv", Some(AppliedBy::Ci("github-actions".into()))),
-                    serde_json::json!({ "by": "ci", "name": "github-actions" }),
-                ),
-                (
-                    policy("b2", "srv", Some(AppliedBy::Kind("timber/apply".into()))),
-                    serde_json::json!({ "by": "kind", "name": "timber/apply" }),
-                ),
-                (
-                    policy("c3", "srv", Some(AppliedBy::Schedule("nightly".into()))),
-                    serde_json::json!({ "by": "schedule", "name": "nightly" }),
-                ),
-                (policy("d4", "srv", None), Value::Null),
-            ];
-            for (policy, _) in &made {
-                drive_store
-                    .record(&Record::Policy(policy.clone()))
-                    .await
-                    .unwrap();
-            }
-            let written = rows(&store);
-            for (row, (_, applied_by)) in written.iter().zip(&made) {
-                let installations: Value = json_column(row, "installations").unwrap();
-                assert_eq!(installations[0]["applied_by"], *applied_by, "{row:?}");
-            }
-            assert_eq!(
-                drive_store.policies(),
-                Ok(made.iter().map(|(policy, _)| policy.clone()).collect())
-            );
         });
     }
 
@@ -2578,7 +2567,8 @@ mod tests {
     }
 
     /// What runs an apply is the policy file's own `runs`, a table of its one
-    /// key, and an installation's rules for an agent's act are always there.
+    /// key, with the CI job's machine beside `ci` where the policy names one,
+    /// and an installation's rules for an agent's act are always there.
     #[test]
     fn runs_and_the_rules_for_agents_are_written_in_the_files_keys_and_read_back() {
         kit::run(Setup::default(), |kit| async move {
@@ -2588,6 +2578,11 @@ mod tests {
                 "ci",
                 Some(AppliedBy::Ci("github-actions".into())),
             );
+            made.installations.push(PolicyInstallation {
+                installation: InstallationName::new("ci-on-a-machine"),
+                machine: Some("macos-15".into()),
+                ..made.installations[0].clone()
+            });
             for (name, runs, agents) in [
                 (
                     "kind",
@@ -2617,6 +2612,7 @@ mod tests {
                 made.installations.push(PolicyInstallation {
                     installation: InstallationName::new(name),
                     applied_by: runs,
+                    machine: None,
                     agents,
                     ..made.installations[0].clone()
                 });
@@ -2626,9 +2622,10 @@ mod tests {
                     .unwrap();
             let written = |n: usize, key: &str| event["installations"][n].get(key).cloned();
             assert_eq!(
-                (0..5).map(|n| written(n, "runs")).collect::<Vec<_>>(),
+                (0..6).map(|n| written(n, "runs")).collect::<Vec<_>>(),
                 [
                     Some(serde_json::json!({ "ci": "github-actions" })),
+                    Some(serde_json::json!({ "ci": "github-actions", "machine": "macos-15" })),
                     Some(serde_json::json!({ "kind": "timber/apply" })),
                     Some(serde_json::json!({ "schedule": "dagu" })),
                     Some(serde_json::json!({ "preview": "sluice" })),
@@ -2637,7 +2634,7 @@ mod tests {
                 "{event}"
             );
             assert_eq!(
-                (0..4).map(|n| written(n, "agents")).collect::<Vec<_>>(),
+                [0, 2, 3, 4].map(|n| written(n, "agents")),
                 [
                     Some(serde_json::json!({ "policy": "manual", "approvers": [] })),
                     Some(serde_json::json!({ "policy": "auto", "approvers": [] })),
@@ -2653,6 +2650,25 @@ mod tests {
             recorded(&kit, &store, std::slice::from_ref(&made)).await;
             assert_eq!(held(&kit, &store), Ok(vec![made]));
         });
+    }
+
+    /// A machine stands beside `ci` alone, in what timber writes and in what
+    /// it reads.
+    #[test]
+    fn a_machine_with_no_ci_beside_it_is_neither_written_nor_read() {
+        for runs in [None, Some(AppliedBy::Kind("timber/apply".into()))] {
+            let mut made = policy("4f2a9c1", "srv", runs);
+            made.installations[0].machine = Some("macos-15".into());
+            let refused = declared(v1::Repository("acme/app".into()), &made).unwrap_err();
+            assert_eq!(refused, MACHINE_ALONE);
+        }
+        for runs in [
+            serde_json::json!({ "machine": "macos-15" }),
+            serde_json::json!({ "kind": "timber/apply", "machine": "macos-15" }),
+        ] {
+            let written = serde_json::from_value(runs).unwrap();
+            assert_eq!(runs_read(&written).unwrap_err(), MACHINE_ALONE);
+        }
     }
 
     /// A publish keeps each output its index names and its notes' text. A

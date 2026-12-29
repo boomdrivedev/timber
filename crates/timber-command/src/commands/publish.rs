@@ -712,6 +712,7 @@ mod tests {
             installation: InstallationName::new(name),
             channel: ChannelName::new("beta"),
             applied_by: None,
+            machine: None,
             address: None,
             agents: timber_seams::AgentRules::default(),
         };

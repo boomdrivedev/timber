@@ -2183,6 +2183,7 @@ fn named(installation: &DeclaredInstallation) -> PolicyInstallation {
         installation: installation.name.clone(),
         channel: installation.channel.name.clone(),
         applied_by: installation.applied_by.clone(),
+        machine: None,
         address: None,
         agents: AgentRules::default(),
     }

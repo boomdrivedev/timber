@@ -1076,17 +1076,21 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         installation(),
         channel_name(),
         of(applied_by()),
+        of(words()),
         of(address()),
         agent_rules(),
     )
         .prop_map(
-            |(component, installation, channel, applied_by, address, agents)| PolicyInstallation {
-                component,
-                installation,
-                channel,
-                applied_by,
-                address,
-                agents,
+            |(component, installation, channel, applied_by, machine, address, agents)| {
+                PolicyInstallation {
+                    component,
+                    installation,
+                    channel,
+                    machine: machine.filter(|_| matches!(applied_by, Some(AppliedBy::Ci(_)))),
+                    applied_by,
+                    address,
+                    agents,
+                }
             },
         );
     let channel = (

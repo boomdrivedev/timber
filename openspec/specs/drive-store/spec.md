@@ -487,6 +487,24 @@ and no target's settings.
 - **WHEN** a policy whose `site` follows `beta` and gives no address is recorded
 - **THEN** its `v1.Declared` event names `site` following `beta` and holds no `address` for it
 
+### Requirement: A Declared installation's machine stands beside ci alone
+
+An installation's `runs` in a `Declared` event MAY name a `machine`, the
+one that its CI job runs on, beside `ci`
+(`the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies`).
+The drive store SHALL answer it as recorded, and SHALL neither write nor
+read a `machine` with no `ci` beside it.
+
+#### Scenario: An installation whose CI job names its machine
+
+- **WHEN** the store holds a `v1.Declared` event whose `cache` has `runs` `{ "ci": "github-actions", "machine": "macos-15" }`
+- **THEN** the drive store answers `cache` as run by the CI `github-actions` on the machine `macos-15`
+
+#### Scenario: A machine with no CI beside it
+
+- **WHEN** the store holds a `v1.Declared` event whose `srv` has `runs` `{ "kind": "timber/apply", "machine": "macos-15" }`
+- **THEN** the drive store's policies are unreadable, saying that an installation's runs name a machine with no `ci` beside it
+
 ### Requirement: Each event names an installation by one key
 
 Each event that names what follows a channel SHALL name it

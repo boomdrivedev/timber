@@ -1836,6 +1836,7 @@ fn srv_named() -> PolicyInstallation {
         installation: InstallationName::new("srv"),
         channel: ChannelName::new("beta"),
         applied_by: Some(AppliedBy::Ci("github-actions".into())),
+        machine: None,
         address: None,
         agents: AgentRules::default(),
     }

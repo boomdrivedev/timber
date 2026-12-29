@@ -880,6 +880,7 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
             installation: InstallationName::new("srv"),
             channel: ChannelName::new("beta"),
             applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+            machine: None,
             address: None,
             agents: AgentRules::default(),
         }],

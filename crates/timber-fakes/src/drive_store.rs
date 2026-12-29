@@ -984,6 +984,7 @@ mod tests {
                 installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: None,
+                machine: None,
                 address: None,
                 agents: timber_seams::AgentRules::default(),
             }],

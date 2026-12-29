@@ -840,6 +840,7 @@ mod tests {
                 installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                machine: None,
                 address: None,
                 agents: timber_seams::AgentRules::default(),
             }],

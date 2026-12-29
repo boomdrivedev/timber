@@ -403,7 +403,10 @@ pub struct DeclaredPolicy {
 /// An installation of a declared policy: its component, the channel it
 /// follows, which is the one made for it where it waits or comes after
 /// another, what runs its apply where the policy names it
-/// (an-apply-runs-wherever-the-operator-binds-it), its address where
+/// (an-apply-runs-wherever-the-operator-binds-it), the machine that its CI
+/// job runs on where `runs` names one beside `ci`
+/// (the-familys-nix-cache-is-installations-of-the-flake-that-timber-applies),
+/// which the policy file's reader does not take yet, its address where
 /// the policy gives one, as written
 /// (an-installations-address-is-declared-in-its-policy), and its rules for
 /// an agent's act through a connection that names it, as the policy answers
@@ -416,6 +419,8 @@ pub struct PolicyInstallation {
     pub channel: ChannelName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_by: Option<AppliedBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<InstallationAddress>,
     pub agents: AgentRules,
@@ -538,6 +543,7 @@ impl DeclaredPolicy {
                     installation: installation.name.clone(),
                     channel: installation.channel.name.clone(),
                     applied_by: installation.applied_by.clone(),
+                    machine: None,
                     address: installation.address.clone(),
                     agents: installation.agents.clone(),
                 })
@@ -1226,6 +1232,7 @@ mod tests {
                     installation: InstallationName::new("srv"),
                     channel: ChannelName::new("beta"),
                     applied_by: Some(AppliedBy::Kind("timber/apply".into())),
+                    machine: None,
                     address: Some(InstallationAddress::new("https://srv.acme.example")),
                     agents: AgentRules::default(),
                 },
@@ -1234,6 +1241,7 @@ mod tests {
                     installation: InstallationName::new("prod"),
                     channel: ChannelName::new("prod"),
                     applied_by: None,
+                    machine: None,
                     address: None,
                     agents: AgentRules::default(),
                 },
@@ -1432,6 +1440,7 @@ mod tests {
                 installation: InstallationName::new("srv"),
                 channel: ChannelName::new("beta"),
                 applied_by: None,
+                machine: None,
                 address: address.map(InstallationAddress::new),
                 agents: AgentRules::default(),
             }],
