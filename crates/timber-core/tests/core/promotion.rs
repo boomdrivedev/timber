@@ -3430,3 +3430,39 @@ fn names_of_an_attached_chain_count_from_before_the_first_append() {
         }
     }
 }
+
+// Requirement: The names are read in one release and signed in the next
+
+/// A host that does not name its claims yet gives the statement as before and
+/// records what is signed as it, while a move for another project is refused.
+#[test]
+fn names_read_first_leave_a_persons_statement_as_it_was() {
+    let Two { world, .. } = two();
+    world.reads_the_names_alone();
+    let answer = asked(&world, &ask(to("0.2.0"))).unwrap();
+    let Asked::Move { statement, .. } = &answer else {
+        panic!("stable asked answered {answer:?}")
+    };
+    let words: serde_json::Value = serde_json::from_str(&statement.payload).unwrap();
+    assert!(words["predicate"]["body"].get("repository").is_none());
+
+    let promotion = the_move(&Ok(answer.clone())).clone();
+    let signed_by = |device: &FakeSigner| {
+        let chuck = SignerId::new(world::CHUCK);
+        device.hold(&chuck);
+        let claim = promotion.claim(world.head.clone());
+        device.sign(&claim, &chuck).unwrap()
+    };
+    let site = FakeSigner::new();
+    site.at(timber_seams::Address::parse(world::SITE));
+    let refused = world::misnamed(record(&world, &signed_by(&site)));
+    assert_eq!(refused.kind, ClaimKind::Promotion);
+
+    let before = FakeSigner::new();
+    before.unnamed();
+    let recorded = record(&world, &signed_by(&before));
+    assert!(
+        matches!(recorded, Ok(Promoted::Moved { .. })),
+        "{recorded:?}"
+    );
+}

@@ -72,9 +72,9 @@ use timber_seams::{
     artifact_name, printable, version_name, Act, Artifact, ArtifactMeta, Audience, Branch, BuildId,
     BuildTask, Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName,
     Declarations, DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Executor, Held,
-    IndexMeta, Link, Manifest, Mark, Name, NamedResult, Origin, Outcome, Output, OutputName,
-    OutputTask, PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision,
-    Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
+    IndexMeta, Link, Manifest, Mark, Name, NamedResult, Outcome, Output, OutputName, OutputTask,
+    PackAt, Policy, Projection, Record, Report, RepositoryName, Required, Revision, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey, UnreadRecord, Verdict,
     Verdicts, Version, Why,
 };
 
@@ -1141,10 +1141,7 @@ impl<'a> Run<'a> {
     /// `claim`, about a version of `component`, signed as the party running
     /// the publish, for this repository on the landed branch.
     fn sign(&self, claim: Claim, component: &ComponentName) -> SeamResult<Envelope> {
-        let origin = Origin {
-            address: self.own.present()?.cloned(),
-            branch: Some(self.landed.branch().clone()),
-        };
+        let origin = names::origin(self.seams, self.landed.branch())?;
         names::sign(
             self.seams,
             claim,

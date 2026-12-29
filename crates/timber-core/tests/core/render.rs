@@ -3433,3 +3433,28 @@ fn names_fetch_of_no_repository_and_two_repositories_hold_it() {
     let claims = checkout.fakes.store.claims_of(&held.artifact).unwrap();
     assert_eq!(claims, [fetch]);
 }
+
+// Requirement: The names are read in one release and signed in the next
+
+/// A layout on a host that does not name its claims yet holds a version whose
+/// claims name nothing, as before, with nothing asked of the drive; one for
+/// another repository is refused.
+#[test]
+fn names_read_first_leave_a_layout_as_it_was() {
+    let reading = || {
+        let fakes = Fakes::new();
+        fakes.roots.names_no_claims();
+        fakes.drive_store.fault(
+            timber_fakes::DriveStoreOp::Taken,
+            Fault::Unreadable("no drive is bound".into()),
+            Times::UntilHealed,
+        );
+        fakes
+    };
+    let before = signs_at(crate::world::APP);
+    before.unnamed();
+    assert_eq!(answers(&reading(), (&before, &before)), Ok(vec![]));
+    let site = signs_at(crate::world::SITE);
+    let said = uncounted(answers(&reading(), (&site, &site)), &["main"]);
+    assert!(said.contains(crate::world::SITE), "{said}");
+}

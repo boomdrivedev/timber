@@ -154,6 +154,9 @@ impl Repository for Publisher<'_> {
     /// Whether the consumer's drive took the version's publish, or a move to
     /// it, before the first claim of its publisher that has the names.
     fn took(&self, unnamed: &Unnamed<'_>) -> SeamResult<bool> {
+        if !self.seams.roots.names_claims() {
+            return Ok(true);
+        }
         let of = match self.said()? {
             Of::NoOne => return Ok(true),
             Of::Index { repository, .. } => repository,

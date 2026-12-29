@@ -2645,3 +2645,26 @@ fn names_repeat_with_a_remote_signs_each_claim_again_once() {
     assert_eq!(signs(&world), before, "a third publish signed again");
     assert_eq!(answered_link(&third), answered_link(&again));
 }
+
+// Requirement: The names are read in one release and signed in the next
+
+/// A host that does not name its claims yet signs each as before, and a
+/// repeat takes each as made.
+#[test]
+fn names_read_first_leave_what_a_publish_signs_as_it_was() {
+    let world = World::new();
+    world.reads_the_names_alone();
+    layout(&world, vec![required(ClaimKind::Provenance, HOST)], false);
+    let first = world.publish_one(&world.ask_for("lib")).unwrap();
+    let held = claims_held(&world, &first);
+    assert!(!held.is_empty());
+    for (_, claim) in &held {
+        let unsaid = timber_seams::NamedRepository::NotSaid;
+        assert_eq!(claim.names(), unsaid, "{claim:?}");
+        assert!(claim.predicate_type().starts_with(timber_seams::PREDICATES));
+    }
+    let before = signs(&world);
+    let again = world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(signs(&world), before);
+    assert_eq!(claims_held(&world, &again), held);
+}

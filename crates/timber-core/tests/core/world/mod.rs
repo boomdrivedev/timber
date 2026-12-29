@@ -1048,6 +1048,12 @@ impl World {
         self.fakes.signer.at(address);
     }
 
+    /// The host reads the names and signs each claim as before them, from now.
+    pub fn reads_the_names_alone(&self) {
+        self.fakes.roots.names_no_claims();
+        self.fakes.signer.unnamed();
+    }
+
     /// What `act` signs is as a timber of before the names signs it.
     pub fn before_the_names<T>(&self, act: impl FnOnce() -> T) -> T {
         self.fakes.signer.naming(timber_fakes::Naming::Before);

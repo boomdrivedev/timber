@@ -262,78 +262,6 @@ the policy's move does. Each move is told so before it is appended:
 --signed` the person's move it is given, as an apply would, and a move
 no apply would count appends nothing.
 
-### What each claim names
-
-One key can sign for many repositories. So each claim that timber signs
-names the repository it is for, by its address, and the component it is
-about. A claim that names another repository or another component than the
-one it is read for counts for nothing, though a listed key signed it.
-
-| Claim | Names its repository in | Names its component in |
-| --- | --- | --- |
-| a build record, the notes' record | the `uri` of the dependency `source` | the external parameter `component` |
-| a link | the `uri` of the material `source` | that material's annotation `component` |
-| a move, a report, a layout policy | the member `repository` | the member `component` |
-| a signed policy, a policy's landing | the member `repository` | none |
-| a fetch | `repository` is null: a kept public package is no repository's | none |
-
-A repository that declares no component has one, named `repository`.
-
-The host that signs reads the address from its own checkout: the landing's
-remote, as the checkout's git configuration writes it. timber writes it
-`https://<host>/<path>`, with no user, password or `.git`, so
-`git@github.com:acme/shop.git` and `https://github.com/acme/shop` are one
-address. A checkout with no remote, or with one at a path on the disk, has
-no address. Its claims say so: `repository` is null.
-
-The build record of an output of the component `web`, published from `main`
-of `acme/shop`, names both in its `buildDefinition`, where SLSA has its
-place for them:
-
-```json
-{
-  "_type": "https://in-toto.io/Statement/v1",
-  "subject": [{ "digest": { "sha256": "<the artifact's digest>" } }],
-  "predicateType": "https://agentplot.github.io/timber/claim/provenance/v1",
-  "predicate": {
-    "revision": "<the landed commit>",
-    "build": "<the build's identity>",
-    "body": {
-      "output": "web:package",
-      "ecosystem": "npm",
-      "name": "@acme/web",
-      "version": "1.4.0",
-      "outcome": "pass",
-      "carried": [],
-      "buildDefinition": {
-        "externalParameters": { "component": "web" },
-        "resolvedDependencies": [
-          {
-            "name": "source",
-            "uri": "git+https://github.com/acme/shop@refs/heads/main",
-            "digest": { "gitCommit": "<the landed commit>" }
-          }
-        ]
-      }
-    }
-  }
-}
-```
-
-A move, a report, a layout policy, a signed policy, a policy's landing and a
-fetch are signed under the second version of their type,
-`https://timber.dev/claim/<kind>/v2`. A timber from before the names reads no
-claim of that type.
-
-A claim from before the names counts still where timber's store for the
-drive took it, or its version's publish, before the first claim of its kind
-that has them. `timber verify` says beside a claim why its names count for
-nothing. [Self-hosting](/guides/self-hosting/#the-repository-that-each-claim-names)
-says what to do about each refusal.
-
-A result of the merge queue's and another builder's build record are no
-claims of timber's, and are held to no name.
-
 ### The installations a report counts for
 
 A signer that may claim a `report` may name `installations`, the
@@ -557,19 +485,15 @@ policy that is a file, by its name and path, with the file's digest:
 {
   "_type": "https://in-toto.io/Statement/v1",
   "subject": [{ "digest": { "sha256": "<the policy file's digest>" } }],
-  "predicateType": "https://timber.dev/claim/policy_change/v2",
+  "predicateType": "https://agentplot.github.io/timber/claim/policy_change/v1",
   "predicate": {
     "revision": "<the landed head>",
-    "body": {
-      "repository": "https://github.com/acme/shop",
-      "roots": []
-    }
+    "body": { "roots": [] }
   }
 }
 ```
 
-It names the repository, but no channel and no moment, so one
-head gives one statement,
+It names no channel and no moment, so one head gives one statement,
 and one signature counts for each channel whose counted approvers
 include its signer. `timber policy` shows each change that waits,
 beneath the channels: the head's revision, the policy's digest, what
@@ -601,8 +525,7 @@ first, when the change waits again. A person's move counts for good only
 where each signed policy that it rests on does too.
 
 A signed policy by a person who is no counted approver, one by a
-revoked key, one that names another repository or none, one
-over other bytes, one where nothing waits, and a signed
+revoked key, one over other bytes, one where nothing waits, and a signed
 move given in its place are refused, each recorded as a refusal of the
 act `policy`. So is one over a revision before a later landed revision
 that names again the counted approvers of any channel it would move,

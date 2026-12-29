@@ -40,20 +40,42 @@ impl Asked for Bound<'_> {
             None => Ok(Taken::default()),
         }
     }
+
+    fn names_claims(&self) -> bool {
+        self.0.roots.names_claims()
+    }
 }
 
 /// What a claim that the host signs on `branch` names of its repository: the
-/// address of the checkout, or that it has none.
+/// address of the checkout, or that it has none; asked nothing of a host
+/// that names none yet.
 pub(crate) fn origin(seams: &Seams, branch: &Branch) -> SeamResult<Origin> {
+    if !seams.roots.names_claims() {
+        return Ok(Origin::NONE);
+    }
     Ok(Origin {
         address: seams.roots.address()?,
         branch: Some(branch.clone()),
     })
 }
 
+/// `claim` as it is signed: naming `origin`, and `component` where its kind is
+/// about one, by a host that names its claims, and else as it is.
+pub(crate) fn named(
+    seams: &Seams,
+    claim: Claim,
+    origin: &Origin,
+    component: Option<&ComponentName>,
+) -> Claim {
+    match seams.roots.names_claims() {
+        true => claim.naming(origin, component),
+        false => claim,
+    }
+}
+
 /// `claim` signed by the host as `identity`, the one way that the core signs
-/// a claim: it names `origin` first, and `component` where its kind is about
-/// one, so none goes out without the names
+/// a claim: it is [`named`] first, so none goes out without the names of a
+/// host that names its claims
 /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
 pub(crate) fn sign(
     seams: &Seams,
@@ -66,7 +88,7 @@ pub(crate) fn sign(
         .signers
         .first()
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Signer, BOUND), "signer bound"))?;
-    signer.sign(&claim.naming(origin, component), identity)
+    signer.sign(&named(seams, claim, origin, component), identity)
 }
 
 /// Whether `envelope`, a claim already made, is for what `read_for` says, so
@@ -116,10 +138,12 @@ impl Repository for Attached<'_, '_> {
     }
 
     fn took(&self, unnamed: &Unnamed<'_>) -> SeamResult<bool> {
-        let is_first = unnamed.kind == ClaimKind::Promotion
+        if self.own.took(unnamed)? {
+            return Ok(true);
+        }
+        Ok(unnamed.kind == ClaimKind::Promotion
             && !self.named.get()
-            && !self.own.taken()?.named.contains(&ClaimKind::Promotion);
-        Ok(is_first || self.own.took(unnamed)?)
+            && !self.own.taken()?.named.contains(&ClaimKind::Promotion))
     }
 }
 

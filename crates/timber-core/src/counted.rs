@@ -541,13 +541,16 @@ fn waits(
         .filter(|(name, k)| find(&was, name).is_some_and(|before| before != *k))
         .map(|(name, _)| name.clone())
         .collect();
-    let origin = Origin {
-        address: seams.roots.address()?,
-        branch: None,
-    };
-    let statement = |head: &Revision, over: &SignedOver| statement(head, over, &origin);
     let over = seams.policy.signed_over(head)?;
-    let statement = statement(head, &over);
+    let statement = if seams.roots.names_claims() {
+        let origin = Origin {
+            address: seams.roots.address()?,
+            branch: None,
+        };
+        statement(head, &over, &origin)
+    } else {
+        stated(&change(head, &over))
+    };
     Ok(Waits {
         revision: head.clone(),
         adds,
@@ -566,15 +569,22 @@ fn waits(
 /// head gives one statement; it names `origin`, the repository that `head` is
 /// of.
 pub fn statement(head: &Revision, over: &SignedOver, origin: &Origin) -> Statement {
-    let payload = PolicyChange {
+    stated(&change(head, over).naming(origin, None))
+}
+
+/// The claim that the policy at `head`, whose signature is about `over`, is
+/// signed as.
+fn change(head: &Revision, over: &SignedOver) -> Claim {
+    PolicyChange {
         roots: over.roots.clone(),
     }
     .claim(over.policy.clone(), head.clone())
-    .naming(origin, None)
-    .payload();
+}
+
+fn stated(claim: &Claim) -> Statement {
     Statement {
         payload_type: IN_TOTO.into(),
-        payload: String::from_utf8(payload).expect("a statement is UTF-8 JSON"),
+        payload: String::from_utf8(claim.payload()).expect("a statement is UTF-8 JSON"),
     }
 }
 

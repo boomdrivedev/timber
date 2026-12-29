@@ -447,10 +447,13 @@ fn asking(
         },
         at: m.at,
     };
-    let payload = promotion
-        .claim(prepared.revision)
-        .naming(&names::origin(seams, m.branch)?, Some(&m.component.name))
-        .payload();
+    let payload = names::named(
+        seams,
+        promotion.claim(prepared.revision),
+        &names::origin(seams, m.branch)?,
+        Some(&m.component.name),
+    )
+    .payload();
     also(&mut unknown_keys, prepared.kept.unknown_keys);
     let statement = Statement {
         payload_type: IN_TOTO.into(),
@@ -599,7 +602,8 @@ fn recording(
         None,
     )?;
     let promoters = found.required.promoted_by();
-    // A statement signed late, without the names, is not held yet, so nothing
+    // Where the host names its claims, a statement signed late, without the
+    // names, is not held yet, so nothing
     // shows that it was made before them
     // (each-claim-that-timber-signs-names-its-repository-and-its-component).
     let own = names::own(seams);

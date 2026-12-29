@@ -78,6 +78,11 @@ const NO_ADDRESS: &str = "a repository that has none";
 pub trait Asked {
     fn address(&self) -> SeamResult<Option<Address>>;
     fn taken(&self) -> SeamResult<Taken>;
+    /// Whether the host names its repository in each claim that it signs. A
+    /// claim without the names counts as before where it does not yet.
+    fn names_claims(&self) -> bool {
+        true
+    }
 }
 
 /// The two, each as its own function answers it.
@@ -148,7 +153,7 @@ impl<A: Asked> Repository for Own<A> {
     }
 
     fn took(&self, unnamed: &Unnamed<'_>) -> SeamResult<bool> {
-        Ok(unnamed.is_in(self.taken()?))
+        Ok(!self.asked.names_claims() || unnamed.is_in(self.taken()?))
     }
 }
 
