@@ -235,6 +235,37 @@ verify and status never make or write one, and answer a layout that is
 not there unreadable naming its path; nothing makes a registry's
 repository.
 
+## The names in a registry
+
+Each type and annotation of timber's that a registry or a layout holds is
+one of these, so that another tool can read what is there. `<ecosystem>` is
+`npm`, `oci`, `file` and so on.
+
+| name | what it is for |
+|---|---|
+| `application/vnd.timber.index.v1` | the artifact type of a version's index, the list of its artifacts |
+| `application/vnd.timber.artifact.<ecosystem>.v1` | the artifact type of one artifact of a version |
+| `application/vnd.timber.meta.v1+json` | the media type of an artifact's config: its ecosystem, name and version as JSON |
+| `application/vnd.timber.claim.v1` | the artifact type of the manifest that holds an attestation |
+| `application/vnd.dsse.envelope.v1+json` | the media type of an attestation's bytes, a signed envelope in DSSE's public form |
+| `application/vnd.timber.cache.v1` | the artifact type of the manifest that names a cache entry's bytes |
+| `dev.timber.component` | the component of an index |
+| `dev.timber.ecosystem` | the ecosystem of an artifact, in its index |
+| `dev.timber.name` | the name of an artifact in its ecosystem, in its index |
+| `dev.timber.repository` | the repository that published an index, `owner/name` |
+| `dev.timber.mark` | the mark of the index's component, by which a later version finds what caused it |
+| `dev.timber.previous` | the digest of the index of the component's version before |
+| `dev.timber.causes` | the versions that caused this one, as a JSON list |
+| `dev.timber.private` | which of the marks are a private repository's, as a JSON list |
+| `dev.timber.breaking` | whether the version breaks something, `true` or `false` |
+| `dev.timber.subject` | the digest that an attestation is about, in a layout's `index.json` |
+| `dev.timber.store-name` | the name that a cache manifest was made for |
+
+Beside them stand public keys that keep their own meaning:
+`org.opencontainers.image.version`, `org.opencontainers.image.revision`,
+`org.opencontainers.image.created`, `org.opencontainers.image.ref.name` and
+`in-toto.io/predicate-type`.
+
 ## Which store a drive binds
 
 An account names one registry for all its drives, and each drive
