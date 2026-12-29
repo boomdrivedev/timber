@@ -699,7 +699,9 @@ mod tests {
         assert!(text.contains("\nwhat starts a publish\n"), "{text}");
         assert!(text.contains("[publish] names no runs"), "{text}");
         let json = timber_core::answer_json(&Ok::<_, SeamError>(answer));
-        assert_eq!(json["value"]["publish"]["answer"], "unreadable", "{json}");
+        let error = &json["value"]["publish"]["error"];
+        assert_eq!(error["kind"], "unreadable", "{json}");
+        assert_eq!(error["said"], "[publish] names no runs", "{json}");
     }
 
     #[test]

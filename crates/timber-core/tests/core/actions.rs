@@ -45,9 +45,10 @@ fn installed(world: &World, installation: DeclaredInstallation) {
         .in_checkout(|checkout| checkout.installations.push(installation));
 }
 
-/// The apply of an installation that `github-actions` runs.
+/// The apply of an installation that the service of the fakes' words runs,
+/// the one whose installations the core gives.
 fn in_ci() -> Option<AppliedBy> {
-    Some(AppliedBy::Ci("github-actions".into()))
+    Some(AppliedBy::Ci(CI_WORDS.service.into()))
 }
 
 /// The installation `name` of `component`, following `stable`, its
@@ -88,7 +89,7 @@ fn naming(world: &mut World, profile: &str, name: &str, names: &[&str]) -> FakeT
     target
 }
 
-/// `flake`'s `cache-darwin`, run by `github-actions`, whose Nix cache
+/// `flake`'s `cache-darwin`, run by the service, whose Nix cache
 /// table names `CACHIX_BOOMDRIVE` in its `credentials`.
 fn cache_darwin() -> World {
     let mut world = World::new();
@@ -106,7 +107,7 @@ fn cache_darwin() -> World {
     world
 }
 
-/// The installation `name` of `component`, run by `github-actions`
+/// The installation `name` of `component`, run by the service
 /// through the repository's adapter `cloudflare`, which takes
 /// credentials, its `credentials` map `map`.
 fn through_an_adapter(component: &str, name: &str, map: Value) -> DeclaredInstallation {
@@ -157,7 +158,7 @@ fn installations_in_ci_name_what_runs_each() {
             (component, run.name.as_str(), &run.applied_by)
         })
         .collect();
-    let service = AppliedBy::Ci("github-actions".into());
+    let service = AppliedBy::Ci(CI_WORDS.service.into());
     assert_eq!(
         named,
         [

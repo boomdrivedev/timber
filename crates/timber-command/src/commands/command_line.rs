@@ -142,11 +142,27 @@ impl Host {
     /// checkout for the host's binding answered in the process: the exit
     /// code and what it printed.
     pub(super) fn run(&self, args: &[&str]) -> (i32, String) {
+        self.run_bound(self.binding(), args)
+    }
+
+    /// [`Host::run`] with `drive_store` bound in place of the fake, which is
+    /// let go once the command ends.
+    pub(super) fn run_recording_in(
+        &self,
+        drive_store: Box<dyn DriveStore>,
+        args: &[&str],
+    ) -> (i32, String) {
+        let mut binding = self.binding();
+        binding.seams.drive_store = drive_store;
+        self.run_bound(binding, args)
+    }
+
+    fn run_bound(&self, binding: Binding, args: &[&str]) -> (i32, String) {
         let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
             .expect("the arguments parse");
         let _git = crate::profiles::landing::checkout::git();
         let mut out = Vec::new();
-        let code = run(&cli, &Ok(self.binding()), &self.repo, &mut out);
+        let code = run(&cli, &Ok(binding), &self.repo, &mut out);
         (code, String::from_utf8(out).unwrap())
     }
 
