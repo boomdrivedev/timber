@@ -3,7 +3,7 @@
 ## Purpose
 How a landing of `main` becomes a release of timber: the repository keeps
 the pool's workflows and `timber.yml` alone, main's gate builds each
-archive on timber's Actions pool, the pool pushes
+archive on timber's Actions pool (off since 28 December 2026), the pool pushes
 each build's cache entry to timber's store, timber's policy names the
 components and what accepts a version, `timber.yml`'s job publishes and
 follows each landing, and timber's GitHub release follows `beta`.
@@ -96,7 +96,7 @@ alone, so no archive is built on deneb. A bolt's gate departs from
 
 #### Scenario: The policy
 
-- **WHEN** `root:release` reads `.config/sluice.toml`
+- **WHEN** the tasks are on, and `root:release` reads `.config/sluice.toml`
 - **THEN** `main` requires each output's task, `site:release` among them, `bolt/*` requires none of them, and both name the same system for each, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
 
 #### Scenario: A dist task deneb could take
@@ -111,13 +111,27 @@ alone, so no archive is built on deneb. A bolt's gate departs from
 
 #### Scenario: Main's gate that builds no macOS archive
 
-- **WHEN** `[branches.main]` does not require `cli:dist-aarch64-darwin`
+- **WHEN** the tasks are on, and `[branches.main]` does not require `cli:dist-aarch64-darwin`
 - **THEN** `root:release` fails, naming `main`, `cli:dist-aarch64-darwin` and `timber-aarch64-darwin.tar.gz`
 
 #### Scenario: A bolt's archive on another system than main's
 
 - **WHEN** `[branches."bolt/*".systems_for]` runs `cli:dist-x86_64-linux` on `macos-arm64`
 - **THEN** `root:release` fails, naming `bolt/*`, `cli:dist-x86_64-linux`, `macos-arm64` and `linux-x64`
+
+### Requirement: Main's gate leaves the pool's builds out until GitHub's jobs run
+
+Each `cli:dist-<system>` and `site:release` is off in `main`'s gate since
+28 December 2026: GitHub's jobs can't fetch moon's plugins at their old
+address. Until a Sluice that gives the new address runs in those jobs,
+`main` SHALL hold them as comments, `root:release` SHALL ask `main` for
+none, and their systems, pool and signer SHALL stay declared. They come
+back all together.
+
+#### Scenario: The tasks are off
+
+- **WHEN** the tasks are comments in `[branches.main]`, and `root:release` reads `.config/sluice.toml`
+- **THEN** it fails on no task that `main` does not require, and still fails on one whose system is another
 
 ### Requirement: A version is accepted on the pool's verdicts of the archives
 

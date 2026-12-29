@@ -117,8 +117,10 @@ Every branch's gate requires `check-static`, for the projects a candidate
 affects. Main's alone requires `check-fast` and `check-tools` too, and the
 archives, `check-binary`, each built on its own system on timber's pool, the two
 Linux ones on its Linux runners and the macOS one on its Mac, and the
-site's archive `site:release` on the pool. A merge into a bolt waits for
-none of these, which departs from
+site's archive `site:release` on the pool. Those four, which run on GitHub
+alone, are off in main's gate since 28 December 2026, until a Sluice that
+gives the new address of moon's plugins runs in GitHub's jobs. A merge
+into a bolt waits for none of these, which departs from
 `a-bolts-merge-builds-the-same-files-as-a-merge-into-main`.
 No gate requires `nix:build`, the flake's package
 (`nix-users-take-each-tool-from-the-boomdrive-flake`), or
@@ -135,16 +137,16 @@ actions` writes. Run the gate's layers before a submit with
 | `check-fast` | format, lint, each crate's unit and seam tests, the site's build and the check of its pages: `sluice exec main -- moon run ':#check-fast'` | main's gate, about two minutes |
 | `check-timber` | `timber check --strict-workflows`, built from the tree, over timber's own `.config/timber.toml` and every workflow: `sluice exec main -- moon run cli:policy` | by hand; it refuses `timber.yml`'s credentials today |
 | `check-tools` | the binary tier, each crate's `end_to_end` program: the binary, git, moon, sluice, OpenSSH, npm, Nix and registries in scratch repositories: `sluice exec main -- moon run ':#check-tools'` | main's gate, on a host |
-| `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | main's gate, on the pool |
+| `check-binary` | the release's archives, `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux` and `cli:dist-aarch64-darwin`, each on its own system, the macOS one on the pool's Mac, `pool-macos-arm64`: deneb builds no archive | main's gate, on the pool; off since 28 December 2026 |
 | `check-flake` | the flake's `default` package built, its binary held to the commit, and its log held to timber's own crates, since `libraries`, a Nix build of its own, holds every other one compiled: `sluice exec main -- moon run nix:build`, on a clean tree | by hand |
 
 ## The site
 
 `site/` is the Starlight site at https://timber.dev, the component `site`
-of timber's policy: main's gate builds its archive, and timber's apply
-deploys each version `beta` takes to the Worker `timber-site` through
-`cloudflare_workers`, in `.github/workflows/timber.yml`. `site/README.md`
-says where its pages and diagram live.
+of timber's policy: main's gate builds its archive (off since 28 December
+2026), and timber's apply deploys each version `beta` takes to the Worker
+`timber-site` through `cloudflare_workers`, in
+`.github/workflows/timber.yml`. `site/README.md` says where its pages and diagram live.
 
 ## The workflows
 

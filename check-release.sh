@@ -20,7 +20,8 @@
 #   forge, and run each output's task on its own system, the two
 #   Linux ones, the pool's Mac, pool-macos-arm64, for the macOS archive
 #   and linux-x64 for the site's, which only the pool has a runner for and
-#   deneb's signer does not claim. main's gate alone requires those tasks:
+#   deneb's signer does not claim. main's gate alone requires those tasks,
+#   which is off since 28 December 2026, as the tasks are:
 #   a merge into a bolt waits for no archive, which departs from
 #   `a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`
 #   (`each-gate-requires-the-layers-that-the-changes-risk-tier-asks-for@635eacb32908`);
@@ -204,7 +205,7 @@ done >"$scratch/component"
 said "$scratch/component"
 
 # The gates and the pool: main's and each bolt's, of which main's alone
-# requires the archives.
+# requires the archives, once they are back.
 for branch in main 'bolt/*'; do
   [ "$(of "$sluice" '.branches[$v].require // [] | index("#check-static") != null' "$branch")" = true ] ||
     fail "$branch: requires no #check-static"
@@ -215,8 +216,10 @@ for branch in main 'bolt/*'; do
 done
 sessions=$(of "$sluice" 'if .signers.sessions.systems == null then "every" else (.signers.sessions.systems | join(" ")) end')
 printf '%s\n' "$outputs" | while read -r component output task system; do
-  [ "$(of "$sluice" '.branches.main.require // [] | index($v) != null' "$task")" = true ] ||
-    echo "release: main: requires no $task, so a merge into it builds no $output"
+  # Off since 28 December 2026, as the tasks are in .config/sluice.toml, and
+  # back with them.
+  # [ "$(of "$sluice" '.branches.main.require // [] | index($v) != null' "$task")" = true ] ||
+  #   echo "release: main: requires no $task, so a merge into it builds no $output"
   for branch in main 'bolt/*'; do
     on=$(of "$sluice" ".branches[\"$branch\"].systems_for[\$v] // [] | join(\" \")" "$task")
     [ "$on" = "$system" ] ||
