@@ -641,27 +641,38 @@ signing = "~/sigstore/signing_config.json"
     // Requirement: Verify of a proof says each answer apart
 
     const FIRST: &str = "proof of 1.0.0, index \
-        sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc, for shop of \
+        sha256:229dd14212493783f06fe40def1e0d3fc313c82121a25cae7116e26da7898e0a, for shop of \
         https://github.com/acme/shop\n";
+    const FILE: &str = "  file web.tar.gz  \
+        sha256:949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140\n";
 
     #[test]
     fn proof_answer_that_counts_exits_0() {
         let (code, text) = case("signed-by-a-workflow.json", &[]);
-        let rest = "  starts at the channel's first move to 1.0.0, start not compared
-  web.tar.gz  provenance by ci            counts
+        let start = "  starts at the channel's first move to 1.0.0, start not compared
+";
+        let rest = "  web.tar.gz  provenance by ci            counts
   web.tar.gz  verdict shop:test by queue  counts
   move to 1.0.0 by ci                     counts; no person's signature
 as of 2026-12-22T00:00:00Z
 ";
-        assert_eq!((code, text), (render::OK, format!("{FIRST}{rest}")));
+        assert_eq!(
+            (code, text),
+            (render::OK, format!("{FIRST}{start}{FILE}{rest}"))
+        );
     }
 
     #[test]
     fn proof_answer_that_is_not_checked_exits_1_naming_each_thing() {
-        let runs = "sha256:8b335c6872d81da9ff54dcf7692da157dcb0db59e88ee02276c8a1ade86d7a68";
+        let listed = fs::read(cases().join("cases.json")).unwrap();
+        let listed: serde_json::Value = serde_json::from_slice(&listed).unwrap();
+        let mut listed = listed["cases"].as_array().unwrap().iter();
+        let back = listed.find(|case| case["case"] == "going-back").unwrap();
+        let runs = back["from"].as_str().unwrap();
         let (code, text) = case("going-back.json", &["--from", runs]);
-        let rest = "  starts at the move to 1.1.0, as given
-  web.tar.gz  provenance by host          counts
+        let start = "  starts at the move to 1.1.0, as given
+";
+        let rest = "  web.tar.gz  provenance by host          counts
   web.tar.gz  verdict shop:test by queue  counts
   move to 1.1.0 by host                   before the last, not judged
   move to 1.0.0 by ada                    not checked; a person's move, signed by ada
@@ -671,20 +682,27 @@ and the file holds none
 landed on main
 as of 2026-12-26T00:00:00Z
 ";
-        assert_eq!((code, text), (render::REFUSED, format!("{FIRST}{rest}")));
+        assert_eq!(
+            (code, text),
+            (render::REFUSED, format!("{FIRST}{start}{FILE}{rest}"))
+        );
     }
 
     #[test]
     fn proof_answer_that_is_refused_exits_1_with_the_reason() {
         let (code, text) = case("wrong-key.json", &[]);
-        let rest = "  starts at the channel's first move to 1.0.0, start not compared
-  web.tar.gz  provenance by host                    counts
+        let start = "  starts at the channel's first move to 1.0.0, start not compared
+";
+        let rest = "  web.tar.gz  provenance by host                    counts
   web.tar.gz  verdict shop:test by queue            counts
   move to 1.0.0 by no signer that the policy tells  refused: it names host as its signer, and no \
 signer that the policy lists made it; no person's signature
 as of 2026-12-22T00:00:00Z
 ";
-        assert_eq!((code, text), (render::REFUSED, format!("{FIRST}{rest}")));
+        assert_eq!(
+            (code, text),
+            (render::REFUSED, format!("{FIRST}{start}{FILE}{rest}"))
+        );
     }
 
     #[test]

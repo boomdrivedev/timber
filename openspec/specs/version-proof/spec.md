@@ -8,16 +8,16 @@ can check the version by itself, offline, with a policy of its own.
 
 ### Requirement: The proof is one file that says its own form
 
-The proof SHALL be one JSON object with four members and no other: `format`,
-which is `timber-proof/1`, `indexes`, `claims` and `moves`. `indexes` SHALL
-hold an index's bytes in base64 by their digest. `claims` and `moves` SHALL
+The proof SHALL be one JSON object with five members and no other: `format`,
+which is `timber-proof/1`, `indexes`, `manifests`, `claims` and `moves`.
+`indexes` and `manifests` SHALL hold bytes in base64 by their digest. `claims` and `moves` SHALL
 each be a list of envelopes, each envelope its own bytes in base64, as
 the check of a followed channel reads them (`followed-moves`).
 
 #### Scenario: A proof read back
 
 - **WHEN** a proof is written to its JSON and read back
-- **THEN** it holds the same index and the same envelopes in the same order, and writes the same bytes again
+- **THEN** it holds the same index, the same manifests and the same envelopes in the same order, and writes the same bytes again
 
 ### Requirement: Any DSSE library opens an entry of the proof
 
@@ -89,6 +89,18 @@ version's store holds, under the digest that `TIMBER_INDEX` gives.
 
 - **WHEN** the version's index holds an annotation that timber does not read
 - **THEN** the bytes in the proof hold that annotation, and have the index's digest
+
+### Requirement: The proof holds the manifest of each artifact
+
+`manifests` SHALL hold the manifest of each artifact that the index names, and
+no other, in the exact bytes that the version's store holds, under the digest
+that the index gives. The one layer of a file's manifest is the SHA-256 of the
+file's own bytes, so a signed record that names the index names each file.
+
+#### Scenario: From a file to the index
+
+- **WHEN** a deploy tool computes the SHA-256 of `worker` in the folder that `TIMBER_FILES` names
+- **THEN** it is the digest of the one layer of a manifest in `manifests`, and that manifest's own SHA-256 is the digest that the index gives `worker`
 
 ### Requirement: The proof holds every claim of the version
 

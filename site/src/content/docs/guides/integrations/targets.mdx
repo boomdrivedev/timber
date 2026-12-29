@@ -529,14 +529,15 @@ was signed for the version, so a deploy tool can check the version by itself,
 with no network, against a policy of its own. No part of that policy comes
 from the file, which anyone could have written.
 
-It is one JSON object with four members:
+It is one JSON object with five members:
 
 ```json
 {
-  "format":  "timber-proof/1",
-  "indexes": { "sha256:4c1f…": "eyJzY2hlbWFWZXJzaW9uIjoy…" },
-  "claims":  ["eyJwYXlsb2FkIjoi…", "eyJwYXlsb2FkIjoi…"],
-  "moves":   ["eyJwYXlsb2FkIjoi…"]
+  "format":    "timber-proof/1",
+  "indexes":   { "sha256:4c1f…": "eyJzY2hlbWFWZXJzaW9uIjoy…" },
+  "manifests": { "sha256:9a02…": "eyJzY2hlbWFWZXJzaW9uIjoy…" },
+  "claims":    ["eyJwYXlsb2FkIjoi…", "eyJwYXlsb2FkIjoi…"],
+  "moves":     ["eyJwYXlsb2FkIjoi…"]
 }
 ```
 
@@ -544,6 +545,7 @@ It is one JSON object with four members:
 |---|---|
 | `format` | the file's form. A later form has a greater number, and a reader refuses one that it does not know |
 | `indexes` | the version's index alone, its exact bytes in base64 under its digest, which is the one in `TIMBER_INDEX` |
+| `manifests` | the manifest of each artifact that the index names, its exact bytes in base64 under the digest that the index gives. A file's manifest has one layer, whose `digest` is the SHA-256 of the file's own bytes |
 | `claims` | every claim beside the index, and then every one beside each of its artifacts, in the index's order: build records, results and any other, whoever signed them and whatever the publisher's policy asks for |
 | `moves` | the signed moves of the installation's channel, oldest first, up to the one that this apply judged |
 
@@ -623,8 +625,9 @@ Take none of these from the proof, nor from whoever handed it over. It answers
 for the case `signed-by-a-workflow` [below](#proofs-to-test-a-tool-with):
 
 ```text
-proof of 1.0.0, index sha256:fc34a96c…, for shop of https://github.com/acme/shop
+proof of 1.0.0, index sha256:229dd142…, for shop of https://github.com/acme/shop
   starts at the channel's first move to 1.0.0, start not compared
+  file web.tar.gz  sha256:949d285e…
   web.tar.gz  provenance by ci  counts
   move to 1.0.0 by ci           counts; no person's signature
 as of 2026-12-22T00:00:00Z
@@ -654,8 +657,8 @@ Two steps are left to the deploy tool, since timber sees only the proof:
 
 1. compare `TIMBER_INDEX` with the index in the answer's first line, `index` in
    the JSON;
-2. compare the SHA-256 of each file that it installs with the one that the
-   file's build record names.
+2. compare the SHA-256 of each file in `TIMBER_FILES` with the one that the
+   answer gives for it, `files` in the JSON.
 
 #### Reading it in another language
 
@@ -667,6 +670,9 @@ Two steps are left to the deploy tool, since timber sees only the proof:
   one space between each two. The payload is `payload` once its base64 is
   decoded, and each length is the number of bytes, in decimal.
   Verify the bytes as they stand, and parse them only then.
+- **From a file to a signature**: a signed record names the index by its SHA-256,
+  the index names each manifest by its SHA-256, and the `digest` of a file's
+  manifest's one layer is the SHA-256 of the file.
 - **A host's key or a person's plain SSH key** signs the PAE as `ssh-keygen -Y
   sign` does, in the namespace `timber-claim`. `sig` decodes to the armored text that
   begins `-----BEGIN SSH SIGNATURE-----`. sluice signs a check's result so, in
@@ -749,6 +755,8 @@ the same in each, `reader`, and its policy is
 | `another-repositorys-result` | <a href="/examples/version-proof/cases/another-repositorys-result.json" download>`another-repositorys-result.json`</a> | the right key signed the result that the build record carries, for `acme/site` | `refused` |
 | `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file | `refused` |
 | `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under | `refused` |
+| `a-changed-manifest` | <a href="/examples/version-proof/cases/a-changed-manifest.json" download>`a-changed-manifest.json`</a> | the file's manifest names other bytes, so its SHA-256 is not the digest that it stands under | `refused` |
+| `a-missing-manifest` | <a href="/examples/version-proof/cases/a-missing-manifest.json" download>`a-missing-manifest.json`</a> | the index names a manifest that the file does not hold | `refused` |
 | `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and `1.1.0` runs, where the moves do not begin | `refused` |
 | `signed-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the first move, and each record signed by a run of `timber.yml` on `main` | `counts` |
 

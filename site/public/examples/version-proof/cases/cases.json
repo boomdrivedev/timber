@@ -18,7 +18,7 @@
       "case": "going-back",
       "proof": "going-back.json",
       "sigstore": null,
-      "from": "sha256:8b335c6872d81da9ff54dcf7692da157dcb0db59e88ee02276c8a1ade86d7a68",
+      "from": "sha256:40c943438647b8a2795e13b37d73cfa195e8aca7a4998c27aed0a603eb3b06d6",
       "wrong": null,
       "timber": "not_checked"
     },
@@ -50,7 +50,7 @@
       "case": "a-gap-in-the-moves",
       "proof": "a-gap-in-the-moves.json",
       "sigstore": null,
-      "from": "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc",
+      "from": "sha256:229dd14212493783f06fe40def1e0d3fc313c82121a25cae7116e26da7898e0a",
       "wrong": "the move to 1.1.0 was taken out, and the move to 1.2.0 names it",
       "timber": "refused"
     },
@@ -63,10 +63,26 @@
       "timber": "refused"
     },
     {
+      "case": "a-changed-manifest",
+      "proof": "a-changed-manifest.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "the file's manifest names other bytes, so its digest is another",
+      "timber": "refused"
+    },
+    {
+      "case": "a-missing-manifest",
+      "proof": "a-missing-manifest.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "the index names the file's manifest, and the proof does not hold it",
+      "timber": "refused"
+    },
+    {
       "case": "an-old-file-again",
       "proof": "one-file.json",
       "sigstore": null,
-      "from": "sha256:8b335c6872d81da9ff54dcf7692da157dcb0db59e88ee02276c8a1ade86d7a68",
+      "from": "sha256:40c943438647b8a2795e13b37d73cfa195e8aca7a4998c27aed0a603eb3b06d6",
       "wrong": "the proof of 1.0.0 is given again where 1.1.0 runs, and no move goes back",
       "timber": "refused"
     },

@@ -4,7 +4,8 @@
 //! these bytes, so the check of a followed channel's moves holds them to
 //! the digest that a signed move names and reads them here, as the
 //! binary's store profiles do. The writer, the binary's, takes the form
-//! and each annotation's key from here, so the two never part.
+//! and each annotation's key from here, so the two never part. An artifact's
+//! manifest is here too: it names the artifact's bytes by their own SHA-256.
 
 use std::collections::BTreeMap;
 
@@ -17,6 +18,9 @@ use timber_seams::{
 
 /// The media type of an image index.
 pub const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
+
+/// The media type of an image manifest.
+pub const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 
 /// An index's version, and in a descriptor's annotations its artifact's.
 pub const VERSION: &str = "org.opencontainers.image.version";
@@ -119,6 +123,40 @@ pub struct ImageIndex {
     pub artifact_type: String,
     pub manifests: Vec<Descriptor>,
     pub annotations: BTreeMap<String, String>,
+}
+
+/// The image manifest an artifact is written as: its metadata's descriptor,
+/// and one descriptor for each of its bytes, whose digest is their SHA-256.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageManifest {
+    pub schema_version: u32,
+    pub media_type: String,
+    pub artifact_type: String,
+    pub config: Descriptor,
+    pub layers: Vec<Descriptor>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub annotations: BTreeMap<String, String>,
+}
+
+/// The SHA-256 of the one file that `bytes`, its manifest, names; the parser's
+/// or timber's words where they hold no manifest of an artifact, or one that
+/// names no file or more than one.
+pub fn file_of(bytes: &[u8]) -> Result<Digest, String> {
+    let manifest: ImageManifest = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if !names::is_artifact(&manifest.artifact_type) {
+        return Err(format!(
+            "its artifact type is {}, which is no artifact's of timber's",
+            manifest.artifact_type
+        ));
+    }
+    match <[Descriptor; 1]>::try_from(manifest.layers) {
+        Ok([file]) => Ok(file.digest),
+        Err(layers) => Err(format!(
+            "it names {} layers, and a file is one",
+            layers.len()
+        )),
+    }
 }
 
 /// The index `bytes` say, rebuilt from its descriptors' annotations

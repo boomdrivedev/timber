@@ -43,7 +43,8 @@ impl<'de> Deserialize<'de> for Bytes {
 }
 
 /// What was signed for a version: its index as its store holds it, by its
-/// digest; every claim beside the index and beside each of its artifacts;
+/// digest; the manifest of each artifact that the index names, in the same
+/// way, so that a signed record leads to each file's own SHA-256; every claim beside the index and beside each of its artifacts;
 /// and the moves of its channel, oldest first. Each envelope stands as its
 /// signer made it. Its JSON begins with [`FORMAT`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +52,7 @@ impl<'de> Deserialize<'de> for Bytes {
 pub struct Proof {
     format: Format,
     pub indexes: BTreeMap<Digest, Bytes>,
+    pub manifests: BTreeMap<Digest, Bytes>,
     #[serde(with = "crate::envelope::text")]
     pub claims: Vec<Envelope>,
     #[serde(with = "crate::envelope::text")]
@@ -60,12 +62,14 @@ pub struct Proof {
 impl Proof {
     pub fn new(
         indexes: BTreeMap<Digest, Bytes>,
+        manifests: BTreeMap<Digest, Bytes>,
         claims: Vec<Envelope>,
         moves: Vec<Envelope>,
     ) -> Proof {
         Proof {
             format: Format,
             indexes,
+            manifests,
             claims,
             moves,
         }
@@ -87,6 +91,7 @@ impl Serialize for Format {
 #[serde(deny_unknown_fields)]
 struct Members {
     indexes: BTreeMap<Digest, Bytes>,
+    manifests: BTreeMap<Digest, Bytes>,
     #[serde(with = "crate::envelope::text")]
     claims: Vec<Envelope>,
     #[serde(with = "crate::envelope::text")]
@@ -113,10 +118,11 @@ impl TryFrom<Value> for Proof {
         }
         let Members {
             indexes,
+            manifests,
             claims,
             moves,
         } = serde_json::from_value(Value::Object(members)).map_err(|e| e.to_string())?;
-        Ok(Proof::new(indexes, claims, moves))
+        Ok(Proof::new(indexes, manifests, claims, moves))
     }
 }
 
@@ -144,6 +150,7 @@ mod tests {
     fn proof(index: &[u8], claims: &[Vec<u8>], moves: &[Vec<u8>]) -> Proof {
         Proof::new(
             BTreeMap::from([(Digest::of(index), Bytes(index.to_vec()))]),
+            BTreeMap::from([(Digest::of(b"manifest"), Bytes(b"manifest".to_vec()))]),
             claims.iter().map(|payload| envelope(payload)).collect(),
             moves.iter().map(|payload| envelope(payload)).collect(),
         )
@@ -175,14 +182,15 @@ mod tests {
     }
 
     #[test]
-    fn a_proof_is_written_with_its_form_first_and_four_members() {
+    fn a_proof_is_written_with_its_form_first_and_five_members() {
         let proof = proof(b"index", &[b"claim".to_vec()], &[b"move".to_vec()]);
         let base64 = |payload: &[u8]| STANDARD.encode(envelope(payload).written());
         assert_eq!(
             serde_json::to_string(&proof).unwrap(),
             format!(
-                r#"{{"format":"timber-proof/1","indexes":{{"{}":"aW5kZXg="}},"claims":["{}"],"moves":["{}"]}}"#,
+                r#"{{"format":"timber-proof/1","indexes":{{"{}":"aW5kZXg="}},"manifests":{{"{}":"bWFuaWZlc3Q="}},"claims":["{}"],"moves":["{}"]}}"#,
                 Digest::of(b"index"),
+                Digest::of(b"manifest"),
                 base64(b"claim"),
                 base64(b"move"),
             )
@@ -243,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_member_that_lacks_is_refused_by_its_name() {
-        for member in ["indexes", "claims", "moves"] {
+        for member in ["indexes", "manifests", "claims", "moves"] {
             let mut written = json!(proof(b"index", &[], &[]));
             written.as_object_mut().unwrap().remove(member);
             let said = refused(written);

@@ -325,7 +325,7 @@ mod tests {
     fn verified_proof_is_the_one_given() {
         let index = Digest::of(b"index");
         let indexes = BTreeMap::from([(index, Bytes(b"index".to_vec()))]);
-        let proof = Proof::new(indexes, vec![], vec![]);
+        let proof = Proof::new(indexes, Default::default(), vec![], vec![]);
         let with = verified().with_proof(Ok(proof.clone()));
         assert_eq!(with.proof(), Some(Ok(&proof)));
         round_trip(with);

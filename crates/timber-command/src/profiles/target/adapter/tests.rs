@@ -1395,7 +1395,7 @@ fn seeing(code: i32) -> (StandIn, Seen) {
 fn proof_of(store: &FakeStore, version: &Verified) -> timber_seams::Proof {
     let bytes = timber_seams::proof::Bytes(store.bytes_of(version.index()).unwrap());
     let indexes = BTreeMap::from([(version.index().clone(), bytes)]);
-    timber_seams::Proof::new(indexes, vec![], vec![])
+    timber_seams::Proof::new(indexes, Default::default(), vec![], vec![])
 }
 
 const TWO_RUNS: &str = "apply = [[\"tool\", \"plan\"], [\"tool\", \"deploy\"]]\n";

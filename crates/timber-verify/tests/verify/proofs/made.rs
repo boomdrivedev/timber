@@ -20,14 +20,16 @@ use timber_fakes::form::{self, ran_for, run_for};
 use timber_seams::catalogue::{self, Rebuild};
 use timber_seams::proof::Bytes;
 use timber_seams::{
-    canonical, Address, AskedOf, Asker, Branch, BuildId, Cause, ChannelId, ChannelName, Check,
-    Checksum, Claim, ClaimKind, ComponentName, CredentialName, Digest, Ecosystem, EcosystemName,
-    Envelope, Executor, FetchBody, Fingerprint, InstallationName, Link, Moved, NamedSigner, Origin,
-    Outcome, OutputName, PolicyChange, PolicyLanding, Promotion, Proof, RequiredClaim, Revision,
-    RootFile, Satisfied, Seam, SeamError, Signature, SignerId, Source, Suite, TestOutcome,
-    TestResult, Upstream, Version, Why, IN_TOTO, NOTES,
+    canonical, Address, ArtifactMeta, AskedOf, Asker, Branch, BuildId, Cause, ChannelId,
+    ChannelName, Check, Checksum, Claim, ClaimKind, ComponentName, CredentialName, Digest,
+    Ecosystem, EcosystemName, Envelope, Executor, FetchBody, Fingerprint, InstallationName, Link,
+    Moved, NamedSigner, Origin, Outcome, OutputName, PolicyChange, PolicyLanding, Promotion, Proof,
+    RequiredClaim, Revision, RootFile, Satisfied, Seam, SeamError, Signature, SignerId, Source,
+    Suite, TestOutcome, TestResult, Upstream, Version, Why, IN_TOTO, NOTES,
 };
-use timber_verify::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
+use timber_verify::index::{
+    names, Descriptor, ImageIndex, ImageManifest, IMAGE_INDEX, IMAGE_MANIFEST, REVISION, VERSION,
+};
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE, RESULT_NAMESPACE};
 use timber_verify::provenance::{Carried, Found, MadeBy, Notes, Provenance};
 use timber_verify::reports::Reported;
@@ -143,13 +145,14 @@ fn of(address: &str) -> Origin {
 }
 
 /// A version published: its repository's address, where a move to it goes,
-/// its index's bytes, every claim beside the index and each of its artifacts,
+/// its index's bytes, the manifest of each of its artifacts, every claim beside the index and each of its artifacts,
 /// and the digests of those that a policy counts.
 struct Published {
     address: &'static str,
     to: Moved,
     revision: Revision,
     index: Vec<u8>,
+    manifests: BTreeMap<Digest, Bytes>,
     claims: Vec<Envelope>,
     counted: Vec<Digest>,
 }
@@ -193,7 +196,7 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
         holds.by.signs(&revision, named.payload())
     };
 
-    let mut manifests = Vec::new();
+    let mut manifests = Manifests::default();
     let mut records = Vec::new();
     for name in holds.files {
         let artifact = described(&mut manifests, "file", name, version);
@@ -236,7 +239,7 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
             suite: Some(Suite::new("smoke")),
             installation: None,
         };
-        let last_file = manifests.last().unwrap().digest.clone();
+        let last_file = manifests.named.last().unwrap().digest.clone();
         records.push(sealed(tested.claim(
             last_file,
             revision.clone(),
@@ -259,7 +262,7 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
         schema_version: 2,
         media_type: IMAGE_INDEX.into(),
         artifact_type: names::INDEX.into(),
-        manifests,
+        manifests: manifests.named,
         annotations: annotated([
             (names::COMPONENT, "shop"),
             (VERSION, version),
@@ -284,6 +287,7 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
         },
         revision,
         index,
+        manifests: manifests.held,
         claims: link.into_iter().chain(records).collect(),
         counted,
     }
@@ -294,27 +298,52 @@ fn annotated<const N: usize>(pairs: [(&str, &str); N]) -> BTreeMap<String, Strin
     BTreeMap::from(owned)
 }
 
-/// The artifact `name` of `ecosystem` at `version`, described at the end of
-/// `manifests`. Answers its digest.
-fn described(
-    manifests: &mut Vec<Descriptor>,
-    ecosystem: &str,
-    name: &str,
-    version: &str,
-) -> Digest {
-    let artifact = Digest::of(format!("{ecosystem} {name} {version}").as_bytes());
-    manifests.push(Descriptor {
-        media_type: "application/vnd.oci.image.manifest.v1+json".into(),
-        digest: artifact.clone(),
-        size: 702,
+/// The artifacts of a version: each one's descriptor in the order of the
+/// index, and its manifest's bytes under its digest.
+#[derive(Default)]
+struct Manifests {
+    named: Vec<Descriptor>,
+    held: BTreeMap<Digest, Bytes>,
+}
+
+fn descriptor(media_type: &str, bytes: &[u8]) -> Descriptor {
+    Descriptor {
+        media_type: media_type.into(),
+        digest: Digest::of(bytes),
+        size: bytes.len() as u64,
+        artifact_type: None,
+        annotations: BTreeMap::new(),
+    }
+}
+
+/// The artifact `name` of `ecosystem` at `version`, whose bytes are the text
+/// of these three, described at the end of `manifests`. Answers its digest,
+/// its manifest's.
+fn described(manifests: &mut Manifests, ecosystem: &str, name: &str, version: &str) -> Digest {
+    let (kind, named) = (Ecosystem::new(ecosystem), EcosystemName::new(name));
+    let meta = ArtifactMeta::new(kind, named, Version::new(version)).unwrap();
+    let file = format!("{ecosystem} {name} {version}");
+    let manifest = canonical(&ImageManifest {
+        schema_version: 2,
+        media_type: IMAGE_MANIFEST.into(),
+        artifact_type: names::artifact(ecosystem),
+        config: descriptor(names::META, &canonical(&meta)),
+        layers: vec![descriptor("application/octet-stream", file.as_bytes())],
+        annotations: BTreeMap::new(),
+    });
+    let artifact = Descriptor {
         artifact_type: Some(names::artifact(ecosystem)),
         annotations: annotated([
             (names::ECOSYSTEM, ecosystem),
             (names::NAME, name),
             (VERSION, version),
         ]),
-    });
-    artifact
+        ..descriptor(IMAGE_MANIFEST, &manifest)
+    };
+    let digest = artifact.digest.clone();
+    manifests.named.push(artifact);
+    manifests.held.insert(digest.clone(), Bytes(manifest));
+    digest
 }
 
 /// What signs a statement as a run of a workflow at a revision of main.
@@ -394,7 +423,12 @@ fn chain(moves: &[(&Published, By<'_>)]) -> Vec<Envelope> {
 fn proof(version: &Published, moves: Vec<Envelope>) -> Proof {
     let bytes = Bytes(version.index.clone());
     let indexes = BTreeMap::from([(version.to.index.clone(), bytes)]);
-    Proof::new(indexes, version.claims.clone(), moves)
+    Proof::new(
+        indexes,
+        version.manifests.clone(),
+        version.claims.clone(),
+        moves,
+    )
 }
 
 /// Each of `envelopes` opened, from the bytes that the proof holds.
@@ -437,16 +471,16 @@ pub fn opened(value: Value) -> Value {
 
 /// `proof` opened for a person to read, as indented JSON.
 fn read(proof: &Proof) -> Vec<u8> {
-    let indexes: BTreeMap<&str, Value> = proof
-        .indexes
-        .iter()
-        .map(|(digest, bytes)| {
-            let index = serde_json::from_slice(&bytes.0).unwrap();
-            (digest.as_str(), index)
-        })
-        .collect();
+    let held = |bytes: &BTreeMap<Digest, Bytes>| -> Value {
+        let held = bytes.iter().map(|(digest, bytes)| {
+            let manifest = serde_json::from_slice(&bytes.0).unwrap();
+            (digest.to_string(), manifest)
+        });
+        Value::Object(held.collect())
+    };
     let mut read = serde_json::to_value(proof).unwrap();
-    read["indexes"] = json!(indexes);
+    read["indexes"] = held(&proof.indexes);
+    read["manifests"] = held(&proof.manifests);
     read["claims"] = entries(&proof.claims);
     read["moves"] = entries(&proof.moves);
     pretty(&read)
@@ -531,6 +565,17 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         let digit = &mut bytes.0[at.unwrap() + hex.len() - 1];
         *digit = if *digit == b'0' { b'1' } else { b'0' };
     }
+    let mut other_file = one.clone();
+    for bytes in other_file.manifests.values_mut() {
+        // The digest of the file's own bytes, so the manifest names others.
+        let named = Digest::of(b"file web.tar.gz 1.0.0");
+        let other = Digest::of(b"changed bytes");
+        let text = String::from_utf8(bytes.0.clone()).unwrap();
+        assert!(text.contains(named.hex()));
+        bytes.0 = text.replace(named.hex(), other.hex()).into_bytes();
+    }
+    let mut no_manifest = one.clone();
+    no_manifest.manifests.clear();
     let back = chain(&[(&first, publish), (&second, publish), (&first, By::Ada)]);
     let mut gap = chain(&[(&first, publish), (&second, publish), (&third, publish)]);
     gap.remove(1);
@@ -552,6 +597,8 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ),
         ("a-gap-in-the-moves.json", proof(&third, gap)),
         ("a-changed-index.json", changed),
+        ("a-changed-manifest.json", other_file),
+        ("a-missing-manifest.json", no_manifest),
     ];
     // What is right is not checked by timber where a key signed it, since no
     // file shows that what a key signed landed on the governed branch.
@@ -605,6 +652,18 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 "a-changed-index.json",
                 None,
                 Some("one byte of the index was changed, so its digest is another"),
+            ),
+            case(
+                "a-changed-manifest",
+                "a-changed-manifest.json",
+                None,
+                Some("the file's manifest names other bytes, so its digest is another"),
+            ),
+            case(
+                "a-missing-manifest",
+                "a-missing-manifest.json",
+                None,
+                Some("the index names the file's manifest, and the proof does not hold it"),
             ),
             case(
                 "an-old-file-again",

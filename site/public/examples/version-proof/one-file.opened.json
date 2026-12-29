@@ -1,15 +1,15 @@
 {
   "format": "timber-proof/1",
   "indexes": {
-    "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc": {
+    "sha256:229dd14212493783f06fe40def1e0d3fc313c82121a25cae7116e26da7898e0a": {
       "schemaVersion": 2,
       "mediaType": "application/vnd.oci.image.index.v1+json",
       "artifactType": "application/vnd.timber.index.v1",
       "manifests": [
         {
           "mediaType": "application/vnd.oci.image.manifest.v1+json",
-          "digest": "sha256:949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140",
-          "size": 702,
+          "digest": "sha256:f210a8134fe4b75f8e2589a9f7b973971db645195cdfbe8ac20f4ffef0025d81",
+          "size": 432,
           "artifactType": "application/vnd.timber.artifact.file.v1",
           "annotations": {
             "dev.timber.ecosystem": "file",
@@ -26,6 +26,25 @@
       }
     }
   },
+  "manifests": {
+    "sha256:f210a8134fe4b75f8e2589a9f7b973971db645195cdfbe8ac20f4ffef0025d81": {
+      "schemaVersion": 2,
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "artifactType": "application/vnd.timber.artifact.file.v1",
+      "config": {
+        "mediaType": "application/vnd.timber.meta.v1+json",
+        "digest": "sha256:7b3466e18272f04b960821f57ab333c07976f85836a1dd47b038237cc002f75f",
+        "size": 58
+      },
+      "layers": [
+        {
+          "mediaType": "application/octet-stream",
+          "digest": "sha256:949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140",
+          "size": 21
+        }
+      ]
+    }
+  },
   "claims": [
     {
       "payload": {
@@ -33,7 +52,7 @@
         "subject": [
           {
             "digest": {
-              "sha256": "949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140"
+              "sha256": "f210a8134fe4b75f8e2589a9f7b973971db645195cdfbe8ac20f4ffef0025d81"
             }
           }
         ],
@@ -148,7 +167,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQHlWfsHGbZz0DWjMsUzVEyI/5XhMkVNg5CIfSlcxg+rmoeO7a1fYXp\ntN/cBh3kl90FkoanHGmMBvRGkBFY1QUAc=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQI4fiOSqVkTfZDINKdQd1R4DpXzdbYRhrL60fPFVwc6mRAL1faATTb\n8XF+Pk6BQCfECpKSZF055nQThkNy5VWgY=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]
@@ -161,7 +180,7 @@
         "subject": [
           {
             "digest": {
-              "sha256": "fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc"
+              "sha256": "229dd14212493783f06fe40def1e0d3fc313c82121a25cae7116e26da7898e0a"
             }
           }
         ],
@@ -171,7 +190,7 @@
           "component": "shop",
           "to": {
             "version": "1.0.0",
-            "index": "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc"
+            "index": "sha256:229dd14212493783f06fe40def1e0d3fc313c82121a25cae7116e26da7898e0a"
           },
           "from": null,
           "predecessor": null,
@@ -179,7 +198,7 @@
           "cause": {
             "publish": {
               "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
-              "index": "sha256:fc34a96ca3b0e3585d6d04f4560641031b0f41e0cf42bc9507f51b9f76890bfc"
+              "index": "sha256:229dd14212493783f06fe40def1e0d3fc313c82121a25cae7116e26da7898e0a"
             }
           },
           "executor": {
@@ -189,7 +208,7 @@
           "policy": {
             "revision": "4f2a9c1d5e6b7a8f9012345678901234567890ab",
             "claims": [
-              "sha256:98cfd11b96346fc2d1a8248b09aa2ac36885ba9caad2accb16db5177f1aa0d7f",
+              "sha256:b061d63a0b69b0c0582845a45d50a1b3a3aa59e35f2c3efb6bdcafdec5b92802",
               "sha256:2df62d252894252996704516b87d50d7a344de7705e8619b8fa67bc2cfd7f572"
             ]
           },
@@ -202,7 +221,7 @@
       "signatures": [
         {
           "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQGR/Goekc07qJyHSTeQs2DlMqJArRYwcpFoZ5FFHiTLKiahaOD2JAu\nyZa/lL20EEFdiksJicAXu2NWchBlscaA0=\n-----END SSH SIGNATURE-----\n",
+          "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQGZQi7v8zZH7CyM/o2Jrs+kWx1fmwSIYpOTt4dulFDqBB6iNkFHQya\n080haP4mXckzYAn5jwvuxCRspRXUljqgg=\n-----END SSH SIGNATURE-----\n",
           "signer": "host"
         }
       ]

@@ -673,7 +673,12 @@ pub fn publish_in(
         tag,
         timber_seams::Source::new(timber_seams::Seam::Store, "fake"),
     )
-    .with_proof(Ok(Proof::new(Default::default(), vec![], vec![])))
+    .with_proof(Ok(Proof::new(
+        Default::default(),
+        Default::default(),
+        vec![],
+        vec![],
+    )))
 }
 
 /// `nix` run as another host runs it: none of this host's configuration

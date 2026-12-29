@@ -19,9 +19,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use timber_seams::{
     utc, ActRefused, Address, Asker, Audience, Branch, Chain, ChannelId, ChannelName, Check, Claim,
-    ClaimKind, ComponentName, DeclaredChannel, Digest, Envelope, HeldReports, IndexMeta,
-    InstallationName, Made, NamedSigner, Proof, Read, Required, RequiredClaim, Revision, SeamError,
-    SeamResult, Signer, SignerId, Source, Unbuilt, Verdicts, Version, Why, FILE,
+    ClaimKind, ComponentName, DeclaredChannel, Digest, EcosystemName, Envelope, HeldReports,
+    IndexMeta, InstallationName, Made, NamedSigner, Proof, Read, Required, RequiredClaim, Revision,
+    SeamError, SeamResult, Signer, SignerId, Source, Unbuilt, Verdicts, Version, Why, FILE,
 };
 
 use crate::check::{self, Found, Head, Judging, Placing, Reading};
@@ -99,6 +99,8 @@ pub struct Checked {
     /// Whether the last move counts and nothing is not checked.
     pub holds: bool,
     pub start: Start,
+    /// Each file of the version, in the index's order.
+    pub files: Vec<File>,
     pub claims: Vec<ClaimTold>,
     /// How many records hold no claim that this timber knows.
     pub unknown: usize,
@@ -109,6 +111,14 @@ pub struct Checked {
     pub not_checked: Vec<String>,
     /// The time that the last move names: a newer one cannot be seen.
     pub as_of: String,
+}
+
+/// A file of the version, which whoever installs it compares its bytes with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct File {
+    pub name: EcosystemName,
+    /// The SHA-256 of the file's own bytes, as its manifest names it.
+    pub digest: Digest,
 }
 
 /// Where the proof's moves begin.
@@ -185,8 +195,8 @@ pub fn check(proof: &Proof, reader: &Anchors<'_>, root: &Root, at: i64) -> SeamR
 ///
 /// Refused as a whole where nothing of the proof can be told: its moves are
 /// not one chain of the channel, they begin at another index than the one
-/// that runs, or its index is not the last move's or not the bytes that its
-/// digest names.
+/// that runs, its index is not the last move's, or its manifests are not the
+/// index's, or one of them is not the bytes that its digest names.
 pub fn told_by(
     proof: &Proof,
     reader: &Anchors<'_>,
@@ -207,6 +217,7 @@ pub fn told_by(
     let start = start(&links[0], reader.from)?;
     let to = &last.promotion.to;
     let index = index_of(proof, &to.index)?;
+    let files = files(proof, &index)?;
 
     let checker = Checker {
         reader,
@@ -234,6 +245,7 @@ pub fn told_by(
         index: to.index.clone(),
         holds: last_told.answer == Answer::Counts && !claims.iter().any(unchecked),
         start,
+        files,
         claims,
         unknown,
         earlier,
@@ -325,6 +337,41 @@ fn index_of(proof: &Proof, wanted: &Digest) -> SeamResult<IndexMeta> {
     index::read(bytes).map_err(|said| {
         SeamError::unreadable(&source(), format!("{wanted} as an index"), Some(said))
     })
+}
+
+/// Each file that `index` names, by the SHA-256 that its manifest gives. The
+/// manifests of `proof` have to be those that the index names, each once and
+/// no other, and each the bytes that its digest names: so a file's own
+/// SHA-256 is as good as the signed record that names the index.
+fn files(proof: &Proof, index: &IndexMeta) -> SeamResult<Vec<File>> {
+    let named = |digest: &Digest| index.artifacts().iter().any(|held| held.digest == *digest);
+    if let Some(other) = proof.manifests.keys().find(|held| !named(held)) {
+        return Err(refused(format!(
+            "the proof holds the manifest {other}, which the index does not name"
+        )));
+    }
+    let mut files = Vec::new();
+    for artifact in index.artifacts() {
+        let (ecosystem, name) = (artifact.meta.ecosystem(), artifact.meta.name());
+        let what = || format!("the manifest {} of {ecosystem} {name}", artifact.digest);
+        if !proof.manifests.contains_key(&artifact.digest) {
+            return Err(refused(format!(
+                "the index names {}, which the proof lacks",
+                what()
+            )));
+        }
+        let bytes = bytes_of(&proof.manifests, &artifact.digest, &source(), what)?;
+        if ecosystem.as_str() != FILE {
+            continue;
+        }
+        let digest = index::file_of(bytes)
+            .map_err(|said| SeamError::unreadable(&source(), what(), Some(said)))?;
+        files.push(File {
+            name: name.clone(),
+            digest,
+        });
+    }
+    Ok(files)
 }
 
 /// The claims of `proof` by the digest that each one's signed payload names

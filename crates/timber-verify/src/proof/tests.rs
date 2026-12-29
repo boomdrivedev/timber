@@ -8,6 +8,7 @@ use timber_seams::{
 
 use super::*;
 use crate::followed::world::{absent, why, Published, World, POLICY, SHOP};
+use crate::followed::Bytes;
 use crate::profiles::signer::person::Persons;
 
 const SITE: &str = "https://github.com/acme/site";
@@ -77,6 +78,7 @@ impl Case {
         };
         Proof::new(
             BTreeMap::from([(index.clone(), records.indexes[index].clone())]),
+            BTreeMap::from([(version.artifact.clone(), Bytes(version.manifest.clone()))]),
             records.claims.iter().filter(of_it).cloned().collect(),
             records.moves.clone(),
         )
@@ -337,6 +339,44 @@ fn last_move_is_refused_under_a_policy_that_lists_none_of_the_signers() {
     refusal(&checked.last.answer);
     assert_eq!(checked.last.signer, None);
     assert!(checked.last.met.is_empty() && !checked.holds);
+}
+
+// The files.
+
+#[test]
+fn files_are_told_by_the_sha_256_that_their_manifests_name() {
+    let (case, [_, two], _) = Case::moved();
+    let checked = case.checked(&two).unwrap();
+    let file = File {
+        name: EcosystemName::new("shop"),
+        digest: two.file.clone(),
+    };
+    assert_eq!(checked.files, [file]);
+}
+
+#[test]
+fn files_whose_manifest_has_other_bytes_are_refused() {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    for bytes in proof.manifests.values_mut() {
+        let text = String::from_utf8(bytes.0.clone()).unwrap();
+        let other = Digest::of(b"other bytes");
+        bytes.0 = text.replace(two.file.hex(), other.hex()).into_bytes();
+    }
+    assert!(matches!(why(case.checks(&proof)), Why::OtherBytes { .. }));
+}
+
+#[test]
+fn files_whose_manifest_lacks_or_is_not_the_indexs_are_refused_naming_it() {
+    let (case, [one, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    let manifest = proof.manifests.remove(&two.artifact).unwrap();
+    assert!(said(case.checks(&proof)).contains(two.artifact.as_str()));
+
+    proof.manifests.insert(two.artifact.clone(), manifest);
+    let more = Bytes(one.manifest.clone());
+    proof.manifests.insert(one.artifact.clone(), more);
+    assert!(said(case.checks(&proof)).contains(one.artifact.as_str()));
 }
 
 // The claims.

@@ -4,7 +4,7 @@
     "subject": [
       {
         "digest": {
-          "sha256": "f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30"
+          "sha256": "e6a7bba819366b1082431d36fa606dfca46f2b782d38bb2a4b40e4ad479f95fb"
         }
       }
     ],
@@ -14,18 +14,18 @@
       "component": "shop",
       "to": {
         "version": "1.1.0",
-        "index": "sha256:f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30"
+        "index": "sha256:e6a7bba819366b1082431d36fa606dfca46f2b782d38bb2a4b40e4ad479f95fb"
       },
       "from": {
         "version": "1.0.0",
-        "index": "sha256:cba44dd40b1e29d484552ec42024abe4bcb3ffe6f771dc43df5831f1e975e00d"
+        "index": "sha256:18a896332fad16cf9974727bb3c324cca04c3635bed9b7512718397719ab5152"
       },
-      "predecessor": "sha256:cdab788d93a74c4af23d66b2937f7b747ad546795ef62513f8fdf293791b3f0c",
+      "predecessor": "sha256:97877bb330cbc892941d533438b8bbe21d61c4c153f52241fc17fb17999fd4eb",
       "asker": "ci",
       "cause": {
         "publish": {
           "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
-          "index": "sha256:f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30"
+          "index": "sha256:e6a7bba819366b1082431d36fa606dfca46f2b782d38bb2a4b40e4ad479f95fb"
         }
       },
       "executor": {
@@ -35,7 +35,7 @@
       "policy": {
         "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
         "claims": [
-          "sha256:78388bdb8ae9c55d74904e20df89f141e38d0e6ee44d2bf53cde6411e28b5a9d",
+          "sha256:895c10efb7b132b4a7b441e306ee947f1ca67ce410e061492b850f7b8be7d4b2",
           "sha256:f82a97e831feffdcf91fcbf5e02d1855cf87d11ca17cc4a1486d6ac19a08110a"
         ]
       },
@@ -48,7 +48,7 @@
   "signatures": [
     {
       "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
-      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQNwVLyKYuvfg1EglM4OUCVupvb+1PrGUwtXKP4USMtLo7kfENPuxOh\nQ+RuhQLXqT6UppHUkof6/herFiZwCRjQc=\n-----END SSH SIGNATURE-----\n",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQE9t3yKamnGpxbUPdgq0rYm7AXQa1Rxq5EVa6DERV/CHUeEdjK4OFE\n+EGHwC/lgsh3cBrTqwt9HoGgMhggxX/wU=\n-----END SSH SIGNATURE-----\n",
       "signer": "host"
     }
   ]

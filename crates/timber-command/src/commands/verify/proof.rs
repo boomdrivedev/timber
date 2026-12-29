@@ -137,7 +137,7 @@ fn claim(told: &ClaimTold) -> [String; 3] {
 }
 
 /// The answer as text: a line for the index, for where the moves begin, for
-/// each claim, each move and each thing not checked, and last the time of the
+/// each file, each claim, each move and each thing not checked, and last the time of the
 /// last move, since no file shows a newer one.
 fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
     let checked = match answer {
@@ -167,6 +167,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
             "start not compared"
         }
     )?;
+    for file in &checked.files {
+        let name = printable(file.name.as_str());
+        writeln!(out, "  file {name}  {}", file.digest)?;
+    }
     let mut lines: Vec<[String; 3]> = checked.claims.iter().map(claim).collect();
     let about = lines.iter().map(|[about, ..]| about.chars().count()).max();
     let about = about.unwrap_or(0);

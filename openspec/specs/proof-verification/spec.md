@@ -47,6 +47,34 @@ records and each claim that the policy asks for
 - **WHEN** the last move is to another index than the one in `indexes`
 - **THEN** it is refused naming both
 
+### Requirement: Each file is told by its own SHA-256
+
+The answer SHALL name each file of the version with the SHA-256 of its bytes,
+as its manifest gives it. The check SHALL refuse a proof where a manifest's
+bytes have another digest than the one that they stand under, that lacks a
+manifest that the index names, or that holds one that the index does not name,
+each by its digest.
+
+#### Scenario: A file's digest
+
+- **WHEN** a proof of one file, `web.tar.gz`, is checked
+- **THEN** the answer names `web.tar.gz` with the digest that `sha256sum` prints for its bytes
+
+#### Scenario: A changed manifest
+
+- **WHEN** a manifest in the proof names the SHA-256 of other bytes, under the digest that it had
+- **THEN** the check is refused naming both digests
+
+#### Scenario: A missing manifest
+
+- **WHEN** the index names a manifest that the proof does not hold
+- **THEN** the check is refused naming that manifest
+
+#### Scenario: One manifest more
+
+- **WHEN** the proof holds a manifest that the index does not name
+- **THEN** the check is refused naming that manifest
+
 ### Requirement: Each claim of the version is told
 
 The answer SHALL name each claim of the proof whose kind it knows, with the

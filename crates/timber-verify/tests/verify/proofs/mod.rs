@@ -11,6 +11,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 use sigstore_types::DsseEnvelope;
 use ssh_key::{HashAlg, PublicKey, SshSig};
+use timber_seams::proof::Bytes;
 use timber_seams::{
     Audience, ChannelId, ChannelName, Claim, ComponentName, Digest, Envelope, Proof, Revision,
     IN_TOTO,
@@ -105,8 +106,16 @@ fn proof_example_verifies_under_the_keys_beside_it() {
         panic!("one index");
     };
     assert_eq!(Digest::of(&bytes.0), **digest);
-    let files = index::read(&bytes.0).unwrap();
-    let files = files.artifacts().iter();
+    let named = index::read(&bytes.0).unwrap();
+    assert_eq!(proof.manifests.len(), named.artifacts().len());
+    let files = named.artifacts().iter();
+    for artifact in files.clone() {
+        let Bytes(manifest) = &proof.manifests[&artifact.digest];
+        assert_eq!(Digest::of(manifest), artifact.digest);
+        let meta = &artifact.meta;
+        let file = format!("{} {} {}", meta.ecosystem(), meta.name(), meta.version());
+        assert_eq!(index::file_of(manifest), Ok(Digest::of(file.as_bytes())));
+    }
     let files = files.filter(|a| a.meta.ecosystem().as_str() == "file");
     assert_eq!(files.count(), 2);
 
@@ -173,7 +182,8 @@ fn proof_with_an_entry_that_is_no_dsse_envelope_does_not_read() {
 }
 
 /// What of a case does not hold, read as the guide tells a reader in any
-/// language, with nothing of timber's own check: the file's index, each key,
+/// language, with nothing of timber's own check: the file's index, the
+/// manifests that it names, each key,
 /// each repository, that of the results that a build record carries too, the
 /// moves' chain, and where they begin.
 fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str>) -> Vec<String> {
@@ -184,7 +194,25 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
         }
     };
     for (digest, bytes) in &proof.indexes {
-        fault(Digest::of(&bytes.0) == *digest, "index");
+        let whole = Digest::of(&bytes.0) == *digest;
+        fault(whole, "index");
+        if !whole {
+            continue;
+        }
+        let index: Value = serde_json::from_slice(&bytes.0).unwrap();
+        let named = index["manifests"].as_array().unwrap().iter();
+        let named: Vec<&str> = named.map(|m| m["digest"].as_str().unwrap()).collect();
+        fault(named.len() == proof.manifests.len(), "manifest");
+        for digest in named {
+            let held = proof
+                .manifests
+                .iter()
+                .find(|(held, _)| held.as_str() == digest);
+            fault(
+                held.is_some_and(|(held, bytes)| Digest::of(&bytes.0) == *held),
+                "manifest",
+            );
+        }
     }
     let statement =
         |envelope: &Envelope| -> Value { serde_json::from_slice(&envelope.payload).unwrap() };
@@ -265,6 +293,8 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ),
         ("a-gap-in-the-moves", vec!["moves".to_string()]),
         ("a-changed-index", vec!["index".to_string()]),
+        ("a-changed-manifest", vec!["manifest".to_string()]),
+        ("a-missing-manifest", vec!["manifest".to_string()]),
         ("an-old-file-again", vec!["start".to_string()]),
     ];
     assert_eq!(told, expected);

@@ -1,7 +1,8 @@
 //! What was signed for a version that an apply hands over, gathered into
-//! one [`Proof`]: the version's index as its store holds it, every claim
-//! beside the index and beside each of its artifacts, and the channel's
-//! moves since the version that runs
+//! one [`Proof`]: the version's index as its store holds it, the manifest of
+//! each of its artifacts in the same way, every claim beside the index and
+//! beside each of its artifacts, and the channel's moves since the version
+//! that runs
 //! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version).
 //!
 //! The moves come from the chain that the head was judged from, read once,
@@ -21,9 +22,9 @@ use timber_seams::{ChannelId, Digest, Envelope, IndexMeta, Proof, SeamResult, St
 use timber_verify::check::promotion_of;
 
 /// The proof of the version whose index `store` holds under the digest
-/// given, read as the index beside it: its records, and those of `chain`,
-/// the chain of `channel` up to the move that was judged, since `runs`, the
-/// index that the installation runs, none where nothing says one.
+/// given, read as the index beside it: its manifests, its records, and those
+/// of `chain`, the chain of `channel` up to the move that was judged, since
+/// `runs`, the index that the installation runs, none where nothing says one.
 pub(crate) fn gathered(
     store: &dyn Store,
     index: (&Digest, &IndexMeta),
@@ -34,9 +35,19 @@ pub(crate) fn gathered(
     let moves = moves(channel, chain, runs)?;
     let (digest, meta) = index;
     let bytes = Bytes(store.bytes_of(digest)?);
+    let manifests = manifests(store, meta)?;
     let claims = claims(store, digest, meta)?;
     let indexes = BTreeMap::from([(digest.clone(), bytes)]);
-    Ok(Proof::new(indexes, claims, moves))
+    Ok(Proof::new(indexes, manifests, claims, moves))
+}
+
+/// The manifest of each artifact that `meta` names, as `store` holds it, by
+/// its digest: it names the artifact's bytes by their own SHA-256.
+fn manifests(store: &dyn Store, meta: &IndexMeta) -> SeamResult<BTreeMap<Digest, Bytes>> {
+    let artifacts = meta.artifacts().iter().map(|artifact| &artifact.digest);
+    artifacts
+        .map(|digest| Ok((digest.clone(), Bytes(store.bytes_of(digest)?))))
+        .collect()
 }
 
 /// The moves of `chain`, oldest first, from the last one to `runs` on, that
@@ -262,6 +273,19 @@ mod tests {
         assert_eq!(proof.moves, chain(&["1.2.0"]));
     }
 
+    // Requirement: The proof holds the manifest of each artifact
+
+    #[test]
+    fn records_hold_the_manifest_of_each_artifact_in_bytes_of_its_digest() {
+        let held = held();
+        let manifests = held.proof().unwrap().manifests;
+        let digests: BTreeSet<&Digest> = manifests.keys().collect();
+        assert_eq!(digests, BTreeSet::from([&held.worker, &held.page]));
+        for (digest, Bytes(bytes)) in &manifests {
+            assert_eq!(*digest, Digest::of(bytes));
+        }
+    }
+
     /// The index's come first and then each artifact's in the index's order,
     /// whoever signed them, of a kind that timber does not know too, and
     /// each as its signer made it.
@@ -295,7 +319,7 @@ mod tests {
         assert_eq!(held.proof().unwrap().claims, [both]);
     }
 
-    /// Claims, and then the index's bytes, not read, and a file not held:
+    /// Claims, and then the index's bytes, not read, and a manifest not held:
     /// the store's answer is the whole answer.
     #[test]
     fn records_with_a_part_that_cannot_be_read_are_that_answer() {
