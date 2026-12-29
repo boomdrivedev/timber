@@ -77,6 +77,17 @@ core.10).
 - **WHEN** the archive of an output's task hash, made on another host, is placed in the outputs directory of the checkout the build is bound over, and ensure is asked for that output at the revision in a repository where the task has never run
 - **THEN** moon answers the task from its cache without running its command, and the output's declared files hold the bytes the other host's build wrote
 
+### Requirement: moon runs with no setting of the host's environment
+
+Ensure SHALL run moon with no `MOON_*` variable of timber's own
+environment but `MOON_BUILTIN_REGISTRY_NAMESPACE`, which says where
+moon's own plugins come from and sets nothing of the repository's.
+
+#### Scenario: A computer that holds none of moon's plugins
+
+- **WHEN** ensure runs moon where timber's environment sets `MOON_BUILTIN_REGISTRY_NAMESPACE`, `MOON_HOME` and `MOON_CACHE`
+- **THEN** moon's environment holds `MOON_BUILTIN_REGISTRY_NAMESPACE` with its value, and neither of the other two
+
 ### Requirement: Report reads moon's own record
 
 Report SHALL answer, for an output at a revision, the hash moon gave its
