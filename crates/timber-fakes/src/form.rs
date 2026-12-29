@@ -5,12 +5,11 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Map, Value};
 use timber_seams::catalogue::{self, Rebuild};
 use timber_seams::{
-    canonical, utc, Claim, ClaimKind, Digest, Envelope, Link, Outcome, Signature, SignerId,
-    TestResult, IN_TOTO, STATEMENT,
+    canonical, envelope, utc, Claim, ClaimKind, Digest, Envelope, Link, Outcome, Sealed, Signature,
+    SignerId, TestResult, IN_TOTO, STATEMENT,
 };
 
 /// The media type that a carried verdict's entry names its envelope by.
@@ -107,16 +106,27 @@ pub fn payload(claim: &Claim, form: Form) -> Vec<u8> {
 /// `claim` in `form`, in an envelope that names `signer`, whose signature
 /// is of no key and is verified by nothing.
 pub fn sealed(claim: &Claim, form: Form, signer: &str) -> Envelope {
-    Envelope::signed(
-        IN_TOTO,
-        payload(claim, form),
-        Signature {
-            signer: SignerId::new(signer),
-            keyid: String::new(),
-            sig: vec![1, 2, 3],
-            material: None,
-        },
-    )
+    let signature = Signature {
+        signer: SignerId::new(signer),
+        keyid: String::new(),
+        sig: vec![1, 2, 3],
+        material: None,
+    };
+    enveloped(payload(claim, form), signature, form)
+}
+
+/// `payload`, an in-toto statement, under `signature`, in the envelope that a
+/// timber that signs `form` writes: DSSE's own for the form that stays.
+pub(crate) fn enveloped(payload: Vec<u8>, signature: Signature, form: Form) -> Envelope {
+    let held = Sealed {
+        payload_type: IN_TOTO.into(),
+        payload,
+        signatures: vec![signature],
+    };
+    match form {
+        Form::Before => Envelope::before(held),
+        Form::Stays => Envelope::dsse(held),
+    }
 }
 
 /// `payload`, an in-toto statement written out by a test, in an envelope
@@ -285,8 +295,8 @@ fn provenance(claim: &Claim) -> Value {
 /// A carried verdict of the form of before as an entry of a provenance's
 /// byproducts, its envelope byte for byte.
 fn byproduct(carried: &Value) -> Value {
-    let envelope: Envelope =
-        serde_json::from_value(carried["envelope"].clone()).expect("a carried envelope");
+    let envelope =
+        envelope::inlined::deserialize(&carried["envelope"]).expect("a carried envelope");
     let result = if carried["outcome"] == json!(Outcome::Pass) {
         "PASSED"
     } else {
@@ -295,7 +305,7 @@ fn byproduct(carried: &Value) -> Value {
     json!({
         "name": carried["check"],
         "digest": { "sha256": envelope.digest().hex() },
-        "content": BASE64_STANDARD.encode(canonical(&envelope)),
+        "content": envelope.to_string(),
         "mediaType": ENVELOPE,
         "annotations": {
             "build": carried["build"],

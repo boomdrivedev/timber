@@ -436,10 +436,10 @@ fn a_persons_move_is_shown_by_the_key_its_signature_carries_and_no_ledger_is_rea
         let device = FakeSigner::new();
         let name = SignerId::new("the envelope's name");
         device.hold(&name);
-        let mut envelope = device
+        let envelope = device
             .sign(&promotion.claim(world.start.clone()), &name)
-            .unwrap();
-        envelope.signatures[0].sig = sig;
+            .unwrap()
+            .changed(|held| held.signatures[0].sig = sig);
         world
             .fakes
             .drive_store

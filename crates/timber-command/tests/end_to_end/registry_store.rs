@@ -546,7 +546,6 @@ fn push_referrer(
     envelope: &Envelope,
     kind: Kind,
 ) {
-    let layer = serde_json::to_vec(envelope).unwrap();
     let (referrer, referrer_size) = push_manifest(
         api,
         None,
@@ -555,7 +554,7 @@ fn push_referrer(
             "mediaType": IMAGE_MANIFEST,
             "artifactType": names.envelope,
             "config": push_blob(server, api, EMPTY, b"{}"),
-            "layers": [push_blob(server, api, names.envelope, &layer)],
+            "layers": [push_blob(server, api, names.envelope, envelope.written())],
             "subject": {"mediaType": IMAGE_INDEX, "digest": subject, "size": size},
         }),
     );
@@ -586,8 +585,9 @@ fn reads_what_was_pushed_under(names: &Spelled) {
         let store = server.store().bound_for("moon", false);
         let api = own(&store);
         let (artifact, index, size) = push_version(&server, &api, names, "v1.3.0");
-        let envelope = attestation(&index, "it passed");
-        push_referrer(&server, &api, names, (&index, size), &envelope, kind);
+        let before = Envelope::before((*attestation(&index, "it passed")).clone());
+        let dsse = Envelope::dsse((*attestation(&index, "it passed in DSSE's form")).clone());
+        push_referrer(&server, &api, names, (&index, size), &before, kind);
         let listed = format!("{}artifact/npm/site/", store.base());
         assert_eq!(push_version(&server, &listed, names, "1.3.0").1, index);
         let cache = format!("{api}cache/moon/");
@@ -638,7 +638,11 @@ fn reads_what_was_pushed_under(names: &Spelled) {
             })),
             "{at}"
         );
-        assert_eq!(store.claims_of(&index), Ok(vec![envelope]), "{at}");
+        assert_eq!(store.claims_of(&index), Ok(vec![before.clone()]), "{at}");
+        assert_eq!(store.attach(&index, &dsse).unwrap().digest, dsse.digest());
+        let mut held = store.claims_of(&index).unwrap();
+        held.sort_by_key(|envelope| *envelope != before);
+        assert_eq!(held, [before, dsse], "{at}");
         assert_eq!(
             store.versions(&Ecosystem::new("npm"), &EcosystemName::new("site")),
             Ok(vec![Version::new("1.3.0")]),

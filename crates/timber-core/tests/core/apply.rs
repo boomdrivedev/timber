@@ -2677,7 +2677,8 @@ fn report_credentials_names_the_fingerprint_and_no_value() {
     let envelope = &reports_on(&world, &second)[0];
     let claim = Claim::from_envelope(envelope).unwrap();
     for held in [
-        serde_json::to_string(envelope).unwrap(),
+        String::from_utf8(envelope.written().to_vec()).unwrap(),
+        String::from_utf8(envelope.payload.clone()).unwrap(),
         serde_json::to_string(&claim).unwrap(),
         answer_json(&answer).to_string(),
         format!("{:?}", world.fakes.drive_store.calls()),

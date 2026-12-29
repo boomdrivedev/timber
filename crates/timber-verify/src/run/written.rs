@@ -98,9 +98,8 @@ mod tests {
 
     /// [`POOL`] as the landing reads it, its one signature carrying it whole.
     fn pooled() -> Envelope {
-        let mut envelope = by("", &[1, 2, 3]);
-        envelope.signatures[0].material = Some(json!({ CARRIED: POOL }));
-        envelope
+        by("", &[1, 2, 3])
+            .changed(|held| held.signatures[0].material = Some(json!({ CARRIED: POOL })))
     }
 
     /// `envelope` read back from a provenance that carries it, signed in

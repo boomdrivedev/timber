@@ -1851,7 +1851,7 @@ impl Registry {
                 ),
             ));
         };
-        serde_json::from_slice(&bytes).map_err(|e| {
+        Envelope::read(&bytes).map_err(|e| {
             self.unread(
                 &self.url_in(repository, &format!("blobs/{}", layer.digest)),
                 e.to_string(),

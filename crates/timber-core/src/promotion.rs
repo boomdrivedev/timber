@@ -163,6 +163,7 @@ impl Statement {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RecordAsk {
     pub branch: Branch,
+    #[serde(with = "timber_seams::envelope::text")]
     pub envelope: Envelope,
     pub at: u64,
 }

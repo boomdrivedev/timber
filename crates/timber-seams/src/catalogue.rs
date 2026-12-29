@@ -746,8 +746,8 @@ mod tests {
     /// digest, so the two are one chain.
     #[test]
     fn claim_form_reads_a_promotion_that_follows_one_of_before() {
-        let before: Envelope =
-            serde_json::from_str(include_str!("../tests/signed_before/promotion.json")).unwrap();
+        let before =
+            Envelope::read(include_bytes!("../tests/signed_before/promotion.json")).unwrap();
         let first = Promotion::of(&Claim::from_envelope(&before).unwrap()).unwrap();
         let next = json!({
             "channel": first.channel,

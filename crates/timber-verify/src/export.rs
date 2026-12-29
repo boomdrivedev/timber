@@ -414,7 +414,7 @@ fn args<T: serde::de::DeserializeOwned>(event: &Event) -> Result<T, String> {
         .map_err(|e| format!("its arguments are no {}'s: {e}", event.name))
 }
 
-/// The envelope that `encoded`, its canonical JSON in base64, writes,
+/// The envelope whose bytes `encoded` is in base64,
 /// where its SHA-256 is `digest` and it holds a claim of timber's form of
 /// `kind` about `index`, which the event names as `about`; the words why
 /// not.
@@ -434,8 +434,8 @@ fn digests(
             "its envelope's digest is {held}, and it names {digest}"
         ));
     }
-    let envelope: Envelope =
-        serde_json::from_slice(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
+    let envelope =
+        Envelope::read(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
     let claim =
         Claim::from_envelope(&envelope).ok_or("its envelope holds no claim of timber's form")?;
     if claim.kind != kind {
@@ -1375,7 +1375,7 @@ mod tests {
 
     use timber_fakes::form::signed_in;
     use timber_fakes::{FakeSigner, Form};
-    use timber_seams::{canonical, Revision};
+    use timber_seams::Revision;
 
     use crate::events as store;
 
@@ -1431,7 +1431,7 @@ mod tests {
     }
 
     fn encoded(envelope: &Envelope) -> String {
-        STANDARD.encode(canonical(envelope))
+        envelope.to_string()
     }
 
     fn index(n: u8) -> Digest {

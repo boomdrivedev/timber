@@ -1298,7 +1298,7 @@ fn attestations_beside_their_digest(world: &FakeWorld) {
         .calls()
         .into_iter()
         .filter_map(|c| c.answer.ok())
-        .map(|e| serde_json::from_value(e).expect("an envelope"))
+        .map(|e| e.as_str().expect("a text").parse().expect("an envelope"))
         .collect();
     assert_eq!(
         signed.len(),
@@ -2249,8 +2249,8 @@ fn a_versions_link(world: &FakeWorld) {
         .as_ref()
         .expect("the drive store's publish holds no link");
     assert_eq!(
-        timber_seams::canonical(kept),
-        timber_seams::canonical(&envelope),
+        kept.written(),
+        envelope.written(),
         "the drive store's link is not the one beside the index, byte for byte"
     );
     assert_eq!(

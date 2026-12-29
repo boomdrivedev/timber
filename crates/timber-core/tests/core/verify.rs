@@ -1226,8 +1226,7 @@ fn told_as(calls: &[timber_fakes::Call<SignerOp>]) -> BTreeSet<(Digest, SignedAs
         .iter()
         .filter(|call| call.op == SignerOp::Verify)
         .map(|call| {
-            let envelope: Envelope =
-                serde_json::from_value(call.given["attestation"].clone()).unwrap();
+            let envelope: Envelope = call.given["attestation"].as_str().unwrap().parse().unwrap();
             let told: SignedAs = serde_json::from_value(call.given["signed_as"].clone()).unwrap();
             (envelope.digest(), told)
         })

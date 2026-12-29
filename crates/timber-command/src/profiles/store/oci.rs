@@ -359,7 +359,7 @@ impl Referrer {
 /// and, when the envelope holds an in-toto statement naming a predicate
 /// type, that type in its annotations.
 pub(super) fn referrer(subject: Descriptor, envelope: &Envelope, names: &Names) -> Referrer {
-    let layer = canonical(envelope);
+    let layer = envelope.written().to_vec();
     let annotations = predicate_type(envelope)
         .map(|t| BTreeMap::from([(PREDICATE_TYPE.to_string(), t)]))
         .unwrap_or_default();
@@ -1206,10 +1206,11 @@ mod tests {
     fn envelope() -> impl Strategy<Value = Envelope> {
         let held = text().prop_map(|predicate_type| statement(&predicate_type));
         let other = (text(), prop::collection::vec(any::<u8>(), 0..32)).prop_map(
-            |(payload_type, payload)| Envelope {
-                payload_type,
-                payload,
-                ..statement(VERDICT)
+            |(payload_type, payload)| {
+                statement(VERDICT).changed(|held| {
+                    held.payload_type = payload_type;
+                    held.payload = payload;
+                })
             },
         );
         prop_oneof![held, other]

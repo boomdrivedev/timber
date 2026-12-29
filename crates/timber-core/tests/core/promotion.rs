@@ -767,10 +767,10 @@ fn signed_changed(asked: &Asked, change: impl Fn(&mut Promotion)) -> Envelope {
 #[test]
 fn a_signed_move_changed_after_signing_is_refused_through_the_approvers() {
     let Two { world, .. } = two();
-    let mut signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
+    let signed = world::signed_move(&asked(&world, &ask(to("0.2.0"))).unwrap(), world::CHUCK);
     let mut claim = Claim::from_envelope(&signed).unwrap();
     claim.body["at"] = json!(AT + 1);
-    signed.payload = claim.payload();
+    let signed = signed.changed(|held| held.payload = claim.payload());
     let before = counts(&world);
     assert_eq!(
         refused(record(&world, &signed)),
@@ -1936,7 +1936,7 @@ fn appends_given(world: &World) -> Vec<Envelope> {
         .calls()
         .iter()
         .filter(|c| c.op == DriveStoreOp::Append)
-        .map(|c| serde_json::from_value(c.given["promotion"].clone()).unwrap())
+        .map(|c| c.given["promotion"].as_str().unwrap().parse().unwrap())
         .collect()
 }
 

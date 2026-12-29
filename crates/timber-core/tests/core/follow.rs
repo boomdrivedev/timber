@@ -2190,7 +2190,7 @@ mod drive_store_first {
             .into_iter()
             .rfind(|c| c.op == timber_fakes::DriveStoreOp::Append)
             .expect("the move was appended");
-        let made: Envelope = serde_json::from_value(given.given["promotion"].clone()).unwrap();
+        let made: Envelope = given.given["promotion"].as_str().unwrap().parse().unwrap();
         assert_eq!(
             r.why,
             Why::NotHead {

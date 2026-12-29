@@ -66,6 +66,7 @@ pub struct Carried {
     pub build: BuildId,
     pub outcome: Outcome,
     pub signer: SignerId,
+    #[serde(with = "timber_seams::envelope::inlined")]
     pub envelope: Envelope,
 }
 
@@ -195,7 +196,7 @@ struct Builder {
     timber_executor: Option<Executor>,
 }
 
-/// A carried verdict: its check, its envelope's digest and canonical JSON
+/// A carried verdict: its check, its envelope's digest and bytes
 /// in base64, and what the landing said of it.
 #[derive(Deserialize)]
 struct Byproduct {
@@ -258,7 +259,7 @@ impl Byproduct {
     /// is neither passed nor failed.
     fn carried(self) -> Option<Carried> {
         let content = BASE64_STANDARD.decode(&self.content).ok()?;
-        let envelope: Envelope = serde_json::from_slice(&content).ok()?;
+        let envelope: Envelope = Envelope::read(&content).ok()?;
         let outcome = match self.annotations.result {
             TestOutcome::Passed => Outcome::Pass,
             TestOutcome::Failed => Outcome::Fail,
@@ -306,7 +307,7 @@ mod tests {
     use proptest::prelude::*;
     use timber_fakes::form::{sealed, Form};
     use timber_seams::{
-        canonical, Address, Branch, ComponentName, NamedRepository, Origin, Signature, IN_TOTO,
+        Address, Branch, ComponentName, NamedRepository, Origin, Sealed, Signature, IN_TOTO,
     };
 
     use super::*;
@@ -362,10 +363,10 @@ mod tests {
         Claim::from_envelope(&envelope).expect("a provenance's claim")
     }
 
-    /// A verdict of the landing's own form, whose canonical JSON the
+    /// A verdict of the landing's own form, whose bytes the
     /// predicate below holds in base64.
     fn theirs(words: &str) -> Envelope {
-        Envelope {
+        Envelope::of(Sealed {
             payload_type: "application/vnd.their-own+json".into(),
             payload: words.as_bytes().to_vec(),
             signatures: vec![Signature {
@@ -374,7 +375,7 @@ mod tests {
                 sig: vec![7, 0, 255],
                 material: None,
             }],
-        }
+        })
     }
 
     const PASSED: &str = r#"{"payload_type":"application/vnd.their-own+json","payload":[111,107],"signatures":[{"signer":"runner","keyid":"SHA256:runner","sig":[7,0,255]}]}"#;
@@ -458,7 +459,7 @@ mod tests {
             }
         );
         for (carried, written) in read.carried.iter().zip([PASSED, FAILED]) {
-            assert_eq!(canonical(&carried.envelope), written.as_bytes());
+            assert_eq!(carried.envelope.written(), written.as_bytes());
         }
 
         // A member that timber does not know changes nothing.
@@ -855,11 +856,11 @@ mod tests {
                         build: BuildId::new(build),
                         outcome: outcome(pass),
                         signer: SignerId::new(signer),
-                        envelope: Envelope {
+                        envelope: Envelope::of(Sealed {
                             payload_type,
                             payload,
                             signatures,
-                        },
+                        }),
                         found,
                         files: Vec::new(),
                         replays: Vec::new(),

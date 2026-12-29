@@ -218,6 +218,7 @@ impl Name {
 /// were read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chain {
+    #[serde(with = "crate::envelope::text")]
     pub claims: Vec<Envelope>,
     pub read: Read,
 }
@@ -257,7 +258,11 @@ pub struct Publish {
     pub notes: Option<NotesFrom>,
     /// None for a publish recorded before links, or rebuilt from an index
     /// that carries none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::envelope::text"
+    )]
     pub link: Option<Envelope>,
 }
 
@@ -271,6 +276,7 @@ pub struct InstallationReport {
     pub component: ComponentName,
     pub channel: ChannelName,
     pub index: Digest,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
 }
 
@@ -482,6 +488,7 @@ pub struct SignedPolicy {
     pub branch: Branch,
     pub revision: Revision,
     pub policy: Digest,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
 }
 
@@ -511,6 +518,7 @@ pub enum Record {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldReport {
     pub index: Digest,
+    #[serde(with = "crate::envelope::text")]
     pub envelope: Envelope,
 }
 

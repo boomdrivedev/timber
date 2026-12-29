@@ -25,6 +25,7 @@ use timber_seams::domain::KeyLine;
 use timber_seams::{Address, ClaimKind, ComponentName, Origin};
 
 use crate::form;
+use crate::script::InText;
 use crate::{Fake, SoftKey, SoftType};
 
 /// The fake signer's operations.
@@ -303,17 +304,11 @@ impl FakeSigner {
     /// in no run where none: the signatures still verify, since the run
     /// is carried beside them.
     pub fn forge_run(envelope: &Envelope, ran: Option<&Ran>) -> Envelope {
-        Envelope {
-            signatures: envelope
-                .signatures
-                .iter()
-                .map(|s| Signature {
-                    material: ran.map(material),
-                    ..s.clone()
-                })
-                .collect(),
-            ..envelope.clone()
-        }
+        envelope.changed(|held| {
+            for signature in &mut held.signatures {
+                signature.material = ran.map(material);
+            }
+        })
     }
 }
 
@@ -351,18 +346,20 @@ impl Signer for FakeSigner {
                     branch: branch.clone(),
                     revision: claim.revision.clone(),
                 });
-                Ok(Envelope::signed(
-                    IN_TOTO,
+                let signature = Signature {
+                    signer: identity.clone(),
+                    keyid: String::new(),
+                    sig,
+                    material: ran.as_ref().map(material),
+                };
+                Ok(InText(form::enveloped(
                     payload,
-                    Signature {
-                        signer: identity.clone(),
-                        keyid: String::new(),
-                        sig,
-                        material: ran.as_ref().map(material),
-                    },
-                ))
+                    signature,
+                    form::in_force(),
+                )))
             },
         )
+        .map(|InText(envelope)| envelope)
     }
 
     fn verify(
@@ -372,7 +369,7 @@ impl Signer for FakeSigner {
         signed_as: SignedAs,
     ) -> SeamResult<Made> {
         let given = json!({
-            "attestation": attestation,
+            "attestation": attestation.to_string(),
             "signers": signers,
             "signed_as": signed_as,
         });
@@ -418,7 +415,7 @@ impl Signer for FakeSigner {
     /// signatures that is good and has one, recorded, whatever it is told
     /// as; a fault set on it answers none.
     fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
-        let given = json!({ "attestation": attestation, "signed_as": signed_as });
+        let given = json!({ "attestation": attestation.to_string(), "signed_as": signed_as });
         let what = format!("the listing of {}", attestation.digest());
         self.ask(SignerOp::ListingOf, given, what, |s, _| {
             Ok(attestation
@@ -668,10 +665,7 @@ mod tests {
             );
             assert_eq!(signer.listing_of(&by_box, signed_as), None);
         }
-        let changed = Envelope {
-            payload: b"changed".to_vec(),
-            ..by_studio
-        };
+        let changed = by_studio.changed(|held| held.payload = b"changed".to_vec());
         assert_eq!(signer.listing_of(&changed, SignedAs::Result), None);
     }
 

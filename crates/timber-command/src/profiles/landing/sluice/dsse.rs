@@ -26,7 +26,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use timber_seams::{Envelope, Signature, SignerId};
+use timber_seams::{Envelope, Sealed, Signature, SignerId};
 use timber_verify::profiles::signer::workflow::CARRIED;
 use timber_verify::run::Dsse;
 
@@ -56,7 +56,7 @@ pub(super) fn read(bytes: &[u8], signer: &SignerId) -> Result<Envelope, String> 
     }
     let dsse: Dsse = serde_json::from_slice(bytes)
         .map_err(|e| format!("the record is not a DSSE envelope: {e}"))?;
-    opened(dsse, signer)
+    Ok(Envelope::of(opened(dsse, signer)?))
 }
 
 /// The envelope the bundle `bytes` holds, of `media_type`, its one
@@ -80,20 +80,20 @@ fn bundled(
         .map_err(|e| format!("the bundle's envelope is not a DSSE envelope: {e}"))?;
     let written =
         std::str::from_utf8(bytes).map_err(|e| format!("the bundle is not UTF-8: {e}"))?;
-    let mut envelope = opened(dsse, signer)?;
-    let held = envelope.signatures.len();
-    let [signature] = envelope.signatures.as_mut_slice() else {
+    let mut sealed = opened(dsse, signer)?;
+    let held = sealed.signatures.len();
+    let [signature] = sealed.signatures.as_mut_slice() else {
         return Err(format!(
             "the bundle's envelope holds {held} signatures, not one"
         ));
     };
     signature.material = Some(json!({ CARRIED: written }));
-    Ok(envelope)
+    Ok(Envelope::of(sealed))
 }
 
-/// The seams' envelope of `dsse`, each signature found under `signer`;
+/// What `dsse` holds, each signature found under `signer`;
 /// or why it is none, naming what is not base64.
-fn opened(dsse: Dsse, signer: &SignerId) -> Result<Envelope, String> {
+fn opened(dsse: Dsse, signer: &SignerId) -> Result<Sealed, String> {
     let payload = STANDARD
         .decode(&dsse.payload)
         .map_err(|e| format!("the envelope's payload is not base64: {e}"))?;
@@ -112,7 +112,7 @@ fn opened(dsse: Dsse, signer: &SignerId) -> Result<Envelope, String> {
             })
         })
         .collect::<Result<_, String>>()?;
-    Ok(Envelope {
+    Ok(Sealed {
         payload_type: dsse.payload_type,
         payload,
         signatures,
@@ -149,10 +149,12 @@ mod tests {
             prop::collection::vec(any::<u8>(), 0..48),
             prop::collection::vec(signature, 0..4),
         )
-            .prop_map(|(payload_type, payload, signatures)| Envelope {
-                payload_type,
-                payload,
-                signatures,
+            .prop_map(|(payload_type, payload, signatures)| {
+                Envelope::of(Sealed {
+                    payload_type,
+                    payload,
+                    signatures,
+                })
             })
     }
 

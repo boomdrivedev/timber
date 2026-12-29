@@ -72,6 +72,7 @@ impl Reported {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReportClaim {
     pub index: Digest,
+    #[serde(with = "timber_seams::envelope::text")]
     pub envelope: Envelope,
     pub report: Reported,
 }

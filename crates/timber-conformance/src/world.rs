@@ -754,7 +754,7 @@ impl FakeWorld {
                     }
                     StoreOp::Attach => Write::Attach {
                         subject: serde_json::from_value(read("subject")).ok()?,
-                        envelope: serde_json::from_value(read("attestation")).ok()?,
+                        envelope: given["attestation"].as_str()?.parse().ok()?,
                     },
                     StoreOp::Name => Write::Name {
                         name: serde_json::from_value(read("name")).ok()?,

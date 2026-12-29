@@ -265,9 +265,8 @@ fn nothing_of_the_key_leaves_it() {
     let file = fs::read_to_string(&path).unwrap();
     let secret = key.key_data().ed25519().unwrap().private.to_bytes();
     let envelope = sign(&host(&path)).unwrap();
-    let serialized = serde_json::to_vec(&envelope).unwrap();
     for bytes in [
-        &serialized,
+        envelope.written(),
         &envelope.payload,
         &envelope.sole().unwrap().sig,
     ] {

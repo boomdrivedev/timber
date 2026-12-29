@@ -13,7 +13,7 @@ use crate::catalogue::{self, Layout};
 use crate::domain::KeyLine;
 use crate::naming::{self, NamedRepository};
 use crate::{
-    canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName,
+    canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName, Envelope,
     InstallationName, Revision, SeamError, SeamResult, Source, Upstream, Version, Why,
     REPOSITORY_COMPONENT,
 };
@@ -620,74 +620,6 @@ impl PolicyLanding {
     }
 }
 
-/// A payload signed, in DSSE's shape: the payload's type, the payload,
-/// and the signatures over them
-/// (an-attestation-is-kept-only-beside-its-digest,
-/// timber-signs-only-what-its-own-party-observed). A claim of timber's
-/// form holds exactly one signature, its one signer's; an envelope
-/// carried from another party holds every signature it was made with, in
-/// the order made, each with its key id as written.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Envelope {
-    pub payload_type: String,
-    pub payload: Vec<u8>,
-    pub signatures: Vec<Signature>,
-}
-
-/// One signer's signature, as its signer profile makes and reads it: the
-/// identity it was found under, the key id as its maker wrote it, empty
-/// when the maker named none, the signature's bytes, and the material its
-/// profile verifies it by where the policy's listing alone does not hold
-/// it (10, 142).
-///
-/// A workflow identity's signature carries its certificate and the log's
-/// entry in `material`, as Sigstore's bundle writes its verification
-/// material. The core reads none of it: only the profile that made it
-/// does. A signature that carries none writes no `material`, so a host
-/// key's or a key service's envelope keeps the bytes and the digest it
-/// had before.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Signature {
-    pub signer: SignerId,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub keyid: String,
-    pub sig: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub material: Option<Value>,
-}
-
-impl Envelope {
-    /// `payload` of `payload_type` under `signature` alone: the form of
-    /// every claim timber signs.
-    pub fn signed(
-        payload_type: impl Into<String>,
-        payload: Vec<u8>,
-        signature: Signature,
-    ) -> Envelope {
-        Envelope {
-            payload_type: payload_type.into(),
-            payload,
-            signatures: vec![signature],
-        }
-    }
-
-    /// The one signature of an envelope that holds exactly one.
-    pub fn sole(&self) -> Option<&Signature> {
-        match self.signatures.as_slice() {
-            [one] => Some(one),
-            _ => None,
-        }
-    }
-
-    /// The envelope's own digest, by which a promotion names the one it
-    /// follows
-    /// (a-promotion-is-appended-only-after-its-predecessor-is-the-head):
-    /// the digest of its canonical JSON.
-    pub fn digest(&self) -> Digest {
-        Digest::of(&canonical(self))
-    }
-}
-
 /// A signer as a policy names it: its identity, what verifies it (a text
 /// its signer profile reads, a public key or a key's name), the kinds of
 /// claim, and for a verdict the checks, it may claim
@@ -815,7 +747,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::arbitrary;
+    use crate::{arbitrary, Sealed, Signature};
 
     fn claim(build: Option<&str>) -> Claim {
         Claim {
@@ -925,7 +857,7 @@ mod tests {
         }
 
         /// An envelope, timber's own or another party's carried as made,
-        /// reads back from its canonical JSON byte for byte with the same
+        /// reads back from its bytes, in either form, with the same
         /// digest, its signatures in order with their key ids and
         /// material, an empty key id and no material written as nothing;
         /// carried in a claim's body it reads back the same; and one
@@ -937,11 +869,11 @@ mod tests {
             envelope in arbitrary::envelope(),
             found in arbitrary::words(),
         ) {
-            let bytes = canonical(&envelope);
-            let back: Envelope = serde_json::from_slice(&bytes).unwrap();
+            let bytes = envelope.written();
+            let back = Envelope::read(bytes).unwrap();
             prop_assert_eq!(&back, &envelope);
             prop_assert_eq!(back.digest(), envelope.digest());
-            let written: Value = serde_json::from_slice(&bytes).unwrap();
+            let written: Value = serde_json::from_slice(bytes).unwrap();
             for (signature, written) in envelope.signatures.iter().zip(written["signatures"].as_array().unwrap()) {
                 prop_assert_eq!(written.get("keyid").is_none(), signature.keyid.is_empty());
                 prop_assert_eq!(written.get("material").is_none(), signature.material.is_none());
@@ -952,11 +884,11 @@ mod tests {
             }
             let carrier = Claim {
                 kind: ClaimKind::Carried,
-                body: json!({"found": found, "envelope": envelope}),
+                body: json!({"found": found, "envelope": envelope.to_string()}),
                 ..claim(Some("b7e1"))
             };
             let carried = Claim::from_envelope(&sealed(&carrier, "host")).unwrap();
-            let found: Envelope = serde_json::from_value(carried.body["envelope"].clone()).unwrap();
+            let found: Envelope = carried.body["envelope"].as_str().unwrap().parse().unwrap();
             prop_assert_eq!(found.digest(), envelope.digest());
             prop_assert_eq!(found, envelope);
         }
@@ -1395,7 +1327,7 @@ mod tests {
             "policy_landing" => include_str!("../tests/signed_before/policy_landing.json"),
             other => panic!("no envelope of {other}"),
         };
-        let envelope: Envelope = serde_json::from_str(held).unwrap();
+        let envelope = Envelope::read(held.as_bytes()).unwrap();
         Claim::from_envelope(&envelope).unwrap_or_else(|| panic!("{name} is no claim"))
     }
 
@@ -1403,9 +1335,14 @@ mod tests {
     const BUILT: &str = "b7e1c0d2";
 
     /// Another party's verdict of `check`, as the envelopes signed before
-    /// carry it.
+    /// carry it, an object of the form of before.
+    fn carried_verdict(check: &str, passed: bool) -> Value {
+        serde_json::from_slice(their_verdict(check, passed).written()).unwrap()
+    }
+
+    /// Another party's verdict of `check` in an envelope of the form of before.
     fn their_verdict(check: &str, passed: bool) -> Envelope {
-        Envelope {
+        Envelope::before(Sealed {
             payload_type: IN_TOTO.into(),
             payload: format!(r#"{{"their":"{check}","run":{passed}}}"#).into_bytes(),
             signatures: vec![signature(
@@ -1413,7 +1350,7 @@ mod tests {
                 "SHA256:runner",
                 &(0..64).collect::<Vec<u8>>(),
             )],
-        }
+        })
     }
 
     /// Each kind signed before reads as its kind, about its digest, at its
@@ -1550,7 +1487,7 @@ mod tests {
                 "build": BUILT,
                 "outcome": if passed { "pass" } else { "fail" },
                 "signer": "runner",
-                "envelope": their_verdict(check, passed),
+                "envelope": carried_verdict(check, passed),
             })
         };
         for (name, body) in [
@@ -1582,7 +1519,7 @@ mod tests {
                 "carried",
                 json!({
                     "found": "origin refs/runs/box:c0ffee",
-                    "envelope": their_verdict("test", true),
+                    "envelope": carried_verdict("test", true),
                 }),
             ),
             (
@@ -1772,9 +1709,13 @@ mod tests {
 
     #[test]
     fn a_signature_with_no_material_is_written_as_before() {
-        let e = Envelope::signed("t", b"p".to_vec(), signature("host", "", &[1, 2]));
+        let e = Envelope::before(Sealed {
+            payload_type: "t".into(),
+            payload: b"p".to_vec(),
+            signatures: vec![signature("host", "", &[1, 2])],
+        });
         assert_eq!(
-            String::from_utf8(canonical(&e)).unwrap(),
+            std::str::from_utf8(e.written()).unwrap(),
             r#"{"payload_type":"t","payload":[112],"signatures":[{"signer":"host","sig":[1,2]}]}"#
         );
     }
@@ -1782,32 +1723,23 @@ mod tests {
     #[test]
     fn an_envelope_in_another_form_answers_no_claim() {
         let c = claim(None);
-        let other_type = Envelope {
-            payload_type: "application/vnd.their-own+json".into(),
-            ..sealed(&c, "landing")
-        };
+        let other_type = sealed(&c, "landing")
+            .changed(|held| held.payload_type = "application/vnd.their-own+json".into());
         assert_eq!(Claim::from_envelope(&other_type), None);
 
         let mut statement: Value = serde_json::from_slice(&c.payload()).unwrap();
         statement["predicateType"] = json!("https://example.org/their-run/v1");
-        let other_predicate = Envelope {
-            payload: serde_json::to_vec(&statement).unwrap(),
-            ..sealed(&c, "landing")
-        };
+        let holding =
+            |payload: Vec<u8>| sealed(&c, "landing").changed(|held| held.payload = payload);
+        let other_predicate = holding(serde_json::to_vec(&statement).unwrap());
         assert_eq!(Claim::from_envelope(&other_predicate), None);
 
         statement["predicateType"] = json!(ClaimKind::Verdict.predicate_type());
         statement["subject"] = json!([{"digest": {"sha256": c.subject.hex()}}, {"digest": {"sha256": c.subject.hex()}}]);
-        let two_subjects = Envelope {
-            payload: serde_json::to_vec(&statement).unwrap(),
-            ..sealed(&c, "landing")
-        };
+        let two_subjects = holding(serde_json::to_vec(&statement).unwrap());
         assert_eq!(Claim::from_envelope(&two_subjects), None);
 
-        let not_json = Envelope {
-            payload: b"not a statement".to_vec(),
-            ..sealed(&c, "landing")
-        };
+        let not_json = holding(b"not a statement".to_vec());
         assert_eq!(Claim::from_envelope(&not_json), None);
     }
 }

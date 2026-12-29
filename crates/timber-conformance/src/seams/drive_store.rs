@@ -39,7 +39,7 @@
 //! each-store-writes-its-signed-head-into-the-ledger).
 
 use timber_seams::{
-    canonical, Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
+    Act, ActRefused, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check, ClaimKind,
     ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldReport, InstallationAddress,
     InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel, PolicyClaim,
     PolicyInstallation, PromotionPolicy, Publish, Read, Record, RepositoryName, Revision, Seam,
@@ -1300,8 +1300,8 @@ fn a_publishs_link_read_back(rig: &dyn DriveStoreRig) {
         .as_ref()
         .expect("0.2.0 was answered with no link");
     assert_eq!(
-        canonical(back),
-        canonical(&its_link),
+        back.written(),
+        its_link.written(),
         "0.2.0's link was not answered byte for byte"
     );
     assert_eq!(
@@ -1371,8 +1371,8 @@ fn a_signed_policy_recorded_twice(rig: &dyn DriveStoreRig) {
         "a signed policy recorded twice is not held once as made"
     );
     assert_eq!(
-        canonical(&held.signed[0].envelope),
-        canonical(&made.envelope),
+        held.signed[0].envelope.written(),
+        made.envelope.written(),
         "the signed policy's envelope is not held byte for byte"
     );
 }

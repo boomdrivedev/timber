@@ -31,9 +31,8 @@ use std::time::UNIX_EPOCH;
 
 use serde::Deserialize;
 use timber_seams::{
-    cache_name, canonical, utc, utc_seconds, BuildId, Digest, Ecosystem, EcosystemName, Envelope,
-    Held, Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Version, Why,
-    CACHE,
+    cache_name, utc, utc_seconds, BuildId, Digest, Ecosystem, EcosystemName, Envelope, Held,
+    Manifest, Name, Pushed, Put, Seam, SeamError, SeamResult, Source, Store, Version, Why, CACHE,
 };
 
 mod blobs;
@@ -343,8 +342,8 @@ impl Layout {
     ) -> SeamResult<Put> {
         let marker = self.opened()?;
         self.blob_size(subject)?;
-        let bytes = canonical(attestation);
-        let digest = self.write_blob(&bytes)?.digest;
+        let bytes = attestation.written();
+        let digest = self.write_blob(bytes)?.digest;
         let held_already = self.change_index(&marker, |index| {
             let held = index.attestations(subject).any(|d| d.digest == digest);
             if !held {
@@ -413,7 +412,7 @@ impl Store for Layout {
             .filter(|entry| answered.insert(entry.digest.clone()))
             .map(|entry| {
                 let bytes = self.read_blob(&entry.digest)?;
-                serde_json::from_slice(&bytes).map_err(|e| {
+                Envelope::read(&bytes).map_err(|e| {
                     SeamError::unreadable(
                         &self.source,
                         path_text(&self.blob_path(&entry.digest)),
@@ -968,6 +967,24 @@ pub(super) mod tests {
             assert_eq!(fs::read(layout.index_path()).unwrap(), before);
             assert_eq!(layout.claims_of(&subject), Ok(vec![claim("it passed")]));
         }
+    }
+
+    /// An envelope in either form is held under the digest of its own bytes
+    /// and answered in them.
+    #[test]
+    fn envelope_of_either_form_is_held_in_the_bytes_it_was_written_in() {
+        let (_dir, layout) = fresh();
+        let subject = layout
+            .put_artifact(&Manifest::Index(site_index(&layout)))
+            .unwrap()
+            .digest;
+        let held = (*claim("it passed")).clone();
+        let forms = [Envelope::before(held.clone()), Envelope::dsse(held)];
+        for envelope in &forms {
+            let put = layout.attach(&subject, envelope).unwrap();
+            assert_eq!((put.digest, put.held_already), (envelope.digest(), false));
+        }
+        assert_eq!(layout.claims_of(&subject), Ok(forms.to_vec()));
     }
 
     /// An attestation's entry is read by the set of its own media type.

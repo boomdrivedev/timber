@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn names_own_facts_read_as_without_them() {
         let held = include_str!("../tests/signed_before/promotion.json");
-        let before = Claim::from_envelope(&serde_json::from_str(held).unwrap()).unwrap();
+        let before = Claim::from_envelope(&Envelope::read(held.as_bytes()).unwrap()).unwrap();
         assert_eq!(before.names(), NamedRepository::NotSaid);
         let named = before.clone().naming(&shop(), None);
         assert_eq!(
@@ -406,12 +406,12 @@ mod tests {
             Promotion::of(&before)
         );
         let held = include_str!("../tests/signed_before/fetch.json");
-        let before = Claim::from_envelope(&serde_json::from_str(held).unwrap()).unwrap();
+        let before = Claim::from_envelope(&Envelope::read(held.as_bytes()).unwrap()).unwrap();
         let named = back(&before.clone().naming(&Origin::NONE, None)).unwrap();
         assert_eq!(FetchBody::of(&named), FetchBody::of(&before));
         assert_eq!(named.revision, Revision::new(""));
         let held = include_str!("../tests/signed_before/policy_change.json");
-        let before = Claim::from_envelope(&serde_json::from_str(held).unwrap()).unwrap();
+        let before = Claim::from_envelope(&Envelope::read(held.as_bytes()).unwrap()).unwrap();
         let named = back(&before.clone().naming(&shop(), None)).unwrap();
         assert_eq!(PolicyChange::of(&named), PolicyChange::of(&before));
     }
@@ -479,7 +479,7 @@ mod tests {
                 "provenance_notes" => include_str!("../tests/signed_before/provenance_notes.json"),
                 _ => include_str!("../tests/signed_before/link.json"),
             };
-            let before = Claim::from_envelope(&serde_json::from_str(held).unwrap()).unwrap();
+            let before = Claim::from_envelope(&Envelope::read(held.as_bytes()).unwrap()).unwrap();
             let named = before.clone().naming(&shop(), Some(&web()));
             assert_eq!(predicate_type(&named), before.kind.predicate_type());
             let read = back(&named).unwrap();

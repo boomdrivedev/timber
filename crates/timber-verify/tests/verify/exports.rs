@@ -20,8 +20,8 @@ use serde_json::{json, Value};
 use ssh_key::rand_core::{OsRng, RngCore};
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 use timber_seams::{
-    canonical, Address, Branch, Claim, ClaimKind, ComponentName, Digest, Envelope, Origin,
-    Revision, Signature, SignerId, IN_TOTO,
+    Address, Branch, Claim, ClaimKind, ComponentName, Digest, Envelope, Origin, Revision,
+    Signature, SignerId, IN_TOTO,
 };
 use timber_verify::events::{self as store, v1, v2};
 use timber_verify::export::{chain_of, Document, Event, HEADS_DOMAIN};
@@ -221,7 +221,7 @@ fn promoted_in(of: &str, number: u64, index: &Digest, envelope: &Envelope) -> Ev
             channel: v1::Channel("stable".into()),
             component: v1::Component("lib".into()),
             digest: v1::Digest(envelope.digest().to_string()),
-            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            envelope: v1::Envelope(envelope.to_string()),
             index: v1::Digest(index.to_string()),
             predecessor: None,
             repository: v1::Repository(of.into()),
@@ -238,7 +238,7 @@ fn reported(number: u64, index: &Digest, envelope: &Envelope) -> Event {
             channel: v1::Channel("stable".into()),
             component: v1::Component("lib".into()),
             digest: v1::Digest(envelope.digest().to_string()),
-            envelope: v1::Envelope(STANDARD.encode(canonical(envelope))),
+            envelope: v1::Envelope(envelope.to_string()),
             index: v1::Digest(index.to_string()),
             installation: v1::Installation("production".into()),
             repository: v1::Repository("acme/app".into()),

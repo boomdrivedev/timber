@@ -251,18 +251,25 @@ pub(crate) fn signature() -> impl Strategy<Value = Signature> {
 }
 
 /// An envelope of timber's payload type or another's, holding any bytes
-/// and any number of signatures up to three.
+/// and any number of signatures up to three, in either form.
 pub(crate) fn envelope() -> impl Strategy<Value = Envelope> {
     let payload_type = prop_oneof![Just(IN_TOTO.to_string()), words()];
     (
         payload_type,
         prop::collection::vec(any::<u8>(), 0..12),
         prop::collection::vec(signature(), 0..3),
+        any::<bool>(),
     )
-        .prop_map(|(payload_type, payload, signatures)| Envelope {
-            payload_type,
-            payload,
-            signatures,
+        .prop_map(|(payload_type, payload, signatures, dsse)| {
+            let held = Sealed {
+                payload_type,
+                payload,
+                signatures,
+            };
+            match dsse {
+                true => Envelope::dsse(held),
+                false => Envelope::before(held),
+            }
         })
 }
 

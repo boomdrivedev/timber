@@ -6,8 +6,7 @@ use serde_json::json;
 use timber_core::{copy, End, Published};
 use timber_fakes::FakeStore;
 use timber_seams::{
-    canonical, Claim, ClaimKind, Digest, Envelope, Held, Manifest, Name, Seam, Signer, Source,
-    Store,
+    Claim, ClaimKind, Digest, Envelope, Held, Manifest, Name, Seam, Signer, Source, Store,
 };
 
 use crate::core::publish::{one, passing};
@@ -117,8 +116,8 @@ fn a_version_copied_with_its_claims(world: &FakeWorld) {
         );
         assert!(!held.is_empty(), "the source holds no claim on {digest}");
         assert_eq!(
-            carried.iter().map(canonical).collect::<Vec<_>>(),
-            held.iter().map(canonical).collect::<Vec<_>>(),
+            carried.iter().map(Envelope::written).collect::<Vec<_>>(),
+            held.iter().map(Envelope::written).collect::<Vec<_>>(),
             "the claims on {digest} were not carried byte for byte"
         );
     }

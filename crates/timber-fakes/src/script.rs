@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use serde::Serialize;
 use serde_json::Value;
+use timber_seams::envelope::text::Texts;
 use timber_seams::{Seam, SeamError, SeamResult, Source, Why};
 
 /// The profile name every fake answers as.
@@ -132,6 +133,12 @@ impl<Op: Copy + PartialEq> Script<Op> {
         }
     }
 }
+
+/// An answer that is an envelope or a list of them, which a call records by
+/// the envelopes' own bytes.
+#[derive(Serialize)]
+#[serde(bound = "")]
+pub(crate) struct InText<T: Texts>(#[serde(with = "timber_seams::envelope::text")] pub T);
 
 /// A fake: its seam's state and its script, shared by every clone, so a
 /// test keeps one handle and binds another.

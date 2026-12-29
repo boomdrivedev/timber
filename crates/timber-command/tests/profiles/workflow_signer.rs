@@ -371,9 +371,11 @@ fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words_on_t
 #[test]
 fn an_entry_the_log_does_not_hold_is_refused() {
     let stand_in = StandIn::start();
-    let mut envelope = signed_then_stopped(&stand_in);
-    let material = envelope.signatures[0].material.as_mut().unwrap();
-    material["tlogEntries"][0]["inclusionProof"]["rootHash"] = json!(STANDARD.encode([0u8; 32]));
+    let envelope = signed_then_stopped(&stand_in).changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        material["tlogEntries"][0]["inclusionProof"]["rootHash"] =
+            json!(STANDARD.encode([0u8; 32]));
+    });
     let (checked, said) =
         refused(bound(&stand_in).verify(&envelope, &[main_listed()], SignedAs::Claim));
     assert_eq!(checked, [main()]);
@@ -386,8 +388,8 @@ fn an_entry_the_log_does_not_hold_is_refused() {
 #[test]
 fn the_name_the_envelope_gives_decides_nothing() {
     let stand_in = StandIn::start();
-    let mut envelope = signed_then_stopped(&stand_in);
-    envelope.signatures[0].signer = SignerId::new("desk");
+    let envelope = signed_then_stopped(&stand_in)
+        .changed(|held| held.signatures[0].signer = SignerId::new("desk"));
     let desk = listed(
         "desk",
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl desk",
