@@ -3377,24 +3377,28 @@ fn names_missing_from_a_layouts_claims_count_by_the_drives_records() {
         Fault::Unreadable("the drive did not answer".into()),
         Times::UntilHealed,
     );
-    let located = published_by(&fakes.store, "app");
-    counted_by(signs, &fakes.store, &located, "main");
-    let required = files_given(&fakes, &located, vec![main_workflow()]);
-    let on_index = fakes.store.claims_of(&located.index).unwrap();
-    let answer = judge(
+    let index = published_by(&fakes.store, "app").index;
+    let policy = signed_on(
+        &before,
+        (&index, ClaimKind::LayoutPolicy),
+        None,
+        layout_policy_body(&[promotion()]),
+        HOST,
+    );
+    let answer = policy_for(
         &fakes.seams(),
-        (&governed(), Some(&released())),
-        (&required, &provenance().signers),
-        &located,
-        &on_index,
-        &own_claims(&fakes, &located),
-        &Publisher::of(&fakes.seams(), &located.index),
+        None,
+        &trusts(&[HOST]),
+        &index,
+        &[policy],
+        &Publisher::of(&fakes.seams(), &index),
     );
-    let unread = matches!(
-        &answer,
-        Err(SeamError::Unreadable(_)) | Ok(Err(SeamError::Unreadable(_)))
-    );
-    assert!(unread, "{answer:?}");
+    match answer {
+        Err(SeamError::Unreadable(not)) => {
+            assert_eq!(not.said.as_deref(), Some("the drive did not answer"));
+        }
+        other => panic!("answered {other:?}, not unreadable"),
+    }
 }
 
 // Requirement: A fetch says that it has no repository
