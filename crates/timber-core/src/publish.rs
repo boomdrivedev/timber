@@ -1289,7 +1289,8 @@ impl<'a> Run<'a> {
     /// The publish's link to its landing, about `index`, made for
     /// `revision`, the revision the version was claimed at, and naming the
     /// digest of each verdict of `read`, those that it takes for the landed
-    /// revision, every one in its order, none where it recorded none; and
+    /// revision, every one of this repository in its order, none where there is
+    /// none; and
     /// its answer (every-publish-signs-a-link-to-its-landing,
     /// every-claim-names-its-revision-and-its-build). A link the index
     /// carries already, of the ask's signer alone and the same body, is
@@ -1306,10 +1307,16 @@ impl<'a> Run<'a> {
         revision: &Revision,
         read: &Read,
     ) -> SeamResult<(Envelope, Attached)> {
+        let mut verdicts = Vec::new();
+        for verdict in &read.verdicts {
+            if self.listed.misnamed(verdict)?.is_none() {
+                verdicts.push(verdict.envelope.digest());
+            }
+        }
         let link = Link {
             index: index.clone(),
             revision: revision.clone(),
-            verdicts: read.verdicts.iter().map(|v| v.envelope.digest()).collect(),
+            verdicts,
         };
         let seams = self.seams;
         let attached = |envelope: Digest| Attached {

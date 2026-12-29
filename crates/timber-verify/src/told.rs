@@ -592,15 +592,28 @@ impl Recorded<'_> {
 
     /// Why its signed statement counts for nothing in `repository` by what it
     /// names ([`names::of_result`]); none where it is for that one, and for an
-    /// envelope that states no run, which counts for nothing anywhere.
+    /// envelope that states no run, which counts for nothing anywhere. A pass
+    /// of another commit is asked of its replays too: where each is of another
+    /// repository, the first one's answer is the pass's.
     pub fn misnamed(
         &self,
         repository: &dyn Repository,
     ) -> SeamResult<Option<timber_seams::MisnamedClaim>> {
-        match Run::read(self.envelope) {
-            Ok(run) => names::of_result(self.envelope, &run, repository),
+        let of = |envelope: &Envelope| match Run::read(envelope) {
+            Ok(run) => names::of_result(envelope, &run, repository),
             Err(_) => Ok(None),
+        };
+        if let Some(why) = of(self.envelope)? {
+            return Ok(Some(why));
         }
+        let mut first = None;
+        for replay in self.replays {
+            match of(&replay.envelope)? {
+                None => return Ok(None),
+                Some(why) => first = first.or(Some(why)),
+            }
+        }
+        Ok(first)
     }
 
     /// Whether the result is the landing's own, or one of `signers` that may

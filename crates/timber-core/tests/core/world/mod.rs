@@ -867,6 +867,39 @@ fn verdicts_for(
         .collect()
 }
 
+/// A pass of `check` on `build` at `revision` that `signer` signed for the
+/// repository at `address`.
+pub fn passed_at(
+    address: &str,
+    revision: &Revision,
+    (check, build): (&str, &BuildId),
+    signer: &str,
+) -> Verdict {
+    let address = timber_seams::Address::parse(address);
+    let passed = [(check, Outcome::Pass)];
+    verdicts_for(address.as_ref(), revision, &passed, build, signer).remove(0)
+}
+
+/// That `signer` answered `check` on `build` at `revision` from an earlier
+/// pass, for the repository at `address`.
+pub fn replayed_at(
+    address: &str,
+    revision: &Revision,
+    (check, build): (&str, &BuildId),
+    signer: &str,
+) -> timber_seams::Replay {
+    let replayed = json!({
+        "check": check, "key": build, "outcome": Outcome::Pass, "replayed": true,
+    });
+    let run = run(revision.as_str(), "x86_64-linux", &[replayed]);
+    let run = form::run_for(timber_seams::Address::parse(address).as_ref(), run);
+    timber_seams::Replay {
+        signer: SignerId::new(signer),
+        envelope: signed_by(signer, serde_json::to_vec(&run).unwrap()),
+        found: format!("the fake landing's record of {check} on {build}"),
+    }
+}
+
 /// The version a published answer names, and its index.
 pub fn version_of(published: &Published) -> (&Version, &Digest) {
     match published {

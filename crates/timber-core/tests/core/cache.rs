@@ -477,6 +477,48 @@ fn a_sync_of_an_older_sluices_landing_says_why_it_has_no_entry() {
     assert_eq!((answer.entries.len(), answer.lacking), (1, None));
 }
 
+// Requirement: Each reader of a signed result asks its repository
+
+/// Where the landing names no result, a sync takes no build from one that it
+/// recorded for another repository, nor from a pass of another commit that
+/// only another repository's run answers with.
+#[test]
+fn a_sync_takes_no_build_of_another_repositorys_result() {
+    let fakes = landed_with(
+        &[("b7e1", Outcome::Pass)],
+        &["b7e1", "d5f6", "c3a9", "e2b8"],
+    );
+    let earlier = Revision::new("0a1b2c3");
+    let pass = |address: &str, at: &Revision, build: &str| {
+        world::passed_at(address, at, ("test", &BuildId::new(build)), "landing")
+    };
+    let answered = |address: &str, build: &str| {
+        let of = BuildId::new(build);
+        let replay = world::replayed_at(address, &landed(), ("test", &of), "landing");
+        Verdict {
+            replays: vec![replay],
+            ..pass(world::APP, &earlier, build)
+        }
+    };
+    let foreign = pass(world::SITE, &landed(), "d5f6");
+    let (by_site, by_app) = (answered(world::SITE, "c3a9"), answered(world::APP, "e2b8"));
+    for verdict in [foreign, by_site, by_app] {
+        fakes.landing.verdict(&landed(), verdict);
+    }
+
+    let answer = synced(&fakes);
+    let builds: Vec<&str> = answer.entries.iter().map(|(b, _)| b.as_str()).collect();
+    assert_eq!(builds, ["b7e1", "e2b8"]);
+    assert!(answer.entries.iter().all(|(_, e)| e.is_ok()), "{answer:?}");
+    assert_eq!(answer.not_taken.len(), 2, "{answer:?}");
+    for (check, not) in &answer.not_taken {
+        assert_eq!(*check, Check::new("test"));
+        for address in [world::APP, world::SITE] {
+            assert!(not.to_string().contains(address), "{not}");
+        }
+    }
+}
+
 // Requirement: A computer's pass gives the digests of the files a publish
 // takes
 

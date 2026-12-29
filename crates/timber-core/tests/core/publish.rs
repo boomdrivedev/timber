@@ -1908,6 +1908,68 @@ fn links(world: &World, published: &Published) -> Vec<(Envelope, Link)> {
         .collect()
 }
 
+// Requirement: Each reader of a signed result asks its repository
+
+/// A task's pass that another repository's run made, and a pass of another
+/// commit that only another repository's run answers with, publish nothing;
+/// beside passes of this repository they are in no build record and no link.
+#[test]
+fn a_result_of_another_repository_publishes_nothing_and_is_carried_nowhere() {
+    let world = World::new();
+    let checks = LIB.map(|o| Check::new(format!("{o}:make"))).to_vec();
+    let signers = [world::verdicts_by(world::MAKER, checks)];
+    world.fakes.policy.signers(&signers);
+    world.pushed(&LIB);
+    let earlier = Revision::new("0a1b2c3");
+    let mut foreign = Vec::new();
+    for replayed in [false, true] {
+        for output in LIB {
+            let (task, build) = (
+                format!("{output}:make"),
+                world::build_of(output, &world.head),
+            );
+            let of = (task.as_str(), &build);
+            foreign.push(if replayed {
+                let replay = world::replayed_at(world::SITE, &world.head, of, world::MAKER);
+                let mut pass = world::passed_at(world::APP, &earlier, of, world::MAKER);
+                pass.replays = vec![replay];
+                pass
+            } else {
+                world::passed_at(world::SITE, &world.head, of, world::MAKER)
+            });
+        }
+    }
+    for verdict in &foreign {
+        world.fakes.landing.verdict(&world.head, verdict.clone());
+    }
+    let not = refused(world.publish_one(&world.ask_for("lib")));
+    let said = SeamError::Refused(not).to_string();
+    for address in [world::APP, world::SITE] {
+        assert!(said.contains(address), "{said}");
+    }
+
+    let own = world.tasks_passed(&LIB);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, own) in artifacts.iter().zip(&own) {
+        let claims = world.fakes.store.claims_of(&artifact.digest).unwrap();
+        let mut records = claims
+            .iter()
+            .filter_map(Claim::from_envelope)
+            .filter_map(|claim| timber_core::Provenance::of(&claim));
+        let carried = records.next().expect("a build record").carried;
+        let carried: Vec<_> = carried.into_iter().map(|c| c.envelope).collect();
+        assert_eq!(carried, std::slice::from_ref(&own.envelope));
+    }
+    let [(_, link)] = &links(&world, &published)[..] else {
+        panic!("one link")
+    };
+    let own: Vec<Digest> = own.iter().map(|v| v.envelope.digest()).collect();
+    assert_eq!(link.verdicts, own);
+}
+
 /// The link `published` answers.
 fn answered_link(published: &Published) -> &Attached {
     match published {

@@ -301,13 +301,27 @@ read for.
 A publish, a build record that carries a result, each check of a move, a
 layout, `timber verify`, the check of a proof, and a push and a sync of cache
 entries SHALL each hold a result to its repository, and a replay and the result
-that it stands for alike. A prune, which counts no result, SHALL keep what each
+that it stands for alike. Each SHALL ask it of a result that the landing's
+commit names, and of one that the landing recorded where no landing names any.
+A sync SHALL answer a result that it does not take beside its entries, with
+why; and no build record and no link SHALL name one of another repository. A
+prune, which counts no result, SHALL keep what each
 result names whatever its repository.
 
 #### Scenario: A push of another repository's result
 
 - **WHEN** the landing in `acme/shop` names a signed result whose `repository` is `https://github.com/acme/site`, and a push runs after it
 - **THEN** the push is refused naming both addresses, and writes no entry
+
+#### Scenario: A sync of a landing that names no result
+
+- **WHEN** no landing names a result, and the landing in `acme/shop` recorded a pass of `https://github.com/acme/shop` on one build and one of `https://github.com/acme/site` on another
+- **THEN** a sync renders the first build's entry alone, and answers the second result as not taken, naming both addresses
+
+#### Scenario: A replay by another repository's run
+
+- **WHEN** a pass of another commit is answered only by a replay whose run names another repository
+- **THEN** a sync, a push and a publish take no build from that pass, and each says which repository the replay names
 
 ### Requirement: Another builder's claim is held to no name
 
