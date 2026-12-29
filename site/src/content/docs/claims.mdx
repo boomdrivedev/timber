@@ -90,7 +90,8 @@ for another repository or another component counts for nothing.
 |---|---|---|
 | `provenance` | the `uri` of the entry `source` of `resolvedDependencies` | `component` in `externalParameters` |
 | `link` | the `uri` of the entry `source` of `materials` | `component` in that entry's `annotations` |
-| `test` | the `uri` of the entry `source` of `configuration` | `component` in that entry's `annotations` |
+| `test` | the `uri` of the entry `source` of `configuration`, and `repository` in the `annotations` of the entry `executor` | `component` in the `annotations` of `source` |
+| a run of the merge queue's checks | `repository` in the `annotations` of the entry `executor` of `configuration` | none: a run is of the whole repository |
 | `rebuild` | `repository` in the member `https://timber.dev/rebuild/v1` | `component` in that member |
 | `promotion`, `report`, `layout_policy` | `repository` | `component` |
 | `policy_change`, `policy_landing` | `repository` | none: a policy is the whole repository's |
@@ -100,7 +101,8 @@ A repository is named by its address, as in `https://github.com/acme/shop`. The
 `uri` of a `source` is that address after `git+`, then `@` and the branch that
 versions land on. A repository with no remote has no address, and its claims say
 so: `repository` is `null`, or the `source` has no `uri` and its `annotations`
-hold `"repository": null`. A repository that declares no component has one,
+hold `"repository": null`. Two addresses are compared without case. A repository
+that declares no component has one,
 named `repository`.
 
 ## The kinds
@@ -312,9 +314,10 @@ Its subject carries the name `index`.
 
 A test's result follows in-toto's
 [Test Result](https://github.com/in-toto/attestation/blob/main/spec/predicates/test-result.md).
-The one entry of `configuration` names the repository and the commit. Its
+The entry `source` of `configuration` names the repository and the commit. Its
 `annotations` name the component, the build, the suite and the installation. The
-last three are each left out where there is none:
+last three are each left out where there is none. The entry `executor` names the
+repository's address again, where each result in this type has it:
 
 ```json
 {
@@ -330,6 +333,10 @@ last three are each left out where there is none:
         "suite": "e2e",
         "installation": "staging"
       }
+    },
+    {
+      "name": "executor",
+      "annotations": { "repository": "https://github.com/acme/shop" }
     }
   ]
 }
@@ -352,7 +359,8 @@ no `@` is a file that the check before it made.
       "annotations": {
         "system": "linux-x64",
         "confined": false,
-        "at": "2025-12-24T01:55:00Z"
+        "at": "2025-12-24T01:55:00Z",
+        "repository": "https://github.com/acme/shop"
       }
     }
   ],
@@ -361,7 +369,10 @@ no `@` is a file that the check before it made.
 }
 ```
 
-`combination` is the commit that the run is for. The run says nothing of the push
+`combination` is the commit that the run is for. `repository` is the address of
+its repository, `null` where it has none, and never left out. timber counts no
+run that names another repository or leaves it out, and one that says `null`
+counts only in a repository with no address. The run says nothing of the push
 of its files, which comes after it is signed. A check that the run answered from
 an earlier one has `"replayed": true` in its subject's `annotations` and is in
 neither list: the earlier run's record holds its outcome.

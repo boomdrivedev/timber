@@ -694,7 +694,8 @@ Two steps are left to the deploy tool, since timber sees only the proof:
 
 #### An example
 
-At its simplest a proof has one file, one build record and one move. Here
+At its simplest a proof has one file, one build record and one move. The build
+record carries the result of the check that the file passed. Here
 `acme/shop` published `1.0.0` of its component `shop`, and its channel `beta`
 moved to it. The proof is opened for reading: each base64 text, each payload
 and each signature stands as what it holds. A program reads
@@ -745,6 +746,7 @@ the same in each, `reader`, and its policy is
 | `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: `1.1.0` runs, and a person moved the channel back to `1.0.0` | `not_checked` |
 | `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it | `refused` |
 | `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` | `refused` |
+| `another-repositorys-result` | <a href="/examples/version-proof/cases/another-repositorys-result.json" download>`another-repositorys-result.json`</a> | the right key signed the result that the build record carries, for `acme/site` | `refused` |
 | `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file | `refused` |
 | `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under | `refused` |
 | `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and `1.1.0` runs, where the moves do not begin | `refused` |
@@ -774,7 +776,8 @@ the statement's `predicate`:
 | a move, `https://timber.dev/claim/promotion/v1` | `repository` | `component` |
 | a build record, and the notes', `https://slsa.dev/provenance/v1` | `buildDefinition.resolvedDependencies`, at `uri` of the entry named `source` | `buildDefinition.externalParameters.component` |
 | the link, `https://in-toto.io/attestation/link/v0.3` | `materials`, at `uri` of the entry named `source` | `annotations.component` of that entry |
-| a test, `https://in-toto.io/attestation/test-result/v0.1` | `configuration`, at `uri` of the entry named `source` | `annotations.component` of that entry |
+| a test, `https://in-toto.io/attestation/test-result/v0.1` | `configuration`, at `uri` of the entry named `source`, and at `annotations.repository` of the one named `executor` | `annotations.component` of `source` |
+| a result that a build record carries, `https://in-toto.io/attestation/test-result/v0.1` | `configuration`, at `annotations.repository` of the entry named `executor` | none: a run is of the whole repository |
 
 An entry keeps the bytes that it was written in, and `predecessor` names a move
 by the SHA-256 of them.
@@ -783,9 +786,10 @@ The index has its own names, `dev.timber.…` and `application/vnd.timber.…`. 
 UTC, as a move's `at` is.
 
 A repository with no address on a forge says so with `null`: at `repository` in a
-move, and at `annotations.repository` of the entry `source`, which then has no
-`uri`, in the others. That is not the same as a record that says nothing: a move,
-a build record of timber's or a link that names no repository counts for nothing.
+move and in a carried result, and at `annotations.repository` of the entry
+`source`, which then has no `uri`, in the others. That is not the same as a
+record that says nothing: a move, a build record of timber's, a link or a carried
+result that names no repository counts for nothing.
 
 #### What a proof cannot show
 
