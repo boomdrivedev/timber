@@ -55,23 +55,6 @@
         "type": "github"
       }
     },
-    "ledger-schemas": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1798398901,
-        "narHash": "sha256-iggD2xROmJlIad5aRvqPmFha4nhyO9lUL5ZHVV02zw8=",
-        "owner": "boomdrivedev",
-        "repo": "schemas",
-        "rev": "798835a0f216e0868badea45c47f75fe9b0fc399",
-        "type": "github"
-      },
-      "original": {
-        "owner": "boomdrivedev",
-        "repo": "schemas",
-        "rev": "798835a0f216e0868badea45c47f75fe9b0fc399",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1793726008,
@@ -128,7 +111,6 @@
       "inputs": {
         "dash0-cli": "dash0-cli",
         "devenv": "devenv",
-        "ledger-schemas": "ledger-schemas",
         "nixpkgs": "nixpkgs_2",
         "schemas": "schemas",
         "treefmt-nix": "treefmt-nix"
@@ -137,17 +119,17 @@
     "schemas": {
       "flake": false,
       "locked": {
-        "lastModified": 1797294797,
-        "narHash": "sha256-PiMe3qIVmpGRMlaVI6URt8DMdRwYzXAiHMlqhIQaQNQ=",
+        "lastModified": 1798565505,
+        "narHash": "sha256-y4iQCLtTwSQt20yfRGy/+W59IRusbngn40axmHeEQVs=",
         "owner": "boomdrivedev",
         "repo": "schemas",
-        "rev": "24b8acb5260d2cf1b58c520474f6976efd4f6529",
+        "rev": "d326e9eb8389e8da3bd0325f81b41a04ee493306",
         "type": "github"
       },
       "original": {
         "owner": "boomdrivedev",
         "repo": "schemas",
-        "rev": "24b8acb5260d2cf1b58c520474f6976efd4f6529",
+        "rev": "d326e9eb8389e8da3bd0325f81b41a04ee493306",
         "type": "github"
       }
     },
