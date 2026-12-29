@@ -270,7 +270,7 @@ SHALL be the job's own token, read from the job's variable of the
 credential's name and not through SecretSpec, with no fingerprint. With
 none there, or outside a job, apply SHALL answer unreadable naming the
 credential and that GitHub gives it to a job
-(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@6911c2c07610`).
 
 #### Scenario: A release in a job
 

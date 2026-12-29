@@ -845,7 +845,7 @@ version's index the file of each output that the settings name. Where the
 index holds none, apply SHALL answer absent, naming the output, the
 version, the installation, the setting and the revision the setting was
 read at, and the target SHALL be asked to apply nothing (42,
-`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+`a-github-release-target-runs-gh-with-a-token-read-at-use@6911c2c07610`).
 
 #### Scenario: An added installation ahead of its output
 

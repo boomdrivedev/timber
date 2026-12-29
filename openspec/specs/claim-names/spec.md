@@ -113,7 +113,8 @@ be the `hostname` that `ssh -G` prints for it. That connects to nothing, and is
 asked of the ssh that git itself runs, and only where git goes to the remote
 over SSH or the host as written is not the one that git goes to. The `port` SHALL stand in the address
 where it is neither 22 nor 443, which an `https://` address leaves out. The text
-of a host SHALL never be read as an option of ssh.
+of a host SHALL never be read as an option of ssh
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
 
 #### Scenario: A name of the SSH settings
 
@@ -140,7 +141,8 @@ of a host SHALL never be read as an option of ssh.
 `ssh.github.com` SHALL be `github.com`, `altssh.gitlab.com` SHALL be
 `gitlab.com` and `altssh.bitbucket.org` SHALL be `bitbucket.org`, each with port
 443 alone and for exactly that host, also as the host that ssh says. Sluice
-holds the same list.
+holds the same list
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
 
 #### Scenario: The forge at HTTPS's port
 
@@ -156,7 +158,8 @@ holds the same list.
 
 Where ssh is not there, says no host or takes too long, the address SHALL be
 unreadable with the host as the remote writes it. No claim SHALL be signed or
-counted then.
+counted then
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
 
 #### Scenario: No ssh
 
@@ -168,7 +171,8 @@ counted then.
 Where the host that ssh says is an IP address, in any form, or `localhost`, the
 address SHALL be unreadable, saying to give the forge its name. No claim SHALL
 be signed or counted then, since another computer reads another host there, or
-none.
+none
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
 
 #### Scenario: An IP address in the SSH settings
 
