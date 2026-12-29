@@ -210,12 +210,13 @@ pub fn test(result: &TestResult, revision: &Revision, build: Option<&BuildId>) -
 
 /// in-toto's Test Result, the one reader of it: what a test of a version, or
 /// a run of checks, came to. A member that it does not know is passed over,
-/// as in-toto asks.
+/// as in-toto asks. An entry of its configuration is read as an `E`, a test's
+/// as a [`Configured`].
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Tested {
+pub struct Tested<E = Configured> {
     pub result: TestOutcome,
-    pub configuration: Vec<Configured>,
+    pub configuration: Vec<E>,
     #[serde(default)]
     pub passed_tests: Vec<String>,
     #[serde(default)]
@@ -224,8 +225,7 @@ pub struct Tested {
     pub failed_tests: Vec<String>,
 }
 
-/// An entry of a Test Result's configuration: what was tested, or what ran
-/// the test.
+/// An entry of a test's configuration: what was tested.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Configured {
     #[serde(default)]
@@ -236,7 +236,8 @@ pub struct Configured {
     pub annotations: Annotated,
 }
 
-/// The digest of a [`Configured`] entry that names a commit.
+/// The digest of an entry of a Test Result's configuration that names a
+/// commit.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Committed {
@@ -245,7 +246,7 @@ pub struct Committed {
 }
 
 /// What timber reads of a [`Configured`] entry's annotations: a test's build,
-/// suite and installation, and when a run ended.
+/// suite and installation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Annotated {
     #[serde(default)]
@@ -254,21 +255,6 @@ pub struct Annotated {
     pub suite: Option<Suite>,
     #[serde(default)]
     pub installation: Option<InstallationName>,
-    #[serde(default)]
-    pub at: Option<String>,
-}
-
-impl Tested {
-    /// The one entry of its configuration named `name`; or how many there
-    /// are.
-    pub fn entry(&self, name: &str) -> Result<&Configured, usize> {
-        let named = |entry: &&Configured| entry.name.as_deref() == Some(name);
-        let mut entries = self.configuration.iter().filter(named);
-        match (entries.next(), entries.count()) {
-            (Some(one), 0) => Ok(one),
-            (first, more) => Err(more + usize::from(first.is_some())),
-        }
-    }
 }
 
 /// The result that `body` holds, a test's: its suite and its installation as

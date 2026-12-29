@@ -1996,6 +1996,15 @@ $ timber check
 .config/timber.toml: [channels.stable] names aprovers, which timber does not know: write approvers in its place
 ```
 
+A key that has another name now is refused with the line to write in its
+place:
+
+```console
+$ timber check
+.config/timber.toml: [cache] names keep_days, which is expire_after now: write expire_after = "30d" in its place
+.config/timber.toml: [channels.stable] names bound_to, which is promotes_from now: write promotes_from = "beta" in its place
+```
+
 Every command that reads the policy at the branch's head refuses such a
 file whole, so a misspelled `approvers` never leaves a channel without the
 people who sign for it. The names that you choose stay free: a component,
@@ -2022,6 +2031,11 @@ It refuses each part of the policy that an apply reads and cannot take:
   timber defines, a setting that its adapter does not read, and an
   installation that names `runs` and no `target`.
 
+It refuses as well what no apply reads and another command would refuse
+once the file has landed: the claims that `[layout]`, `[upstream]` and each
+channel that no installation follows require, and `[cache]`. One run names
+each of them.
+
 It also refuses each rule of a release, below, that the checkout breaks.
 Three of them, on the steps of other workflows, hold only with
 `--strict-workflows`.
@@ -2029,8 +2043,8 @@ Three of them, on the steps of other workflows, hold only with
 It answers every refusal, each on a line that names the file, the entry
 and why, and exits 0 only where it refuses nothing. `--json` prints them
 as one document. `timber apply` reads the whole policy the same way at the
-branch's landed head, before anything else, and refuses the same policy
-in the same words, so one broken entry stops the apply of every
+branch's landed head, before anything else, and refuses each part that an
+apply reads in the same words, so one broken entry stops the apply of every
 installation.
 
 An adapter that only a host's bindings file defines is absent to the

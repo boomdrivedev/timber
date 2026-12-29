@@ -50,6 +50,27 @@ and `included`, each event held alone with its size and inclusion proof.
 - **WHEN** a document of the format that `verify` reads holds a member that the form does not name
 - **THEN** `verify` answers that document unreadable, naming the member
 
+### Requirement: A document gives each of its parts once
+
+Where an object of a document of the format that `verify` reads gives one
+member twice, at any depth, `verify` SHALL answer the document unreadable,
+naming that member, and SHALL read neither of the two.
+
+#### Scenario: Two runs of events
+
+- **WHEN** a document holds `events` twice
+- **THEN** `verify` answers that document unreadable, naming `events`
+
+#### Scenario: One argument of an event twice
+
+- **WHEN** the `args` of an event hold one name twice
+- **THEN** `verify` answers that document unreadable, naming it
+
+#### Scenario: Two formats
+
+- **WHEN** a document holds `format` twice
+- **THEN** `verify` answers that document unreadable, naming `format`
+
 ### Requirement: An event is held in the form of its store's log
 
 Each event of a document SHALL hold its `number`, its `parent`, its

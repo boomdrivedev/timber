@@ -2,6 +2,8 @@
 //
 // - errors: the page of the errors whose tables lack a row of one of the
 //   three kinds with its exit code, or of one of the five exit codes;
+// - names: the page of the stores whose tables lack a name that timber
+//   writes in a registry, or hold one that it does not write;
 // - address: a canonical link outside https://timber.dev/, an href or src
 //   under /timber/, or the site's old address;
 // - header: a header without Pricing, then Sign up, at the cloud's addresses.
@@ -29,6 +31,7 @@
 // and read from no component, with the addresses from src/app.ts.
 // pages.test.mjs runs it on small pages and on every page of dist/.
 
+import { readFileSync } from "node:fs";
 import { boomdriveSignUp, download, pricing, signUp } from "../src/app.ts";
 
 const root = "https://timber.dev/";
@@ -91,6 +94,26 @@ const questions = [
 const errorsPage = "reference/errors/index.html";
 const kinds = { absent: "4", refused: "1", unreadable: "3" };
 const codes = ["0", "1", "2", "3", "4"];
+
+// The page that lists each name that timber writes in a registry, and the
+// names, read from the one place in the code that spells them.
+const storesPage = "guides/integrations/stores/index.html";
+const spelled = new URL("../../crates/timber-verify/src/index.rs", import.meta.url);
+const timbers = /^(?:application\/vnd\.timber\.|dev\.timber\.)/;
+
+/**
+ * Each name that the module `names` of the Rust text `code` gives a constant,
+ * the artifact's type with `<ecosystem>` where its ecosystem stands.
+ */
+export function namesOf(code) {
+  const held = code.match(/^pub mod names \{\n([\s\S]*?)^\}/m)?.[1] ?? "";
+  const constants = held.matchAll(/\bconst \w+: ([^=]+?) =\s*([^;]+);/g);
+  return [...constants].map(([, , value]) =>
+    [...value.matchAll(/"([^"]*)"/g)].map(([, text]) => text).join("<ecosystem>"),
+  );
+}
+
+const names = namesOf(readFileSync(spelled, "utf8"));
 
 // A heading's or a link's words: entities read, spaces collapsed.
 const wordsOf = (text) => decode(text).replace(/\s+/g, " ").trim();
@@ -303,6 +326,17 @@ export function faults(path, html) {
     for (const code of codes) {
       if (!rows.some((row) => row[0] === code)) {
         fault("errors", `tables that hold no row of the exit code ${code}`);
+      }
+    }
+  }
+  if (path === storesPage) {
+    const listed = rows.map((row) => row[0]);
+    for (const name of names) {
+      if (!listed.includes(name)) fault("names", `tables that hold no row of the name ${name}`);
+    }
+    for (const name of listed) {
+      if (timbers.test(name) && !names.includes(name)) {
+        fault("names", `a row of the name ${name}, which timber does not write`);
       }
     }
   }
