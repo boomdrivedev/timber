@@ -16,7 +16,7 @@
           "heads": [
             {
               "size": 3,
-              "root": "d8f9863cfa915a3e9aaf365c3d4af932141bea48607c27ecbac3960daa50dc4b",
+              "root": "07f80f612dc687af9db9f5f99b36c63b0f2484871dc5cff44d868647bfc7ba14",
               "answer": "holds"
             }
           ],
@@ -27,7 +27,7 @@
                 "event": 2,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:fd55a77de1b69dc4e811051d367303902aac02ece8d9c31a8ed960020b0974dd",
+                "digest": "sha256:c6cd4d7f53cb75117b85d9cbe66b747f74aaddaeae4c75bcc573084e3ec82c5d",
                 "answer": "fails",
                 "why": "its envelope holds no claim of timber's form"
               }

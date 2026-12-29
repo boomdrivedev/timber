@@ -16,14 +16,14 @@
           "heads": [
             {
               "size": 2,
-              "root": "77b4cfafc3dc489cbc87582af6161b588853370e669542f73c29a149602794dd",
+              "root": "e38210c2ef870c512cf6bd40e8ccc6c63bbe5fda8d1423dd32cf92caa53ae682",
               "answer": "holds"
             },
             {
               "size": 4,
-              "root": "6790e714b619d4a7ebccbb8149267d23875c6a409021cd2c7fce5cf7ec689cd1",
+              "root": "f4a2a3fafa1b8b5fcdb1dfd4a3928aa82b5f8dc45f24107e3d2170ea3139eb5c",
               "answer": "fails",
-              "why": "its root is 6790e714b619d4a7ebccbb8149267d23875c6a409021cd2c7fce5cf7ec689cd1, and the events give 5386774a27fd1676aa1c0b2bdf7e5fa9043ab557a79e8c030d31cca4a0c7882d at size 4"
+              "why": "its root is f4a2a3fafa1b8b5fcdb1dfd4a3928aa82b5f8dc45f24107e3d2170ea3139eb5c, and the events give 19604925feeb49126f71271c6a6698a9b7e6f4a2bfd3b43c9b8c3f086a608cfa at size 4"
             }
           ],
           "included": [],
@@ -33,7 +33,7 @@
                 "event": 2,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:382bc11397d7a4f30fa4a894c9ee787cab468d503c8ee88166e44216470d58e7",
+                "digest": "sha256:6e7550f5a16cc7c4c467a4639f550e1e2791272313b1a08b19ee44060e994416",
                 "made_by": "ops",
                 "answer": "holds"
               },
@@ -41,7 +41,7 @@
                 "event": 3,
                 "name": "v1.Reported",
                 "kind": "report",
-                "digest": "sha256:f99494cadef9868aa22baa83a97911165b632cf04226bf13d409840de2a6c1b8",
+                "digest": "sha256:b2fb5f7734f7f16b41901cc25b664ce38a754e44542f726443750ae965e0d909",
                 "made_by": "ops",
                 "answer": "holds"
               }

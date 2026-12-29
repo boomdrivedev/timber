@@ -1,0 +1,58 @@
+{
+  "payload": {
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+      {
+        "name": "shop:test@x86_64-linux",
+        "digest": {
+          "sha256": "the inputs of 1.1.0"
+        }
+      },
+      {
+        "name": "shop:lint@x86_64-linux",
+        "digest": {
+          "sha256": "the inputs of 1.1.0"
+        }
+      }
+    ],
+    "predicateType": "https://in-toto.io/attestation/test-result/v0.1",
+    "predicate": {
+      "result": "FAILED",
+      "configuration": [
+        {
+          "name": "combination",
+          "digest": {
+            "gitCommit": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819"
+          },
+          "annotations": {
+            "branch": "main"
+          }
+        },
+        {
+          "name": "executor",
+          "content": "cHJvY2Vzcw==",
+          "annotations": {
+            "system": "x86_64-linux",
+            "confined": false,
+            "at": "2026-10-19T12:00:00Z"
+          }
+        }
+      ],
+      "passedTests": [
+        "shop:test@x86_64-linux"
+      ],
+      "warnedTests": [],
+      "failedTests": [
+        "shop:lint@x86_64-linux"
+      ]
+    }
+  },
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAggTl3Dqh9F19Wo1Rmw0x+zMuNip\nG07jeiXfYPW4/Js5QAAAAKc2x1aWNlLXJ1bgAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gt\nZWQyNTUxOQAAAEAsieZ3j9Y+OUQ77oJqChhsj0s8eMhYqUE/lrauHsIXuOl9UjT6td3t6y\nZRdqYcgRCeCBj/GFxKynKF0BktSpoA\n-----END SSH SIGNATURE-----\n",
+      "signer": "queue"
+    }
+  ]
+}

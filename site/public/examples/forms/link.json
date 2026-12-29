@@ -1,0 +1,43 @@
+{
+  "payload": {
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+      {
+        "name": "index",
+        "digest": {
+          "sha256": "f5a19da9125df7676d1f1fd35c27f0a5649f836cc11c04f2ccbf2dd41c114c30"
+        }
+      }
+    ],
+    "predicateType": "https://in-toto.io/attestation/link/v0.3",
+    "predicate": {
+      "name": "publish",
+      "materials": [
+        {
+          "name": "source",
+          "digest": {
+            "gitCommit": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819"
+          },
+          "uri": "git+https://github.com/acme/shop@refs/heads/main",
+          "annotations": {
+            "component": "shop"
+          }
+        },
+        {
+          "name": "verdict-1",
+          "digest": {
+            "sha256": "299d009c27396fe7a3083544f770d3ede40348fbd06594791d343e4c074a36b4"
+          }
+        }
+      ]
+    }
+  },
+  "payloadType": "application/vnd.in-toto+json",
+  "signatures": [
+    {
+      "keyid": "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+      "sig": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAAMdGltYmVyLWNsYWltAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz\naC1lZDI1NTE5AAAAQPx5PwLajiGFvDANNW5G3USt82w6WWuyVYAEKjb2j1eEATal9Kwv7F\nZmNPqoITPhsoIDFf7E+iZHjw2CloJxSwc=\n-----END SSH SIGNATURE-----\n",
+      "signer": "host"
+    }
+  ]
+}
