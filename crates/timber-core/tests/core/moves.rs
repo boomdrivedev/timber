@@ -787,7 +787,7 @@ fn renamed_with_a_check() -> Two {
 
 /// A test result counts for a move that names the same address: `stable`,
 /// moved before the rename, is applied after it by the result that it was
-/// made on. A later result under the new address changes nothing of that.
+/// made on.
 #[test]
 fn names_result_of_the_old_address_counts_for_a_move_made_under_it() {
     let mut world = renamed_with_a_check().world;
