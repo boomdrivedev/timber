@@ -41,6 +41,7 @@ use serde_json::json;
 use ssh_key::rand_core::{OsRng, RngCore};
 use tempfile::TempDir;
 
+use crate::ports;
 use crate::scratch::{self, Repo};
 use timber_command::profiles::projection::file::FileProjection;
 use timber_command::profiles::store::layout::Layout;
@@ -128,15 +129,14 @@ fn succeeds(program: &mut Command) -> String {
     String::from_utf8(ran.stdout).expect("the output is UTF-8")
 }
 
-/// A port for atticd: below the ephemeral ranges every host hands a
-/// listener on port 0 from (32768 on Linux, 49152 on macOS), and below
-/// the registries' (tests/end_to_end/registry), so no listener of a test takes it
-/// before atticd binds it.
+/// A port for atticd, of a range of its own ([`ports::CACHE`]), so no listener
+/// of a test takes it before atticd binds it, and no test asks it as a port
+/// that nothing listens on.
 fn server_port() -> u16 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed) + u64::from(std::process::id()) * 131;
-        let port = 27000 + (n % 2700) as u16;
+        let port = ports::nth(&ports::CACHE, n);
         if TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }
