@@ -1154,6 +1154,12 @@ fn apply(domain: &mut Domain, entry: &Entry, change: Change, signed_by: String) 
 /// [`KeyEvent::Head`], and answers one that a cloud wrote by this name.
 const HEAD: &str = "v1.HeadWritten";
 
+/// What a person does once a backup of the ledger is back in its place, as
+/// each message that names a backup says it: the backup holds no entry that
+/// was written after it, a revocation among them.
+pub const ONCE_BACK: &str =
+    "once it is back, revoke again each key that you revoked since that backup was made";
+
 /// The whole ledger unreadable for its entry `number`, which fails a check
 /// for `why`.
 pub fn unreadable_at(number: u64, why: &str) -> SeamError {
@@ -1161,7 +1167,7 @@ pub fn unreadable_at(number: u64, why: &str) -> SeamError {
         &source(),
         format!("the trust domain's ledger, for its entry {number}"),
         Some(format!(
-            "entry {number}: {why}; a backup of timber's data folder brings the ledger back"
+            "entry {number}: {why}; a backup of timber's data folder brings the ledger back; {ONCE_BACK}"
         )),
     )
 }

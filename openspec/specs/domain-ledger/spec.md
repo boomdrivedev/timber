@@ -302,7 +302,7 @@ check, the answer SHALL be `unreadable`, naming the entry, and give none
 #### Scenario: A key entry that fails a check
 
 - **WHEN** entry 2 registers a key that no standing owner key signed for, and a tool asks for the entries
-- **THEN** the answer is `unreadable`, naming entry 2, why, and that a backup of timber's data folder brings the ledger back
+- **THEN** the answer is `unreadable`, naming entry 2, why, that a backup of timber's data folder brings the ledger back, and that a person then revokes again each key that they revoked since that backup was made
 
 #### Scenario: A head that is not proved
 
@@ -361,7 +361,7 @@ never `absent`
 #### Scenario: A ledger emptied of its entries
 
 - **WHEN** the folder of `ledger_local` is there and holds no entry, and either question is asked
-- **THEN** the document says `unreadable`, that the folder holds no entry and that a ledger may be lost
+- **THEN** the document says `unreadable`, that the folder holds no entry, and that a ledger may be lost
 
 #### Scenario: No data folder
 

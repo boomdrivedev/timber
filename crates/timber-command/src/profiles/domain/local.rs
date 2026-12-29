@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
+use timber_core::domain::ONCE_BACK;
 use timber_seams::domain::{head_of, Entry, Head, KeyEvent, Ledger};
 use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, Why};
 use timber_verify::export::{self, chain_of, Document};
@@ -233,7 +234,7 @@ impl LocalLedger {
         let at = self.folder().unwrap_or_default();
         Self::unreadable(
             &format!("the ledger at {}", at.display()),
-            "its folder is there and holds no entry, so a ledger may be lost: put the folder back from a backup, and run timber init --key <file> only where this computer never had a ledger",
+            format!("its folder is there and holds no entry, so a ledger may be lost: put the folder back from a backup; {ONCE_BACK}; run timber init --key <file> only where this computer never had a ledger"),
         )
     }
 

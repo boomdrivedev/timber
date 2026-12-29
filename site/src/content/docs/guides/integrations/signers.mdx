@@ -873,8 +873,12 @@ security key's with its touch.
 ledger that this build makes is for trying alone: pin its domain in no
 policy that others rely on.
 
-This computer holds the ledger's only copy, so back that folder up. If the
-ledger is gone, `timber init --key` makes no second one: it says which folder
+This computer holds the ledger's only copy, so back that folder up. Once you
+put a backup back, revoke again each key that you revoked since that backup was
+made: the backup doesn't hold those revocations, so the keys count again until
+you do.
+
+If the ledger is gone, `timber init --key` makes no second one: it says which folder
 to put back. To begin anew, move that folder away first; nothing you signed
 before counts in a new ledger. A
 ledger that an earlier timber made in `~/.local/state/timber/stores/` is
@@ -988,7 +992,8 @@ for every later change. timber reads the ledger again from its first
 entry each time. Where a key entry fails a check, such as one signed by a
 key that may not sign it, timber refuses the whole ledger and names the
 entry and why, for `timber keys`, for a change of a key and for a tool
-that asks. A backup of timber's data folder brings the ledger back.
+that asks. A backup of timber's data folder brings the ledger back. Once it is
+back, revoke again each key that you revoked since that backup was made.
 
 A machine signs with a key no person touches: an `ssh-ed25519` key, or
 a P-256 key in AWS KMS, whose public half timber reads with the host's

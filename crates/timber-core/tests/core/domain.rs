@@ -124,7 +124,8 @@ fn a_second_key_signed_by_the_owner_and_by_itself_counts() {
 // Requirement: An entry counts only with the domain's proof
 
 /// The whole of `ledger` is unreadable, naming the entry `number`, words
-/// holding `why`, and the backup that brings the ledger back.
+/// holding `why`, the backup that brings the ledger back, and what a person
+/// does once it is back.
 fn unreadable_at(ledger: &FakeDomainLedger, number: u64, why: &str) {
     let answer = read(&ledger.held());
     let Err(SeamError::Unreadable(unreadable)) = &answer else {
@@ -135,7 +136,10 @@ fn unreadable_at(ledger: &FakeDomainLedger, number: u64, why: &str) {
     assert!(said.starts_with(&format!("entry {number}: ")), "{said}");
     assert!(said.contains(why), "{said}");
     assert!(
-        said.ends_with("a backup of timber's data folder brings the ledger back"),
+        said.ends_with(
+            "a backup of timber's data folder brings the ledger back; once it is back, revoke \
+             again each key that you revoked since that backup was made"
+        ),
         "{said}"
     );
 }

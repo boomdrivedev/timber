@@ -15,6 +15,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use timber_core::domain::ONCE_BACK;
 use timber_seams::domain::Ledger as _;
 use timber_seams::{moves_text, SeamError, SeamResult, Why};
 
@@ -137,7 +138,7 @@ pub fn not_lost(ledger: &LocalLedger) -> SeamResult<()> {
         &LocalLedger::source(),
         "this computer's ledger of keys",
         Some(format!(
-            "this computer had a ledger, and none is there now: put {0} back from a backup; to begin a new one, in which nothing you signed before counts, move {0} away first",
+            "this computer had a ledger, and none is there now: put {0} back from a backup; {ONCE_BACK}; to begin a new one, in which nothing you signed before counts, move {0} away first",
             folder.display()
         )),
     ))
@@ -293,6 +294,7 @@ mod tests {
             Err(SeamError::Unreadable(not)) => {
                 let said = not.said.unwrap_or_default();
                 assert!(said.contains("a backup"), "{said}");
+                assert!(said.contains(ONCE_BACK), "{said}");
                 assert!(said.contains("ledger/host away"), "{said}");
             }
             other => panic!("a lost ledger answered {other:?}"),
