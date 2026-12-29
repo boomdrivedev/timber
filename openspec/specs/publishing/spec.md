@@ -258,7 +258,7 @@ publish SHALL stop before the index and answer absent naming the signer
 
 A provenance claim SHALL carry each verdict of the landing that names the
 artifact's build identity, but an earlier pass that no listed signer
-replayed and a verdict of another repository (`claim-names`). Each envelope SHALL be byte for byte as the landing recorded it,
+replayed. Each envelope SHALL be byte for byte as the landing recorded it,
 with every signature and key id it holds. The claim SHALL say where it was
 found: the landing, the revision it was asked for, and where the landing says
 it found the verdict. timber SHALL never re-sign another party's verdict as
@@ -816,8 +816,7 @@ version's index in the identity of the party running it, made for the
 landed revision and naming the digest of each verdict the landing
 recorded for that revision, every one and not only those naming the
 version's builds, or of each result that the release read where the landing
-commit names its results, or none where there is none, but one of another
-repository (`claim-names`) (11, 78, 144,
+commit names its results, or none where there is none (11, 78, 144,
 `every-publish-signs-a-link-to-its-landing`).
 
 #### Scenario: A landing that recorded two verdicts
