@@ -275,8 +275,8 @@ impl Scratch {
     }
 
     /// The repository's `origin` named by an address that names
-    /// `owner_name`, `<owner>/<name>`, git reading it from the bare remote
-    /// (`url.<remote>.insteadOf`): the drive store keeps a repository's records
+    /// `owner_name`, `<owner>/<name>`, git reaching the bare remote there
+    /// ([`reached_by_ssh`]): the drive store keeps a repository's records
     /// by the owner and name its landing's remote names
     /// (timbers-records-are-events-of-its-store-for-each-drive).
     pub fn named(&self, owner_name: &str) {
@@ -393,16 +393,34 @@ impl Scratch {
 }
 
 /// `repo`'s `origin` named by an address that names `owner_name`, git
-/// reading it from the bare remote at `remote`, as [`Scratch::named`]
+/// reaching the bare remote at `remote` there, as [`Scratch::named`]
 /// names a scratch repository's.
 pub fn named_origin(repo: &Repo, remote: &Path, owner_name: &str) {
-    let address = format!("https://example.com/{owner_name}.git");
-    repo.git(&["remote", "set-url", "origin", &address]);
-    repo.git(&[
-        "config",
-        &format!("url.{}.insteadOf", remote.display()),
-        &address,
-    ]);
+    let address = format!("ssh://git@example.com/{owner_name}.git");
+    reached_by_ssh(&repo.path, remote, &address, "example.com");
+}
+
+/// `origin` of the checkout at `checkout` named by the SSH address `address`,
+/// whose host is `host`, git reaching the bare repository at `remote` there: a
+/// program that stands in for ssh says the host's settings and runs what git
+/// asks of the host on `remote`. No rewrite of the address would do, since
+/// timber signs nothing for a repository that git goes past.
+pub fn reached_by_ssh(checkout: &Path, remote: &Path, address: &str, host: &str) {
+    let ssh = remote.with_extension("ssh");
+    let script = format!(
+        "#!/bin/sh\n\
+         for asked do\n\
+         [ \"$asked\" = -G ] && {{ printf 'hostname {host}\\nport 22\\n'; exit; }}\n\
+         done\n\
+         service=${{asked%% *}}\n\
+         exec git \"${{service#git-}}\" '{}'\n",
+        remote.display()
+    );
+    fs::write(&ssh, script).unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    git(checkout, &["remote", "set-url", "origin", address]);
+    let command = format!("'{}'", ssh.display());
+    git(checkout, &["config", "core.sshCommand", &command]);
 }
 
 /// A shell task of the scratch moon workspace, `<project>:<task>`,

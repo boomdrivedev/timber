@@ -2197,10 +2197,11 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
 }
 
 /// The address of the repository that the checkout at `checkout` is of, as
-/// its landing's remote, `remote`, is written in git's configuration, with no
-/// `insteadOf` applied and an SSH address's host the one that ssh says: none
-/// where the landing has no remote, or one that gives no address, and
-/// unreadable where the configuration does not read or ssh says no host
+/// its landing's remote, `remote`, is written in git's configuration, with an
+/// SSH address's host the one that ssh says: none where the landing has no
+/// remote, or one that gives no address, and unreadable where the
+/// configuration does not read or sends git to another repository, and where
+/// ssh says no host or one with no name
 /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
 pub fn address_named(
     checkout: &Path,

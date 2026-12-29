@@ -68,24 +68,50 @@ annotation `component`.
 The address SHALL be the one that the landing's remote has in the git
 configuration of the checkout that the host signs in, as written there, with
 the host of an SSH address named as "An SSH address is named by the host that
-ssh says" has it. No command, request or policy SHALL give it
+ssh says" has it. Of a remote with several addresses it SHALL be the first,
+from which git fetches. No command, request or policy SHALL give it
 (`timber-signs-only-what-its-own-party-observed`).
 
-#### Scenario: A host that rewrites the address
+#### Scenario: A remote with two addresses
 
-- **WHEN** the remote is `https://github.com/acme/shop.git`, and the host's git rewrites that address to a mirror's
-- **THEN** each claim names `https://github.com/acme/shop`
+- **WHEN** the remote has the `url` `https://github.com/acme/shop.git` and after it `git@github.com:acme/shop.git`
+- **THEN** each claim names `https://github.com/acme/shop`, the first
 
 #### Scenario: SSH turned into HTTPS
 
 - **WHEN** the remote is `git@github.com:acme/shop.git` or `ssh://git@github.com/acme/shop.git`, and the host's git turns `git@github.com:` and `ssh://git@github.com/` into `https://github.com/`
 - **THEN** each claim names `https://github.com/acme/shop`, and the claims of that repository count
 
+### Requirement: An address that git goes past is refused
+
+Where git's settings, `insteadOf`, `pushInsteadOf`, `pushurl` or a second `url`
+among them, send a fetch or a push of the remote to another repository than its
+address names, the address SHALL be unreadable, with both addresses and the
+setting in the words and no user or password. No claim SHALL be signed or
+counted then. The settings SHALL be those that git itself lists. Another way to
+the same repository is no difference. Sluice compares the two in the same way.
+
+#### Scenario: A mirror in the address's place
+
+- **WHEN** the remote is `https://github.com/acme/shop.git`, and the host's git puts `https://mirror.example/` in the place of `https://github.com/`
+- **THEN** a publish signs nothing, and its answer names `https://github.com/acme/shop`, `https://mirror.example/acme/shop` and the `insteadOf`
+
+#### Scenario: A push that goes elsewhere
+
+- **WHEN** the remote is `https://github.com/acme/shop.git` and its `pushurl` is `https://github.com/acme/site`
+- **THEN** a publish signs nothing, and its answer names both addresses and `remote.origin.pushurl`
+
+#### Scenario: No ssh, and git goes over HTTPS
+
+- **WHEN** the remote is `git@github.com:acme/shop.git` on a computer with no ssh, whose git turns `git@github.com:` into `https://github.com/`
+- **THEN** each claim names `https://github.com/acme/shop`
+
 ### Requirement: An SSH address is named by the host that ssh says
 
 The host of an SSH remote, and of an SSH address that a command is given, SHALL
 be the `hostname` that `ssh -G` prints for it. That connects to nothing, and is
-asked of the ssh that git itself runs. The `port` SHALL stand in the address
+asked of the ssh that git itself runs, and only where git goes to the remote
+over SSH or the host as written is not the one that git goes to. The `port` SHALL stand in the address
 where it is neither 22 nor 443, which an `https://` address leaves out. The text
 of a host SHALL never be read as an option of ssh.
 
@@ -136,6 +162,18 @@ counted then.
 
 - **WHEN** the remote is `git@gh-work:acme/shop` on a computer with no ssh
 - **THEN** a publish signs nothing, and its answer names `gh-work`
+
+### Requirement: A host with no name gives no address
+
+Where the host that ssh says is an IP address, in any form, or `localhost`, the
+address SHALL be unreadable, saying to give the forge its name. No claim SHALL
+be signed or counted then, since another computer reads another host there, or
+none.
+
+#### Scenario: An IP address in the SSH settings
+
+- **WHEN** the remote is `git@gh-work:acme/shop`, and the SSH settings give `gh-work` the `HostName` `10.0.0.5`
+- **THEN** a publish signs nothing, and its answer names `gh-work` and `10.0.0.5` and says to give the forge its name
 
 ### Requirement: One repository has one address
 

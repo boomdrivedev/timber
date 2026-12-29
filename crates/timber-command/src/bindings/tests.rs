@@ -3813,18 +3813,11 @@ fn names_a_detached_checkout_by_its_one_remote() {
 }
 
 #[test]
-fn names_the_remote_that_the_landing_names_as_git_has_it_written() {
+fn names_the_remote_that_the_landing_names() {
     let host = Host::new();
     let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
     let git = git2::Repository::open(&repo).unwrap();
     git.remote("fork", "https://ci:s3cret@github.com/ann/shop.git")
-        .unwrap();
-    git.config()
-        .unwrap()
-        .set_str(
-            "url.https://mirror.example/.insteadOf",
-            "https://github.com/",
-        )
         .unwrap();
     assert_eq!(
         address_of(&host, &repo, For::Status),
@@ -3835,6 +3828,30 @@ fn names_the_remote_that_the_landing_names_as_git_has_it_written() {
         address_of(&host, &repo, For::Status),
         Ok(Some("https://github.com/ann/shop".into()))
     );
+}
+
+/// Where git goes to another repository than the remote's address names, no
+/// address is signed or counted, and the answer names both and the setting.
+#[test]
+fn names_nothing_where_git_goes_to_another_repository() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    let git = git2::Repository::open(&repo).unwrap();
+    let rule = "url.https://mirror.example/.insteadOf";
+    let mut config = git.config().unwrap();
+    config.set_str(rule, "https://github.com/").unwrap();
+    for command in [For::Publish, For::Promote, For::Status, For::Apply] {
+        let not = address_of(&host, &repo, command).unwrap_err();
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        for part in [
+            "https://github.com/acme/shop",
+            "https://mirror.example/acme/shop",
+            "`url.https://mirror.example/.insteadOf = https://github.com/`",
+        ] {
+            assert!(not.to_string().contains(part), "{part} is not in: {not}");
+        }
+    }
 }
 
 /// A remote whose host is a name of the computer's SSH settings is at the host

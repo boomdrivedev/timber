@@ -2,12 +2,17 @@
 //! signs names it
 //! (each-claim-that-timber-signs-names-its-repository-and-its-component).
 //!
-//! An SSH address is named by the host that `ssh -G` prints for it, which
+//! It is the address that git's settings write, and it is refused where a
+//! fetch or a push goes to another repository by those settings ([`way`]). An
+//! SSH address is named by the host that `ssh -G` prints for it, which
 //! connects to nothing, so a name from a computer's SSH settings is in no
 //! claim. Sluice names a repository by the same rules, with the same list of
 //! forges' hosts.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::net::Ipv6Addr;
 use std::path::Path;
 use std::time::Duration;
 
@@ -16,31 +21,60 @@ use timber_seams::{Address, Remote, SeamError, SeamResult, Source};
 
 use super::run::Tool;
 
-/// The most that ssh takes to print a host's settings.
+mod way;
+
+use way::{Does, Settings, Way};
+
+/// The most that ssh takes to print a host's settings, and git its own.
 const WITHIN: Duration = Duration::from_secs(10);
 
 /// The address of the repository at the remote `remote` of the checkout at
-/// `checkout`, as git's configuration writes it, with no `insteadOf` applied;
-/// none where it names no such remote or one that gives no address.
-/// Unreadable where the configuration does not read or ssh does not say its
-/// host.
+/// `checkout`, as git's settings write it, the first where they write
+/// several; none where they name no such remote or one that gives no address.
+/// Unreadable where the settings do not read, where a fetch or a push goes to
+/// another repository by them, and where ssh does not say a host or says one
+/// with no name.
 pub fn of_checkout(checkout: &Path, remote: &str) -> SeamResult<Option<Address>> {
-    let history = History::open(checkout)?;
-    let Some(url) = history.remote_url(remote)? else {
-        return Ok(None);
-    };
-    let ssh = Ssh::of(history.ssh_command()?);
-    address(&url, &|host| ssh.says(checkout, host)).map_err(|said| {
+    let unreadable = |said: String| {
         let what = format!("the address of the repository at the remote {remote}");
         SeamError::unreadable(&Source::history(remote), what, Some(said))
-    })
+    };
+    let settings = Settings::of(checkout).map_err(unreadable)?;
+    let ssh = Ssh::of(settings.value("core", "sshcommand").map(String::from));
+    let answers = RefCell::new(BTreeMap::<SshHost, Result<String, String>>::new());
+    let says = |host: &SshHost| {
+        if let Some(said) = answers.borrow().get(host) {
+            return said.clone();
+        }
+        let said = ssh.says(checkout, host);
+        answers.borrow_mut().insert(host.clone(), said.clone());
+        said
+    };
+    let at = |does| match Way::of(&settings, remote, does) {
+        Some(way) => way.repository(&says).map_err(unreadable),
+        None => Ok(None),
+    };
+    let (fetches, pushes) = (at(Does::Fetch)?, at(Does::Push)?);
+    if fetches != pushes {
+        let said = |at: &Option<Address>| match at {
+            Some(at) => at.to_string(),
+            None => "a repository with no address".into(),
+        };
+        return Err(unreadable(format!(
+            "git fetches {remote} from {} and pushes it to {}. timber cannot take the two for one \
+             repository, so it signs no claim for it and counts none",
+            said(&fetches),
+            said(&pushes)
+        )));
+    }
+    Ok(fetches)
 }
 
 /// The address that `text`, written in any way that git writes one, gives by
 /// this computer's SSH settings, for a command that is given one.
 pub fn of_text(text: &str) -> Result<Option<Address>, String> {
     let ssh = Ssh::of(None);
-    address(text, &|host| ssh.says(Path::new("."), host))
+    Ok(Named::of(text, &|host| ssh.says(Path::new("."), host))?.address)
 }
 
 /// Where the page of the web is of the repository at `url`, a remote of
@@ -53,22 +87,107 @@ pub fn web(history: &History, url: &str) -> SeamResult<Result<Remote, String>> {
     let ssh = Ssh::of(history.ssh_command()?);
     let at = history.workdir().unwrap_or_else(|| ".".into());
     let reached = reached(&asked, &|host| ssh.says(&at, host));
-    Ok(reached.map(|(host, _)| Remote::read(&format!("https://{host}/{path}"))))
+    Ok(reached.map(|(host, port)| {
+        let (host, _) = forge(&host, port);
+        Remote::read(&format!("https://{host}/{path}"))
+    }))
 }
 
 /// What `ssh -G` prints for a host, or why it printed nothing.
 type Says<'a> = &'a dyn Fn(&SshHost) -> Result<String, String>;
 
-/// The address of the repository at `url`, `says` giving its host where it is
-/// an SSH address: with the port that ssh connects to, but for 22.
-fn address(url: &str, says: Says<'_>) -> Result<Option<Address>, String> {
-    let Some((asked, path)) = SshHost::of(url) else {
-        return Ok(Address::of_remote(url));
+/// A repository as its address names it once ssh has said its host.
+struct Named {
+    address: Option<Address>,
+    /// The address for a person, with no user or password, and the name that
+    /// the SSH settings give the host, where they give one.
+    words: String,
+}
+
+impl Named {
+    /// The repository at `url`, `says` giving its host where it is an SSH
+    /// address.
+    fn of(url: &str, says: Says<'_>) -> Result<Named, String> {
+        let Some((asked, path)) = SshHost::of(url) else {
+            return Ok(Named::of_text(url));
+        };
+        let (host, port) = reached(&asked, says)?;
+        if let Some(what) = nameless(&host) {
+            return Err(format!(
+                "ssh says that the host `{}` is {host}, {what}. A claim's address is read on every \
+                 computer, so timber signs no claim for this repository and counts none. Give the \
+                 forge its name: write it as the host in the remote, or as its `HostName` in your \
+                 SSH settings",
+                asked.host
+            ));
+        }
+        let mut named = Named::at(&host, port, &path);
+        if !asked.host.eq_ignore_ascii_case(&host) {
+            let alias = format!(" (`{}` in your SSH settings)", asked.host);
+            named.words.push_str(&alias);
+        }
+        Ok(named)
+    }
+
+    /// The repository that `url` names by its text alone, with nothing asked
+    /// of ssh; refused where git takes no such host or it has no name.
+    fn written(url: &str) -> Result<Named, String> {
+        let Some((asked, path)) = SshHost::of(url) else {
+            return Ok(Named::of_text(url));
+        };
+        asked.checked()?;
+        let port = asked.port.as_deref().map_or(Ok(22), str::parse::<u16>);
+        let port = port.map_err(|e| e.to_string())?;
+        let host = asked.host.to_ascii_lowercase();
+        match nameless(&host) {
+            Some(what) => Err(format!("{host} is {what}")),
+            None => Ok(Named::at(&host, port, &path)),
+        }
+    }
+
+    /// The repository at `url`, which is no SSH address.
+    fn of_text(url: &str) -> Named {
+        let address = Address::of_remote(url);
+        let words = address.as_ref().map(Address::to_string);
+        Named {
+            words: words.unwrap_or_else(|| way::without_user(url)),
+            address,
+        }
+    }
+
+    /// The repository at `path` of `host`, over SSH at `port`: with the port
+    /// in its address, but for 22.
+    fn at(host: &str, port: u16, path: &str) -> Named {
+        let (host, port) = forge(host, port);
+        let address = Address::of_remote(&match port {
+            22 => format!("https://{host}/{path}"),
+            port => format!("https://{host}:{port}/{path}"),
+        });
+        let words = match &address {
+            Some(address) => address.to_string(),
+            None => format!("{host}:{path}"),
+        };
+        Named { address, words }
+    }
+}
+
+/// What `host` is where it is no name that another computer reads as the same
+/// one: an address of a network, in each form that ssh connects to, or this
+/// computer itself.
+fn nameless(host: &str) -> Option<&'static str> {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let bare = bare.split('%').next().unwrap_or(bare);
+    let last = host.rsplit('.').next().unwrap_or(&host);
+    let number = match last.strip_prefix("0x") {
+        Some(hex) => hex.chars().all(|c| c.is_ascii_hexdigit()),
+        None => !last.is_empty() && last.chars().all(|c| c.is_ascii_digit()),
     };
-    Ok(Address::of_remote(&match reached(&asked, says)? {
-        (host, 22) => format!("https://{host}/{path}"),
-        (host, port) => format!("https://{host}:{port}/{path}"),
-    }))
+    if number || bare.parse::<Ipv6Addr>().is_ok() {
+        return Some("an IP address and no name");
+    }
+    (last == "localhost" || host == "localhost.localdomain")
+        .then_some("this computer itself and no name")
 }
 
 /// The hosts that a forge serves its repositories at over SSH on HTTPS's port,
@@ -80,11 +199,20 @@ const SSH_OVER_HTTPS: [(&str, &str); 3] = [
     ("altssh.bitbucket.org", "bitbucket.org"),
 ];
 
-/// The host, as an address of the web writes it, and the port that `asked` is
-/// by the SSH settings.
+/// `host`, as an address of the web writes it, and `port`; or the forge and
+/// 22, where they are its own for SSH on HTTPS's port.
+fn forge(host: &str, port: u16) -> (String, u16) {
+    match SSH_OVER_HTTPS.iter().find(|(ssh, _)| *ssh == host) {
+        Some((_, forge)) if port == 443 => (forge.to_string(), 22),
+        _ if host.contains(':') => (format!("[{host}]"), port),
+        _ => (host.into(), port),
+    }
+}
+
+/// The host and the port that `asked` is by the SSH settings.
 fn reached(asked: &SshHost, says: Says<'_>) -> Result<(String, u16), String> {
     let said = asked.checked().and_then(|()| says(asked));
-    let (host, port) = said.and_then(|said| host_and_port(&said)).map_err(|why| {
+    said.and_then(|said| host_and_port(&said)).map_err(|why| {
         format!(
             "ssh does not say which host `{0}` is: {why}. So timber cannot tell which repository \
              is there, and signs no claim for it and counts none. Write the host's own name in \
@@ -92,12 +220,6 @@ fn reached(asked: &SshHost, says: Says<'_>) -> Result<(String, u16), String> {
              core.sshCommand \"ssh -i <key> -o IdentitiesOnly=yes\"`",
             asked.host
         )
-    })?;
-    let forge = SSH_OVER_HTTPS.iter().find(|(ssh, _)| *ssh == host);
-    Ok(match forge {
-        Some((_, forge)) if port == 443 => (forge.to_string(), 22),
-        _ if host.contains(':') => (format!("[{host}]"), port),
-        _ => (host, port),
     })
 }
 
@@ -116,7 +238,7 @@ fn host_and_port(said: &str) -> Result<(String, u16), String> {
 }
 
 /// The host of an SSH address, as git gives it to ssh.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct SshHost {
     user: Option<String>,
     host: String,
@@ -266,13 +388,24 @@ pub(crate) mod tests {
     /// name with the host and port that it is; any other host is itself, at
     /// the port that it is asked for.
     pub(crate) fn ssh_with(hosts: &'static [(&str, &str, u16)]) -> StandIn {
+        let hosts = hosts
+            .iter()
+            .map(|(name, host, port)| (*name, Some((*host, *port))));
+        ssh_saying(hosts.collect())
+    }
+
+    /// [`ssh_with`], where ssh fails for each name with no host.
+    pub(super) fn ssh_saying(hosts: Vec<(&'static str, Option<(&'static str, u16)>)>) -> StandIn {
         StandIn::new("ssh", move |call| {
             let args: Vec<_> = call.args.iter().map(|a| a.to_string_lossy()).collect();
             let asked = args.last().unwrap();
             let host = asked.rsplit('@').next().unwrap();
             let port = args.iter().position(|a| a == "-p").map(|at| &args[at + 1]);
-            let said = match hosts.iter().find(|(name, ..)| *name == host) {
-                Some((_, host, port)) => format!("user git\nhostname {host}\nport {port}\n"),
+            let said = match hosts.iter().find(|(name, _)| *name == host) {
+                Some((_, None)) => return Ok(Ran::exited(255, "", "ssh says nothing")),
+                Some((_, Some((host, port)))) => {
+                    format!("user git\nhostname {host}\nport {port}\n")
+                }
                 None => {
                     let port = port.map_or("22", |port| port);
                     format!("user git\nhostname {host}\nport {port}\n")
@@ -350,6 +483,50 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(web.as_str(), "https://ssh.github.com/acme/shop");
         assert_eq!(of_text("/srv/git/shop.git"), Ok(None));
+    }
+
+    /// A host that has no name another computer reads as the same one is in no
+    /// claim: an address of a network, in each form that ssh connects to, and
+    /// this computer itself. The way out is the forge's name.
+    #[test]
+    fn a_host_that_ssh_says_with_no_name_is_refused() {
+        for host in [
+            "10.0.0.5",
+            "127.1",
+            "2130706433",
+            "0x7f000001",
+            "127.0.0.0x1",
+            "::1",
+            "fe80::1%en0",
+            "::ffff:10.0.0.5",
+            "localhost",
+            "LOCALHOST",
+            "git.localhost",
+            "localhost.localdomain",
+        ] {
+            let _ssh = ssh_saying(vec![("gh-work", Some((host, 22)))]);
+            let said = of_text("git@gh-work:acme/shop").unwrap_err();
+            for part in [
+                "the host `gh-work` is",
+                &host.to_ascii_lowercase(),
+                "no name",
+                "signs no claim for this repository and counts none",
+                "Give the forge its name",
+            ] {
+                assert!(said.contains(part), "{part} is not in: {said}");
+            }
+        }
+        for url in ["git@10.0.0.5:acme/shop", "ssh://git@[::1]:7999/acme/shop"] {
+            assert!(named(url, &[]).unwrap_err().contains("an IP address"));
+        }
+        // A name of digits and one that only begins as another are names.
+        for host in ["10.0.0.5.example", "localhost.example", "git10", "0xforge"] {
+            let named = named(&format!("git@{host}:acme/shop"), &[]);
+            assert_eq!(named, Ok(Some(format!("https://{host}/acme/shop"))));
+        }
+        // An address in the remote that the SSH settings give a name is it.
+        let named = named("git@10.0.0.5:acme/shop", &[("10.0.0.5", "github.com", 22)]);
+        assert_eq!(named, shop());
     }
 
     /// Where ssh cannot say the host, there is no address, and the answer has

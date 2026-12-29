@@ -5,8 +5,8 @@
 //! The repository has no policy file and lands on its plain branch, its
 //! `origin` named `agentplot/plain` so the drive store keeps its records by
 //! that name (timbers-records-are-events-of-its-store-for-each-drive); the
-//! built binary runs with a `PATH` of git alone, the one program a
-//! publish runs, and a home, a configuration directory and a state
+//! built binary runs with a `PATH` of git and the shell that runs git's ssh, the programs
+//! that a publish runs, and a home, a configuration directory and a state
 //! directory in the scratch directory. A revision whose policy file holds a key that timber
 //! does not know publishes once a later one has mended the file, naming the
 //! key (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
@@ -33,7 +33,7 @@ const PUBLISHER: &str = "publisher";
 /// that publishes from it as [`PUBLISHER`].
 struct Host {
     scratch: Scratch,
-    /// The one program on its `PATH`: git.
+    /// The programs on its `PATH`: git, and the shell that runs its ssh.
     path: PathBuf,
 }
 
@@ -44,7 +44,7 @@ impl Host {
         repo.git(&["config", "branch.main.remote", "origin"]);
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         scratch.named("agentplot/plain");
-        let path = scratch.path_of("publisher-path", &["git"]);
+        let path = scratch.path_of("publisher-path", &["git", "sh"]);
         let host = Host { scratch, path };
         let key = host.dir("home").join(".config/timber/signing");
         fs::create_dir_all(key.parent().unwrap()).unwrap();

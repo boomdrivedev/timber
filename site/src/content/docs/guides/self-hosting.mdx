@@ -487,7 +487,11 @@ so what one key signs for one project counts for nothing in another.
 - **Each checkout signs the same address.** The address is the landing's
   remote as the checkout's git configuration writes it:
   `https://github.com/acme/shop.git` and `git@github.com:acme/shop.git` are
-  one. What git's `insteadOf` puts in the address's place changes nothing.
+  one. Of several `url` lines it is the first.
+- **git has to go there.** Where `insteadOf`, `pushInsteadOf` or `pushurl`
+  sends a fetch or a push to another repository, such as a mirror, timber signs
+  nothing and counts nothing, and names both addresses and the setting. Another
+  way to the same repository, such as HTTPS in place of SSH, is fine.
 - **An SSH alias is the host that ssh says.** With `git@gh-work:acme/shop.git`
   as the remote, timber asks `ssh -G` which host `gh-work` is, which connects
   to nothing. Where your SSH settings give it the `HostName` `github.com`, the
@@ -498,7 +502,8 @@ so what one key signs for one project counts for nothing in another.
   the forges themselves. Where ssh says no host, timber signs nothing and names
   the alias: write the forge's own host in the remote, and give the repository
   its key with `git config core.sshCommand "ssh -i <key> -o
-  IdentitiesOnly=yes"`.
+  IdentitiesOnly=yes"`. A host that is an IP address or `localhost` is refused
+  too, since another computer reads another host there: give the forge its name.
 - **A version with no address moves no channel.** A repository with no
   remote still publishes, for a trial on one computer. Give the repository
   its remote and publish the version again at the same revision: timber

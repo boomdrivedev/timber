@@ -331,8 +331,8 @@ impl Pool {
     /// keeps its records by that name
     /// (timbers-records-are-events-of-its-store-for-each-drive), bound to
     /// the layout, sluice on `origin` and a key of its own, publishing
-    /// `landed` with a `PATH` holding git alone, the one program a publish
-    /// runs, and no moon (a-publish-runs-no-build-tool), which offers the
+    /// `landed` with a `PATH` holding git and the shell that runs git's ssh, the
+    /// programs a publish runs, and no moon (a-publish-runs-no-build-tool), which offers the
     /// version and moves no channel
     /// (publish-offers-only-what-the-verdicts-name-and-moves-nothing); the
     /// clone, and the publish's exit and answer.
@@ -340,7 +340,7 @@ impl Pool {
         let clone = self.scratch.clone_as("publisher");
         named_origin(&clone, &self.scratch.remote, "agentplot/pool");
         let mut host = Host::new(&self.scratch, PUBLISHER);
-        host.path = Some(self.scratch.path_of("publisher-path", &["git"]));
+        host.path = Some(self.scratch.path_of("publisher-path", &["git", "sh"]));
         keygen(&host.home.join(".config/timber/signing"), "host@publisher");
         host.bind(&format!(
             "[store]\nlayout = {:?}\n\n\
