@@ -359,7 +359,7 @@ impl LocalLedger {
     /// The `host.toml` of an account in the accounts folder, the first in
     /// the order of their folders' ids that reads as an attachment; none
     /// where no account's does, or no accounts folder is given.
-    fn attachment(&self) -> Option<PathBuf> {
+    pub fn attachment(&self) -> Option<PathBuf> {
         Accounts::at(self.accounts.as_deref()?).first_attachment()
     }
 

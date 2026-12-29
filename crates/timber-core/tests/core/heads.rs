@@ -235,7 +235,7 @@ fn a_host_whose_key_no_machine_holds_writes_none_and_warns_naming_it() {
         warning.contains(&domain::fingerprint(&stranger.line())),
         "{warning}"
     );
-    assert!(warning.contains("timber keys add --machine"), "{warning}");
+    assert!(warning.contains("timber init --key"), "{warning}");
 }
 
 #[test]

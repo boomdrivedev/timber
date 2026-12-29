@@ -77,10 +77,12 @@ store, and the family would take the later break apart.
 
 `timber_seams::keys` declares the trait `LedgerKeys`:
 
-- `holder(domain, key) -> Holder`, `Held { principal, registered,
+- `unheld(domain)`, why the host holds no ledger of the domain, or none;
+- `holder(domain, key) -> Holder`, `Held { principal, kind, registered,
   revoked }` or `Never`;
-- `standing(domain, key, principal, place) -> Standing`, `ForGood {
-  entry }`, `Waits`, `Revoked { entry }` or `NeverHeld`.
+- `standing(domain, key, principal, place, own) -> Standing`, `ForGood {
+  entry }`, `Waits`, `Revoked { entry }` or `NeverHeld`, where `own` tells
+  the heads of the store's own tree, which alone hold an act.
 
 A domain that the host holds no ledger of is unreadable. `Place { store,
 drive, host, number }` names an act. The profile finds the ledger by the
@@ -281,4 +283,4 @@ No policy of the family lists `passkey`, and no chain holds a person's
 move that a bundle signed, so nothing moves over. A host takes the new
 timber and restarts its serving process. To go back, install the earlier
 version: the stores hold no event of a new form, and the ledger's copies
-under `stores/` are read by nothing else and can stay.
+under `ledger/` are read by nothing else and can stay.

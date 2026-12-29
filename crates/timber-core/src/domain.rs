@@ -71,7 +71,7 @@ use timber_seams::domain::{
     Entry, Head, KeyEvent, KeyLine, Ledger, Principal, Root, Sshsig, StoreHead, Tree,
 };
 use timber_seams::keys::{first_own, HeldHead, Holder, OwnTree, Place, PrincipalKind, Standing};
-use timber_seams::{Digest, Seam, SeamError, SeamResult, Source, BOUND};
+use timber_seams::{printable, Digest, Seam, SeamError, SeamResult, Source, BOUND};
 use timber_verify::export::{head_key, read_head};
 use weir_sign::{PublicKey, Touch};
 
@@ -456,7 +456,13 @@ impl Domain {
     /// Whether a counted head of the tree's store and drive has the tree's
     /// own size and root.
     pub fn holds_head_of(&self, tree: &Tree) -> bool {
-        self.counted_heads.iter().any(|head| {
+        self.head_of_tree(tree).is_some()
+    }
+
+    /// The first counted head of the tree's store and drive that has the
+    /// tree's own size and root, if one has.
+    pub fn head_of_tree(&self, tree: &Tree) -> Option<&CountedHead> {
+        self.counted_heads.iter().find(|head| {
             head.store == tree.store
                 && head.drive == tree.drive
                 && head.size == tree.size
@@ -1750,8 +1756,14 @@ pub fn add_person_key(
         ledger,
         &domain,
         &ask,
-        (&by, &Told::your("register the owner's new key")),
-        Some((&new, &Told::your_nth("new", "sign that the owner holds it"))),
+        (
+            &by,
+            &Told::your(format!(
+                "add your new key, {}, to this computer's ledger",
+                fingerprint(&new.line)
+            )),
+        ),
+        Some((&new, &Told::your_nth("new", "show that it is yours"))),
     )?;
     changed(ledger, Some(entry), &new.line)
 }
@@ -1794,7 +1806,10 @@ pub fn add_machine_key(
         &ask,
         (
             &by,
-            &Told::your(format!("register the machine {machine}'s key")),
+            &Told::your(format!(
+                "add the machine {machine}'s key, {}, to this computer's ledger",
+                fingerprint(&given.key)
+            )),
         ),
         None,
     )?;
@@ -1842,11 +1857,20 @@ pub fn revoke(
         unreachable!("a key that stands is revoked by an entry");
     };
     let key = held.key.clone();
+    let whose = match (&principal.kind, &principal.name) {
+        (Kind::Machine, Some(name)) => format!("the machine {name}'s"),
+        _ => "your".to_string(),
+    };
     let entry = signed_and_appended(
         ledger,
         &domain,
         &ask,
-        (&by, &Told::your(format!("revoke the key {fingerprint}"))),
+        (
+            &by,
+            &Told::your(format!(
+                "revoke {whose} key {fingerprint} in this computer's ledger, for good"
+            )),
+        ),
         None,
     )?;
     changed(ledger, Some(entry), &key)
@@ -1863,10 +1887,23 @@ pub struct InitAsk {
     pub at: String,
 }
 
+/// The key that timber's signer uses on this computer, and the name it signs
+/// as, by which the ledger knows the computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputersKey {
+    pub name: String,
+    pub key: KeyLine,
+}
+
+/// What gives [`init`] the computer's own key, made where there is none; none
+/// where the computer signs with no key of a file, or its ledger takes no
+/// entry.
+pub type OfComputer<'a> = &'a mut dyn FnMut() -> SeamResult<Option<ComputersKey>>;
+
 /// What `timber init` answers: the domain as its ledger holds it once the
 /// run is over, each entry the run wrote, the warning while fewer than
-/// two keys sign as an owner, and the refusal that ended the run after it
-/// wrote an entry, which stands.
+/// two keys sign as an owner, and the refusal that left a key of the run
+/// unregistered, each entry written standing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Initialized {
     pub domain: Domain,
@@ -1908,16 +1945,21 @@ impl Told {
         }
     }
 
-    /// The words the person reads: a security key's ask for its touch, and
+    /// The words the person reads before `key` signs, which name it by its
+    /// file and its fingerprint: a security key's ask for its touch, and
     /// a plain key's say that it signs with none
     /// (timbers-key-store-decides-which-key-signs).
-    fn words(&self, touch: Touch) -> String {
+    fn words(&self, key: &Named) -> String {
         let Told { which, signs } = self;
         let gap = if which.is_empty() { "" } else { " " };
-        match touch {
-            Touch::Yes => format!("touch your {which}{gap}security key to {signs}\n"),
+        let (file, print) = (key.file(), fingerprint(&key.line));
+        let (file, signs) = (printable(&file), printable(signs));
+        match key.touch {
+            Touch::Yes => {
+                format!("touch your {which}{gap}security key {file} ({print}) to {signs}\n")
+            }
             Touch::No => format!(
-                "your {which}{gap}key is asked to {signs}; this key signs with no touch: each act it signs says so\n"
+                "your {which}{gap}key {file} ({print}) signs to {signs}; it signs with no touch, and each act it signs says so\n"
             ),
         }
     }
@@ -1940,7 +1982,7 @@ impl Named<'_> {
     /// The key's signature over `message`, told first what it signs; a
     /// refusal naming the key and the signer's words where it gives none.
     fn sign(&self, told: &Told, message: &[u8]) -> SeamResult<Sshsig> {
-        self.signer.tell(&told.words(self.touch));
+        self.signer.tell(&told.words(self));
         self.signer
             .sign(NAMESPACE, message)
             .map(Sshsig::new)
@@ -2043,11 +2085,14 @@ fn register(
     let head = domain.head.clone();
     let previous = domain.last_key_event.clone();
     let signature = by.sign(
-        &Told::your("register the owner's second key"),
+        &Told::your(format!(
+            "add your second key, {}, to this computer's ledger",
+            fingerprint(&second.line)
+        )),
         &owner_registered(&domain.digest, &second.line, &previous, &head),
     )?;
     let possession = second.sign(
-        &Told::your_nth("second", "sign that the owner holds it"),
+        &Told::your_nth("second", "show that it is yours"),
         &holds(&domain.digest, &second.line),
     )?;
     let event = KeyEvent::Later {
@@ -2080,16 +2125,25 @@ fn register(
 /// key whose public half cannot be read or is of no type of a person's key;
 /// the same key twice; a third owner key; a second key with no `--key`,
 /// or a `--key` that is no standing owner key. Only then it asks for the
-/// second key, where a `--key` could sign it, and then asks each key to
-/// sign, holds each signed entry to
+/// second key, where a `--key` could sign it, and for the computer's own
+/// key, so the person reads the computer's name before the first signature.
+/// Then it asks each key to sign, holds each signed entry to
 /// [`check`], and appends it after the head it read, so a ledger that
 /// moved meanwhile refuses it naming its head. A key that gives no
 /// signature writes no entry of its own, and an entry written before it
 /// stands, answered with the refusal.
+///
+/// Right after the owner's first entry, and before a second key's, it
+/// registers the computer's own key, which `computer` gives, signed by
+/// `--key`'s ([`ask_computer`]). A domain that stands without that key
+/// takes the one entry, so a run that stopped between the two is mended by
+/// the next. A computer's key that cannot be registered leaves the domain and
+/// a second key as they would be, and is answered as the refusal.
 pub fn init(
     ledger: &dyn Ledger,
     keys: &dyn weir_sign::Keys,
     ask: &mut dyn FnMut() -> Option<weir_sign::Key>,
+    computer: OfComputer,
     request: &InitAsk,
 ) -> SeamResult<Initialized> {
     let domain = domain_now(ledger)?;
@@ -2132,8 +2186,15 @@ pub fn init(
                     second = Some(asked);
                 }
             }
+            let own = computer();
+            let here = match &own {
+                Ok(Some(ComputersKey { name, .. })) => format!("this computer, {name},"),
+                _ => "this computer".to_string(),
+            };
             let signature = owner.sign(
-                &Told::your("sign the domain's first entry"),
+                &Told::your(format!(
+                    "make it your key on {here} and begin the computer's ledger"
+                )),
                 &domain_made(&owner.line, &request.at),
             )?;
             let event = KeyEvent::First {
@@ -2147,18 +2208,14 @@ pub fn init(
                 ))
             })?;
             let first = ledger.append(None, &event)?;
-            let mut written = vec![first];
-            let Some(second) = &second else {
-                return answered(ledger, written, None);
-            };
-            let made = domain_now(ledger)?.ok_or_else(|| refused("the ledger holds no domain"))?;
-            match register(ledger, &made, owner, second, &request.at) {
-                Ok(entry) => {
-                    written.push(entry);
-                    answered(ledger, written, None)
-                }
-                Err(not) => answered(ledger, written, Some(not)),
-            }
+            later_keys(
+                ledger,
+                owner,
+                own,
+                second.as_ref(),
+                vec![first],
+                &request.at,
+            )
         }
         Some(domain) => {
             if let Some(key) = &key {
@@ -2199,11 +2256,80 @@ pub fn init(
                     second = Some(asked);
                 }
             }
-            let Some(second) = &second else {
-                return answered(ledger, Vec::new(), None);
-            };
-            let entry = register(ledger, domain, owner, second, &request.at)?;
-            answered(ledger, vec![entry], None)
+            later_keys(
+                ledger,
+                owner,
+                computer(),
+                second.as_ref(),
+                Vec::new(),
+                &request.at,
+            )
         }
     }
+}
+
+/// The keys that a run of [`init`] registers after the owner's first, each
+/// signed by `owner`: the computer's own, then `second`, after the entries
+/// `written`. Where the owner's key does not sign for the computer's, the run
+/// asks it nothing more.
+fn later_keys(
+    ledger: &dyn Ledger,
+    owner: &Named,
+    computer: SeamResult<Option<ComputersKey>>,
+    second: Option<&Named>,
+    mut written: Vec<Entry>,
+    at: &str,
+) -> SeamResult<Initialized> {
+    let standing = || domain_now(ledger)?.ok_or_else(|| refused("the ledger holds no domain"));
+    let domain = standing()?;
+    let mut left_out = None;
+    match ask_computer(&domain, owner, computer, at) {
+        Ok(None) => {}
+        Ok(Some((name, print, ask))) => {
+            let told = Told::your(format!(
+                "add this computer's own key, {name}'s, {print}, to its ledger"
+            ));
+            match signed_and_appended(ledger, &domain, &ask, (owner, &told), None) {
+                Ok(entry) => written.push(entry),
+                Err(not) => return answered(ledger, written, Some(not)),
+            }
+        }
+        Err(not) => left_out = Some(not),
+    }
+    if let Some(second) = second {
+        match register(ledger, &standing()?, owner, second, at) {
+            Ok(entry) => written.push(entry),
+            Err(not) if written.is_empty() => return Err(not),
+            Err(not) => left_out = Some(not),
+        }
+    }
+    answered(ledger, written, left_out)
+}
+
+/// The entry that registers the key `computer` gave, with the name it signs
+/// as and its fingerprint, for `by`, the owner's key, to sign; none where the
+/// ledger holds that key for a machine, a revoked one among them, since a key is registered
+/// once. Refused before any key signs where the name is no machine's, or the
+/// key is no machine's or the owner's own.
+fn ask_computer(
+    domain: &Domain,
+    by: &Named,
+    computer: SeamResult<Option<ComputersKey>>,
+    at: &str,
+) -> SeamResult<Option<(String, String, Ask)>> {
+    let Some(ComputersKey { name, key }) = computer? else {
+        return Ok(None);
+    };
+    if matches!(domain.held(&key), Some((principal, _)) if principal.kind == Kind::Machine) {
+        return Ok(None);
+    }
+    if !machine_name(&name) {
+        return Err(refused(format!(
+            "this computer's key {} signs as {name:?}, and a machine's name is a lowercase letter, then up to 62 lowercase letters, digits and hyphens: register it with timber keys add --machine <name> --ssh-key <public half> --key {}",
+            fingerprint(&key),
+            by.file()
+        )));
+    }
+    let ask = ask_machine_key(domain, &by.line, &name, &key, None, at)?;
+    Ok(Some((name, fingerprint(&key), ask)))
 }

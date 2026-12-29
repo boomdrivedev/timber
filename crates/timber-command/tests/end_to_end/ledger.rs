@@ -18,6 +18,11 @@ use crate::scratch::{Scratch, HOME_ENV};
 /// The built binary run with `args` in `dir`, its home, configuration,
 /// state, cache and data under `home`, git's own configuration sealed.
 fn timber(home: &Path, dir: &Path, args: &[&str]) -> Output {
+    command(home, dir, args).output().expect("the binary runs")
+}
+
+/// The command that [`timber`] runs.
+fn command(home: &Path, dir: &Path, args: &[&str]) -> std::process::Command {
     let mut command = std::process::Command::new(crate::program::timber());
     command
         .args(args)
@@ -31,7 +36,7 @@ fn timber(home: &Path, dir: &Path, args: &[&str]) -> Output {
         fs::create_dir_all(&folder).unwrap();
         command.env(name, folder);
     }
-    command.output().expect("the binary runs")
+    command
 }
 
 /// What the binary said, its standard output and its standard error.
@@ -77,18 +82,22 @@ fn ledger_stores_on_a_host_with_no_domain_exits_4_naming_timber_init() {
 // Requirement: A host with no ledger is told from an error
 
 #[test]
-fn the_entries_and_the_signing_key_exit_4_on_a_host_with_no_ledger() {
+fn the_entries_the_signing_key_and_a_given_head_exit_4_on_a_host_with_no_ledger() {
     let scratch = TempDir::new().unwrap();
     let (home, dir) = (
         scratch.path().join("home"),
         scratch.path().join("elsewhere"),
     );
     fs::create_dir_all(&dir).unwrap();
+    let head = r#"{"store":"rollway","drive":"d1","size":1,"root":"AA=="}"#;
+    fs::write(dir.join("head.json"), head).unwrap();
     for args in [
         ["ledger", "entries", "--json"],
         ["keys", "signing", "--json"],
+        ["ledger", "head", "--json"],
     ] {
-        let out = timber(&home, &dir, &args);
+        let given = fs::File::open(dir.join("head.json")).unwrap();
+        let out = command(&home, &dir, &args).stdin(given).output().unwrap();
         assert_eq!(out.status.code(), Some(4), "{}", said(&out));
         let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(answer["version"], 1, "{answer}");

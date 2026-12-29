@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use scratch::{sealed_cargo, Repo, Scratch, POLICY_FILE};
+use scratch::{free, sealed_cargo, Repo, Scratch, POLICY_FILE};
 use serde_json::Value;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, LineEnding, PrivateKey};
@@ -336,14 +336,6 @@ fn host_in(dir: &Path, layout: &Path) -> Host {
     )
     .unwrap();
     host
-}
-
-/// A port for the test's process, never the core's: below the range the
-/// system hands to connections, and above every port the other tests'
-/// processes take.
-fn free() -> SocketAddr {
-    let port = 30_000 + (std::process::id() % 400) as u16 * 5;
-    SocketAddr::from(([127, 0, 0, 1], port))
 }
 
 /// `GET` of `path` asked of the process at `address`: the status and the

@@ -464,12 +464,26 @@ protocol, so a timber of any later protocol reads them.
 #### Scenario: A service manager's process
 
 - **WHEN** a client connects to a process of 0.51.0 started with `--managed`
-- **THEN** the first line names `timber`, protocol 12, `0.51.0`, and that a service manager started it
+- **THEN** the first line names `timber`, protocol 13, `0.51.0`, and that a service manager started it
 
 #### Scenario: A build with no version
 
 - **WHEN** a client connects to a process whose binary has no `timber.version` beside it, started without `--managed`
-- **THEN** the first line names protocol 12 and an empty version, and that no service manager started it
+- **THEN** the first line names protocol 13 and an empty version, and that no service manager started it
+
+### Requirement: The process answers its own user alone
+
+Only the user whose process it is SHALL be able to connect to
+`drive-store.sock`, whose mode SHALL be 0600, and the process SHALL close a
+connection from another user's process, or from one whose user the system
+does not give, with nothing read and nothing written: on that socket timber
+signs a store's head and gives the computer's ledger
+(`timber-signs-only-what-its-own-party-observed`).
+
+#### Scenario: Another user of the computer
+
+- **WHEN** a process of another user reaches the socket and gives a store's head
+- **THEN** its connection is closed with no `hello`, and nothing is signed
 
 ### Requirement: timber reads its version from its installer's file
 

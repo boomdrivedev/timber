@@ -110,13 +110,12 @@ never by a time.
 ### Requirement: The signer group passes over software keys
 
 The profile SHALL pass the conformance suite's signer group in its own
-tests in `check-fast`, its signatures made by a security key, a passkey
-and a plain key in software, held by a fake of the keys' seam (93,
-core.38).
+tests in `check-fast`, its signatures made by a plain key in software,
+held by a fake of the keys' seam (93, core.38).
 
 #### Scenario: The signer group over software keys
 
-- **WHEN** the profile's tests run the signer group over a rig that signs with a security key in software
+- **WHEN** the profile's tests run the signer group over a rig that signs with a plain key in software
 - **THEN** every scenario passes but `an expired identity` and `a signer that cannot be reached`, each reported not applicable with its reason
 
 ## MODIFIED Requirements

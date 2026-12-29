@@ -131,9 +131,9 @@ to the given ones (118):
   nothing written, and a drive an account's `host.toml` names syncs
   through Boomdrive Cloud.
 - **The signer**: for a publish, a follow or an apply, the
-  host key at
-  `timber/host/signing.key` under the same data directory, made by the
-  first claim it signs, its public half beside it as `signing.key.pub`,
+  host key that timber makes for the first claim it signs and keeps in the
+  system's key store, the macOS keychain or a Linux user's `systemd-creds`,
+  its public half at `timber/host/signing.key.pub` under the same data directory,
   signing as the host's short name, which that public half fixes (C.8;
   see [signers](/guides/integrations/signers/)). Every other
   command signs nothing, `timber promote` among them.
@@ -1418,13 +1418,15 @@ name among its promoters (125, C.7 to C.10). A publish moves no channel and tell
 nothing to move one.
 
 An auto channel bound to another moves in the same run, after the
-channel it is bound to, to the version where that channel's chain holds
-it, prerelease or not: an auto `stable` bound to `beta` moves to each
-version `beta` takes, once the claims `stable` requires are there.
-Where the bound channel's chain never held the version, as a manual
+channel it is bound to, to the version where a move that counts took that
+channel to it, prerelease or not: an auto `stable` bound to `beta` moves to
+each version `beta` takes, once the claims `stable` requires are there.
+Where the bound channel's chain names no move to the version, as a manual
 `stable` no person has moved to it, the channel is left unanswered and
 nothing is recorded of it; a later `timber follow` of that version moves
-it once the bound channel holds it. A manual channel never moves at
+it once the bound channel holds it. Where the chain names one and none
+counts, the channel is refused, naming the move and why it does not count.
+A manual channel never moves at
 `timber follow`.
 
 `timber follow` with no version is the policy's move on the reports and
@@ -1435,7 +1437,9 @@ another to the newest version its bound channel held whose every
 requirement holds: the versions the bound channel's chain moved to that
 are newer than the channel's head are judged newest first, as of the
 moment it runs, and the first that counts is moved to, never one older
-than the channel's head. Its promotion names `ci` and as its cause the
+than the channel's head. A head that does not count, such as one that no
+promoter signed, holds back no version: each version of the bound channel
+is judged. The promotion names `ci` and as its cause the
 requirements: the bound channel's promotion to the version, then each
 claim that met a requirement of the channel's own, in the policy's
 order, a soak by the report that started it. An auto `stable` bound to
@@ -1592,8 +1596,9 @@ promotion chain, before the channel's name moves; a move no apply would count,
 as one a host signs as a name whose identity it does not hold, is
 refused, and nothing is appended. A channel the host's signer may not
 promote is refused naming the signer and the promoters, before
-anything is signed. Run again, a channel already at the version
-appends nothing.
+anything is signed. Run again, a channel already at the version by a
+move that counts appends nothing. Where the move at its head does not
+count, the channel is moved anew, to the same version too.
 
 #### One computer that builds, moves and applies
 
@@ -1681,7 +1686,8 @@ each version requires, as its judging revision holds them, and then every
 claim the channel requires at the merged head, the
 first found wanting named with the signers that may make it (31, 58);
 a channel bound to another, as `stable` is to `beta`, takes only a
-version `beta` has held, now or before (37); and for a channel bound to
+version that a move which counts took `beta` to, now or before (37); and for
+a channel bound to
 no other, the version must carry a promoter's build record, as for
 the policy's move. A channel an `after` makes takes no person's move,
 and a channel whose policy names no approver and lets no person claim a

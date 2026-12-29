@@ -24,5 +24,5 @@ be in the register (rule core.33).
 
 #### Scenario: The coverage check after this change
 
-- **WHEN** `moon run conformance:coverage` runs
+- **WHEN** the coverage check runs
 - **THEN** 143 is cited and is not in the register, and the check passes

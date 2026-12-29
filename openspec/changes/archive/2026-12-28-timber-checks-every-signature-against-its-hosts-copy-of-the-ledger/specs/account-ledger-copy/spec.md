@@ -12,7 +12,9 @@ keys and the stores' heads that the account's ledger holds.
 ### Requirement: The serving process keeps a copy of each attached account's ledger
 
 timber's serving process SHALL keep the host's copy of an account's
-ledger, the store `ledger_<account>` of timber's state folder, for each
+ledger, the store `ledger_<account>` in `ledger/<account>/` of timber's
+state folder, since the cloud gives it back
+(`a-history-that-only-its-host-holds-lives-in-the-data-folder`), for each
 account whose `host.toml` attaches the host. It SHALL open a copy at the
 first ask that needs it, and sync it for as long as it runs. It SHALL
 write no event into a copy
@@ -21,7 +23,7 @@ write no event into a copy
 #### Scenario: A first ask opens the copy
 
 - **WHEN** a host is attached to the account `acc_1`, and a command asks the serving process whose key signed a move
-- **THEN** the state folder holds `stores/ledger_acc_1/`, synced with the account's ledger, and the ledger takes no event from timber
+- **THEN** the state folder holds the copy in `ledger/acc_1/`, synced with the account's ledger, and the ledger takes no event from timber
 
 #### Scenario: A host attached to no account
 

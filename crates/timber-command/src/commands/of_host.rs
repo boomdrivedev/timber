@@ -1,10 +1,11 @@
-//! What another tool on this computer asks timber about the host itself: the
-//! entries of its own ledger of keys, and which key signs for the person on
-//! it (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself,
+//! What another tool on this computer asks of timber about the host itself:
+//! the entries of its own ledger of keys, which key signs for the person on
+//! it, and that the ledger takes the head of the tool's store, which
+//! timber signs (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself,
 //! timbers-key-store-decides-which-key-signs). The serving process answers
 //! each on `drive-store.sock`, and `timber ledger entries --json` and
-//! `timber keys signing --json` give the same document where none runs, from
-//! the same functions (every-record-is-readable-with-no-timber-process-running).
+//! `timber keys signing --json` give the same document where none runs, as
+//! `timber ledger head --json` does for a head, from the same functions (every-record-is-readable-with-no-timber-process-running).
 //!
 //! The document is the one answer form with the member `version` beside
 //! `answer`. `absent` always means that this computer has no ledger, or no
@@ -19,6 +20,11 @@
 //! is. Of the key it reads the public half alone, `<file>.pub`, and looks
 //! whether the file is there without opening it.
 //!
+//! A head that is not taken fails nothing of the tool's: the document's
+//! `warning` says that the head is not in the ledger and why, and `last` names
+//! the ledger's newest head of the store, where it holds one. The next head
+//! that timber takes covers every act before it.
+//!
 //! ```console
 //! $ timber keys signing
 //! the blue key signs for you on this computer, and asks for a touch
@@ -30,18 +36,21 @@
 //! entry 2  v4.LocalOwnerKeyRegistered  2026-12-13T09:01:00Z  sha256:77ab…
 //! ```
 
-use std::io::{self, Write};
-use std::path::PathBuf;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::answer_json;
 use timber_core::domain::{key_type, read, Domain};
+use timber_core::given::{take, GivenHead, NotTaken, Taken};
 use timber_seams::domain::KeyLine;
 use timber_seams::{printable, SeamError, SeamResult};
 use timber_verify::export::Event;
 use weir_sign::Touch;
 
+use crate::commands::now;
+use crate::commands::serve::host::Host;
 use crate::profiles::domain::open::{leaf, STORE_ID};
 use crate::profiles::domain::signing::{kept, Kept};
 use crate::profiles::domain::LocalLedger;
@@ -61,8 +70,10 @@ pub struct Entries {
 }
 
 /// The key that signs for the person on this computer: its name, the file
-/// that `ssh-keygen -Y sign -f` takes, whether a touch signs with it, and its
-/// public half with its fingerprint.
+/// that `ssh-keygen -Y sign -f` takes, whether a touch signs with it, its
+/// public half with its fingerprint, and the program that `ssh-keygen` runs as
+/// `SSH_ASKPASS` for its passphrase, left out where the person set none
+/// (rollway-signs-with-the-key-that-timber-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SigningKey {
     pub name: String,
@@ -70,6 +81,8 @@ pub struct SigningKey {
     pub touch: bool,
     pub key: KeyLine,
     pub fingerprint: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub askpass: Option<PathBuf>,
 }
 
 fn no_ledger() -> SeamError {
@@ -102,6 +115,27 @@ pub fn entries(ledger: &LocalLedger) -> SeamResult<Entries> {
     })
 }
 
+/// `given` written into the ledger of `host`, once timber checked it, at the
+/// moment `at`; absent where the host has no ledger, which this does not make.
+/// The ledger is held from its read to the append, so of two tools that give a
+/// head at once the second waits.
+fn head(host: &Host, given: &GivenHead, at: u64) -> Result<Taken, NotTaken> {
+    let ledger = host.ledger().attached_in(host.accounts().as_deref());
+    let source = LocalLedger::source();
+    let taken = take(&ledger, &source, &|| host.signer(), given, at).map_err(|not| NotTaken {
+        not: unplaced::<Taken>(Err(not.not)).unwrap_err(),
+        last: not.last,
+    })?;
+    match taken {
+        Some(taken) => Ok(taken),
+        None => Err(match unplaced(ledger.entries_once())? {
+            Some(_) => ledger.emptied(),
+            None => no_ledger(),
+        }
+        .into()),
+    }
+}
+
 /// The key that signs for the person on this computer: the one kept beside
 /// `ledger`, where its public half is a standing key of the ledger's owner;
 /// absent where the host has no ledger, or no such key.
@@ -119,8 +153,8 @@ pub fn signing_key(ledger: &LocalLedger) -> SeamResult<SigningKey> {
 
 /// `kept` as the key that signs for the owner of `domain`, read from its
 /// public half alone; unreadable where that is another key than the one that
-/// the person named, or where the file that signs is not there, which is
-/// looked at and never opened.
+/// the person named, or where the file that signs, or the program that gives
+/// its passphrase, is not there, which is looked at and never opened or run.
 fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
     let half = weir_sign::public_key_path(&kept.file);
     let not_read = |what: String, said: String| {
@@ -147,14 +181,17 @@ fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
             ),
         ));
     }
-    let no_file = match std::fs::metadata(&kept.file) {
-        Ok(found) if found.is_file() => None,
-        Ok(_) => Some("it is no file".to_string()),
-        Err(error) => Some(error.to_string()),
+    let there = |what: &str, file: &Path| {
+        let said = match std::fs::metadata(file) {
+            Ok(found) if found.is_file() => return Ok(()),
+            Ok(_) => "it is no file".to_string(),
+            Err(error) => error.to_string(),
+        };
+        Err(not_read(format!("{what} {}", file.display()), said))
     };
-    if let Some(said) = no_file {
-        let what = format!("the key's file {}", kept.file.display());
-        return Err(not_read(what, said));
+    there("the key's file", &kept.file)?;
+    if let Some(program) = &kept.askpass {
+        there("the program that gives the key's passphrase,", program)?;
     }
     Ok(SigningKey {
         name: kept.name,
@@ -162,6 +199,7 @@ fn signs(kept: Kept, domain: &Domain) -> SeamResult<SigningKey> {
         touch: touch == Touch::Yes,
         key,
         fingerprint,
+        askpass: kept.askpass,
     })
 }
 
@@ -185,6 +223,77 @@ pub fn answered(about: Result<AboutHost, serde_json::Error>, ledger: &LocalLedge
             Some(error.to_string()),
         ))),
     }
+}
+
+/// The head that a tool gave, or why its line does not read, taken into the
+/// ledger of `host`, as one document.
+pub fn took(given: Result<GivenHead, serde_json::Error>, host: &Host) -> Value {
+    match given {
+        Ok(given) => head_document(&given, &head(host, &given, now())),
+        Err(error) => document(&unread_head(&error)),
+    }
+}
+
+fn unread_head(error: &serde_json::Error) -> SeamResult<Taken> {
+    Err(SeamError::unreadable(
+        &LocalLedger::source(),
+        "the store's head",
+        Some(error.to_string()),
+    ))
+}
+
+/// `answer` on `given` as a program reads it: beside an answer that is not
+/// one, the ledger's newest head of the store, and the warning that the head
+/// is not in the ledger, but where the host has no ledger to hold it.
+fn head_document(given: &GivenHead, answer: &Result<Taken, NotTaken>) -> Value {
+    let not = match answer {
+        Ok(taken) => return document(&Ok(taken)),
+        Err(not) => not,
+    };
+    let mut value = document::<()>(&Err(not.not.clone()));
+    if let Some(warning) = head_warning(given, &not.not) {
+        value["warning"] = warning.into();
+    }
+    if let Some(last) = &not.last {
+        value["last"] = serde_json::to_value(last).expect("a head is plain data");
+    }
+    value
+}
+
+/// That `given` is not in the ledger, for `not`, as the tool shows it to the
+/// person; none where the host has no ledger.
+fn head_warning(given: &GivenHead, not: &SeamError) -> Option<String> {
+    let why = match not {
+        SeamError::Absent(_) => return None,
+        SeamError::Refused(refusal) => refusal.said.clone(),
+        SeamError::Unreadable(_) => None,
+    };
+    let why = why.unwrap_or_else(|| not.to_string());
+    Some(given.left_out(why).to_string())
+}
+
+/// `timber ledger head` over this host's ledger, `given` holding the JSON
+/// object that the socket takes as `store_head`, which holds events of the
+/// tool's store, so no argument that another user can read gives it. A person reads the warning in
+/// place of the refusal, whose words it holds.
+pub fn head_command(given: &mut dyn Read, json: bool, out: &mut dyn Write) -> i32 {
+    let host = match unplaced(Host::of_environment()) {
+        Ok(host) => host,
+        Err(not) => return told(json, &Err::<Taken, _>(not), taken_text, out),
+    };
+    let given: GivenHead = match serde_json::from_reader(given) {
+        Ok(given) => given,
+        Err(error) => return told(json, &unread_head(&error), taken_text, out),
+    };
+    let answer = head(&host, &given, now());
+    let document = head_document(&given, &answer);
+    let _ = match (&answer, document["warning"].as_str()) {
+        _ if json => render::document(out, &document),
+        (Ok(taken), _) => taken_text(out, taken),
+        (Err(_), Some(warning)) => writeln!(out, "{}", printable(warning)),
+        (Err(not), None) => render::not(out, "", &not.not),
+    };
+    render::exit(&answer.map_err(|not| not.not))
 }
 
 /// `timber ledger entries` over this host's ledger.
@@ -235,6 +344,18 @@ fn entries_text(out: &mut dyn Write, held: &Entries) -> io::Result<()> {
     Ok(())
 }
 
+fn taken_text(out: &mut dyn Write, taken: &Taken) -> io::Result<()> {
+    let already = if taken.written { "" } else { "already " };
+    writeln!(
+        out,
+        "entry {} {already}holds the head of {}_{} at size {}",
+        taken.entry,
+        printable(&taken.store),
+        printable(&taken.drive),
+        taken.size
+    )
+}
+
 fn signing_key_text(out: &mut dyn Write, key: &SigningKey) -> io::Result<()> {
     let touch = if key.touch {
         "asks for a touch"
@@ -247,24 +368,33 @@ fn signing_key_text(out: &mut dyn Write, key: &SigningKey) -> io::Result<()> {
         printable(&key.name)
     )?;
     writeln!(out, "  {}", printable(&key.file.display().to_string()))?;
-    writeln!(out, "  {}  {}", key_type(&key.key), key.fingerprint)
+    writeln!(out, "  {}  {}", key_type(&key.key), key.fingerprint)?;
+    if let Some(program) = &key.askpass {
+        let program = printable(&program.display().to_string());
+        writeln!(out, "  its passphrase comes from {program}")?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::os::unix::fs::PermissionsExt as _;
-    use std::path::Path;
 
     use base64::Engine as _;
     use serde_json::json;
-    use timber_core::domain::{ask_person_key, ask_revoke, domain_made, Revocation, NAMESPACE};
-    use timber_fakes::{SoftKey, SoftType};
+    use timber_core::domain::{
+        ask_person_key, ask_revoke, domain_made, machine_registered, Revocation, NAMESPACE,
+    };
+    use timber_fakes::{SoftKey, SoftType, ToolTree};
     use timber_seams::domain::{KeyEvent, Ledger as _, Root, Sshsig, StoreHead};
     use timber_verify::export::{chain_of, checkpoint_text, Document, TreeHash};
 
     use super::*;
-    use crate::profiles::domain::signing::keep;
+    use crate::profiles::domain::signing::{keep, Said};
     use crate::profiles::drive_store::drive::open::folders;
+    use crate::profiles::setup::host::OwnStore;
+    use crate::profiles::signer::host_key::own::name_in;
+    use weir_attach::{Secret, SecretStore as _};
 
     const AT: &str = "2026-12-13T09:00:00Z";
 
@@ -334,6 +464,156 @@ mod tests {
         file
     }
 
+    /// `key` kept in the tests' store as the given key whose public half lies
+    /// beside `file`.
+    pub(crate) fn keep_as_the_given_key(file: &Path, key: &SoftKey) {
+        let name = name_in(file.parent().unwrap()).unwrap();
+        let secret = Secret::new(key.openssh_file("delta").into_bytes()).unwrap();
+        OwnStore.keep_secret(&name, &secret).unwrap();
+    }
+
+    /// A host whose folders lie under `at`, whose ledger holds the owner's key,
+    /// 1, and the machine `delta`'s, 5, which is the host's given key.
+    pub(crate) fn host_with_a_machine(at: &Path) -> Host {
+        let host = Host {
+            data: Some(at.join("data")),
+            ..Host::of_state(&at.join("state"))
+        };
+        let (owner, delta) = (plain(1), plain(5));
+        let ledger = host.ledger();
+        let one = ledger.append(None, &first(&owner)).unwrap();
+        let (id, head) = (one.leaf.clone(), one.head());
+        let line = delta.line();
+        let message = machine_registered(&id, "delta", &line, None, None, &head, &id);
+        let event = KeyEvent::MachineRegistered {
+            machine: "delta".into(),
+            key: line.clone(),
+            kms: None,
+            previous: None,
+            head: head.clone(),
+            by: id,
+            signature: signed(&owner, &message),
+            at: AT.into(),
+        };
+        ledger.append(Some(&head), &event).unwrap();
+        let key = at.join("data").join(crate::profiles::signer::HOST_KEY);
+        std::fs::create_dir_all(key.parent().unwrap()).unwrap();
+        keep_as_the_given_key(&key, &delta);
+        std::fs::write(weir_sign::public_key_path(&key), format!("{line} delta\n")).unwrap();
+        host
+    }
+
+    /// The head of a tool's store at `size`, as the tool gives it.
+    pub(crate) fn tools_head(store: &str, size: u64, from: Option<u64>) -> Value {
+        ToolTree::new(7).head(store, "d1", size, from)
+    }
+
+    /// What a tool that gives `head` is answered.
+    fn gave(host: &Host, head: Value) -> Value {
+        took(serde_json::from_value(head), host)
+    }
+
+    #[test]
+    fn a_tools_head_is_taken_once_and_the_next_goes_on_from_it() {
+        in_kit(|at| {
+            let host = host_with_a_machine(&at);
+            let given = tools_head("rollway", 1, None);
+            let answer = gave(&host, given.clone());
+            let root = given["root"].clone();
+            let value = json!({
+                "entry": 3, "store": "rollway", "drive": "d1", "size": 1,
+                "root": root, "written": true,
+            });
+            assert_eq!(
+                answer,
+                json!({ "version": 1, "answer": "ok", "value": value })
+            );
+            let again = gave(&host, given);
+            assert_eq!(again["value"]["written"], false, "{again}");
+            assert_eq!(again["value"]["entry"], 3, "{again}");
+            let refused = gave(&host, tools_head("rollway", 2, None));
+            assert_eq!(refused["answer"], "refused", "{refused}");
+            let last = json!({ "entry": 3, "size": 1, "root": root });
+            assert_eq!(refused["last"], last, "{refused}");
+            let warning = refused["warning"].as_str().unwrap();
+            assert!(
+                warning.starts_with("the head of rollway_d1 is not in the ledger: "),
+                "{warning}"
+            );
+            let next = gave(&host, tools_head("rollway", 2, Some(1)));
+            assert_eq!(next["value"]["entry"], 4, "{next}");
+            let domain = read(&host.ledger().entries().unwrap()).unwrap().unwrap();
+            assert_eq!(domain.uncounted_heads, []);
+            assert_eq!(domain.newest_head("rollway", "d1").unwrap().size, 2);
+        });
+    }
+
+    #[test]
+    fn two_tools_that_give_a_head_at_once_are_both_taken() {
+        in_kit(|at| {
+            let host = host_with_a_machine(&at);
+            let stores = ["boom", "rollway"];
+            let answers: Vec<Value> = std::thread::scope(|scope| {
+                let gives = stores.map(|store| {
+                    let host = &host;
+                    scope.spawn(move || gave(host, tools_head(store, 2, None)))
+                });
+                gives.into_iter().map(|give| give.join().unwrap()).collect()
+            });
+            let mut entries: Vec<u64> = answers
+                .iter()
+                .map(|answer| answer["value"]["entry"].as_u64().expect("an entry"))
+                .collect();
+            entries.sort_unstable();
+            assert_eq!(entries, [3, 4], "{answers:?}");
+            let domain = read(&host.ledger().entries().unwrap()).unwrap().unwrap();
+            for store in stores {
+                assert_eq!(domain.newest_head(store, "d1").unwrap().size, 2);
+            }
+        });
+    }
+
+    #[test]
+    fn a_head_on_a_host_with_no_ledger_is_absent_and_makes_none() {
+        in_kit(|at| {
+            let host = Host {
+                data: Some(at.join("data")),
+                ..Host::of_state(&at.join("state"))
+            };
+            let answer = gave(&host, tools_head("rollway", 1, None));
+            assert_eq!(answer["answer"], "absent", "{answer}");
+            assert!(answer.to_string().contains("timber init"), "{answer}");
+            assert_eq!(answer.get("warning"), None, "{answer}");
+            assert!(!at.join("data/timber/ledger").exists());
+        });
+    }
+
+    #[test]
+    fn a_head_on_an_attached_host_is_refused_and_one_that_does_not_read_is_unreadable() {
+        in_kit(|at| {
+            let host = host_with_a_machine(&at);
+            let mut wrong = tools_head("rollway", 1, None);
+            wrong["host"] = json!("hst-0");
+            let answer = gave(&host, wrong);
+            assert_eq!(answer["answer"], "unreadable", "{answer}");
+            assert!(answer.to_string().contains("host"), "{answer}");
+            crate::profiles::domain::tests::attach(&host.accounts().unwrap());
+            let answer = gave(&host, tools_head("rollway", 1, None));
+            assert_eq!(answer["answer"], "refused", "{answer}");
+            let warning = answer["warning"].as_str().unwrap();
+            assert!(warning.contains("after its attach"), "{warning}");
+            assert_eq!(host.ledger().entries().unwrap().len(), 2);
+        });
+    }
+
+    /// The person's word that the key is called `name`.
+    fn called(name: &str) -> Said<'_> {
+        Said {
+            name: Some(name),
+            ..Said::default()
+        }
+    }
+
     fn absent<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
         match answer {
             Err(SeamError::Absent(absent)) => absent.what,
@@ -379,7 +659,7 @@ mod tests {
         in_kit(|at| {
             let of = ledger(&at);
             let one = of.append(None, &first(&plain(1))).unwrap();
-            keep(&of, &file(&at, "one", &plain(1)), None).unwrap();
+            keep(&of, &file(&at, "one", &plain(1)), Said::default()).unwrap();
             let domain = read(&of.entries().unwrap()).unwrap().unwrap();
             let ask = ask_person_key(&domain, &plain(1).line(), &plain(2).line(), AT).unwrap();
             let event = ask.signed(
@@ -458,7 +738,7 @@ mod tests {
             let file = file(&at, "id_ed25519", &plain(1));
             let of = ledger(&at);
             of.append(None, &first(&plain(1))).unwrap();
-            keep(&of, &file, Some("the desk's key")).unwrap();
+            keep(&of, &file, called("the desk's key")).unwrap();
             let answer = document(&signing_key(&of));
             assert_eq!(
                 answer,
@@ -474,6 +754,41 @@ mod tests {
                     },
                 })
             );
+        });
+    }
+
+    /// The program that gives the passphrase is named beside the key, and one
+    /// that is not there leaves no key that signs.
+    #[test]
+    fn a_key_is_named_with_the_program_that_gives_its_passphrase() {
+        in_kit(|at| {
+            let key = file(&at, "id_ed25519", &plain(1));
+            let of = ledger(&at);
+            of.append(None, &first(&plain(1))).unwrap();
+            let program = at.join("gives");
+            let said = Said {
+                askpass: Some(&program),
+                ..Said::default()
+            };
+            keep(&of, &key, said).unwrap();
+            match signing_key(&of) {
+                Err(SeamError::Unreadable(not)) => {
+                    assert!(not.what.contains("passphrase"), "{not:?}");
+                    assert!(not.what.ends_with("gives"), "{not:?}");
+                }
+                other => panic!("no program answered {other:?}"),
+            }
+            // No one may read or run it: timber does neither.
+            std::fs::write(&program, "").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let named = signing_key(&of).unwrap();
+            let answer = document(&Ok(&named));
+            assert_eq!(answer["value"]["askpass"], json!(program), "{answer}");
+            let mut text = Vec::new();
+            signing_key_text(&mut text, &named).unwrap();
+            let text = String::from_utf8(text).unwrap();
+            let line = format!("  its passphrase comes from {}\n", program.display());
+            assert!(text.ends_with(&line), "{text}");
         });
     }
 
@@ -522,7 +837,7 @@ mod tests {
                 Some(signed(&plain(2), ask.possession.as_ref().unwrap())),
             );
             let two = of.append(Some(&one.head()), &event).unwrap();
-            keep(&of, &file(&at, "one", &plain(1)), None).unwrap();
+            keep(&of, &file(&at, "one", &plain(1)), Said::default()).unwrap();
             assert_eq!(signing_key(&of).unwrap().name, "one");
             let domain = read(&of.entries().unwrap()).unwrap().unwrap();
             let gone = weir_sign::fingerprint(&plain(1).public_key());
@@ -553,7 +868,7 @@ mod tests {
             );
             of.append(Some(&one.head()), &event).unwrap();
             let named = file(&at, "one", &plain(1));
-            keep(&of, &named, Some("the desk's key")).unwrap();
+            keep(&of, &named, called("the desk's key")).unwrap();
             assert_eq!(signing_key(&of).unwrap().name, "the desk's key");
             file(&at, "one", &plain(2));
             match signing_key(&of) {
@@ -564,7 +879,7 @@ mod tests {
                 }
                 other => panic!("another key answered {other:?}"),
             }
-            keep(&of, &named, None).unwrap();
+            keep(&of, &named, Said::default()).unwrap();
             assert_eq!(signing_key(&of).unwrap().name, "one");
         });
     }
@@ -577,7 +892,7 @@ mod tests {
             let of = ledger(&at);
             of.append(None, &first(&plain(1))).unwrap();
             let key = file(&at, "one", &plain(1));
-            keep(&of, &key, None).unwrap();
+            keep(&of, &key, Said::default()).unwrap();
             let unread = || match signing_key(&of) {
                 Err(SeamError::Unreadable(not)) => {
                     assert!(not.what.contains("the key's file"), "{not:?}");
@@ -608,7 +923,7 @@ mod tests {
             let what = absent(signing_key(&of));
             assert!(what.contains("timber init --key"), "{what}");
             let gone = file(&at, "gone", &plain(1));
-            keep(&of, &gone, None).unwrap();
+            keep(&of, &gone, Said::default()).unwrap();
             std::fs::remove_file(weir_sign::public_key_path(&gone)).unwrap();
             match signing_key(&of) {
                 Err(SeamError::Unreadable(not)) => {
