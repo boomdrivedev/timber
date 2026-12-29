@@ -7,25 +7,27 @@
 //! no-tool-repeats-a-secret-or-a-private-name).
 //!
 //! A field is found by the type that its event's published schema gives it,
-//! so an event of a later version is read as each other is, with no list of
-//! events to add it to.
+//! with no list of events to add a new one to.
+//!
+//! Beside them, timber's own check refuses a store's head whose `writtenBy`
+//! is the cloud: a computer's own ledger has none.
 
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use serde_json::Value;
 use weir_instance::Version;
-use weir_resident::check::Fields;
+use weir_resident::check::{Fault, Fields, OwnCheck};
 
-use super::events::{self, v1, v2, v3, v4};
+use super::events::{self, v1};
+use super::map::HEAD;
 
 /// The schema's shared types whose every value is public and can look like a
 /// secret. A digest is none of them: it is `sha256:` and lowercase hex, which
 /// weir's check takes in any field.
-pub(super) const PUBLIC: [&str; 10] = [
+pub(super) const PUBLIC: [&str; 9] = [
     "credential",
     "host_key",
-    "key",
     "machine_key",
     "nonce",
     "passkey_key",
@@ -36,7 +38,7 @@ pub(super) const PUBLIC: [&str; 10] = [
 ];
 
 /// The text of each version of the ledger's schema.
-pub(super) const SCHEMAS: [Version<'static>; 4] = [v1::SCHEMA, v2::SCHEMA, v3::SCHEMA, v4::SCHEMA];
+pub(super) const SCHEMAS: [Version<'static>; 1] = [v1::SCHEMA];
 
 /// Each public field, as its event's name and the field's JSON Pointer: those
 /// that weir's reader of the ledger names, a head's checkpoint among them,
@@ -64,7 +66,24 @@ static IDENTIFIERS: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(
 pub fn fields() -> Fields {
     Fields {
         identifiers: IDENTIFIERS.as_slice(),
+        own: Some(Arc::new(NoCloud)),
         ..weir_ledger::fields()
+    }
+}
+
+/// The check that refuses a store's head that the cloud wrote. Every other
+/// form of `writtenBy` is the schema's check to refuse.
+struct NoCloud;
+
+impl OwnCheck for NoCloud {
+    fn check(&self, name: &str, args: &Value) -> Result<(), Fault> {
+        if name == HEAD && args["writtenBy"]["is"] == "cloud" {
+            return Err(Fault {
+                field: "/writtenBy/is",
+                why: "names the cloud, and a computer's own ledger has none",
+            });
+        }
+        Ok(())
     }
 }
 

@@ -252,9 +252,9 @@ fn the_owners_first_key_registered_again_refuses_the_ledger() {
 fn an_event_the_core_does_not_read_refuses_the_ledger() {
     refuses_the_ledger(
         |_| KeyEvent::Unmapped {
-            name: "v2.MachineKeyRegistered".into(),
+            name: "v1.MachineKeyRegistered".into(),
         },
-        "v2.MachineKeyRegistered",
+        "v1.MachineKeyRegistered",
     );
 }
 
@@ -304,9 +304,9 @@ fn a_ledger_is_refused_at_the_entry_that_weirs_reader_refuses_it_at() {
             None,
         ),
         (
-            "an hourly head",
+            "a head that a cloud wrote",
             |_, _, _| KeyEvent::Unmapped {
-                name: "v1.HourlyHeadWritten".into(),
+                name: "v1.HeadWritten".into(),
             },
             None,
         ),
@@ -465,7 +465,7 @@ fn a_first_entry_with_no_one_present_or_another_event_leaves_no_domain() {
     for event in [
         first(&untouched(1)),
         KeyEvent::Unmapped {
-            name: "v2.MachineKeyRegistered".into(),
+            name: "v1.MachineKeyRegistered".into(),
         },
     ] {
         let ledger = FakeDomainLedger::new();
@@ -1062,7 +1062,7 @@ fn the_published_example_of_a_machines_key_verifies_over_the_cores_message() {
 }
 
 /// What a real key's touch alone shows, owed to one sitting of a person
-/// before version 4 of the ledger is marked stable. They sign with a
+/// before the ledger's one version is marked stable. They sign with a
 /// security key and a passkey made for these files alone, never with one of
 /// their own, and no software key stands in for either
 /// (no-gate-task-signs-with-a-persons-key). Three things are owed:
@@ -1070,9 +1070,8 @@ fn the_published_example_of_a_machines_key_verifies_over_the_cores_message() {
 /// 1. A domain's first entry, which this test reads.
 /// 2. In an account's ledger, a member's revocation of a key and their
 ///    registration of a machine's key, read through weir's reader, which
-///    checks each signature itself. The tests of an account's ledger show a
-///    revocation by a host's key, whose removal by a reset of test drives
-///    has no signature.
+///    checks each signature itself. No test of an account's ledger holds a
+///    revocation, since a member signs each with a touch.
 /// 3. A person's move in the namespace `timber-claim`, by the security key
 ///    and by the passkey, told as made with a touch.
 ///
@@ -2188,7 +2187,7 @@ fn an_entry_is_refused_naming_the_head_where_the_ledger_moved_while_its_keys_sig
     let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
     run(&ledger, &keys, Some("a"), None).unwrap();
     let other = KeyEvent::Unmapped {
-        name: "v2.MachineKeyRegistered".into(),
+        name: "v1.MachineKeyRegistered".into(),
     };
     ledger.cut_in(other.clone());
     let answer = run(&ledger, &keys, Some("a"), Some("b"));

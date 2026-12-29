@@ -48,8 +48,8 @@ store's own tree at that size or larger.
 
 Each head SHALL be one `v1.HeadWritten` of the pinned published set,
 naming the store `timber`, its drive, the host, the size, the root, the
-checkpoint and the moment it was written. timber SHALL write no
-`v1.HourlyHeadWritten`, the store's object's in the cloud
+checkpoint and the moment it was written. Its `writtenBy` SHALL be the host,
+and timber SHALL write none that names the cloud
 (`a-local-trust-domains-ledger-takes-the-clouds-one-ledger-schema`).
 
 #### Scenario: The entry's fields

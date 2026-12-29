@@ -929,7 +929,7 @@ mod tests {
 
         let ledger = FakeDomainLedger::new();
         ledger.holds(KeyEvent::Unmapped {
-            name: "v2.MachineKeyRegistered".into(),
+            name: "v1.MachineKeyRegistered".into(),
         });
         let (code, printed) = ran(&ledger, &keys, &args(None, None, false), None);
         assert_eq!(code, render::UNREADABLE, "{printed}");

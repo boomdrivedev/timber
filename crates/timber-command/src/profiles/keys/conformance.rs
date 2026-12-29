@@ -114,7 +114,7 @@ fn over_ledger_local() -> HostRig {
         stands: registered(&owner(), &made, PrincipalKind::Owner, 1),
         revoked: registered(&owners_second(), &made, PrincipalKind::Owner, second),
         domain: made,
-        revocation,
+        revocation: Some(revocation),
         head,
         held: place(5),
         waiting: place(6),
@@ -123,8 +123,10 @@ fn over_ledger_local() -> HostRig {
     HostRig::new("ledger_local", host, written)
 }
 
-/// An account's ledger: `chuck`'s key, another host's, a head of timber's
-/// store at size 5, and the revocation of that host's key.
+/// An account's ledger: `chuck`'s key, another host's, and a head of timber's
+/// store at size 5. No key is revoked in it, since a member signs a revocation
+/// with a touch, which no key of a test marks
+/// (no-gate-task-signs-with-a-persons-key).
 fn over_an_accounts_copy() -> HostRig {
     let host = Host::new();
     let mut log = Log::new();
@@ -132,7 +134,6 @@ fn over_an_accounts_copy() -> HostRig {
     let second = log.host_key(ANOTHER);
     log.host_key(HOST);
     let head = log.head(5);
-    let revocation = log.host_revoked(ANOTHER);
     host.attach(ACCOUNT, &[], &log);
     host.serve(&host.leading());
     let id = |entry| Digest::parse(&log.digest(entry)).unwrap();
@@ -140,7 +141,7 @@ fn over_an_accounts_copy() -> HostRig {
         domain: id(first),
         stands: registered(&member(), &id(first), PrincipalKind::Member, first),
         revoked: registered(&key_of(ANOTHER), &id(second), PrincipalKind::Host, second),
-        revocation,
+        revocation: None,
         head,
         held: act(5),
         waiting: act(6),

@@ -143,32 +143,30 @@ fn an_accounts_domain_starts_the_serving_process_where_none_answers() {
 fn a_let_go_reads_the_ledgers_again() {
     let host = Host::new();
     let (mut log, domain) = chucks();
-    let registered = log.host_key(ANOTHER);
     let line = key_of(ANOTHER).line();
-    let principal = Digest::parse(&log.digest(registered)).unwrap();
-    let held = |revoked| {
-        Ok(Holder::Held {
-            principal: principal.clone(),
-            kind: PrincipalKind::Host,
-            registered,
-            revoked,
-        })
-    };
     let cloud = host.attach(ACCOUNT, &[], &log);
     host.serve(&host.leading());
     let (start, _) = starting(|| ());
     let keys = keys(&host, false, start);
     let second = keys.clone();
-    assert_eq!(keys.holder(&domain, &line), held(None));
-    let revoked = log.host_revoked(ANOTHER);
-    write_to(&cloud, &log.from(revoked));
+    assert_eq!(keys.holder(&domain, &line), Ok(Holder::Never));
+    let registered = log.host_key(ANOTHER);
+    write_to(&cloud, &log.from(registered));
     assert_eq!(
         second.holder(&domain, &line),
-        held(None),
+        Ok(Holder::Never),
         "a second handle read on its own"
     );
     keys.let_go()();
-    assert_eq!(second.holder(&domain, &line), held(Some(revoked)));
+    assert_eq!(
+        second.holder(&domain, &line),
+        Ok(Holder::Held {
+            principal: Digest::parse(&log.digest(registered)).unwrap(),
+            kind: PrincipalKind::Host,
+            registered,
+            revoked: None,
+        })
+    );
 }
 
 /// account-ledger-copy: A process that a newer timber started.

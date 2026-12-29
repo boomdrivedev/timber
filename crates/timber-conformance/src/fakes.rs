@@ -1414,7 +1414,7 @@ impl FakeKeysRig {
             domain,
             stands: registered(&chuck, 1),
             revoked: registered(&dana, 2),
-            revocation: 4,
+            revocation: Some(4),
             head: 3,
             held: place(5),
             waiting: place(6),

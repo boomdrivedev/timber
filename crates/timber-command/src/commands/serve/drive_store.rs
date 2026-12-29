@@ -2528,50 +2528,50 @@ pub(super) mod tests {
     // Requirement: The copy's head is taken at a command's first ask
 
     /// Scenarios: One read for a command, and A revocation reaches the
-    /// next command.
+    /// next command. The change here is a host's key registered, since a
+    /// revocation is signed with a touch, which no key of a test marks
+    /// (no-gate-task-signs-with-a-persons-key).
     #[test]
-    fn a_connection_answers_from_one_read_and_the_next_names_the_revocation() {
+    fn a_connection_answers_from_one_read_and_the_next_names_the_change() {
         let (host, mut log) = (KeysHost::new(), chucks());
-        let registered = log.host_key(ANOTHER);
-        let (key, principal) = (
-            key_of(ANOTHER).line(),
-            Digest::parse(&log.digest(registered)).unwrap(),
-        );
-        let held = |revoked| {
-            Ok(serde_json::to_value(Holder::Held {
-                principal: principal.clone(),
-                kind: timber_seams::keys::PrincipalKind::Host,
-                registered,
-                revoked,
-            })
-            .unwrap())
-        };
         let cloud = host.attach(ACCOUNT, &[], &log);
         let leading = host.leading();
         let mut first = connected(&leading);
         let holder = AskKeys::Holder {
             domain: Digest::parse(&log.domain()).unwrap(),
-            key: key.clone(),
+            key: key_of(ANOTHER).line(),
         };
-        assert_eq!(ask_keys(&mut first, "local", holder.clone()), held(None));
-        let revoked = log.host_revoked(ANOTHER);
-        write_to(&cloud, &log.from(revoked));
+        let never = || Ok(serde_json::to_value(Holder::Never).unwrap());
+        assert_eq!(ask_keys(&mut first, "local", holder.clone()), never());
+        let registered = log.host_key(ANOTHER);
+        write_to(&cloud, &log.from(registered));
+        let principal = Digest::parse(&log.digest(registered)).unwrap();
         let standing = AskKeys::Standing {
             domain: Digest::parse(&log.domain()).unwrap(),
-            key,
+            key: key_of(ANOTHER).line(),
             principal: principal.clone(),
             head: None,
         };
         assert_eq!(
             ask_keys(&mut first, "local", standing.clone()),
-            Ok(serde_json::to_value(Standing::Waits).unwrap())
+            Ok(serde_json::to_value(Standing::NeverHeld).unwrap())
         );
+        assert_eq!(ask_keys(&mut first, "local", holder.clone()), never());
         let mut next = connected(&leading);
         assert_eq!(
             ask_keys(&mut next, "local", standing),
-            Ok(serde_json::to_value(Standing::Revoked { entry: revoked }).unwrap())
+            Ok(serde_json::to_value(Standing::Waits).unwrap())
         );
-        assert_eq!(ask_keys(&mut next, "local", holder), held(Some(revoked)));
+        assert_eq!(
+            ask_keys(&mut next, "local", holder),
+            Ok(serde_json::to_value(Holder::Held {
+                principal,
+                kind: timber_seams::keys::PrincipalKind::Host,
+                registered,
+                revoked: None,
+            })
+            .unwrap())
+        );
     }
 
     /// Scenario: The cloud cannot be reached; and a copy that has taken no

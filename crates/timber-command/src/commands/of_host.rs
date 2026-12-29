@@ -32,8 +32,8 @@
 //!   sk-ssh-ed25519@openssh.com  SHA256:Ab1…
 //! $ timber ledger entries
 //! ledger_local holds 2 entries
-//! entry 1  v4.LocalDomainMade  2026-12-13T09:00:00Z  sha256:9be0c1…
-//! entry 2  v4.LocalOwnerKeyRegistered  2026-12-13T09:01:00Z  sha256:77ab…
+//! entry 1  v1.LocalDomainMade  2026-12-13T09:00:00Z  sha256:9be0c1…
+//! entry 2  v1.LocalOwnerKeyRegistered  2026-12-13T09:01:00Z  sha256:77ab…
 //! ```
 
 use std::io::{self, Read, Write};
@@ -646,7 +646,7 @@ pub(crate) mod tests {
                 assert_eq!(leaf(event), entry.leaf.to_string());
             }
             let one = &given.entries[0];
-            assert_eq!(one.name, "v4.LocalDomainMade");
+            assert_eq!(one.name, "v1.LocalDomainMade");
             assert_eq!(one.args["key"], made.line().as_str());
             assert_eq!(one.args["at"], AT);
         });
@@ -1002,7 +1002,7 @@ pub(crate) mod tests {
                 String::from_utf8(text).unwrap(),
                 format!(
                     "ledger_local holds 1 entry\n\
-                     entry 1  v4.LocalDomainMade  {AT}  {}\n",
+                     entry 1  v1.LocalDomainMade  {AT}  {}\n",
                     one.leaf
                 )
             );
