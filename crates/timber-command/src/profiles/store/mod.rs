@@ -61,9 +61,7 @@ impl SignIn {
     /// The job's or the host's sign-in at `host`, where it is the hosted registry's
     /// host; none at any other.
     pub fn at(&self, host: &str) -> Option<&Hosted> {
-        self.hosted
-            .as_ref()
-            .filter(|hosted| hosted.host().eq_ignore_ascii_case(host))
+        self.hosted.as_ref().filter(|hosted| hosted.is_at(host))
     }
 }
 

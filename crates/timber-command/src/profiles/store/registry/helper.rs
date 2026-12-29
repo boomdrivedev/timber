@@ -3,8 +3,10 @@
 //! (docker-credential-timber-signs-in-to-the-clouds-registry). In a GitHub
 //! Actions job, `get` answers the job's identity token for the cloud's
 //! origin, asked at that moment, as an identity token for the server's
-//! address it reads; outside a job, and in a job that gives no means to
-//! ask a token, it answers that it holds no credential, in the words
+//! address it reads, where that is the cloud's own registry's
+//! ([`Hosted::is_at`]); for every other server, outside a job, and in a job
+//! that gives no means to ask a token, it asks for none and answers that it
+//! holds no credential, in the words
 //! Docker's own helpers name none with, so a reader of Docker's
 //! configuration goes on without one. It stores, erases and lists
 //! nothing, and writes the token nowhere (timber-keeps-no-credential).
@@ -16,6 +18,7 @@ use std::io::Read as _;
 
 use serde::Serialize;
 
+use super::hosted::Hosted;
 use crate::profiles::drive_store::drive::job::JobSync;
 use crate::version::{self, Build, Named};
 
@@ -115,11 +118,12 @@ pub fn main(build: Build, job: Option<JobSync>) -> ! {
 /// The answer to `verb` of the helper that `named` names, given `input` on
 /// its standard input, in `job`, none outside a GitHub Actions job:
 ///
-/// - `get`: in a job that gives its token, the address `input` names as
-///   `ServerURL`, `<token>` as `Username`, and the job's identity token
-///   for the cloud's origin as `Secret`, exit 0; outside a job, or in one
+/// - `get`: in a job that gives its token, where `input` names the host of
+///   the cloud's own registry, that address as `ServerURL`, `<token>` as
+///   `Username`, and the job's identity token for the cloud's origin as
+///   `Secret`, exit 0; for any other address, outside a job, or in one
 ///   that gives no token URL or bearer, [`NOT_FOUND`], why on the
-///   standard error, exit 1; where the cloud's address is no origin, or
+///   standard error, no token asked, exit 1; where the cloud's address is no origin, or
 ///   the token cannot be had, words naming `TIMBER_CLOUD` or the token
 ///   endpoint's answer, and no credential, exit 1.
 /// - `store` and `erase`: nothing written, saying the helper keeps no
@@ -151,18 +155,34 @@ fn get(input: &str, job: Option<JobSync>) -> Ran {
     if let Err(unasked) = job.gives_token() {
         return Ran::not_found(unasked.to_string());
     }
+    let server = input.trim();
+    let own = match Hosted::of_job(&job) {
+        Ok(own) => own,
+        Err(refused) => return Ran::failed(refused.to_string()),
+    };
+    let Some(own) = own else {
+        return Ran::not_found(format!(
+            "it was asked for {server:?}, and it answers only for the own registry of timber's \
+             cloud, which the cloud that TIMBER_CLOUD names is not"
+        ));
+    };
+    if !own.is_at(server) {
+        return Ran::not_found(format!(
+            "it was asked for {server:?}, and it answers only for {}",
+            own.host()
+        ));
+    }
     let token = match job.identity_token() {
         Ok(token) => token,
         Err(unasked) => {
-            let asked = match job.cloud() {
-                Ok(cloud) => format!(" for {}", cloud.as_str()),
-                Err(_) => String::new(),
-            };
-            return Ran::failed(format!("the job's identity token{asked}: {unasked}"));
+            return Ran::failed(format!(
+                "the job's identity token for {}: {unasked}",
+                own.cloud().as_str()
+            ));
         }
     };
     let credential = Credential {
-        server_url: input.trim(),
+        server_url: server,
         username: IDENTITY_TOKEN,
         secret: &token,
     };
@@ -243,6 +263,58 @@ mod tests {
             r#"{"ServerURL":"registry.codecorral.dev","Username":"<token>","Secret":"id-1"}"#
         );
         assert_eq!(audiences(&endpoint), ["https://timber.codecorral.dev"]);
+    }
+
+    #[test]
+    fn a_get_names_the_clouds_registry_whatever_its_letters_case() {
+        let endpoint = token_endpoint();
+        let ran = run("get", "Registry.Timber.dev", in_a_job(&endpoint, &[]));
+        assert_eq!(ran.code, 0, "{ran:?}");
+        assert!(ran.out.contains(r#""ServerURL":"Registry.Timber.dev""#));
+    }
+
+    // Requirement: The helper answers for the cloud's own registry alone
+
+    #[test]
+    fn a_get_for_any_other_server_answers_no_credential_and_asks_no_token() {
+        const STAGING: &str = "https://timber.codecorral.dev";
+        let production = "registry.timber.dev";
+        let staging = "registry.codecorral.dev";
+        for (cloud, server, own) in [
+            (None, "ghcr.io", production),
+            (None, "https://index.docker.io/v1/", production),
+            (None, "", production),
+            (None, "registry.timber.dev.example", production),
+            (None, "registry.timber.dev@registry.example", production),
+            (None, "registry.example/registry.timber.dev", production),
+            (None, "registry.timber.dev:8443", production),
+            (None, "http://registry.timber.dev", production),
+            (None, "app.timber.dev", production),
+            // Each cloud's registry is its own alone.
+            (None, staging, production),
+            (Some(STAGING), production, staging),
+        ] {
+            let endpoint = token_endpoint();
+            let more: Vec<_> = cloud.iter().map(|at| (TIMBER_CLOUD, *at)).collect();
+            let ran = run("get", server, in_a_job(&endpoint, &more));
+            assert_eq!((ran.code, ran.out.as_str()), (1, NOT_FOUND), "{server}");
+            assert!(ran.err.contains(&format!("{server:?}")), "{ran:?}");
+            assert!(ran.err.ends_with(&format!("only for {own}")), "{ran:?}");
+            assert!(endpoint.asked().is_empty(), "{server}: a token was asked");
+        }
+    }
+
+    #[test]
+    fn a_job_of_a_cloud_that_is_not_timbers_answers_for_no_server() {
+        for server in ["registry.timber.dev", "registry.example"] {
+            let endpoint = token_endpoint();
+            let job = in_a_job(&endpoint, &[(TIMBER_CLOUD, "https://cloud.example")]);
+            let ran = run("get", server, job);
+            assert_eq!((ran.code, ran.out.as_str()), (1, NOT_FOUND), "{server}");
+            assert!(ran.err.contains(server), "{ran:?}");
+            assert!(ran.err.contains("TIMBER_CLOUD"), "{ran:?}");
+            assert!(endpoint.asked().is_empty(), "{server}: a token was asked");
+        }
     }
 
     // Requirement: The helper answers no credential where a job gives none

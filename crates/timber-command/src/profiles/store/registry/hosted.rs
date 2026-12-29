@@ -24,6 +24,14 @@ use crate::profiles::drive_store::drive::job::JobSync;
 use crate::profiles::drive_store::drive::protocol::statement_for;
 use crate::profiles::store::End;
 
+/// Each of timber's clouds, production's and the test copy's, by its origin,
+/// and the host its own registry answers at
+/// (boomdrive-runs-its-own-registry-on-cloudflare).
+const REGISTRIES: [(&str, &str); 2] = [
+    ("https://app.timber.dev", "registry.timber.dev"),
+    ("https://timber.codecorral.dev", "registry.codecorral.dev"),
+];
+
 /// What gives the token of a sign-in to the cloud's own registry.
 #[derive(Clone)]
 pub enum Asks {
@@ -64,9 +72,29 @@ impl Hosted {
         }
     }
 
+    /// The own registry of `job`'s cloud, signed in to as the job, for a
+    /// caller that no trade told the drive's registry; none where the cloud
+    /// is none of timber's, and refused naming `TIMBER_CLOUD` where its
+    /// address is no origin. Nothing is reached.
+    pub fn of_job(job: &JobSync) -> SeamResult<Option<Hosted>> {
+        let cloud = job.cloud()?;
+        Ok(REGISTRIES
+            .iter()
+            .find(|(origin, _)| *origin == cloud.as_str())
+            .map(|(_, host)| Hosted::new(host, cloud.clone(), Asks::Job(job.clone()))))
+    }
+
     /// The hosted registry's host.
     pub fn host(&self) -> &str {
         &self.host
+    }
+
+    /// Whether `address`, a host and its port where it names one, is the
+    /// hosted registry's, whatever its letters' case: the one reading by
+    /// which timber's client and the credential helper sign in there and
+    /// nowhere else.
+    pub fn is_at(&self, address: &str) -> bool {
+        self.host.eq_ignore_ascii_case(address)
     }
 
     /// The cloud's origin, the one realm's origin the token goes to.

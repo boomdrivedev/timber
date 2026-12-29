@@ -316,8 +316,14 @@ Docker configuration names it for the registry's host:
 {"credHelpers": {"registry.timber.dev": "timber"}}
 ```
 
-In a GitHub Actions job, its `get` answers the address it is given as
-`ServerURL`, `<token>` as `Username`, and, as `Secret`, the job's
+Name it for that host alone, and not as `credsStore`, which Docker asks for
+every registry. For any server but the own registry of the job's cloud, it
+asks for no token and answers `credentials not found in native keychain`,
+so Docker goes on without a credential, and it names the server and the
+registry it answers for on its standard error.
+
+In a GitHub Actions job, its `get` for the cloud's registry answers the
+address as `ServerURL`, `<token>` as `Username`, and, as `Secret`, the job's
 identity token, asked at that moment for the cloud's origin,
 `TIMBER_CLOUD`'s or `https://app.timber.dev`, and written nowhere.
 Outside a job, and in a job that gives no token URL or bearer, as a job
