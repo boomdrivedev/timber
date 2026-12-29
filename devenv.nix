@@ -347,6 +347,9 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
+  # moon's maker has a new name, and its plugins come from there.
+  env.MOON_BUILTIN_REGISTRY_NAMESPACE = "titon";
+
   # A task that reads it names this file and devenv.lock as inputs, never the
   # variable: moon counts a task whose input is a set variable as affected by
   # every change.
