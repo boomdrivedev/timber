@@ -814,9 +814,15 @@ A command that connects to `drive-store.sock` SHALL read from the system
 the user of the process at the other end. Where that is not the command's
 own user, or the system gives none, it SHALL write nothing to the process,
 and SHALL answer unreadable, naming the socket and the two users that it
-knows.
+knows. A process that closed the connection after its `hello` is judged by
+its user too, on macOS as on Linux, and what it said is read.
 
 #### Scenario: Another user's process
 
 - **WHEN** a process of another user listens on the socket, and a command of this user asks for a store
 - **THEN** the command answers unreadable naming the socket and both users, and the process hears no line
+
+#### Scenario: A process that closed after its hello
+
+- **WHEN** a process of the command's own user that speaks another protocol writes its `hello` and closes the connection before the command reads its user
+- **THEN** the command answers unreadable naming both protocols

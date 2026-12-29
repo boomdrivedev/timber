@@ -4,7 +4,9 @@
 //   three kinds with its exit code, or of one of the five exit codes;
 // - address: a canonical link outside https://timber.dev/, an href or src
 //   under /timber/, or the site's old address;
-// - header: a header without Pricing, then Sign up, at the cloud's addresses;
+// - header: a header without Pricing, then Sign up, at the cloud's addresses.
+//   A page that only sends its reader on at once to another page of the site
+//   needs none: nobody stays on it, and the page it leads to has the header;
 // - hero: the start page's hero without Get started to the cloud's sign-up
 //   and See pricing to its pricing among its actions;
 // - price: an amount of money in the page's words outside its code;
@@ -31,6 +33,8 @@ import { boomdriveSignUp, download, pricing, signUp } from "../src/app.ts";
 
 const root = "https://timber.dev/";
 const old = /boomdrivedev\.github\.io\/timber/;
+// What a page that sends its reader on at once to a page of the site says.
+const onward = /^0;\s*url=\/(?!\/)/i;
 const money = /[$€£]\d+(?:[.,]\d+)*/g;
 // Text whose characters are code or markup, not the page's words.
 const notWords = "code, pre, script, style";
@@ -121,6 +125,7 @@ export function faults(path, html) {
   let route = null;
   let heading = null;
   let headerCount = 0;
+  let sendsOn = false;
   let link = null;
   let hidden = 0;
   let words = "";
@@ -160,6 +165,11 @@ export function faults(path, html) {
           const value = el.getAttribute(name);
           if (value?.startsWith("/timber/")) fault("address", `${name} under /timber/, ${value}`);
         }
+      },
+    })
+    .on('meta[http-equiv="refresh"]', {
+      element(el) {
+        sendsOn ||= onward.test(el.getAttribute("content") ?? "");
       },
     })
     .on("header", {
@@ -227,8 +237,9 @@ export function faults(path, html) {
 
   const oldAddress = html.match(old);
   if (oldAddress) fault("address", `the old address, ${oldAddress[0]}`);
-  if (!headerCount) fault("header", "no header");
-  else if (!leads(headers)) {
+  if (!headerCount) {
+    if (!sendsOn) fault("header", "no header");
+  } else if (!leads(headers)) {
     fault("header", `a header without Pricing to ${pricing}, then Sign up to ${signUp}`);
   }
   if (path === "index.html" && !(actions.some(isGetStarted) && actions.some(isSeePricing))) {
