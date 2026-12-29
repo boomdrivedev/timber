@@ -118,12 +118,13 @@ once. It SHALL hold them whoever signed them and whatever the policy asks for.
 - **WHEN** the store holds beside `worker` a claim by a signer that the policy names nowhere
 - **THEN** `claims` holds it, and the proof says nothing of its signer
 
-### Requirement: The moves begin with the one to the version that runs
+### Requirement: The moves begin with the first one to the version that runs
 
-`moves` SHALL hold the latest move of the installation's channel to the index
+`moves` SHALL hold the first move of the installation's channel to the index
 that the installation runs, and then each one after it, oldest first, up to and
 including the move that the apply judged. It SHALL hold no move of another
-channel, and none appended after the one that was judged.
+channel, and none appended after the one that was judged. So it holds the move
+that a deploy tool last took, whichever of the moves to that version that was.
 
 #### Scenario: Two moves since
 
@@ -133,7 +134,7 @@ channel, and none appended after the one that was judged.
 #### Scenario: A version that the channel came back to
 
 - **WHEN** a channel moved to `1.0.0`, `1.1.0`, `1.0.0` and `1.2.0`, and `production` runs `1.0.0`
-- **THEN** `moves` holds the second move to `1.0.0` and the one to `1.2.0`
+- **THEN** `moves` holds the four moves
 
 #### Scenario: A person's move
 

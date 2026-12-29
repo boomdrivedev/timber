@@ -117,24 +117,49 @@ build record carries to that repository in the same way.
 ### Requirement: The answer says where the moves begin
 
 The answer SHALL name the version and index of the proof's first move, and
-whether that move is the channel's first. Where the reader gives the index that
-runs now, a proof that begins at another SHALL be refused naming both. Where
-the reader gives none, the answer SHALL say that the start was not compared.
+whether that move is the channel's first.
 
-#### Scenario: The start as given
+#### Scenario: A proof of two moves
 
-- **WHEN** the reader gives the index of `1.1.0`, and the proof's first move is to it
-- **THEN** the answer says that the proof starts at the move to `1.1.0`, as given
+- **WHEN** a proof holds the channel's second move, to `1.1.0`, and its third
+- **THEN** the answer says that the proof starts at the move to `1.1.0`, and not that this is the channel's first
 
-#### Scenario: Another start
+### Requirement: A proof holds the move that the reader last took
 
-- **WHEN** the reader gives the index of `1.0.0`, and the proof's first move is to `1.1.0`
-- **THEN** the check is refused naming both indexes
+The reader MAY give the digest of the move that they last took, as a move's
+`predecessor` names one. The check SHALL refuse a proof that does not hold that
+move, naming it and the moves held, and SHALL take it at any place of the
+proof. Where the reader gives none, the answer SHALL say so.
 
-#### Scenario: No start given
+#### Scenario: The move as given
+
+- **WHEN** the reader gives the move to `1.1.0`, and the proof holds it and the move after it
+- **THEN** the answer says that the proof holds the move given
+
+#### Scenario: An old proof after a way back
+
+- **WHEN** a channel moved to `1.0.0`, to `1.1.0` and back to `1.0.0`, the reader gives the third move, and the proof is the one of `1.1.0`
+- **THEN** the check is refused naming the third move, though `1.0.0` runs and the proof begins with a move to it
+
+#### Scenario: The same version again
+
+- **WHEN** the reader gives the proof's last move
+- **THEN** the proof is judged as any other
+
+#### Scenario: No move given
 
 - **WHEN** the reader gives none, and every other check holds
-- **THEN** the answer says `start not compared`, and the exit is 0
+- **THEN** the answer says `last move taken not given`, and the exit is 0
+
+### Requirement: The answer gives the last move's digest
+
+The answer SHALL give the digest of the proof's last move, in the text and as
+`move` in the JSON, for the reader to give the next time.
+
+#### Scenario: The next proof
+
+- **WHEN** a reader deploys a version and gives the answer's `move` with the proof of the next one
+- **THEN** that proof holds it
 
 ### Requirement: The moves before the last are told and decide nothing
 

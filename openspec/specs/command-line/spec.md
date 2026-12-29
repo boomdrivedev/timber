@@ -1622,7 +1622,7 @@ either is absent (58).
 
 ### Requirement: Verify of a proof says each answer apart
 
-The text SHALL have a line for the index, each file, each claim, each move and each thing
+The text SHALL have a line for the index, each file, the last move's digest, each claim, each move and each thing
 not checked. In the JSON, `counts`, `refused` and `not_checked` SHALL be three
 values of `answer`, so no reader takes one for another (57).
 

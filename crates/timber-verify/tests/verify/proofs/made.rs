@@ -577,12 +577,17 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     let mut no_manifest = one.clone();
     no_manifest.manifests.clear();
     let back = chain(&[(&first, publish), (&second, publish), (&first, By::Ada)]);
+    let [to_first, to_second, went_back] = [0, 1, 2].map(|nth| back[nth].digest());
     let mut gap = chain(&[(&first, publish), (&second, publish), (&third, publish)]);
     gap.remove(1);
 
     let files = [
         ("one-file.json", one.clone()),
         ("going-back.json", proof(&first, back[1..].to_vec())),
+        (
+            "an-old-file-after-going-back.json",
+            proof(&second, back[..2].to_vec()),
+        ),
         (
             "wrong-key.json",
             proof(&first, chain(&[(&first, By::Stranger)])),
@@ -602,12 +607,12 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     ];
     // What is right is not checked by timber where a key signed it, since no
     // file shows that what a key signed landed on the governed branch.
-    let case = |name: &str, file: &str, runs: Option<&Published>, wrong: Option<&str>| {
+    let case = |name: &str, file: &str, from: Option<&Digest>, wrong: Option<&str>| {
         json!({
             "case": name,
             "proof": file,
             "sigstore": null,
-            "from": runs.map(|runs| &runs.to.index),
+            "from": from,
             "wrong": wrong,
             "timber": if wrong.is_some() { "refused" } else { "not_checked" },
         })
@@ -622,7 +627,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         },
         "cases": [
             case("one-file", "one-file.json", None, None),
-            case("going-back", "going-back.json", Some(&second), None),
+            case("going-back", "going-back.json", Some(&to_second), None),
             case(
                 "wrong-key",
                 "wrong-key.json",
@@ -644,7 +649,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             case(
                 "a-gap-in-the-moves",
                 "a-gap-in-the-moves.json",
-                Some(&first),
+                Some(&to_first),
                 Some("the move to 1.1.0 was taken out, and the move to 1.2.0 names it"),
             ),
             case(
@@ -668,8 +673,14 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             case(
                 "an-old-file-again",
                 "one-file.json",
-                Some(&second),
-                Some("the proof of 1.0.0 is given again where 1.1.0 runs, and no move goes back"),
+                Some(&to_second),
+                Some("the proof of 1.0.0 is given again after the move to 1.1.0, which it lacks"),
+            ),
+            case(
+                "an-old-file-after-going-back",
+                "an-old-file-after-going-back.json",
+                Some(&went_back),
+                Some("the proof of 1.1.0 is given again after the move back to 1.0.0, which it lacks"),
             ),
             {
                 "case": "signed-by-a-workflow",

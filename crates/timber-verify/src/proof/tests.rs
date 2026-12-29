@@ -161,7 +161,7 @@ fn moves_in_any_order_begin_at_the_one_whose_predecessor_lacks() {
     // An installation that runs 1.1.0 gets the moves from it on.
     let begins = case.world.records.moves.split_off(1);
     case.world.records.moves = begins.into_iter().rev().collect();
-    case.from = Some(two.to.index.clone());
+    case.from = Some(second.clone());
     let checked = case.checked(&three).unwrap();
     assert!(checked.holds, "{checked:?}");
     assert_eq!(checked.start.version, two.to.version);
@@ -171,16 +171,49 @@ fn moves_in_any_order_begin_at_the_one_whose_predecessor_lacks() {
 }
 
 #[test]
-fn moves_that_begin_at_another_index_are_refused_naming_both() {
-    let (mut case, [one, two], _) = Case::moved();
-    let other = Digest::of(b"what runs");
+fn moves_that_lack_the_one_last_taken_are_refused_naming_it_and_those_held() {
+    let (mut case, [_, two], [first, second]) = Case::moved();
+    let other = Digest::of(b"a move of another day");
     case.from = Some(other.clone());
     let said = said(case.checked(&two));
-    assert!(said.contains(one.to.index.as_str()) && said.contains(other.as_str()));
+    for named in [&other, &first, &second] {
+        assert!(said.contains(named.as_str()), "{said}");
+    }
+}
+
+/// The move that the reader last took is the first of the proof, one between
+/// or the last, which is the same version again.
+#[test]
+fn moves_hold_the_one_last_taken_at_any_place() {
+    let (mut case, [_, two], [first, second]) = Case::moved();
+    let three = case.world.accepted("1.2.0", 3);
+    let third = case.world.moved("beta", &three, Some((&second, &two)));
+    for taken in [&first, &second, &third] {
+        case.from = Some(taken.clone());
+        let checked = case.checked(&three).unwrap();
+        assert!(checked.holds && checked.start.compared, "{checked:?}");
+        assert_eq!(checked.last_move, third);
+    }
+}
+
+/// A version runs again since its channel went back to it. The proof of the
+/// version between holds the first move to it, and not the one that went back.
+#[test]
+fn moves_of_an_old_proof_after_a_way_back_are_refused() {
+    let (mut case, [one, two], [_, second]) = Case::moved();
+    let old = case.proof(&two);
+    let mut back = case.world.promotion("beta", &one, Some((&second, &two)));
+    back.cause = None;
+    case.from = Some(case.world.moves(&back, &one.revision, "main"));
+    let said = said(case.checks(&old));
+    assert!(
+        said.contains(case.from.as_ref().unwrap().as_str()),
+        "{said}"
+    );
 }
 
 #[test]
-fn moves_not_compared_with_a_start_say_so_and_hold() {
+fn moves_with_none_given_as_last_taken_say_so_and_hold() {
     let (case, [_, two], _) = Case::moved();
     let checked = case.checked(&two).unwrap();
     assert!(checked.holds && checked.start.first && !checked.start.compared);
@@ -200,7 +233,7 @@ fn moves_with_the_middle_one_taken_out_are_refused_naming_it() {
 }
 
 /// The first move lacks its predecessor, as it may, and so does a later one:
-/// the index that runs says which of them is the gap.
+/// the move last taken says which of them is the gap.
 #[test]
 fn moves_with_a_gap_after_a_cut_start_are_refused_naming_the_gap() {
     let (mut case, [_, two], [_, second]) = Case::moved();
@@ -211,7 +244,7 @@ fn moves_with_a_gap_after_a_cut_start_are_refused_naming_the_gap() {
     // The second and the fourth are left.
     case.world.records.moves.remove(2);
     case.world.records.moves.remove(0);
-    case.from = Some(two.to.index.clone());
+    case.from = Some(second.clone());
     let lacks = Why::NoPredecessor {
         of: fourth,
         missing: third,

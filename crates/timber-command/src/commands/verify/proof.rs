@@ -137,8 +137,8 @@ fn claim(told: &ClaimTold) -> [String; 3] {
 }
 
 /// The answer as text: a line for the index, for where the moves begin, for
-/// each file, each claim, each move and each thing not checked, and last the time of the
-/// last move, since no file shows a newer one.
+/// each file, each claim, each move and each thing not checked, and last the
+/// last move's digest and its time, since no file shows a newer one.
 fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
     let checked = match answer {
         Ok(checked) => checked,
@@ -162,9 +162,9 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         },
         printable(checked.start.version.as_str()),
         if checked.start.compared {
-            "as given"
+            "holds the move given"
         } else {
-            "start not compared"
+            "last move taken not given"
         }
     )?;
     for file in &checked.files {
@@ -217,5 +217,6 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
             checked.unknown
         )?;
     }
+    writeln!(out, "last move {}", checked.last_move)?;
     writeln!(out, "as of {}", checked.as_of)
 }

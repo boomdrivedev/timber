@@ -183,9 +183,8 @@ fn proof_with_an_entry_that_is_no_dsse_envelope_does_not_read() {
 
 /// What of a case does not hold, read as the guide tells a reader in any
 /// language, with nothing of timber's own check: the file's index, the
-/// manifests that it names, each key,
-/// each repository, that of the results that a build record carries too, the
-/// moves' chain, and where they begin.
+/// manifests that it names, each key, each repository, that of the results that a build record carries too, the
+/// moves' chain, and whether it holds `from`, the move last taken.
 fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str>) -> Vec<String> {
     let mut faults = Vec::new();
     let mut fault = |holds: bool, what: &str| {
@@ -247,8 +246,9 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
     for (before, after) in proof.moves.iter().zip(&moves[1..]) {
         fault(after["predecessor"] == before.digest().as_str(), "moves");
     }
-    let starts = moves[0]["to"]["index"].as_str();
-    fault(from.is_none() || from == starts, "start");
+    let mut held = proof.moves.iter().map(|envelope| envelope.digest());
+    let holds = |from: &str| held.any(|digest| digest.as_str() == from);
+    fault(from.is_none_or(holds), "the move last taken");
     let last = moves.last().unwrap()["to"]["index"].as_str().unwrap();
     let (held, _) = proof.indexes.first_key_value().unwrap();
     fault(held.as_str() == last, "last");
@@ -295,7 +295,11 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("a-changed-index", vec!["index".to_string()]),
         ("a-changed-manifest", vec!["manifest".to_string()]),
         ("a-missing-manifest", vec!["manifest".to_string()]),
-        ("an-old-file-again", vec!["start".to_string()]),
+        ("an-old-file-again", vec!["the move last taken".to_string()]),
+        (
+            "an-old-file-after-going-back",
+            vec!["the move last taken".to_string()],
+        ),
     ];
     assert_eq!(told, expected);
 }

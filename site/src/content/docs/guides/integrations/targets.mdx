@@ -579,8 +579,9 @@ values cut short:
 A reader passes over a member of an envelope that it does not know, as DSSE
 asks, and so a library passes over `signer` and `material`.
 
-`moves` begins with the channel's latest move to the version that the
-installation runs. Where `site/production` runs `1.0.0`, and its channel moved
+`moves` begins with the channel's first move to the version that the
+installation runs, so it holds the move that a tool last took, whichever of the
+moves to that version it was. Where `site/production` runs `1.0.0`, and its channel moved
 on to `1.1.0` and then to `1.2.0`, it holds those three moves. It holds every
 move of the channel where nothing runs, where what runs cannot be read, as with
 an adapter that has no `read`, and where the channel never moved to what runs.
@@ -596,7 +597,10 @@ write:
 - the public keys, or the trusted root, of each signer that it trusts, and what
   each may sign: a build, a result or a move;
 - the repository, the component and the channel that it deploys;
-- the version that it was last told to run, to compare the moves' start with.
+- the move that it last took, by its digest: `move` in the answer to the proof
+  before this one. Keep it once the version is deployed. Never keep the version
+  in its place: a channel can go back to a version, and then an old, true proof
+  begins at that version too.
 
 #### Checking it with timber
 
@@ -608,7 +612,7 @@ drive, store, checkout or bindings file, and no network.
 timber verify --proof "$TIMBER_PROOF" \
   --policy-file /etc/deploy/policy.toml --policy channel:beta \
   --repository https://github.com/acme/shop --component shop \
-  --from sha256:8b335c68…
+  --from sha256:6a01c7a4…
 ```
 
 | argument | what its reader gives |
@@ -617,7 +621,7 @@ timber verify --proof "$TIMBER_PROOF" \
 | `--policy` | the channel that they follow |
 | `--repository` | the repository's address, in any way that git writes it |
 | `--component` | the component that they deploy |
-| `--from` | the index that runs now. Without it the answer says `start not compared` |
+| `--from` | the digest of the move that they last took. A proof that does not hold it is refused. Without it the answer says `last move taken not given`, and an old proof passes |
 | `--branch` | the governed branch, `main` where it is not given |
 | `--json` | the same answer as one JSON document |
 
@@ -626,10 +630,11 @@ for the case `signed-by-a-workflow` [below](#proofs-to-test-a-tool-with):
 
 ```text
 proof of 1.0.0, index sha256:229dd142…, for shop of https://github.com/acme/shop
-  starts at the channel's first move to 1.0.0, start not compared
+  starts at the channel's first move to 1.0.0, last move taken not given
   file web.tar.gz  sha256:949d285e…
   web.tar.gz  provenance by ci  counts
   move to 1.0.0 by ci           counts; no person's signature
+last move sha256:e9919682…
 as of 2026-12-22T00:00:00Z
 ```
 
@@ -693,8 +698,9 @@ Two steps are left to the deploy tool, since timber sees only the proof:
   the file does not hold.
 - **Going back is a new move.** A channel that returns to an earlier version gets
   a move of its own at the end of the chain, which names the move before it. So
-  an old proof given again is no way back: its moves begin before the version
-  that runs, which only the reader can tell.
+  an old proof given again is no way back: it lacks the move that the reader last
+  took, which only the reader can tell. Compare that move's digest with the
+  SHA-256 of each entry of `moves`, and refuse the file where none has it.
 - **Addresses are compared without case**: `https://github.com/Acme/Shop` and
   `https://github.com/acme/shop` are one repository.
 
@@ -739,8 +745,8 @@ private half, so trust none of them outside a test.
 These proofs are right, or wrong in one thing alone. timber's own tests make
 them and read the same files, and each version of this site gives them.
 <a href="/examples/version-proof/cases/cases.json" download>`cases.json`</a>
-lists them: each case's `proof`; `from`, the index that the reader knows to run,
-`null` where nothing does; `wrong`, `null` where nothing is; `timber`, what
+lists them: each case's `proof`; `from`, the digest of the move that the reader last took,
+`null` where it took none; `wrong`, `null` where nothing is; `timber`, what
 `timber verify --proof` answers; and `sigstore`, the trusted root that a
 workflow's signature is told under, `null` where keys signed. The reader is
 the same in each, `reader`, and its policy is
@@ -749,7 +755,7 @@ the same in each, `reader`, and its policy is
 | case | the file | what a tool finds | `timber` |
 |---|---|---|---|
 | `one-file` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the channel's first move | `not_checked` |
-| `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: `1.1.0` runs, and a person moved the channel back to `1.0.0` | `not_checked` |
+| `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: the reader last took the move to `1.1.0`, and a person moved the channel back to `1.0.0` | `not_checked` |
 | `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it | `refused` |
 | `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` | `refused` |
 | `another-repositorys-result` | <a href="/examples/version-proof/cases/another-repositorys-result.json" download>`another-repositorys-result.json`</a> | the right key signed the result that the build record carries, for `acme/site` | `refused` |
@@ -757,7 +763,8 @@ the same in each, `reader`, and its policy is
 | `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under | `refused` |
 | `a-changed-manifest` | <a href="/examples/version-proof/cases/a-changed-manifest.json" download>`a-changed-manifest.json`</a> | the file's manifest names other bytes, so its SHA-256 is not the digest that it stands under | `refused` |
 | `a-missing-manifest` | <a href="/examples/version-proof/cases/a-missing-manifest.json" download>`a-missing-manifest.json`</a> | the index names a manifest that the file does not hold | `refused` |
-| `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and `1.1.0` runs, where the moves do not begin | `refused` |
+| `an-old-file-again` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | nothing is wrong in the file, and it lacks the move to `1.1.0`, which the reader last took | `refused` |
+| `an-old-file-after-going-back` | <a href="/examples/version-proof/cases/an-old-file-after-going-back.json" download>`an-old-file-after-going-back.json`</a> | nothing is wrong in the file, the proof of `1.1.0`. The channel has gone back to `1.0.0` since, and the file lacks that move, which the reader last took | `refused` |
 | `signed-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the first move, and each record signed by a run of `timber.yml` on `main` | `counts` |
 
 `one-file` and `going-back` are right, and timber says `not_checked` of them. A
@@ -802,7 +809,8 @@ result that names no repository counts for nothing.
 #### What a proof cannot show
 
 The file cannot show that nothing was left out of it, so a newer move is not
-seen. `timber verify --proof` says `as of` with the time of the last move, and
+seen: neither a way back that this reader was never given, nor a later version.
+`timber verify --proof` says `as of` with the time of the last move, and
 never that the version is the newest.
 
 Some of what a policy can ask for is in no file. Where the policy given asks for

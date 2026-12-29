@@ -92,9 +92,10 @@ pub struct VerifyArgs {
     /// https://<host>/<path>.
     #[arg(long, value_name = "ADDRESS", requires = "proof", value_parser = address)]
     pub repository: Option<Address>,
-    /// The digest of the index that runs now, where the proof has to start.
-    /// Without it the answer says that the start was not compared.
-    #[arg(long, value_name = "INDEX", requires = "proof", value_parser = digest)]
+    /// The digest of the move that you last took, which the proof has to
+    /// hold: `move` in the answer to the proof before it. Without it the
+    /// answer says that no move was given, and an old proof can pass.
+    #[arg(long, value_name = "MOVE", requires = "proof", value_parser = digest)]
     pub from: Option<Digest>,
     /// Print the answer as one JSON document.
     #[arg(long)]
@@ -646,19 +647,28 @@ signing = "~/sigstore/signing_config.json"
     const FILE: &str = "  file web.tar.gz  \
         sha256:949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140\n";
 
+    /// The two last lines of the answer for the case's file `proof`: the
+    /// digest of its last move's own bytes, and the day `at` of that move.
+    fn last_of(proof: &str, at: &str) -> String {
+        let proof = fs::read(cases().join(proof)).unwrap();
+        let proof: timber_seams::Proof = serde_json::from_slice(&proof).unwrap();
+        let last = proof.moves.last().unwrap().digest();
+        format!("last move {last}\nas of {at}T00:00:00Z\n")
+    }
+
     #[test]
     fn proof_answer_that_counts_exits_0() {
         let (code, text) = case("signed-by-a-workflow.json", &[]);
-        let start = "  starts at the channel's first move to 1.0.0, start not compared
+        let start = "  starts at the channel's first move to 1.0.0, last move taken not given
 ";
         let rest = "  web.tar.gz  provenance by ci            counts
   web.tar.gz  verdict shop:test by queue  counts
   move to 1.0.0 by ci                     counts; no person's signature
-as of 2026-12-22T00:00:00Z
 ";
+        let last = last_of("signed-by-a-workflow.json", "2026-12-22");
         assert_eq!(
             (code, text),
-            (render::OK, format!("{FIRST}{start}{FILE}{rest}"))
+            (render::OK, format!("{FIRST}{start}{FILE}{rest}{last}"))
         );
     }
 
@@ -670,7 +680,7 @@ as of 2026-12-22T00:00:00Z
         let back = listed.find(|case| case["case"] == "going-back").unwrap();
         let runs = back["from"].as_str().unwrap();
         let (code, text) = case("going-back.json", &["--from", runs]);
-        let start = "  starts at the move to 1.1.0, as given
+        let start = "  starts at the move to 1.1.0, holds the move given
 ";
         let rest = "  web.tar.gz  provenance by host          counts
   web.tar.gz  verdict shop:test by queue  counts
@@ -680,28 +690,28 @@ as of 2026-12-22T00:00:00Z
 and the file holds none
   not checked: a landing's results: host signs by a key, and no file shows that what it signed \
 landed on main
-as of 2026-12-26T00:00:00Z
 ";
+        let last = last_of("going-back.json", "2026-12-26");
         assert_eq!(
             (code, text),
-            (render::REFUSED, format!("{FIRST}{start}{FILE}{rest}"))
+            (render::REFUSED, format!("{FIRST}{start}{FILE}{rest}{last}"))
         );
     }
 
     #[test]
     fn proof_answer_that_is_refused_exits_1_with_the_reason() {
         let (code, text) = case("wrong-key.json", &[]);
-        let start = "  starts at the channel's first move to 1.0.0, start not compared
+        let start = "  starts at the channel's first move to 1.0.0, last move taken not given
 ";
         let rest = "  web.tar.gz  provenance by host                    counts
   web.tar.gz  verdict shop:test by queue            counts
   move to 1.0.0 by no signer that the policy tells  refused: it names host as its signer, and no \
 signer that the policy lists made it; no person's signature
-as of 2026-12-22T00:00:00Z
 ";
+        let last = last_of("wrong-key.json", "2026-12-22");
         assert_eq!(
             (code, text),
-            (render::REFUSED, format!("{FIRST}{start}{FILE}{rest}"))
+            (render::REFUSED, format!("{FIRST}{start}{FILE}{rest}{last}"))
         );
     }
 
@@ -730,6 +740,8 @@ as of 2026-12-22T00:00:00Z
             assert_eq!(json["answer"], "ok");
             let value = &json["value"];
             assert_eq!(value["last"]["answer"], answer, "{file}");
+            assert_eq!(value["move"], value["last"]["claim"], "{file}");
+            assert!(value["move"].as_str().unwrap().starts_with("sha256:"));
             assert_eq!(value["last"]["why"].is_null(), holds, "{file}");
             assert_eq!(value["holds"], holds, "{file}");
             assert_eq!(exit, code, "{file}");

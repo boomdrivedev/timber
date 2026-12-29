@@ -50,8 +50,10 @@ fn manifests(store: &dyn Store, meta: &IndexMeta) -> SeamResult<BTreeMap<Digest,
         .collect()
 }
 
-/// The moves of `chain`, oldest first, from the last one to `runs` on, that
-/// one among them: a channel can come back to a version. Every move where
+/// The moves of `chain`, oldest first, from the first one to `runs` on, that
+/// one among them. A channel can come back to a version, and which of its
+/// moves to that version the reader last took is not known here: from the
+/// first one on, the proof holds it whichever it is. Every move where
 /// nothing runs and where none is to what runs. Unreadable naming the claim
 /// where one holds no promotion of timber's form, since it could be the one
 /// to begin with.
@@ -62,11 +64,13 @@ fn moves(
 ) -> SeamResult<Vec<Envelope>> {
     let mut start = 0;
     if let Some(runs) = runs {
+        let mut to_it = None;
         for (at, envelope) in chain.iter().enumerate() {
             if promotion_of(channel, envelope)?.to.index == *runs {
-                start = at;
+                to_it = to_it.or(Some(at));
             }
         }
+        start = to_it.unwrap_or(0);
     }
     Ok(chain[start..].to_vec())
 }
@@ -137,7 +141,7 @@ mod tests {
         Digest::of(format!("the index of {version}").as_bytes())
     }
 
-    // Requirement: The moves begin with the one to the version that runs
+    // Requirement: The moves begin with the first one to the version that runs
 
     /// A chain that moved to each of `versions` in turn.
     fn chain(versions: &[&str]) -> Vec<Envelope> {
@@ -170,17 +174,17 @@ mod tests {
     }
 
     #[test]
-    fn moves_begin_with_the_one_to_the_version_that_runs() {
+    fn moves_begin_with_the_first_one_to_the_version_that_runs() {
         let chain = chain(&["0.9.0", "1.0.0", "1.1.0", "1.2.0"]);
         let moves = moves(&stable(), &chain, Some(&index_of("1.0.0")));
         assert_eq!(moves.unwrap(), chain[1..]);
     }
 
     #[test]
-    fn moves_begin_with_the_last_one_to_a_version_that_the_channel_came_back_to() {
-        let chain = chain(&["1.0.0", "1.1.0", "1.0.0", "1.2.0"]);
+    fn moves_begin_with_the_first_one_to_a_version_that_the_channel_came_back_to() {
+        let chain = chain(&["0.9.0", "1.0.0", "1.1.0", "1.0.0", "1.2.0"]);
         let moves = moves(&stable(), &chain, Some(&index_of("1.0.0")));
-        assert_eq!(moves.unwrap(), chain[2..]);
+        assert_eq!(moves.unwrap(), chain[1..]);
     }
 
     // Requirement: The proof holds every move where no start is known

@@ -76,7 +76,7 @@ impl Given {
 
 /// What the reader gives beside the proof, and never takes from it: whom
 /// they trust, whose version it has to be, the channel that they follow, and
-/// the index that runs now, where they say it.
+/// the move that they last took, by its digest, where they say it.
 #[derive(Clone, Copy)]
 pub struct Anchors<'a> {
     pub policy: &'a Given,
@@ -96,6 +96,10 @@ pub struct Checked {
     pub channel: ChannelName,
     pub version: Version,
     pub index: Digest,
+    /// The last move's digest, which the reader gives as the last one taken
+    /// the next time.
+    #[serde(rename = "move")]
+    pub last_move: Digest,
     /// Whether the last move counts and nothing is not checked.
     pub holds: bool,
     pub start: Start,
@@ -128,7 +132,8 @@ pub struct Start {
     pub index: Digest,
     /// Whether that move is the channel's first.
     pub first: bool,
-    /// Whether the reader gave the index that runs, which it then is.
+    /// Whether the reader gave the move that they last took, which is then one
+    /// of the proof's.
     pub compared: bool,
 }
 
@@ -194,8 +199,8 @@ pub fn check(proof: &Proof, reader: &Anchors<'_>, root: &Root, at: i64) -> SeamR
 /// [`check`], each signature told by `signers`, in order.
 ///
 /// Refused as a whole where nothing of the proof can be told: its moves are
-/// not one chain of the channel, they begin at another index than the one
-/// that runs, its index is not the last move's, or its manifests are not the
+/// not one chain of the channel, the one that
+/// the reader last took is none of them, its index is not the last move's, or its manifests are not the
 /// index's, or one of them is not the bytes that its digest names.
 pub fn told_by(
     proof: &Proof,
@@ -214,7 +219,7 @@ pub fn told_by(
     let Some((last, before)) = links.split_last() else {
         return Err(refused("the proof holds no move".into()));
     };
-    let start = start(&links[0], reader.from)?;
+    let start = start(links, reader.from)?;
     let to = &last.promotion.to;
     let index = index_of(proof, &to.index)?;
     let files = files(proof, &index)?;
@@ -243,6 +248,7 @@ pub fn told_by(
         channel: reader.channel.clone(),
         version: to.version.clone(),
         index: to.index.clone(),
+        last_move: last.digest.clone(),
         holds: last_told.answer == Answer::Counts && !claims.iter().any(unchecked),
         start,
         files,
@@ -258,34 +264,33 @@ pub fn told_by(
 /// `links`, the proof's moves in their order, are one chain without a gap: a
 /// move after the first names no move that the proof lacks, refused
 /// [`Why::NoPredecessor`] naming both otherwise. Only the first may name one
-/// that lacks. Where two or more do, `from`, the index that runs, says which
-/// of them begins the proof; without it the moves cannot say, and the others
-/// are named beside the refusal. A proof of one move that names a move before
-/// it is refused too, since the move that an apply starts from is in the file.
+/// that lacks. Where two or more do, `from`, the move that the reader last
+/// took, says which part the proof begins with; without it the moves cannot
+/// say, and the others are named beside the refusal. A proof of one move that
+/// names a move before it is refused too, since the last move is judged by its
+/// place after that one, which an apply puts in the file.
 fn whole(links: &[order::Link<'_>], from: Option<&Digest>) -> SeamResult<()> {
-    let mut lacking: Vec<(&order::Link<'_>, &Digest)> = links
+    let mut lacking: Vec<(usize, &order::Link<'_>, &Digest)> = links
         .iter()
-        .filter_map(|link| Some((link, link.before.as_ref().err()?)))
+        .enumerate()
+        .filter_map(|(at, link)| Some((at, link, link.before.as_ref().err()?)))
         .collect();
     let rooted = links
         .first()
         .is_some_and(|link| matches!(link.before, Ok(None)));
     if !rooted && links.len() > 1 {
-        let begins = from.and_then(|from| {
-            lacking
-                .iter()
-                .position(|(link, _)| link.promotion.to.index == *from)
-        });
+        let given = from.and_then(|from| links.iter().position(|link| link.digest == *from));
+        let begins = given.and_then(|given| lacking.iter().rposition(|(at, ..)| *at <= given));
         if begins.is_some() || lacking.len() == 1 {
             lacking.remove(begins.unwrap_or(0));
         }
     }
-    let Some(((link, missing), others)) = lacking.split_first() else {
+    let Some(((_, link, missing), others)) = lacking.split_first() else {
         return Ok(());
     };
     let others: Vec<String> = others
         .iter()
-        .map(|(link, missing)| {
+        .map(|(_, link, missing)| {
             format!("{} names {missing}, which is not given either", link.digest)
         })
         .collect();
@@ -299,20 +304,26 @@ fn whole(links: &[order::Link<'_>], from: Option<&Digest>) -> SeamResult<()> {
     ))
 }
 
-/// Where the moves begin, at `first`; refused naming both indexes where
-/// `from`, the one that the reader says runs, is another.
-fn start(first: &order::Link<'_>, from: Option<&Digest>) -> SeamResult<Start> {
-    let to = &first.promotion.to;
-    if let Some(from) = from.filter(|from| **from != to.index) {
+/// Where the moves begin, at the first of `links`. Refused where `from`, the
+/// move that the reader last took, is none of them, naming it and the moves
+/// held: a move names every one before it, so a proof that lacks it was made
+/// before that move, whatever version runs.
+fn start(links: &[order::Link<'_>], from: Option<&Digest>) -> SeamResult<Start> {
+    if let Some(from) = from.filter(|from| links.iter().all(|link| link.digest != **from)) {
+        let held: Vec<String> = links
+            .iter()
+            .map(|link| format!("{}, to {}", link.digest, link.promotion.to.version))
+            .collect();
         return Err(refused(format!(
-            "the proof starts at the move to {}, index {}, and the index given as running is {from}",
-            to.version, to.index
+            "the proof does not hold the move given as the last one taken, {from}: its moves are {}",
+            held.join("; ")
         )));
     }
+    let first = &links[0].promotion;
     Ok(Start {
-        version: to.version.clone(),
-        index: to.index.clone(),
-        first: first.promotion.predecessor.is_none(),
+        version: first.to.version.clone(),
+        index: first.to.index.clone(),
+        first: first.predecessor.is_none(),
         compared: from.is_some(),
     })
 }
