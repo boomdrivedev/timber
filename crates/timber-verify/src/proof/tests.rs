@@ -9,6 +9,7 @@ use timber_seams::{
 use super::*;
 use crate::followed::world::{absent, why, Published, World, POLICY, SHOP};
 use crate::followed::Bytes;
+use crate::profiles::signer::host_key::{pae, HostKey, NAMESPACE};
 use crate::profiles::signer::person::Persons;
 
 const SITE: &str = "https://github.com/acme/site";
@@ -356,6 +357,80 @@ fn last_move_of_a_person_that_a_workflow_signed_does_not_count() {
     let checked = case.checked(&one).unwrap();
     assert!(unchecked(&checked.last.answer).contains("the key of main is a person's"));
     assert!(!checked.holds);
+}
+
+/// The proof of `1.1.0`, whose last move the key `studio` signed at `at`,
+/// told now by the policy that lists the key until `ends`.
+fn told_with_a_key_that_ends(ends: &str, at: u64, asker: Asker) -> Checked {
+    let key = ssh_key::PrivateKey::from(ssh_key::private::Ed25519Keypair::from_seed(&[9; 32]));
+    let mut case = Case::new();
+    case.policy = format!(
+        "{POLICY}\n[signers.studio]\nssh = 'valid-before=\"{ends}\" {}'\n\
+         kinds = [\"promotion\"]\n",
+        key.public_key().to_openssh().unwrap()
+    );
+    let one = case.world.accepted("1.0.0", 1);
+    let first = case.world.moved("beta", &one, None);
+    let two = case.world.accepted("1.1.0", 2);
+    let mut promotion = case.world.promotion("beta", &two, Some((&first, &one)));
+    promotion.at = at;
+    if asker == Asker::Person {
+        (promotion.asker, promotion.cause) = (asker, None);
+    }
+    case.world.moves(&promotion, &two.revision, "studio");
+    let unsigned = case.world.records.moves.pop().unwrap();
+    let signed = pae(IN_TOTO, &unsigned.payload);
+    let sig = key.sign(NAMESPACE, ssh_key::HashAlg::Sha512, &signed);
+    let sig = sig.unwrap().to_pem(ssh_key::LineEnding::LF).unwrap();
+    case.world.records.moves.push(unsigned.changed(|held| {
+        held.signatures[0].sig = sig.into_bytes();
+        held.signatures[0].material = None;
+    }));
+    case.then = Some(|| Box::new(HostKey::at(NOW)));
+    case.checked(&two).unwrap()
+}
+
+/// 2026-12-29T00:00:00Z.
+const NOW: i64 = 1_798_502_400;
+
+/// A key whose time is over makes no last move, whether its time was over
+/// before the moment that the move gives itself or only before today: that
+/// moment is the signer's own word, and no file shows when it signed.
+#[test]
+fn last_move_by_a_key_whose_time_is_over_is_refused_naming_the_key() {
+    let at = 1_797_897_600;
+    for asker in [Asker::Ci, Asker::Person] {
+        for ends in ["20261201Z", "20261225Z"] {
+            let checked = told_with_a_key_that_ends(ends, at, asker);
+            let why = refusal(&checked.last.answer);
+            assert!(why.contains("[signers.studio] has ended"), "{ends}: {why}");
+            assert_eq!(checked.last.signer, Some(SignerId::new("studio")));
+            assert!(!checked.holds);
+        }
+        // One that stands is answered as it was, never as ended.
+        let checked = told_with_a_key_that_ends("20270101Z", at, asker);
+        assert!(!unchecked(&checked.last.answer).contains("ended"));
+    }
+}
+
+/// An earlier move by such a key is told as any other, and refuses nothing.
+#[test]
+fn told_earlier_move_by_a_key_whose_time_is_over_refuses_nothing() {
+    let mut case = Case::new();
+    case.world.signer.expire(&SignerId::new("left"));
+    case.policy = format!(
+        "{POLICY}\n[signers.left]\nworkflow = \
+         \"https://github.com/acme/shop/.github/workflows/left.yml@refs/heads/main\"\n\
+         kinds = [\"promotion\"]\n"
+    );
+    let one = case.world.publishes("1.0.0", 1);
+    let promotion = case.world.promotion("beta", &one, None);
+    let first = case.world.moves(&promotion, &one.revision, "left");
+    let two = case.world.accepted("1.1.0", 2);
+    case.world.moved("beta", &two, Some((&first, &one)));
+    let checked = case.checked(&two).unwrap();
+    assert_eq!(checked.earlier[0].signer, Some(SignerId::new("left")));
+    assert!(checked.holds, "{checked:?}");
 }
 
 /// The signed result decides, and never the words that a build record puts

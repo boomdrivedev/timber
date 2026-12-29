@@ -47,6 +47,24 @@ records and each claim that the policy asks for
 - **WHEN** the last move is to another index than the one in `indexes`
 - **THEN** it is refused naming both
 
+### Requirement: A last move by a listing that has ended is refused
+
+The check SHALL refuse the last move where the policy given lists the key that
+signed it with a `valid-before` that has passed at the check's moment, naming
+the signer. It SHALL do so whatever time the move names, since that time is the
+signer's own word and no file shows when the key signed. An earlier move by
+such a key SHALL be told as any other.
+
+#### Scenario: Over before the move's own time
+
+- **WHEN** `studio` signed the last move, which names 22 December, and the reader's line of `studio` ended on 1 December
+- **THEN** the last move is refused, saying that the listing `[signers.studio]` has ended
+
+#### Scenario: Over before today
+
+- **WHEN** that line ended on 25 December, and the proof is checked on 29 December
+- **THEN** the last move is refused in the same words
+
 ### Requirement: Each file is told by its own SHA-256
 
 The answer SHALL name each file of the version with the SHA-256 of its bytes,

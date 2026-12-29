@@ -678,7 +678,8 @@ name after a rule is [a case](#proofs-to-test-a-tool-with) that breaks it.
 2. **The signatures.** Each entry of `claims` and `moves` that the reader counts
    has the payload type below, and a signature by a key of the reader's own
    list, which says what that key may sign: a build, a result or a move
-   (`wrong-key`).
+   (`wrong-key`). The last move's key is not past its time today, whatever time
+   the move gives itself: that time is the signer's own word.
 3. **The index.** Its bytes have the digest that they stand under
    (`a-changed-index`), and that digest is the one in `TIMBER_INDEX`.
 4. **The manifests.** `manifests` holds each one that the index names and no

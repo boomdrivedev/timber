@@ -478,6 +478,19 @@ fn made_by_none(envelope: &Envelope) -> String {
     format!("it names {named} as its signer, and no signer that the policy lists made it")
 }
 
+/// Why `made`, the last move's signature, does not count where its signer's
+/// listing has ended; none where it stands. An ended listing signs no new
+/// move, and the moment that a move gives itself is its signer's own word.
+fn ended(made: &Made) -> Option<String> {
+    made.expired.then(|| {
+        format!(
+            "the listing [signers.{}] has ended, and no file shows that its key signed this move \
+             before it did",
+            made.signer
+        )
+    })
+}
+
 /// The words of a person's move by a key that the policy lists for `signer`.
 fn a_persons(signer: &SignerId) -> String {
     format!(
@@ -748,7 +761,7 @@ impl Checker<'_> {
     fn earlier(&self, link: &order::Link<'_>) -> SeamResult<Earlier> {
         let index = &link.promotion.to.index;
         names::held(link.envelope, &self.read_for())?;
-        let signer = self.maker(link)?;
+        let signer = self.maker(link)?.map(|made| made.signer);
         Ok(Earlier {
             claim: link.digest.clone(),
             version: link.promotion.to.version.clone(),
@@ -757,13 +770,13 @@ impl Checker<'_> {
         })
     }
 
-    /// The signer of the policy that made `link`, whatever it may sign; none
+    /// Which signer of the policy made `link`, whatever it may sign; none
     /// where none did, or where no file can show it.
-    fn maker(&self, link: &order::Link<'_>) -> SeamResult<Option<SignerId>> {
+    fn maker(&self, link: &order::Link<'_>) -> SeamResult<Option<Made>> {
         let (kind, index) = (Some(ClaimKind::Promotion), &link.promotion.to.index);
         let listed = self.policy().signers();
         match tell_run(self.signers, &listed, index, link.envelope, kind) {
-            Ok((told, _)) => Ok(told.made_by),
+            Ok((_, made)) => Ok(made),
             Err(not) if unshown(&not).is_some() => Ok(None),
             Err(not) => Err(not),
         }
@@ -872,9 +885,16 @@ impl Checker<'_> {
             None,
         );
         let (signer, made) = match told {
-            Ok((_, made)) => (Some(made.signer.clone()), Some(made)),
+            Ok((_, made)) => match ended(&made) {
+                Some(why) => return Ok((Some(made.signer), Err(why))),
+                None => (Some(made.signer.clone()), Some(made)),
+            },
             Err(not) => {
                 let maker = self.maker(link)?;
+                if let Some(why) = maker.as_ref().and_then(ended) {
+                    return Ok((maker.map(|made| made.signer), Err(why)));
+                }
+                let maker = maker.map(|made| made.signer);
                 let what = unshown(&not).or_else(|| self.a_persons_key(link, &not, maker.as_ref()));
                 let unmade = matches!(
                     &not,
