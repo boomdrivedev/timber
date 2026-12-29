@@ -56,7 +56,7 @@ fn signed(key: &SoftKey, words: impl AsRef<[u8]>) -> Sshsig {
 fn first(seed: u8) -> KeyEvent {
     KeyEvent::First {
         key: key(seed).line(),
-        signature: signed(&key(seed), &domain_made(&key(seed).line(), AT)),
+        signature: signed(&key(seed), domain_made(&key(seed).line(), AT)),
         at: AT.into(),
     }
 }
@@ -75,8 +75,8 @@ fn later_by(by: &SoftKey, first: &Entry, previous: &Digest, head: &Head, seed: u
         key: new.line(),
         previous: previous.clone(),
         head: head.clone(),
-        signature: signed(by, &owner_registered(domain, &new.line(), previous, head)),
-        possession: signed(&new, &holds(domain, &new.line())),
+        signature: signed(by, owner_registered(domain, &new.line(), previous, head)),
+        possession: signed(&new, holds(domain, &new.line())),
         at: "2026-12-13T09:01:00Z".into(),
     }
 }
