@@ -109,6 +109,11 @@ build record carries to that repository in the same way.
 - **WHEN** the only build record of a file, of timber's build type, names no repository
 - **THEN** it is refused, saying that it names none, and the last move is refused
 
+#### Scenario: A failed test under words of a pass
+
+- **WHEN** a build record says beside a result that `shop:test` passed, and the signed result says that it failed
+- **THEN** the result and the last move are refused, and the answer says that the signed result does not say so
+
 #### Scenario: Another repository's result
 
 - **WHEN** the policy asks for a verdict of `shop:test`, and the only one that the file's build record carries is signed by a listed key for `https://github.com/acme/site`

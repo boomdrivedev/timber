@@ -69,6 +69,9 @@ pub struct World {
     /// The repository that each run of the merge queue names, null for one
     /// with none, and left out where this is none.
     pub ran_for: Option<serde_json::Value>,
+    /// What each run's signed statement says of its check, whatever the
+    /// record that carries it says beside it.
+    pub came_to: Outcome,
     pub records: Records,
 }
 
@@ -85,6 +88,7 @@ impl World {
         World {
             signer,
             ran_for: Some(serde_json::json!(SHOP)),
+            came_to: Outcome::Pass,
             records: Records {
                 repository: "acme/shop".into(),
                 branch: Branch::new("main"),
@@ -206,11 +210,11 @@ impl World {
         }
     }
 
-    /// The merge queue's statement that `cli:test` passed on `build` at
-    /// `of`'s revision, signed as `by`.
+    /// The merge queue's statement of what `cli:test` came to on `build`
+    /// at `of`'s revision, signed as `by`.
     fn run(&self, of: &Published, build: &BuildId, by: &str) -> Envelope {
         self.signer.hold(&SignerId::new(by));
-        let passed = [("cli:test", Outcome::Pass)];
+        let passed = [("cli:test", self.came_to)];
         let run = ran(of.revision.as_str(), build.as_str(), &passed);
         let mut run: serde_json::Value = serde_json::from_slice(&run).unwrap();
         let executor = &mut run["predicate"]["configuration"][1]["annotations"];

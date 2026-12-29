@@ -54,6 +54,19 @@ know.
 - **WHEN** a person reads the guide's part on the proof
 - **THEN** it shows one entry's envelope as JSON, and says what opens it and what a reader passes over
 
+### Requirement: The guide lists each rule by which a proof counts
+
+The guide SHALL give one ordered list of all that has to be true for a proof to
+count, so that a reader in another language is written from it alone. It SHALL
+name for each rule a case that breaks it, or how a right case is made to.
+timber's own tests SHALL hold a reader of the guide's rules alone to each case
+that keys signed.
+
+#### Scenario: Each case breaks one rule
+
+- **WHEN** a reader that follows the guide's list, with nothing of timber's own check, reads a case that is wrong
+- **THEN** it refuses it for the rule that names the case, and it refuses no case that is right
+
 ### Requirement: A form that a reader does not know is refused
 
 timber's reader of a proof SHALL refuse a `format` or a member that it does

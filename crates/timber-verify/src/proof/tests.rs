@@ -345,6 +345,34 @@ fn last_move_is_refused_naming_a_review_that_the_proof_lacks() {
     assert!(refusal(&checked.last.answer).contains("review"));
 }
 
+/// What a move says of its asker is no person's yes: its key is.
+#[test]
+fn last_move_of_a_person_that_a_workflow_signed_does_not_count() {
+    let mut case = Case::new();
+    let one = case.world.accepted("1.0.0", 1);
+    let mut promotion = case.world.promotion("beta", &one, None);
+    (promotion.asker, promotion.cause) = (Asker::Person, None);
+    case.world.moves(&promotion, &one.revision, "main");
+    let checked = case.checked(&one).unwrap();
+    assert!(unchecked(&checked.last.answer).contains("the key of main is a person's"));
+    assert!(!checked.holds);
+    assert_eq!(checked.last.met, Vec::<Digest>::new());
+}
+
+/// The signed result decides, and never the words that a build record puts
+/// beside it.
+#[test]
+fn claims_with_a_failed_result_under_words_of_a_pass_are_refused() {
+    let mut case = Case::new();
+    case.world.came_to = Outcome::Fail;
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    let checked = case.checked(&one).unwrap();
+    let verdict = refusal(of_kind(&checked, ClaimKind::Verdict)[0]);
+    assert!(verdict.contains("does not say that cli:test"), "{verdict}");
+    refusal(&checked.last.answer);
+}
+
 #[test]
 fn last_move_to_another_index_than_the_proofs_is_refused_naming_both() {
     let (case, [one, two], _) = Case::moved();

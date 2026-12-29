@@ -181,77 +181,99 @@ fn proof_with_an_entry_that_is_no_dsse_envelope_does_not_read() {
     assert!(words.contains("an envelope that does not read"), "{words}");
 }
 
-/// What of a case does not hold, read as the guide tells a reader in any
-/// language, with nothing of timber's own check: the file's index, the
-/// manifests that it names, each key, each repository, that of the results that a build record carries too, the
-/// moves' chain, and whether it holds `from`, the move last taken.
-fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str>) -> Vec<String> {
+/// What of a case does not hold, read as the guide's rules tell a reader in
+/// any language, with nothing of timber's own check, for a reader who last
+/// took the move `from`.
+fn faults(proof: &Proof, keys: &[PublicKey], reader: &Value, from: Option<&str>) -> Vec<String> {
     let mut faults = Vec::new();
     let mut fault = |holds: bool, what: &str| {
         if !holds && !faults.iter().any(|named| named == what) {
             faults.push(what.to_string());
         }
     };
-    for (digest, bytes) in &proof.indexes {
-        let whole = Digest::of(&bytes.0) == *digest;
-        fault(whole, "index");
-        if !whole {
-            continue;
-        }
-        let index: Value = serde_json::from_slice(&bytes.0).unwrap();
-        let named = index["manifests"].as_array().unwrap().iter();
-        let named: Vec<&str> = named.map(|m| m["digest"].as_str().unwrap()).collect();
-        fault(named.len() == proof.manifests.len(), "manifest");
-        for digest in named {
-            let held = proof
-                .manifests
-                .iter()
-                .find(|(held, _)| held.as_str() == digest);
-            fault(
-                held.is_some_and(|(held, bytes)| Digest::of(&bytes.0) == *held),
-                "manifest",
-            );
-        }
-    }
+    let repository = reader["repository"].as_str().unwrap();
     let statement =
         |envelope: &Envelope| -> Value { serde_json::from_slice(&envelope.payload).unwrap() };
+
+    // Each entry's signature.
     for envelope in proof.claims.iter().chain(&proof.moves) {
         let made = keys.iter().any(|key| verifies(envelope, key, NAMESPACE));
         fault(made, "key");
     }
-    for claim in &proof.claims {
-        let source = "/predicate/buildDefinition/resolvedDependencies/0/uri";
-        let source = statement(claim).pointer(source).cloned().unwrap();
-        let named = source.as_str().unwrap().strip_prefix("git+").unwrap();
-        fault(named.starts_with(&format!("{repository}@")), "repository");
-        let record = Claim::from_envelope(claim).and_then(|claim| Provenance::of(&claim));
-        for carried in record.into_iter().flat_map(|record| record.carried) {
-            let queue = allowed("queue", RESULT_NAMESPACE);
-            fault(verifies(&carried.envelope, &queue, RESULT_NAMESPACE), "key");
-            let run = statement(&carried.envelope);
-            let entries = run["predicate"]["configuration"].as_array().unwrap();
+
+    // The index, and the manifests that it names.
+    let (held, bytes) = proof.indexes.first_key_value().unwrap();
+    let whole = Digest::of(&bytes.0) == *held;
+    fault(whole, "index");
+    let mut subjects: Vec<String> = Vec::new();
+    if whole {
+        let index: Value = serde_json::from_slice(&bytes.0).unwrap();
+        for named in index["manifests"].as_array().unwrap() {
+            let digest = named["digest"].as_str().unwrap();
+            let mut manifests = proof.manifests.iter();
+            let manifest = manifests.find(|(held, _)| held.as_str() == digest);
+            fault(
+                manifest.is_some_and(|(held, bytes)| Digest::of(&bytes.0) == *held),
+                "manifest",
+            );
+            subjects.push(digest.trim_start_matches("sha256:").to_string());
+        }
+        fault(subjects.len() == proof.manifests.len(), "manifest");
+    }
+
+    // The moves: the last one's names, and the chain.
+    let moves: Vec<Value> = proof.moves.iter().map(statement).collect();
+    let last = moves.last().unwrap();
+    let is_move = last["predicateType"] == "https://timber.dev/claim/promotion/v1";
+    fault(is_move, "type");
+    let last = &last["predicate"];
+    fault(last["repository"] == repository, "repository");
+    fault(last["component"] == reader["component"], "component");
+    fault(last["channel"] == reader["channel"], "channel");
+    fault(last["to"]["index"] == held.as_str(), "last");
+    for (before, after) in proof.moves.iter().zip(&moves[1..]) {
+        let predecessor = &after["predicate"]["predecessor"];
+        fault(*predecessor == before.digest().as_str(), "moves");
+    }
+    let mut taken = proof.moves.iter().map(|envelope| envelope.digest());
+    let holds = |from: &str| taken.any(|digest| digest.as_str() == from);
+    fault(from.is_none_or(holds), "the move last taken");
+
+    // Each file's build record, and the result that it carries.
+    for subject in subjects {
+        let mut records = proof.claims.iter().map(statement);
+        let record = records.find(|record| {
+            let mut about = record["subject"].as_array().unwrap().iter();
+            about.any(|about| about["digest"]["sha256"] == subject.as_str())
+        });
+        let Some(record) = record else {
+            fault(false, "build record");
+            continue;
+        };
+        let definition = &record["predicate"]["buildDefinition"];
+        let of = &definition["externalParameters"]["component"];
+        fault(*of == reader["component"], "component");
+        let source = definition["resolvedDependencies"][0]["uri"]
+            .as_str()
+            .unwrap();
+        let named = source.strip_prefix("git+").unwrap().rsplit_once('@');
+        fault(named.unwrap().0 == repository, "repository");
+        let queue = allowed("queue", RESULT_NAMESPACE);
+        let carried = &record["predicate"]["runDetails"]["byproducts"];
+        for result in carried.as_array().unwrap() {
+            let result = STANDARD.decode(result["content"].as_str().unwrap());
+            let result = Envelope::read(&result.unwrap()).unwrap();
+            fault(verifies(&result, &queue, RESULT_NAMESPACE), "key");
+            let run = &statement(&result)["predicate"];
+            let entries = run["configuration"].as_array().unwrap();
             let executor = entries.iter().find(|entry| entry["name"] == "executor");
             let named = &executor.unwrap()["annotations"]["repository"];
             fault(*named == repository, "a result's repository");
+            let passed = run["passedTests"].as_array().unwrap();
+            let passed = passed.iter().any(|check| check == "shop:test@x86_64-linux");
+            fault(run["result"] == "PASSED" && passed, "test");
         }
     }
-    let moves: Vec<Value> = proof
-        .moves
-        .iter()
-        .map(|envelope| statement(envelope)["predicate"].clone())
-        .collect();
-    for moved in &moves {
-        fault(moved["repository"] == repository, "repository");
-    }
-    for (before, after) in proof.moves.iter().zip(&moves[1..]) {
-        fault(after["predecessor"] == before.digest().as_str(), "moves");
-    }
-    let mut held = proof.moves.iter().map(|envelope| envelope.digest());
-    let holds = |from: &str| held.any(|digest| digest.as_str() == from);
-    fault(from.is_none_or(holds), "the move last taken");
-    let last = moves.last().unwrap()["to"]["index"].as_str().unwrap();
-    let (held, _) = proof.indexes.first_key_value().unwrap();
-    fault(held.as_str() == last, "last");
     faults
 }
 
@@ -262,7 +284,7 @@ fn faults(proof: &Proof, keys: &[PublicKey], repository: &str, from: Option<&str
 fn proof_cases_are_wrong_in_one_thing_each() {
     let cases: Value = serde_json::from_slice(&kept("cases/cases.json")).unwrap();
     let keys = [allowed("host", NAMESPACE), allowed("ada", NAMESPACE)];
-    let repository = cases["reader"]["repository"].as_str().unwrap();
+    let reader = &cases["reader"];
     let told: Vec<(&str, Vec<String>)> = cases["cases"]
         .as_array()
         .unwrap()
@@ -271,7 +293,7 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         .map(|case| {
             let file = format!("cases/{}", case["proof"].as_str().unwrap());
             let proof: Proof = serde_json::from_slice(&kept(&file)).unwrap();
-            let faults = faults(&proof, &keys, repository, case["from"].as_str());
+            let faults = faults(&proof, &keys, reader, case["from"].as_str());
             assert_eq!(faults.is_empty(), case["wrong"].is_null(), "{case}");
             (case["case"].as_str().unwrap(), faults)
         })
@@ -291,6 +313,9 @@ fn proof_cases_are_wrong_in_one_thing_each() {
             "another-repositorys-result",
             vec!["a result's repository".to_string()],
         ),
+        ("a-failed-test", vec!["test".to_string()]),
+        ("a-move-of-another-channel", vec!["channel".to_string()]),
+        ("a-last-move-to-another-index", vec!["last".to_string()]),
         ("a-gap-in-the-moves", vec!["moves".to_string()]),
         ("a-changed-index", vec!["index".to_string()]),
         ("a-changed-manifest", vec!["manifest".to_string()]),

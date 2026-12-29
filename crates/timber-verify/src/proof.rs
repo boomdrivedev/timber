@@ -20,8 +20,9 @@ use serde::Serialize;
 use timber_seams::{
     utc, ActRefused, Address, Asker, Audience, Branch, Chain, ChannelId, ChannelName, Check, Claim,
     ClaimKind, ComponentName, DeclaredChannel, Digest, EcosystemName, Envelope, HeldReports,
-    IndexMeta, InstallationName, Made, NamedSigner, Proof, Read, Required, RequiredClaim, Revision,
-    SeamError, SeamResult, Signer, SignerId, Source, Unbuilt, Verdicts, Version, Why, FILE,
+    IndexMeta, InstallationName, Made, NamedSigner, Outcome, Proof, Read, Required, RequiredClaim,
+    Revision, SeamError, SeamResult, Signer, SignerId, Source, Unbuilt, Verdicts, Version, Why,
+    FILE,
 };
 
 use crate::check::{self, Found, Head, Judging, Placing, Reading};
@@ -35,7 +36,7 @@ use crate::policy::{Blob, Givens, Parsed, ReadFrom};
 use crate::profiles::signer::kms::{Kms, NO_SERVICE};
 use crate::profiles::signer::{following, workflow::Root};
 use crate::provenance::Provenance;
-use crate::told::{tell_carried, tell_run, Told, Vouching};
+use crate::told::{tell_carried, tell_run, Recorded, Told, Vouching};
 
 /// The source that an answer about the proof names.
 fn source() -> Source {
@@ -705,6 +706,17 @@ impl Checker<'_> {
                         },
                         None => match told.is_misnamed() {
                             Some(claim) => misnamed(&claim),
+                            None if !Recorded::from(result).is_said() => Answer::Refused {
+                                why: format!(
+                                    "the signed result does not say that {} came to {} on that \
+                                     build, as the words beside it do",
+                                    result.check,
+                                    match result.outcome {
+                                        Outcome::Pass => "a pass",
+                                        Outcome::Fail => "a failure",
+                                    }
+                                ),
+                            },
                             None => {
                                 let what = format!("verdict of {}", result.check);
                                 tellers.uncounted(&told, &result.envelope, &what)

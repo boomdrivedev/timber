@@ -667,6 +667,48 @@ Two steps are left to the deploy tool, since timber sees only the proof:
 
 #### Reading it in another language
 
+A proof counts where each of these holds, and one that fails is a refusal. The
+name after a rule is [a case](#proofs-to-test-a-tool-with) that breaks it.
+
+1. **The form.** `format` is one that the reader knows, and no member stands
+   beside the ones that this form has. To break it, write `timber-proof/2` in
+   `one-file`, or add a member.
+2. **The signatures.** Each entry of `claims` and `moves` that the reader counts
+   has the payload type below, and a signature by a key of the reader's own
+   list, which says what that key may sign: a build, a result or a move
+   (`wrong-key`).
+3. **The index.** Its bytes have the digest that they stand under
+   (`a-changed-index`), and that digest is the one in `TIMBER_INDEX`.
+4. **The manifests.** `manifests` holds each one that the index names and no
+   other (`a-missing-manifest`), and the bytes of each have the digest that they
+   stand under (`a-changed-manifest`). The SHA-256 of each file in
+   `TIMBER_FILES` is the `digest` of its manifest's one layer.
+5. **The last move.** Its `predicateType` is
+   `https://timber.dev/claim/promotion/v1`. Its `repository`
+   (`another-repository`), its `component` and its `channel`
+   (`a-move-of-another-channel`) are the reader's, and its `to.index` is the
+   index's digest (`a-last-move-to-another-index`).
+6. **The chain.** Each move after the first names the one before it as its
+   `predecessor` (`a-gap-in-the-moves`), and the move that the reader last took
+   is one of them (`an-old-file-again`, `an-old-file-after-going-back`).
+7. **Who moved the channel.** Where the reader wants a person's yes, a key that
+   the reader lists as a person's signed the last move. What `asker` says is not
+   enough. For such a reader `one-file` breaks this rule, since `host` signed
+   its move.
+8. **The build records.** Each file has one, whose subject is the digest of the
+   file's manifest in the index, and whose repository and component are the
+   reader's (`another-repository`).
+9. **The tests.** A test that the reader asks for counts only where `result` is
+   `PASSED` and the check's name stands in `passedTests` (`a-failed-test`), where
+   a run writes the system after it, `shop:test@x86_64-linux`. `timber verify`
+   takes a check in `passedTests` where another check of the run failed too. For a
+   result that a build record carries, that is what the envelope in `content`
+   says, with a signature of its own and for the reader's repository
+   (`another-repositorys-result`). The words beside it in `byproducts` are no
+   proof.
+
+This is how each part is read:
+
 - **The payload type** is `application/vnd.in-toto+json`, and a reader refuses an
   envelope of any other. It is signed with the payload.
 - **What is signed** is the envelope's DSSE pre-authentication encoding, PAE, and
@@ -759,6 +801,9 @@ the same in each, `reader`, and its policy is
 | `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it | `refused` |
 | `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` | `refused` |
 | `another-repositorys-result` | <a href="/examples/version-proof/cases/another-repositorys-result.json" download>`another-repositorys-result.json`</a> | the right key signed the result that the build record carries, for `acme/site` | `refused` |
+| `a-failed-test` | <a href="/examples/version-proof/cases/a-failed-test.json" download>`a-failed-test.json`</a> | the result that the build record carries says that the check failed, and the words beside it say that it passed | `refused` |
+| `a-move-of-another-channel` | <a href="/examples/version-proof/cases/a-move-of-another-channel.json" download>`a-move-of-another-channel.json`</a> | the right key signed the move, and it moves `stable` | `refused` |
+| `a-last-move-to-another-index` | <a href="/examples/version-proof/cases/a-last-move-to-another-index.json" download>`a-last-move-to-another-index.json`</a> | the last move is to `1.1.0`, and the index and its files are of `1.0.0` | `refused` |
 | `a-gap-in-the-moves` | <a href="/examples/version-proof/cases/a-gap-in-the-moves.json" download>`a-gap-in-the-moves.json`</a> | the last move's `predecessor` is no move of the file | `refused` |
 | `a-changed-index` | <a href="/examples/version-proof/cases/a-changed-index.json" download>`a-changed-index.json`</a> | the index's SHA-256 is not the digest that it stands under | `refused` |
 | `a-changed-manifest` | <a href="/examples/version-proof/cases/a-changed-manifest.json" download>`a-changed-manifest.json`</a> | the file's manifest names other bytes, so its SHA-256 is not the digest that it stands under | `refused` |

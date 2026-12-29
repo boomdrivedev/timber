@@ -585,7 +585,7 @@ impl Recorded<'_> {
 
     /// Whether the signed statement says what the words around it do: that
     /// the check ran on the key and came to the outcome.
-    fn is_said(&self) -> bool {
+    pub(crate) fn is_said(&self) -> bool {
         Run::read(self.envelope)
             .is_ok_and(|run| run.ran(self.check, self.build) == Some(self.outcome))
     }

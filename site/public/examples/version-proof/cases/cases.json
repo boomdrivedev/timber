@@ -47,6 +47,30 @@
       "timber": "refused"
     },
     {
+      "case": "a-failed-test",
+      "proof": "a-failed-test.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "queue signed that the check failed, and the words beside it say that it passed",
+      "timber": "refused"
+    },
+    {
+      "case": "a-move-of-another-channel",
+      "proof": "a-move-of-another-channel.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "host signed the move, and it moves stable",
+      "timber": "refused"
+    },
+    {
+      "case": "a-last-move-to-another-index",
+      "proof": "a-last-move-to-another-index.json",
+      "sigstore": null,
+      "from": null,
+      "wrong": "the last move is to 1.1.0, and the index and its files are of 1.0.0",
+      "timber": "refused"
+    },
+    {
       "case": "a-gap-in-the-moves",
       "proof": "a-gap-in-the-moves.json",
       "sigstore": null,

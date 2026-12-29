@@ -145,8 +145,9 @@ fn of(address: &str) -> Origin {
 }
 
 /// A version published: its repository's address, where a move to it goes,
-/// its index's bytes, the manifest of each of its artifacts, every claim beside the index and each of its artifacts,
-/// and the digests of those that a policy counts.
+/// its index's bytes, the manifest of each of its artifacts, every claim beside
+/// the index and each of its artifacts, and the digests of those that a policy
+/// counts.
 struct Published {
     address: &'static str,
     to: Moved,
@@ -164,6 +165,9 @@ struct Holds<'a> {
     address: &'static str,
     /// The repository that the result names.
     ran_for: &'static str,
+    /// What the result says of the check. The words that a build record puts
+    /// beside it say that it passed, whatever it says itself.
+    came_to: Outcome,
     /// Who publishes it.
     by: By<'a>,
     files: &'static [&'static str],
@@ -188,7 +192,7 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
         Address::parse(holds.ran_for).as_ref(),
         revision.as_str(),
         build.as_str(),
-        &[("shop:test", Outcome::Pass)],
+        &[("shop:test", holds.came_to)],
     ));
     let executor = Executor::open(&SignerId::new(holds.by.signer()));
     let sealed = |claim: Claim| {
@@ -388,13 +392,18 @@ impl By<'_> {
 
 /// The chain of `beta` that moved to each of `moves` in turn.
 fn chain(moves: &[(&Published, By<'_>)]) -> Vec<Envelope> {
+    chain_of("beta", moves)
+}
+
+/// The chain of `channel` that moved to each of `moves` in turn.
+fn chain_of(channel: &str, moves: &[(&Published, By<'_>)]) -> Vec<Envelope> {
     let mut chain: Vec<Envelope> = Vec::new();
     let mut from = None;
     let mut at = FIRST;
     for (to, by) in moves {
         let person = matches!(by, By::Ada);
         let promotion = Promotion {
-            channel: ChannelName::new("beta"),
+            channel: ChannelName::new(channel),
             component: ComponentName::new("shop"),
             to: to.to.clone(),
             from: from.replace(to.to.clone()),
@@ -540,6 +549,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     let of = |address| Holds {
         address,
         ran_for: address,
+        came_to: Outcome::Pass,
         by: By::Publish,
         files: ONE,
         whole: false,
@@ -550,6 +560,13 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         0,
         &Holds {
             ran_for: SITE,
+            ..of(SHOP)
+        },
+    );
+    let failed = published(
+        0,
+        &Holds {
+            came_to: Outcome::Fail,
             ..of(SHOP)
         },
     );
@@ -600,6 +617,18 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             "another-repositorys-result.json",
             proof(&their_result, chain(&[(&their_result, publish)])),
         ),
+        (
+            "a-failed-test.json",
+            proof(&failed, chain(&[(&failed, publish)])),
+        ),
+        (
+            "a-move-of-another-channel.json",
+            proof(&first, chain_of("stable", &[(&first, publish)])),
+        ),
+        (
+            "a-last-move-to-another-index.json",
+            proof(&first, back[..2].to_vec()),
+        ),
         ("a-gap-in-the-moves.json", proof(&third, gap)),
         ("a-changed-index.json", changed),
         ("a-changed-manifest.json", other_file),
@@ -645,6 +674,24 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 "another-repositorys-result.json",
                 None,
                 Some("queue signed the check's result for https://github.com/acme/site"),
+            ),
+            case(
+                "a-failed-test",
+                "a-failed-test.json",
+                None,
+                Some("queue signed that the check failed, and the words beside it say that it passed"),
+            ),
+            case(
+                "a-move-of-another-channel",
+                "a-move-of-another-channel.json",
+                None,
+                Some("host signed the move, and it moves stable"),
+            ),
+            case(
+                "a-last-move-to-another-index",
+                "a-last-move-to-another-index.json",
+                None,
+                Some("the last move is to 1.1.0, and the index and its files are of 1.0.0"),
             ),
             case(
                 "a-gap-in-the-moves",
@@ -718,6 +765,7 @@ pub fn by_workflow(signs: Workflow<'_>) -> Vec<u8> {
         &Holds {
             address: SHOP,
             ran_for: SHOP,
+            came_to: Outcome::Pass,
             by,
             files: ONE,
             whole: false,
@@ -733,6 +781,7 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
     let whole = Holds {
         address: SHOP,
         ran_for: SHOP,
+        came_to: Outcome::Pass,
         by: By::Publish,
         files: TWO,
         whole: true,
@@ -760,6 +809,7 @@ pub fn forms() -> Vec<(String, Vec<u8>)> {
     let whole = Holds {
         address: SHOP,
         ran_for: SHOP,
+        came_to: Outcome::Pass,
         by: By::Publish,
         files: ONE,
         whole: true,
