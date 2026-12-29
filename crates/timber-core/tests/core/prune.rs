@@ -156,6 +156,9 @@ impl Store for Listing {
     fn read(&self, _: &Digest) -> SeamResult<Held> {
         unreachable!("prune read the store")
     }
+    fn bytes_of(&self, _: &Digest) -> SeamResult<Vec<u8>> {
+        unreachable!("prune read the store")
+    }
     fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
         unreachable!("prune listed versions")
     }

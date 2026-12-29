@@ -113,6 +113,7 @@ impl StoreRig for FakeStoreRig {
                 Name,
                 Resolve,
                 Read,
+                BytesOf,
             ],
         )
     }
@@ -1496,6 +1497,7 @@ impl StoreRig for OtherBytesRig {
                 Name,
                 Resolve,
                 Read,
+                BytesOf,
             ],
         )
     }

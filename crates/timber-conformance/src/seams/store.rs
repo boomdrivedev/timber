@@ -181,6 +181,12 @@ pub fn scenarios() -> Vec<Scenario<dyn StoreRig>> {
             cites: &[1, 67],
             run: a_manifest_put_as_a_copy_at_a_digest_that_is_no_forms,
         },
+        Scenario {
+            name: "the bytes of what was put",
+            plays: None,
+            cites: &[1, 2, 72],
+            run: the_bytes_of_what_was_put,
+        },
     ]
 }
 
@@ -295,6 +301,35 @@ fn the_same_bytes_put_twice(rig: &dyn StoreRig) {
         ),
         held => panic!("read of bytes put answered {held:?}"),
     }
+}
+
+fn the_bytes_of_what_was_put(rig: &dyn StoreRig) {
+    let store = rig.store();
+    let bytes = Digest::of(BYTES);
+    let artifact = artifact(store, "1.0.0");
+    let index = IndexMeta::new(
+        ComponentName::new(REPOSITORY_COMPONENT),
+        Version::new("1.0.0"),
+        vec![Artifact {
+            digest: artifact.clone(),
+            meta: meta("1.0.0"),
+        }],
+    );
+    let index = Manifest::Index(index.expect("an index of one artifact"));
+    let index = ok(store.put_artifact(&index), "put-artifact of an index").digest;
+    for (what, digest) in [("bytes", bytes), ("artifact", artifact), ("index", index)] {
+        let answered = ok(store.bytes_of(&digest), "bytes-of");
+        assert_eq!(
+            Digest::of(&answered),
+            digest,
+            "bytes-of the {what} put answered bytes of another digest"
+        );
+    }
+    let absent = store.bytes_of(&Digest::of(NEVER_PUT));
+    assert!(
+        is_absent(&absent),
+        "bytes-of a digest never put answered {absent:?}"
+    );
 }
 
 fn an_artifact_read_back(rig: &dyn StoreRig) {
@@ -468,6 +503,7 @@ fn a_store_that_cannot_be_reached(rig: &dyn StoreRig) {
     let words = rig.unreachable();
     let store = rig.store();
     unreadable(store.read(&digest), Seam::Store, &words, "read");
+    unreadable(store.bytes_of(&digest), Seam::Store, &words, "bytes-of");
     unreadable(store.claims_of(&digest), Seam::Store, &words, "claims-of");
     unreadable(
         store.resolve(&Name::new("site-v1")),

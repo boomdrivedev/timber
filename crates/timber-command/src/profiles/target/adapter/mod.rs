@@ -19,8 +19,8 @@
 //! pointers the definition names; a definition with no read holds no
 //! marker of what it applied. Its apply runs the definition's runs in
 //! order, in the checkout, at the version's revision where the definition
-//! says so, with the version's files in a folder of its own, and the
-//! first run that fails is the answer in its own words
+//! says so, with the version's files in a folder of its own and its proof
+//! in another ([`proof`]), and the first run that fails is the answer in its own words
 //! (absent-refused-and-unreadable-are-three-answers).
 //!
 //! [`Made`] is the binding's maker of targets from the repository's
@@ -34,6 +34,7 @@ pub mod definition;
 pub mod github_release;
 pub mod nix_cache;
 pub mod packages;
+pub(crate) mod proof;
 pub mod runs;
 pub mod table;
 
@@ -418,13 +419,14 @@ impl Target for Adapter {
             .map(|running| running.digest)
     }
 
-    /// The definition's runs, in order: the table read, the credentials
-    /// held, the checkout checked at the version's revision where the
+    /// The definition's runs, in order: the table read, the version's proof
+    /// written, unreadable naming it where the version carries none that was
+    /// read, the credentials held, the checkout checked at the version's revision where the
     /// definition says so, the version's files written, its notes where
     /// the definition names them, and each output a setting
     /// names found among its files, each before any program runs, and then
     /// its program's packages installed where it names `packages`; the
-    /// files and the notes are removed once the apply ends. Then its code,
+    /// files, the notes and the proof are removed once the apply ends. Then its code,
     /// where it names one, applies the version through its runs by role.
     fn apply(
         &self,
@@ -434,6 +436,7 @@ impl Target for Adapter {
     ) -> SeamResult<()> {
         let table = Table::read(&self.definition, installation, &self.source)?;
         self.repository_read()?;
+        let proof = proof::Written::carried(version, &self.source)?;
         let runs = self.runs(&table, installation, given);
         let operation = runs.begin()?;
         let store = self.reaching.stores.open(version.store())?;
@@ -456,6 +459,7 @@ impl Target for Adapter {
             version,
             files: files.path(),
             notes: notes.as_ref().map(|(_, file)| file.as_path()),
+            proof: proof.file(),
         };
         let Some(code) = &self.code else {
             operation.install()?;

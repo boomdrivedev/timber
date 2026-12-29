@@ -147,6 +147,9 @@ impl Store for AsARegistry {
             None => held,
         })
     }
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.held.bytes_of(digest)
+    }
     fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
         self.held.versions(ecosystem, name)
     }

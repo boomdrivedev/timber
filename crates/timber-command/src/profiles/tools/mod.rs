@@ -175,6 +175,9 @@ impl Tools for Tellers {
                 if let Err(not) = version.issues() {
                     bound.say_no_issues(&tool.integration, version.version(), &not);
                 }
+                if let Some(Err(not)) = version.proof() {
+                    bound.say_no_proof(&tool.integration, version.version(), &not);
+                }
                 (Box::new(program), secret)
             }
             None if tool.adapter.as_str() == github::NAME => {
@@ -223,6 +226,13 @@ impl Bound {
     fn say_no_issues(&self, integration: &IntegrationName, version: &Version, not: &SeamError) {
         self.say(&format!(
             "{integration} was told no issues of {version}: {not}"
+        ));
+    }
+
+    /// That `integration` was given no proof of `version`, since `not`.
+    fn say_no_proof(&self, integration: &IntegrationName, version: &Version, not: &SeamError) {
+        self.say(&format!(
+            "{integration} was given no proof of {version}: {not}"
         ));
     }
 

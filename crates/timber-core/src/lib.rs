@@ -88,6 +88,7 @@ pub mod notes;
 mod output_settings;
 pub mod place;
 pub mod promotion;
+mod proof;
 pub mod prune;
 pub mod publish;
 pub mod push;

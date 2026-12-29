@@ -869,6 +869,10 @@ impl Store for Unopened {
         Err(self.not.clone())
     }
 
+    fn bytes_of(&self, _: &Digest) -> SeamResult<Vec<u8>> {
+        Err(self.not.clone())
+    }
+
     fn versions(&self, _: &Ecosystem, _: &EcosystemName) -> SeamResult<Vec<Version>> {
         Err(self.not.clone())
     }

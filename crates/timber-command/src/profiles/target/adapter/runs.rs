@@ -22,7 +22,8 @@
 //! variables may hold, and less every `TIMBER_*` of the host's, then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
 //! `TIMBER_FILES` and `TIMBER_AT`, the verified version's
-//! (a-reconciler-verifies-before-every-apply). `{{at}}`, and `TIMBER_AT`
+//! (a-reconciler-verifies-before-every-apply), and `TIMBER_PROOF`, the file
+//! that holds what was signed for it, which no placeholder names. `{{at}}`, and `TIMBER_AT`
 //! with it, is the moment the apply's first run starts, read once from the
 //! host's clock, so every run of one apply sees the same.
 //!
@@ -47,6 +48,7 @@ use timber_seams::{
 };
 
 use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING};
+use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
@@ -78,12 +80,14 @@ pub struct Runs<'a> {
 }
 
 /// What an apply hands its runs beside the operation's own: the verified
-/// version, the folder that holds its files, and the file that holds its
-/// notes, where the definition names them.
+/// version, the folder that holds its files, the file that holds its
+/// notes, where the definition names them, and the file that holds its
+/// proof.
 pub struct Applying<'a> {
     pub version: &'a Verified,
     pub files: &'a Path,
     pub notes: Option<&'a Path>,
+    pub proof: &'a Path,
 }
 
 /// One credential as an operation hands it to its runs.
@@ -302,11 +306,11 @@ impl Operation<'_> {
 
     /// The variables of the host's a run does not see, each credential's
     /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, and, for an
-    /// apply, the version's in `TIMBER_*`.
+    /// apply of `applying`, the version's in `TIMBER_*`.
     pub(super) fn environment(
         &self,
         values: &BTreeMap<String, String>,
-        applying: bool,
+        applying: Option<&Applying<'_>>,
     ) -> (Vec<&str>, Vec<(String, OsString)>) {
         let definition = self.runs.definition;
         let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
@@ -328,7 +332,7 @@ impl Operation<'_> {
         for (variable, held) in &self.credentials {
             set.push((variable.clone(), held.as_os_str().to_os_string()));
         }
-        if applying {
+        if let Some(applying) = applying {
             for (variable, placeholder) in [
                 ("INDEX", "index"),
                 ("VERSION", "version"),
@@ -341,6 +345,7 @@ impl Operation<'_> {
                     values[placeholder].clone().into(),
                 ));
             }
+            set.push((PROOF.into(), applying.proof.into()));
         }
         (drop, set)
     }
@@ -356,7 +361,7 @@ impl Operation<'_> {
         let at = applying.map(|_| self.at());
         let values = self.values(applying.zip(at));
         let dir = self.folder(&values)?;
-        let (drop, set) = self.environment(&values, applying.is_some());
+        let (drop, set) = self.environment(&values, applying);
         let set: Vec<(&str, &OsStr)> = set
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
@@ -432,7 +437,7 @@ impl Operation<'_> {
         let at = applying.map(|_| self.at());
         let values = self.values(applying.zip(at));
         let dir = self.folder(&values)?;
-        let (drop, set) = self.environment(&values, applying.is_some());
+        let (drop, set) = self.environment(&values, applying);
         let set: Vec<(&str, &OsStr)> = set
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
@@ -590,6 +595,7 @@ mod tests {
             version: &version,
             files: Path::new("/tmp/the-files"),
             notes: None,
+            proof: Path::new("/tmp/the-proof/proof.json"),
         };
         let operated = |runs: &Runs<'_>| {
             let operation = runs.begin().unwrap();
@@ -764,6 +770,7 @@ mod tests {
                 version: &version,
                 files,
                 notes: None,
+                proof: Path::new("/tmp/the-proof/proof.json"),
             };
             operation.run(&definition.apply, Some(&applying)).unwrap();
             operation
@@ -796,6 +803,59 @@ mod tests {
         ] {
             assert_eq!(calls[2].var(variable), None, "the read saw {variable}");
         }
+    }
+
+    // Requirement: An apply hands its runs the version's proof
+
+    /// Each run of an apply, one of a role too, sees the one file; the read,
+    /// a role outside an apply and the installer see none, nor the host's.
+    #[test]
+    fn proof_is_seen_by_each_run_of_an_apply_and_by_no_other() {
+        let (tool, bun) = (StandIn::quiet("tool"), StandIn::quiet("bun"));
+        let definition = read(
+            "packages = \"bun\"\n\
+             apply = [[\"tool\", \"plan\"], [\"tool\", \"deploy\"]]\n\
+             [read]\nrun = [[\"tool\", \"status\"]]\nindex = \"/index\"\nat = \"/at\"\n",
+        );
+        let version = version();
+        let file = Path::new("/tmp/the-proof/proof.json");
+        let checkout = super::super::tests::locked(".");
+        let installation = production(json!({}));
+        let table = Table::read(&definition, &installation, &source()).unwrap();
+        let runs = Runs {
+            definition: &definition,
+            table: &table,
+            installation: &installation,
+            checkout: checkout.path(),
+            repository: &Ok(RepositoryName {
+                owner: "acme".into(),
+                name: "web".into(),
+            }),
+            given: &Given::none(),
+            source: &source(),
+        };
+        under_env(&[("TIMBER_PROOF", "/the/hosts")], || {
+            let operation = runs.begin().unwrap();
+            let applying = Applying {
+                version: &version,
+                files: Path::new("/tmp/the-files"),
+                notes: None,
+                proof: file,
+            };
+            operation.install().unwrap();
+            operation.run(&definition.apply, Some(&applying)).unwrap();
+            let read = &definition.read.as_ref().unwrap().run;
+            operation.run(read, None).unwrap();
+        });
+        let seen: Vec<Option<PathBuf>> = tool
+            .calls()
+            .iter()
+            .map(|call| call.var("TIMBER_PROOF").map(PathBuf::from))
+            .collect();
+        assert_eq!(seen, [Some(file.into()), Some(file.into()), None]);
+        let installs = bun.calls();
+        assert_eq!(installs.len(), 1);
+        assert_eq!(installs[0].var("TIMBER_PROOF"), None);
     }
 
     #[test]

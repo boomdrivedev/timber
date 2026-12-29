@@ -443,12 +443,12 @@ mod tests {
         let version = Version::new("1.2.0");
         let index = IndexMeta::new(ComponentName::new("web"), version.clone(), vec![]).unwrap();
         let digest = fake.put_artifact(&Manifest::Index(index)).unwrap().digest;
-        let verified = Verified::new(
+        let verified = adapter::proof::proven(Verified::new(
             digest,
             version,
             "web-v1.2.0",
             Source::new(Seam::Store, timber_fakes::PROFILE),
-        );
+        ));
         target
             .apply(
                 &cache(json!({ "cache": "fleet" })),

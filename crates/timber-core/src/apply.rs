@@ -85,10 +85,10 @@ use std::collections::BTreeMap;
 use serde::{Serialize, Serializer};
 use timber_seams::{
     Act, AppliedBy, Asker, Audience, Before, Branch, Cause, ChannelId, ChannelName, Component,
-    ComponentName, CredentialName, DeclaredChannel, Deploy, Digest, Fingerprint, Given, Held,
-    Installation, InstallationId, InstallationName, InstallationReport, Manifest, Moved, Record,
-    Required, Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId, Source,
-    Step, Store, Target, TargetTable, UnknownKey, Verified, Version, Why,
+    ComponentName, CredentialName, DeclaredChannel, Deploy, Digest, Envelope, Fingerprint, Given,
+    Held, Installation, InstallationId, InstallationName, InstallationReport, Manifest, Moved,
+    Record, Required, Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId,
+    Source, Step, Store, Target, TargetTable, UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
@@ -107,7 +107,7 @@ use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
     AskedFor, History, Landed, ReadInstallation, Refusing, Reported, Stated, Targets, BOUND, LOCAL,
 };
-use crate::{place, stored};
+use crate::{place, proof, stored};
 
 /// What an apply is asked: the installation of that name in the one
 /// component named, or the only one declared
@@ -202,16 +202,17 @@ fn drive_store() -> Source {
 }
 
 /// The move at the head of `channel`'s chain as the drive store holds it
-/// now; absent naming the channel where
-/// the drive store holds none, and unreadable naming the chain, with the
+/// now, and that chain, oldest first, the head its last; absent naming the
+/// channel where the drive store holds none, and unreadable naming the chain, with the
 /// drive store's words, where the drive store answered it as last read
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-channels-head-is-read-from-its-chain).
-fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<HeadMove> {
+fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<(HeadMove, Vec<Envelope>)> {
     let chain = held(seams.drive_store.as_ref(), channel_id)?;
-    head_move(channel_id, &chain)?.ok_or_else(|| {
+    let head = head_move(channel_id, &chain)?.ok_or_else(|| {
         SeamError::absent(&drive_store(), format!("head of the chain of {channel_id}"))
-    })
+    })?;
+    Ok((head, chain))
 }
 
 /// The installation `ask` names converged on its channel's head, in this
@@ -240,7 +241,8 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<HeadMove> {
 /// naming the first it lacks; and only then the drive store let go, since
 /// the target's apply may wait on a person
 /// (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person), the
-/// verified version handed to the target, its report read after, and the
+/// verified version handed to the target with what was signed for it
+/// ([`crate::proof`]), its report read after, and the
 /// report claim made of it, the drive store opened again for it. A refusal at any step before
 /// the report is the answer, nothing after it is asked, and the target
 /// is asked nothing of what it runs before the chain's head is read, but
@@ -480,7 +482,7 @@ fn applying(
     // none.
     refusing.channel = Some(installation.channel.name.clone());
     crate::carry::hand_roots(seams, history, &at_head)?;
-    let head_move = head_of(seams, &installation.channel)?;
+    let (head_move, chain) = head_of(seams, &installation.channel)?;
     let (version, index) = (
         head_move.promotion.to.version.clone(),
         head_move.promotion.to.index.clone(),
@@ -594,6 +596,7 @@ fn applying(
         history,
         ask,
         head: &head_claim,
+        chain: &chain,
         at_head: &at_head,
         component,
         table: &table,
@@ -687,6 +690,8 @@ struct Judged<'a> {
     ask: &'a ApplyAsk,
     /// The claim of the move at the channel's head.
     head: &'a Digest,
+    /// The channel's chain that the head was read from, oldest first.
+    chain: &'a [Envelope],
     at_head: &'a Landed,
     component: &'a Component,
     table: &'a TargetTable,
@@ -838,10 +843,22 @@ fn converge(
     // wait on a person; its next act opens it again
     // (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
     if !already {
-        gathered
-            .index(index)
-            .and_then(|held| handed.held(&held, verified.store()))
+        let held = gathered.index(index).map_err(at(Step::Files))?;
+        handed
+            .held(&held, verified.store())
             .map_err(at(Step::Files))?;
+        // What was signed for the version, gathered once for the target and
+        // each tool, whole in memory before the drive store is let go. A
+        // part that cannot be read stops no apply: each of them judges it.
+        let proof = proof::gathered(
+            stored.store(),
+            (index, &held),
+            &installation.channel,
+            judged.chain,
+            current.as_ref().ok(),
+        );
+        let verified = verified.clone().with_proof(proof);
+        told.carries(&verified);
         if let Some(asking) = asking {
             let runs = !matches!(current, Err(SeamError::Absent(_)));
             acted_at = agreed(judged, installation, runs, asking)?;
@@ -849,7 +866,7 @@ fn converge(
         told.started();
         seams.drive_store.let_go();
         target
-            .apply(installation, verified, &given)
+            .apply(installation, &verified, &given)
             .map_err(at(Step::Apply))?;
     }
 

@@ -75,6 +75,14 @@ pub trait Store {
     /// digest is not held.
     fn read(&self, digest: &Digest) -> SeamResult<Held>;
 
+    /// The exact bytes held under `digest`, of a manifest as of a blob, so
+    /// whoever is given them can compute it: an annotation that this timber
+    /// does not know is among them. Absent when the digest is not held, and
+    /// refused naming both digests where the bytes held have another
+    /// (bytes-are-written-only-under-their-own-digest). It has no default,
+    /// as [`Store::put_copy`] has none.
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>>;
+
     /// The versions the store names `name` of `ecosystem` at, every
     /// [`artifact_name`](crate::artifact_name) of the two it holds, in no
     /// order the core relies on; the empty list where it holds none, and
