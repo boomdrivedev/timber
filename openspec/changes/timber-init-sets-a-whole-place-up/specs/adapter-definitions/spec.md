@@ -4,13 +4,12 @@
 
 ### Requirement: A definition holds its keys and no other
 
-A target's definition SHALL be a table whose keys are `settings`, `credentials`,
-`credential`, `drop`, `env`, `at_revision`, `folder`, `packages`,
-`apply`, `asking`, `read`, `code` and `runs`, and in timber's own also
-`programs`, `place` and `keys`. It SHALL name `apply` where it names no `code`
-and no `place`. Any other key, or a key of another form, SHALL make the
-definition unreadable, naming the definition's table, where it is written, and
-the key (C.12, `timber-meets-each-system-through-an-adapter`).
+A target's definition SHALL be a table of `settings`, `credentials`,
+`credential`, `drop`, `env`, `at_revision`, `folder`, `packages`, `apply`,
+`asking`, `read`, `code` and `runs`, and, in timber's own, `programs`, `place`
+and `keys`. It SHALL name `apply` where it names no `code` and no `place`. Any
+other key or form SHALL make it unreadable, naming its table, where it is
+written, and the key (C.12, `timber-meets-each-system-through-an-adapter`).
 
 #### Scenario: A command line in a definition
 

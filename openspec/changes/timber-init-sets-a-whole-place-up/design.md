@@ -239,14 +239,15 @@ Not taken: a choice for each key. With five installations it is ten questions.
 ### 5. A session that was cut off
 
 Before `opening`, timber writes a record in its state folder: the adapter, the
-variable and the session's name, `timber-init`, with no secret. It removes the
-record once `closing` ends well. The record is locked while its run lives, so a
-second `timber init` waits for it and never closes a session in use. `cf auth
-delete` fails for a profile that does not exist, so a record whose `opening`
-never finished would fail to close for good: timber then opens nothing, says so,
-and the person's own `cf auth delete timber-init` or a finished `opening` under
-the same name mends it. To keep that rare, the record says whether `opening`
-ended, and one that did not is closed and dropped whatever `closing` answers.
+variable, the session's name, `timber-init`, and whether `opening` ended, with
+no secret. It removes the record once `closing` ends well. The record is locked
+while its run lives, so a second `timber init` waits for it and never closes a
+session in use.
+
+`cf auth delete` fails for a profile that does not exist. So where the record
+says that `opening` never ended, the next run runs `closing` and drops the
+record whatever it answers: there may be no session. Where `opening` ended, a
+`closing` that fails keeps the record, and the setup says so.
 
 ### 6. Values
 
