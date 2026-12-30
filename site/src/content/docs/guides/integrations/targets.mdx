@@ -1761,8 +1761,9 @@ Worker are one place, and timber takes them for two.
   pattern landed moves nothing, and `timber follow` says to merge the default
   branch into it.
 - The pattern's table takes no gate. With `require`, `approvers`,
-  `promotes_from` or `policy = "manual"` there, no bolt's channel moves, and the
-  refusal names the key.
+  `promotes_from`, `policy = "manual"` or `prereleases = false` there, `timber
+  check` refuses the policy, and no bolt's channel moves, though the bolt's own
+  file lacks the line. The refusal names the key.
 - Once a bolt's branch is deleted, nothing is applied for it. timber does not
   yet remove what it put out: remove that by hand.
 

@@ -247,6 +247,11 @@ impl PolicyFile {
                 Err(not) => beside.push(not),
             }
         }
+        // A pattern is no channel in force, so what its table can't hold is told
+        // by the policy of a channel that it would make.
+        for pattern in declared.iter().flat_map(|declared| &declared.patterns) {
+            beside.extend(required(Audience::Channel(pattern.sample())).err());
+        }
         let layout = required(Audience::Layout);
         beside.extend(layout.as_ref().err().cloned());
         beside.extend(required(Audience::Upstream).err());
@@ -335,7 +340,7 @@ pub struct InCheckout {
     /// The claims a layout requires, absent where the policy writes none.
     pub layout: SeamResult<Required>,
     /// Why the claims cannot be read of each channel in force, followed or
-    /// not, of the layout and of upstream packages: the policy in force is
+    /// not, of a channel that each pattern makes, of the layout and of upstream packages: the policy in force is
     /// refused for each, by the command that asks it.
     pub beside: Vec<SeamError>,
     pub kept: SeamResult<Keeping>,

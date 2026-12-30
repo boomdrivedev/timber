@@ -1944,8 +1944,9 @@ channel in force or held by a pattern's name.
 The policy for a channel that no table names and a pattern of its component
 makes SHALL be a given channel's: no claim of its own, and the same signers to
 move it. Where the pattern's table names `require`, `approvers`,
-`promotes_from` or a `policy` other than `auto`, it SHALL be unreadable naming
-the table and the key, since nothing holds that gate
+`promotes_from`, a `policy` other than `auto` or `prereleases = false`, it SHALL
+be unreadable naming the table and the key, since nothing holds that gate, and
+each version of a bolt is a prerelease
 (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
 #### Scenario: A bolt's channel

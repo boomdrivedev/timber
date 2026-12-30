@@ -131,6 +131,9 @@ pub fn following(
                 && (c.promotes_from.is_some() || c.prereleases || takes_it)
         })
         .collect();
+    for moved in &left {
+        governed.gate(seams.policy.as_ref(), &moved.channel)?;
+    }
     let mut ordered = Vec::with_capacity(left.len());
     while !left.is_empty() {
         let waits = |c: &DeclaredChannel| {

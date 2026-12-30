@@ -413,6 +413,18 @@ that bolt, though its table does not name `prereleases`
 - **WHEN** `alpha/x` moves on a publish and names no `prereleases`, and `bolt/x` publishes 0.3.0-bolt.x.1
 - **THEN** `alpha/x` moves to it
 
+### Requirement: A gate on the default branch's pattern holds for every bolt
+
+A move of a bolt's own channel SHALL be refused where the default branch's policy
+for that channel cannot be read, in the words of that policy, though the bolt's
+own file lacks what makes it so
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt cut before the gate
+
+- **WHEN** `main`'s `[channels."alpha/*"]` names `policy = "manual"`, `bolt/x`'s does not, and `timber follow` runs for a version of `bolt/x`
+- **THEN** `alpha/x` is not moved, and the refusal names `[channels."alpha/*"]` and `policy`
+
 ### Requirement: The default branch's policy places each preview
 
 The preview of a branch SHALL be the installation that the default branch's

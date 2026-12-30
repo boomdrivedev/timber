@@ -897,7 +897,9 @@ pub(crate) fn found(
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, component, &head)?.clone();
     let listed = listed(seams, &at_head, channel, &component.name)?;
-    Governed::of(seams, at_head.branch())?.channel(&listed.channel)?;
+    let governed = Governed::of(seams, at_head.branch())?;
+    governed.channel(&listed.channel)?;
+    governed.gate(seams.policy.as_ref(), &listed.channel)?;
     let audience = Audience::Channel(listed.channel.clone());
     let required =
         policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {

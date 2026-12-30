@@ -920,7 +920,8 @@ struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
     installations: Vec<DeclaredInstallation>,
     patterns: Vec<ChannelPattern>,
-    /// Each pattern whose table writes a gate that no channel of it takes, with
+    /// Each pattern whose table writes a gate that no channel of it takes, or
+    /// that it takes no prereleases, with
     /// the words that say so.
     gated: Vec<(ChannelPattern, String)>,
     tools: Vec<ToolTold>,
@@ -2031,6 +2032,11 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             if let Some(key) = gate_key(&keys) {
                 let said = format!(
                     "{full} names {key}, and a channel that a pattern makes has no gate of its own: it moves by each publish of its branch, once the version meets [acceptance] (C.10)"
+                );
+                gated.push((pattern.clone(), said));
+            } else if keys.prereleases == Some(false) {
+                let said = format!(
+                    "{full} names prereleases = false, and each version that moves a channel of a pattern is a prerelease: write prereleases = true, or take the line out"
                 );
                 gated.push((pattern.clone(), said));
             }

@@ -122,6 +122,21 @@ impl Governed {
         }
     }
 
+    /// Refused, in the words of the default branch's policy, where that policy
+    /// cannot say what `channel`, the branch's own, asks of a move: its pattern
+    /// holds a gate, which nothing would hold, and the branch's own file can lack
+    /// it (each-bolt-moves-an-alpha-channel-of-its-own).
+    pub(crate) fn gate(&self, policy: &dyn Policy, channel: &ChannelId) -> SeamResult<()> {
+        let Some(by) = &self.by_default else {
+            return Ok(());
+        };
+        let asked = Audience::Channel(channel.clone());
+        match policy.policy_for(by.landed.revision(), &asked) {
+            Err(not @ SeamError::Unreadable(_)) => Err(not),
+            _ => Ok(()),
+        }
+    }
+
     /// Refused where the branch is not the default one: an act over every
     /// installation of a policy goes by the default branch's.
     pub(crate) fn every_installation(&self) -> SeamResult<()> {

@@ -472,6 +472,24 @@ SHALL name the policy file, the pattern's table and `branches`.
 - **WHEN** `[channels."alpha/*"]` names `branches = "bolt/web/*"`
 - **THEN** nothing of it is refused
 
+### Requirement: timber check refuses a gate on a channel pattern
+
+`timber check` SHALL refuse a pattern's table that names `require`, `approvers`,
+`promotes_from`, a `policy` other than `auto` or `prereleases = false`, in the
+words that a move of the pattern's channel would be refused in, so that a merge
+says it before each bolt does
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A manual pattern
+
+- **WHEN** `[channels."alpha/*"]` names `policy = "manual"`, and no installation follows it
+- **THEN** it refuses, naming `[channels."alpha/*"]` and `policy`, and exits as unreadable
+
+#### Scenario: A pattern that takes no prereleases
+
+- **WHEN** `[channels."alpha/*"]` names `prereleases = false`
+- **THEN** it refuses, naming the table and `prereleases = false`
+
 ### Requirement: Main's prereleases sort after a bolt's version
 
 Where a channel pattern takes bolts, `timber check` SHALL refuse a `prerelease`

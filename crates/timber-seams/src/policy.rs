@@ -631,6 +631,11 @@ impl ChannelPattern {
                 .is_some_and(|name| name != "*")
     }
 
+    /// A channel that the pattern would make, standing for each: `alpha/x`.
+    pub fn sample(&self) -> ChannelId {
+        self.channel(&self.name.replace('*', "x"))
+    }
+
     /// How a channel that the pattern makes moves: by each publish of its
     /// branch, whose versions are prereleases, and by no other channel.
     pub fn made(channel: ChannelId) -> DeclaredChannel {
