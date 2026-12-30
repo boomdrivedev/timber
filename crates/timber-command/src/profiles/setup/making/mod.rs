@@ -32,19 +32,23 @@ use crate::profiles::target::adapter::making::{Consent, Items, Key, Place, Sessi
 pub enum Of<'a> {
     Place(&'a Definition, &'a Place),
     Key(&'a Definition, &'a str, &'a Key),
+    /// What the place holds, which nothing makes: read as SecretSpec reads it.
+    Held(&'a Definition, &'a Place),
 }
 
 impl<'a> Of<'a> {
     pub fn definition(self) -> &'a Definition {
         match self {
-            Of::Place(definition, _) | Of::Key(definition, _, _) => definition,
+            Of::Place(definition, _) | Of::Key(definition, _, _) | Of::Held(definition, _) => {
+                definition
+            }
         }
     }
 
     /// The variable of a key; none of a place.
     pub fn variable(self) -> Option<&'a str> {
         match self {
-            Of::Place(..) => None,
+            Of::Place(..) | Of::Held(..) => None,
             Of::Key(_, variable, _) => Some(variable),
         }
     }
@@ -52,7 +56,7 @@ impl<'a> Of<'a> {
     /// The provider's name, as a person reads it.
     pub fn provider(self) -> &'a str {
         match self {
-            Of::Place(_, place) => &place.provider,
+            Of::Place(_, place) | Of::Held(_, place) => &place.provider,
             Of::Key(_, _, key) => &key.words.provider,
         }
     }
@@ -60,14 +64,16 @@ impl<'a> Of<'a> {
     pub fn accounts(self) -> Option<&'a Items> {
         match self {
             Of::Place(_, place) => place.accounts.as_ref(),
+            Of::Held(..) => None,
             Of::Key(_, _, key) => key.accounts.as_ref(),
         }
     }
 
-    /// How the provider asks the person; none of a key that nothing makes.
+    /// How the provider asks the person; none of what nothing makes.
     pub fn consent(self) -> Option<Consent> {
         match self {
             Of::Place(_, place) => Some(place.consent),
+            Of::Held(..) => None,
             Of::Key(_, _, key) => key.makes.as_ref().map(|makes| makes.consent),
         }
     }
@@ -75,13 +81,14 @@ impl<'a> Of<'a> {
     pub fn session(self) -> Option<&'a Session> {
         match self {
             Of::Place(_, place) => place.session.as_ref(),
+            Of::Held(..) => None,
             Of::Key(_, _, key) => key.makes.as_ref()?.session.as_ref(),
         }
     }
 
     fn pass(self) -> &'a [String] {
         match self {
-            Of::Place(..) => &[],
+            Of::Place(..) | Of::Held(..) => &[],
             Of::Key(_, _, key) => &key.pass,
         }
     }
@@ -89,6 +96,7 @@ impl<'a> Of<'a> {
     fn env(self) -> &'a BTreeMap<String, String> {
         match self {
             Of::Place(_, place) => &place.env,
+            Of::Held(_, place) => &place.held.env,
             Of::Key(_, _, key) => &key.env,
         }
     }
@@ -167,6 +175,9 @@ pub trait Maker {
 
     /// The places that the account holds.
     fn list(&self, of: Of<'_>, known: &Known) -> Result<Vec<Item>, Not>;
+
+    /// The items that the place of `of` holds, by SecretSpec's names for them.
+    fn held(&self, of: Of<'_>, known: &Known) -> Result<Vec<Item>, Not>;
 
     /// What the place says of who made it.
     fn mark(&self, of: Of<'_>, known: &Known) -> Result<String, Not>;

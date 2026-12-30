@@ -22,10 +22,10 @@ use super::{mark, Prompt, Read, Runs, Setup};
 use crate::profiles::setup::making::session::Begun;
 use crate::profiles::setup::making::{needs_account, Cause, Item, Known, Maker, Not, Of};
 use crate::profiles::setup::secretspec::ask_key;
-use crate::profiles::setup::{as_shown, Hidden, Lacks};
+use crate::profiles::setup::{as_shown, item, Hidden, Lacks};
 use crate::profiles::target::adapter::definition::Definition;
 use crate::profiles::target::adapter::making::{
-    encoded_in, taking, Consent, Key, Place, Taken, ACCOUNT, PLACE,
+    encoded_in, scheme, taking, Consent, Key, Place, Taken, ACCOUNT, PLACE,
 };
 
 /// Who wrote the definition of a target.
@@ -341,7 +341,7 @@ impl<'a> Setup<'a> {
         let target = self.systems.makes.targets.get(of)?;
         let words = target.key(key).and_then(|of| match of {
             Of::Key(_, _, key) => Some(&key.words),
-            Of::Place(..) => None,
+            Of::Place(..) | Of::Held(..) => None,
         });
         let known = Known::from([("key_name".to_string(), self.listed_as(of, key.as_str()))]);
         let page = words.and_then(|words| words.page.as_deref());
@@ -793,7 +793,10 @@ impl<'a> Setup<'a> {
             place: makes_place && first(PLACE.into()),
             keys: missing
                 .into_iter()
-                .filter(|key| self.makes_key(&of, key).is_some() && first(format!("key {key}")))
+                .filter(|key| self.makes_key(&of, key).is_some())
+                // One that cannot be stored is refused as its installation is set up.
+                .filter(|key| makes_place || self.writable(&address, key.as_str()).is_ok())
+                .filter(|key| first(format!("key {key}")))
                 .collect(),
             sign_in: sign_in
                 .map(|it| Where::of(&it.at))
@@ -1050,11 +1053,59 @@ impl<'a> Setup<'a> {
     pub(super) fn writable(&self, address: &str, key: &str) -> SeamResult<()> {
         let file = self.systems.keys.plain_file(address, key);
         let Some((path, why)) = file.and_then(|file| Some((file.path, file.refused?))) else {
-            return Ok(());
+            return self.no_item_stands(address, key);
         };
         Err(refused(
             "git",
             format!("{key} is not written to {path}, where it would stand in plain text: {why}. Name in [secrets] a store that is no file, or a file that git ignores"),
+        ))
+    }
+
+    /// That the place at `address` holds no item of `key`'s name. SecretSpec
+    /// changes one that stands by a run that is given the value as an argument,
+    /// and `key` is missing, so one that stands holds no value.
+    fn no_item_stands(&self, address: &str, key: &str) -> SeamResult<()> {
+        let shipped = self.systems.makes.shipped;
+        let opened = self.opened(address);
+        let Some((definition, place, taken)) = taking(shipped, &opened) else {
+            let of_scheme = |place: &&Place| {
+                let mut stores = place.stores.iter();
+                stores.any(|store| scheme(store) == scheme(address))
+            };
+            let places = shipped.iter().filter_map(|it| it.making.place.as_ref());
+            let Some(place) = places.into_iter().find(of_scheme) else {
+                return Ok(());
+            };
+            return Err(refused(
+                &place.provider,
+                format!(
+                    "{key} is not stored in {}: timber takes no such address of {}'s, so it cannot see what stands there. It takes {}",
+                    as_shown(address),
+                    place.provider,
+                    place.stores.join(", ")
+                ),
+            ));
+        };
+        let mut known = Known::from([(PLACE.to_string(), taken.place.clone())]);
+        known.extend(taken.account.map(|account| (ACCOUNT.to_string(), account)));
+        let (noun, name, provider) = (&place.noun, &taken.place, &place.provider);
+        let item = item(key);
+        let held = self
+            .systems
+            .makes
+            .maker
+            .held(Of::Held(definition, place), &known);
+        let why = match held {
+            Ok(items) if items.iter().all(|it| it.name != item) => return Ok(()),
+            Ok(_) => format!("an item {item:?} stands there with no value"),
+            Err(not) => format!(
+                "whether an item {item:?} stands there was not read, {}",
+                not.said
+            ),
+        };
+        Err(refused(
+            provider,
+            format!("{key} is not stored in the {noun} {name}: {why}, and SecretSpec would give the value to {provider}'s program as an argument, which other programs on this computer can see. Delete that item, and run timber init again"),
         ))
     }
 

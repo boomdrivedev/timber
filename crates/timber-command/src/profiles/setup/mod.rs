@@ -59,6 +59,12 @@ pub const DRIVE_VARIABLE: &str = "TIMBER_DRIVE";
 pub const PROJECT: &str = "timber";
 pub const PROFILE: &str = "default";
 
+/// The name of the item that SecretSpec keeps `key` in, where its provider
+/// keeps items.
+pub fn item(key: &str) -> String {
+    format!("secretspec/{PROJECT}/{PROFILE}/{key}")
+}
+
 /// The tool whose secrets a sign-in and an address are in weir's store.
 pub const TOOL: &str = "timber";
 

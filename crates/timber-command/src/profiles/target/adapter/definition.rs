@@ -449,7 +449,7 @@ impl Reader<'_> {
         Ok(Some(variable.clone()))
     }
 
-    fn drop(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
+    pub(super) fn drop(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
         let Some(value) = value else {
             return Ok(Vec::new());
         };

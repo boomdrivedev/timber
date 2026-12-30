@@ -3,7 +3,7 @@
 //! code under test names neither, nor any other.
 
 use timber_core::SetupInstallation;
-use timber_seams::{sign_in_variable, SeamError};
+use timber_seams::{sign_in_variable, SeamError, FINGERPRINT_KEY};
 
 use super::fakes::{
     github, installation, kind, World, COMPUTER, FINGERPRINT, MADE_KEY, MADE_SIGN_IN, NAME,
@@ -465,6 +465,60 @@ fn place_that_the_provider_refuses_is_unreadable_and_nothing_is_made_for_it() {
     assert!(made.made.is_empty());
     assert_eq!(world.addresses.borrow().len(), 0);
     assert_eq!(exit(&made), render::UNREADABLE);
+}
+
+// Requirement: No program is given a value as an argument
+
+/// SecretSpec would change an item that stands by a run with the value among
+/// its arguments.
+#[test]
+fn key_whose_item_stands_with_no_value_is_neither_made_nor_asked_for() {
+    for (key, held) in [(KEY, &[][..]), (FINGERPRINT_KEY, &[KEY][..])] {
+        let world = standing(OURS, held).on_host("site/live", ADDRESS);
+        if key == FINGERPRINT_KEY {
+            let mut places = world.held.borrow_mut();
+            let place = places.get_mut(&format!("A1/{PLACE}")).unwrap();
+            place.remove(FINGERPRINT_KEY);
+        }
+        let item = format!("secretspec/timber/default/{key}");
+        world.blank.borrow_mut().push(item.clone());
+        let made = run(&world);
+        let calls = world.take();
+        assert!(made_of(&calls).is_empty(), "{calls:?}");
+        assert!(questions(&calls).is_empty(), "{calls:?}");
+        assert!(!calls.iter().any(|call| call.starts_with("write ")));
+        let said = not(&made);
+        for words in [item.as_str(), PLACE, "Delete that item"] {
+            assert!(said.contains(words), "{words}: {said}");
+        }
+        assert_eq!(exit(&made), render::REFUSED);
+        // Once it is deleted, the next run goes on.
+        world.blank.take();
+        assert_eq!(exit(&run(&world)), render::OK);
+    }
+}
+
+#[test]
+fn key_whose_items_cannot_be_read_is_not_stored() {
+    let world = standing(OURS, &[])
+        .on_host("site/live", ADDRESS)
+        .refusing("read items", "no answer");
+    let made = run(&world);
+    assert!(questions(&world.take()).is_empty());
+    assert!(not(&made).contains("no answer"), "{}", not(&made));
+    assert_eq!(stored(&world), None);
+
+    // SecretSpec reads this address as Coffer's, and timber has no form for it.
+    let address = "coffer://acme-site-live/";
+    let world = nothing()
+        .naming(address, &[NAME])
+        .empty(address)
+        .on_host("site/live", address);
+    let made = run(&world);
+    assert!(questions(&world.take()).is_empty());
+    for words in [address, "coffer://{{account}}@{{place}}"] {
+        assert!(not(&made).contains(words), "{words}: {}", not(&made));
+    }
 }
 
 // Requirement: A key is tried at its provider before it is kept

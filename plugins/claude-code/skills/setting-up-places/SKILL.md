@@ -53,7 +53,8 @@ For 1Password, go on at step 5: steps 3 and 4 are for each other provider.
 6. Look for an item of a key's name that holds no value, and have the
    person delete it before `timber init`: SecretSpec may give a new value
    for it to the provider's program as an argument, which other programs on
-   the machine can see.
+   the machine can see. In 1Password `timber init` finds one itself, names
+   it and stores nothing for that key.
 7. Run `timber init --json`. It asks and makes nothing, and names what is
    missing. Under `needs` it gives each missing key's provider, what the key
    must be allowed, and the page that makes one. Pass these on. Where

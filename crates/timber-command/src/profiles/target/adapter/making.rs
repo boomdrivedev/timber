@@ -55,7 +55,7 @@ pub const ACCOUNT: &str = "account";
 pub const PLACE: &str = "place";
 
 /// The keys of `place`.
-const PLACE_KEYS: [&str; 12] = [
+const PLACE_KEYS: [&str; 13] = [
     "provider",
     "noun",
     "stores",
@@ -65,6 +65,7 @@ const PLACE_KEYS: [&str; 12] = [
     "session",
     "accounts",
     "list",
+    "items",
     "mark",
     "create",
     "sign_in",
@@ -130,6 +131,17 @@ pub struct Items {
     pub name: String,
 }
 
+/// The items that a place holds, read as SecretSpec reads them: by the
+/// person's own session, in timber's own terminal, seeing the shell's variables
+/// that the definition drops elsewhere.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub items: Items,
+    pub env: BTreeMap<String, String>,
+    /// What SecretSpec takes from the shell's variables all the same.
+    pub drop: Vec<String>,
+}
+
 /// Runs whose last prints one thing, and where its answer holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct One {
@@ -160,6 +172,9 @@ pub struct Place {
     pub session: Option<Session>,
     pub accounts: Option<Items>,
     pub list: Items,
+    /// The items there, one with no value among them, which SecretSpec would
+    /// change by an argument that holds the value.
+    pub held: Held,
     /// Where the place says who made it.
     pub mark: One,
     /// What makes the place, and where its answer holds the id.
@@ -580,6 +595,21 @@ impl<'a> At<'a> {
         }))
     }
 
+    /// The table `items`, of a place's items.
+    fn held(&self) -> Result<Held, String> {
+        let at = self.required("items", self.under("items")?)?;
+        at.holds(&["run", "id", "name", "env", "drop"])?;
+        Ok(Held {
+            items: Items {
+                run: at.runs("run")?,
+                id: at.pointer("id")?,
+                name: at.pointer("name")?,
+            },
+            env: at.env()?,
+            drop: at.reader.drop(at.table.get("drop"))?,
+        })
+    }
+
     /// The runs of the table `key`, and the one pointer that it names as
     /// `pointer`.
     fn one(&self, key: &str, pointer: &str) -> Result<Option<One>, String> {
@@ -677,6 +707,7 @@ impl<'a> At<'a> {
             session,
             accounts: self.items("accounts")?,
             list: self.required("list", self.items("list")?)?,
+            held: self.held()?,
             mark: self.required("mark", self.one("mark", "text")?)?,
             create: self.required("create", self.one("create", "id")?)?,
             sign_in: SignIn {
@@ -769,6 +800,7 @@ mod tests {
         env = { VAULT_ACCOUNT = "{{account}}" }
         accounts = { run = [["vault", "accounts"]], id = "/id", name = "/name" }
         list = { run = [["vault", "list", "{{account}}"]], id = "/id", name = "/name" }
+        items = { run = [["vault", "items", "{{place}}"]], id = "/id", name = "/title", env = { VAULT_ACCOUNT = "{{account}}" }, drop = ["VAULT_SESSION_*"] }
         mark = { run = [["vault", "get", "{{place_id}}"]], text = "/text" }
         create = { run = [["vault", "make", "{{place}}", "{{mark}}"]], id = "/id" }
         sign_in = { run = [["vault", "token", "{{sign_in_name}}"]], values = { role_id = "/role", secret_id = "/secret" } }
@@ -815,6 +847,8 @@ mod tests {
         let place = making.place.unwrap();
         assert_eq!(place.consent, Consent::Fingerprint);
         assert_eq!(place.mark.at, "/text");
+        assert_eq!(place.held.items.name, "/title");
+        assert_eq!(place.held.drop, ["VAULT_SESSION_*"]);
         assert_eq!(place.sign_in.values["secret_id"], "/secret");
         let key = &making.keys["TOKEN"];
         let makes = key.makes.as_ref().unwrap();

@@ -165,6 +165,7 @@ pub(crate) fn coffer() -> Definition {
         env = { COFFER_ACCOUNT = "{{account}}", COFFER_APP = "true" }
         accounts = { run = [["coffer", "accounts"]], id = "/id", name = "/at/name" }
         list = { run = [["coffer", "list"]], id = "/id", name = "/name" }
+        items = { run = [["coffer", "items", "{{place}}"]], id = "/id", name = "/title", env = { COFFER_ACCOUNT = "{{account}}" }, drop = ["COFFER_SESSION"] }
         mark = { run = [["coffer", "get", "{{place_id}}"]], text = "/words" }
         create = { run = [["coffer", "make", "{{place}}", "{{mark}}"]], id = "/id" }
         sign_in = { run = [["coffer", "token", "{{sign_in_name}}"]], values = { access_token = "" } }
@@ -510,6 +511,39 @@ fn sees_nothing_that_any_definition_drops() {
         for (name, _) in shell {
             assert_eq!(call.var(name), None, "{name} in {:?}", call.args_text());
         }
+    }
+}
+
+/// The items are read as SecretSpec reads them a moment later, by the person's
+/// own sign-in, and still see no secret of another provider's.
+#[test]
+fn sees_the_persons_own_sign_in_where_the_items_are_read() {
+    let coffer = coffer();
+    let of = Of::Held(&coffer, coffer.making.place.as_ref().unwrap());
+    let items = r#"[{"id":"i1","title":"secretspec/timber/default/KEY"}]"#;
+    let bench = Bench::new(&["coffer"], versioned("2.0.0", items));
+    let shell = [
+        ("COFFER_TOKEN", "theirs"),
+        ("COFFER_SESSION", "old"),
+        ("CLOUDFLARE_API_TOKEN", "theirs"),
+    ];
+    bench.under(&shell, |programs| {
+        for with in [
+            &[("place", "one")][..],
+            &[("place", "one"), ("account", "A1")],
+        ] {
+            let held = programs.held(of, &known(with)).unwrap();
+            assert_eq!(held[0].name, "secretspec/timber/default/KEY");
+        }
+    });
+    let calls = bench.calls();
+    assert_eq!(bench.lines()[1..], ["coffer items one", "coffer items one"]);
+    for (call, account) in calls[1..].iter().zip([None, Some(OsStr::new("A1"))]) {
+        assert_eq!(call.var("COFFER_TOKEN"), Some(OsStr::new("theirs")));
+        assert_eq!(call.var("COFFER_SESSION"), None);
+        assert_eq!(call.var("CLOUDFLARE_API_TOKEN"), None);
+        assert_eq!(call.var("COFFER_ACCOUNT"), account);
+        assert!(call.apart.is_none());
     }
 }
 

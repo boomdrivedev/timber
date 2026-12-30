@@ -105,6 +105,8 @@ pub struct World {
     pub cuts_after: Cell<bool>,
     /// The file of each place that keeps its keys in plain text, by its address.
     pub plain_files: RefCell<BTreeMap<String, PlainFile>>,
+    /// The items with no value that each strongbox holds, by their names.
+    pub blank: RefCell<Vec<String>>,
     /// The records of what a run began to make.
     pub begun: RefCell<BTreeMap<String, Begun>>,
 }
@@ -151,6 +153,7 @@ impl World {
             cut: Cell::default(),
             cuts_after: Cell::default(),
             plain_files: RefCell::default(),
+            blank: RefCell::default(),
             begun: RefCell::default(),
         }
         .naming(STORE, &[NAME])
@@ -618,6 +621,17 @@ impl Maker for World {
             name: it.name.clone(),
         });
         Ok(items.collect())
+    }
+
+    fn held(&self, _: Of<'_>, known: &Known) -> Result<Vec<Item>, Not> {
+        self.call(format!("read items of {}", known["place"]))
+            .map_err(|not| Not::refused(not.to_string()))?;
+        let items = self.blank.borrow();
+        let item = |name: &String| Item {
+            id: name.clone(),
+            name: name.clone(),
+        };
+        Ok(items.iter().map(item).collect())
     }
 
     fn mark(&self, _: Of<'_>, known: &Known) -> Result<String, Not> {

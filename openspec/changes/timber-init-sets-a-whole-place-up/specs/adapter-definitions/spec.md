@@ -97,8 +97,10 @@ program that `programs` does not name SHALL make the definition unreadable.
 
 `place` SHALL hold `provider`, `noun`, what the provider calls a
 place,
-`stores`, `person_store`, `consent`, `list`, `mark`, `create` and
-`sign_in`, and MAY hold `accounts`, `env` and `session`. `stores` SHALL be the
+`stores`, `person_store`, `consent`, `list`, `items`, `mark`, `create` and
+`sign_in`, and MAY hold `accounts`, `env` and `session`. `items` SHALL list what the place holds, and MAY hold an `env`
+and a `drop` of its own: its runs see the variables that the definition drops
+from every other, since the person's own session reads them. `stores` SHALL be the
 forms of address that it takes, each naming `{{place}}` and perhaps
 `{{account}}`. `person_store` SHALL be the form by which the person's own
 session opens the place. No two of timber's definitions SHALL take one scheme.
@@ -156,10 +158,10 @@ definition unreadable.
 
 ### Requirement: A making run's answer is read by JSON pointers
 
-Each of `accounts`, `list`, `mark`, `create`, `sign_in` and `try` SHALL
+Each of `accounts`, `list`, `items`, `mark`, `create`, `sign_in` and `try` SHALL
 name `run`, a list of runs. The last run's standard output SHALL be read by the
-table's JSON pointers: `id` and `name` in each item of the list that `accounts`
-or `list` prints, `text` for `mark`, `id` for a place's `create`, `value`
+table's JSON pointers: `id` and `name` in each item of the list that `accounts`,
+`list` or `items` prints, `text` for `mark`, `id` for a place's `create`, `value`
 for a key's, and `values` for `sign_in`, one for each of SecretSpec's names,
 where an empty pointer is the whole output.
 

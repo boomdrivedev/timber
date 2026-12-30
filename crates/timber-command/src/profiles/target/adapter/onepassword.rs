@@ -50,6 +50,10 @@ mod tests {
             args if args.starts_with("vault list") => {
                 r#"[{"id":"v1","name":"acme-site-live","items":3}]"#.into()
             }
+            args if args.starts_with("item list") => {
+                r#"[{"id":"i1","title":"secretspec/timber/default/KEY","category":"SECURE_NOTE"}]"#
+                    .into()
+            }
             args if args.starts_with("vault get") => {
                 r#"{"id":"v1","description":"made by timber init for acme/shop"}"#.into()
             }
@@ -136,6 +140,33 @@ mod tests {
             ],
         ];
         assert_eq!(calls, expected);
+    }
+
+    /// SecretSpec stores a key by `op item edit`, with the value among its
+    /// arguments, where an item of its name is listed so.
+    #[test]
+    fn items_are_listed_as_secretspec_lists_them() {
+        let definition = definition();
+        let of = Of::Held(&definition, definition.making.place.as_ref().unwrap());
+        let bench = Bench::new(&["op"], op);
+        bench.under(&[("OP_SESSION_acme", "old")], |programs| {
+            let held = programs.held(of, &known()).unwrap();
+            assert_eq!(held[0].name, "secretspec/timber/default/KEY");
+        });
+        let call = &bench.calls()[1];
+        assert_eq!(
+            call.args_text(),
+            [
+                "item",
+                "list",
+                "--vault",
+                "acme-site-live",
+                "--format",
+                "json"
+            ]
+        );
+        assert_eq!(call.var("OP_SESSION_acme"), None);
+        assert_eq!(call.var("OP_ACCOUNT"), Some(std::ffi::OsStr::new("A2")));
     }
 
     #[test]

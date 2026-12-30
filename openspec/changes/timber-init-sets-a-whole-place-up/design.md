@@ -85,6 +85,13 @@ run = [["op", "vault", "list", "--account", "{{account}}", "--format=json"]]
 id = "/id"
 name = "/name"
 
+[adapters.onepassword.place.items]
+run = [["op", "item", "list", "--vault", "{{place}}", "--format", "json"]]
+id = "/id"
+name = "/title"
+env = { OP_ACCOUNT = "{{account}}" }
+drop = ["OP_SESSION_*"]
+
 [adapters.onepassword.place.mark]
 run = [["op", "vault", "get", "{{place_id}}", "--account", "{{account}}", "--format=json"]]
 text = "/description"
@@ -159,6 +166,7 @@ run = [["cf", "workers", "scripts", "search"]]
 | `session` | timber's own sign-in with the provider: `open`, `close`, and `list`, the sessions that are there |
 | `accounts` | the accounts that the person has there |
 | `list` | the places that the account has |
+| `items` | what the place holds, by SecretSpec's names, read as SecretSpec reads it |
 | `mark` | where the place says who made it |
 | `create` | what makes the place, or the key |
 | `sign_in` | what makes the sign-in, and under `values` each of SecretSpec's names for it |
@@ -337,6 +345,16 @@ A making run's standard output goes to a pipe and into `Hidden`, which is wiped
 as it drops. Its standard error is kept apart and searched for the value, plain
 and in JSON's escapes, before any word of it is said, as `profiles/sent.rs`
 does for a request.
+
+SecretSpec 0.22 stores a key in 1Password by `op item create`, with the value on
+its standard input, but where an item of the key's name stands it runs
+`op item edit` with the value as an argument, which `ps` shows. A key that is
+missing though its item stands has one with no value. So before timber makes a
+key, asks for one or has the fingerprint key made, it reads the place's `items`
+as SecretSpec would, by the person's own session and in timber's terminal, and
+refuses where one has that name, where they cannot be read, and where the
+address is of a scheme that a definition takes but in no form that it does. The
+mend of SecretSpec itself is an upstream request, which a person signs.
 
 ### 7. Where the code goes
 

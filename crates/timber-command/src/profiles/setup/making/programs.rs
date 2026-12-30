@@ -160,7 +160,7 @@ impl Programs {
             self.fetched(name, &program.version)?
         } else {
             let path = self.on_path(name)?;
-            let ran = self.started(&path, &["--version".into()], &[], None);
+            let ran = self.started(&path, &["--version".into()], &self.dropped(), &[], None);
             let ran = ran.map_err(|e| Not::no_program(format!("{name} --version: {e}")))?;
             let version = version_in(&ran.stdout);
             if !version.as_deref().is_some_and(|v| program.takes(v)) {
@@ -195,7 +195,7 @@ impl Programs {
             format!("{name}@{version}"),
         ];
         let not = |said: String| Not::no_program(format!("npm install {name}@{version}: {said}"));
-        let ran = self.started(&npm, &args, &[], None);
+        let ran = self.started(&npm, &args, &self.dropped(), &[], None);
         let ran = ran.map_err(|e| not(e.to_string()))?;
         if ran.code != Some(0) {
             return Err(not(words(&ran, &Sent::default())));
@@ -211,11 +211,12 @@ impl Programs {
     }
 
     /// `program` run with `args` in the empty folder for at most [`LIMIT`],
-    /// `set` beside what is left of the shell's variables.
+    /// `set` beside what `drop` leaves of the shell's variables.
     fn started(
         &self,
         program: &Path,
         args: &[String],
+        drop: &[&str],
         set: &[(&str, &OsStr)],
         apart: Option<&Path>,
     ) -> std::io::Result<Ran> {
@@ -224,11 +225,23 @@ impl Programs {
             .map_err(|not| std::io::Error::other(not.said))?;
         let path = self.path();
         let set: Vec<(&str, &OsStr)> = set.iter().copied().chain([("PATH", &*path)]).collect();
-        tool(program).unseen_within(LIMIT, empty, args, &self.dropped(), &set, apart)
+        tool(program).unseen_within(LIMIT, empty, args, drop, &set, apart)
     }
 
-    /// The variables of the shell's that no run sees: each that a definition of
-    /// timber's drops, whichever's run it is.
+    /// The variables of the shell's that the runs of `of` do not see: those of
+    /// [`Programs::dropped`], but where a place's items are read by the person's
+    /// own session, which its own definition drops for every other run.
+    fn dropped_for<'d>(&'d self, of: Of<'d>) -> Vec<&'d str> {
+        let Of::Held(definition, place) = of else {
+            return self.dropped();
+        };
+        let others = self.shipped.iter().filter(|it| it.name != definition.name);
+        let drops = others.flat_map(|it| &it.drop).chain(&place.held.drop);
+        drops.map(String::as_str).collect()
+    }
+
+    /// The variables of the shell's that no run that makes a thing sees: each
+    /// that a definition of timber's drops, whichever's run it is.
     fn dropped(&self) -> Vec<&str> {
         let drops = self.shipped.iter().flat_map(|definition| &definition.drop);
         drops.map(String::as_str).collect()
@@ -267,11 +280,12 @@ impl Programs {
         key: Option<&Hidden>,
         values: &[&str],
     ) -> Result<Zeroizing<Vec<u8>>, Not> {
+        let drop = self.dropped_for(of);
         let mut last = Zeroizing::default();
         for run in runs {
             let name = named(run);
             let ran = self.one(of, run, known, key, |program, args, set, apart| {
-                self.started(program, args, set, apart)
+                self.started(program, args, &drop, set, apart)
             })?;
             let mut ran = ran.map_err(|e| Not {
                 said: format!("{name}: {e}"),
@@ -523,7 +537,14 @@ impl Maker for Programs {
     fn list(&self, of: Of<'_>, known: &Known) -> Result<Vec<Item>, Not> {
         match of {
             Of::Place(_, place) => self.items(of, &place.list, known, None),
-            Of::Key(..) => Ok(Vec::new()),
+            Of::Key(..) | Of::Held(..) => Ok(Vec::new()),
+        }
+    }
+
+    fn held(&self, of: Of<'_>, known: &Known) -> Result<Vec<Item>, Not> {
+        match of {
+            Of::Held(_, place) => self.items(of, &place.held.items, known, None),
+            Of::Place(..) | Of::Key(..) => Ok(Vec::new()),
         }
     }
 
@@ -566,7 +587,7 @@ impl Maker for Programs {
     fn make_key(&self, of: Of<'_>, known: &Known) -> Result<Hidden, Not> {
         let makes = match of {
             Of::Key(_, _, key) => key.makes.as_ref(),
-            Of::Place(..) => None,
+            Of::Place(..) | Of::Held(..) => None,
         };
         let makes = makes.ok_or_else(|| Not::refused("the definition makes no key"))?;
         let mut made = self.made(of, &makes.create.run, known, &[&makes.create.at])?;

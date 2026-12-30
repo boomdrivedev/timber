@@ -246,6 +246,20 @@ can be had, the setup SHALL say what is missing and ask for the thing.
 - **WHEN** the definition names `op` at `2.*`, and the one on `PATH` answers `1.12.0`
 - **THEN** no vault is made, and the setup names `op`, both versions, and asks
 
+### Requirement: No program is given a value as an argument
+
+Before a key is made, asked for or, as the fingerprint key is, made in the
+place, the setup SHALL read by the definition's `items` whether the place holds
+an item of SecretSpec's name for it. Where one stands, or the items cannot be
+read, the setup SHALL make, ask for and store no such key, and say which item to
+delete, since SecretSpec changes an item that stands by a run that is given the
+value as an argument.
+
+#### Scenario: An item with no value
+
+- **WHEN** the vault holds an item `secretspec/timber/default/CLOUDFLARE_KEY` with no value
+- **THEN** the setup makes no key at Cloudflare, asks for none, names the item and the vault, says to delete it, and exits 1
+
 ### Requirement: What was made and not kept is named
 
 Where the setup made a key or a sign-in and could not keep it, it SHALL say so,
