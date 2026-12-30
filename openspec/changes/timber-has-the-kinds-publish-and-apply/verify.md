@@ -1,6 +1,6 @@
 # Verify
 
-The work at d2e74e69c8 meets each requirement and scenario of the change, judged
+The work at 0c272fd29b meets each requirement and scenario of the change, judged
 by reading the code, the tests and the documents. This report confirms no test:
 the runs below are owed.
 
@@ -8,10 +8,9 @@ the runs below are owed.
 
 | Check | Outcome |
 |---|---|
-| `sluice exec bolt/timber-next` | started once at d2e74e69c8, against 44bd631e42, and ended by its own process ID during its lints, on the person's word that no tests run on this computer. It is no pass. No check had failed, and no test had started |
-| `sluice exec main -- moon run root:format root:changes root:specs root:commits nix:typecheck plugin-claude-code:validate` | passed at d2e74e69c8, all 6, three from moon's cache |
-| `sluice exec main -- moon run core:lint command:lint` | passed at d2e74e69c8, both from moon's cache |
-| `openspec instructions apply --change timber-has-the-kinds-publish-and-apply --json` | 22 of 22 tasks done |
+| `sluice exec bolt/timber-next` | started once at 0c272fd29b, against e7058441bf, and ended by its own process ID during its lints, on the person's word that no tests run on this computer. It is no pass, and sluice recorded nothing. No check had failed, and no test had started |
+| `sluice exec main -- moon run root:format root:lint-biome root:lint-cargo-deny root:commits root:changes root:specs nix:typecheck nix:lint plugin-claude-code:validate core:lint command:lint` | passed at 0c272fd29b, all 11, 8 from moon's cache |
+| `openspec instructions apply --change timber-has-the-kinds-publish-and-apply --json` | 24 of 24 tasks done |
 | `openspec validate timber-has-the-kinds-publish-and-apply --strict` | valid |
 
 ### Runs owed
@@ -34,7 +33,7 @@ The change's tasks name most of these as their checks, and are ticked as written
 | boomdrive-plugin: The plugin is a folder of timber's tree | `plugins/boomdrive` holds the policy, two kinds, the README, `moon.yml` and `tests/policies.sh`; `plugins/**` is in the component's paths | none; the files listed |
 | boomdrive-plugin: The plugin's kinds lie in flume's folder | `flume/kinds/apply@1` and `publish@1`, and no `flume.lock` | `kinds_read_as_flume_reads_them_are_the_recorded_two` |
 | command-line: Publish and apply read their arguments from a file | `commands/params.rs`, and `Cli::bound`, which takes the file before the store is bound | `params_publish_the_branch_into_the_drive_and_move_its_channels`, `params_put_live_what_the_typed_arguments_do_and_give_the_start_back` |
-| command-line: A params file's drive is a named drive | `take_params` sets the argument of `--drive`; `Command::drive_named_by` and `Taken::line_naming` give the line's words | `params_name_the_drive_over_the_environments`, `a_launchs_file_names_its_drive_over_the_one_that_keeps_the_repository`. The first holds the line's words, the second the stores and the answer's `drive` |
+| command-line: A params file's drive is a named drive | `take_params` sets the argument of `--drive`; `Command::drive_named_by` and `Taken::line_naming` give the line's words | `params_name_the_drive_over_the_environments`, `a_launchs_file_names_its_drive_over_the_one_that_keeps_the_repository`. The first holds the line's words, the second the stores and the answer's `drive`. No test reads the line from the binary's standard error; `Cli::bound` hands the words to `bindings::load`, which prints them |
 | command-line: An apply gives back the start that its file names | `start_line` and `json` of `commands/apply.rs`, for an apply made, none to make, declined and refused | `params_give_the_start_back_in_the_json_of_each_answer`, `params_without_yes_ask_at_a_terminal` |
 | command-line: A params file outside its form is unreadable | `params::read`, whose words name the file and each wrong key and no value | `params_of_each_wrong_file_are_unreadable_naming_it`, `params_that_cannot_be_read_…` of both commands |
 | command-line: A params file stands alone | `conflicts_with_all` on both commands, with `--json` and `--yes` left out of it | `params_beside_another_argument_…` of both commands |
