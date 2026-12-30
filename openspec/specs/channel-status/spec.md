@@ -162,7 +162,13 @@ head was read: from the landing itself, or from the host's copy as last
 fetched, with when it was fetched, as a time in UTC, and the remote's words verbatim; the
 channels SHALL then be shown as for a landing read from its remote, on
 the command line, in its JSON and on the host's page alike (36, 56, 57,
-60, 77).
+60, 77). Where git's own copy alone holds the head, it SHALL say `merged` with
+the commit's time.
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought the head, which timber's copy lacks, and the remote does not answer
+- **THEN** status says `landing: merged <time>`, the commit's, with the remote's words, and never that it was fetched then
 
 #### Scenario: The landing's remote cannot be reached
 

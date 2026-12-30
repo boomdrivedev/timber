@@ -125,6 +125,7 @@ fn two_built_as(second_by: &str, name: &str) -> Two {
     let world = World::new();
     world.fakes.stores.bind(name, world.fakes.store.clone());
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
             &world.start,

@@ -12,15 +12,114 @@ reports, and no name moved and no store made (40, 42, 88 to 90).
 
 ### Requirement: Apply finds the installation at the landed head
 
-The core's apply SHALL read the governed branch's head, landed, and the
-component it is asked for, as a promotion reads them (65, 77, 123), and
-SHALL find the installation of that name in that component among the
-installations the policy answers at that revision (136, rule core.22).
+The core's apply SHALL take as the landed head the governed branch's newest
+landing, as the landing answers it from its source, also where the checkout's
+own branch is behind it. It SHALL read the component it is asked for there
+(65, 77, 123), and SHALL find the installation of that name in that component
+among the installations the policy answers at that revision (136, rule
+core.22).
 
 #### Scenario: An installation the policy does not declare
 
 - **WHEN** apply is asked for `cache` of `web`, and the policy at the landed head declares no installation `cache` in `web`
 - **THEN** the answer is absent naming `cache` and `web`, and no target is asked anything
+
+#### Scenario: A merge by another clone
+
+- **WHEN** another clone landed a revision that declares `preview` and published it, and apply of `preview` runs in a clone whose own `main` is at the landing before
+- **THEN** the policy is read at the newer landing, and the version that `preview`'s channel names is applied
+
+### Requirement: An apply that no person answers needs the newest landing
+
+Where the landing answers the newest landing as last fetched, an apply that
+asks nobody SHALL be unreadable naming that landing with the landing's words:
+one in a job or a script, with `--yes` or with `--json`. Where the newest
+landing lacks the checkout's own landed head, every apply SHALL be refused
+saying what to do, as a publish is. In each case no target SHALL be asked
+anything.
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** `timber apply --yes` runs and the landing's remote does not answer
+- **THEN** it exits 3 naming the newest landing of `main` and the remote's words, and nothing is applied
+
+### Requirement: A person may apply by the policy as last read
+
+Where the remote does not answer, an apply before a person at a terminal SHALL
+read the policy at the newest landing last read. The question SHALL also show
+the remote's words, and the line `The policy and its roots are from <commit>,
+read <time>. A newer one may have merged.` A yes typed there SHALL put the
+version live. The answer SHALL warn of the same, also a refusal and an absence.
+No JSON SHALL hold it, since `--json` asks nobody.
+
+#### Scenario: A yes with the remote away
+
+- **WHEN** the landing's remote does not answer, `timber apply` runs at a terminal, and the person types `y`
+- **THEN** the version is put live, and the question and the answer each hold the remote's words and the policy's commit and time
+
+#### Scenario: An installation that the policy as last read lacks
+
+- **WHEN** the remote does not answer, and `timber apply preview` runs at a terminal where the policy as last read declares no `preview`
+- **THEN** it exits as absent, and warns with the remote's words and the policy's commit and time
+
+#### Scenario: A remote that stops answering before the yes
+
+- **WHEN** the remote answers before the question, and no longer answers after the yes
+- **THEN** the person is asked again, with both lines, before anything is put live
+
+### Requirement: The newest landing last read is one that the remote gave
+
+The newest landing last read SHALL be the one of timber's copy of the remote's
+branch or of git's `refs/remotes/<remote>/<branch>`, whichever holds the other,
+and never the clone's own branch. Where neither holds the other, or the
+version's commit is in neither, the act SHALL be refused. The line SHALL say
+`read <time>` of timber's copy of that branch, and `merged <time>`, the
+commit's, where git's alone holds the landing.
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's copy lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber apply` runs at a terminal
+- **THEN** the person is asked over the policy at the pulled landing, `merged` at its commit's time
+
+#### Scenario: Copies that part
+
+- **WHEN** the remote is away, and neither timber's copy nor git's holds the other's commit
+- **THEN** the apply is refused naming both, and the person is asked nothing
+
+#### Scenario: A version that neither copy holds
+
+- **WHEN** the remote is away, and the clone has the tag of a version whose commit neither copy holds
+- **THEN** the apply is refused as not landed as last fetched, and the person is asked nothing
+
+### Requirement: A newer landing that could not be read is named
+
+Where the remote named a newer landing and then did not give it, the line SHALL
+end with `A newer one has merged, <commit>, and could not be read.` in place of
+`A newer one may have merged.` A person who said yes before that was known SHALL
+be asked again.
+
+#### Scenario: A listing with no fetch
+
+- **WHEN** a plain branch's remote lists a head that the clone lacks, and the fetch of it fails
+- **THEN** the person is asked over the policy as last read, and the line names that commit as merged and not read
+
+### Requirement: An apply by the policy as last read reads no chain so
+
+An apply that a person answers while the remote is away SHALL still be
+unreadable where the drive store answers the channel's chain, or a signed
+policy, as last read (`nothing-acts-on-a-chain-read-as-last-read`). It SHALL
+take the version's tag and the roots that the repository was published under
+from the clone, and SHALL be unreadable where the clone lacks that tag.
+
+#### Scenario: Cut off from the store too
+
+- **WHEN** neither the landing's remote nor the drive store answers, and `timber apply` runs at a terminal
+- **THEN** it exits 3 with the drive store's words, and the person is asked nothing
+
+#### Scenario: A clone that lacks the version's tag
+
+- **WHEN** the remote does not answer, the clone lacks the version's tag, and `timber apply` runs at a terminal
+- **THEN** it exits 3, and the person is asked nothing
 
 ### Requirement: Apply reaches the target the installation names
 
@@ -189,7 +288,7 @@ no build as sealed for what its provenance states of its executor.
 
 ### Requirement: An apply makes exactly what a yes was given to
 
-After a yes the core SHALL read the branch's head, the channel's chain and
+After a yes the core SHALL read the newest landing, the channel's chain and
 the newest report again, and SHALL check the head's move again as it did
 before the question, the channel's policy, its counted approvers and the
 standing of the move's key included. A head that counts no more SHALL refuse

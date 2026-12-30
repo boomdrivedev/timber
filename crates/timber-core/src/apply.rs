@@ -14,7 +14,11 @@
 //! every apply of it, in the words the check gives. The installation, its
 //! channel and its target are learned through the
 //! policy seam alone, at the governed branch's landed head
-//! (the-policy-is-read-from-a-landed-revision); the channel's head
+//! (the-policy-is-read-from-a-landed-revision), its newest landing as the
+//! landing answers it and not the checkout's own branch
+//! ([`crate::release::newest_landed`]), or, where its remote does not answer
+//! and a person is told so before they type their yes, the newest one known
+//! here ([`crate::release::newest_known`]); the channel's head
 //! through the drive store alone, read from its chain and never from the
 //! channel's name in the store (a-channels-head-is-read-from-its-chain);
 //! the target through the binding's maker where the policy carries the
@@ -104,7 +108,8 @@ use crate::moves::Moves;
 use crate::names;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{head_move, held, listed, HeadMove};
-use crate::shown::{Agreed, ApplyShown, Checked};
+use crate::release::{AsOf, NewestKnown};
+use crate::shown::{Agreed, ApplyShown, Checked, Yes};
 use crate::standing::Stands;
 use crate::telling::Told;
 use crate::{
@@ -283,14 +288,23 @@ pub type Question<'q> = dyn FnMut(&ApplyShown) -> Option<u64> + 'q;
 /// target is handed the version, and asked again where what it was shown
 /// moved while it waited, so an apply makes exactly what a yes was given to.
 /// An apply that is refused, and one whose installation runs the version
-/// already, asks nothing. The report is made as of the yes.
+/// already, asks nothing. The report is made as of the yes. Where the
+/// landing's remote does not answer, a yes that is [`Yes::Typed`] is asked for
+/// over the policy as last read, which what is shown says; one given before is
+/// answered as [`apply`] answers, unreadable. `as_of` is then as of when the
+/// policy is known that the answer is by, a refusal and an absence among them,
+/// and none where the policy is the newest landing's.
 pub fn apply_asking(
     seams: &Seams,
     history: &History,
     ask: &ApplyAsk,
+    yes: Yes,
+    as_of: &mut Option<AsOf>,
     question: &mut Question<'_>,
 ) -> SeamResult<Answered> {
     let asking = Asking {
+        yes,
+        as_of,
         question,
         agreed: None,
     };
@@ -299,6 +313,9 @@ pub fn apply_asking(
 
 /// A question, and what the last yes was given to.
 struct Asking<'a, 'q> {
+    yes: Yes,
+    /// As of when the policy of the last round is known.
+    as_of: &'a mut Option<AsOf>,
     question: &'a mut Question<'q>,
     agreed: Option<Agreed>,
 }
@@ -424,12 +441,21 @@ fn applying(
     history: &History,
     ask: &ApplyAsk,
     refusing: &mut Refusing,
-    asking: Option<&mut Asking<'_, '_>>,
+    mut asking: Option<&mut Asking<'_, '_>>,
 ) -> SeamResult<Round> {
-    // 1: the branch's head, landed
+    // 1: the branch's newest landing, as the landing answers it from its
+    // source, since the checkout's own branch can be behind another clone's
     // (the-policy-is-read-from-a-landed-revision).
-    let head = history.head(&ask.branch)?;
-    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    let yes = asking.as_ref().map_or(Yes::Given, |asking| asking.yes);
+    let NewestKnown {
+        landed: at_head,
+        as_of,
+    } = yes.newest(seams, history, &ask.branch)?;
+    if let Some(asking) = &mut asking {
+        asking.as_of.clone_from(&as_of);
+    }
+    let head = at_head.revision().clone();
+    refusing.revision = Some(head.clone());
 
     // 2: the whole policy at that head read as `timber check` reads it,
     // its first refusal the answer, before the installation is looked for
@@ -485,7 +511,7 @@ fn applying(
     // 3: the chain's head, the target asked nothing where there is
     // none.
     refusing.channel = Some(installation.channel.name.clone());
-    crate::carry::hand_roots(seams, history, &at_head)?;
+    crate::carry::hand_known_roots(seams, history, &at_head)?;
     let (head_move, chain) = head_of(seams, &installation.channel)?;
     let (version, index) = (
         head_move.promotion.to.version.clone(),
@@ -621,6 +647,7 @@ fn applying(
         again: &again,
         chain: &chain,
         at_head: &at_head,
+        as_of: as_of.as_ref(),
         component,
         table: &table,
         applied_by: applied_by.as_ref(),
@@ -717,6 +744,8 @@ struct Judged<'a> {
     /// The channel's chain that the head was read from, oldest first.
     chain: &'a [Envelope],
     at_head: &'a Landed,
+    /// As of when the policy there is known, where the remote does not answer.
+    as_of: Option<&'a AsOf>,
     component: &'a Component,
     table: &'a TargetTable,
     applied_by: Option<&'a AppliedBy>,
@@ -972,6 +1001,8 @@ fn agreed(
         history: judged.history,
         branch: &judged.ask.branch,
         at_head: judged.at_head,
+        as_of: judged.as_of,
+        yes: asking.yes,
         component: judged.component,
         channel: &installation.channel,
         installation: &installation.name,
@@ -1273,10 +1304,7 @@ fn tagged(judged: &Judged<'_>) -> SeamResult<Revision> {
     let tag = judged.verified.tag();
     judged
         .history
-        .tags(judged.at_head, &judged.component.prefix)?
-        .into_iter()
-        .find(|t| t.name == tag)
-        .map(|t| t.revision)
+        .tagged(judged.at_head, &judged.component.prefix, tag)?
         .ok_or_else(|| {
             SeamError::absent(
                 &Source::history(LOCAL),

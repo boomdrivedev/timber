@@ -416,7 +416,7 @@ fn as_fetched(read: &Read, since: u64, words: &str, asked: &str) {
                 "{asked} did not carry the remote's words unchanged"
             );
         }
-        Read::Source => panic!("{asked} said it was read from the landing, which was unreachable"),
+        read => panic!("{asked} said it was read {read:?}, not from the copy as last fetched"),
     }
 }
 

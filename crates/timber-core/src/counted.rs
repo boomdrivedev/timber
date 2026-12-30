@@ -166,7 +166,7 @@ pub fn held(seams: &Seams) -> SeamResult<Vec<SignedPolicy>> {
     let held = signed_policies(seams)?;
     match held.read {
         Read::Source => Ok(held.signed),
-        Read::Kept { said, .. } => Err(SeamError::unreadable(
+        Read::Kept { said, .. } | Read::Merged { said, .. } => Err(SeamError::unreadable(
             &Source::new(Seam::DriveStore, BOUND),
             "the signed policies",
             Some(said),

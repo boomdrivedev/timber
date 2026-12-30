@@ -119,10 +119,6 @@ impl Host {
         let scratch = Scratch::new();
         scratch.named(owner_name);
         let repo = &scratch.repo;
-        // The shared history the version's name is claimed in
-        // (the-version-is-derived-and-claimed-before-anything-is-packed).
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
 
         let home = scratch.path().join("home");
         let config = scratch.path().join("config");

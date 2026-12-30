@@ -29,8 +29,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use timber_seams::{
     cache_name, cache_name_at, result_name, utc, Branch, BuildId, Check, Digest, LandedResult,
-    LandedResults, Landing, Name, NewestLanding, Outcome, Read, Revision, Seam, SeamError,
-    SeamResult, Source, Store, UnreadLine, BOUND, CACHE, RUNS,
+    LandedResults, Landing, Name, NewestLanding, Outcome, ProvenAt, Read, Revision, Seam,
+    SeamError, SeamResult, Source, Store, UnreadLine, BOUND, CACHE, RUNS,
 };
 
 use crate::results::{self, Builds, Given};
@@ -387,16 +387,22 @@ fn named_by(
 /// remote's words, where it answered as last fetched
 /// (each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
 pub(crate) fn from_the_source(read: &Read, what: impl FnOnce() -> String) -> SeamResult<()> {
-    match read {
-        Read::Source => Ok(()),
-        Read::Kept { at, said } => Err(SeamError::unreadable(
-            &Source::new(Seam::Landing, BOUND),
-            format!(
-                "{}, which the landing answers as last fetched at {}",
-                what(),
-                utc(*at)
-            ),
-            Some(said.clone()),
-        )),
+    match read.away() {
+        None => Ok(()),
+        Some(away) => Err(as_last_fetched(&what(), away)),
     }
+}
+
+/// `what`, unreadable where the landing answers it from its copy, fetched then,
+/// or from git's own, merged then, for `said`, the remote's words.
+pub(crate) fn as_last_fetched(what: &str, (when, said): (ProvenAt, &str)) -> SeamError {
+    let when = match when {
+        ProvenAt::Read(at) => format!("as last fetched at {}", utc(at)),
+        ProvenAt::Merged(at) => format!("from git's own copy, merged {}", utc(at)),
+    };
+    SeamError::unreadable(
+        &Source::new(Seam::Landing, BOUND),
+        format!("{what}, which the landing answers {when}"),
+        Some(said.into()),
+    )
 }

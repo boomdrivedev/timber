@@ -11,11 +11,12 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::printed::without_secrets;
 use crate::{
     standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
     CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
-    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran, RepositoryName,
-    RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
+    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, ProvenAt, Ran,
+    RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -72,7 +73,7 @@ impl SeamError {
     pub fn absent(source: &Source, what: impl Into<String>) -> Self {
         SeamError::Absent(Absent {
             source: source.clone(),
-            what: what.into(),
+            what: source.shows(what.into()),
         })
     }
 
@@ -81,7 +82,7 @@ impl SeamError {
         SeamError::Refused(Refusal {
             source: source.clone(),
             why,
-            said,
+            said: said.map(|said| source.shows(said)),
             unrecorded: None,
         })
     }
@@ -91,8 +92,8 @@ impl SeamError {
     pub fn unreadable(source: &Source, what: impl Into<String>, said: Option<String>) -> Self {
         SeamError::Unreadable(Unreadable {
             source: source.clone(),
-            what: what.into(),
-            said,
+            what: source.shows(what.into()),
+            said: said.map(|said| source.shows(said)),
             ended: None,
         })
     }
@@ -253,6 +254,28 @@ pub enum Read {
         at: u64,
         said: String,
     },
+    /// By git's own copy of a landing's remote, as a person's pull or fetch
+    /// left it, where the source did not answer, for `said`, its own words, and
+    /// timber's own copy lacks it. git keeps no moment of that read, so `at`,
+    /// `merged_at` in its JSON, is the date of the commit asked about. Only
+    /// [`Landing::landed`](crate::Landing::landed) answers so.
+    Merged {
+        #[serde(rename = "merged_at", with = "utc_text")]
+        at: u64,
+        said: String,
+    },
+}
+
+impl Read {
+    /// Where the source did not answer, the moment that proves how new the
+    /// answer is, and the source's own words; none where it did.
+    pub fn away(&self) -> Option<(ProvenAt, &str)> {
+        match self {
+            Read::Source => None,
+            Read::Kept { at, said } => Some((ProvenAt::Read(*at), said)),
+            Read::Merged { at, said } => Some((ProvenAt::Merged(*at), said)),
+        }
+    }
 }
 
 /// `seconds` since the Unix epoch as an RFC 3339 time in UTC, the civil
@@ -377,9 +400,23 @@ impl Source {
     }
 
     /// The repository's history, read through git: `at` the remote that
-    /// holds the shared history, or `local` for the repository's own.
+    /// holds the shared history, or `local` for the repository's own; an
+    /// address with no secret that it holds.
     pub fn history(at: impl fmt::Display) -> Self {
+        let at = without_secrets(&at.to_string());
         Source::new(Seam::History, format!("git, {at}"))
+    }
+
+    /// `words` as an answer of this source shows them. The landing and the
+    /// history are read from git's remotes, whose addresses can hold a token
+    /// that a person wrote there, and both timber's words and git's name the
+    /// address: there each is shown with no secret
+    /// (timber-keeps-no-credential).
+    fn shows(&self, words: String) -> String {
+        match self.seam {
+            Seam::Landing | Seam::History if words.contains("://") => without_secrets(&words),
+            _ => words,
+        }
     }
 
     /// The host itself, by the file or directory of its own it read: the

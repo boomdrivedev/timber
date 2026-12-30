@@ -14,6 +14,7 @@
 
 use std::collections::BTreeSet;
 
+use timber_core::release::{newest_known, MOVE};
 use timber_core::{recorded, AskedPolicy, At, History, Landed, Refusing};
 use timber_seams::{
     Act, Audience, Branch, ChannelId, ChannelName, Check, ClaimKind, ComponentName, LandedResults,
@@ -25,7 +26,7 @@ use super::check::release::{not_given, NotGiven, Requires};
 use super::check::tasks::{makes, AtLanded, Makes};
 use super::now;
 use crate::profiles::policy::file::POLICY_FILE;
-use crate::Binding;
+use crate::{render, Binding};
 
 /// A publish of `revision`, or of its one `component`: refused where the
 /// policy that judges its version requires such a verdict of each version or
@@ -89,6 +90,23 @@ pub(super) fn publish(
         ..Refusing::of(Act::Publish, now())
     };
     answer(binding, &found, refusing)
+}
+
+/// The newest landing of `branch` that is known, whose policy a move is judged
+/// by, and the lines that say so to `said` where the landing's remote does not
+/// answer. The move goes on then, since each apply judges it again by the
+/// newest policy.
+pub(super) fn newest(
+    binding: &Binding,
+    history: &History,
+    branch: &Branch,
+    said: &mut Vec<String>,
+) -> SeamResult<Landed> {
+    let known = newest_known(&binding.seams, history, branch, &MOVE)?;
+    if let Some(as_of) = &known.as_of {
+        said.extend(as_of.lines(render::utc));
+    }
+    Ok(known.landed)
 }
 
 /// The channels that a move is asked of: each of `component`, or of every one

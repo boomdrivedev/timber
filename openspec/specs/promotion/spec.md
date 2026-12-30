@@ -45,6 +45,30 @@ be signed, appended or written but the refusal's record (58, core.7).
 - **WHEN** the repository declares `lib` and `web`, only `web` has a channel `edge`, and `edge` is promoted for `lib`
 - **THEN** the answer is absent naming `edge` and `lib`, and nothing is read of the version or written
 
+### Requirement: A promotion reads the newest landing that is known
+
+The landed head that `timber promote` reads SHALL be the governed branch's
+newest landing, also where the clone's own branch is behind it. Where the
+landing's remote does not answer, it SHALL be the newest that the clone last
+read. The ask and the record SHALL then go on, and SHALL warn with the
+remote's words and with the commit and the time that the policy is from, since
+each apply judges the move again.
+
+#### Scenario: A clone behind another's merge
+
+- **WHEN** another clone landed a policy that adds the channel `preview`, and `timber promote 0.2.0 --to preview` runs in a clone whose own `main` lacks it
+- **THEN** the move is judged by the newer policy, and `preview` is found
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** the landing's remote does not answer, and `timber promote` asks a move or records a signed one
+- **THEN** it goes on, and its warnings hold the remote's words and `The policy and its roots are from <commit>, read <time>. A newer one may have merged.`
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's own copy of the remote lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber promote` runs
+- **THEN** it goes on by the policy at the pulled landing, and its warning says `merged <time>`, the commit's, in place of `read <time>`
+
 ### Requirement: The promotion claim records the move
 
 The promotion claim SHALL be about the index of the version moved to,

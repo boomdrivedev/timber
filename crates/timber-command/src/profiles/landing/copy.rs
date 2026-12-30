@@ -17,7 +17,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use timber_seams::SeamResult;
+use timber_seams::{Branch, LastRead, ProvenAt, Revision, SeamError, SeamResult, Why};
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
@@ -33,6 +33,20 @@ const FETCHED: &str = "timber: fetched from the landing's remote";
 /// The copy of the remote's ref `name`.
 pub(super) fn of(name: &str) -> String {
     format!("{COPY}{}", name.strip_prefix("refs/").unwrap_or(name))
+}
+
+/// The ref where git keeps `remote`'s `branch`.
+fn gits(remote: &str, branch: &Branch) -> String {
+    format!("refs/remotes/{remote}/{branch}")
+}
+
+/// The moment of one landing that has two: the later of timber's, which prove
+/// more than its commit's.
+fn later(one: ProvenAt, other: ProvenAt) -> ProvenAt {
+    match (one, other) {
+        (ProvenAt::Read(a), ProvenAt::Read(b)) => ProvenAt::Read(a.max(b)),
+        (read @ ProvenAt::Read(_), _) | (_, read) => read,
+    }
 }
 
 /// Whether git can hold no ref `one` beside `other`, since one's name is a
@@ -185,6 +199,84 @@ impl Refs<'_> {
     pub fn head(&self, name: &str) -> SeamResult<Option<(String, u64)>> {
         let head = self.held(name)?.remove(name);
         Ok(head.zip(self.when(name)?))
+    }
+
+    /// The commit that git's own copy of `remote`'s `branch` names, as a fetch,
+    /// a pull or a push of the person's left it; `None` where git keeps none, as
+    /// in a bare clone, or for a remote given by its address.
+    pub fn gits_own(&self, remote: &str, branch: &Branch) -> SeamResult<Option<String>> {
+        let name = gits(remote, branch);
+        let ran = self.git(
+            &["for-each-ref", "--format=%(objectname) %(refname)", &name],
+            &[0],
+        )?;
+        // The pattern matches a folder of refs too.
+        Ok(String::from_utf8_lossy(&ran.stdout)
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find(|(_, held)| *held == name)
+            .map(|(object, _)| object.to_string()))
+    }
+
+    /// The date of `commit`, as its committer wrote it.
+    pub fn dated(&self, commit: &str) -> SeamResult<u64> {
+        let args = ["log", "-1", "--no-show-signature", "--format=%ct", commit];
+        let ran = self.git(&args, &[0])?;
+        let date = String::from_utf8_lossy(&ran.stdout);
+        date.trim().parse().map_err(|_| {
+            let what = format!("the date of {commit}");
+            SeamError::unreadable(self.git.source(), what, Some(date.trim().to_string()))
+        })
+    }
+
+    /// The newest landing among `read`, those of `remote`'s `branch` that the
+    /// host read, each with its moment: the one that holds every other, at the
+    /// latest moment that timber read it, and at the commit's own only where
+    /// git alone holds it. Absent where there is none, and refused naming two
+    /// where neither holds the other.
+    pub fn newest_read(
+        &self,
+        (remote, branch): (&str, &Branch),
+        read: Vec<LastRead>,
+    ) -> SeamResult<LastRead> {
+        let mut read = read.into_iter();
+        let Some(mut newest) = read.next() else {
+            let what = format!("branch {branch} as last read from {remote}");
+            return Err(SeamError::absent(self.git.source(), what));
+        };
+        for next in read {
+            if next.revision == newest.revision {
+                newest.when = later(newest.when, next.when);
+            } else if self.holds(&next.revision, &newest.revision)? {
+                newest = next;
+            } else if !self.holds(&newest.revision, &next.revision)? {
+                let words = format!(
+                    "timber last read {remote}'s {branch} at {}, and git's {} is at {}: neither \
+                     holds the other, so which policy is the newest is not known until the \
+                     landing's remote answers",
+                    newest.revision,
+                    gits(remote, branch),
+                    next.revision,
+                );
+                return Err(SeamError::refused(
+                    self.git.source(),
+                    Why::Said,
+                    Some(words),
+                ));
+            }
+        }
+        Ok(newest)
+    }
+
+    /// Whether `later` holds `earlier`, each a commit of the repository.
+    fn holds(&self, later: &Revision, earlier: &Revision) -> SeamResult<bool> {
+        let args = [
+            "merge-base",
+            "--is-ancestor",
+            earlier.as_str(),
+            later.as_str(),
+        ];
+        Ok(self.git(&args, &[0, 1])?.code == Some(0))
     }
 
     /// When the copy of the remote's ref `name` was fetched, in seconds

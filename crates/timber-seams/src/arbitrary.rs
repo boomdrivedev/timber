@@ -166,6 +166,7 @@ pub(crate) fn read() -> impl Strategy<Value = Read> {
     prop_oneof![
         Just(Read::Source),
         (moment(), words()).prop_map(|(at, said)| Read::Kept { at, said }),
+        (moment(), words()).prop_map(|(at, said)| Read::Merged { at, said }),
     ]
 }
 

@@ -99,11 +99,13 @@ def every($cursor):
 def openable: if .answer == "ok" then .value.repositories[] | select(.answer == "ok") | .value.repository | name_of else empty end;
 
 # How the landing read the branch's head: nothing said where it read
-# itself; where it read the host's copy, when that was fetched and the
-# remote's words.
+# itself; where it read the host's copy, when that was fetched, or by git's
+# own copy when the head merged, and the remote's words.
 def landing_lines:
   if type == "object" and has("kept") then
     [{text: "landing: as last fetched \(.kept.read_at | clean)"}] + [.kept.said | strings | rtrimstr("\n") | split("\n") | .[] | {text: "  \(clean)"}]
+  elif type == "object" and has("merged") then
+    [{text: "landing: merged \(.merged.merged_at | clean)"}] + [.merged.said | strings | rtrimstr("\n") | split("\n") | .[] | {text: "  \(clean)"}]
   else [] end;
 
 # How a channel moves, as the command line says it, from the channel's

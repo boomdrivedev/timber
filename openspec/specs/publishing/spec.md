@@ -479,7 +479,7 @@ name no repository, and the publish SHALL go on.
 
 #### Scenario: A repository with no remote
 
-- **WHEN** a revision of a repository whose branch names no remote is published
+- **WHEN** the core publishes a revision of a repository whose branch names no remote
 - **THEN** the index names the revision and no repository, and the publish answers as it otherwise would
 
 ### Requirement: A declared component's version is named with its component

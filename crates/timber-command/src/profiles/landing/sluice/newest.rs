@@ -14,7 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use timber_seams::{Branch, Newest, NewestLanding, Read, Revision, SeamError, SeamResult};
+use timber_seams::{
+    Branch, LastRead, Newest, NewestLanding, ProvenAt, Read, Revision, SeamError, SeamResult,
+};
 
 use super::commit::{self, Commit};
 use super::{read_by_the_landing, records, Sluice, HEADS, SLUICE};
@@ -84,17 +86,59 @@ impl Sluice {
             let Some(branch) = name.strip_prefix(HEADS) else {
                 continue;
             };
-            let mut args = vec!["log", "--first-parent", "--no-show-signature"];
-            args.extend(commit::MAY_BE_LANDINGS);
-            let format = commit::line_format();
-            args.extend([format.as_str(), head.as_str()]);
-            let ran = self.git(&args, &[0])?;
-            let line = Commit::line(&String::from_utf8_lossy(&ran.stdout));
-            if let Some(landing) = line.into_iter().find(Commit::is_a_landing) {
-                newest.insert(format!("{NEWEST}{branch}"), landing.id);
+            if let Some(landing) = self.newest_on(head)? {
+                newest.insert(format!("{NEWEST}{branch}"), landing);
             }
         }
         Ok(newest)
+    }
+
+    /// The newest landing commit on the line of `head`, none where it holds
+    /// none.
+    fn newest_on(&self, head: &str) -> SeamResult<Option<String>> {
+        let mut args = vec!["log", "--first-parent", "--no-show-signature"];
+        args.extend(commit::MAY_BE_LANDINGS);
+        let format = commit::line_format();
+        args.extend([format.as_str(), head]);
+        let ran = self.git(&args, &[0])?;
+        let line = Commit::line(&String::from_utf8_lossy(&ran.stdout));
+        let landing = line.into_iter().find(Commit::is_a_landing);
+        Ok(landing.map(|landing| landing.id))
+    }
+
+    /// The newest landing of `branch` among those last answered from the
+    /// remote, the one on the copy of its head and the one on git's own copy;
+    /// absent with no remote bound, since nothing is then read from one.
+    pub(super) fn newest_last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
+        let Some(remote) = &self.remote else {
+            let what = format!("a remote that {branch} is read from");
+            return Err(SeamError::absent(self.source(), what));
+        };
+        let copy = self.copy();
+        let mut read = Vec::new();
+        if let Some((landing, at)) = copy.head(&format!("{NEWEST}{branch}"))? {
+            read.push(LastRead {
+                revision: Revision::new(landing),
+                when: ProvenAt::Read(at),
+            });
+        }
+        if let Some((head, at)) = copy.head(&format!("{HEADS}{branch}"))? {
+            if let Some(landing) = self.newest_on(&head)? {
+                read.push(LastRead {
+                    revision: Revision::new(landing),
+                    when: ProvenAt::Read(at),
+                });
+            }
+        }
+        if let Some(head) = copy.gits_own(remote, branch)? {
+            if let Some(landing) = self.newest_on(&head)? {
+                read.push(LastRead {
+                    when: ProvenAt::Merged(copy.dated(&landing)?),
+                    revision: Revision::new(landing),
+                });
+            }
+        }
+        copy.newest_read((remote, branch), read)
     }
 
     /// The newest landings as last answered from the remote, at the oldest

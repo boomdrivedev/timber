@@ -1461,8 +1461,8 @@ fn signed_policies_as_last_read(rig: &dyn DriveStoreRig) {
                 "the signed policies as last read carry other words"
             );
         }
-        Read::Source => {
-            panic!("the signed policies of a drive store cut off are read from the source")
+        read => {
+            panic!("the signed policies of a drive store cut off are read {read:?}")
         }
     }
     assert_eq!(
