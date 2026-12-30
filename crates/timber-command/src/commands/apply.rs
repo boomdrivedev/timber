@@ -32,7 +32,9 @@
 //!
 //! Where the landing's remote does not answer, the policy is known only as
 //! last read. A person at the terminal is told so and may type their yes to
-//! it; every other apply is unreadable, `--yes` among them.
+//! it, and the answer warns of the same, a refusal and an absence too, since a
+//! newer landing may hold what this one lacks; every other apply is unreadable,
+//! `--yes` among them.
 //!
 //! `--params` gives the drive, the component, the installation and the start
 //! from a file, as a kind's launch carries them ([`params`]). It is no yes. The
@@ -42,6 +44,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use timber_core::release::AsOf;
 use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, History, Yes};
 use timber_seams::{
     printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
@@ -135,9 +138,10 @@ fn run_before(
     person: Option<&mut Typed<'_>>,
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let mut as_of = None;
     let answer = match person.filter(|_| !args.json) {
         None => ask(args, binding, at),
-        Some(typed) => match ask_person(args, binding, at, out, typed) {
+        Some(typed) => match ask_person(args, binding, at, out, (&mut as_of, typed)) {
             Ok(Answered::Applied(applied)) => Ok(*applied),
             Ok(Answered::Declined(shown)) => {
                 let version = question::name(&shown.version);
@@ -149,7 +153,8 @@ fn run_before(
             Err(not) => Err(not),
         },
     };
-    let warnings = render::warnings_of(binding);
+    let said = as_of.map(|as_of| as_of.lines(&render::utc(as_of.at)).to_vec());
+    let warnings = [said.unwrap_or_default(), render::warnings_of(binding)].concat();
     let _ = if args.json {
         json(out, &answer, args.start.as_deref(), drive, &warnings)
     } else {
@@ -173,13 +178,14 @@ fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
 }
 
 /// [`ask`], the person at the terminal shown what it changes and asked, or
-/// shown alone where `--yes` gave their yes.
+/// shown alone where `--yes` gave their yes; and as of when the policy of the
+/// answer is known, where the landing's remote does not answer.
 fn ask_person(
     args: &ApplyArgs,
     binding: &SeamResult<Binding>,
     at: &Path,
     out: &mut dyn Write,
-    typed: &mut Typed<'_>,
+    (as_of, typed): (&mut Option<AsOf>, &mut Typed<'_>),
 ) -> SeamResult<Answered> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
@@ -187,7 +193,7 @@ fn ask_person(
     let ask = asked(args, binding)?;
     let mut again = false;
     let given = if args.yes { Yes::Given } else { Yes::Typed };
-    apply_asking(&binding.seams, &history, &ask, given, &mut |shown| {
+    apply_asking(&binding.seams, &history, &ask, given, as_of, &mut |shown| {
         let yes = question::asked(out, shown, again, args.yes, typed);
         again = true;
         yes
@@ -275,9 +281,7 @@ fn part<T>(
 /// digest, or the answer given in its place, and beneath it, where the
 /// report counts for nothing, the signer the policy lets claim no report of
 /// the installation, or the policy's answer where it cannot say
-/// (a-report-signer-that-names-installations-counts-only-for-them); and,
-/// where the landing's remote did not answer, its words and as of when the
-/// policy is known.
+/// (a-report-signer-that-names-installations-counts-only-for-them).
 fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     let applied = match answer {
         Ok(applied) => applied,
@@ -326,11 +330,6 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
         Some(Err(not)) => {
             writeln!(out, "    whether it counts:")?;
             render::not(out, "      ", not)?;
-        }
-    }
-    if let Some(as_of) = &applied.as_of {
-        for line in as_of.lines(&render::utc(as_of.at)) {
-            writeln!(out, "  {line}")?;
         }
     }
     Ok(())
@@ -1033,7 +1032,6 @@ mod tests {
             waits: None,
             unknown_keys: vec![],
             stands: Some(s.stands()),
-            as_of: None,
         });
         assert_eq!(printed, answer_json(&core));
     }
@@ -1856,6 +1854,39 @@ mod tests {
         }
         assert!(after.contains(") applied\n"), "{printed}");
         assert!(s.handed());
+    }
+
+    /// A newer landing may hold what this one lacks, so a refusal and an
+    /// absence say that the remote is away, and as of when the policy is.
+    #[test]
+    fn an_apply_by_the_policy_as_last_read_that_ends_badly_says_so() {
+        for (installation, exit) in [("cache", render::REFUSED), ("preview", render::ABSENT)] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.fakes.policy.require(
+                Audience::Channel(of("beta")),
+                requiring(&[(ClaimKind::Rebuild, "box")]),
+            );
+            let (code, printed, _) = s.run_before(&["apply", installation], &[]);
+            assert_eq!(code, exit, "{printed}");
+            assert!(!printed.contains("warning:"), "{printed}");
+
+            s.cut_off();
+            let (code, printed, answered) = s.run_before(&["apply", installation], &[]);
+            assert_eq!((code, answered), (exit, 0), "{printed}");
+            let at = render::utc(timber_fakes::NOW);
+            for line in [
+                "warning: ssh: no route to host\n".to_string(),
+                format!(
+                    "warning: The policy and its roots are from {}, read {at}. A newer one may \
+                     have merged.\n",
+                    s.head
+                ),
+            ] {
+                assert!(printed.contains(&line), "{line} is not in {printed}");
+            }
+            assert!(!s.handed(), "{printed}");
+        }
     }
 
     /// Nobody typed a yes to the policy as last read, so nothing is put live.

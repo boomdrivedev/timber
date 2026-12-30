@@ -151,8 +151,7 @@ pub struct ApplyAsk {
 /// cannot say; and, for a person's move, the change of the
 /// channel's approvers that waits, where one does
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it),
-/// and how the move stands, for good at the ledger's entry it names; and,
-/// where the landing's remote did not answer, as of when its policy is known.
+/// and how the move stands, for good at the ledger's entry it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Applied {
     pub installation: InstallationName,
@@ -185,8 +184,6 @@ pub struct Applied {
     /// and the one at the revision the move names.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unknown_keys: Vec<UnknownKey>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub as_of: Option<AsOf>,
 }
 
 /// An answer in the one form every surface renders.
@@ -294,16 +291,20 @@ pub type Question<'q> = dyn FnMut(&ApplyShown) -> Option<u64> + 'q;
 /// already, asks nothing. The report is made as of the yes. Where the
 /// landing's remote does not answer, a yes that is [`Yes::Typed`] is asked for
 /// over the policy as last read, which what is shown says; one given before is
-/// answered as [`apply`] answers, unreadable.
+/// answered as [`apply`] answers, unreadable. `as_of` is then as of when the
+/// policy is known that the answer is by, a refusal and an absence among them,
+/// and none where the policy is the newest landing's.
 pub fn apply_asking(
     seams: &Seams,
     history: &History,
     ask: &ApplyAsk,
     yes: Yes,
+    as_of: &mut Option<AsOf>,
     question: &mut Question<'_>,
 ) -> SeamResult<Answered> {
     let asking = Asking {
         yes,
+        as_of,
         question,
         agreed: None,
     };
@@ -313,6 +314,8 @@ pub fn apply_asking(
 /// A question, and what the last yes was given to.
 struct Asking<'a, 'q> {
     yes: Yes,
+    /// As of when the policy of the last round is known.
+    as_of: &'a mut Option<AsOf>,
     question: &'a mut Question<'q>,
     agreed: Option<Agreed>,
 }
@@ -438,7 +441,7 @@ fn applying(
     history: &History,
     ask: &ApplyAsk,
     refusing: &mut Refusing,
-    asking: Option<&mut Asking<'_, '_>>,
+    mut asking: Option<&mut Asking<'_, '_>>,
 ) -> SeamResult<Round> {
     // 1: the branch's newest landing, as the landing answers it from its
     // source, since the checkout's own branch can be behind another clone's
@@ -448,6 +451,9 @@ fn applying(
         landed: at_head,
         as_of,
     } = yes.newest(seams, history, &ask.branch)?;
+    if let Some(asking) = &mut asking {
+        asking.as_of.clone_from(&as_of);
+    }
     let head = at_head.revision().clone();
     refusing.revision = Some(head.clone());
 
@@ -722,7 +728,6 @@ fn applying(
         waits,
         stands,
         unknown_keys,
-        as_of: as_of.clone(),
     }))))
 }
 

@@ -29,8 +29,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    printable, utc_text, Act, Branch, ChannelId, ComponentName, Landing, Mark, Newest, Read,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
+    printable, Act, Branch, ChannelId, ComponentName, Landing, Mark, Newest, Read, Revision, Seam,
+    SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::after::follow_at;
@@ -233,10 +233,9 @@ fn landed_last(answer: Newest, branch: &Branch) -> SeamResult<Revision> {
 /// revision that it is from, when that was last read from the remote, in
 /// seconds since the Unix epoch, and the remote's own words. A newer one may
 /// have merged since.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AsOf {
     pub revision: Revision,
-    #[serde(rename = "read_at", with = "utc_text")]
     pub at: u64,
     pub said: String,
 }

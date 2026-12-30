@@ -48,13 +48,19 @@ anything.
 Where the remote does not answer, an apply before a person at a terminal SHALL
 read the policy at the newest landing last read. The question SHALL also show
 the remote's words, and the line `The policy and its roots are from <commit>,
-read <time>. A newer one may have merged.` A yes typed there SHALL put the version live, and
-the answer SHALL say the same, in JSON as `as_of`.
+read <time>. A newer one may have merged.` A yes typed there SHALL put the
+version live. The answer SHALL warn of the same, also a refusal and an absence.
+No JSON SHALL hold it, since `--json` asks nobody.
 
 #### Scenario: A yes with the remote away
 
 - **WHEN** the landing's remote does not answer, `timber apply` runs at a terminal, and the person types `y`
 - **THEN** the version is put live, and the question and the answer each hold the remote's words and the policy's commit and time
+
+#### Scenario: An installation that the policy as last read lacks
+
+- **WHEN** the remote does not answer, and `timber apply preview` runs at a terminal where the policy as last read declares no `preview`
+- **THEN** it exits as absent, and warns with the remote's words and the policy's commit and time
 
 #### Scenario: A remote that stops answering before the yes
 

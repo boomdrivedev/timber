@@ -2290,7 +2290,8 @@ fn an_apply_whose_landing_answers_as_last_fetched_is_unreadable_and_asks_no_targ
 fn an_apply_whose_remote_stops_answering_before_the_yes_asks_again_and_says_so() {
     let Applying { world, target, .. } = applying();
     let mut seen = Vec::new();
-    let (answer, times) = asked_of(&world, |_, shown| {
+    let seams = world.fakes.seams();
+    let (answer, times, said) = asked_and_said(&world, &seams, &mut |_, shown| {
         seen.push(shown.as_of.clone());
         world.fakes.landing.unreachable("no route");
         Some(YES_AT)
@@ -2305,15 +2306,10 @@ fn an_apply_whose_remote_stops_answering_before_the_yes_asks_again_and_says_so()
         said: "no route".into(),
     };
     assert_eq!(seen, [None, Some(as_of.clone())]);
-    assert_eq!(applied.as_of.as_ref(), Some(&as_of));
-    assert_eq!(
-        serde_json::to_value(&applied).unwrap()["as_of"],
-        json!({
-            "revision": world.head,
-            "read_at": timber_seams::utc(timber_fakes::NOW),
-            "said": "no route",
-        })
-    );
+    assert_eq!(said, Some(as_of));
+    // The answer in JSON is one that no person was asked for.
+    let applied = serde_json::to_value(&applied).unwrap();
+    assert_eq!(applied.get("as_of"), None);
     assert!(ops(&target).contains(&TargetOp::Apply));
 }
 
@@ -5330,12 +5326,30 @@ fn asked_over(
     seams: &timber_seams::Seams,
     mut question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
 ) -> (SeamResult<Answered>, usize) {
-    let mut times = 0;
-    let answer = apply_asking(seams, &world.history(), &ask(), Yes::Typed, &mut |shown| {
-        times += 1;
-        question(times - 1, shown)
-    });
+    let (answer, times, _) = asked_and_said(world, seams, &mut question);
     (answer, times)
+}
+
+/// [`asked_over`], and as of when the policy of the answer is known.
+fn asked_and_said(
+    world: &World,
+    seams: &timber_seams::Seams,
+    question: &mut dyn FnMut(usize, &ApplyShown) -> Option<u64>,
+) -> (SeamResult<Answered>, usize, Option<AsOf>) {
+    let (mut times, mut as_of) = (0, None);
+    let history = world.history();
+    let answer = apply_asking(
+        seams,
+        &history,
+        &ask(),
+        Yes::Typed,
+        &mut as_of,
+        &mut |shown| {
+            times += 1;
+            question(times - 1, shown)
+        },
+    );
+    (answer, times, as_of)
 }
 
 /// The moment a person says yes at.
