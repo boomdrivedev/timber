@@ -13,6 +13,7 @@ use timber_seams::{
 };
 
 use super::*;
+use crate::profiles::build::moon::tests::stored;
 use crate::profiles::store::layout::Layout as OciLayout;
 
 const B7E1: &str = "b7e1";
@@ -39,7 +40,12 @@ impl Rig {
     }
 
     fn projection(&self) -> MoonCache {
-        MoonCache::new(&self.checkout, Box::new(self.layout.clone()))
+        MoonCache::new(&self.checkout, Box::new(self.layout.clone())).moon_home(self.home())
+    }
+
+    /// moon's home in a test, so none reads the host's.
+    fn home(&self) -> PathBuf {
+        self._dir.path().join("moon-home")
     }
 
     fn outputs(&self) -> PathBuf {
@@ -142,6 +148,73 @@ fn an_outputs_directory_that_is_a_file_is_unreadable_in_the_operating_systems_wo
     }
 }
 
+// Requirement: pack makes the archive that moon did not write
+
+#[test]
+fn a_hash_kept_by_digest_alone_packs_the_same_from_each_of_moons_stores() {
+    let mut packs = Vec::new();
+    for place in ["the checkout", "the repository", "moon's home"] {
+        let rig = Rig::new();
+        let base = rig._dir.path().join("base");
+        let repository = git2::Repository::init(&base).unwrap();
+        let author = git2::Signature::now("an author", "author@example.org").unwrap();
+        let tree = repository.treebuilder(None).unwrap().write().unwrap();
+        let tree = repository.find_tree(tree).unwrap();
+        repository
+            .commit(Some("HEAD"), &author, &author, "base", &tree, &[])
+            .unwrap();
+        fs::remove_dir(&rig.checkout).unwrap();
+        repository.worktree("tree", &rig.checkout, None).unwrap();
+        let store = match place {
+            "the checkout" => rig.checkout.join(".moon/cache"),
+            "the repository" => base.join(".moon/cache"),
+            _ => rig.home().join("cache/shared"),
+        };
+        stored(&store, B7E1, &[("site/dist/site.txt", "the site")]);
+        let before = files(&store);
+        let packed = rig
+            .projection()
+            .pack(&site(), &BuildId::new(B7E1), None)
+            .unwrap_or_else(|not| panic!("{place} answered {not:?}"));
+        assert_eq!((&packed.meta, packed.same_again), (&None, true), "{place}");
+        assert_eq!(files(&store), before, "the pack wrote in {place}");
+        packs.push(packed.bytes);
+    }
+    assert!(packs.windows(2).all(|two| two[0] == two[1]));
+}
+
+#[test]
+fn an_archive_is_packed_before_a_manifest() {
+    let rig = Rig::new();
+    rig.left(B7E1, b"moon's archive");
+    let store = rig.checkout.join(".moon/cache");
+    stored(&store, B7E1, &[("site/dist/site.txt", "the site")]);
+    let packed = rig
+        .projection()
+        .pack(&site(), &BuildId::new(B7E1), None)
+        .unwrap();
+    assert_eq!(packed.bytes, b"moon's archive");
+}
+
+#[test]
+fn a_file_missing_from_moons_store_is_refused_by_the_projection() {
+    let rig = Rig::new();
+    let store = rig.checkout.join(".moon/cache");
+    stored(&store, B7E1, &[("site/dist/site.txt", "the site")]);
+    fs::remove_dir_all(store.join("blobs")).unwrap();
+    match rig.projection().pack(&site(), &BuildId::new(B7E1), None) {
+        Err(SeamError::Refused(r)) => {
+            assert_eq!(r.source, MoonCache::source());
+            let said = r.said.unwrap();
+            assert!(
+                said.contains("site/dist/site.txt") && said.contains(B7E1),
+                "{said}"
+            );
+        }
+        other => panic!("answered {other:?}"),
+    }
+}
+
 // Requirement: The moon cache packs no artifact
 
 #[test]
@@ -149,7 +222,7 @@ fn a_pack_at_a_version_and_a_render_of_artifacts_are_absent_and_read_nothing() {
     let rig = Rig::new();
     rig.left(B7E1, b"archive");
     let store = FakeStore::new();
-    let projection = MoonCache::new(&rig.checkout, Box::new(store.clone()));
+    let projection = MoonCache::new(&rig.checkout, Box::new(store.clone())).moon_home(rig.home());
     absent_naming_artifacts(projection.pack(
         &site(),
         &BuildId::new(B7E1),
@@ -243,7 +316,7 @@ fn bytes_the_store_answers_under_another_digest_are_refused_and_nothing_is_writt
     let store = FakeStore::new();
     let digest = store.put_bytes(b"archive").unwrap().digest;
     store.corrupt(&digest, b"other bytes");
-    let projection = MoonCache::new(&rig.checkout, Box::new(store));
+    let projection = MoonCache::new(&rig.checkout, Box::new(store)).moon_home(rig.home());
     let entries = [CacheEntry {
         build: BuildId::new(B7E1),
         digest: digest.clone(),
@@ -342,7 +415,7 @@ proptest! {
 
         let store = FakeStore::new();
         let digest = store.put_bytes(b"archive").unwrap().digest;
-        let projection = MoonCache::new(&rig.checkout, Box::new(store.clone()));
+        let projection = MoonCache::new(&rig.checkout, Box::new(store.clone())).moon_home(rig.home());
         let entries = [
             CacheEntry { build: BuildId::new(hash.as_str()), digest: digest.clone() },
             CacheEntry { build: BuildId::new(other.as_str()), digest },

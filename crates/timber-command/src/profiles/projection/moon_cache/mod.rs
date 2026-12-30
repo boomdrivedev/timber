@@ -6,7 +6,10 @@
 //!
 //! pack answers the archive's bytes unchanged with no metadata, and says
 //! it cannot promise the same bytes again, since moon writes each file's
-//! time and owner into the archive. render reads each entry's bytes
+//! time and owner into the archive. Where moon left none and keeps the
+//! task's files by digest (`experiments.casOutputsCache`), pack answers an
+//! archive it packs from them itself, through the moon build's reader, the
+//! same bytes on every computer. render reads each entry's bytes
 //! through the store seam, checks they are the entry's digest, and
 //! writes them as the archive of its task hash, following a link at the
 //! outputs directory and leaving an archive already there at that digest
@@ -34,12 +37,15 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use timber_core::History;
 use timber_seams::{
     no_fetching, no_lockfile, no_serving, Artifact, BuildId, CacheEntry, Contents, Digest, Fetched,
     Held, Holds, Layout, Miss, Output, PackAt, Packed, Pin, Pinned, Projection, Range, Rendered,
     Request, Requirement, Response, Seam, SeamError, SeamResult, Source, Store, Upstream, Version,
     Why,
 };
+
+use crate::profiles::build::moon;
 
 /// The ecosystem this projection packs in, as the bindings bind it.
 pub const ECOSYSTEM: &str = "moon-cache";
@@ -55,6 +61,8 @@ const ARCHIVE: &str = ".tar.gz";
 pub struct MoonCache {
     root: PathBuf,
     store: Box<dyn Store>,
+    /// moon's home, which can hold the store that worktrees share.
+    home: Option<PathBuf>,
 }
 
 impl MoonCache {
@@ -64,7 +72,14 @@ impl MoonCache {
         MoonCache {
             root: root.into(),
             store,
+            home: moon::moons_home(),
         }
+    }
+
+    /// moon's home at `home`, in place of this computer's.
+    pub fn moon_home(mut self, home: impl Into<PathBuf>) -> MoonCache {
+        self.home = Some(home.into());
+        self
     }
 
     /// The projection seam and this profile, as every answer names them.
@@ -75,6 +90,18 @@ impl MoonCache {
     /// The archive of `build` in the outputs directory under `checkout`.
     fn archive(checkout: &Path, build: &BuildId) -> PathBuf {
         checkout.join(OUTPUTS).join(format!("{build}{ARCHIVE}"))
+    }
+
+    /// The archive of `build` packed from what moon keeps by digest, for a
+    /// hash it left no archive of; `None` where it keeps none.
+    fn packed_by_digest(&self, build: &BuildId) -> SeamResult<Option<Vec<u8>>> {
+        let git = self.root.join(".git");
+        let common = if git.exists() {
+            History::open(&self.root)?.common_dir()
+        } else {
+            git
+        };
+        moon::packed(&self.root, &common, self.home.as_deref(), build).map_err(answered_here)
     }
 
     /// `at` as a checkout: itself where absolute, else under the root.
@@ -168,31 +195,48 @@ fn unreadable(path: &Path, e: &io::Error) -> SeamError {
     )
 }
 
+/// `not`, an answer of the moon build's reader, as this projection's own.
+fn answered_here(mut not: SeamError) -> SeamError {
+    let source = match &mut not {
+        SeamError::Absent(a) => &mut a.source,
+        SeamError::Refused(r) => &mut r.source,
+        SeamError::Unreadable(u) => &mut u.source,
+    };
+    *source = MoonCache::source();
+    not
+}
+
 fn no_artifacts() -> SeamError {
     SeamError::absent(&MoonCache::source(), "artifacts")
 }
 
 impl Projection for MoonCache {
     /// The archive moon left for the task hash `at`, its bytes unchanged
-    /// with no metadata, never promised the same again; absent naming
-    /// the archive's path where moon left none. `output` is not read:
-    /// the archive holds the task's outputs as moon declared them.
+    /// with no metadata, never promised the same again; where moon left
+    /// none, one packed from the files it keeps by digest, the same bytes
+    /// each time; absent naming the archive's path where moon keeps
+    /// neither. `output` is not read: the archive holds the task's outputs
+    /// as moon declared them.
     fn pack(&self, _: &Output, at: &BuildId, version: Option<&PackAt<'_>>) -> SeamResult<Packed> {
         if version.is_some() {
             return Err(no_artifacts());
         }
         task_hash(at)?;
         let archive = MoonCache::archive(&self.root, at);
-        let bytes = fs::read(&archive).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => {
-                SeamError::absent(&MoonCache::source(), archive.display().to_string())
+        let (bytes, same_again) = match fs::read(&archive) {
+            Ok(bytes) => (bytes, false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let bytes = self.packed_by_digest(at)?.ok_or_else(|| {
+                    SeamError::absent(&MoonCache::source(), archive.display().to_string())
+                })?;
+                (bytes, true)
             }
-            _ => unreadable(&archive, &e),
-        })?;
+            Err(e) => return Err(unreadable(&archive, &e)),
+        };
         Ok(Packed {
             bytes,
             meta: None,
-            same_again: false,
+            same_again,
         })
     }
 

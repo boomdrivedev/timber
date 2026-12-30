@@ -256,9 +256,9 @@ core.33).
 
 Left SHALL answer, for a checkout, each task moon's run report in that
 checkout records with a hash whose archive moon's outputs directory
-holds, grouped by hash: the hash as the build identity, the tasks with
-that hash, a pass, and the files the archive holds outside `.moon/` that
-are there; it SHALL read nothing of timber's and run no moon (139, C.3).
+holds, or that passed and whose manifest moon holds, grouped by hash: the
+hash as the build identity, the tasks with that hash, a pass, and the files
+moon holds of it outside `.moon/` that are there; it SHALL read nothing of timber's and run no moon (139, C.3).
 A checkout with no run report SHALL answer an empty list.
 
 #### Scenario: A run that passed one task and failed another
@@ -278,17 +278,25 @@ A checkout with no run report SHALL answer an empty list.
 
 #### Scenario: An archive removed after the run
 
-- **WHEN** a task passes and its archive is removed from the outputs directory before left is asked
+- **WHEN** a task passes, its archive is removed from the outputs directory before left is asked, and moon holds no manifest of its hash
 - **THEN** left does not name its hash
 
-### Requirement: Left names no task that moon keeps by digest alone
+### Requirement: Left names a task that moon keeps by digest alone
 
-Left SHALL name no task of whose hash moon holds a manifest and no archive,
-since a push takes a build's archive.
+Where moon holds no archive of the hash of a task that passed, left SHALL
+look for its manifest in the places where report does, and SHALL name the
+hash with the files that the manifest names. It SHALL leave the check of
+the files' bytes to the pack, so one build whose bytes are gone stops no
+other's push.
 
 #### Scenario: A task kept by digest alone
 
-- **WHEN** a task passes, and moon holds the manifest of its hash and no archive
+- **WHEN** a task passes, and moon holds the manifest of its hash and no archive, in the checkout's store or in the one that worktrees share
+- **THEN** left names its hash with the task, a pass and the manifest's files that are there
+
+#### Scenario: A failed task with a manifest
+
+- **WHEN** the run report records a task as failed, and moon holds a manifest of its hash
 - **THEN** left does not name its hash
 
 ### Requirement: Ensure answers the outputs present, or refused naming those it could not make
