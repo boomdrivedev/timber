@@ -187,11 +187,15 @@ impl Checked<'_, '_> {
 
     /// Whether the branch, the channel or what the installation runs moved
     /// since `agreed` was read, so what was shown may stand no more. So too
-    /// where the remote stopped answering since, which the person was not told.
+    /// where the remote stopped answering since, or named a newer landing that
+    /// could not be read, which the person was not told.
     pub(crate) fn moved(&self, agreed: &Agreed) -> SeamResult<bool> {
         let known = self.yes.newest(self.seams, self.history, self.branch)?;
-        let cut_off = known.as_of.is_some() && self.as_of.is_none();
-        if cut_off || known.landed.revision() != self.at_head.revision() {
+        let told = known.as_of.as_ref().is_none_or(|now| {
+            let told = |shown: &&AsOf| now.newer.is_none() || shown.newer == now.newer;
+            self.as_of.filter(told).is_some()
+        });
+        if !told || known.landed.revision() != self.at_head.revision() {
             return Ok(true);
         }
         let chain = held(self.seams.drive_store.as_ref(), self.channel)?;

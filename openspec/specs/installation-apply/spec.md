@@ -91,6 +91,18 @@ commit's, where git's alone holds the landing.
 - **WHEN** the remote is away, and the clone has the tag of a version whose commit neither copy holds
 - **THEN** the apply is refused as not landed as last fetched, and the person is asked nothing
 
+### Requirement: A newer landing that could not be read is named
+
+Where the remote named a newer landing and then did not give it, the line SHALL
+end with `A newer one has merged, <commit>, and could not be read.` in place of
+`A newer one may have merged.` A person who said yes before that was known SHALL
+be asked again.
+
+#### Scenario: A listing with no fetch
+
+- **WHEN** a plain branch's remote lists a head that the clone lacks, and the fetch of it fails
+- **THEN** the person is asked over the policy as last read, and the line names that commit as merged and not read
+
 ### Requirement: An apply by the policy as last read reads no chain so
 
 An apply that a person answers while the remote is away SHALL still be

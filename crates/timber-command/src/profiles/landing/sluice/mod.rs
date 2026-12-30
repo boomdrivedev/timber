@@ -582,9 +582,9 @@ impl Sluice {
     }
 
     /// A yes for `revision` by git's own copy of the remote's `branch`, which a
-    /// pull moves and timber's does not follow, at the date of the commit there,
-    /// where the remote does not answer, with its words, `said`; none where that
-    /// copy says no yes.
+    /// pull moves and timber's does not follow, at the date of `revision`, the
+    /// remote does not answer, with its words, `said`; none where that copy says
+    /// no yes.
     fn landed_by_gits_own(
         &self,
         branch: &Branch,
@@ -598,14 +598,18 @@ impl Sluice {
         let Some(head) = copy.gits_own(remote, branch)? else {
             return Ok(None);
         };
-        let at = copy.dated(&head)?;
         let opened = Opened {
             listed: BTreeMap::new(),
             head: Some(head),
-            read: Read::Kept { at, said },
+            read: Read::Source,
         };
-        let answer = is_landed(self.landed_over(&opened, revision)?, opened.read);
-        Ok(answer.landed.then_some(answer))
+        let mut answer = is_landed(self.landed_over(&opened, revision)?, opened.read);
+        if !answer.landed {
+            return Ok(None);
+        }
+        let at = copy.dated(revision.as_str())?;
+        answer.read = Read::Merged { at, said };
+        Ok(Some(answer))
     }
 
     /// `value`, one that `landing` gives `Sluice-Judged-At`, resolved

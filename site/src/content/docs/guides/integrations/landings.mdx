@@ -112,7 +112,9 @@ The policy and its roots are from 4f1c9ae, read 2026-12-30T10:45:51Z. A newer on
 That policy is the one at the newest commit that came from the remote, by
 timber's own read or by a pull of yours, and never one at a commit that stands
 on your own branch alone. After a pull that timber did not read since, the line
-says `merged` and the commit's time in place of `read`.
+says `merged` and the commit's time in place of `read`. Where the remote named
+a newer landing and then did not give it, the line ends with `A newer one has
+merged, <commit>, and could not be read.`
 
 No message of timber's holds a password or a token of a remote's address, also
 where git's own words name it.
@@ -144,7 +146,10 @@ saying when it was fetched and carrying the remote's own words of why it
 did not answer, never a refusal and never a guess (59, 61). Status names
 it under the branch's head, `landing: as last fetched` with the time in
 UTC and the remote's words beneath, on the command line, in its JSON and
-on the host's page.
+on the host's page. After a pull that timber did not read since, git's own
+copy says that the head landed, and git keeps no time of a fetch: status then
+says `landing: merged` with the commit's time, `merged` with `merged_at` in the
+JSON.
 
 A yes from the copy is a yes: a branch only moves forward, so a revision
 it held when fetched it holds now. A no from the copy is refused as not

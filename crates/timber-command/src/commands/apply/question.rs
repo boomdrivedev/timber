@@ -234,6 +234,7 @@ mod tests {
             revision: Revision::new("4e1f0a2c"),
             when: ProvenAt::Read(BUILT),
             said: "ssh: no route to host\nfatal: \u{1b}[2Kno repository\n".into(),
+            newer: None,
         });
         insta::assert_snapshot!(seen(&shown), @r"
         web.live   v0.4.0 -> v0.5.0
@@ -252,6 +253,7 @@ mod tests {
             revision: Revision::new("4e1f0a2c"),
             when: ProvenAt::Merged(BUILT),
             said: "no route to host".into(),
+            newer: None,
         });
         let seen = seen(&shown);
         let line = "The policy and its roots are from 4e1f0a2c, merged 27 December 10:41 PM. A \

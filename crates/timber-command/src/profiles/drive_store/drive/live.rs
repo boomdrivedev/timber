@@ -427,7 +427,9 @@ impl<'a> LiveDriveStore<'a> {
             .map_err(|said| self.unreadable(&what, said))
             .and_then(|read| match read {
                 Read::Source => Ok(()),
-                Read::Kept { said, .. } => Err(self.unreadable(&what, said)),
+                Read::Kept { said, .. } | Read::Merged { said, .. } => {
+                    Err(self.unreadable(&what, said))
+                }
             })?;
         let chain = self.claims(channel, &what)?;
         if let Some(why) = fork(&chain) {

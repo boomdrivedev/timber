@@ -29,8 +29,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    printable, Act, Branch, ChannelId, ComponentName, Landing, Mark, Newest, ProvenAt, Read,
-    Refusal, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
+    printable, Act, Branch, ChannelId, ComponentName, Landing, Mark, Newest, ProvenAt, Refusal,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::after::follow_at;
@@ -171,7 +171,7 @@ const PUBLISH: Stops = Stops {
     again: "the publish",
 };
 
-pub const APPLY: Stops = Stops {
+pub(crate) const APPLY: Stops = Stops {
     nothing: "nothing is applied",
     again: "the apply",
 };
@@ -200,17 +200,16 @@ pub(crate) fn judged_at(
 /// where it answers as last fetched, since a newer one may have landed.
 fn newest(landing: &dyn Landing, branch: &Branch, stops: &Stops) -> SeamResult<Revision> {
     let answer = landing.newest()?;
-    if let Read::Kept { at, said } = &answer.read {
-        return Err(not_known((*at, said), branch, stops));
+    if let Some(away) = answer.read.away() {
+        return Err(not_known(away, branch, stops));
     }
     landed_last(answer, branch)
 }
 
-/// The answer of an act that stops where the landing answers from its copy,
-/// fetched at `at`, for `said`, the remote's words: a newer one may have
-/// landed.
-fn not_known((at, said): (u64, &str), branch: &Branch, stops: &Stops) -> SeamError {
-    let mut not = as_last_fetched(&newest_of(branch), at, said);
+/// The answer of an act that stops where the landing answers from a copy, as
+/// `away` says with the remote's words: a newer one may have landed.
+fn not_known(away: (ProvenAt, &str), branch: &Branch, stops: &Stops) -> SeamError {
+    let mut not = as_last_fetched(&newest_of(branch), away);
     if let SeamError::Unreadable(unread) = &mut not {
         unread.what.push_str(&format!(
             ": a newer one may have landed, whose policy is not known here, so {} until the \
@@ -237,12 +236,16 @@ fn landed_last(answer: Newest, branch: &Branch) -> SeamResult<Revision> {
 
 /// A policy read while the landing's remote does not answer: the landed
 /// revision that it is from, the moment that proves how new that is, and the
-/// remote's own words. A newer one may have merged since.
+/// remote's own words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AsOf {
     pub revision: Revision,
     pub when: ProvenAt,
     pub said: String,
+    /// The newer landing that the remote named before it stopped answering, and
+    /// that this host could not read; none where it named none, though one may
+    /// have merged since.
+    pub newer: Option<Revision>,
 }
 
 impl AsOf {
@@ -265,8 +268,12 @@ impl AsOf {
             ProvenAt::Read(at) => format!("read {}", shown(at)),
             ProvenAt::Merged(at) => format!("merged {}", shown(at)),
         };
+        let newer = match &self.newer {
+            Some(newer) => format!("A newer one has merged, {newer}, and could not be read."),
+            None => "A newer one may have merged.".into(),
+        };
         let policy = format!(
-            "The policy and its roots are from {}, {when}. A newer one may have merged.",
+            "The policy and its roots are from {}, {when}. {newer}",
             self.revision
         );
         [said, policy]
@@ -287,6 +294,8 @@ pub struct NewestKnown {
 struct Away {
     said: String,
     not: SeamError,
+    /// The newest landing, where the remote named it before.
+    named: Option<Revision>,
 }
 
 /// The newest landing of `branch` as [`newest_landed`] reads it, but where the
@@ -315,12 +324,17 @@ pub fn newest_known(
         Err(SeamError::Absent(_)) => return Err(away.not),
         Err(not) => return Err(not),
     };
+    // One that the last read holds is no newer: the remote went back to it.
+    let newer = away
+        .named
+        .filter(|named| !matches!(history.reaches(&last.revision, named), Ok(true)));
     Ok(NewestKnown {
         landed: Landed::check(landing, branch, &last.revision)?,
         as_of: Some(AsOf {
             revision: last.revision,
             when: last.when,
             said: away.said,
+            newer,
         }),
     })
 }
@@ -355,25 +369,31 @@ fn newest_asked(
             return Ok(Err(Away {
                 said: unread.said.clone().unwrap_or_default(),
                 not: SeamError::Unreadable(unread),
+                named: None,
             }))
         }
         Err(not) => return Err(not),
     };
-    if let Read::Kept { at, said } = answer.read {
+    if let Some(away) = answer.read.away() {
         return Ok(Err(Away {
-            not: not_known((at, &said), branch, stops),
-            said,
+            said: away.1.into(),
+            not: not_known(away, branch, stops),
+            named: None,
         }));
     }
     let head = head?;
     let newest = landed_last(answer, branch)?;
+    let named = |away| Away {
+        named: Some(newest.clone()),
+        ..away
+    };
     let landed = match landed_now(landing, branch, &newest, stops)? {
         Ok(landed) => landed,
-        Err(away) => return Ok(Err(away)),
+        Err(away) => return Ok(Err(named(away))),
     };
     if head != newest {
         if let Err(away) = landed_now(landing, branch, &head, stops)? {
-            return Ok(Err(away));
+            return Ok(Err(named(away)));
         }
         if !history.reaches(&newest, &head)? {
             return Err(not_held(branch, &head, &newest, stops.again));
@@ -394,22 +414,23 @@ fn landed_now(
 ) -> SeamResult<Result<Landed, Away>> {
     let mut again = true;
     loop {
-        let (at, said) = match Landed::check(landing, branch, revision) {
-            Ok(landed) => match landed.read().clone() {
-                Read::Source => return Ok(Ok(landed)),
-                Read::Kept { at, said } => (at, said),
+        let (when, said) = match Landed::check(landing, branch, revision) {
+            Ok(landed) => match landed.read().away() {
+                None => return Ok(Ok(landed)),
+                Some((when, said)) => (when, said.to_string()),
             },
             Err(SeamError::Refused(Refusal {
                 why: Why::NotLandedAsFetched { fetched, .. },
                 said,
                 ..
-            })) => (fetched, said.unwrap_or_default()),
+            })) => (ProvenAt::Read(fetched), said.unwrap_or_default()),
             Err(not) => return Err(not),
         };
         if !again {
             return Ok(Err(Away {
-                not: not_known((at, &said), branch, stops),
+                not: not_known((when, &said), branch, stops),
                 said,
+                named: None,
             }));
         }
         again = false;

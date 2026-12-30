@@ -37,7 +37,7 @@ use timber_core::{
 };
 use timber_seams::{
     printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
-    Promotion, Read, SeamError, SeamResult, Standing, StoreSync,
+    Promotion, ProvenAt, Read, SeamError, SeamResult, Standing, StoreSync,
 };
 
 use crate::commands::now;
@@ -322,16 +322,26 @@ fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io
 
 /// How the landing read the branch's head, under the branch and the
 /// revision: nothing where it read itself, and where it read the host's
-/// copy, when that was fetched and the remote's words, unchanged, on
+/// copy, when that was fetched, or by git's own copy when the revision
+/// merged ([`landing_read`]), and the remote's words, unchanged, on
 /// lines of their own beneath, as a chain read as last read is printed
 /// (absent-refused-and-unreadable-are-three-answers).
 fn landing(out: &mut dyn Write, read: &Read) -> io::Result<()> {
-    match read {
-        Read::Source => Ok(()),
-        Read::Kept { at, said } => {
-            writeln!(out, "  landing: as last fetched {}", render::utc(*at))?;
+    match read.away() {
+        None => Ok(()),
+        Some((when, said)) => {
+            writeln!(out, "  landing: {}", landing_read(when))?;
             words(out, said)
         }
+    }
+}
+
+/// The moment that proves how new a landing read from a copy is, as the
+/// command line and the page say it.
+pub(super) fn landing_read(when: ProvenAt) -> String {
+    match when {
+        ProvenAt::Read(at) => format!("as last fetched {}", render::utc(at)),
+        ProvenAt::Merged(at) => format!("merged {}", render::utc(at)),
     }
 }
 
@@ -452,7 +462,7 @@ fn checks(out: &mut dyn Write, indent: &str, channel: &ChannelStatus) -> io::Res
     )?;
     match &checks.landing {
         Read::Source => writeln!(out, ":")?,
-        Read::Kept { at, said } => {
+        Read::Kept { at, said } | Read::Merged { at, said } => {
             writeln!(out, ", as last fetched {}:", render::utc(*at))?;
             words(out, said)?;
         }
@@ -664,7 +674,7 @@ fn installation(
     }
     let kept = match &installation.runs {
         Ok(runs) => match &runs.read {
-            Read::Kept { at, said } => {
+            Read::Kept { at, said } | Read::Merged { at, said } => {
                 parts.push(format!("reports as last read {}", render::utc(*at)));
                 Some(said)
             }

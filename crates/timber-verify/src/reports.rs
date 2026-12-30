@@ -144,7 +144,7 @@ pub fn acted_reports(
 ) -> SeamResult<Reports> {
     match kept_reports(chains, installation, component)? {
         (reports, Read::Source) => Ok(reports),
-        (_, Read::Kept { at, said }) => Err(SeamError::unreadable(
+        (_, Read::Kept { at, said } | Read::Merged { at, said }) => Err(SeamError::unreadable(
             &Source::new(Seam::DriveStore, BOUND),
             format!(
                 "the reports of installation {installation} of {component}, which the drive store \

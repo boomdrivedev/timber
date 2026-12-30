@@ -743,7 +743,7 @@ fn the_last_read_is_the_newest_landing_that_either_copy_holds() {
     rig.unreachable();
     let landed = landing.landed(&main, &Revision::new(&second)).unwrap();
     assert!(landed.landed, "{landed:?}");
-    assert!(matches!(landed.read, Read::Kept { .. }), "{landed:?}");
+    assert!(matches!(landed.read, Read::Merged { .. }), "{landed:?}");
 }
 
 /// `bolt/x` landed after timber last read the remote, which is then gone:

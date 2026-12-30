@@ -15,8 +15,8 @@ use crate::printed::without_secrets;
 use crate::{
     standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
     CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
-    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran, RepositoryName,
-    RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
+    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, ProvenAt, Ran,
+    RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -254,6 +254,28 @@ pub enum Read {
         at: u64,
         said: String,
     },
+    /// By git's own copy of a landing's remote, as a person's pull or fetch
+    /// left it, where the source did not answer, for `said`, its own words, and
+    /// timber's own copy lacks it. git keeps no moment of that read, so `at`,
+    /// `merged_at` in its JSON, is the date of the commit asked about. Only
+    /// [`Landing::landed`](crate::Landing::landed) answers so.
+    Merged {
+        #[serde(rename = "merged_at", with = "utc_text")]
+        at: u64,
+        said: String,
+    },
+}
+
+impl Read {
+    /// Where the source did not answer, the moment that proves how new the
+    /// answer is, and the source's own words; none where it did.
+    pub fn away(&self) -> Option<(ProvenAt, &str)> {
+        match self {
+            Read::Source => None,
+            Read::Kept { at, said } => Some((ProvenAt::Read(*at), said)),
+            Read::Merged { at, said } => Some((ProvenAt::Merged(*at), said)),
+        }
+    }
 }
 
 /// `seconds` since the Unix epoch as an RFC 3339 time in UTC, the civil

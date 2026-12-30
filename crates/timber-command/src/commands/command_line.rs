@@ -1707,6 +1707,33 @@ fn follow_behind_another_clones_merge_reads_the_policy_there() {
     }
 }
 
+/// After a pull with the remote away, git's copy alone holds the head: status
+/// says when that commit merged, and never that it was fetched then.
+#[test]
+fn status_after_a_pull_with_the_remote_away_says_when_the_head_merged() {
+    let host = Host::new();
+    declared(&host.fakes, "beta");
+    let landing = &host.fakes.landing;
+    timber_seams::Landing::newest(landing).unwrap();
+    let pulled = host.commit_all("chore: a landing that was pulled");
+    let main = Branch::new("main");
+    landing.land(&main, &pulled);
+    landing.read_by_git(&main, &pulled, timber_fakes::NOW - 60);
+    landing.unreachable(UNREACHABLE);
+
+    let at = crate::render::utc(timber_fakes::NOW - 60);
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let line = format!("  landing: merged {at}\n{UNREACHABLE}");
+    assert!(printed.contains(&line), "{printed}");
+    assert!(!printed.contains("last fetched"), "{printed}");
+    let (code, printed) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let read = json!({ "merged": { "merged_at": at, "said": UNREACHABLE } });
+    assert_eq!(printed["value"]["channels"]["value"]["landing"], read);
+}
+
 /// With the remote away, the policy of a move and of an ask is the one that git
 /// pulled, and never the one of a commit that this checkout's `main` alone holds.
 #[test]

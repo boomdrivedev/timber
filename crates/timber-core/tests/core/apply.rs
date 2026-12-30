@@ -2304,6 +2304,7 @@ fn an_apply_whose_remote_stops_answering_before_the_yes_asks_again_and_says_so()
         revision: world.head.clone(),
         when: ProvenAt::Read(timber_fakes::NOW),
         said: "no route".into(),
+        newer: None,
     };
     assert_eq!(seen, [None, Some(as_of.clone())]);
     assert_eq!(said, Some(as_of));
@@ -2348,6 +2349,7 @@ fn an_apply_after_a_pull_with_the_remote_away_is_by_the_pulled_landing() {
         revision: newest,
         when: ProvenAt::Merged(merged),
         said: "no route".into(),
+        newer: None,
     };
     assert_eq!(applied_as_of(&applying), Some(as_of));
 }
@@ -2409,6 +2411,27 @@ fn an_apply_whose_remote_answers_once_says_so_or_is_unreadable() {
     landing.unreachable_after(LandingOp::Newest, "no route");
     let as_of = applied_as_of(&applying).expect("the remote is away");
     assert_eq!(as_of.said, "no route");
+}
+
+/// The remote names a newer landing and does not give it: a person is told
+/// that one has merged, and which.
+#[test]
+fn an_apply_whose_remote_names_a_landing_it_does_not_give_says_that_one_merged() {
+    let applying = applying();
+    let world = &applying.world;
+    let landing = &world.fakes.landing;
+    timber_seams::Landing::newest(landing).unwrap();
+    let newer = world.next("feat: lib grows again");
+    landing.land(&world.main, &newer);
+    landing.names_and_gives_nothing("no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(
+        (as_of.revision.clone(), &as_of.newer),
+        (world.head.clone(), &Some(newer.clone()))
+    );
+    let [_, line] = as_of.lines(|_| "then".into());
+    let merged = format!("A newer one has merged, {newer}, and could not be read.");
+    assert!(line.ends_with(&merged), "{line}");
 }
 
 /// The channel's chain as last read stops the apply that a person would say

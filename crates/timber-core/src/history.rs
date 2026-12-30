@@ -24,7 +24,7 @@ use glob::Pattern;
 use regex::Regex;
 use semver::Version;
 use timber_seams::{
-    Branch, ComponentName, Mark, PushedRef, Read, RepositoryName, Revision, Seam, SeamError,
+    Branch, ComponentName, Mark, ProvenAt, PushedRef, RepositoryName, Revision, Seam, SeamError,
     SeamResult, SharedHistory, Source, TreeMerge, Why, BOUND,
 };
 
@@ -489,7 +489,7 @@ impl History {
         prefix: &str,
         name: &str,
     ) -> SeamResult<Option<Revision>> {
-        if let (Read::Kept { at, said }, Some(revision)) = (landed.read(), self.tag_at(name)?) {
+        if let (Some((when, said)), Some(revision)) = (landed.read().away(), self.tag_at(name)?) {
             if self.reaches(landed.revision(), &revision)? {
                 return Ok(Some(revision));
             }
@@ -498,9 +498,11 @@ impl History {
                 Why::NotLandedAsFetched {
                     branch: landed.branch().clone(),
                     revision,
-                    fetched: *at,
+                    fetched: match when {
+                        ProvenAt::Read(at) | ProvenAt::Merged(at) => at,
+                    },
                 },
-                Some(said.clone()),
+                Some(said.into()),
             ));
         }
         let tags = self.tags(landed, prefix)?;

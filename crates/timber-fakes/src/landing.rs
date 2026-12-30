@@ -84,7 +84,8 @@ impl Held {
 /// and when, by the fakes' clock, [`NOW`]; the head of each branch that git
 /// last read by itself, and the date of its commit; the words it answers with
 /// once unreachable; the operation whose next answer from the remote
-/// is the last, with the words it is unreachable with from then on; what
+/// is the last, with the words it is unreachable with from then on, and
+/// whether that answer names what the copy does not then hold; what
 /// each landing says of its signed results, which is in the commit and so
 /// answered whether the remote answers or not; the date of each landing that
 /// a test dates, or none where it cannot be read, and the lines of each that
@@ -99,6 +100,7 @@ pub struct LandingState {
     by_git: BTreeMap<Branch, (Revision, u64)>,
     unreachable: Option<String>,
     unreachable_after: Option<(LandingOp, String)>,
+    lists_alone: bool,
     results: BTreeMap<Revision, LandedResults>,
     signed: BTreeMap<Digest, SignedResult>,
     dates: BTreeMap<Revision, Option<u64>>,
@@ -124,7 +126,9 @@ impl LandingState {
     ) -> SeamResult<(T, Read)> {
         match (&self.unreachable, &self.copy) {
             (None, _) => {
-                self.copy = Some((self.held.clone(), NOW));
+                if !self.lists_alone {
+                    self.copy = Some((self.held.clone(), NOW));
+                }
                 if let Some((_, words)) = self.unreachable_after.take_if(|(last, _)| *last == op) {
                     self.unreachable = Some(words);
                 }
@@ -412,12 +416,21 @@ impl FakeLanding {
         self.state().unreachable_after = Some((op, words.into()));
     }
 
+    /// The landing's remote names each branch's newest landing once more, and
+    /// gives none of them: it no longer answers, for `words`, and the copy is
+    /// what it was, as where a fetch fails after the listing.
+    pub fn names_and_gives_nothing(&self, words: impl Into<String>) {
+        self.unreachable_after(LandingOp::Newest, words);
+        self.state().lists_alone = true;
+    }
+
     /// The landing's remote answers again: every question is answered
     /// from what the landing holds.
     pub fn reachable(&self) {
         let mut state = self.state();
         state.unreachable = None;
         state.unreachable_after = None;
+        state.lists_alone = false;
     }
 }
 
@@ -439,7 +452,7 @@ impl Landing for FakeLanding {
                 return Ok(IsLanded {
                     landed: true,
                     judging,
-                    read: Read::Kept { at, said },
+                    read: Read::Merged { at, said },
                 });
             }
             let (landed, read) = answer?;

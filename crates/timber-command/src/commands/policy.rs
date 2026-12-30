@@ -248,7 +248,7 @@ fn left_out(
 fn signed_policies(out: &mut dyn Write, read: &SeamResult<Read>) -> io::Result<()> {
     match read {
         Ok(Read::Source) => Ok(()),
-        Ok(Read::Kept { at, said }) => {
+        Ok(Read::Kept { at, said } | Read::Merged { at, said }) => {
             writeln!(out)?;
             writeln!(out, "signed policies as last read {}", render::utc(*at))?;
             writeln!(out, "  {said}")

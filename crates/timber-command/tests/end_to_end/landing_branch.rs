@@ -605,13 +605,13 @@ fn the_last_read_is_the_newer_of_the_copy_and_gits_own() {
     fs::rename(&scratch.remote, &away).unwrap();
     let answer = |revision: &Revision| {
         let answer = landing.landed(&main, revision).unwrap();
-        let Read::Kept { at, .. } = answer.read else {
-            panic!("the remote answered: {answer:?}")
-        };
-        (answer.landed, at)
+        let (when, _) = answer.read.away().expect("the remote is away");
+        (answer.landed, when)
     };
-    assert_eq!(answer(&Revision::new(&second)), (true, dated(&second)));
-    assert_eq!(answer(&own), (false, at));
+    let merged = |revision: &str| ProvenAt::Merged(dated(revision));
+    assert_eq!(answer(&Revision::new(&second)), (true, merged(&second)));
+    assert_eq!(answer(&first), (true, ProvenAt::Read(at)));
+    assert_eq!(answer(&own), (false, ProvenAt::Read(at)));
     fs::rename(&away, &scratch.remote).unwrap();
 
     // timber reads a landing that git's own copy lacks.

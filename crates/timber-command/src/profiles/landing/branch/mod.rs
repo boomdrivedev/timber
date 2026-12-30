@@ -145,7 +145,7 @@ impl PlainBranch {
 
     /// Landed as `branch` was last read from `remote`, for `failed`, the
     /// remote's answer: by the copy, and a yes by git's own copy too, which a
-    /// pull moves and timber's does not follow, at the date of the commit there.
+    /// pull moves and timber's does not follow, at the date of `revision`.
     /// `failed` itself where neither says.
     fn landed_as_fetched(
         &self,
@@ -158,23 +158,25 @@ impl PlainBranch {
         };
         let name = format!("{HEADS}{branch}");
         let copy = self.copy();
-        let answer = |landed, at| IsLanded {
+        let answer = |landed, read| IsLanded {
             landed,
             judging: None,
-            read: Read::Kept { at, said },
+            read,
         };
         let held = copy.head(&name)?;
         if let Some((head, at)) = &held {
             if self.holds(head, revision)? {
-                return Ok(answer(true, *at));
+                return Ok(answer(true, Read::Kept { at: *at, said }));
             }
         }
         if let Some(head) = copy.gits_own(remote, branch)? {
             if self.holds(&head, revision)? {
-                return Ok(answer(true, copy.dated(&head)?));
+                let at = copy.dated(revision.as_str())?;
+                return Ok(answer(true, Read::Merged { at, said }));
             }
         }
-        held.map(|(_, at)| answer(false, at)).ok_or(failed)
+        held.map(|(_, at)| answer(false, Read::Kept { at, said }))
+            .ok_or(failed)
     }
 
     /// The empty set of a revision the repository holds, as the remote

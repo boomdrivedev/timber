@@ -336,7 +336,8 @@ pub trait Landing {
     /// not known (the-policy-is-read-from-a-landed-revision).
     ///
     /// Where the remote does not answer, [`Landing::landed`] says yes too to a
-    /// revision that git's copy holds and the landing's own does not.
+    /// revision that git's copy holds and the landing's own does not, read as
+    /// [`Read::Merged`].
     fn last_read(&self, branch: &Branch) -> SeamResult<LastRead>;
 
     /// Each landing commit dated after `since`, in seconds since the Unix
