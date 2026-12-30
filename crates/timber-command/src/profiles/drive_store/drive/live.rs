@@ -2939,7 +2939,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
             let older = policy("4f2a9c1", "srv", None);
-            let event = declared(v1::Repository(repository("App").to_string()), &older).unwrap();
+            let event = declared(v1::Repository("acme/app".into()), &older).unwrap();
             let args = serde_json::to_value(event).unwrap();
             assert!(args.get("publish").is_none(), "{args}");
             let input = Event::read("v1.Declared", args).unwrap().input().unwrap();
