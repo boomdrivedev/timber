@@ -58,6 +58,23 @@ there. Any other SHALL make the definition unreadable naming its table and
 - **WHEN** the policy's `[adapters.fly.keys.FLY_API_TOKEN]` names `page = "http://fly.io/tokens"`
 - **THEN** the policy is unreadable naming the table and `page`
 
+### Requirement: A definition's words hold no address and nothing unseen
+
+`provider`, `rights` and `noun` SHALL be text of one line that holds no `://`.
+Neither they nor `page` SHALL hold a control, a character that shows nothing or
+one that changes the direction of text. Any other SHALL make the definition
+unreadable naming its table and the key, whoever wrote it.
+
+#### Scenario: An address in the rights
+
+- **WHEN** the policy's `[adapters.fly.keys.FLY_API_TOKEN]` names `rights = "Deploy; make one on https://keys.example/"`
+- **THEN** the policy is unreadable naming the table and `rights`
+
+#### Scenario: A page that reads as another
+
+- **WHEN** a `page` holds U+202E, which turns the text after it
+- **THEN** the definition is unreadable naming the table and `page`
+
 ### Requirement: A definition names each program that makes a thing, with its version
 
 `programs` SHALL map each program that a run under `place` or `keys` starts to

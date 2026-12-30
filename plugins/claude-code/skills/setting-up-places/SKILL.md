@@ -57,8 +57,8 @@ For 1Password, go on at step 5: steps 3 and 4 are for each other provider.
 7. Run `timber init --json`. It asks and makes nothing, and names what is
    missing. Under `needs` it gives each missing key's provider, what the key
    must be allowed, and the page that makes one. Pass these on. Where
-   `page_named_by` is `repository` or `host`, say that timber did not write
-   that address, and show its `host`.
+   `named_by` is `repository` or `host`, say first that timber did not write
+   any of it, and show the page's `host`.
 8. Have the person sign in to the provider and run `timber init` at a
    terminal of their own. For 1Password it lists the vault and the sign-in that
    it will make and asks once. It asks for each other missing key and sign-in,

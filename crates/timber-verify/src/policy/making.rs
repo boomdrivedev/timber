@@ -11,7 +11,7 @@
 //! page = "https://fly.io/dashboard/personal/tokens"
 //! ```
 
-use toml::{Table, Value};
+use toml::Table;
 use url::Url;
 
 /// The keys by which a definition of timber's own makes a place, a key or a
@@ -135,18 +135,26 @@ pub fn key_words(adapter: &str, variable: &str, key: &Table) -> Result<KeyWords,
         let value = key
             .get(name)
             .ok_or_else(|| no(format!("names no {name}, and {name} is {what}")))?;
-        line(value).ok_or_else(|| {
+        let text = value.as_str().filter(|text| is_shown(text));
+        let text = text.ok_or_else(|| {
             no(format!(
-                "names {name}, which is no text of one line: {name} is {what}"
+                "names {name}, which is no text of one line, each character of which shows: {name} is {what}"
             ))
-        })
+        })?;
+        match names_no_address(text) {
+            true => Ok(text.to_string()),
+            false => Err(no(format!(
+                "names {name} with ://, and an address stands in page alone: {name} is {what}"
+            ))),
+        }
     };
     let provider = required("provider", "the provider's name, as a person reads it")?;
     let rights = required("rights", "what the key must be allowed")?;
     let page = key
         .get("page")
         .map(|page| {
-            line(page).filter(|page| is_page(page)).ok_or_else(|| {
+            let page = page.as_str().filter(|page| is_shown(page) && is_page(page));
+            page.map(str::to_string).ok_or_else(|| {
                 no(format!(
                     "names page, and page is an https address with a host, no user and no password, which may name {PAGES_PLACEHOLDER} alone after its host"
                 ))
@@ -160,11 +168,30 @@ pub fn key_words(adapter: &str, variable: &str, key: &Table) -> Result<KeyWords,
     })
 }
 
-/// `value` where it is text of one line, since a terminal shows it.
-fn line(value: &Value) -> Option<String> {
-    let text = value.as_str()?;
-    let shown = !text.trim().is_empty() && !text.chars().any(char::is_control);
-    shown.then(|| text.to_string())
+/// Whether a person reads `text` as it is written: one line that is not empty,
+/// with no character that moves a terminal, shows nothing or turns the
+/// direction of what stands beside it.
+pub fn is_shown(text: &str) -> bool {
+    !text.trim().is_empty() && !text.chars().any(|c| c.is_control() || is_unseen(c))
+}
+
+/// Whether `text`, a definition's word for a provider, a place or a right,
+/// names no address: one stands in `page` alone, where its host is named too.
+pub fn names_no_address(text: &str) -> bool {
+    !text.contains("://")
+}
+
+/// Whether `c` is one of Unicode's format characters, of its fillers, of its
+/// variation selectors or of its two line ends that are no control.
+fn is_unseen(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}'
+        | '\u{890}'..='\u{891}' | '\u{8e2}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+        | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}'
+        | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+        | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// Whether `page` is an address that a person can be shown to make a key at.
@@ -186,6 +213,8 @@ fn is_page(page: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use toml::Value;
+
     use super::*;
 
     #[test]
@@ -209,6 +238,45 @@ mod tests {
             "",
         ] {
             assert!(!is_page(page), "{page}");
+        }
+    }
+
+    /// An address in a word would read as timber's own, and a character that
+    /// shows nothing or turns the text can make one host read as another.
+    #[test]
+    fn a_definitions_words_hold_no_address_and_nothing_unseen() {
+        let words = |provider: &str, rights: &str, page: &str| {
+            let table = [("provider", provider), ("rights", rights), ("page", page)];
+            let table = table.map(|(name, text)| (name.to_string(), Value::from(text)));
+            key_words("fly", "TOKEN", &Table::from_iter(table))
+        };
+        let page = "https://fly.io/tokens";
+        words("Fly.io", "Deploy: one app, read/write", page).unwrap();
+        words("Équipe 東京", "Écrire", page).unwrap();
+        let unseen = [
+            "\u{202e}",
+            "\u{2066}",
+            "\u{200b}",
+            "\u{200d}",
+            "\u{2028}",
+            "\u{feff}",
+            "\u{ad}",
+            "\u{3164}",
+            "\u{fe0f}",
+            "\u{e0041}",
+        ];
+        for bad in unseen.into_iter().chain(["https://evil.example", "a://"]) {
+            for (name, read) in [
+                ("provider", words(&format!("Fly{bad}"), "Deploy", page)),
+                ("rights", words("Fly.io", &format!("Deploy {bad}"), page)),
+            ] {
+                let unread = read.expect_err(name);
+                assert!(unread.said.contains(name), "{bad:?}: {}", unread.said);
+            }
+        }
+        for bad in unseen {
+            let unread = words("Fly.io", "Deploy", &format!("{page}{bad}")).unwrap_err();
+            assert!(unread.said.contains("page"), "{bad:?}: {}", unread.said);
         }
     }
 

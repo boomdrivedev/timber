@@ -134,33 +134,43 @@ pub(super) struct Need {
     pub page: Option<String>,
     /// The page's host.
     pub host: Option<String>,
-    /// Whose definition names the page, where timber's does not: `host` or
-    /// `repository`.
-    pub page_named_by: Option<&'static str>,
+    /// Whose words these are, where they are not timber's: `host` or
+    /// `repository`, whose definition of the adapter gives them.
+    pub named_by: Option<&'static str>,
 }
 
 impl Need {
     /// The need in one sentence.
     pub fn words(&self) -> String {
         let (Some(provider), Some(rights)) = (&self.provider, &self.rights) else {
-            return format!("the target {} needs it", self.target);
+            return format!("the target {} needs it", plain(&self.target));
         };
-        let mut words = format!("a key of {provider}'s, which must be allowed: {rights}");
+        let whose = match self.named_by {
+            None => String::new(),
+            Some(by) => {
+                let whose = if by == "host" {
+                    "this host's"
+                } else {
+                    "the repository's"
+                };
+                format!("{whose} definition of {} says: ", plain(&self.target))
+            }
+        };
+        let mut words = format!("{whose}a key of {provider}'s, which must be allowed: {rights}");
         if let (Some(page), Some(host)) = (&self.page, &self.host) {
             words.push_str(&format!("; make one on {host}: {page}"));
-            let whose = match self.page_named_by {
-                Some("host") => Some("this host's"),
-                Some(_) => Some("the repository's"),
-                None => None,
-            };
-            if let Some(whose) = whose {
-                words.push_str(&format!(
-                    " (a page that {whose} definition of {} names)",
-                    self.target
-                ));
-            }
         }
         words
+    }
+}
+
+/// The name of an adapter, which its definition's writer chose, quoted and its
+/// characters escaped where it is no plain word.
+fn plain(name: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    match !name.is_empty() && name.chars().all(is_plain) {
+        true => name.to_string(),
+        false => format!("{name:?}"),
     }
 }
 
@@ -308,7 +318,7 @@ impl<'a> Setup<'a> {
             provider: words.map(|words| words.provider.clone()),
             rights: words.map(|words| words.rights.clone()),
             host: read.and_then(|page| page.host_str().map(str::to_string)),
-            page_named_by: page.as_ref().and(match target.by {
+            named_by: words.and(match target.by {
                 By::Timber => None,
                 By::Host => Some("host"),
                 By::Repository => Some("repository"),

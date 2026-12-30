@@ -26,8 +26,8 @@
 use std::collections::BTreeMap;
 
 use timber_verify::policy::{
-    key_table, key_tables, key_words, makes_nothing, KeyWords, Unread, DEFINITION_KEY_KEYS,
-    DEFINITION_KEY_MAKING_KEYS,
+    is_shown, key_table, key_tables, key_words, makes_nothing, names_no_address, KeyWords, Unread,
+    DEFINITION_KEY_KEYS, DEFINITION_KEY_MAKING_KEYS,
 };
 use toml::{Table, Value};
 
@@ -475,13 +475,23 @@ impl<'a> At<'a> {
 
     fn text(&self, key: &str) -> Result<String, String> {
         let value = self.required(key, self.table.get(key))?;
-        let text = value
-            .as_str()
-            .filter(|text| !text.trim().is_empty() && !text.contains(char::is_control));
+        let text = value.as_str().filter(|text| is_shown(text));
         text.map(str::to_string).ok_or_else(|| {
-            self.reader
-                .no(format!("names {key}, which is no text of one line"))
+            self.reader.no(format!(
+                "names {key}, which is no text of one line, each character of which shows"
+            ))
         })
+    }
+
+    /// The word that a person reads for a provider or its places.
+    fn word(&self, key: &str) -> Result<String, String> {
+        let text = self.text(key)?;
+        match names_no_address(&text) {
+            true => Ok(text),
+            false => Err(self
+                .reader
+                .no(format!("names {key} with ://, and {key} is no address"))),
+        }
     }
 
     /// That `text`, which stands in `key`, names no placeholder but `given`.
@@ -658,8 +668,8 @@ impl<'a> At<'a> {
         let sign_in = self.required("sign_in", self.under("sign_in")?)?;
         sign_in.holds(&["run", "values"])?;
         Ok(Place {
-            provider: self.text("provider")?,
-            noun: self.text("noun")?,
+            provider: self.word("provider")?,
+            noun: self.word("noun")?,
             stores,
             person_store,
             consent: self.consent(&session)?,
@@ -841,6 +851,20 @@ mod tests {
             changed("[[\"vault\", \"accounts\"]]", "[[\"op\", \"accounts\"]]"),
             &["[adapters.vault.place.accounts]", "op"],
         );
+    }
+
+    #[test]
+    fn reads_no_word_with_an_address_or_a_character_that_shows_nothing() {
+        for (key, word) in [
+            ("noun", "\"mount\""),
+            ("provider", "\"Vault\""),
+            ("provider", "\"Keys\""),
+            ("rights", "\"Write\""),
+        ] {
+            for bad in ["\"https://evil.example\"", "\"a\\u202Eb\"", "\"a\\u200Bb\""] {
+                refused(changed(word, bad), &[key]);
+            }
+        }
     }
 
     #[test]

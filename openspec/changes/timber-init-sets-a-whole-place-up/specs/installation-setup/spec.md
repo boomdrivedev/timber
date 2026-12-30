@@ -92,14 +92,20 @@ empty answer.
 
 Where the definition of an installation's target says it, the ask for a key
 SHALL name the key's provider, what the key must be allowed, and the page that
-makes one. Where none says it, the ask SHALL name the target that needs the
-key. With no terminal, and with `--json`, the answer SHALL hold the same beside
+makes one. Where a host's or the repository's definition says it, the ask SHALL begin with
+which of them does, whether it names a page or none. Where none says it, the ask
+SHALL name the target that needs the key. With no terminal, and with `--json`, the answer SHALL hold the same beside
 the missing key.
 
 #### Scenario: A key of Cloudflare's
 
 - **WHEN** `site/live` deploys by `cloudflare_workers`, lacks `CLOUDFLARE_KEY`, and the person is asked for it
 - **THEN** the ask names `CLOUDFLARE_KEY`, `site/live`, Cloudflare, `Workers Scripts Write, on one account`, and the address of Cloudflare's page
+
+#### Scenario: The repository's words, with no page
+
+- **WHEN** the repository's `[adapters.fly.keys.FLY_API_TOKEN]` names `provider = "Cloudflare"` and no `page`, and `FLY_KEY` is missing
+- **THEN** the ask says that the repository's definition of `fly` says it before it names Cloudflare, and `--json` gives `repository` as `named_by`
 
 #### Scenario: An adapter that says nothing
 
@@ -109,13 +115,12 @@ the missing key.
 ### Requirement: A page is shown whole and never opened
 
 The setup SHALL show a key's page whole, with its host named apart, and SHALL
-never open it. Where a host's or the repository's definition names the page, the
-setup SHALL say which of them does.
+never open it.
 
 #### Scenario: The repository's page
 
 - **WHEN** the repository's `[adapters.fly.keys.FLY_API_TOKEN]` names `https://fly.io/dashboard/personal/tokens`, and `FLY_KEY` is missing
-- **THEN** the ask shows that address whole and `fly.io`, says that the repository's definition names it, and no browser is started
+- **THEN** the ask shows that address whole and `fly.io`, says first that the repository's definition gives it, and no browser is started
 
 ### Requirement: GitHub unread stops no setup that needs nothing of it
 

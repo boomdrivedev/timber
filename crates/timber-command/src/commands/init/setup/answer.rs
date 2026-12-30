@@ -137,7 +137,7 @@ fn ask_names_the_provider_the_rights_and_the_page_whole_with_its_host() {
             "rights": "Sites Write, on one account",
             "page": PAGE,
             "host": "keys.skyline.example",
-            "page_named_by": null,
+            "named_by": null,
         }])
     );
     let (shown, printed, unattended) = lacking(world(), false);
@@ -148,7 +148,7 @@ fn ask_names_the_provider_the_rights_and_the_page_whole_with_its_host() {
 // Requirement: A page is shown whole and never opened
 
 #[test]
-fn ask_says_whose_definition_names_the_page() {
+fn ask_begins_with_whose_words_they_are_where_they_are_not_timbers() {
     for (by, whose, named) in [
         (By::Host, "this host's definition of skyline", "host"),
         (
@@ -157,10 +157,22 @@ fn ask_says_whose_definition_names_the_page() {
             "repository",
         ),
     ] {
-        let world = World::new().deploying("site/live", "CLOUDFLARE_API", by);
-        let (shown, _, needs) = lacking(world, true);
-        assert!(shown.contains(whose) && shown.contains(PAGE), "{shown}");
-        assert_eq!(needs[0]["page_named_by"], named);
+        for page in [Some(PAGE), None] {
+            let world = World::new().deploying("site/live", "CLOUDFLARE_API", by);
+            if page.is_none() {
+                let mut targets = world.targets.borrow_mut();
+                let target = targets.get_mut("site/live").unwrap();
+                let making = &mut target.definition.as_mut().unwrap().making;
+                making.keys.get_mut("SKYLINE_TOKEN").unwrap().words.page = None;
+            }
+            let (shown, printed, needs) = lacking(world, true);
+            let begins = format!("CLOUDFLARE_API for site/live: {whose} says: a key of Skyline's");
+            assert!(shown.contains(&begins), "{shown}");
+            let begins = format!("is missing: {whose} says: a key of Skyline's");
+            assert!(printed.contains(&begins), "{printed}");
+            assert_eq!(shown.contains(PAGE), page.is_some(), "{shown}");
+            assert_eq!(needs[0]["named_by"], named);
+        }
     }
 }
 

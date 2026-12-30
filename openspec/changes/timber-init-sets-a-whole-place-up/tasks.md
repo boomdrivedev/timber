@@ -78,6 +78,7 @@ Each is a commit of its own, with the test that shows it.
 - [x] 8.4 No run that makes a thing, npm's among them, sees a variable that any definition of timber's drops. The whole-place test sets the shell's tokens, and its stand-ins refuse them. Check: `T --lib profiles::setup::making::tests::sees_nothing_that_any_` and `T --features tools --test end_to_end init_makes::whole_place_`
 - [x] 8.5 A definition's key has `pass`, and each run of `cf` sees `CLOUDFLARE_AUTH_USE_KEYRING` as the shell has it. Check: `T --lib profiles::setup::making::tests::sees_what_the_definition_passes_`, `T --lib profiles::target::adapter::making::tests::reads_` and `T --lib profiles::target::adapter::cloudflare_workers::tests::shell_`
 - [x] 8.6 Each key and each sign-in is recorded before it is made, and the run after a cut one names what may stand at its provider. The test of a run cut off at each step also cuts after the provider did its part, and counts what no place holds. Check: `T --lib init::setup::making::again_` and `T --lib profiles::setup::making::tests::begun_`
+- [x] 8.7 The ask and the answer begin with whose definition says what a key is, with a page or without, and `--json` gives it as `named_by`; `provider`, `rights` and `noun` hold no `://`, and none of a definition's words a character that shows nothing or turns the text. Check: `T --lib init::setup::answer::ask_`, `T --lib profiles::target::adapter::making::tests::reads_no_word_` and `sluice exec main -- cargo test -p timber-verify --lib policy::making`
 
 ## Workflow follow-up
 

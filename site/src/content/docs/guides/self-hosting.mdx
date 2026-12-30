@@ -2675,7 +2675,7 @@ export const timberInitMakes = [
   "  the vault acme-api-live, in 1Password, account acme.1password.com",
   "  a sign-in for this computer, which reads that vault alone",
   "? make them? (y/N) y",
-  "FLY_API for api/live: a key of Fly.io's, which must be allowed: Deploy, on one app; make one on fly.io: https://fly.io/dashboard/personal/tokens (a page that the repository's definition of fly names)",
+  "FLY_API for api/live: the repository's definition of fly says: a key of Fly.io's, which must be allowed: Deploy, on one app; make one on fly.io: https://fly.io/dashboard/personal/tokens",
   "? FLY_API for api/live: ********",
   "from the policy at main's landed head, 3f2a9c1…",
   "api/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store",
@@ -2723,9 +2723,10 @@ rights = "Deploy, on one app"
 page = "https://fly.io/dashboard/personal/tokens"
 ```
 
-`page` is an `https` address. `timber init` shows it whole, with its host and
-whose definition names it, and never opens it. `--json` gives the same for each
-missing key, under `needs`. A definition of yours can name nothing that makes or
+`page` is an `https` address. `timber init` shows it whole, with its host, and
+never opens it. The ask begins with whose definition says it, where it is not
+timber's. `provider` and `rights` hold no address and no character that a person
+cannot see. `--json` gives the same for each missing key, under `needs`. A definition of yours can name nothing that makes or
 runs a thing there: `programs`, `place` and the like are refused.
 
 #### A sign-in from a program

@@ -205,8 +205,10 @@ rights = "Deploy, on one app"
 page = "https://fly.io/dashboard/personal/tokens"
 ```
 
-A `page` is `https` alone. timber shows it whole, with its host apart, says
-whose definition names it, and never opens it.
+A `page` is `https` alone. timber shows it whole, with its host apart, and never
+opens it. A repository can write any words, Cloudflare's name among them, so the
+sentence begins with whose definition says it wherever timber did not write it,
+and no word but `page` holds an address, or a character that cannot be seen.
 
 #### What a making run sees
 

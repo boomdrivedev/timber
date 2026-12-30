@@ -51,7 +51,7 @@ expression: document
             "rights": "Sites Write, on one account",
             "page": "https://keys.skyline.example/new?name=timber%20acme%2Fshop%20control-plane%2Fproduction%20WORKOS_API_KEY",
             "host": "keys.skyline.example",
-            "page_named_by": "repository"
+            "named_by": "repository"
           }
         ],
         "sign_in": {
