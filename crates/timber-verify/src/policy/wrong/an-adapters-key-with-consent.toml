@@ -1,0 +1,8 @@
+# A repository's definition of a key that names how the provider asks the person.
+[adapters.fly]
+apply = [["flyctl", "deploy"]]
+
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"
+rights = "Deploy, on one app"
+consent = "browser"

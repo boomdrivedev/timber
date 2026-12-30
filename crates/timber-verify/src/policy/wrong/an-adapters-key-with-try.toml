@@ -1,0 +1,8 @@
+# A repository's definition of a key that names a run that tries it.
+[adapters.fly]
+apply = [["flyctl", "deploy"]]
+
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"
+rights = "Deploy, on one app"
+try = { run = [["flyctl", "status"]] }

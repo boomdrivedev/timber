@@ -13,7 +13,7 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 
 ## 1. The keys are read, and refused where they are not timber's
 
-- [ ] 1.1 `timber-verify`, `policy/keys.rs` and `policy/integrations.rs`: a policy's `[adapters.<name>.keys.<variable>]` reads `provider`, `rights` and an `https` `page`; `programs`, `place`, and each key there that makes or runs a thing are refused in words of their own, with a wrong file and its snapshot for each. Check: `V --lib policy::tests::each_wrong_policy_file_answers_as_its_snapshot`
+- [x] 1.1 `timber-verify`, `policy/keys.rs` and `policy/integrations.rs`: a policy's `[adapters.<name>.keys.<variable>]` reads `provider`, `rights` and an `https` `page`; `programs`, `place`, and each key there that makes or runs a thing are refused in words of their own, with a wrong file and its snapshot for each. Check: `V --lib policy::tests::each_wrong_policy_file_answers_as_its_snapshot`
 - [ ] 1.2 `timber-command`, `bindings`: the same in a host's file, read and refused alike, naming the file, the table and the key, with a wrong file and its snapshot. Check: `T --lib bindings::tests::making_`
 - [ ] 1.3 `timber-command`, a new `profiles/target/adapter/making.rs`: the reader of `programs`, `place` and `keys` in timber's own definitions, with each form that the spec refuses, and `apply` asked for only where there is neither `code` nor `place`. Check: `T --lib profiles::target::adapter::making::tests::reads_`
 - [ ] 1.4 The same: the placeholders of a making run, held to those of the spec, and a repository's setting named `account` still filled in its apply. Check: `T --lib profiles::target::adapter::making::tests::placeholder_`

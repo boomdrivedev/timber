@@ -7,7 +7,7 @@
 //! A name that the writer chooses is never judged: a channel's, an
 //! installation's, an integration's, a component's, a signer's, a root's, an
 //! output's, an adapter's, and in an adapter's definition a setting's, a
-//! variable's and a role's. Nor is what an installation writes under
+//! variable's, a key's among them, and a role's. Nor is what an installation writes under
 //! `target`, nor a setting of an integration's table or of a release's,
 //! which its adapter reads, nor a value of a form that the table's reader refuses,
 //! nor a table under `[channels]` or `[installations]` that [`tables`]
@@ -20,6 +20,9 @@ use std::fmt;
 use timber_seams::{ComponentName, Revision, UnknownKey};
 use toml::{Table, Value};
 
+use super::making::{
+    key_table, DEFINITION_KEY_KEYS, DEFINITION_KEY_MAKING_KEYS, DEFINITION_MAKING_KEYS,
+};
 use super::{
     table_name, APPLIES, CODEBUILD, CODEBUILD_KEYS, DOMAIN, ENDS, MACHINES, PREVIEW, PUBLIC_KEY,
     STARTS, TRUSTED_ROOT, VOUCHES,
@@ -320,7 +323,7 @@ const WORKFLOW: Keys = Keys::of(&["action"]);
 const SECRETS: Keys = Keys::of(&["store", "sign_in"]);
 
 /// The keys that a target's definition holds, wherever it is written.
-pub const DEFINITION_KEYS: [&str; 13] = [
+pub const DEFINITION_KEYS: [&str; 14] = [
     "settings",
     "credentials",
     "credential",
@@ -334,6 +337,7 @@ pub const DEFINITION_KEYS: [&str; 13] = [
     "read",
     "code",
     "runs",
+    "keys",
 ];
 
 /// The keys a definition's `read` holds.
@@ -357,8 +361,8 @@ pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"]
 
 /// The keys a definition in the policy holds: a target's, and an
 /// integration's `release` and `tells`.
-const ADAPTER_KEYS: [&str; 15] = {
-    let mut all = [RELEASE; 15];
+const ADAPTER_KEYS: [&str; 16] = {
+    let mut all = [RELEASE; 16];
     all[DEFINITION_KEYS.len()] = TELLS;
     let mut at = 0;
     while at < DEFINITION_KEYS.len() {
@@ -368,7 +372,22 @@ const ADAPTER_KEYS: [&str; 15] = {
     all
 };
 
-const DEFINITION: Keys = Keys::of(&ADAPTER_KEYS);
+const DEFINITION: Keys = Keys {
+    read: &ADAPTER_KEYS,
+    refused: &DEFINITION_MAKING_KEYS,
+    renamed: &[],
+    not_yet: &[],
+    also: "",
+};
+/// What a definition says of the key of one variable. What makes the key is
+/// refused in words of its own ([`super::making`]).
+const DEFINITION_KEY: Keys = Keys {
+    read: &DEFINITION_KEY_KEYS,
+    refused: &DEFINITION_KEY_MAKING_KEYS,
+    renamed: &[],
+    not_yet: &[],
+    also: "",
+};
 const DEFINITION_TELLS: Keys = Keys::of(&["deployment"]);
 const DEFINITION_TELL: Keys = Keys::of(&TELL_KEYS);
 const DEFINITION_READ: Keys = Keys::of(&DEFINITION_READ_KEYS);
@@ -718,6 +737,9 @@ impl Walk {
                 &DEFINITION_SETTING,
                 table,
             );
+        });
+        each(table, "keys", |variable, table| {
+            self.judge(Some(&key_table(name, variable)), &DEFINITION_KEY, table);
         });
         for (key, keys) in [("read", &DEFINITION_READ), ("asking", &DEFINITION_ASKING)] {
             within(table, key, |table| {

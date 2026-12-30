@@ -503,12 +503,17 @@ use keys::{Keys, Unknown};
 pub use keys::{
     DEFINITION_ASKING_KEYS, DEFINITION_KEYS, DEFINITION_READ_KEYS, DEFINITION_SETTING_KEYS,
 };
+pub use making::{
+    key_table, key_tables, key_words, makes_nothing, KeyWords, Unread, DEFINITION_KEY_KEYS,
+    DEFINITION_KEY_MAKING_KEYS, DEFINITION_MAKING_KEYS, PAGES_PLACEHOLDER,
+};
 pub use site::{site_host, SITE_FORM};
 pub use tell::{no_variable_of_a_credential, HOST_VARIABLES, TIMBER_VARIABLES};
 
 mod declarations;
 mod integrations;
 mod keys;
+mod making;
 mod shown;
 mod site;
 mod tell;
@@ -2488,8 +2493,9 @@ const ADAPTERS_FORM: &str =
     "[adapters] is a table of tables, each the definition of the adapter it is named for";
 
 /// The repository's definitions of adapters, by name, each its table as
-/// written in its JSON form, judged in no part here: the target made from
-/// it reads it (timber-meets-each-system-through-an-adapter). None where
+/// written in its JSON form, judged here in what it says of keys alone, since
+/// it may make nothing ([`makes_nothing`]): the target made from it reads the
+/// rest (timber-meets-each-system-through-an-adapter). None where
 /// the file writes no `[adapters]`. An `[adapters]` that is no table, or
 /// an `[adapters.<name>]` that is no table, is the words that make the
 /// file unreadable, naming that table.
@@ -2506,9 +2512,10 @@ fn adapters_of(
         .iter()
         .map(|(name, definition)| {
             let table = format!("[adapters.{name}]");
-            if !definition.is_table() {
-                return Err(format!("{table} is no table, and {ADAPTERS_FORM}"));
-            }
+            let written = definition
+                .as_table()
+                .ok_or_else(|| format!("{table} is no table, and {ADAPTERS_FORM}"))?;
+            makes_nothing(name, written).map_err(|not| format!("{} {}", not.table, not.said))?;
             let json = json_of(definition, &|n| {
                 format!("{table} holds {n}, a number a definition cannot carry")
             })?;
