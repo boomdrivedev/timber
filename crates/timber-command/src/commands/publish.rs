@@ -628,6 +628,7 @@ mod tests {
             revision: Revision::new("4f2a9c1"),
             installations: vec![],
             channels: vec![],
+            publish: None,
             waits: vec![],
         }
     }

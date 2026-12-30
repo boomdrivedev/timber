@@ -15,8 +15,8 @@
 //! carried from the store left into the store bound
 //! ([`crate::moved`];
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
-//! The policy is the channels and the installations
-//! the landed revision declares, handed to the drive store as the landing's
+//! The policy is the channels, the installations and what starts a publish
+//! that the landed revision declares, handed to the drive store as the landing's
 //! policy before the declarations are read, whatever the publish then
 //! offers (timbers-records-are-events-of-its-store-for-each-drive); one
 //! that cannot be read or held is answered apart and stops no component,
@@ -582,6 +582,8 @@ pub(crate) fn published_index(
 /// none as a check of a move reads it
 /// (each-check-of-a-move-works-out-the-acceptance), and the channel's
 /// policy at the same revision (a-stores-gate-records-use-the-gates-words);
+/// with what the policy names to start the repository's publish
+/// (a-publish-names-what-runs-it-as-an-apply-does);
 /// handed to the drive store as the policy of that revision and its branch;
 /// the policy seam's or the drive store's answer where it cannot be read or
 /// held. It starts nothing the policy names
@@ -595,12 +597,14 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
+    let publish = asked.release(revision)?.publish;
     let policy = DeclaredPolicy::of(
         landed.branch().clone(),
         revision.clone(),
         &channels,
         &installations,
         &acceptance,
+        publish,
         |channel| asked.policy_for(revision, &Audience::Channel(channel.clone())),
     )?;
     seams.drive_store.record(&Record::Policy(policy.clone()))?;

@@ -1490,6 +1490,11 @@ indexes and envelopes as signed.
 - **WHEN** a drive store holding no policy records one declaring no installation and no channel
 - **THEN** the record answers held, and the policies are absent
 
+#### Scenario: What starts a publish recorded and read back
+
+- **WHEN** one policy is recorded for five revisions, whose `[publish]` is none, then `ci`, `kind` and `schedule` in turn, then none again
+- **THEN** the policies answer all five in that order, each with its binding as given or none
+
 #### Scenario: A policy recorded as last read
 
 - **WHEN** a policy is recorded and read back, the drive store is made unreachable, and the same policy is recorded again
@@ -2150,8 +2155,8 @@ revision not landed records none.
 
 #### Scenario: A landing's policy recorded
 
-- **WHEN** a world's policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }`, and the landed revision is published
-- **THEN** the fake drive store records the policy before the version's publish, naming the revision, `srv`, `beta` and what runs its apply, and the publish's answer names that policy
+- **WHEN** a world's policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }`, its `[publish]` names `{ kind = "timber/publish" }`, and the landed revision is published
+- **THEN** the fake drive store records the policy before the version's publish, naming the revision, `srv`, `beta`, what runs its apply and what starts a publish, and the publish's answer names that policy
 
 #### Scenario: A landing that touched no component
 
