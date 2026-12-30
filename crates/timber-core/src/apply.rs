@@ -858,6 +858,7 @@ fn converge(
     let already = current.as_ref() == Ok(index);
 
     let mut acted_at = judged.ask.at;
+    let every_move = || proof::every_move(&installation.channel, judged.chain);
 
     // 8: the version the move checked handed to the target, where it
     // runs it not already and holds the file of each output the settings
@@ -883,7 +884,8 @@ fn converge(
                 taken: taken.as_ref().map(Option::as_ref),
             },
         );
-        let verified = verified.clone().with_proof(proof);
+        let moves = every_move().map_err(at(Step::Apply))?;
+        let verified = verified.clone().with_proof(proof).with_moves(moves);
         told.carries(&verified);
         if let Some(asking) = asking {
             let runs = !matches!(current, Err(SeamError::Absent(_)));
@@ -896,10 +898,40 @@ fn converge(
             .map_err(at(Step::Apply))?;
     }
 
+    // Where it runs it already, a target that keeps the version's moves beside
+    // it is handed them and the proof once more, since the channel may have
+    // moved away and back with no apply between. It is no deploy: nobody is
+    // asked and no tool is told, and what stops it stands in the report's
+    // place.
+    let kept = if already {
+        target.keeps_moves(installation).and_then(|keeps| {
+            if !keeps {
+                return Ok(());
+            }
+            let held = gathered.index(index)?;
+            let proof = proof::gathered(
+                stored.store(),
+                (index, &held),
+                &installation.channel,
+                judged.chain,
+                proof::Since {
+                    runs: Some(index),
+                    taken: Ok(None),
+                },
+            );
+            let verified = verified.clone().with_proof(proof);
+            let verified = verified.with_moves(every_move()?);
+            seams.drive_store.let_go();
+            target.keep_moves(installation, &verified, &given)
+        })
+    } else {
+        Ok(())
+    };
+
     // 9: what the target reports the installation runs after, and the
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
-    let running = target.report(installation, &given);
+    let running = kept.and_then(|()| target.report(installation, &given));
     let mut recorded = None;
     let reported = reported(
         &Observed {

@@ -16,6 +16,7 @@ env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NO
 [adapters.github_release.settings]
 files = { type = "outputs", default = [] }
 draft = { type = "boolean", default = false }
+proof = { type = "boolean", default = false }
 
 [adapters.github_release.runs]
 tag = [
@@ -71,7 +72,7 @@ release = [
   "--repo",
   "github.com/{{repository}}",
   "--json",
-  "tagName,isDraft,isPrerelease,assets",
+  "tagName,isDraft,isImmutable,isPrerelease,assets",
 ]
 create = [
   "gh",

@@ -1,6 +1,7 @@
 //! The fake target: a target that is pushed to, answering desired with
 //! the head the core hands it; per installation, what it runs or that it
-//! cannot be read; whether it holds a marker of what it applied; and the
+//! cannot be read; whether it holds a marker of what it applied; whether it
+//! keeps its version's moves; and the
 //! settings keys it reads, which of them name outputs, the credentials it
 //! answers an installation names and what runs an installation gives them,
 //! as a test scripts it, and the names of the credentials it is handed, never a value (timber-keeps-no-credential). Beside it, the fake
@@ -24,6 +25,7 @@ pub enum TargetOp {
     Desired,
     Current,
     Apply,
+    KeepMoves,
     Report,
     Credentials,
     SettingsHanded,
@@ -39,6 +41,7 @@ pub const NO_MARKER: &str = "the fake target holds no marker of what it applied"
 /// target holds a marker, the settings keys it reads, those that name
 /// outputs and whether each is required, the credentials each installation
 /// names, what gives them where it runs one, the note of each one's report,
+/// whether the target keeps its version's moves,
 /// and the time an apply stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetState {
@@ -52,6 +55,7 @@ pub struct TargetState {
     fills: Vec<(AppliedBy, String, Value)>,
     notes: BTreeMap<InstallationName, String>,
     taken: BTreeMap<InstallationName, Digest>,
+    keeps_moves: bool,
     given_by: Vec<AppliedBy>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
@@ -83,6 +87,7 @@ impl FakeTarget {
                 fills: Vec::new(),
                 notes: BTreeMap::new(),
                 taken: BTreeMap::new(),
+                keeps_moves: false,
                 given_by: Vec::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
@@ -152,6 +157,11 @@ impl FakeTarget {
     /// payload has the digest `taken`.
     pub fn took(&self, installation: &InstallationName, taken: Digest) {
         self.state().taken.insert(installation.clone(), taken);
+    }
+
+    /// From now the target keeps its version's moves beside what it runs.
+    pub fn keeps_moves(&self) {
+        self.state().keeps_moves = true;
     }
 
     /// An apply from now converges at `when`, an RFC 3339 time.
@@ -338,6 +348,28 @@ impl Target for FakeTarget {
                 note: None,
             };
             s.running.insert(installation.name.clone(), running);
+            Ok(())
+        })
+    }
+
+    fn keeps_moves(&self, _: &Installation) -> SeamResult<bool> {
+        Ok(self.state().keeps_moves)
+    }
+
+    fn keep_moves(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        credentials: &Given,
+    ) -> SeamResult<()> {
+        let given = handed(
+            json!({ "installation": installation, "version": version }),
+            credentials,
+        );
+        let what = format!("the moves of what {} runs", installation.name);
+        self.ask(TargetOp::KeepMoves, given, what, |s, source| {
+            s.settings(installation, source)?;
+            s.hand(credentials);
             Ok(())
         })
     }

@@ -273,7 +273,7 @@ mod tests {
                 u.said.as_deref(),
                 Some(
                     "the table names token, which the github_release adapter does not read; the \
-                     github_release adapter reads draft, files and credential"
+                     github_release adapter reads draft, files, proof and credential"
                 ),
                 "{u:?}"
             ),

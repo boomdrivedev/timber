@@ -43,10 +43,7 @@ impl Written {
         match version.proof() {
             Some(Ok(proof)) => Written::of(proof, version, source),
             Some(Err(not)) => Err(unread(version, source, not.to_string())),
-            None => {
-                let said = "the version was handed over with none";
-                Err(unread(version, source, said.into()))
-            }
+            None => Err(unread(version, source, NONE.into())),
         }
     }
 
@@ -55,6 +52,31 @@ impl Written {
         &self.file
     }
 }
+
+/// The proof that `version` carries with every move of its channel in place
+/// of its own, for a reader who may have taken any earlier version; unreadable
+/// naming it where it was not read, and where the version carries no move.
+pub(crate) fn with_every_move(version: &Verified, source: &Source) -> SeamResult<Proof> {
+    let proof = match version.proof() {
+        Some(Ok(proof)) => proof.clone(),
+        Some(Err(not)) => return Err(unread(version, source, not.to_string())),
+        None => return Err(unread(version, source, NONE.into())),
+    };
+    if version.moves().is_empty() {
+        let said = "the version was handed over with no move of its channel";
+        return Err(unread(version, source, said.into()));
+    }
+    let moves = version.moves().to_vec();
+    Ok(Proof::new(
+        proof.indexes,
+        proof.manifests,
+        proof.claims,
+        moves,
+    ))
+}
+
+/// Why a version that carries no proof has none to write.
+const NONE: &str = "the version was handed over with none";
 
 fn unread(version: &Verified, source: &Source, said: String) -> SeamError {
     let what = format!("the proof of version {}", version.version());

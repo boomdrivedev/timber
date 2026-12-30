@@ -1117,7 +1117,7 @@ impl Code for Attaching {
         unreachable!("the test applies alone")
     }
 
-    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()> {
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<Option<String>> {
         let attachments = [LIST, SUM]
             .into_iter()
             .map(|name| Attachment::read(handed.source, &self.folder, name))
@@ -1125,12 +1125,9 @@ impl Code for Attaching {
         let at = GithubRelease::at(handed);
         let tag = applied.version.tag();
         let held = self.github.release(&at, tag)?.unwrap().assets;
-        GithubRelease::with_backend(Box::new(self.github.clone())).attach(
-            &at,
-            tag,
-            &held,
-            &attachments,
-        )
+        GithubRelease::with_backend(Box::new(self.github.clone()))
+            .attach(&at, tag, &held, &attachments)
+            .map(|()| None)
     }
 }
 
@@ -1254,6 +1251,387 @@ fn clashing_files_are_unreadable_naming_both_with_nothing_run() {
             );
         }
         assert_eq!(world.github.ran(), Vec::<&str>::new());
+    }
+}
+
+/// The table attaching the outputs `files` and the version's proof.
+fn proof_table(files: &[&str]) -> Value {
+    json!({ "credential": CREDENTIAL, "files": files, "proof": true })
+}
+
+/// `github`, whose release carries the binaries and the version's proof.
+fn proving() -> Installation {
+    installation("github", proof_table(&[LINUX, DARWIN]))
+}
+
+/// The folder of the site's cases of a proof, whose records and moves are real
+/// signed ones.
+fn case(file: &str) -> Vec<u8> {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../site/public/examples/version-proof/cases");
+    fs::read(cases.join(file)).unwrap()
+}
+
+fn proof_of(file: &str) -> timber_seams::Proof {
+    serde_json::from_slice(&case(file)).unwrap()
+}
+
+/// The kept release of `1.0.0` after the channel moved to it, to `1.1.0` and
+/// back, whose proof holds the three moves.
+const WAY_BACK: &str = "a-release-after-going-back.json";
+
+/// `verified` as an apply hands it over: with the proof of the case `file`, and
+/// with `moves`, every one of its channel. The code judges neither, so the
+/// case's version is another.
+fn with_moves(verified: Verified, file: &str, moves: &[Envelope]) -> Verified {
+    let proof = proof_of(file);
+    verified.with_proof(Ok(proof)).with_moves(moves.to_vec())
+}
+
+// Requirement: No file of the table takes the proof's name
+
+#[test]
+fn a_file_named_as_the_proof_is_unreadable_with_nothing_run() {
+    for asks in [true, false] {
+        let mut settings = table(&[LINUX, PROOF]);
+        settings["proof"] = json!(asks);
+        let github = installation("github", settings);
+        let world = World::new();
+        let verified = world.publish(Publishing {
+            files: vec![
+                ("file", LINUX, binary(LINUX, "0.31.0")),
+                ("file", PROOF, b"the output's own bytes".to_vec()),
+            ],
+            ..Publishing::of("0.31.0")
+        });
+        world.github.holds_tag(verified.tag(), REVISION);
+        for (what, said) in [
+            unreadable(world.target.current(&github, &given())),
+            unreadable(world.target.apply(&github, &verified, &given())),
+            unreadable(world.target.report(&github, &given())),
+        ] {
+            assert_eq!(what, "setting files of installation github of flume");
+            assert!(said.contains(&format!("files names {PROOF}")), "{said}");
+        }
+        assert_eq!(world.github.ran(), Vec::<&str>::new());
+    }
+}
+
+// Requirement: No release is made without a proof that can be read
+
+#[test]
+fn a_proof_that_cannot_be_read_makes_no_release() {
+    let world = World::new();
+    let verified = world.version("0.31.0");
+    let records = Source::new(Seam::Store, "registry");
+    let not = SeamError::unreadable(&records, "the records beside it", Some("503".into()));
+    let moves = proof_of(WAY_BACK).moves;
+    let unread = verified.clone().with_proof(Err(not)).with_moves(moves);
+    let (what, said) = unreadable(world.target.apply(&proving(), &unread, &given()));
+    assert_eq!(what, "the proof of version 0.31.0");
+    assert!(said.contains("503"), "{said}");
+    // So does a version handed over with no move of its channel.
+    let (what, said) = unreadable(world.target.apply(&proving(), &verified, &given()));
+    assert_eq!(what, "the proof of version 0.31.0");
+    assert!(said.contains("no move"), "{said}");
+    assert_eq!(world.github.ran(), Vec::<&str>::new());
+}
+
+/// The release of a version that its channel came back to holds the very file
+/// that the site keeps as a case, which a reader made from the guide's words
+/// alone checks.
+#[test]
+fn the_released_proof_is_the_published_cases() {
+    let world = World::new();
+    let moves = proof_of(WAY_BACK).moves;
+    let verified = with_moves(world.version("1.0.0"), "going-back.json", &moves);
+    world.target.apply(&proving(), &verified, &given()).unwrap();
+    let held = world.github.uploaded("v1.0.0", PROOF).unwrap();
+    assert!(held == case(WAY_BACK), "the asset is not the kept case");
+}
+
+mod proofs {
+    //! Requirements: The table turns the release's proof on; A release's
+    //! proof holds every move of its channel; Each later apply writes the
+    //! release's proof again; An immutable release keeps the proof that it
+    //! has; A draft table's apply leaves the release as a person left it.
+
+    use timber_seams::{Address, Branch, Proof};
+    use timber_verify::profiles::signer::workflow::Root;
+    use timber_verify::proof::{check, Anchors, Answer, Checked, Given as Policy, Taken};
+
+    use super::*;
+
+    /// The moves of the way back: to `1.0.0`, to `1.1.0`, and to `1.0.0`.
+    fn moves() -> Vec<Envelope> {
+        let moves = proof_of(WAY_BACK).moves;
+        assert_eq!(moves.len(), 3);
+        moves
+    }
+
+    /// Version `1.0.0` after the first `n` moves.
+    fn first(world: &World, n: usize) -> Verified {
+        with_moves(world.version("1.0.0"), "one-file.json", &moves()[..n])
+    }
+
+    /// The proof that `tag`'s release holds, as an apply uploaded it.
+    fn held(world: &World, tag: &str) -> Proof {
+        let bytes = world.github.uploaded(tag, PROOF).expect("a proof");
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    fn assets(world: &World, tag: &str) -> Vec<String> {
+        let release = world.github.release_of(tag).unwrap();
+        release.assets.into_keys().collect()
+    }
+
+    /// The assets of each upload that ran, in order.
+    fn uploads(world: &World) -> Vec<Vec<String>> {
+        let asked = world.github.asked().into_iter();
+        asked
+            .filter_map(|asked| match asked {
+                Asked::Upload { assets, .. } => Some(assets),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What the report of `installation` says beside the version that runs.
+    fn note(world: &World, installation: &Installation) -> Option<String> {
+        world.target.report(installation, &given()).unwrap().note
+    }
+
+    /// `proof` as a reader checks it who last took the move `taken`, by the
+    /// policy that the site keeps beside its cases.
+    fn read(proof: &Proof, taken: &Digest) -> SeamResult<Checked> {
+        let policy = Policy::read("policy.toml", case("policy.toml"), &|path| {
+            Ok(Some(case(path)))
+        })?;
+        let anchors = Anchors {
+            policy: &policy,
+            repository: &Address::parse("https://github.com/acme/shop").unwrap(),
+            component: &ComponentName::new("shop"),
+            channel: &ChannelName::new("beta"),
+            branch: &Branch::new("main"),
+            taken: Taken::Move(taken),
+            files: &[],
+        };
+        // A day after the last move.
+        check(proof, &anchors, &Root::public_good(), 1_798_329_600)
+    }
+
+    #[test]
+    fn a_projects_release_holds_its_files_and_its_proof() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let table = installation("github", proof_table(&[LINUX]));
+        world.target.apply(&table, &verified, &given()).unwrap();
+        assert_eq!(
+            assets(&world, "v1.0.0"),
+            [LINUX, &checksum_name(LINUX), PROOF]
+        );
+        let proof = held(&world, "v1.0.0");
+        assert_eq!(proof.indexes, proof_of("one-file.json").indexes);
+        assert_eq!(proof.indexes.len(), 1);
+        assert_eq!(note(&world, &table), None);
+    }
+
+    #[test]
+    fn a_table_that_does_not_ask_uploads_none_and_leaves_the_one_there() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let before = Held::of("v1.0.0", "", false).with(PROOF, b"from before");
+        world.github.holds_release("v1.0.0", before.clone());
+        assert!(!world.target.keeps_moves(&github()).unwrap());
+        world.target.apply(&github(), &verified, &given()).unwrap();
+        assert!(!uploads(&world).concat().contains(&PROOF.to_string()));
+        let after = world.github.release_of("v1.0.0").unwrap();
+        assert_eq!(after.assets[PROOF], before.assets[PROOF]);
+    }
+
+    #[test]
+    fn a_release_of_notes_alone_holds_the_proof_alone() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let table = installation("github", proof_table(&[]));
+        world.target.apply(&table, &verified, &given()).unwrap();
+        assert_eq!(assets(&world, "v1.0.0"), [PROOF]);
+    }
+
+    /// Every move that the version was handed over with, and not those alone
+    /// that the proof for a deploy tool begins with.
+    #[test]
+    fn a_release_after_others_holds_every_move() {
+        let world = World::new();
+        let verified = with_moves(world.version("1.0.0"), "going-back.json", &moves());
+        assert_eq!(verified.proof().unwrap().unwrap().moves.len(), 2);
+        world.target.apply(&proving(), &verified, &given()).unwrap();
+        assert_eq!(held(&world, "v1.0.0").moves, moves());
+    }
+
+    #[test]
+    fn the_same_move_applied_again_uploads_nothing() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        world.target.apply(&proving(), &verified, &given()).unwrap();
+        world.target.apply(&proving(), &verified, &given()).unwrap();
+        world
+            .target
+            .keep_moves(&proving(), &verified, &given())
+            .unwrap();
+        assert_eq!(uploads(&world).len(), 1);
+    }
+
+    /// The version runs, and its table asks for the proof since.
+    #[test]
+    fn a_release_made_before_takes_the_proof_alone() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let mut before = carrying(Held::of("v1.0.0", "edited by hand", false), "1.0.0");
+        before.title = "Version 1.0.0".into();
+        world.github.holds_release("v1.0.0", before.clone());
+        world.github.marks_latest("v0.9.0");
+        assert!(world.target.keeps_moves(&proving()).unwrap());
+        world
+            .target
+            .keep_moves(&proving(), &verified, &given())
+            .unwrap();
+        assert_eq!(world.github.ran(), ["tag", "release", "upload"]);
+        assert_eq!(uploads(&world), [[PROOF]]);
+        let mut after = world.github.release_of("v1.0.0").unwrap();
+        after.assets.remove(PROOF);
+        assert_eq!(after, before);
+        assert_eq!(world.github.latest_tag().as_deref(), Some("v0.9.0"));
+    }
+
+    #[test]
+    fn an_upload_that_stopped_half_way_is_finished() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        world.target.apply(&proving(), &verified, &given()).unwrap();
+        // The draft with one file, and the proof's upload not finished.
+        let mut stopped = world.github.release_of("v1.0.0").unwrap();
+        stopped.draft = true;
+        for name in [DARWIN.to_string(), checksum_name(DARWIN)] {
+            stopped.assets.remove(&name);
+        }
+        stopped.assets.get_mut(PROOF).unwrap().state = "starter".into();
+        world.github.holds_release("v1.0.0", stopped);
+        world.target.apply(&proving(), &verified, &given()).unwrap();
+        let last = uploads(&world).pop().unwrap();
+        assert_eq!(last, [DARWIN, &checksum_name(DARWIN), PROOF]);
+        assert!(world.github.published("v1.0.0"));
+    }
+
+    /// The version that runs has a release that GitHub locked before its table
+    /// asked for a proof.
+    #[test]
+    fn an_immutable_release_with_no_proof_is_said_to_have_none() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let release = carrying(Held::of("v1.0.0", "", false), "1.0.0").locked();
+        world.github.holds_release("v1.0.0", release);
+        world.github.marks_latest("v1.0.0");
+        world
+            .target
+            .keep_moves(&proving(), &verified, &given())
+            .unwrap();
+        assert_eq!(uploads(&world), Vec::<Vec<String>>::new());
+        let said = note(&world, &proving()).unwrap();
+        assert!(
+            said.contains("v1.0.0") && said.contains("immutable"),
+            "{said}"
+        );
+        assert!(said.contains(&format!("has no {PROOF}")), "{said}");
+    }
+
+    /// Of an Action's release that a person published, an apply writes the
+    /// proof and `v1` alone.
+    #[test]
+    fn an_actions_release_a_person_published_takes_the_proof_alone() {
+        let world = World::new();
+        let verified = with_moves(world.version_at("1.4.0"), "one-file.json", &moves());
+        // It lacks the files too, which stay the person's to add.
+        let mut theirs = Held::of("v1.4.0", "a text of their own", false);
+        theirs.title = "Version 1.4.0".into();
+        world.github.holds_release("v1.4.0", theirs.clone());
+        let mut settings = draft_table(&[LINUX, DARWIN]);
+        settings["proof"] = json!(true);
+        let action = installation("action", settings);
+        world.target.apply(&action, &verified, &given()).unwrap();
+        assert_eq!(
+            world.github.ran(),
+            ["tag", "release", "upload", "reference", "set"]
+        );
+        assert_eq!(uploads(&world), [[PROOF]]);
+        assert_eq!(world.github.major("v1"), Some(commit("1.4.0")));
+        let mut after = world.github.release_of("v1.4.0").unwrap();
+        after.assets.remove(PROOF);
+        assert_eq!(after, theirs);
+        assert_eq!(world.github.latest_tag(), None);
+    }
+
+    /// Version `1.0.0` applied at the first move, `1.1.0` at the second, and
+    /// `1.0.0` again at the third, its release locked at its publish where
+    /// `locked`.
+    fn went_back(world: &World, locked: bool) {
+        let apply = |verified: &Verified| {
+            world.target.apply(&proving(), verified, &given()).unwrap();
+        };
+        let [first, second] = ["1.0.0", "1.1.0"].map(|version| world.version_at(version));
+        let moves = moves();
+        apply(&with_moves(first.clone(), "one-file.json", &moves[..1]));
+        if locked {
+            world.github.locks("v1.0.0");
+        }
+        apply(&with_moves(second, "applied-again.json", &moves[..2]));
+        apply(&with_moves(first, "one-file.json", &moves));
+    }
+
+    /// The reader last took `1.1.0`, and the release of `1.0.0` holds the move
+    /// to it and the one back, which is not refused: a person's key made it, so
+    /// the case's policy leaves it not checked.
+    #[test]
+    fn a_way_back_is_taken_from_a_release_that_takes_files() {
+        let world = World::new();
+        went_back(&world, false);
+        let to_second = moves()[1].payload_digest();
+        let proof = held(&world, "v1.0.0");
+        let checked = read(&proof, &to_second).unwrap();
+        let answer = &checked.last.answer;
+        assert!(matches!(answer, Answer::NotChecked { .. }), "{answer:?}");
+        assert_eq!(proof.moves, moves());
+        assert_eq!(note(&world, &proving()), None);
+        assert_eq!(world.github.latest_tag().as_deref(), Some("v1.0.0"));
+    }
+
+    /// The release keeps the file of the first move, so the same reader is
+    /// refused, and the apply says why.
+    #[test]
+    fn a_way_back_is_refused_from_a_release_that_takes_none() {
+        let world = World::new();
+        went_back(&world, true);
+        let to_second = moves()[1].payload_digest();
+        let proof = held(&world, "v1.0.0");
+        assert_eq!(proof.moves, moves()[..1]);
+        match read(&proof, &to_second) {
+            Err(SeamError::Refused(_)) => {}
+            Ok(checked) => assert!(
+                matches!(checked.last.answer, Answer::Refused { .. }),
+                "{checked:?}"
+            ),
+            Err(other) => panic!("{other}"),
+        }
+        let said = note(&world, &proving()).unwrap();
+        assert!(
+            said.contains("v1.0.0") && said.contains("immutable"),
+            "{said}"
+        );
+        assert!(
+            said.contains("ends before the channel's last move"),
+            "{said}"
+        );
+        assert_eq!(world.github.latest_tag().as_deref(), Some("v1.0.0"));
     }
 }
 
@@ -1414,9 +1792,13 @@ mod draft_applies {
             assert!(world.github.published("v1.4.0"), "{latest}: {release:?}");
             assert!(!release.prerelease, "{latest}: {release:?}");
             assert_eq!(world.github.latest_tag().as_deref(), Some(latest));
-            assert_eq!(release.title, "v1.4.0", "{latest}");
-            assert_eq!(release.notes, notes("1.4.0"), "{latest}");
-            assert!(!world.github.ran().contains(&"publish"), "{latest}");
+            assert_eq!(release.title, "Version 1.4.0", "{latest}");
+            assert_eq!(release.notes, "edited by hand", "{latest}");
+            assert_eq!(
+                world.github.ran(),
+                ["tag", "release", "reference", "set"],
+                "{latest}"
+            );
         }
     }
 
@@ -1783,18 +2165,22 @@ proptest! {
     /// named, none among them for a release of notes alone, reads against
     /// timber's own definition as each name was written, so the release
     /// carries each asset under its output's name and an apply finds it
-    /// held again; its `draft` reads as written, and false where it is
-    /// not; and its credential stands in `GH_TOKEN`
+    /// held again; its `draft` and its `proof` read as written, and false
+    /// where they are not; and its credential stands in `GH_TOKEN`
     /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
     #[test]
-    fn a_table_reads_as_its_credential_files_and_draft_were_written(
+    fn a_table_reads_as_its_credential_files_draft_and_proof_were_written(
         credential in "[A-Za-z_][A-Za-z0-9_]{0,24}",
         files in kept_names(),
         draft in proptest::option::of(any::<bool>()),
+        proof in proptest::option::of(any::<bool>()),
     ) {
         let mut settings = json!({ "credential": credential, "files": files });
         if let Some(draft) = draft {
             settings["draft"] = json!(draft);
+        }
+        if let Some(proof) = proof {
+            settings["proof"] = json!(proof);
         }
         prop_assert_eq!(
             Table::read(&own(), &installation("github", settings), &source()),
@@ -1805,6 +2191,7 @@ proptest! {
                         Typed::Outputs(files.iter().map(|a| OutputName::new(a.as_str())).collect()),
                     ),
                     ("draft".to_string(), Typed::Boolean(draft.unwrap_or(false))),
+                    ("proof".to_string(), Typed::Boolean(proof.unwrap_or(false))),
                 ]),
                 credentials: BTreeMap::from([(
                     "GH_TOKEN".to_string(),

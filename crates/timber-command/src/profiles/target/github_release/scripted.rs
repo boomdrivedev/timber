@@ -5,7 +5,8 @@
 //! ref with its own object id and the commit it names, its releases with
 //! their assets and digests, and which release is latest, in memory. It
 //! moves a ref only from the object a move names, as GitHub's `updateRefs`
-//! does. Any operation fails with words a test gives, and every
+//! does. An immutable release takes no asset, as GitHub refuses one.
+//! Any operation fails with words a test gives, and every
 //! operation whose runs the adapter hands a token a test names fails with
 //! that token's words; every operation asked is recorded in order, with
 //! the token the operation hands its runs in `GH_TOKEN`. A write's notes
@@ -82,6 +83,7 @@ impl Asked {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Held {
     pub draft: bool,
+    pub immutable: bool,
     pub prerelease: bool,
     pub title: String,
     pub notes: String,
@@ -95,6 +97,7 @@ impl Held {
     pub fn of(tag: &str, notes: &str, draft: bool) -> Held {
         Held {
             draft,
+            immutable: false,
             prerelease: false,
             title: tag.into(),
             notes: notes.into(),
@@ -106,6 +109,12 @@ impl Held {
     /// The release as GitHub says it was last updated at `at`.
     pub fn updated(mut self, at: &str) -> Held {
         self.updated_at = Some(at.into());
+        self
+    }
+
+    /// The release as GitHub locks it at its publish.
+    pub fn locked(mut self) -> Held {
+        self.immutable = true;
         self
     }
 
@@ -147,6 +156,8 @@ struct State {
     moves: BTreeMap<String, Revision>,
     releases: BTreeMap<String, Held>,
     latest: Option<String>,
+    /// The bytes of each asset uploaded, by their digest.
+    bytes: BTreeMap<Digest, Vec<u8>>,
     fails: BTreeMap<&'static str, String>,
     refused: BTreeMap<String, String>,
     asked: Vec<(Asked, String)>,
@@ -222,6 +233,20 @@ impl Scripted {
     /// `tag`'s release as GitHub holds it, where it holds one.
     pub fn release_of(&self, tag: &str) -> Option<Held> {
         self.state.borrow().releases.get(tag).cloned()
+    }
+
+    /// The bytes that an apply uploaded as the asset `name` of `tag`'s
+    /// release, where it holds such an asset.
+    pub fn uploaded(&self, tag: &str, name: &str) -> Option<Vec<u8>> {
+        let digest = self.release_of(tag)?.assets.get(name)?.digest.clone()?;
+        self.state.borrow().bytes.get(&digest).cloned()
+    }
+
+    /// GitHub locks `tag`'s release, as it does a publish where the
+    /// repository asks for immutable releases.
+    pub fn locks(&self, tag: &str) {
+        let held = self.release_of(tag).expect("a release to lock");
+        self.holds_release(tag, held.locked());
     }
 
     /// The tag of the release GitHub marks latest, where it marks one.
@@ -310,6 +335,8 @@ impl Backend for Scripted {
     fn release(&self, at: &At<'_>, tag: &str) -> SeamResult<Option<Release>> {
         self.ask(Asked::Release(tag.into()), at)?;
         Ok(self.release_of(tag).map(|held| Release {
+            draft: held.draft,
+            immutable: held.immutable,
             assets: held.assets.into_values().collect(),
         }))
     }
@@ -345,16 +372,31 @@ impl Backend for Scripted {
         };
         self.ask(asked, at)?;
         let mut state = self.state.borrow_mut();
-        let Some(release) = state.releases.get_mut(tag) else {
+        let State {
+            releases,
+            bytes: kept,
+            ..
+        } = &mut *state;
+        let Some(release) = releases.get_mut(tag) else {
             return Err(self.not_found(tag));
         };
+        if release.immutable {
+            return Err(SeamError::unreadable(
+                &self.source,
+                format!("gh upload in github.com/{}", at.repository),
+                Some("HTTP 422: Cannot upload assets to an immutable release.".into()),
+            ));
+        }
         for file in files {
+            let bytes = fs::read(file).unwrap();
+            let digest = Digest::of(&bytes);
             let held = Asset {
                 name: name(file),
                 state: "uploaded".into(),
-                digest: Some(Digest::of(&fs::read(file).unwrap())),
+                digest: Some(digest.clone()),
             };
             release.assets.insert(name(file), held);
+            kept.insert(digest, bytes);
         }
         Ok(())
     }
