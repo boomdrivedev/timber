@@ -4,7 +4,7 @@
 use timber_seams::{SeamError, Source};
 
 use super::fakes::{address, github, installation, kind, World, NAME, SIGN_IN};
-use super::{set_up, DriveVariable, SetUp, Systems};
+use super::{code, document, set_up, text, DriveVariable, SetUp, Systems};
 use crate::profiles::setup::DRIVE_VARIABLE;
 
 const KEY: &str = "CLOUDFLARE_API";
@@ -173,6 +173,7 @@ fn a_repository_of_no_name_refuses_each_installation_that_needs_one() {
             forge: Err(why.clone()),
             local: Err(why.clone()),
             prompt: None,
+            makes: world.makes(),
         },
         &timber_core::SetupInstallations {
             branch: timber_seams::Branch::new("main"),
@@ -186,6 +187,62 @@ fn a_repository_of_no_name_refuses_each_installation_that_needs_one() {
     assert_eq!(made.installations[0].not, [why]);
     assert!(made.installations[1].not.is_empty());
     assert_eq!(world.take(), none());
+}
+
+/// `docs/live`, which a kind runs and which has all it needs, with GitHub's
+/// places unread.
+fn unread() -> SetUp {
+    let at = address("docs-live");
+    let world = World::new()
+        .holding(&at, &[KEY])
+        .on_host("docs/live", &at)
+        .refusing(
+            "read places",
+            "gh is signed in nowhere:\n  run gh auth login",
+        );
+    let made = world.sets_up(
+        vec![installation("docs/live", kind(), &[KEY])],
+        "local",
+        false,
+    );
+    assert_eq!(world.writes(), none());
+    made
+}
+
+// Requirement: GitHub unread stops no setup that needs nothing of it
+
+#[test]
+fn github_unread_is_one_line_and_no_exit_code_where_no_installation_runs_there() {
+    let made = unread();
+    assert_eq!(made.removed, Ok(vec![]));
+    let mut out = Vec::new();
+    text(&mut out, &Ok(made.clone())).unwrap();
+    let printed = String::from_utf8(out).unwrap();
+    let lines: Vec<&str> = printed.lines().filter(|l| l.contains("GitHub")).collect();
+    let [line] = lines.as_slice() else {
+        panic!("{printed}")
+    };
+    assert!(
+        line.starts_with("GitHub was not read for a place to remove"),
+        "{line}"
+    );
+    assert!(
+        line.contains("signed in nowhere: run gh auth login"),
+        "{line}"
+    );
+    let document = document(&Ok(made.clone()));
+    assert_eq!(document["value"]["warnings"], serde_json::json!([line]));
+    assert_eq!(document["value"]["not"], serde_json::json!([]));
+    assert_eq!(code(&Ok(made)), crate::render::OK);
+}
+
+#[test]
+fn github_unread_counts_where_an_installation_runs_there() {
+    let world = ready().refusing("read places", "gh is signed in nowhere");
+    let made = sets_up(&world, "local");
+    assert_eq!(made.unlooked, None);
+    assert!(made.removed.is_err());
+    assert_ne!(code(&Ok(made)), crate::render::OK);
 }
 
 /// A policy that cannot be read is the whole answer, over the binding's

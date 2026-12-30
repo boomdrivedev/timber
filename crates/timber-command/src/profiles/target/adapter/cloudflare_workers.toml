@@ -102,6 +102,64 @@ console.log(wrangler("versions", "deploy", `${id}@100%`, "--message", `converged
   ],
 ]
 
+# How `timber init` makes the installation's key: a token that the account
+# owns, with the one permission that a deploy of static files needs, by
+# Cloudflare's own `cf` under a profile of timber's. Each run there sees no
+# variable that `drop` names, so none uses a token or a profile of the
+# person's.
+
+[adapters.cloudflare_workers.programs]
+cf = { version = "1.4.0", installer = "npm" }
+
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN]
+provider = "Cloudflare"
+rights = "Workers Scripts Write, on one account"
+page = "https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name={{key_name}}"
+consent = "browser"
+env = { CLOUDFLARE_ACCOUNT_ID = "{{account}}" }
+
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.session]
+open = [
+  [
+    "cf",
+    "auth",
+    "create",
+    "{{session}}",
+    "--scopes",
+    "account:read",
+    "account_api_tokens:create",
+    "workers-scripts.write",
+  ],
+]
+close = [["cf", "auth", "delete", "{{session}}"]]
+
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.accounts]
+run = [["cf", "accounts", "list", "--profile", "{{session}}"]]
+id = "/id"
+name = "/name"
+
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.create]
+# e086da7e2179491d91ee5f35b3ca210a is "Workers Scripts Write".
+run = [
+  [
+    "cf",
+    "accounts",
+    "tokens",
+    "create",
+    "--profile",
+    "{{session}}",
+    "--name",
+    "{{key_name}}",
+    "--policies",
+    '[{"effect":"allow","permission_groups":[{"id":"e086da7e2179491d91ee5f35b3ca210a"}],"resources":{"com.cloudflare.api.account.{{account}}":"*"}}]',
+  ],
+]
+value = "/value"
+
+# It proves that the key is known and reaches the account's scripts, and no more.
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.try]
+run = [["cf", "workers", "scripts", "search"]]
+
 [adapters.cloudflare_workers.settings]
 folder = { default = "." }
 archive = { type = "output", default = "{{component}}.tar.gz" }

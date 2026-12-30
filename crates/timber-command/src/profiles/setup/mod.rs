@@ -8,6 +8,7 @@
 //! | [`github`] | [`Forge`] | GitHub's `gh`: the repository's places, variables and secrets |
 //! | [`host`] | [`Local`] | weir's store on this host |
 //! | [`kept`] | `KeptAddresses` | the address kept where an apply runs |
+//! | [`making`] | [`making::Maker`] | a provider's programs, by a definition that timber ships |
 //!
 //! [`unseen`] keeps the terminal from showing what is typed while the setup
 //! runs, and reaches no other system.
@@ -25,6 +26,7 @@
 pub mod github;
 pub mod host;
 pub mod kept;
+pub mod making;
 pub mod secretspec;
 pub mod unseen;
 

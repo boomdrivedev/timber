@@ -91,6 +91,7 @@ mod tests {
         at_terminal(|| {
             assert!(asks_hidden(&[]));
             assert!(!asks_hidden(&["--json"]));
+            assert!(!asks_hidden(&["--sign-in-stdin", "site/live"]));
             assert!(!asks_hidden(&["--key", "id_ed25519_sk"]));
             assert!(!asks_hidden(&["actions"]));
         });

@@ -887,9 +887,71 @@ fn a_hosts_adapter_is_bound_by_its_name() {
             "fly",
             "github_release",
             "jira_version",
-            "nix_cache"
+            "nix_cache",
+            "onepassword"
         ]
     );
+}
+
+// Requirement: Only timber's own definition makes a thing
+
+/// A host's file that defines `fly`, with `more` after its apply.
+fn making(more: &str) -> (String, SeamResult<Bindings>) {
+    let host = Host::new();
+    host.write(&format!(
+        "[landing]\nbranch = {{}}\n\n[adapters.fly]\napply = [[\"flyctl\", \"deploy\"]]\n{more}"
+    ));
+    (host.file().display().to_string(), host.read())
+}
+
+/// What a host says of a key's rights, in each of its three words.
+const FLY_KEY: &str = "[adapters.fly.keys.FLY_API_TOKEN]\nprovider = \"Fly.io\"\n\
+                       rights = \"Deploy, on one app\"\n\
+                       page = \"https://fly.io/dashboard/personal/tokens\"\n";
+
+#[test]
+fn making_words_of_a_hosts_key_are_read() {
+    let (_, read) = making(FLY_KEY);
+    let read = read.unwrap();
+    let key = &read.adapters[0].making.keys["FLY_API_TOKEN"];
+    assert_eq!(key.words.provider, "Fly.io");
+    assert_eq!(key.words.rights, "Deploy, on one app");
+    let page = key.words.page.as_deref();
+    assert_eq!(page, Some("https://fly.io/dashboard/personal/tokens"));
+    assert!(key.makes.is_none() && key.tries.is_none());
+}
+
+#[test]
+fn making_a_thing_is_refused_in_a_hosts_file() {
+    let table = "[adapters.fly.keys.FLY_API_TOKEN]";
+    let mut cases = vec![
+        (
+            "[adapters.fly.place]\nnoun = \"app\"\n".to_string(),
+            "[adapters.fly]",
+            "place",
+        ),
+        (
+            "[adapters.fly.programs]\nflyctl = { version = \"1.*\" }\n".to_string(),
+            "[adapters.fly]",
+            "programs",
+        ),
+    ];
+    for key in ["consent", "env", "session", "accounts", "create", "try"] {
+        cases.push((format!("{FLY_KEY}{key} = {{}}\n"), table, key));
+    }
+    for (more, table, key) in cases {
+        let (file, read) = making(&more);
+        let Err(SeamError::Unreadable(not)) = read else {
+            panic!("{more} read");
+        };
+        let said = not.said.unwrap();
+        for words in [
+            format!("{table} in {file} names {key},"),
+            "only a definition that timber ships makes a place, a key or a sign-in".into(),
+        ] {
+            assert!(said.contains(&words), "{words} is not in: {said}");
+        }
+    }
 }
 
 // Requirement: Apply binds the host's signer to sign its report

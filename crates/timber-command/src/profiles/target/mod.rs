@@ -13,8 +13,9 @@
 //! in code, `clan`, `dash0` and `jira_version`, are adapters of timber's own by their
 //! names, and [`adapter`] holds the target over a definition in TOML,
 //! timber's own, the host's or the repository's, and the maker of targets
-//! from the repository's. timber ships four definitions, `alchemy`,
-//! `cloudflare_workers`, `github_release` and `nix_cache`; the definition
+//! from the repository's. timber ships five definitions, `alchemy`,
+//! `cloudflare_workers`, `github_release`, `nix_cache` and `onepassword`, by
+//! which `timber init` makes a place for keys and nothing deploys; the definition
 //! of `github_release` names timber's code for its reads,
 //! [`github_release`], and each run of `gh` by its role.
 
@@ -90,7 +91,7 @@ pub(crate) fn one_store<S: Store + Clone + 'static>(store: S) -> Reaching {
 /// those the core read (timber-keeps-no-credential).
 ///
 /// Beside them, each definition timber ships, `alchemy`,
-/// `cloudflare_workers`, `github_release` and `nix_cache`, read through
+/// `cloudflare_workers`, `github_release`, `nix_cache` and `onepassword`, read through
 /// the one reader of definitions, and then each of `adapters`, the
 /// host's, read from its bindings file, each an [`Adapter`] in `checkout`
 /// and `repository` over what `reaching` binds for it: a definition of the host's
@@ -131,6 +132,7 @@ const SHIPPED: &[(&str, &str)] = &[
         adapter::github_release::DEFINITION,
     ),
     (adapter::nix_cache::NAME, adapter::nix_cache::DEFINITION),
+    (adapter::onepassword::NAME, adapter::onepassword::DEFINITION),
 ];
 
 /// Each definition timber ships, read through the one reader with the
@@ -156,7 +158,7 @@ pub fn read_shipped(name: &str, text: &str) -> SeamResult<Definition> {
         .and_then(|a| a.get(name))
         .and_then(toml::Value::as_table)
         .ok_or_else(|| unreadable(format!("it holds no [adapters.{name}]")))?;
-    adapter::definition::read(table, name, &origin).map_err(unreadable)
+    adapter::definition::read_own(table, name, &origin).map_err(unreadable)
 }
 
 /// The three target profiles timber holds in code, by their names.
@@ -400,7 +402,8 @@ mod tests {
                 "dash0",
                 "github_release",
                 "jira_version",
-                "nix_cache"
+                "nix_cache",
+                "onepassword"
             ]
         );
         match bound[&TargetProfile::new("dash0")]

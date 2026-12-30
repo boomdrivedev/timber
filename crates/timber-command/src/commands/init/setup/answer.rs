@@ -4,6 +4,7 @@
 use timber_seams::{Seam, SeamError, Source};
 
 use super::fakes::{address, github, installation, kind, World, FINGERPRINT, NAME, SIGN_IN, VALUE};
+use super::plan::{By, Made, Target};
 use super::{code, document, text, SetUp};
 use crate::profiles::setup::MARK_VARIABLE;
 use crate::render;
@@ -22,8 +23,9 @@ fn three() -> (World, SetUp) {
         .place("site-preview", &[(MARK_VARIABLE, "site/preview")], &[])
         .holding(&docs, &["DASH0"])
         .on_host("docs/live", &docs)
+        .deploying("control-plane/production", "WORKOS_API_KEY", By::Repository)
         .giving(&[Some(VALUE), None, Some(SIGN_IN)]);
-    let made = world.sets_up(
+    let mut made = world.sets_up(
         vec![
             installation("control-plane/staging", github(), &KEYS),
             installation("control-plane/production", github(), &KEYS),
@@ -32,6 +34,16 @@ fn three() -> (World, SetUp) {
         "d1",
         true,
     );
+    // No definition takes the store of these three, so what one made is put
+    // here by hand.
+    made.made.push(Made {
+        what: "place",
+        name: "docs-live".into(),
+        words: "the strongbox docs-live".into(),
+        provider: "Coffer".into(),
+        account: Some("acme.coffer.example".into()),
+        installation: "docs/live".into(),
+    });
     (world, made)
 }
 
@@ -83,6 +95,96 @@ fn a_refused_put_prints_githubs_words_and_the_sign_in_as_missing() {
     ] {
         assert!(printed.lines().any(|l| l == line), "{printed}");
     }
+}
+
+// Requirement: An ask says what a key must be allowed and where it comes from
+
+/// The page of the key that these tests' provider makes, its name filled in.
+const PAGE: &str =
+    "https://keys.skyline.example/new?name=timber%20acme%2Fshop%20site%2Flive%20CLOUDFLARE_API";
+
+/// `site/live` lacking its key, whose target's definition `by` wrote, set up
+/// with a person there who cancels each ask, or with none: what was shown,
+/// printed and answered.
+fn lacking(world: World, attended: bool) -> (String, String, serde_json::Value) {
+    let at = address("site-live");
+    let world = world.empty(&at).on_host("site/live", &at).giving(&[None]);
+    let installations = vec![installation("site/live", kind(), &["CLOUDFLARE_API"])];
+    // No stand-in is there for a browser or for any program, and a unit test
+    // that starts one panics.
+    let made = world.sets_up(installations, "local", attended);
+    let shown = world.shown.borrow().join("\n");
+    let mut answered = document(&Ok(made.clone()));
+    let needs = answered["value"]["installations"][0]["needs"].take();
+    (shown, printed(made), needs)
+}
+
+#[test]
+fn ask_names_the_provider_the_rights_and_the_page_whole_with_its_host() {
+    let world = || World::new().deploying("site/live", "CLOUDFLARE_API", By::Timber);
+    let (shown, printed, needs) = lacking(world(), true);
+    let line = format!(
+        "CLOUDFLARE_API for site/live: a key of Skyline's, which must be allowed: Sites Write, on one account; make one on keys.skyline.example: {PAGE}"
+    );
+    assert!(shown.lines().any(|l| l == line), "{shown}");
+    assert!(printed.contains(PAGE), "{printed}");
+    assert_eq!(
+        needs,
+        serde_json::json!([{
+            "key": "CLOUDFLARE_API",
+            "target": "skyline",
+            "provider": "Skyline",
+            "rights": "Sites Write, on one account",
+            "page": PAGE,
+            "host": "keys.skyline.example",
+            "page_named_by": null,
+        }])
+    );
+    let (shown, printed, unattended) = lacking(world(), false);
+    assert_eq!((shown.as_str(), unattended), ("", needs));
+    assert!(printed.contains(PAGE), "{printed}");
+}
+
+// Requirement: A page is shown whole and never opened
+
+#[test]
+fn ask_says_whose_definition_names_the_page() {
+    for (by, whose, named) in [
+        (By::Host, "this host's definition of skyline", "host"),
+        (
+            By::Repository,
+            "the repository's definition of skyline",
+            "repository",
+        ),
+    ] {
+        let world = World::new().deploying("site/live", "CLOUDFLARE_API", by);
+        let (shown, _, needs) = lacking(world, true);
+        assert!(shown.contains(whose) && shown.contains(PAGE), "{shown}");
+        assert_eq!(needs[0]["page_named_by"], named);
+    }
+}
+
+#[test]
+fn ask_names_the_target_where_nothing_says_what_the_key_is() {
+    let world = World::new();
+    let target = Target {
+        adapter: "fly".into(),
+        by: By::Repository,
+        definition: None,
+        variables: Default::default(),
+    };
+    world
+        .targets
+        .borrow_mut()
+        .insert("site/live".into(), target);
+    let (shown, printed, needs) = lacking(world, true);
+    assert_eq!(
+        shown,
+        "CLOUDFLARE_API for site/live: the target fly needs it"
+    );
+    assert!(!printed.contains("https://"), "{printed}");
+    assert_eq!(needs[0]["target"], "fly");
+    assert_eq!(needs[0]["page"], serde_json::Value::Null);
 }
 
 /// `site/live`, for which `vault://a.acme.dev/kv` was kept and the policy

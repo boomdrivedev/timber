@@ -14,41 +14,41 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 ## 1. The keys are read, and refused where they are not timber's
 
 - [x] 1.1 `timber-verify`, `policy/keys.rs` and `policy/integrations.rs`: a policy's `[adapters.<name>.keys.<variable>]` reads `provider`, `rights` and an `https` `page`; `programs`, `place`, and each key there that makes or runs a thing are refused in words of their own, with a wrong file and its snapshot for each. Check: `V --lib policy::tests::each_wrong_policy_file_answers_as_its_snapshot`
-- [ ] 1.2 `timber-command`, `bindings`: the same in a host's file, read and refused alike, naming the file, the table and the key, with a wrong file and its snapshot. Check: `T --lib bindings::tests::making_`
-- [ ] 1.3 `timber-command`, a new `profiles/target/adapter/making.rs`: the reader of `programs`, `place` and `keys` in timber's own definitions, with each form that the spec refuses, and `apply` asked for only where there is neither `code` nor `place`. Check: `T --lib profiles::target::adapter::making::tests::reads_`
-- [ ] 1.4 The same: the placeholders of a making run, held to those of the spec, and a repository's setting named `account` still filled in its apply. Check: `T --lib profiles::target::adapter::making::tests::placeholder_`
-- [ ] 1.5 The same: a store's address matched to a definition's `stores`, giving the place and the account, percent-decoded, and no two shipped definitions of one scheme. Check: `T --lib profiles::target::adapter::making::tests::store_`
-- [ ] 1.6 An installation whose target names a definition of a place alone is unreadable, naming both. Check: `T --lib profiles::target::adapter::tests::a_place_is_no_target`
+- [x] 1.2 `timber-command`, `bindings`: the same in a host's file, read and refused alike, naming the file, the table and the key, with a wrong file and its snapshot. Check: `T --lib bindings::tests::making_`
+- [x] 1.3 `timber-command`, a new `profiles/target/adapter/making.rs`: the reader of `programs`, `place` and `keys` in timber's own definitions, with each form that the spec refuses, and `apply` asked for only where there is neither `code` nor `place`. Check: `T --lib profiles::target::adapter::making::tests::reads_`
+- [x] 1.4 The same: the placeholders of a making run, held to those of the spec, and a repository's setting named `account` still filled in its apply. Check: `T --lib profiles::target::adapter::making::tests::placeholder_`
+- [x] 1.5 The same: a store's address matched to a definition's `stores`, giving the place and the account, percent-decoded, and no two shipped definitions of one scheme. Check: `T --lib profiles::target::adapter::making::tests::store_`
+- [x] 1.6 An installation whose target names a definition of a place alone is unreadable, naming both. Check: `T --lib profiles::target::adapter::tests::a_place_is_no_target`
 
 ## 2. The runs that make a thing
 
-- [ ] 2.1 `timber-command`, a new `profiles/setup/making/`: the trait `Maker` and its fake beside the setup's other fakes, holding accounts, places with marks, keys, sessions and what each call was given. Check: `sluice exec main -- moon run command:lint`
-- [ ] 2.2 A program found on `PATH` outside the checkout, its links followed, at the version that the definition names, or fetched by npm at one version with install scripts off, in an empty folder. Check: `T --lib profiles::setup::making::tests::program_`
-- [ ] 2.3 The runs of one place in one pseudo-terminal of their own, their output on pipes, each ended at five minutes; a stand-in that prints its controlling terminal shows that it is not timber's, and the same for each run. Check: `T --lib profiles::setup::making::tests::terminal_`
-- [ ] 2.4 What a run sees: the host's variables less `drop`, then `env`, a variable that names `{{account}}` left out until the account is known, and the adapter's own `env` never. Check: `T --lib profiles::setup::making::tests::sees_`
-- [ ] 2.5 An answer read by its pointers, an empty one the whole output with its last newline cut, and a value kept in `Hidden` and hidden in a program's words, plain and in JSON's escapes. Check: `T --lib profiles::setup::making::tests::answer_`
-- [ ] 2.6 A session's record: written before `open`, locked while its run lives, dropped once closed, closed by the next run, and kept with its words where `close` fails. Check: `T --lib profiles::setup::making::tests::session_`
+- [x] 2.1 `timber-command`, a new `profiles/setup/making/`: the trait `Maker` and its fake beside the setup's other fakes, holding accounts, places with marks, keys, sessions and what each call was given. Check: `sluice exec main -- moon run command:lint`
+- [x] 2.2 A program found on `PATH` outside the checkout, its links followed, at the version that the definition names, or fetched by npm at one version with install scripts off, in an empty folder. Check: `T --lib profiles::setup::making::tests::program_`
+- [x] 2.3 The runs of one place in one pseudo-terminal of their own, their output on pipes, each ended at five minutes; a stand-in that prints its controlling terminal shows that it is not timber's, and the same for each run. Check: `T --lib profiles::setup::making::tests::terminal_`
+- [x] 2.4 What a run sees: the host's variables less `drop`, then `env`, a variable that names `{{account}}` left out until the account is known, and the adapter's own `env` never. Check: `T --lib profiles::setup::making::tests::sees_`
+- [x] 2.5 An answer read by its pointers, an empty one the whole output with its last newline cut, and a value kept in `Hidden` and hidden in a program's words, plain and in JSON's escapes. Check: `T --lib profiles::setup::making::tests::answer_`
+- [x] 2.6 A session's record: written before `open`, locked while its run lives, dropped once closed, closed by the next run, and kept with its words where `close` fails. Check: `T --lib profiles::setup::making::tests::session_`
 
 ## 3. The two definitions
 
-- [ ] 3.1 `profiles/target/adapter/onepassword.toml` as `design.md` has it, bound as timber's own. Its test holds each run's arguments, the one right of the sign-in, and the variables that it drops and sets. Check: `T --lib profiles::target::adapter::onepassword::tests::`
-- [ ] 3.2 `cloudflare_workers.toml`: `programs` and `keys.CLOUDFLARE_API_TOKEN` as `design.md` has them. Its test holds the page's address, the one permission and the one account in the policy's JSON, the three scopes, and timber's profile in each run that uses the session. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::key_`
-- [ ] 3.3 With `CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN` and `WRANGLER_AUTH_URL` set in the shell, over a stand-in that prints what it sees: one test each that the runs of `session`, of `accounts` and of `create` see none of them, and one that `try` sees the new key alone. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::shell_`
+- [x] 3.1 `profiles/target/adapter/onepassword.toml` as `design.md` has it, bound as timber's own. Its test holds each run's arguments, the one right of the sign-in, and the variables that it drops and sets. Check: `T --lib profiles::target::adapter::onepassword::tests::`
+- [x] 3.2 `cloudflare_workers.toml`: `programs` and `keys.CLOUDFLARE_API_TOKEN` as `design.md` has them. Its test holds the page's address, the one permission and the one account in the policy's JSON, the three scopes, and timber's profile in each run that uses the session. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::key_`
+- [x] 3.3 With `CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN` and `WRANGLER_AUTH_URL` set in the shell, over a stand-in that prints what it sees: one test each that the runs of `session`, of `accounts` and of `create` see none of them, and one that `try` sees the new key alone. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::shell_`
 - [ ] 3.4 A test and a moon task `setup-onepassword`, tagged `check-setup-onepassword`: a vault, its mark and a service account made, read back and the vault deleted, in the account that `TIMBER_TOOLS_SETUP_ONEPASSWORD` names. Written and left unrun: a person runs it. Check: `sluice exec main -- moon run command:setup-onepassword`, unset, fails naming the setting
 - [ ] 3.5 The same for Cloudflare, `setup-cloudflare` and `TIMBER_TOOLS_SETUP_CLOUDFLARE`: a session opened, the name of the permission's id asked and held against `rights`, a key made, tried and deleted, and the session closed. Written and left unrun. Check: `sluice exec main -- moon run command:setup-cloudflare`, unset, fails naming the setting
 
 ## 4. The setup makes what is missing
 
-- [ ] 4.1 `commands/init/setup.rs` and a module of its own for the list and the question: all that is missing and can be made, by installation, with provider, account and rights, asked once; a no makes nothing and leads to the asks. Check: `T --lib commands::init::setup::making::list_`
-- [ ] 4.2 The account: the address's, the one there is, or the one that the person picks once in a run; none makes nothing. Check: `T --lib commands::init::setup::making::account_`
-- [ ] 4.3 A place made with its mark only where none of its name stands, two of one name refused, and one that stands left as it is; then read through SecretSpec by `person_store`. Check: `T --lib commands::init::setup::making::place_`
-- [ ] 4.4 A key made in one session for each provider, tried for at most 30 seconds, stored, and asked for where the provider refuses; the session closed on every way out. Check: `T --lib commands::init::setup::making::key_`
-- [ ] 4.5 A pasted key tried before it is stored, on the one account that it reaches or the one whose id the person gives, and asked for again where it is refused. Check: `T --lib commands::init::setup::making::pasted_`
-- [ ] 4.6 A sign-in made only for a place with this repository's mark, one for each computer and one for GitHub, and asked for with the reason elsewhere. Check: `T --lib commands::init::setup::making::sign_in_`
-- [ ] 4.7 What was made and could not be kept is named with its account, and not made again in the run. Check: `T --lib commands::init::setup::making::not_kept_`
-- [ ] 4.8 A run cut off after each step in turn is finished by the next, which makes only what is missing; a run that finds all there starts no making program; and with no terminal or with `--json` nothing is made. Check: `T --lib commands::init::setup::making::again_`
-- [ ] 4.9 The ask for a key says its provider, its rights and its page, whole and with its host, whose definition names it, or its target where none says them; no browser is started, and `--json` holds the same beside the missing key. Check: `T --lib commands::init::setup::answer::ask_`
-- [ ] 4.10 A line for each thing made, and `made` in the JSON, with the two snapshots of the answer. Check: `T --lib commands::init::setup::answer::three_installations`
+- [x] 4.1 `commands/init/setup.rs` and a module of its own for the list and the question: all that is missing and can be made, by installation, with provider, account and rights, asked once; a no makes nothing and leads to the asks. Check: `T --lib commands::init::setup::making::list_`
+- [x] 4.2 The account: the address's, the one there is, or the one that the person picks once in a run; none makes nothing. Check: `T --lib commands::init::setup::making::account_`
+- [x] 4.3 A place made with its mark only where none of its name stands, two of one name refused, and one that stands left as it is; then read through SecretSpec by `person_store`. Check: `T --lib commands::init::setup::making::place_`
+- [x] 4.4 A key made in one session for each provider, tried for at most 30 seconds, stored, and asked for where the provider refuses; the session closed on every way out. Check: `T --lib commands::init::setup::making::key_`
+- [x] 4.5 A pasted key tried before it is stored, on the one account that it reaches or the one whose id the person gives, and asked for again where it is refused. Check: `T --lib commands::init::setup::making::pasted_`
+- [x] 4.6 A sign-in made only for a place with this repository's mark, one for each computer and one for GitHub, and asked for with the reason elsewhere. Check: `T --lib commands::init::setup::making::sign_in_`
+- [x] 4.7 What was made and could not be kept is named with its account, and not made again in the run. Check: `T --lib commands::init::setup::making::not_kept_`
+- [x] 4.8 A run cut off after each step in turn is finished by the next, which makes only what is missing; a run that finds all there starts no making program; and with no terminal or with `--json` nothing is made. Check: `T --lib commands::init::setup::making::again_`
+- [x] 4.9 The ask for a key says its provider, its rights and its page, whole and with its host, whose definition names it, or its target where none says them; no browser is started, and `--json` holds the same beside the missing key. Check: `T --lib commands::init::setup::answer::ask_`
+- [x] 4.10 A line for each thing made, and `made` in the JSON, with the two snapshots of the answer. Check: `T --lib commands::init::setup::answer::three_installations`
 
 ## 5. The whole of it, as the built program
 
@@ -57,9 +57,9 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 
 ## 6. A sign-in from standard input, and the computer's own key
 
-- [ ] 6.1 `timber init --sign-in-stdin <component>/<installation>`, with each refusal of the spec, over the setup's own put of a sign-in. Check: `T --lib commands::init::setup::stdin_`
+- [x] 6.1 `timber init --sign-in-stdin <component>/<installation>`, with each refusal of the spec, over the setup's own put of a sign-in. Check: `T --lib commands::init::setup::stdin_`
 - [ ] 6.2 The same as the built program, with a sign-in piped and in no output. Check: `T --features tools --test end_to_end init_setup::stdin_`
-- [ ] 6.3 `timber init --key` on an attached host says in one line that the computer's key is left out and why, in the text and the JSON. Check: `T --lib commands::init::domain::attached_`
+- [x] 6.3 `timber init --key` on an attached host says in one line that the computer's key is left out and why, in the text and the JSON. Check: `T --lib commands::init::domain::attached_`
 
 ## 7. What a person and an agent read
 

@@ -20,6 +20,7 @@ expression: document
           "WORKOS_API_KEY"
         ],
         "missing": [],
+        "needs": [],
         "sign_in": {
           "at": {
             "github": "control-plane-staging"
@@ -42,6 +43,17 @@ expression: document
         "missing": [
           "WORKOS_API_KEY"
         ],
+        "needs": [
+          {
+            "key": "WORKOS_API_KEY",
+            "target": "skyline",
+            "provider": "Skyline",
+            "rights": "Sites Write, on one account",
+            "page": "https://keys.skyline.example/new?name=timber%20acme%2Fshop%20control-plane%2Fproduction%20WORKOS_API_KEY",
+            "host": "keys.skyline.example",
+            "page_named_by": "repository"
+          }
+        ],
         "sign_in": {
           "at": {
             "github": "control-plane-production"
@@ -61,12 +73,22 @@ expression: document
           "DASH0"
         ],
         "missing": [],
+        "needs": [],
         "sign_in": {
           "at": "host",
           "missing": []
         },
         "changed": null,
         "not": []
+      }
+    ],
+    "made": [
+      {
+        "what": "place",
+        "name": "docs-live",
+        "provider": "Coffer",
+        "account": "acme.coffer.example",
+        "installation": "docs/live"
       }
     ],
     "removed": [
@@ -76,6 +98,7 @@ expression: document
       }
     ],
     "drive_variable": "made",
+    "warnings": [],
     "not": []
   }
 }

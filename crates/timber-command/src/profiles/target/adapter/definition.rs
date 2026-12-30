@@ -45,6 +45,11 @@
 //! version, and a placeholder its code fills with a list stands as a
 //! whole argument.
 //!
+//! A definition may say under `keys` what a key must be allowed and where a
+//! person makes one, and timber's own may name `programs` and `place`, by
+//! which `timber init` makes a thing ([`super::making`]). One with a `place`
+//! and neither `code` nor `apply` deploys nothing.
+//!
 //! Anything else, a key it does not hold or a key of another form, is the
 //! words that make the definition unreadable, naming its table, where it
 //! is written, and the key or the placeholder.
@@ -54,10 +59,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use timber_seams::OutputName;
 use timber_verify::policy::{
     no_variable_of_a_credential, DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
-    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS, POLICY_FILE,
+    DEFINITION_MAKING_KEYS as MAKING_KEYS, DEFINITION_READ_KEYS as READ_KEYS,
+    DEFINITION_SETTING_KEYS as SETTING_KEYS, POLICY_FILE,
 };
 
 use super::code::{self, Declared, Role, CODES};
+use super::making::{self, Making};
 use super::packages::Installer;
 
 /// What timber gives every run, beside the settings: the installation's
@@ -306,6 +313,9 @@ pub struct Definition {
     /// Each run its code asks for, by its role; none where it names no
     /// `code`.
     pub runs: BTreeMap<String, Run>,
+    /// What it makes for `timber init`, and says of the keys that a person
+    /// makes ([`super::making`]).
+    pub making: Making,
 }
 
 /// One piece of a string as a definition writes it: text as written, or
@@ -371,15 +381,15 @@ enum Place {
 
 /// The reader of one definition: its table as an answer names it, and
 /// where it is written.
-struct Reader<'a> {
-    table: String,
-    origin: &'a str,
+pub(super) struct Reader<'a> {
+    pub table: String,
+    pub origin: &'a str,
 }
 
 impl Reader<'_> {
     /// The words that make the definition unreadable: its table, where it
     /// is written, and `said`.
-    fn no(&self, said: impl std::fmt::Display) -> String {
+    pub fn no(&self, said: impl std::fmt::Display) -> String {
         format!("{} in {} {said}", self.table, self.origin)
     }
 
@@ -547,7 +557,7 @@ impl Reader<'_> {
         }
     }
 
-    fn env(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, String>, String> {
+    pub fn env(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, String>, String> {
         let Some(value) = value else {
             return Ok(BTreeMap::new());
         };
@@ -593,7 +603,7 @@ impl Reader<'_> {
     }
 
     /// The runs `value` lists, as `place` names them.
-    fn runs(&self, value: &toml::Value, place: &str) -> Result<Vec<Run>, String> {
+    pub fn runs(&self, value: &toml::Value, place: &str) -> Result<Vec<Run>, String> {
         let no_list = || {
             self.no(format!(
                 "names {place}, which is no list of runs: a run is a list of strings, the program \
@@ -884,12 +894,12 @@ impl Reader<'_> {
 }
 
 /// `name` as a placeholder is written: `{{name}}`.
-fn braced(name: &str) -> String {
+pub(super) fn braced(name: &str) -> String {
     format!("{{{{{name}}}}}")
 }
 
 /// `value`'s strings, where it is a list of strings.
-fn strings(value: &toml::Value) -> Option<Vec<String>> {
+pub(super) fn strings(value: &toml::Value) -> Option<Vec<String>> {
     value
         .as_array()?
         .iter()
@@ -898,7 +908,7 @@ fn strings(value: &toml::Value) -> Option<Vec<String>> {
 }
 
 /// Names as an answer lists them: `none`, `a`, `a and b`, `a, b and c`.
-fn listed<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> String {
+pub(super) fn listed<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> String {
     let names: Vec<S> = names.into_iter().collect();
     let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
     match names.as_slice() {
@@ -912,6 +922,16 @@ fn listed<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> String {
 /// `origin`, or the words that make it unreadable, naming
 /// `[adapters.<name>]`, `origin`, and the key or the placeholder.
 pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition, String> {
+    read_of(table, name, origin, false)
+}
+
+/// [`read`] for a definition that timber ships, which alone may make a place,
+/// a key or a sign-in.
+pub fn read_own(table: &toml::Table, name: &str, origin: &str) -> Result<Definition, String> {
+    read_of(table, name, origin, true)
+}
+
+fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<Definition, String> {
     let reader = Reader {
         table: format!("[adapters.{name}]"),
         origin,
@@ -926,7 +946,9 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
              none"
         )));
     }
-    if let Some(key) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
+    let making = making::read(table, name, origin, own)?;
+    let held = |key: &str| KEYS.contains(&key) || (own && MAKING_KEYS.contains(&key));
+    if let Some(key) = table.keys().find(|k| !held(k)) {
         return Err(reader.no(format!(
             "names {key}, which a definition does not hold: a definition holds {}, and an \
              installation names no command line",
@@ -965,15 +987,15 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
                      definition with no code names its apply",
                 ));
             }
-            let apply = reader.runs(
-                table.get("apply").ok_or_else(|| {
-                    reader.no(
+            let apply =
+                match table.get("apply") {
+                    Some(apply) => reader.runs(apply, "apply")?,
+                    None if making.place.is_some() => Vec::new(),
+                    None => return Err(reader.no(
                         "names no apply, which is required where it names no code: the runs of \
                          the apply, in order, each the program and its arguments",
-                    )
-                })?,
-                "apply",
-            )?;
+                    )),
+                };
             (apply, reader.read(table.get("read"))?, BTreeMap::new())
         }
     };
@@ -1039,10 +1061,17 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         read,
         code: code.map(|code| code.name.to_string()),
         runs,
+        making,
     })
 }
 
 impl Definition {
+    /// Whether an installation deploys by it: one that makes a place for keys
+    /// alone names neither an apply nor a code.
+    pub fn deploys(&self) -> bool {
+        self.code.is_some() || !self.apply.is_empty()
+    }
+
     /// Every string of the definition a placeholder may stand in: each
     /// run's, `asking`'s, its read's, each role's, `env`'s and `folder`'s.
     fn texts(&self) -> impl Iterator<Item = &String> {
@@ -1248,6 +1277,7 @@ mod tests {
                 }),
                 code: None,
                 runs: BTreeMap::new(),
+                making: Making::default(),
             }
         );
         assert_eq!(
