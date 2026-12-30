@@ -208,7 +208,9 @@ whose definition names it, and never opens it.
 
 #### What a making run sees
 
-A making run sees the shell's variables less the definition's `drop`, then the
+A making run sees the shell's variables less what any definition of timber's
+drops, so `npm` and `cf` are handed no secret of 1Password's, nor `op` one of
+Cloudflare's; then the
 `env` beside it, and never the adapter's own `env`. So `cf` cannot take a
 `CLOUDFLARE_API_TOKEN` of the person's shell in place of timber's profile, which
 it would put first: each run of `session`, `accounts` and `create` starts with

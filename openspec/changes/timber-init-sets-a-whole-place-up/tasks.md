@@ -75,6 +75,7 @@ Each is a commit of its own, with the test that shows it.
 - [x] 8.1 A session bears a name of its run's own, kept in its record and closed by it, so no profile of the person's is signed in over or ended. The stand-ins for `cf` sign in over a profile that is there, as the real one does. Check: `T --lib profiles::setup::making::tests::session_has_a_name_of_its_run_`
 - [x] 8.2 A definition's `session` has a `list`, and a session that is there no more is dropped with its record, so one that a cut-off run or a person ended blocks nothing. Check: `T --lib profiles::setup::making::tests::session_that_is_gone_already_`
 - [x] 8.3 The record of a session whose opening never ended stays until the session is known to be gone, and one that may stand is named by the run that left it. Check: `T --lib profiles::setup::making::tests::session_that_may_be_open_` and `T --lib profiles::setup::making::tests::session_whose_opening_is_refused_`
+- [x] 8.4 No run that makes a thing, npm's among them, sees a variable that any definition of timber's drops. The whole-place test sets the shell's tokens, and its stand-ins refuse them. Check: `T --lib profiles::setup::making::tests::sees_nothing_that_any_` and `T --features tools --test end_to_end init_makes::whole_place_`
 
 ## Workflow follow-up
 

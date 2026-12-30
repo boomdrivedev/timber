@@ -50,8 +50,8 @@ right, and SHALL take the token from its output alone.
 
 ### Requirement: The onepassword adapter's runs see no other sign-in to 1Password
 
-Each run of the definition SHALL see no variable of the host's that begins
-`OP_`, and SHALL see `OP_BIOMETRIC_UNLOCK_ENABLED` as `true`, so that `op`
+Each run of the definition that finds or makes a thing SHALL see no variable of
+the host's that begins `OP_`, and SHALL see `OP_BIOMETRIC_UNLOCK_ENABLED` as `true`, so that `op`
 reaches the person's account through 1Password's app, which asks them.
 
 #### Scenario: A token in the shell

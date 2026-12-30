@@ -1,8 +1,9 @@
 //! The runs that make a thing, each a program that the definition names at a
 //! version, started in an empty folder outside the checkout.
 //!
-//! A run sees the shell's variables less those that the definition drops, then
-//! the `env` that stands beside it, and never the adapter's own `env`; and a
+//! A run sees the shell's variables less those that any definition of timber's
+//! drops, so no program is handed another provider's secret; then the `env` that
+//! stands beside it, and never the adapter's own `env`; and a
 //! `PATH` with no folder of the checkout, so a program there that starts
 //! another finds none of the repository's. Its output is held in memory.
 
@@ -150,10 +151,10 @@ impl Programs {
         let program = definition.making.programs.get(name);
         let program = program.ok_or_else(|| Not::no_program(format!("no version of {name}")))?;
         let had = if program.by_npm {
-            self.fetched(definition, name, &program.version)?
+            self.fetched(name, &program.version)?
         } else {
             let path = self.on_path(name)?;
-            let ran = self.started(definition, &path, &["--version".into()], &[], None);
+            let ran = self.started(&path, &["--version".into()], &[], None);
             let ran = ran.map_err(|e| Not::no_program(format!("{name} --version: {e}")))?;
             let version = version_in(&ran.stdout);
             if !version.as_deref().is_some_and(|v| program.takes(v)) {
@@ -175,7 +176,7 @@ impl Programs {
 
     /// `name` fetched by npm at `version` into a folder of its own, with no
     /// install script run.
-    fn fetched(&self, definition: &Definition, name: &str, version: &str) -> Result<Had, Not> {
+    fn fetched(&self, name: &str, version: &str) -> Result<Had, Not> {
         let npm = self.on_path(NPM)?;
         let folder = folder()?;
         let args = [
@@ -188,7 +189,7 @@ impl Programs {
             format!("{name}@{version}"),
         ];
         let not = |said: String| Not::no_program(format!("npm install {name}@{version}: {said}"));
-        let ran = self.started(definition, &npm, &args, &[], None);
+        let ran = self.started(&npm, &args, &[], None);
         let ran = ran.map_err(|e| not(e.to_string()))?;
         if ran.code != Some(0) {
             return Err(not(words(&ran, &Sent::default())));
@@ -204,10 +205,9 @@ impl Programs {
     }
 
     /// `program` run with `args` in the empty folder for at most [`LIMIT`],
-    /// `set` beside what `definition` leaves of the shell's variables.
+    /// `set` beside what is left of the shell's variables.
     fn started(
         &self,
-        definition: &Definition,
         program: &Path,
         args: &[String],
         set: &[(&str, &OsStr)],
@@ -218,8 +218,14 @@ impl Programs {
             .map_err(|not| std::io::Error::other(not.said))?;
         let path = self.path();
         let set: Vec<(&str, &OsStr)> = set.iter().copied().chain([("PATH", &*path)]).collect();
-        let drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
-        tool(program).unseen_within(LIMIT, empty, args, &drop, &set, apart)
+        tool(program).unseen_within(LIMIT, empty, args, &self.dropped(), &set, apart)
+    }
+
+    /// The variables of the shell's that no run sees: each that a definition of
+    /// timber's drops, whichever's run it is.
+    fn dropped(&self) -> Vec<&str> {
+        let drops = self.shipped.iter().flat_map(|definition| &definition.drop);
+        drops.map(String::as_str).collect()
     }
 
     fn path(&self) -> OsString {
@@ -259,7 +265,7 @@ impl Programs {
         for run in runs {
             let name = named(run);
             let ran = self.one(of, run, known, key, |program, args, set, apart| {
-                self.started(of.definition(), program, args, set, apart)
+                self.started(program, args, set, apart)
             })?;
             let mut ran = ran.map_err(|e| Not {
                 said: format!("{name}: {e}"),
@@ -598,7 +604,7 @@ impl Programs {
         }
         let empty = self.empty()?;
         let path = self.path();
-        let drop: Vec<&str> = of.definition().drop.iter().map(String::as_str).collect();
+        let drop = self.dropped();
         for run in runs {
             let ran = self.one(of, run, &Known::new(), None, |program, args, set, _| {
                 let set: Vec<_> = set.iter().copied().chain([("PATH", &*path)]).collect();

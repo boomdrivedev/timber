@@ -422,6 +422,36 @@ fn sees_the_shells_variables_less_those_dropped_and_then_its_own() {
     assert_eq!(list.var("COFFER_ACCOUNT"), Some(OsStr::new("A2")));
 }
 
+/// Each program gets what is its own alone: npm and the programs of one
+/// provider see no secret of another's.
+#[test]
+fn sees_nothing_that_any_definition_drops() {
+    let bench = Bench::new(&["coffer", "npm"], versioned("2.0.0", "[]"));
+    let (coffer, skyline) = (coffer(), skyline());
+    let shell = [
+        ("COFFER_TOKEN", "theirs"),
+        ("SKYLINE_TOKEN", "theirs"),
+        ("OP_SERVICE_ACCOUNT_TOKEN", "theirs"),
+        ("CLOUDFLARE_API_TOKEN", "theirs"),
+        ("GH_TOKEN", "theirs"),
+    ];
+    bench.under(&shell, |programs| {
+        let of_place = known(&[("place", "one")]);
+        programs.list(place(&coffer), &of_place).unwrap();
+        programs.open(key(&skyline)).unwrap();
+        programs
+            .accounts(key(&skyline), &Known::new(), None)
+            .unwrap();
+    });
+    let calls = bench.calls();
+    assert!(calls.len() >= 5, "{:?}", bench.lines());
+    for call in &calls {
+        for (name, _) in shell {
+            assert_eq!(call.var(name), None, "{name} in {:?}", call.args_text());
+        }
+    }
+}
+
 #[test]
 fn sees_a_key_in_its_variable_only_where_it_is_tried() {
     let bench = Bench::new(&["npm"], |_| {

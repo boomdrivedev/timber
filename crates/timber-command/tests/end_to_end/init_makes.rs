@@ -26,6 +26,10 @@ const TOKEN: &str = "ops_the_made_token";
 const ACCOUNT: &str = "ACMEACCOUNT";
 const CLOUDFLARE: &str = "0123456789abcdef";
 
+/// What the shell holds for other uses, which no run that makes a thing sees.
+const SHELLS: [&str; 3] = ["CLOUDFLARE_API_TOKEN", "CF_API_TOKEN", "GH_TOKEN"];
+const OLD: &str = "the_shells_own_token";
+
 const VAULT: &str = "acme-repository-live";
 
 fn policy(_: &Path) -> String {
@@ -47,6 +51,10 @@ const OP: &str = r#"#!/bin/sh
 set -eu
 s=$STAND_INS
 printf 'op %s\n' "$*" >> "$s/log"
+case "$*" in
+  "item "* | "--account "* | *"--format json"*) ;; # SecretSpec's, which sees the shell as it is.
+  *) if env | grep -q '=@OLD@$'; then echo 'op sees a token of the shell' >&2; exit 1; fi ;;
+esac
 if env | grep -q '^OP_SERVICE_ACCOUNT_TOKEN='; then echo 'a token is in the shell' >&2; exit 1; fi
 n=$#
 while [ "$n" -gt 0 ]; do
@@ -115,6 +123,7 @@ esac
 const NPM: &str = r#"#!/bin/sh
 set -eu
 printf 'npm %s\n' "$*" >> "$STAND_INS/log"
+if env | grep -q '=@OLD@$'; then echo 'npm sees a token of the shell' >&2; exit 1; fi
 [ "$1 $2" = "install --prefix" ]
 case "$*" in *" --ignore-scripts "*" cf@1.4.0") ;; *) exit 1 ;; esac
 mkdir -p "$3/node_modules/.bin"
@@ -128,6 +137,7 @@ const CF: &str = r#"#!/bin/sh
 set -eu
 s=$STAND_INS
 printf 'cf %s\n' "$*" >> "$s/log"
+if env | grep -q '=@OLD@$'; then echo 'cf sees a token of the shell' >&2; exit 1; fi
 signed_in() { [ -e "$s/sessions/$1" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; }
 case "$*" in
   "auth create timber-init-"*" --scopes "*) [ -t 0 ] && echo timber > "$s/sessions/$3" ;;
@@ -149,6 +159,7 @@ fn filled(script: &str) -> String {
         ("@TOKEN@", TOKEN),
         ("@CLOUDFLARE@", CLOUDFLARE),
         ("@KEY@", KEY),
+        ("@OLD@", OLD),
     ]
     .iter()
     .fold(script.to_string(), |script, (name, value)| {
@@ -177,7 +188,7 @@ impl Bench {
         .unwrap();
         let bin = bench.host.bin();
         program(&bin, "op", &filled(OP));
-        program(&bin, "npm", NPM);
+        program(&bin, "npm", &filled(NPM));
         program(&bench.stand_ins(), "cf", &filled(CF));
         bench
     }
@@ -209,12 +220,12 @@ impl Bench {
     fn init(&self) -> Terminal {
         let mut command = self.host.command(&["init", "--drive", "d1"]);
         command.env("STAND_INS", self.stand_ins());
-        for name in [
-            "OP_SERVICE_ACCOUNT_TOKEN",
-            "OP_ACCOUNT",
-            "CLOUDFLARE_API_TOKEN",
-        ] {
+        for name in ["OP_SERVICE_ACCOUNT_TOKEN", "OP_ACCOUNT"] {
+            // SecretSpec's own runs of `op` would sign in by either.
             command.env_remove(name);
+        }
+        for name in SHELLS {
+            command.env(name, OLD);
         }
         Terminal::run(command)
     }

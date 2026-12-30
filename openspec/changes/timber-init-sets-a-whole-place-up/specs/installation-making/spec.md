@@ -203,6 +203,17 @@ that hold it SHALL not be repeated.
 - **WHEN** the setup makes a key and a sign-in, and one later step fails
 - **THEN** no output of timber's, no file that it wrote and no argument that it passed holds either value
 
+### Requirement: A making program is handed no other provider's secret
+
+A run that makes a thing, and one that fetches its program, SHALL see no
+variable of the shell's that any definition of timber's drops, whichever
+definition's run it is.
+
+#### Scenario: A token of 1Password's beside Cloudflare's program
+
+- **WHEN** the shell sets `OP_SERVICE_ACCOUNT_TOKEN` and `CLOUDFLARE_API_TOKEN`, and the setup makes a vault and a key
+- **THEN** no run of `npm`, `cf` or `op` that makes them sees either
+
 ### Requirement: A making program runs outside the checkout at its named version
 
 Each program SHALL run in an empty folder outside the checkout. One with no
