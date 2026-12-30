@@ -1705,10 +1705,31 @@ each. Where there is none, it says so and exits 4.
 
 One installation has a preview for each bolt, so its address has to hold the
 channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, and
-each run sees it as `TIMBER_CHANNEL`. An adapter with one address, such as
-`cloudflare_workers`, which deploys to the Worker that the site's Wrangler
-configuration names, puts every bolt's version there, over the live site where
-that is its Worker: have no preview follow `alpha/*` through it.
+each run sees it as `TIMBER_CHANNEL`. The name holds a `/`, so for a tool that
+takes none in a name, a program of yours has to write it another way.
+
+Where an adapter of timber's own puts every channel at one place, a bolt's
+version would go over another bolt's, or over what is live. timber refuses that
+preview: `timber check` before the merge, and `timber apply` before it reads a
+key or runs anything. An apply of any other installation goes on.
+
+```text
+site/preview follows alpha/*, and cloudflare_workers puts every channel at one place, the Worker that the Wrangler configuration in site names, where one bolt's version would overwrite what runs: cloudflare_workers has no setting that gives each channel a place of its own, so have site/preview follow one channel, or name an adapter whose setting for the place holds {{channel}}
+```
+
+| adapter | do two channels meet? |
+|---|---|
+| `alchemy` | yes, at the one stage, unless `stage` holds `{{channel}}` |
+| `cloudflare_workers` | yes, at the Worker that the Wrangler configuration names |
+| `github_release` | yes, at the release marked latest, or at `v<major>` with `draft = true` |
+| `clan` | yes, at the machine |
+| `dash0` | yes, at the dataset |
+| `jira_version` | yes, at the project's versions |
+| `nix_cache` | no: a cache holds each path by its hash |
+| your own, in the repository's policy or on a host | timber cannot know |
+
+timber cannot judge the runs of an adapter that you define, so it applies them,
+and whoever writes the definition answers for a place of its own for each bolt.
 
 - A bolt reads the pattern in its own policy file. One that was cut before the
   pattern landed moves nothing, and `timber follow` says to merge the default
