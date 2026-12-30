@@ -150,7 +150,11 @@ impl<'a> Replay<'a> {
         let new = self.new_fact || self.asked.is_some() || newest.index != *head;
         match &newest.state {
             State::Out { run: Some(_) } => Answer::Nothing(Why::RunGoesOn),
-            State::Out { run: None } if newest.index == *head => Answer::Nothing(Why::RunNotBegun),
+            // A start for the channel that the installation left is
+            // replaced too, whichever version it names.
+            State::Out { run: None } if newest.index == *head && newest.channel == channel => {
+                Answer::Nothing(Why::RunNotBegun)
+            }
             State::Out { run: None } => start(1, Some(newest)),
             _ if new => start(1, None),
             State::Ended(Answered::Refused { .. } | Answered::Absent { .. }) => {
@@ -272,6 +276,7 @@ impl<'a> Replay<'a> {
         self.ids.insert(start.id.clone());
         self.newest = Some(Newest {
             id: start.id.clone(),
+            channel: start.channel.clone(),
             index: start.index.clone(),
             try_: start.try_,
             wait_until: start.wait_until,

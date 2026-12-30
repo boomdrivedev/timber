@@ -39,7 +39,8 @@ pub enum Event {
 /// An event that the rule cannot read: one of a name that this version of
 /// the crate does not know, or one whose arguments lack what its name
 /// promises. The rule passes over neither, since a reader that does would
-/// count other starts than the next one.
+/// count other starts than the next one. What the caller does at an unknown
+/// one is in the crate's own words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unread {
     /// The event's name.

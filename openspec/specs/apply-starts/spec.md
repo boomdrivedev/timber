@@ -7,9 +7,10 @@ installation on one channel and the time, alike in timber's binary, the
 cloud and the page
 (`timbers-rule-of-when-is-one-crate-that-the-binary-the-cloud-and-the-page-run`).
 Each scenario is one test of the crate's table of cases,
-`crates/timber-starts/tests/rule/cases.rs`. Where a scenario names no
-installation and channel, they are staging and `beta`, and A, B and C are
-versions.
+`crates/timber-starts/tests/rule/cases.rs`, but for the build for the web, which
+`starts:lint` holds, and what a caller does, which each caller's own tests hold.
+Where a scenario names no installation and channel, they are staging and `beta`,
+and A, B and C are versions.
 
 ## Requirements
 
@@ -32,6 +33,11 @@ file, network or clock and start no process, and SHALL build for
 
 - **WHEN** an event has a name that the crate does not know, or lacks a field of its form that the rule reads
 - **THEN** the event is refused by its name, and is not passed over
+
+#### Scenario: What the caller does at an unknown event (each-event-is-critical-unless-its-schema-marks-it-skippable)
+
+- **WHEN** the store holds an event that the crate does not know
+- **THEN** the caller leaves it out before it asks, with one warning, where the event's schema says `x-skippable: true`. At any other it stops just before the event, writes no start, begin or lapse, and names the version of timber that knows it
 
 #### Scenario: The build for the web (timbers-rule-of-when-is-one-crate-that-the-binary-the-cloud-and-the-page-run)
 
@@ -141,10 +147,11 @@ the start was made.
 ### Requirement: One start is out at a time, and a move replaces one whose run has not begun
 
 A start SHALL be out from when it is made until its run ends, it lapses, or
-another start replaces it. While a start of the channel's version is out, or an
-out start's run goes on, the rule SHALL answer nothing. A move of the channel
-SHALL replace an out start whose run has not begun by a start of the new
-version at try 1, at once, naming the start it replaces.
+another start replaces it. While a start of the channel's version on that channel
+is out, or an out start's run goes on, the rule SHALL answer nothing. A move of
+the channel, or of the installation to another channel, SHALL replace an out
+start whose run has not begun by a start of the channel's version at try 1, at
+once, naming the start it replaces.
 
 #### Scenario: A policy read while a start of the channel's version is out (timber-records-each-apply-start-in-its-own-store)
 
@@ -155,6 +162,11 @@ version at try 1, at once, naming the start it replaces.
 
 - **WHEN** B's start at try 1 from 10:00 lapsed at 10:15 with no begin, B's start at try 2 from 10:15 waits until 10:45 with no begin, and at 10:20 `beta` moves to C
 - **THEN** the rule answers at 10:20 a start of C at try 1 whose wait ends at 10:35, which replaces B's start at try 2
+
+#### Scenario: A start on the channel that the installation left (one-apply-of-an-installation-runs-at-a-time)
+
+- **WHEN** staging's start of B on `beta` is out with no begin, a newer policy declares staging on `stable`, and `stable` names C, or names B too
+- **THEN** the rule answers at once a start of `stable`'s version at try 1, which replaces the start on `beta`, and a begin of the replaced start does not count
 
 #### Scenario: A move while a run goes on (one-apply-of-an-installation-runs-at-a-time)
 

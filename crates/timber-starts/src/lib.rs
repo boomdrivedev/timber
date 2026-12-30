@@ -14,6 +14,14 @@
 //! the store took a run's begin comes from the caller, since the event's
 //! `at` is the run's own clock, and it decides only when the start lapses,
 //! never what counts (one-apply-of-an-installation-runs-at-a-time).
+//!
+//! [`Event::read`] refuses an event that the crate does not know, by its
+//! name. The caller asks with no such event
+//! (each-event-is-critical-unless-its-schema-marks-it-skippable): before it
+//! asks, it leaves out an unknown event whose schema says
+//! `x-skippable: true`, with one warning, and at any other it stops just
+//! before the event, writes no start, begin or lapse, and names the version
+//! of timber that knows it.
 
 use std::collections::BTreeMap;
 
@@ -104,6 +112,9 @@ pub struct Start {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Newest {
     pub id: String,
+    /// The channel that it was made for, which the installation may have
+    /// left since.
+    pub channel: String,
     pub index: String,
     pub try_: u64,
     pub wait_until: Timestamp,

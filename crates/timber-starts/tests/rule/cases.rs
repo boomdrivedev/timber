@@ -199,6 +199,19 @@ cases! {
 
     // One start is out at a time.
 
+    a_start_on_the_channel_that_an_installation_left_is_replaced_at_once => [
+        left_for_stable_at("C", [])
+            .at("10:05", starts("C", 1, "10:20").replacing(1)),
+        left_for_stable_at("B", [])
+            .at("10:05", starts("B", 1, "10:20").replacing(1)),
+        left_for_stable_at("B", [
+            start(2, "B", 1, "10:05", "10:20").with("channel", json!("stable")).replacing(1),
+            void(begin(1, 1)),
+        ])
+        .at("10:10", nothing(Why::RunNotBegun))
+        .out(2, "10:20"),
+    ];
+
     a_policy_read_while_a_start_is_out_makes_no_second => [
         given([
             staging(),
@@ -658,6 +671,21 @@ fn moved_to_stable() -> Case {
         begin(1, 1),
         policy(&[("staging", "stable")]),
     ])
+}
+
+/// staging leaves `beta` for `stable`, which names `letter`, while its start
+/// of B on `beta` is out and no run of it began, and then `more`. Asked of
+/// staging on `stable`.
+fn left_for_stable_at<const N: usize>(letter: &str, more: [Given; N]) -> Case {
+    given([
+        staging(),
+        moves("beta", "B"),
+        moves("stable", letter),
+        start(1, "B", 1, "10:00", "10:15"),
+        policy(&[("staging", "stable")]),
+    ])
+    .then(more)
+    .of("staging", "stable")
 }
 
 /// staging's start of B at try 1 from 10:00, whose run ended `answer`, and
