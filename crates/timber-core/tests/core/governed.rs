@@ -317,6 +317,42 @@ fn a_bolt_that_no_table_names_moves_the_channel_that_the_pattern_makes() {
     assert_eq!(mains, ["beta"], "main's version moves a bolt's channel");
 }
 
+// Requirement: A branch whose name a shell could run gets no channel
+
+/// git takes each of these names for a branch, and an adapter's run may hand the
+/// channel to a shell, so no act goes on by a channel of such a name.
+#[test]
+fn a_branch_whose_name_a_shell_could_run_gets_no_channel() {
+    let (world, head) = world();
+    let seams = world.fakes.seams();
+    for name in [
+        "bolt/x$(id);id|sh",
+        "bolt/x`id`",
+        "bolt/x&id",
+        "bolt/x'id'",
+        "bolt/x\"id\"",
+        "bolt/\u{fc}",
+    ] {
+        let branch = Branch::new(name);
+        world.fakes.landing.land(&branch, &head);
+        let at_head = landed(&world, &branch, &head);
+        let (lib, version) = (ComponentName::new("lib"), Version::new("0.3.0-bolt.x.1"));
+        for words in [
+            said(Governed::of(&seams, &branch)),
+            said(Governed::of_an_apply(&seams, &branch)),
+            said(following(&seams, &at_head, &lib, &version)),
+        ] {
+            for named in [name, "letters, digits, ., _, - and /", "Rename the branch"] {
+                assert!(words.contains(named), "{named} is not in {words}");
+            }
+        }
+    }
+
+    let plain = Branch::new("bolt/Reads_its-store/1.2");
+    let governed = Governed::of(&seams, &plain).unwrap();
+    assert!(governed.governs(&of("alpha/Reads_its-store/1.2")));
+}
+
 /// The bolt was cut before `main` landed the pattern: nothing moves, and the
 /// person is told what does.
 #[test]
