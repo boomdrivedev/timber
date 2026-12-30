@@ -312,6 +312,30 @@ goes by a branch (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
 - **WHEN** `release` matches no pattern of `main`'s policy, and its own policy names `beta`
 - **THEN** its policy governs no channel and no installation
 
+### Requirement: A branch that is not the default one is told which decides
+
+For a branch that is neither the remote's default one nor a bolt, and that no
+pattern gives a channel, a publish and a follow SHALL warn with the channels
+that its policy moves on a publish and its versions do not. That warning, and
+the refusal of any act on a channel or an installation of the default branch's,
+SHALL say that the remote's default branch decides, naming it, and how to make
+this branch the one.
+
+#### Scenario: A team that releases from main
+
+- **WHEN** the remote's default branch is `develop`, `main`'s policy has `beta` move on a publish, and `timber publish` runs for `main`
+- **THEN** its warnings name `beta` and hold `develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch.`
+
+#### Scenario: A move of the channel
+
+- **WHEN** `timber promote 0.3.0 --to beta` runs for `main` there
+- **THEN** it is refused with `beta is develop's channel. main may only put out its own preview.` and the same advice
+
+#### Scenario: A bolt
+
+- **WHEN** `bolt/x` publishes, with a channel of its own or none
+- **THEN** no warning names a channel that it leaves out
+
 ### Requirement: A version moves the channels of its own branch alone
 
 On a publish, a version of the default branch SHALL move no channel for a bolt,

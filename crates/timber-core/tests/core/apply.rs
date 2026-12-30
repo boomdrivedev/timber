@@ -6090,8 +6090,36 @@ fn a_preview_that_the_bolts_policy_alone_declares_is_absent() {
     };
     bolt.it.world.fakes.policy.declares_at(&bolt.head, declared);
     let not = absent(bolt.applied(own));
-    assert!(not.what.contains("the policy of main"), "{}", not.what);
+    let to_land = "the policy of main, where a preview has to land";
+    assert!(not.what.contains(to_land), "{}", not.what);
     assert_eq!(ops(&bolt.others), []);
+}
+
+/// The remote's default branch is `develop`: an apply for `main` is refused
+/// with the branch that decides, and what makes `main` that branch.
+#[test]
+fn an_apply_for_a_branch_that_is_not_the_remotes_default_one_says_which_decides() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let develop = Branch::new("develop");
+    world.fakes.landing.land(&develop, &world.head);
+    world.fakes.landing.defaults_to(&develop);
+    let ask = ApplyAsk {
+        branch: world.main.clone(),
+        installation: cache(),
+        ..bolt.ask.clone()
+    };
+    let answer = applied_over(world, &world.fakes.seams(), &ask);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    let said = not.said.unwrap();
+    for words in [
+        "cache follows develop's stable.",
+        "To release from main, make main the remote's default branch.",
+    ] {
+        assert!(said.contains(words), "{words} is not in {said}");
+    }
 }
 
 /// `main` lands another place for the previews while a person answers: nothing

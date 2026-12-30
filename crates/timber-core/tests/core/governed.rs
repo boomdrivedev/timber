@@ -5,7 +5,7 @@
 
 use crate::world::{chuck, World, HOST};
 use serde_json::json;
-use timber_core::follow::following;
+use timber_core::follow::{following, left_out};
 use timber_core::{
     follow, in_force, overview, promote, setup, verify, FollowAsk, Governed, InForceAsk, Landed,
     OverviewAsk, PromoteAsk, SetupAsk, To, VerifyAsk,
@@ -234,6 +234,36 @@ fn a_bolts_promote_of_mains_channel_is_refused() {
     };
     let answer = promote(&world.fakes.seams(), &world.history(), &ask);
     assert_eq!(said(answer), NOT_ITS_OWN);
+}
+
+/// The remote's default branch is `develop`, and the team publishes from
+/// `main`: what is left out is named, with the branch that decides.
+#[test]
+fn a_branch_that_is_not_the_remotes_default_one_is_told_which_decides() {
+    let (world, _) = world();
+    let develop = Branch::new("develop");
+    let told = |branch: &Branch| left_out(&world.fakes.seams(), &world.history(), branch);
+    assert_eq!(told(&world.main), None);
+
+    world.fakes.landing.land(&develop, &world.head);
+    world.fakes.landing.defaults_to(&develop);
+    let advice = "develop is the remote's default branch, so its policy decides. To release \
+                  from main, make main the remote's default branch.";
+    let words = told(&world.main).unwrap();
+    assert!(words.contains("beta") && words.ends_with(advice), "{words}");
+    assert_eq!(told(&bolt()), None);
+
+    let ask = PromoteAsk {
+        branch: world.main.clone(),
+        component: lib(),
+        channel: of("beta").name,
+        to: To::Version(Version::new("0.2.0")),
+        from: None,
+        at: AT,
+    };
+    let answer = promote(&world.fakes.seams(), &world.history(), &ask);
+    let whose = "beta is develop's channel. main may only put out its own preview.";
+    assert_eq!(said(answer), format!("{whose} {advice}"));
 }
 
 #[test]

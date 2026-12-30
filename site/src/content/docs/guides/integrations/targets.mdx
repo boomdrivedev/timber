@@ -1678,6 +1678,19 @@ their keys are. So for any other installation, timber refuses:
 live follows main's beta. bolt/x may only put out its own preview.
 ```
 
+A new preview therefore has to land on the default branch before a bolt
+can put it out.
+
+The default branch is the one that the remote names. Where your team
+releases from another, such as `main` in a repository whose default branch
+is `develop`, each version of `main` is a prerelease of its own and moves
+no channel. `timber publish` names the channels that it leaves out, and
+`timber apply` refuses, each with what to change:
+
+```text
+develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch.
+```
+
 It reads the policy at the
 branch's landed head and the channel's head from its chain, and checks
 the head's move before the target is asked anything: its signer is one

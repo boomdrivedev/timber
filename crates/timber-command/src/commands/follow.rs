@@ -70,6 +70,9 @@ pub fn run(
     let mut said = Vec::new();
     let answer = ask(args, binding, at, &mut said);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    if answer.is_ok() {
+        said.extend(left_out(binding, at, &args.branch));
+    }
     let warnings = [said, render::warnings_of(binding)].concat();
     let _ = if args.json {
         render::json_warned(out, &answer, drive, &warnings)
@@ -82,6 +85,14 @@ pub fn run(
         Ok(followed) => exit(followed),
         Err(not) => render::code(not),
     }
+}
+
+/// The channels that no version of `branch` moves, and which branch decides,
+/// where a publish or a move of it says so ([`timber_core::follow::left_out`]).
+pub(super) fn left_out(binding: &SeamResult<Binding>, at: &Path, branch: &str) -> Option<String> {
+    let binding = binding.as_ref().ok()?;
+    let history = binding.history(at).ok()?;
+    timber_core::follow::left_out(&binding.seams, &history, &Branch::new(branch))
 }
 
 /// The exit of a move that answered: the worst of its channels' answers.

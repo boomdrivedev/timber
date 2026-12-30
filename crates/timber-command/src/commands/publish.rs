@@ -133,20 +133,20 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let warnings = |published: bool| {
+        let left_out = published.then(|| follow::left_out(binding, at, &args.branch));
+        let mut warnings: Vec<String> = left_out.flatten().into_iter().collect();
+        warnings.extend(render::warnings_of(binding));
+        warnings
+    };
     let Some(revision) = &args.revision else {
         let answer = release_of(args, binding, at);
-        let warnings = render::warnings_of(binding);
+        let warnings = warnings(answer.publish.is_ok());
         let _ = released(out, args.json, &answer, drive, &warnings);
         return released_exit(&answer);
     };
     let answer = ask(args, revision, binding, at);
-    let _ = rendered(
-        out,
-        args.json,
-        &answer,
-        drive,
-        &render::warnings_of(binding),
-    );
+    let _ = rendered(out, args.json, &answer, drive, &warnings(answer.is_ok()));
     exit(&answer)
 }
 

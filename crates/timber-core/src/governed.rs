@@ -130,6 +130,8 @@ impl Governed {
             return Ok(());
         }
         let default = by.landed.branch();
+        // A preview is placed by the default branch's policy, so one that the
+        // branch's own file alone declares is none yet.
         match by.installations.iter().find(is_asked) {
             Some(other) => {
                 let follows = &other.channel.name;
@@ -140,7 +142,8 @@ impl Governed {
                 Err(SeamError::absent(
                     &policy(),
                     format!(
-                        "installation {name}{of} at {}, the policy of {default}",
+                        "installation {name}{of} at {}, the policy of {default}, where a \
+                         preview has to land before a branch can put it out",
                         by.landed.revision()
                     ),
                 ))
@@ -226,8 +229,29 @@ impl Governed {
         Ok(placed(&now) != placed(self))
     }
 
+    /// Which branch decides what is released, and how the one that the act goes
+    /// by would, for a branch that no pattern gives a channel of its own: a team
+    /// can release from another branch than the remote's default one, and nothing
+    /// that it publishes there moves a channel. None for a bolt, which nobody
+    /// releases from.
+    pub(crate) fn advice(&self) -> Option<String> {
+        let by = self.by_default.as_ref()?;
+        let branch = &self.branch;
+        if under("bolt", branch.as_str()).is_some() || by.own(branch).next().is_some() {
+            return None;
+        }
+        let default = by.landed.branch();
+        Some(format!(
+            "{default} is the remote's default branch, so its policy decides. To release from \
+             {branch}, make {branch} the remote's default branch."
+        ))
+    }
+
     fn refused(&self, whose: String) -> SeamError {
-        let said = format!("{whose}. {} may only put out its own preview.", self.branch);
+        let mut said = format!("{whose}. {} may only put out its own preview.", self.branch);
+        if let Some(advice) = self.advice() {
+            said = format!("{said} {advice}");
+        }
         SeamError::refused(&policy(), Why::Said, Some(said))
     }
 }
