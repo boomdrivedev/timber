@@ -2327,6 +2327,20 @@ With no remote bound, the repository itself is the source.
 - **WHEN** newest is answered from the remote, and the verdicts of one of its revisions from the copy
 - **THEN** the answer is unreadable, naming that revision, with the remote's words and the time of the copy
 
+### Requirement: The landing answers the repository's default branch
+
+The landing SHALL answer the default branch as the remote names it, as git's copy
+of the remote does where the remote does not answer, and `main` where the remote
+names none. With no remote bound it SHALL be `main` where the repository holds
+that branch, and otherwise the branch checked out. Where neither the remote nor
+the copy answers, it SHALL be unreadable in the remote's words
+(`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A repository with a bolt
+
+- **WHEN** the landing lands a revision on `main` and one on `bolt/x`, and the default branch is asked
+- **THEN** it answers `main`
+
 ### Requirement: The landing answers the results recorded at a revision
 
 The landing SHALL answer checks-at with every signed result recorded at a

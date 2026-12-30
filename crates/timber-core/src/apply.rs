@@ -499,6 +499,14 @@ fn applying(
                 ),
             )
         })?;
+    crate::governed::speaks(
+        seams,
+        yes,
+        &ask.branch,
+        &component.name,
+        &ask.installation,
+        &declared_installation.channel.name,
+    )?;
     let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found), Some(installation)) =
         (declared_installation.target, found, handed)

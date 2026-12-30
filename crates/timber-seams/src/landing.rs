@@ -353,6 +353,15 @@ pub trait Landing {
     /// [`Read::Merged`].
     fn last_read(&self, branch: &Branch) -> SeamResult<LastRead>;
 
+    /// The repository's default branch, whose policy alone governs every
+    /// installation but a bolt's own (the-policy-is-read-from-a-landed-revision):
+    /// as the remote names it, as git's copy of that remote does where the
+    /// remote does not answer, and `main` where the remote names none. With no
+    /// remote bound it is `main` where the repository holds that branch, and
+    /// otherwise the one checked out. Never answered from a branch's own files.
+    /// Unreadable in the remote's words where neither answers.
+    fn default_branch(&self) -> SeamResult<Branch>;
+
     /// Each landing commit dated after `since`, in seconds since the Unix
     /// epoch, that a branch or a tag of the repository's remote reaches, or of
     /// the repository itself where no remote is bound, and that names signed
