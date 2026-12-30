@@ -9,6 +9,9 @@
 //! | [`host`] | [`Local`] | weir's store on this host |
 //! | [`kept`] | `KeptAddresses` | the address kept where an apply runs |
 //!
+//! [`unseen`] keeps the terminal from showing what is typed while the setup
+//! runs, and reaches no other system.
+//!
 //! Where a repository's keys are, and what opens them, is an address and
 //! names that its policy gives, and this code knows no provider by either
 //! (a-repository-names-once-where-its-deploys-keys-are).
@@ -23,6 +26,7 @@ pub mod github;
 pub mod host;
 pub mod kept;
 pub mod secretspec;
+pub mod unseen;
 
 use std::collections::BTreeMap;
 use std::fmt;

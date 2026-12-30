@@ -1,9 +1,15 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 # timber's Boomdrive plugin: the policy a repository's drive adds, for
-# Boom, and the check of it in shell.
+# Boom, and the check of it in shell; and two kinds, for flume.
 language: 'bash'
 layer: 'application'
+
+# `sources` is empty since no unit or seam test reads the plugin. The binary
+# tier of `command` reads each package of `kinds` and runs its words.
+fileGroups:
+  sources: []
+  kinds: ['flume/kinds/**/*']
 
 tasks:
   # The policy whole, its nine gates each requiring #check-timber alone,

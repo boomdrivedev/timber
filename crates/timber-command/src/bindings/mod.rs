@@ -238,10 +238,10 @@ use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, AppliedBy, AsksAnswered, Branch, BuildId, Chain, ChannelId, Check, CredentialName,
     Deploy, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation,
-    IsLanded, LandedResults, Landing, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed, Put,
-    RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignedResult,
-    SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools, Untold,
-    Upstream, Verdicts, Version, Why,
+    IsLanded, LandedResults, Landing, LastRead, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed,
+    Put, RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
+    SignedResult, SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools,
+    Untold, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -914,6 +914,10 @@ impl Landing for InJob {
         self.0.newest()
     }
 
+    fn last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
+        self.0.last_read(branch)
+    }
+
     fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
         self.0.naming_since(branch, since)
     }
@@ -976,6 +980,10 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
     fn newest(&self) -> SeamResult<Newest> {
+        Err(NoLanding::absent())
+    }
+
+    fn last_read(&self, _: &Branch) -> SeamResult<LastRead> {
         Err(NoLanding::absent())
     }
 
@@ -1844,7 +1852,8 @@ pub fn bind_in(
             For::Sync => bindings.upstreams.clone(),
             _ => BTreeMap::new(),
         },
-        landing_reads_no_remote: remote.is_none(),
+        landing_remote: remote,
+        landing_profile: bindings.landing.as_ref().map(|table| table.key().into()),
         shared: std::sync::Arc::new(timber_core::GitCommand),
         merges: std::sync::Arc::new(timber_core::GitCommand),
     })
@@ -2260,14 +2269,14 @@ pub fn drive_store_alone(
 /// The binding for `command` in the repository at `repository`, from the
 /// bindings file this process's `XDG_CONFIG_HOME` or `HOME` places, the
 /// given layout under its `XDG_DATA_HOME` or `HOME`, and the drive store the
-/// store of the drive the command takes, `drive` its `--drive`
+/// store of the drive the command takes, `drive` the one it names by `by`
 /// ([`command_drive`]), in the state folder its `XDG_STATE_HOME` or `HOME`
 /// places; absent naming both variables where neither is set. Outside a CI
 /// job it says on standard error which drive that is and what gave it, and a
 /// command that records is refused where it would begin the repository's
 /// history again beside the one in `local`
 /// ([`taken::begins_no_second_history`]).
-pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<Binding> {
+pub fn load(repository: &Path, command: For, drive: Option<&str>, by: &str) -> SeamResult<Binding> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
@@ -2282,7 +2291,7 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
     let place = DriveStorePlace::of(&file, home.as_deref())?;
     let taken = command_drive(repository, drive)?;
     if place.job.is_none() {
-        eprintln!("{}", taken.line());
+        eprintln!("{}", taken.line_naming(by));
         if command.adds_to_a_history() && taken.may_split(&place.state) {
             if let Some(repository) = remote_repository(&file, home.as_deref(), repository)? {
                 taken::begins_no_second_history(

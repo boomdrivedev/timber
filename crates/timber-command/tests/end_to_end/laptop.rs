@@ -203,10 +203,6 @@ struct Laptop {
 /// (a-run-ends-with-the-push-of-its-cache-entries).
 fn gated(scratch: &Scratch, recorder: &Recorder, tables: &str, push: &str) -> Gate {
     let repo = &scratch.repo;
-    // The shared history the version's name is claimed in
-    // (the-version-is-derived-and-claimed-before-anything-is-packed).
-    repo.git(&["config", "branch.main.remote", "origin"]);
-    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
     moon_workspace(
         repo,
         &[
@@ -515,8 +511,6 @@ fn branch_published_by_a_schedulers_one_command_twice_makes_one_version() {
          [signing]\nsigner = \"{LAPTOP}\"\nkey = \"~/.config/timber/signing\"\n"
     ));
     let repo = &scratch.repo;
-    repo.git(&["config", "branch.main.remote", "origin"]);
-    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
     moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
     policy_file(
         repo,

@@ -1,0 +1,22 @@
+[package]
+name = "timber-starts"
+edition.workspace = true
+license.workspace = true
+description = "timber's rule of when an installation's apply starts, over the events of timber's store: no clock, no store, no network and no process, for the binary, the cloud and the page."
+
+[lib]
+doctest = false
+
+[dependencies]
+# Reads the moments of the events and adds a wait to one.
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# timber's store's events, by which each event of a case is held to its
+# published form.
+timber-verify = { path = "../timber-verify" }
+
+[lints]
+workspace = true

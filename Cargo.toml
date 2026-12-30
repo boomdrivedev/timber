@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "crates/timber-seams",
   "crates/timber-verify",
+  "crates/timber-starts",
   "crates/timber-core",
   "crates/timber-fakes",
   "crates/timber-conformance",
@@ -244,6 +245,11 @@ weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe8
 # (a-length-of-time-is-a-whole-number-and-one-unit), at the revision of
 # weir's other crates.
 weir-duration = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
+# The one reader of the kind format, with which the tests read the kinds that
+# timber's Boomdrive plugin gives flume
+# (the-kind-format-is-weirs-and-read-through-weir-kinds-alone), at the revision of
+# weir's other crates.
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 # The family's retry crate: exponential backoff with jitter, slept on
 # tokio, as weir-attach's calls to the cloud and every call that sluice
 # makes to a remote take it, at the version weir takes. The workflow

@@ -11,9 +11,10 @@ use crate::world::{
     TOOLS,
 };
 use serde_json::{json, Value};
+use timber_core::release::AsOf;
 use timber_core::{
     answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, ApplyShown, PolicyShown,
-    PromoteAsk, Published, Reported, RunsBefore, To,
+    PromoteAsk, Published, Reported, RunsBefore, To, Yes,
 };
 use timber_fakes::{
     Call, DriveStoreOp, FakeTarget, Fault, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
@@ -25,8 +26,8 @@ use timber_seams::{
     ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
     DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
     InstallationName, IntegrationName, NamedSigner, Outcome, OutputName, OutputSetting, Proof,
-    Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
-    SeamResult, Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target,
+    ProvenAt, Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam,
+    SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target,
     TargetProfile, TargetTable, ToolTold, Untold, Verified, Version, Why,
 };
 
@@ -200,6 +201,7 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
     world.fakes.stores.bind(name, world.fakes.store.clone());
     let recorded = timber_seams::Source::new(Seam::Store, name);
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
             &world.start,
@@ -523,6 +525,59 @@ fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renam
 }
 
 // Requirement: Apply finds the installation at the landed head
+
+/// One landing more, made by another clone: the checkout's own `main` stays
+/// where it was.
+fn landed_elsewhere(world: &World) -> Revision {
+    let newest = world.next("chore: another clone");
+    world
+        .repo
+        .update_ref("refs/heads/main", world.head.as_str());
+    newest
+}
+
+#[test]
+fn an_apply_behind_another_clones_landing_reads_the_policy_there() {
+    // The newest landing declares no `cache`, which the checkout's own does.
+    let Applying { world, target, .. } = applying();
+    let newest = landed_elsewhere(&world);
+    let a = absent(applied(&world));
+    assert!(a.what.contains(newest.as_str()), "{}", a.what);
+    assert_eq!(ops(&target), [], "the target was asked");
+
+    let policy = &world.fakes.policy;
+    policy.declares_at(&newest, cache_on(stable(), Some("fake")));
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(world.repo.head(), world.head, "the checkout was moved");
+}
+
+/// Another clone lands while the person answers: the yes puts nothing live by
+/// the policy that it was shown.
+#[test]
+fn an_apply_whose_branch_another_clone_landed_on_before_the_yes_reads_it_again() {
+    let Applying { world, target, .. } = applying();
+    let (answer, times) = asked_of(&world, |_, _| {
+        landed_elsewhere(&world);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Absent(_)) = answer else {
+        panic!("the apply answered {answer:?}, not absent")
+    };
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+}
+
+#[test]
+fn an_apply_whose_newest_landing_lacks_the_checkouts_is_refused_saying_what_to_do() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.landing.land(&world.main, &world.start);
+    let Err(SeamError::Refused(not)) = applied(&world) else {
+        panic!("the apply was not refused")
+    };
+    let said = not.said.unwrap_or_default();
+    assert!(said.contains("start the apply again"), "{said}");
+    assert_eq!(ops(&target), [], "the target was asked");
+}
 
 #[test]
 fn an_installation_the_policy_does_not_declare_in_the_component_is_absent_naming_both() {
@@ -2212,11 +2267,186 @@ fn an_apply_keeps_a_check_whose_signer_has_expired_since_the_move() {
     handed_over(&applying);
 }
 
+/// A newer landing may hold a tighter policy, so a landing that answers as last
+/// fetched stops the apply, whatever the move counted.
 #[test]
-fn an_apply_keeps_a_check_the_landing_answers_as_last_fetched() {
+fn an_apply_whose_landing_answers_as_last_fetched_is_unreadable_and_asks_no_target() {
     let applying = moved_on_a_check();
     applying.world.fakes.landing.unreachable("no route");
-    handed_over(&applying);
+    let Err(SeamError::Unreadable(not)) = applied(&applying.world) else {
+        panic!("the apply was not unreadable")
+    };
+    assert_eq!(not.source.seam, Seam::Landing);
+    assert_eq!(not.said.as_deref(), Some("no route"));
+    for words in ["the newest landing of main", "nothing is applied"] {
+        assert!(not.what.contains(words), "no {words} in {}", not.what);
+    }
+    assert_eq!(ops(&applying.target), [], "the target was asked");
+}
+
+/// The remote stops answering while the person reads: they were not told, so
+/// they are asked again, over the policy as last read, and the answer says so.
+#[test]
+fn an_apply_whose_remote_stops_answering_before_the_yes_asks_again_and_says_so() {
+    let Applying { world, target, .. } = applying();
+    let mut seen = Vec::new();
+    let seams = world.fakes.seams();
+    let (answer, times, said) = asked_and_said(&world, &seams, &mut |_, shown| {
+        seen.push(shown.as_of.clone());
+        world.fakes.landing.unreachable("no route");
+        Some(YES_AT)
+    });
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("the apply answered {answer:?}, not applied")
+    };
+    assert_eq!(times, 2);
+    let as_of = AsOf {
+        revision: world.head.clone(),
+        when: ProvenAt::Read(timber_fakes::NOW),
+        said: "no route".into(),
+        newer: None,
+    };
+    assert_eq!(seen, [None, Some(as_of.clone())]);
+    assert_eq!(said, Some(as_of));
+    // The answer in JSON is one that no person was asked for.
+    let applied = serde_json::to_value(&applied).unwrap();
+    assert_eq!(applied.get("as_of"), None);
+    assert!(ops(&target).contains(&TargetOp::Apply));
+}
+
+/// The world of [`applying`] once more landed, which git alone read before the
+/// remote stopped answering: that landing, and when its commit is from.
+fn pulled_and_cut_off(world: &World) -> (Revision, u64) {
+    let (newest, merged) = (world.next("feat: lib grows again"), 1_790_000_000);
+    let declared = cache_on(stable(), Some("fake"));
+    world.fakes.policy.declares_at(&newest, declared);
+    let landing = &world.fakes.landing;
+    landing.read_by_git(&world.main, &newest, merged);
+    landing.unreachable("no route");
+    (newest, merged)
+}
+
+/// `as_of` of an apply of `world` that a person said yes to.
+fn applied_as_of(applying: &Applying) -> Option<AsOf> {
+    let world = &applying.world;
+    let (answer, times, said) =
+        asked_and_said(world, &world.fakes.seams(), &mut |_, _| Some(YES_AT));
+    let Ok(Answered::Applied(_)) = answer else {
+        panic!("the apply answered {answer:?}, not applied")
+    };
+    assert_eq!(times, 1);
+    assert!(ops(&applying.target).contains(&TargetOp::Apply));
+    said
+}
+
+/// After a pull the clone holds a landing that the landing's own copy lacks:
+/// the policy is that one's, said by its commit's time.
+#[test]
+fn an_apply_after_a_pull_with_the_remote_away_is_by_the_pulled_landing() {
+    let applying = applying();
+    let (newest, merged) = pulled_and_cut_off(&applying.world);
+    let as_of = AsOf {
+        revision: newest,
+        when: ProvenAt::Merged(merged),
+        said: "no route".into(),
+        newer: None,
+    };
+    assert_eq!(applied_as_of(&applying), Some(as_of));
+}
+
+#[test]
+fn an_apply_after_a_pull_with_the_remote_away_and_nobody_there_is_unreadable() {
+    let applying = applying();
+    pulled_and_cut_off(&applying.world);
+    let answer = applied(&applying.world);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(ops(&applying.target), [], "the target was asked");
+}
+
+/// A commit on the clone's own `main` that never landed gives no policy.
+#[test]
+fn an_apply_with_the_remote_away_reads_no_policy_from_a_commit_that_never_landed() {
+    let applying = applying();
+    let world = &applying.world;
+    let own = world.repo.touch("feat: not landed", &["crates/lib"]);
+    assert_eq!(world.history().head(&world.main), Ok(own));
+    world.fakes.landing.unreachable("no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(as_of.revision, world.head);
+    assert_eq!(as_of.when, ProvenAt::Read(timber_fakes::NOW));
+}
+
+/// Which of two copies that neither hold the other is the newer is not known.
+#[test]
+fn an_apply_whose_two_copies_of_the_remote_part_is_refused() {
+    let Applying { world, target, .. } = applying();
+    let landing = &world.fakes.landing;
+    landing.read_by_git(&world.main, &Revision::new("never-landed"), 1);
+    landing.unreachable("no route");
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("the apply answered {answer:?}, not refused")
+    };
+    assert!(not.said.unwrap().contains("neither holds the other"));
+    assert_eq!(times, 0);
+    assert_eq!(ops(&target), [], "the target was asked");
+}
+
+/// The remote names the newest landing and then answers no more, so the roots
+/// are as last read: a person is told so, and nobody else's apply goes on.
+#[test]
+fn an_apply_whose_remote_answers_once_says_so_or_is_unreadable() {
+    let applying = applying();
+    let landing = &applying.world.fakes.landing;
+    landing.unreachable_after(LandingOp::Newest, "no route");
+    let answer = applied(&applying.world);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    landing.reachable();
+    landing.unreachable_after(LandingOp::Newest, "no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(as_of.said, "no route");
+}
+
+/// The remote names a newer landing and does not give it: a person is told
+/// that one has merged, and which.
+#[test]
+fn an_apply_whose_remote_names_a_landing_it_does_not_give_says_that_one_merged() {
+    let applying = applying();
+    let world = &applying.world;
+    let landing = &world.fakes.landing;
+    timber_seams::Landing::newest(landing).unwrap();
+    let newer = world.next("feat: lib grows again");
+    landing.land(&world.main, &newer);
+    landing.names_and_gives_nothing("no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(
+        (as_of.revision.clone(), &as_of.newer),
+        (world.head.clone(), &Some(newer.clone()))
+    );
+    let [_, line] = as_of.lines(|_| "then".into());
+    let merged = format!("A newer one has merged, {newer}, and could not be read.");
+    assert!(line.ends_with(&merged), "{line}");
+}
+
+/// The channel's chain as last read stops the apply that a person would say
+/// yes to, too (nothing-acts-on-a-chain-read-as-last-read).
+#[test]
+fn an_apply_by_the_policy_as_last_read_acts_on_no_chain_as_last_read() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.landing.unreachable("no route");
+    world.fakes.drive_store.unreachable("no store");
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    let Err(SeamError::Unreadable(not)) = answer else {
+        panic!("the apply answered {answer:?}, not unreadable")
+    };
+    assert_eq!((times, not.source.seam), (0, Seam::DriveStore));
+    assert!(!ops(&target).contains(&TargetOp::Apply));
 }
 
 /// A check the landed policy came to require since the move is asked of
@@ -5217,12 +5447,30 @@ fn asked_over(
     seams: &timber_seams::Seams,
     mut question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
 ) -> (SeamResult<Answered>, usize) {
-    let mut times = 0;
-    let answer = apply_asking(seams, &world.history(), &ask(), &mut |shown| {
-        times += 1;
-        question(times - 1, shown)
-    });
+    let (answer, times, _) = asked_and_said(world, seams, &mut question);
     (answer, times)
+}
+
+/// [`asked_over`], and as of when the policy of the answer is known.
+fn asked_and_said(
+    world: &World,
+    seams: &timber_seams::Seams,
+    question: &mut dyn FnMut(usize, &ApplyShown) -> Option<u64>,
+) -> (SeamResult<Answered>, usize, Option<AsOf>) {
+    let (mut times, mut as_of) = (0, None);
+    let history = world.history();
+    let answer = apply_asking(
+        seams,
+        &history,
+        &ask(),
+        Yes::Typed,
+        &mut as_of,
+        &mut |shown| {
+            times += 1;
+            question(times - 1, shown)
+        },
+    );
+    (answer, times, as_of)
 }
 
 /// The moment a person says yes at.

@@ -29,15 +29,28 @@
 //! version live, and is asked ([`question`]). `--yes` skips the question
 //! alone. With `--json`, in a job or with no terminal it asks and shows
 //! nothing.
+//!
+//! Where the landing's remote does not answer, the policy is known only as
+//! last read. A person at the terminal is told so and may type their yes to
+//! it, and the answer warns of the same, a refusal and an absence too, since a
+//! newer landing may hold what this one lacks; every other apply is unreadable,
+//! `--yes` among them.
+//!
+//! `--params` gives the drive, the component, the installation and the start
+//! from a file, as a kind's launch carries them ([`params`]). It is no yes. The
+//! start is given back in every answer, and nothing here checks it.
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
-use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, History};
-use timber_seams::{Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult};
+use timber_core::release::AsOf;
+use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, History, Yes};
+use timber_seams::{
+    printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
+};
 
-use crate::commands::{in_aws, now};
+use crate::commands::{in_aws, now, params};
 use crate::{render, unsigned, Binding};
 
 mod question;
@@ -46,8 +59,10 @@ use question::Typed;
 
 #[derive(Debug, Args)]
 pub struct ApplyArgs {
-    /// The installation to converge, as the policy file declares it.
-    pub installation: String,
+    /// The installation to converge, as the policy file declares it; needed
+    /// unless the file of `--params` names it.
+    #[arg(required_unless_present = "params")]
+    pub installation: Option<String>,
     /// The component the installation is of; needed only where more than
     /// one is declared.
     #[arg(long)]
@@ -61,6 +76,19 @@ pub struct ApplyArgs {
     /// this repository, else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
+    /// Read the arguments from this file, one JSON object with the keys
+    /// `drive`, `component`, `installation` and `start`, each a string. The
+    /// answer gives the start back, and nothing checks it. No other argument
+    /// but `--yes` and `--json` stands beside it.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["installation", "component", "branch", "drive"]
+    )]
+    pub params: Option<PathBuf>,
+    /// The start that the file of `--params` names.
+    #[arg(skip)]
+    pub start: Option<String>,
     /// Put the version live without the question that a terminal is asked,
     /// after the same lines. A script that runs at a terminal gives it.
     #[arg(long)]
@@ -68,6 +96,29 @@ pub struct ApplyArgs {
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
+}
+
+impl ApplyArgs {
+    /// What the file of `--params` gives, taken in place of the arguments; a
+    /// relative path is of `at`.
+    pub(crate) fn take_params(&mut self, at: &Path) -> SeamResult<()> {
+        if let Some(file) = &self.params {
+            let keys = ["drive", "component", "installation", "start"];
+            let [drive, component, installation, start] =
+                params::read(&at.join(file), "timber apply", keys)?;
+            self.drive = Some(drive);
+            self.component = Some(component);
+            self.installation = Some(installation);
+            self.start = Some(start);
+        }
+        Ok(())
+    }
+
+    /// The installation that the command line or its file names.
+    fn installation(&self) -> InstallationName {
+        let named = self.installation.as_deref();
+        InstallationName::new(named.expect("the parser asks for one or for a file, which is taken"))
+    }
 }
 
 pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
@@ -87,25 +138,29 @@ fn run_before(
     person: Option<&mut Typed<'_>>,
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let mut as_of = None;
     let answer = match person.filter(|_| !args.json) {
         None => ask(args, binding, at),
-        Some(typed) => match ask_person(args, binding, at, out, typed) {
+        Some(typed) => match ask_person(args, binding, at, out, (&mut as_of, typed)) {
             Ok(Answered::Applied(applied)) => Ok(*applied),
             Ok(Answered::Declined(shown)) => {
                 let version = question::name(&shown.version);
                 let _ = writeln!(out, "{version} was not put live, and nothing changed")
+                    .and_then(|()| start_line(out, args.start.as_deref()))
                     .and_then(|()| render::drive_line(out, drive));
                 return render::REFUSED;
             }
             Err(not) => Err(not),
         },
     };
-    let warnings = render::warnings_of(binding);
+    let said = as_of.map(|as_of| as_of.lines(render::utc).to_vec());
+    let warnings = [said.unwrap_or_default(), render::warnings_of(binding)].concat();
     let _ = if args.json {
-        json(out, &answer, drive, &warnings)
+        json(out, &answer, args.start.as_deref(), drive, &warnings)
     } else {
         text(out, &answer)
             .and_then(|()| render::warning_lines(out, &warnings))
+            .and_then(|()| start_line(out, args.start.as_deref()))
             .and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
@@ -117,40 +172,50 @@ fn run_before(
 fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Applied> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
-    in_aws_is_refused(args, binding, &history)?;
+    in_aws_is_refused(args, binding, &history, (Yes::Given, &mut None))?;
     let ask = asked(args, binding)?;
     apply(&binding.seams, &history, &ask)
 }
 
 /// [`ask`], the person at the terminal shown what it changes and asked, or
-/// shown alone where `--yes` gave their yes.
+/// shown alone where `--yes` gave their yes; and as of when the policy of the
+/// answer is known, where the landing's remote does not answer.
 fn ask_person(
     args: &ApplyArgs,
     binding: &SeamResult<Binding>,
     at: &Path,
     out: &mut dyn Write,
-    typed: &mut Typed<'_>,
+    (as_of, typed): (&mut Option<AsOf>, &mut Typed<'_>),
 ) -> SeamResult<Answered> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
-    in_aws_is_refused(args, binding, &history)?;
+    let given = if args.yes { Yes::Given } else { Yes::Typed };
+    in_aws_is_refused(args, binding, &history, (given, as_of))?;
     let ask = asked(args, binding)?;
     let mut again = false;
-    apply_asking(&binding.seams, &history, &ask, &mut |shown| {
+    apply_asking(&binding.seams, &history, &ask, given, as_of, &mut |shown| {
         let yes = question::asked(out, shown, again, args.yes, typed);
         again = true;
         yes
     })
 }
 
-/// The installation that `args` name refused where a build in AWS applies it.
-fn in_aws_is_refused(args: &ApplyArgs, binding: &Binding, history: &History) -> SeamResult<()> {
+/// The installation that `args` name refused where a build in AWS applies it,
+/// `yes` and what a person is told of the policy as [`in_aws::apply`] takes
+/// them.
+fn in_aws_is_refused(
+    args: &ApplyArgs,
+    binding: &Binding,
+    history: &History,
+    told: (Yes, &mut Option<AsOf>),
+) -> SeamResult<()> {
     in_aws::apply(
         binding,
         history,
         &Branch::new(&args.branch),
         args.component.as_ref().map(ComponentName::new).as_ref(),
-        &InstallationName::new(&args.installation),
+        &args.installation(),
+        told,
     )
 }
 
@@ -160,20 +225,34 @@ fn asked(args: &ApplyArgs, binding: &Binding) -> SeamResult<ApplyAsk> {
     Ok(ApplyAsk {
         branch: Branch::new(&args.branch),
         component: args.component.as_ref().map(ComponentName::new),
-        installation: InstallationName::new(&args.installation),
+        installation: args.installation(),
         signer,
         at: now(),
     })
 }
 
-/// The answer as one JSON document: the apply's, in the core's one form.
+/// The line of the start that the file of `--params` named; none with no file.
+/// The start came from outside, so it is [`printable`].
+fn start_line(out: &mut dyn Write, start: Option<&str>) -> io::Result<()> {
+    match start {
+        Some(start) => writeln!(out, "start {}", printable(start)),
+        None => Ok(()),
+    }
+}
+
+/// The answer as one JSON document: the apply's, in the core's one form, the
+/// `start` that the file of `--params` named beside it.
 fn json(
     out: &mut dyn Write,
     answer: &SeamResult<Applied>,
+    start: Option<&str>,
     drive: Option<&weir_resident::store::DriveId>,
     warnings: &[String],
 ) -> io::Result<()> {
     let mut value = answer_json(answer);
+    if let Some(start) = start {
+        value["start"] = start.into();
+    }
     render::in_drive(&mut value, drive);
     render::with_warnings(&mut value, warnings);
     render::document(out, &value)
@@ -250,24 +329,27 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     }
     part(out, "report", &applied.report, ToString::to_string)?;
     match &applied.uncounted {
-        None => Ok(()),
+        None => {}
         Some(Ok(signer)) => writeln!(
             out,
             "    not counted: the policy lets {signer} claim no report of {} of {}",
             applied.installation, applied.component
-        ),
+        )?,
         Some(Err(not)) => {
             writeln!(out, "    whether it counts:")?;
-            render::not(out, "      ", not)
+            render::not(out, "      ", not)?;
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::PathBuf;
+    use std::rc::Rc;
 
     use clap::Parser;
     use serde_json::{json, Value};
@@ -286,7 +368,7 @@ mod tests {
     use super::*;
     use crate::commands::MOMENT;
     use crate::profiles::run::stand_in::StandIn;
-    use crate::profiles::run::{Call, Ran};
+    use crate::profiles::run::{under_env, Call, Ran};
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -426,6 +508,11 @@ mod tests {
                 ..named(CHUCK, &[ClaimKind::Promotion])
             }]),
         }
+    }
+
+    /// `args` as the command line parses them.
+    fn parsed(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
     }
 
     /// Every file under `dir` with its bytes.
@@ -684,21 +771,43 @@ mod tests {
                 signer: Some(SignerId::new(HOST)),
                 trust: vec![],
                 upstreams: Default::default(),
-                landing_reads_no_remote: false,
+                landing_remote: None,
+                landing_profile: None,
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
                 merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
             }
+        }
+
+        /// The fakes bound, and the targets that timber ships over them.
+        fn binding_of_targets(&self) -> Binding {
+            let reaching = || {
+                Ok(profiles::target::Reaching {
+                    stores: Box::new(timber_fakes::OneStore(self.fakes.store.clone())),
+                    drive_store: Box::new(self.fakes.drive_store.clone()),
+                    store: Box::new(self.fakes.store.clone()),
+                })
+            };
+            let repository = timber_seams::RepositoryName {
+                owner: "afterthought".into(),
+                name: "swancloud".into(),
+            };
+            let mut binding = self.binding();
+            binding.seams.targets =
+                profiles::target::bound(&reaching, &self.repo, Ok(repository), &[]).unwrap();
+            binding
         }
 
         /// `args` asked through `run` over `binding`, git's reads of the
         /// checkout for a binding answered in the process: the exit code
         /// and what it printed.
         fn run_over(&self, binding: &SeamResult<Binding>, args: &[&str]) -> (i32, String) {
-            let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
-                .expect("the arguments parse");
+            let mut cli = parsed(args).expect("the arguments parse");
             let _git = crate::profiles::landing::checkout::git();
             let mut out = Vec::new();
-            let code = crate::run(&cli, binding, &self.repo, &mut out);
+            let code = match cli.take_params(&self.repo) {
+                Ok(()) => crate::run(&cli, binding, &self.repo, &mut out),
+                Err(not) => crate::run(&cli, &Err(not), &self.repo, &mut out),
+            };
             (code, String::from_utf8(out).unwrap())
         }
 
@@ -1165,21 +1274,12 @@ mod tests {
         assert_eq!(source_of(&hosts)["seam"], "drive_store", "{hosts}");
     }
 
-    /// A site's deploy, of the version's file that its installation names in
-    /// `archive`, whose lockfile fixes its packages, that ends well is read
-    /// back: the apply exits 0 with its report signed, and a second apply
-    /// of the index it runs deploys nothing and answers the same report.
-    #[test]
-    fn a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again() {
-        let s = Scratch::new();
-        s.declares(
-            "live",
-            "beta",
-            "cloudflare_workers",
-            json!({ "archive": COMPONENT }),
-        );
+    /// A Worker as a stand-in `bun` keeps it, `s`'s checkout holding the
+    /// lockfile that fixes its packages: the deploy's mark is kept, and read
+    /// back with [`CONVERGED`]; the mark beside it.
+    fn worker(s: &Scratch) -> (StandIn, Rc<RefCell<Option<String>>>) {
         fs::write(s.repo.join("bun.lock"), "{}\n").unwrap();
-        let mark = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let mark = Rc::new(RefCell::new(None::<String>));
         let kept = mark.clone();
         let bun = StandIn::new("bun", move |call: &Call| {
             let args = call.args_text();
@@ -1198,23 +1298,26 @@ mod tests {
                 _ => Ran::exited(0, "", ""),
             })
         });
+        (bun, mark)
+    }
+
+    /// A site's deploy, of the version's file that its installation names in
+    /// `archive`, whose lockfile fixes its packages, that ends well is read
+    /// back: the apply exits 0 with its report signed, and a second apply
+    /// of the index it runs deploys nothing and answers the same report.
+    #[test]
+    fn a_site_deployed_exits_0_with_its_report_signed_and_is_not_deployed_again() {
+        let s = Scratch::new();
+        s.declares(
+            "live",
+            "beta",
+            "cloudflare_workers",
+            json!({ "archive": COMPONENT }),
+        );
+        let (bun, mark) = worker(&s);
         let _mkdir = StandIn::quiet("mkdir");
         let _tar = StandIn::quiet("tar");
-        let mut binding = s.binding();
-        let reaching = || {
-            Ok(profiles::target::Reaching {
-                stores: Box::new(timber_fakes::OneStore(s.fakes.store.clone())),
-                drive_store: Box::new(s.fakes.drive_store.clone()),
-                store: Box::new(s.fakes.store.clone()),
-            })
-        };
-        let repository = timber_seams::RepositoryName {
-            owner: "afterthought".into(),
-            name: "swancloud".into(),
-        };
-        binding.seams.targets =
-            profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
-        let binding = Ok(binding);
+        let binding = Ok(s.binding_of_targets());
         let deploys = || {
             let calls = bun.calls();
             calls.iter().filter(|c| c.args_text()[0] == "x").count()
@@ -1257,6 +1360,7 @@ mod tests {
         s.declares("cache", "beta", "fake", json!({}));
         let first = Revision::new(format!("{:040x}", 1));
         s.fakes.landing.land(&Branch::new("main"), &first);
+        s.fakes.landing.land(&Branch::new("main"), &s.head);
         s.fakes.policy.first_policy(&first);
         let Required::Channel {
             claims,
@@ -1655,8 +1759,8 @@ mod tests {
         /// one to each question: the exit code, what it printed, and how
         /// many questions were answered.
         fn run_before(&self, args: &[&str], answers: &[&str]) -> (i32, String, usize) {
-            let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
-                .expect("the arguments parse");
+            let mut cli = parsed(args).expect("the arguments parse");
+            cli.take_params(&self.repo).expect("the file is read");
             let crate::Command::Apply(args) = &cli.command else {
                 panic!("no apply: {args:?}")
             };
@@ -1671,6 +1775,12 @@ mod tests {
             let binding = Ok(self.binding());
             let code = run_before(args, &binding, &self.repo, &mut out, Some(&mut typed));
             (code, String::from_utf8(out).unwrap(), answered)
+        }
+
+        /// The landing's remote answers once more, and then no longer.
+        fn cut_off(&self) {
+            timber_seams::Landing::newest(&self.fakes.landing).unwrap();
+            self.fakes.landing.unreachable("ssh: no route to host");
         }
 
         /// Whether the target was asked to apply.
@@ -1729,6 +1839,92 @@ mod tests {
         assert!(s.handed());
     }
 
+    // Requirement: A person may apply by the policy as last read
+
+    /// The person sees the remote's words and as of when the policy is, and
+    /// their yes puts the version live; the answer says the same.
+    #[test]
+    fn a_yes_typed_while_the_remote_does_not_answer_puts_the_version_live() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        s.cut_off();
+        let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
+        assert_eq!((code, answered), (render::OK, 1), "{printed}");
+        let (shown, after) = printed.split_once(QUESTION).expect("the question");
+        let policy = format!("The policy and its roots are from {}, read ", s.head);
+        for part in [shown, after] {
+            assert!(part.contains("ssh: no route to host\n"), "{printed}");
+            assert!(part.contains(&policy), "{printed}");
+            assert!(
+                part.contains(". A newer one may have merged.\n"),
+                "{printed}"
+            );
+        }
+        assert!(after.contains(") applied\n"), "{printed}");
+        assert!(s.handed());
+    }
+
+    /// A newer landing may hold what this one lacks, so a refusal and an
+    /// absence say that the remote is away, and as of when the policy is.
+    #[test]
+    fn an_apply_by_the_policy_as_last_read_that_ends_badly_says_so() {
+        for (installation, exit) in [("cache", render::REFUSED), ("preview", render::ABSENT)] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.fakes.policy.require(
+                Audience::Channel(of("beta")),
+                requiring(&[(ClaimKind::Rebuild, "box")]),
+            );
+            let (code, printed, _) = s.run_before(&["apply", installation], &[]);
+            assert_eq!(code, exit, "{printed}");
+            assert!(!printed.contains("warning:"), "{printed}");
+
+            s.cut_off();
+            let (code, printed, answered) = s.run_before(&["apply", installation], &[]);
+            assert_eq!((code, answered), (exit, 0), "{printed}");
+            let at = render::utc(timber_fakes::NOW);
+            for line in [
+                "warning: ssh: no route to host\n".to_string(),
+                format!(
+                    "warning: The policy and its roots are from {}, read {at}. A newer one may \
+                     have merged.\n",
+                    s.head
+                ),
+            ] {
+                assert!(printed.contains(&line), "{line} is not in {printed}");
+            }
+            assert!(!s.handed(), "{printed}");
+        }
+    }
+
+    /// Nobody typed a yes to the policy as last read, so nothing is put live.
+    #[test]
+    fn no_apply_without_a_typed_yes_goes_on_while_the_remote_does_not_answer() {
+        for (args, person) in [
+            (&["apply", "cache"][..], false),
+            (&["apply", "cache", "--yes"], false),
+            (&["apply", "cache", "--yes"], true),
+            (&["apply", "cache", "--json"], true),
+        ] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.cut_off();
+            let (code, printed) = match person {
+                true => {
+                    let (code, printed, answered) = s.run_before(args, &["y"]);
+                    assert_eq!(answered, 0, "{args:?}: {printed}");
+                    (code, printed)
+                }
+                false => s.run(args),
+            };
+            assert_eq!(code, render::UNREADABLE, "{args:?}: {printed}");
+            for words in ["ssh: no route to host", "nothing is applied"] {
+                assert!(printed.contains(words), "{args:?}: {printed}");
+            }
+            assert!(!s.handed(), "{args:?}: {printed}");
+        }
+    }
+
     /// With `--json` at a terminal, and with no terminal, an apply prints
     /// what it did before it could ask, with `--yes` and without.
     #[test]
@@ -1765,6 +1961,343 @@ mod tests {
         assert_eq!((code, answered), (render::REFUSED, 0), "{printed}");
         assert!(!printed.contains("[y/N]"), "{printed}");
         assert!(!s.handed());
+    }
+
+    // Requirement: Apply reads its arguments from a file, and gives back the
+    // start that the file names
+
+    const START: &str = "019b2f1e";
+
+    impl Scratch {
+        /// `held` written beside the repository; the file's path.
+        fn params_file(&self, held: &Value) -> String {
+            let file = self.dir.path().join("p.json");
+            fs::write(&file, held.to_string()).unwrap();
+            file.display().to_string()
+        }
+
+        /// The file of a launch that puts `installation` live.
+        fn launch(&self, installation: &str) -> String {
+            self.params_file(&json!({
+                "drive": "d1",
+                "component": COMPONENT,
+                "installation": installation,
+                "start": START,
+            }))
+        }
+    }
+
+    #[test]
+    fn params_put_live_what_the_typed_arguments_do_and_give_the_start_back() {
+        let typed = Scratch::new();
+        typed.declares("cache", "beta", "fake", json!({}));
+        let (code, by_words) = typed.run(&["apply", "cache", "--component", COMPONENT]);
+        assert_eq!(code, render::OK, "{by_words}");
+        assert!(!by_words.contains("start "), "{by_words}");
+
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let (code, by_file) = s.run(&["apply", "--params", &s.launch("cache")]);
+        assert_eq!(code, render::OK, "{by_file}");
+        let line = format!("start {START}\n");
+        assert!(by_file.contains(&line), "{by_file}");
+        assert_eq!(by_file.replace(&line, ""), by_words);
+        assert_eq!(s.ops(), typed.ops());
+    }
+
+    /// A version put live, one that runs already, and one refused.
+    #[test]
+    fn params_give_the_start_back_in_the_json_of_each_answer() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let args = ["apply", "--yes", "--json", "--params", &s.launch("cache")];
+        for applied in [true, false] {
+            let (code, printed) = s.run(&args);
+            assert_eq!(code, render::OK, "{printed}");
+            let printed: Value = serde_json::from_str(&printed).expect("one JSON document");
+            assert_eq!(printed["value"]["applied"], applied, "{printed}");
+            assert_eq!(printed["start"], START, "{printed}");
+        }
+        s.fakes.policy.require(
+            Audience::Channel(of("beta")),
+            requiring(&[(ClaimKind::Rebuild, "box")]),
+        );
+        let (code, printed) = s.run(&args);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).expect("one JSON document");
+        assert_eq!(printed["start"], START, "{printed}");
+
+        let (_, printed) = s.run(&["apply", "cache", "--json"]);
+        let printed: Value = serde_json::from_str(&printed).expect("one JSON document");
+        assert_eq!(printed.get("start"), None, "{printed}");
+    }
+
+    /// A file is no yes: at a terminal the question stands, and a no gives the
+    /// start back too.
+    #[test]
+    fn params_without_yes_ask_at_a_terminal() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let file = s.launch("cache");
+        let (code, printed, answered) = s.run_before(&["apply", "--params", &file], &["n"]);
+        assert_eq!((code, answered), (render::REFUSED, 1), "{printed}");
+        assert!(printed.contains(QUESTION), "{printed}");
+        assert!(printed.contains(&format!("start {START}\n")), "{printed}");
+        assert!(!s.handed(), "{printed}");
+
+        let args = ["apply", "--yes", "--params", &file];
+        let (code, printed, answered) = s.run_before(&args, &[]);
+        assert_eq!((code, answered), (render::OK, 0), "{printed}");
+        assert!(s.handed(), "{printed}");
+    }
+
+    #[test]
+    fn params_that_cannot_be_read_name_each_key_and_apply_nothing() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let secret = "cf-token-1a2b3c";
+        for (held, named) in [
+            (
+                json!({ "component": COMPONENT, "installation": "cache" }),
+                &["drive is missing", "start is missing"][..],
+            ),
+            (
+                json!({
+                    "drive": "d1", "component": COMPONENT, "installation": "cache",
+                    "start": START, "credentials": { "CLOUDFLARE_API_TOKEN": secret },
+                }),
+                &["credentials is not a key"],
+            ),
+        ] {
+            let file = s.params_file(&held);
+            let (code, printed) = s.run(&["apply", "--params", &file, "--json"]);
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert!(!printed.contains(secret), "{printed}");
+            let printed: Value = serde_json::from_str(&printed).expect("one JSON document");
+            let error = printed["error"].to_string();
+            for named in [&[file.as_str()], named].concat() {
+                assert!(error.contains(named), "no {named} in {printed}");
+            }
+        }
+        assert!(s.target.calls().is_empty(), "the target was asked");
+        assert_eq!(s.reports_on(&s.second), []);
+    }
+
+    #[test]
+    fn params_beside_another_argument_or_with_no_installation_are_refused() {
+        for (args, named) in [
+            (&["apply"][..], &["INSTALLATION"][..]),
+            (
+                &["apply", "live", "--params", "p.json"],
+                &["--params", "INSTALLATION"],
+            ),
+            (
+                &["apply", "--params", "p.json", "--component", "site"],
+                &["--params", "--component"],
+            ),
+            (
+                &["apply", "--params", "p.json", "--branch", "main"],
+                &["--params", "--branch"],
+            ),
+            (
+                &["apply", "--params", "p.json", "--drive", "d1"],
+                &["--params", "--drive"],
+            ),
+        ] {
+            let refused = parsed(args).expect_err("the arguments were taken");
+            assert_eq!(refused.exit_code(), 2, "{args:?}: {refused}");
+            let words = refused.to_string();
+            for named in named {
+                assert!(words.contains(named), "no {named} in {words}");
+            }
+        }
+    }
+
+    // Requirement: An apply gets the same credentials whatever runs it
+
+    /// The name by which the policy gives the site's token.
+    const SITES: &str = "CLOUDFLARE_SITES";
+
+    const TOKEN: &str = "cf-token-1a2b3c";
+
+    /// What opens the place of the installation `live`, and its address.
+    const SIGN_IN: &str = "s.9a8b7c";
+    const PLACE: &str = "vault://b.acme.dev/swancloud-srv-live";
+
+    /// timber's own binary, as the reader of credentials runs it.
+    const READER: &str = "/bin/timber-under-test";
+
+    /// The reader of the place [`PLACE`], which holds `token` as [`SITES`] and
+    /// opens by [`SIGN_IN`] alone. A fingerprint is of the name and the value.
+    fn place_holding(token: Option<&'static str>) -> StandIn {
+        use base64::Engine as _;
+        StandIn::new(READER, move |call: &Call| {
+            let asked: Value = serde_json::from_slice(call.input.as_ref().unwrap()).unwrap();
+            assert_eq!(asked["address"], PLACE);
+            assert_eq!(asked["names"], json!([SITES]));
+            let opened = call.var("TIMBER_SIGN_IN_ACCESS_TOKEN");
+            assert_eq!(opened, Some(std::ffi::OsStr::new(SIGN_IN)));
+            let answer = match token {
+                Some(token) => json!({ "read": { SITES: {
+                    "value": base64::engine::general_purpose::STANDARD.encode(token),
+                    "fingerprint": fingerprint(token),
+                } } }),
+                None => json!({ "unread": {
+                    "name": SITES, "place": PLACE, "said": "the store holds none",
+                } }),
+            };
+            Ok(Ran::exited(0, answer.to_string(), ""))
+        })
+    }
+
+    fn fingerprint(token: &str) -> String {
+        Digest::of(format!("{SITES}\0{token}").as_bytes()).to_string()
+    }
+
+    /// What runs an apply: a job of GitHub Actions, by the variables that its
+    /// written workflow gives, or a kind on a computer where a person ran
+    /// `timber init`.
+    #[derive(Clone, Copy, Debug)]
+    enum Runs {
+        Job,
+        Kind,
+    }
+
+    /// `live`, a site on Cloudflare whose token the policy names, applied as
+    /// `runs` does over a place that holds `token`: the exit code, the answer,
+    /// the token that each run of the target's tool was handed, and the
+    /// credentials that each signed report names.
+    fn site_applied(
+        runs: Runs,
+        token: Option<&'static str>,
+    ) -> (i32, Value, Vec<Option<String>>, Vec<Value>) {
+        use crate::credentials::secretspec::SecretSpec;
+        use crate::credentials::sign_in::SignIns;
+        use crate::profiles::setup::host::in_memory::InMemory;
+        use crate::profiles::setup::kept::Kept;
+        use crate::profiles::setup::{Hidden, Local as _, ADDRESS_VARIABLE};
+
+        let s = Scratch::new();
+        let settings = json!({
+            "archive": COMPONENT,
+            "credentials": { "CLOUDFLARE_API_TOKEN": SITES },
+        });
+        s.declares("live", "beta", "cloudflare_workers", settings);
+        let store = "vault://b.acme.dev/{installation}";
+        let secrets = timber_seams::Secrets::new(store, vec!["access_token".into()]);
+        s.fakes.policy.names_secrets(secrets.unwrap());
+        let (bun, _) = worker(&s);
+        let _mkdir = StandIn::quiet("mkdir");
+        let _tar = StandIn::quiet("tar");
+        let _reader = place_holding(token);
+
+        let mut binding = s.binding_of_targets();
+        let file = s.launch("live");
+        let (sign_ins, kept, args) = match runs {
+            Runs::Job => {
+                let given = |asked: &str| match asked {
+                    "GITHUB_ACTIONS" => Some("true"),
+                    ADDRESS_VARIABLE => Some(PLACE),
+                    "TIMBER_SIGN_IN_ACCESS_TOKEN" => Some(SIGN_IN),
+                    _ => None,
+                };
+                let held = move |asked: &str| {
+                    given(asked).map(|value| timber_seams::Secret::new(value.as_bytes().to_vec()))
+                };
+                let no_host = || panic!("a job asked for weir's store");
+                (
+                    SignIns::Job(Box::new(held)),
+                    Kept::of(move |asked| given(asked).map(Into::into), no_host),
+                    vec!["apply", "live", "--component", COMPONENT, "--json"],
+                )
+            }
+            Runs::Kind => {
+                let (store, root) = (InMemory::new(), s.dir.path().to_path_buf());
+                let mark = format!("{COMPONENT}/live");
+                let host = store.host(&root, "swancloud");
+                host.keep_address(&mark, PLACE).unwrap();
+                let sign_in = Hidden::new(SIGN_IN.as_bytes().to_vec());
+                host.keep_sign_in(&mark, "access_token", &sign_in).unwrap();
+                let this_host = move || Ok(store.host(&root, "swancloud"));
+                (
+                    SignIns::Host(Box::new(this_host.clone())),
+                    Kept::of(|_| None, this_host),
+                    vec!["apply", "--yes", "--params", &file, "--json"],
+                )
+            }
+        };
+        binding.seams.credentials = Box::new(SecretSpec::new(READER, sign_ins));
+        binding.seams.kept = Box::new(kept);
+
+        let (code, printed) = s.run_over(&Ok(binding), &args);
+        let answer = serde_json::from_str(&printed).expect("one JSON document");
+        let calls = bun.calls();
+        let handed = calls.iter().filter(|call| call.args_text()[0] != "install");
+        let handed = handed.map(|call| {
+            let token = call.var("CLOUDFLARE_API_TOKEN")?;
+            Some(token.to_string_lossy().into_owned())
+        });
+        let claims = s.fakes.store.claims_of(&s.second).unwrap();
+        let reports = claims.iter().filter_map(Claim::from_envelope);
+        let reports = reports.filter(|claim| claim.kind == ClaimKind::Report);
+        let credentials = reports.map(|claim| claim.body["credentials"].clone());
+        (code, answer, handed.collect(), credentials.collect())
+    }
+
+    #[test]
+    fn same_credentials_reach_the_tool_and_the_report_from_a_job_and_a_kind() {
+        let [job, kind] = [Runs::Job, Runs::Kind].map(|runs| {
+            let (code, answer, handed, reports) = site_applied(runs, Some(TOKEN));
+            assert_eq!(code, render::OK, "{runs:?}: {answer}");
+            assert!(!handed.is_empty(), "{runs:?}: the tool did not run");
+            for token in &handed {
+                assert_eq!(token.as_deref(), Some(TOKEN), "{runs:?}");
+            }
+            assert_eq!(reports, [json!({ SITES: fingerprint(TOKEN) })], "{runs:?}");
+            assert!(!answer.to_string().contains(TOKEN), "{runs:?}: {answer}");
+            (handed, reports)
+        });
+        assert_eq!(job, kind);
+    }
+
+    #[test]
+    fn same_credentials_missing_are_the_same_words_from_a_job_and_a_kind() {
+        let [job, kind] = [Runs::Job, Runs::Kind].map(|runs| {
+            let (code, answer, handed, reports) = site_applied(runs, None);
+            assert_eq!(code, render::UNREADABLE, "{runs:?}: {answer}");
+            assert_eq!(handed, Vec::<Option<String>>::new(), "{runs:?}");
+            assert_eq!(reports, Vec::<Value>::new(), "{runs:?}");
+            let error = answer["error"].clone();
+            for named in [SITES, "live", PLACE] {
+                assert!(error.to_string().contains(named), "no {named} in {answer}");
+            }
+            error
+        });
+        assert_eq!(job, kind);
+    }
+
+    // Requirement: A computer's own variables give no credential
+
+    /// The stand-in for the reader holds the sign-in to the one that the setup
+    /// kept.
+    #[test]
+    fn same_credentials_are_the_places_whatever_the_computers_own_variables_hold() {
+        let own = [
+            ("CLOUDFLARE_API_TOKEN", "a-persons-token"),
+            (SITES, "a-persons-token"),
+            ("TIMBER_SIGN_IN_ACCESS_TOKEN", "a-persons-sign-in"),
+        ];
+        let applied = |token| under_env(&own, || site_applied(Runs::Kind, token));
+
+        let (code, answer, handed, reports) = applied(Some(TOKEN));
+        assert_eq!(code, render::OK, "{answer}");
+        assert!(!handed.is_empty(), "the tool did not run");
+        assert!(handed.iter().all(|token| token.as_deref() == Some(TOKEN)));
+        assert_eq!(reports, [json!({ SITES: fingerprint(TOKEN) })]);
+
+        let (code, answer, handed, reports) = applied(None);
+        assert_eq!(code, render::UNREADABLE, "{answer}");
+        assert_eq!((handed, reports), (vec![], vec![]));
     }
 
     // Requirement: timber starts no build in AWS, and does not take its place
@@ -1821,6 +2354,33 @@ mod tests {
         }
         assert!(s.target.calls().is_empty(), "the target was asked");
         assert_eq!(s.reports_on(&s.second), []);
+    }
+
+    /// With the remote away a person is told so and as of when the policy is
+    /// that names the build, and where nobody types a yes it ends as every
+    /// other apply.
+    #[test]
+    fn codebuild_that_applies_is_told_as_of_when_with_the_remote_away() {
+        let s = cache_applied_by(Some(timber_seams::AppliedBy::Ci("codebuild".into())));
+        s.cut_off();
+        let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
+        assert_eq!((code, answered), (render::REFUSED, 0), "{printed}");
+        let at = render::utc(timber_fakes::NOW);
+        for words in [
+            "starts no build in AWS".to_string(),
+            "warning: ssh: no route to host\n".into(),
+            format!("roots are from {}, read {at}. A newer one may", s.head),
+        ] {
+            assert!(printed.contains(&words), "{words} is not in {printed}");
+        }
+        let (yes_at_once, printed, _) = s.run_before(&["apply", "cache", "--yes"], &[]);
+        assert_eq!(yes_at_once, render::UNREADABLE, "{printed}");
+        for args in [&["apply", "cache"][..], &["apply", "cache", "--json"]] {
+            let (code, printed) = s.run(args);
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert!(printed.contains("ssh: no route to host"), "{printed}");
+        }
+        assert!(s.target.calls().is_empty(), "the target was asked");
     }
 
     /// The publish's binding is none of the installation's.

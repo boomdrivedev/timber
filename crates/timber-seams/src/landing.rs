@@ -14,8 +14,8 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamError, SeamResult,
-    SignerId, Source,
+    utc_text, Branch, BuildId, Check, Digest, Envelope, Outcome, Read, Revision, SeamError,
+    SeamResult, SignerId, Source,
 };
 
 /// A verdict as the landing recorded it: its check, the build identity
@@ -276,6 +276,25 @@ impl AskState {
     }
 }
 
+/// The newest landing of a branch that this host has read from the landing's
+/// remote, and the moment that proves how new it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LastRead {
+    pub revision: Revision,
+    pub when: ProvenAt,
+}
+
+/// The moment that a host can prove of what it read from a remote, in seconds
+/// since the Unix epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProvenAt {
+    /// timber read it then, so nothing newer had landed.
+    Read(#[serde(with = "utc_text")] u64),
+    /// Its commit is from then. git read it, and keeps no moment of that.
+    Merged(#[serde(with = "utc_text")] u64),
+}
+
 /// Each read says how it was read: [`Read::Source`] from the landing's
 /// remote, or from the repository itself where no remote is bound; and
 /// where the remote does not answer, [`Read::Kept`] from the host's copy
@@ -307,6 +326,19 @@ pub trait Landing {
     /// the repository no longer holds, is not answered (77, 61,
     /// prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
     fn newest(&self) -> SeamResult<Newest>;
+
+    /// The newest landing of `branch` that this host has read from the
+    /// landing's remote, by the landing's own copy or by git's of that remote,
+    /// whichever holds the other; nothing is asked of the remote. The
+    /// repository's own branch is no read of a remote, since it can hold a
+    /// commit that never landed. Absent where neither copy holds the branch, and
+    /// refused where neither holds the other, since which is the newer is then
+    /// not known (the-policy-is-read-from-a-landed-revision).
+    ///
+    /// Where the remote does not answer, [`Landing::landed`] says yes too to a
+    /// revision that git's copy holds and the landing's own does not, read as
+    /// [`Read::Merged`].
+    fn last_read(&self, branch: &Branch) -> SeamResult<LastRead>;
 
     /// Each landing commit dated after `since`, in seconds since the Unix
     /// epoch, that a branch or a tag of the repository's remote reaches, or of

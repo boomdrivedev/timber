@@ -25,7 +25,7 @@ use timber_seams::{
 
 use crate::promotion::found;
 use crate::status::{listing, newest_for, standings, Judged};
-use crate::{History, BOUND};
+use crate::{History, Landed, BOUND};
 
 /// What `timber qualify` is asked: the branch whose landed head holds the
 /// policy, the component, needed only where several are declared, the
@@ -90,13 +90,9 @@ pub struct LandingSays {
 /// since no pass could then bring it to the channel; one that was named
 /// does.
 pub fn qualify(seams: &Seams, history: &History, ask: &QualifyAsk) -> SeamResult<Qualified> {
-    let channel = found(
-        seams,
-        history,
-        &ask.branch,
-        ask.component.as_ref(),
-        &ask.channel,
-    )?;
+    let head = history.head(&ask.branch)?;
+    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    let channel = found(seams, at_head, ask.component.as_ref(), &ask.channel)?;
     let component = channel.component.name;
     let heads = listing(seams, history, channel.at_head, Some(&component))?;
     let publish = match &ask.which {

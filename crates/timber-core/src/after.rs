@@ -71,8 +71,8 @@ use serde_json::{json, Value};
 use timber_seams::{
     Act, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, Envelope, InstallationName, Moved,
-    NamedSigner, Promotion, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, UnknownKey, Why,
+    NamedSigner, Promotion, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    UnknownKey, Why,
 };
 
 use crate::check::{self, Asked, Chained, Gathered, Subject};
@@ -80,6 +80,7 @@ use crate::machines;
 use crate::moves::Counting;
 use crate::names;
 use crate::promotion::{head_counts, held, moved, timed, Asking, HeadCounts, Move, Moving, Wants};
+use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
     Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
@@ -451,35 +452,37 @@ fn each_channel<S: Serializer>(
 /// channel ([`recorded`];
 /// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
-    follow_at(seams, history, ask, history.head(&ask.branch))
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
+    follow_at(seams, history, ask, newest.map(|known| known.landed))
 }
 
-/// [`follow`] under the policy at `head`, which a publish of a branch gives as
-/// the branch's newest landing ([`crate::release`]).
-pub(crate) fn follow_at(
+/// [`follow`] under the policy at `head`, which the caller read as the newest
+/// landing of the branch: a publish of a branch ([`crate::release`]), and one
+/// who says as of when it is known ([`crate::release::newest_known`]).
+pub fn follow_at(
     seams: &Seams,
     history: &History,
     ask: &FollowAsk,
-    head: SeamResult<Revision>,
+    head: SeamResult<Landed>,
 ) -> SeamResult<Follows> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: head.clone().ok(),
+        revision: judged_at(&head, history, &ask.branch),
         component: ask.component.clone(),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = head.and_then(|head| reports_followed(seams, history, ask, &head, &mut refusing));
+    let answer = head.and_then(|head| reports_followed(seams, history, ask, head, &mut refusing));
     recorded(seams, answer, refusing)
 }
 
-/// The move on reports `ask` names, under the policy at `head`, its refusals of
+/// The move on reports `ask` names, under the policy at `at_head`, its refusals of
 /// the whole act unrecorded, `refusing` naming the component it resolved; each
 /// channel's refusal recorded on its own.
 fn reports_followed(
     seams: &Seams,
     history: &History,
     ask: &FollowAsk,
-    head: &Revision,
+    at_head: Landed,
     refusing: &mut Refusing,
 ) -> SeamResult<Follows> {
     // The head, landed
@@ -487,9 +490,8 @@ fn reports_followed(
     // declares (a-version-belongs-to-a-declared-component), and the
     // channels in force of it that an `after` makes
     // (a-channel-is-its-component-and-its-name).
-    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, head)?;
     let declared = declared(seams.policy.as_ref(), &at_head)?;
-    let component = chosen(&declared, ask.component.as_ref(), head)?;
+    let component = chosen(&declared, ask.component.as_ref(), at_head.revision())?;
     refusing.component = Some(component.name.clone());
     let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), &at_head)?
         .into_iter()

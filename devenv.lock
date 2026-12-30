@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "boomdrive": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798625553,
+        "narHash": "sha256-z+GMbVkqAqPjJsdxx3qrJeZQEnhPN+pOT4EQ3k8NV2M=",
+        "owner": "boomdrivedev",
+        "repo": "boomdrive",
+        "rev": "a7a71341e9fd111e46bd37d0d86bc07398d6d4e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "boomdrivedev",
+        "repo": "boomdrive",
+        "rev": "a7a71341e9fd111e46bd37d0d86bc07398d6d4e2",
+        "type": "github"
+      }
+    },
     "dash0-cli": {
       "inputs": {
         "flake-utils": "flake-utils",
@@ -109,6 +126,7 @@
     },
     "root": {
       "inputs": {
+        "boomdrive": "boomdrive",
         "dash0-cli": "dash0-cli",
         "devenv": "devenv",
         "nixpkgs": "nixpkgs_2",
@@ -119,17 +137,17 @@
     "schemas": {
       "flake": false,
       "locked": {
-        "lastModified": 1798565505,
-        "narHash": "sha256-y4iQCLtTwSQt20yfRGy/+W59IRusbngn40axmHeEQVs=",
+        "lastModified": 1798620742,
+        "narHash": "sha256-nxhhs9S88sFKUKcKNadtgsAWn1UNi1CMG3bR7Ji8wtI=",
         "owner": "boomdrivedev",
         "repo": "schemas",
-        "rev": "d326e9eb8389e8da3bd0325f81b41a04ee493306",
+        "rev": "8636a05e1e55a86ab3f4e09db46838313daa95da",
         "type": "github"
       },
       "original": {
         "owner": "boomdrivedev",
         "repo": "schemas",
-        "rev": "d326e9eb8389e8da3bd0325f81b41a04ee493306",
+        "rev": "8636a05e1e55a86ab3f4e09db46838313daa95da",
         "type": "github"
       }
     },

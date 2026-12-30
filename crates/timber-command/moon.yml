@@ -1,9 +1,9 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: 'rust'
-# The last two are for the tests alone: the bindings files that the flake's
-# module renders, and the herdr plugin's documents.
-dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}]
+# The last three are for the tests alone: the bindings files that the flake's
+# module renders, the herdr plugin's documents, and the Boomdrive plugin's kinds.
+dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}, {id: 'plugin-boomdrive', scope: 'development'}]
 
 # Each task run by hand that builds a program builds it in a target folder of
 # its own, so it writes no program that a test of another run starts.
@@ -61,7 +61,7 @@ tasks:
   tools:
     extends: 'end-to-end'
     script: 'cargo build -p timber-command --features tools --example timber && sh crates/timber-command/tests/end_to_end/tools.sh'
-    inputs: ['project://plugin-herdr?group=documents', '/.prototools', '/devenv.nix', '/devenv.lock']
+    inputs: ['project://plugin-herdr?group=documents', 'project://plugin-boomdrive?group=kinds', '/.prototools', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: 'target/tools'}
     tags: [check-tools]
   # Each task from here to `cachix` runs against a live service that the host

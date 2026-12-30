@@ -40,6 +40,9 @@
     # the workflow as one it does not write. actionlint still reads them.
     ".github/workflows/sluice.yml"
     ".github/workflows/sluice-pr.yml"
+    # The drawing of the structure: root:lint-structure checks its format with
+    # LikeC4's own formatter.
+    "*.c4"
     # Build outputs and caches.
     "target/**"
     ".devenv/**"

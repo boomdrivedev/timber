@@ -15,8 +15,8 @@
 //! carried from the store left into the store bound
 //! ([`crate::moved`];
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
-//! The policy is the channels and the installations
-//! the landed revision declares, handed to the drive store as the landing's
+//! The policy is the channels, the installations and what starts a publish
+//! that the landed revision declares, handed to the drive store as the landing's
 //! policy before the declarations are read, whatever the publish then
 //! offers (timbers-records-are-events-of-its-store-for-each-drive); one
 //! that cannot be read or held is answered apart and stops no component,
@@ -87,8 +87,8 @@ use timber_seams::{
     BuildTask, Bump, CacheEntry, Caused, Check, Claim, ClaimKind, Component, ComponentName,
     Declarations, DeclaredPolicy, Digest, Ecosystem, EcosystemName, Envelope, Executor, Held,
     IndexMeta, LandedResult, LandedResults, Link, Manifest, Mark, Name, Origin, Outcome, Output,
-    OutputName, OutputTask, PackAt, Policy, Projection, Record, Report, RepositoryName, Required,
-    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey,
+    OutputName, OutputTask, PackAt, Policy, Projection, Record, Refusal, Report, RepositoryName,
+    Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Takes, UnknownKey,
     UnreadRecord, Verdict, Version, VersionNotes, VersionOutput, Why,
 };
 
@@ -506,11 +506,43 @@ fn components(
                     version: Some(versioned.version.clone()),
                     ..Refusing::of(Act::Publish, ask.at)
                 };
-                let answer = recorded(seams, run.component(&versioned), refusing);
+                let answer = run.component(&versioned);
+                let answer = answer.map_err(|not| asked_of(not, &ask.store));
+                let answer = recorded(seams, answer, refusing);
                 (versioned.component, answer)
             }
         })
         .collect())
+}
+
+/// `not`, saying besides, where it refuses a component for an entry or a
+/// signed result that the store lacks, that `store` is the one asked and that
+/// the run of the checks left neither there. A computer with a layout of its
+/// own meets this for a landing whose checks ran on another.
+fn asked_of(not: SeamError, store: &Source) -> SeamError {
+    match not {
+        SeamError::Refused(refusal)
+            if matches!(
+                refusal.why,
+                Why::NotInStore { .. } | Why::ResultNotStored { .. }
+            ) =>
+        {
+            let asked = format!(
+                "timber asked the store {}. The run of the checks pushed to another store, or \
+                 did not push: publish on a computer that binds the store it pushed to",
+                store.profile
+            );
+            let said = match refusal.said {
+                Some(said) => format!("{said}. {asked}"),
+                None => asked,
+            };
+            SeamError::Refused(Refusal {
+                said: Some(said),
+                ..refusal
+            })
+        }
+        not => not,
+    }
 }
 
 /// `component` answered unchanged since `last`, the tag whose revision
@@ -582,6 +614,8 @@ pub(crate) fn published_index(
 /// none as a check of a move reads it
 /// (each-check-of-a-move-works-out-the-acceptance), and the channel's
 /// policy at the same revision (a-stores-gate-records-use-the-gates-words);
+/// with what the policy names to start the repository's publish
+/// (a-publish-names-what-runs-it-as-an-apply-does);
 /// handed to the drive store as the policy of that revision and its branch;
 /// the policy seam's or the drive store's answer where it cannot be read or
 /// held. It starts nothing the policy names
@@ -595,12 +629,14 @@ fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<Decl
         Err(SeamError::Absent(_)) => Vec::new(),
         Err(not) => return Err(not),
     };
+    let publish = asked.release(revision)?.publish;
     let policy = DeclaredPolicy::of(
         landed.branch().clone(),
         revision.clone(),
         &channels,
         &installations,
         &acceptance,
+        publish,
         |channel| asked.policy_for(revision, &Audience::Channel(channel.clone())),
     )?;
     seams.drive_store.record(&Record::Policy(policy.clone()))?;

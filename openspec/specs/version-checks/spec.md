@@ -181,7 +181,7 @@ may lack a result (58, 59).
 
 #### Scenario: A deploy from the copy
 
-- **WHEN** `stable`'s head names `forge`'s pass, and the landing answers that pass as last fetched
+- **WHEN** `stable`'s head names `forge`'s pass, the landing answers its newest landing from its source, and then answers that pass as last fetched
 - **THEN** an apply of an installation on `stable` counts the version
 
 ### Requirement: The results are read only where a check is required

@@ -17,7 +17,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use timber_core::History;
-use timber_seams::{Address, Remote, SeamError, SeamResult, Source};
+use timber_seams::{without_secrets, Address, Remote, SeamError, SeamResult, Source};
 
 use super::run::Tool;
 
@@ -150,7 +150,7 @@ impl Named {
         let address = Address::of_remote(url);
         let words = address.as_ref().map(Address::to_string);
         Named {
-            words: words.unwrap_or_else(|| way::without_user(url)),
+            words: words.unwrap_or_else(|| without_secrets(url)),
             address,
         }
     }

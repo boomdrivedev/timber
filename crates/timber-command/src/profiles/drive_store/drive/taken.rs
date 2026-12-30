@@ -62,9 +62,15 @@ impl Taken {
 
     /// The one line that says which drive the command takes and what gave it.
     pub fn line(&self) -> String {
+        self.line_naming("--drive")
+    }
+
+    /// [`Taken::line`] for a command whose named drive `by` gave: `--drive`,
+    /// or the file of `--params`, which stands in its place.
+    pub fn line_naming(&self, by: &str) -> String {
         let drive = self.id.as_str();
         match (self.from, &self.repository) {
-            (Some(DriveFrom::Named), _) => format!("drive {drive}, which --drive names"),
+            (Some(DriveFrom::Named), _) => format!("drive {drive}, which {by} names"),
             (Some(DriveFrom::Variable), _) => format!("drive {drive}, which {TIMBER_DRIVE} names"),
             (Some(DriveFrom::Repository), Some(repository)) => {
                 format!("drive {drive}, which keeps {repository}")

@@ -450,8 +450,8 @@ policy.
 
 The store's tables SHALL keep a row of `policies` for each `Declared`
 event, by its sequence, naming the repository, the branch, the
-revision, the installations, the channels and the changes that wait as
-the event holds them, and the moment, so the repository's newest policy event is its row of the
+revision, the installations, the channels, what starts a publish and the changes that wait as
+the event holds them, and the moment, so a branch's newest policy event is its row of the
 greatest sequence.
 
 #### Scenario: Two policies of one repository
@@ -572,6 +572,40 @@ and no target's settings.
 - **WHEN** a policy whose `site` follows `beta` and gives no address is recorded
 - **THEN** its `v1.Declared` event names `site` following `beta` and holds no `address` for it
 
+### Requirement: A Declared event says what starts the publish
+
+A `Declared` event SHALL hold what the policy's `[publish]` names as
+`publish`, whose `runs` is the file's own, one of `ci`, `kind` and
+`schedule` (`a-publish-names-what-runs-it-as-an-apply-does`). Where the
+policy names nothing it SHALL hold no `publish`. timber SHALL start nothing
+by it.
+
+#### Scenario: Each form of runs
+
+- **WHEN** policies are recorded whose `[publish]` names in turn `{ ci = "github-actions" }`, `{ kind = "timber/publish" }` and `{ schedule = "launchd" }`
+- **THEN** each `v1.Declared` event holds `publish` with that one key and name in `runs`, and the drive store answers each as recorded
+
+#### Scenario: A policy that names nothing
+
+- **WHEN** a policy with no `[publish]` is recorded
+- **THEN** its `v1.Declared` event holds no `publish`
+
+#### Scenario: Two bindings
+
+- **WHEN** the store holds a `v1.Declared` event whose `publish` has `runs` `{ "ci": "github-actions", "schedule": "launchd" }`
+- **THEN** the drive store's policies are unreadable, saying that a publish's runs name not exactly one of `ci`, `kind` and `schedule`
+
+### Requirement: A Declared event with no publish does not say what starts one
+
+The drive store SHALL answer a `Declared` event with no `publish` as one that
+does not say what starts a publish, and never as one that says that nothing
+does, since an older timber wrote none whatever its policy named.
+
+#### Scenario: A record of an older timber
+
+- **WHEN** a branch's newest `v1.Declared` event was written by an older timber, and that branch's landing of the same policy, whose `[publish]` names `{ kind = "timber/publish" }`, is recorded
+- **THEN** the older record is answered with what starts a publish not said, and one more event holds that kind
+
 ### Requirement: A Declared installation's machine stands beside ci alone
 
 An installation's `runs` in a `Declared` event MAY name a `machine`, the
@@ -606,7 +640,7 @@ policy with the counted one yet.
 
 #### Scenario: A policy whose waiting changes alone differ
 
-- **WHEN** a policy is recorded that declares what the newest one does, and nothing waits any more
+- **WHEN** a policy is recorded that declares what its branch's newest one does, and nothing waits any more
 - **THEN** the store holds one more `v1.Declared` event, with no `waits`
 
 #### Scenario: A new installation
@@ -798,15 +832,15 @@ envelope, the channels and the installations, as the event holds them.
 
 ### Requirement: An event that timber does not read is no row of timber's
 
-The store SHALL hold each event of its schema that the cloud writes and
-timber reads nothing of, a start of an apply, a closed channel, a policy's
-landing, a carried run and a signed policy offered, and its materializer
-SHALL write no row
+The store SHALL hold each event of its schema that no table of timber's
+holds: a start of an apply, its run's begin and end, its lapse and an ask to
+try it again, a closed channel, a policy's landing, a carried run and a
+signed policy offered. Its materializer SHALL write no row
 (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: A start of an apply committed
 
-- **WHEN** the first example of `v1.ApplyStarted` is committed with a publish, a policy and a refusal
+- **WHEN** the first example of each of `v1.ApplyStarted`, `v1.ApplyJobStarted`, `v1.ApplyFinished`, `v1.ApplyTimedOut` and `v1.ApplyRetryRequested` is committed with a publish, a policy and a refusal
 - **THEN** the commit is taken, and the tables hold the rows of the publish, the policy and the refusal alone
 
 ### Requirement: A command too old to start the serving process holds the store alone

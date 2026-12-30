@@ -1,0 +1,13 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+language: 'rust'
+# Its tests alone take another crate of timber's, the generated events.
+dependsOn: [seams, verify]
+
+tasks:
+  # The machine's lint, and the web's, which the cloud and the page build for.
+  lint:
+    script: 'cargo clippy -p timber-starts --all-targets --all-features -- -D warnings && cargo clippy -p timber-starts --target wasm32-unknown-unknown -- -D warnings'
+    inputs: ['/crates/timber-starts/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}

@@ -18,7 +18,7 @@ use timber_core::{
 use timber_seams::{ComponentName, Digest, Promotion, Read, SeamError, SeamResult, StoreSync};
 use weir_resident::store::DriveId;
 
-use crate::commands::status::satisfied;
+use crate::commands::status::{landing_read, satisfied};
 use crate::render::utc;
 
 /// `text` with every character HTML gives a meaning escaped.
@@ -270,15 +270,15 @@ fn store_html(body: &mut String, drive: Option<&DriveId>, sync: &SeamResult<Stor
 
 /// How the landing read the branch's head, as the command line says it:
 /// nothing where it read itself, and where it read the host's copy,
-/// when that was fetched and the remote's words, unchanged, in a
+/// when that was fetched or merged and the remote's words, unchanged, in a
 /// `<pre>` of their own
 /// (absent-refused-and-unreadable-are-three-answers).
 fn landing_html(body: &mut String, read: &Read) {
-    if let Read::Kept { at, said } = read {
+    if let Some((when, said)) = read.away() {
         let _ = writeln!(
             body,
-            "<p>landing: as last fetched {}</p>\n<pre>{}</pre>",
-            utc(*at),
+            "<p>landing: {}</p>\n<pre>{}</pre>",
+            landing_read(when),
             escape(said)
         );
     }

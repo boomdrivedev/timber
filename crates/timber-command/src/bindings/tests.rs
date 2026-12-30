@@ -614,23 +614,30 @@ fn claim() -> timber_seams::Claim {
     }
 }
 
-/// A publish of a branch asks it, to refuse where a newer landing could be at a
-/// remote that the landing does not read.
+/// A version's tag is claimed at it, and a publish of a branch asks it, to
+/// refuse where a newer landing could be at a remote that the landing does not
+/// read. git's own setting is not there, as in a bare clone.
 #[test]
-fn a_binding_says_whether_its_landing_reads_no_remote() {
+fn a_binding_and_its_history_name_the_remote_that_the_landing_reads() {
     let host = Host::new();
     let repo = repository(&host);
     named_acme_app(&repo);
     let layout = host.dir.path().join("layout");
     let store = format!("[store]\nlayout = \"{}\"\n", layout.display());
-    for (landing, none) in [
-        ("", false),
-        ("\n[landing]\nbranch = { remote = \"origin\" }\n", false),
-        ("\n[landing]\nbranch = {}\n", true),
+    for (landing, remote) in [
+        ("", Some("origin")),
+        (
+            "\n[landing]\nbranch = { remote = \"origin\" }\n",
+            Some("origin"),
+        ),
+        ("\n[landing]\nbranch = {}\n", None),
     ] {
         host.write(&format!("{store}{landing}"));
         let binding = host.bind(&repo, For::Publish).unwrap();
-        assert_eq!(binding.landing_reads_no_remote, none, "{landing}");
+        assert_eq!(binding.landing_remote.as_deref(), remote, "{landing}");
+        let history = binding.history(&repo).unwrap();
+        let shared = history.remote(&timber_seams::Branch::new("main")).unwrap();
+        assert_eq!(shared.as_deref(), remote, "{landing}");
     }
 }
 
@@ -3848,6 +3855,26 @@ fn names_the_remote_that_the_landing_names() {
         address_of(&host, &repo, For::Status),
         Ok(Some("https://github.com/ann/shop".into()))
     );
+}
+
+/// The drive store keeps a repository's records by the owner and name that its
+/// remote's address ends in. An address with neither, in git's settings or in
+/// `[landing]`, is named with no token.
+#[test]
+fn names_a_remote_of_no_repository_with_no_secret() {
+    let host = Host::new();
+    let address = "https://t0ken@forge.example/shop.git";
+    let (repo, _) = committed(&host, Some(Path::new(address)));
+    for remote in ["origin", address] {
+        let not = repository_named(&repo, Some(remote)).unwrap_err();
+        for printed in [not.to_string(), serde_json::to_string(&not).unwrap()] {
+            assert!(!printed.contains("t0ken"), "{printed}");
+            assert!(
+                printed.contains("https://forge.example/shop.git"),
+                "{printed}"
+            );
+        }
+    }
 }
 
 /// Where git goes to another repository than the remote's address names, no

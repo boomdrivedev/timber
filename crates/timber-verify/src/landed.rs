@@ -83,7 +83,7 @@ impl Landed {
             )),
             IsLanded {
                 landed: false,
-                read: Read::Kept { at, said },
+                read: Read::Kept { at, said } | Read::Merged { at, said },
                 ..
             } => Err(SeamError::refused(
                 &source,

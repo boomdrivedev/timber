@@ -62,7 +62,8 @@ use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROF
 use timber_seams::{
     AgentRules, AppliedBy, Check, ComponentName, Declarations, DeclaredInstallation,
     DeclaredPolicy, InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation,
-    PromotionPolicy, SignerId, Team, VersionOutput, REPOSITORY_COMPONENT,
+    PromotionPolicy, ReleaseBinding, SignerId, StartedBy, Team, VersionOutput,
+    REPOSITORY_COMPONENT,
 };
 use timber_seams::{
     Approvers, Artifact, AskedOf, Audience, BuildId, ChannelId, ChannelName, Claim, ClaimKind,
@@ -1849,18 +1850,28 @@ fn policy_unreadable(publish: &Publish, words: &str, seam: Seam, case: &str) {
 }
 
 /// A landing whose policy declares `srv` following `beta` and applied by
-/// the CI service `github-actions`, published: the drive store records the
+/// the CI service `github-actions`, and names the kind `timber/publish` to
+/// start its publish, published: the drive store records the
 /// policy before the version's publish, and the answer names it
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 fn a_landings_policy_recorded(world: &FakeWorld) {
     passing(world, &world.head);
     world.fakes.policy.declares_at(&world.head, srv());
+    let kind = StartedBy::Kind("timber/publish".into());
+    world.fakes.policy.releases_at(
+        &world.head,
+        ReleaseBinding {
+            publish: Some(kind.clone()),
+            codebuild: None,
+        },
+    );
     let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
     let policy = DeclaredPolicy {
         branch: world.main.clone(),
         revision: world.head.clone(),
         installations: vec![srv_named()],
         channels: vec![],
+        publish: Some(kind),
         waits: vec![],
     };
     assert_eq!(

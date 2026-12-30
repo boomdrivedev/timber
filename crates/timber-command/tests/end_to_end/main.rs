@@ -28,10 +28,12 @@ mod npm;
 mod ports;
 mod registry;
 mod scratch;
+mod terminal;
 #[path = "../upstream/mod.rs"]
 mod upstream;
 
 mod adapter;
+mod bare_clone;
 mod build_moon;
 mod cargo_projection;
 mod cargo_served;
@@ -49,6 +51,7 @@ mod init_actions;
 mod init_setup;
 mod integrations;
 mod keys;
+mod kinds;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;

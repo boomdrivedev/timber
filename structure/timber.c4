@@ -1,0 +1,142 @@
+// Inside Timber. A box names the paths of its code, and an arrow goes from what
+// needs something to what it needs.
+// What has no box of its own:
+// - docker-credential-timber is built and installed with `timber` always, so it lies
+//   in that box. So do the two kinds and the policy of plugins/boomdrive, which start
+//   `timber` and nothing else, and timber-verify, which `timber` runs and the flake
+//   gives as WebAssembly too.
+// - timber-fakes and timber-conformance run in tests alone, and the skills of the
+//   Claude Code plugin are text for an agent.
+// - The layouts that `timber sync` writes into a checkout are copies of what the
+//   versions hold, and the computer's list of its repositories is written again as
+//   each one is named.
+// - Moon, Jira, Dash0, attic and clan, which `timber` calls too, and herdr, which the
+//   pane runs in, have no shared box.
+model {
+  extend boomdrive.timber {
+    command = container 'timber' {
+      description 'Publishes, promotes and deploys versions'
+      metadata {
+        paths [
+          'crates/timber/**',
+          'crates/timber-core/**',
+          'crates/timber-seams/**',
+          'crates/timber-verify/**',
+          'crates/timber-command/src/*.rs',
+          'crates/timber-command/src/bindings/**',
+          'crates/timber-command/src/credentials/**',
+          'crates/timber-command/src/commands/*.rs',
+          'crates/timber-command/src/commands/apply/**',
+          'crates/timber-command/src/commands/check/**',
+          'crates/timber-command/src/commands/init/**',
+          'crates/timber-command/src/commands/verify/**',
+          'crates/timber-command/src/profiles/*.rs',
+          'crates/timber-command/src/profiles/build/**',
+          'crates/timber-command/src/profiles/jira/**',
+          'crates/timber-command/src/profiles/keys/clouds.rs',
+          'crates/timber-command/src/profiles/keys/conformance.rs',
+          'crates/timber-command/src/profiles/keys/mod.rs',
+          'crates/timber-command/src/profiles/keys/stand_in.rs',
+          'crates/timber-command/src/profiles/keys/tests.rs',
+          'crates/timber-command/src/profiles/landing/**',
+          'crates/timber-command/src/profiles/policy/**',
+          'crates/timber-command/src/profiles/projection/**',
+          'crates/timber-command/src/profiles/repository_address/**',
+          'crates/timber-command/src/profiles/setup/**',
+          'crates/timber-command/src/profiles/signer/**',
+          'crates/timber-command/src/profiles/target/**',
+          'crates/timber-command/src/profiles/tools/**',
+          'crates/timber-command/src/profiles/workflow/**',
+          'plugins/boomdrive/**'
+        ]
+      }
+    }
+    serve = container 'timber serve' {
+      description 'Status pages and packages, one for each computer'
+      metadata {
+        paths ['crates/timber-command/src/commands/serve/**']
+      }
+    }
+    versions = store 'Versions' {
+      description 'Signed files and build caches, in a folder or a registry'
+      metadata {
+        paths ['crates/timber-command/src/profiles/store/**']
+      }
+    }
+    records = store 'Its records' {
+      description 'Publishes, promotions and deploys, one store for each drive'
+      metadata {
+        paths ['crates/timber-command/src/profiles/drive_store/**']
+      }
+    }
+    ledger = store 'Ledger of keys' {
+      description 'Whose keys count: this computer\'s own ledger, and a copy of each account\'s'
+      metadata {
+        paths ['crates/timber-command/src/profiles/domain/**', 'crates/timber-command/src/profiles/keys/account.rs']
+      }
+    }
+    pane = container 'herdr pane' {
+      description 'Shows each repository beside your agents'
+      metadata {
+        paths ['plugins/herdr/herdr-plugin.toml', 'plugins/herdr/bin/**', 'plugins/herdr/lib/**']
+      }
+    }
+    guard = component 'Publish guard' {
+      description 'Stops an agent that publishes around Timber'
+      metadata {
+        paths ['.claude-plugin/marketplace.json', 'plugins/claude-code/.claude-plugin/**', 'plugins/claude-code/hooks/**', 'plugins/claude-code/scripts/**']
+      }
+    }
+    module = component 'Nix module' {
+      description 'Installs Timber and writes its settings'
+      metadata {
+        paths ['nix/modules/**']
+      }
+    }
+    site = container 'timber.dev' {
+      description 'Explains how it works'
+      metadata {
+        paths ['site/**']
+      }
+    }
+    command -[calls]-> serve 'starts, asks for records'
+    command -[calls]-> versions 'reads and writes'
+    command -[calls]-> records 'reads and writes'
+    command -[calls]-> ledger 'reads and writes its own'
+    command -[calls]-> github 'fetches from, releases on'
+    command -[calls]-> registries 'takes public packages from'
+    command -[calls]-> sigstore 'signs through'
+    command -[calls]-> aws 'signs with a key in'
+    command -[calls]-> cloudflare 'deploys sites to'
+    command -[calls]-> cachix 'pushes builds to'
+    command -[calls]-> boomdrive.sluice 'asks for checks'
+    command -[calls]-> boomdrive.weir 'builds in'
+    command -[calls]-> boomdrive.cloud 'pushes versions to its registry, syncs in a job'
+    serve -[calls]-> versions 'reads, adds public packages'
+    serve -[calls]-> records 'reads and writes'
+    serve -[calls]-> ledger 'writes its own, syncs the copies'
+    serve -[calls]-> github 'fetches from'
+    serve -[calls]-> registries 'takes public packages from'
+    serve -[calls]-> boomdrive.weir 'builds in'
+    serve -[calls]-> boomdrive.cloud 'syncs with'
+    pane -[calls]-> serve 'starts, asks'
+    module -[calls]-> command 'installs'
+    site -[calls]-> cloudflare 'is served by'
+    site -[calls]-> boomdrive.site-theme 'builds in'
+  }
+
+  // From what has no code.
+  you -[calls]-> boomdrive.timber.command 'runs'
+  you -[calls]-> boomdrive.timber.serve 'reads its pages'
+  you -[calls]-> boomdrive.timber.pane 'opens'
+  you -[calls]-> boomdrive.timber.site 'reads'
+  claude -[calls]-> boomdrive.timber.guard 'loads'
+}
+
+views {
+  view timber of boomdrive.timber {
+    title 'Inside Timber'
+    include *, -> boomdrive.timber ->
+    autoLayout LeftRight 90 50
+  }
+}

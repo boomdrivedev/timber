@@ -7,14 +7,18 @@
 //! an-apply-runs-wherever-the-operator-binds-it).
 //!
 //! A command asks it before anything is signed, recorded or asked of a store,
-//! a target or a person. An apply is judged at the branch's landed head, whose
-//! policy it applies. A publish is judged at the branch's newest landing, as
-//! the landing answers it, since the checkout's own branch can be behind it,
-//! ahead of it or not there ([`at_newest`]). The core reads nothing of a binding
+//! a target or a person. Each is judged at the branch's newest landing, since the
+//! checkout's own branch can be behind it: an apply as the core's apply reads
+//! it, whose policy it applies ([`Yes::newest`]): where the remote does not
+//! answer, by the policy as last read before a person, who is told so, and
+//! unreadable where nobody is there. And a publish as the landing answers it, also where
+//! the checkout's branch is ahead of it or not there ([`at_newest`]). The core
+//! reads nothing of a binding
 //! (the-core-starts-nothing-after-an-offer-or-a-landing). A policy that can't
 //! be read here is left to the act itself, whose answer it is.
 
-use timber_core::{History, Landed};
+use timber_core::release::AsOf;
+use timber_core::{History, Landed, Yes};
 use timber_seams::{
     AppliedBy, Branch, ComponentName, DeclaredInstallation, InstallationName, ReleaseBinding,
     Revision, Seam, SeamError, SeamResult, Source, StartedBy, Why, BOUND,
@@ -45,17 +49,28 @@ pub(super) fn publish(
 /// An apply of the installation `name`, of `component` where one is named,
 /// under the policy of `branch`, refused where the policy names a build in AWS
 /// for it. A name that several components declare is the act's to refuse.
+/// `yes` is how the apply's is given, and `as_of` is then as of when the policy
+/// of a refusal is known, where the landing's remote does not answer. Where
+/// that needs a person and none is there, the landing's answer is this one's
+/// (an-apply-runs-wherever-the-operator-binds-it).
 pub(super) fn apply(
     binding: &Binding,
     history: &History,
     branch: &Branch,
     component: Option<&ComponentName>,
     name: &InstallationName,
+    (yes, as_of): (Yes, &mut Option<AsOf>),
 ) -> SeamResult<()> {
-    let Some((head, release)) = at_head(binding, history, branch) else {
+    let known = match yes.newest(&binding.seams, history, branch) {
+        Ok(known) => known,
+        Err(not @ SeamError::Unreadable(_)) => return Err(not),
+        Err(_) => return Ok(()),
+    };
+    let head = known.landed.revision();
+    let Ok(release) = binding.seams.policy.release(head) else {
         return Ok(());
     };
-    let Ok(installations) = binding.seams.policy.installations(&head) else {
+    let Ok(installations) = binding.seams.policy.installations(head) else {
         return Ok(());
     };
     let is_asked = |declared: &&DeclaredInstallation| {
@@ -71,6 +86,7 @@ pub(super) fn apply(
                 Some(component) => format!("[installations.{component}.{name}]"),
                 None => format!("[installations.{name}]"),
             };
+            *as_of = known.as_of;
             Err(refused(&table, "applies", &release))
         }
         _ => Ok(()),
@@ -108,19 +124,6 @@ fn at_newest(
         let landed = Landed::check(landing, branch, revision).ok()?;
         policy.release(landed.revision()).ok()
     })
-}
-
-/// The landed head of `branch` and what starts a publish there; none where
-/// either can't be read.
-fn at_head(
-    binding: &Binding,
-    history: &History,
-    branch: &Branch,
-) -> Option<(Revision, ReleaseBinding)> {
-    let head = history.head(branch).ok()?;
-    let landed = Landed::check(binding.seams.landing.as_ref(), branch, &head).ok()?;
-    let release = binding.seams.policy.release(landed.revision()).ok()?;
-    Some((head, release))
 }
 
 /// The one refusal of both: `table`, which names the build, its project, and

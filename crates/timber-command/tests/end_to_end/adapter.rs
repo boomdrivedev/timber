@@ -33,11 +33,8 @@
 //! answering and with none
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
-use std::io::{Read as _, Write as _};
-use std::os::fd::{FromRawFd as _, OwnedFd};
-use std::process::Stdio;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use timber_command::commands::serve::{serve_on, Served, Started};
@@ -51,6 +48,7 @@ use timber_seams::{
 
 use crate::keyless::StandIn;
 use crate::scratch;
+use crate::terminal::Terminal;
 
 use std::fs;
 use std::path::PathBuf;
@@ -121,10 +119,6 @@ impl Host {
         let scratch = Scratch::new();
         scratch.named(owner_name);
         let repo = &scratch.repo;
-        // The shared history the version's name is claimed in
-        // (the-version-is-derived-and-claimed-before-anything-is-packed).
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
 
         let home = scratch.path().join("home");
         let config = scratch.path().join("config");
@@ -272,67 +266,14 @@ impl Host {
         meanwhile: impl FnOnce(),
         answer: &str,
     ) -> (Option<i32>, String) {
-        let (mut leader, mut follower) = (0, 0);
-        let opened = unsafe {
-            libc::openpty(
-                &mut leader,
-                &mut follower,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        assert_eq!(opened, 0, "{}", std::io::Error::last_os_error());
-        let (leader, follower) =
-            unsafe { (OwnedFd::from_raw_fd(leader), OwnedFd::from_raw_fd(follower)) };
         let mut command = self.command(args);
         // A person's terminal, though a job runs this test.
-        command
-            .env_remove("GITHUB_ACTIONS")
-            .stdin(Stdio::from(follower.try_clone().unwrap()))
-            .stdout(Stdio::from(follower.try_clone().unwrap()))
-            .stderr(Stdio::from(follower));
-        let mut child = command.spawn().expect("the binary runs");
-        // The terminal ends for the test once the binary and its runs
-        // close it, so no copy of it stays here.
-        drop(command);
-
-        let shown = Arc::new(Mutex::new(Vec::new()));
-        let mut screen = std::fs::File::from(leader.try_clone().unwrap());
-        let kept = shown.clone();
-        let reader = std::thread::spawn(move || {
-            let mut chunk = [0u8; 4096];
-            // A terminal no one holds any more reads as its end, or as an
-            // error on some systems.
-            while let Ok(n @ 1..) = screen.read(&mut chunk) {
-                kept.lock().unwrap().extend_from_slice(&chunk[..n]);
-            }
-        });
-        let text = |shown: &Arc<Mutex<Vec<u8>>>| {
-            String::from_utf8_lossy(&shown.lock().unwrap()).into_owned()
-        };
-        let until = Instant::now() + Duration::from_secs(120);
-        while !text(&shown).contains(asked) {
-            if let Some(status) = child.try_wait().unwrap() {
-                panic!(
-                    "timber {args:?} exited {status} before asking: {}",
-                    text(&shown)
-                );
-            }
-            assert!(
-                Instant::now() < until,
-                "timber {args:?} never asked: {}",
-                text(&shown)
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        command.env_remove("GITHUB_ACTIONS");
+        let mut terminal = Terminal::run(command);
+        terminal.waits_for(asked);
         meanwhile();
-        let mut keys = std::fs::File::from(leader);
-        writeln!(keys, "{answer}").unwrap();
-        let status = child.wait().unwrap();
-        drop(keys);
-        reader.join().unwrap();
-        (status.code(), text(&shown))
+        terminal.types(answer);
+        terminal.ended()
     }
 
     /// The built binary's `timber status` with no terminal, while an apply

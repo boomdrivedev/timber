@@ -13,6 +13,7 @@ fileGroups:
     - '!/**/devenv.local.nix'
     - '!/**/.pre-commit-config.yaml'
     - '!/**/.moon/cache/**'
+    - '!/.structure/**'
     - '!/result'
     - '!/result/**'
     - '!/**/.DS_Store'
@@ -72,6 +73,13 @@ tasks:
     command: 'cargo deny --locked --workspace --config deny.toml check licenses'
     inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # The drawing of the structure: its references, its layout and its format. In
+  # check-static alone, since GitHub's machines have no LikeC4.
+  lint-structure:
+    script: 'check-structure'
+    inputs: ['/structure/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   specs:
     command: 'openspec validate --specs --strict --no-interactive'

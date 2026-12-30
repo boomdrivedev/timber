@@ -493,6 +493,7 @@ impl World {
         required: &timber_seams::Required,
     ) {
         self.fakes.landing.land(&self.main, &self.start);
+        self.fakes.landing.land(&self.main, &self.head);
         self.fakes.member(
             &SignerId::new(ALICE),
             &timber_fakes::person(

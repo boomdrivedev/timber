@@ -50,6 +50,8 @@ use timber_seams::{
     TreeMerge,
 };
 
+use crate::profiles::setup::unseen::Unseen;
+
 pub mod bindings;
 mod clock;
 pub mod commands;
@@ -167,6 +169,27 @@ pub enum Command {
     Serve(commands::serve::ServeArgs),
 }
 
+impl Cli {
+    /// What the command's file of `--params` gives, taken into its arguments;
+    /// a relative path is of `at`. Nothing for a command given none.
+    pub fn take_params(&mut self, at: &Path) -> SeamResult<()> {
+        match &mut self.command {
+            Command::Publish(args) => args.take_params(at),
+            Command::Apply(args) => args.take_params(at),
+            _ => Ok(()),
+        }
+    }
+
+    /// The binding the command is made in the repository at `at`, once its
+    /// file of `--params` is taken, so that the drive whose store is opened is
+    /// the file's. A file that can't be read answers in place of the binding,
+    /// with nothing opened.
+    pub fn bound(&mut self, at: &Path) -> SeamResult<Binding> {
+        self.take_params(at)?;
+        self.command.binding(at)
+    }
+}
+
 impl Command {
     /// The drive the command names with `--drive`, where it takes one
     /// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
@@ -182,6 +205,21 @@ impl Command {
             Command::Policy(args) => args.drive.as_deref(),
             Command::Init(args) => args.drive(),
             _ => None,
+        }
+    }
+
+    /// What names the drive of [`Command::drive`]: `--drive`, or the file of
+    /// `--params` where the command was given one.
+    fn drive_named_by(&self) -> &'static str {
+        let params = match self {
+            Command::Publish(args) => &args.params,
+            Command::Apply(args) => &args.params,
+            _ => &None,
+        };
+        if params.is_some() {
+            "the file of --params"
+        } else {
+            "--drive"
         }
     }
 
@@ -266,7 +304,7 @@ impl Command {
                 "binding, since ledger reads the trust domain's ledger itself and no repository",
             )),
         };
-        bindings::load(at, command, drive)
+        bindings::load(at, command, drive, self.drive_named_by())
     }
 }
 
@@ -293,9 +331,13 @@ pub struct Binding {
     /// `signer` alone, none where the file names no `[signing]`
     /// (timber-reads-public-packages-through-a-pull-through-cache).
     pub upstreams: std::collections::BTreeMap<timber_seams::Ecosystem, timber_seams::Upstream>,
-    /// Whether the landing reads the checkout's own branches alone, no remote
-    /// being bound, so what landed at a remote of theirs is not known here.
-    pub landing_reads_no_remote: bool,
+    /// The remote that the landing reads, whose history each clone of the
+    /// repository shares; none where it reads the checkout's own branches
+    /// alone, so what landed at a remote of theirs is not known here.
+    pub landing_remote: Option<String>,
+    /// The profile that the bindings file's `[landing]` names; none where the
+    /// file has no such table, and the landing is the one given.
+    pub landing_profile: Option<String>,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).
@@ -308,9 +350,11 @@ pub struct Binding {
 
 impl Binding {
     /// The history of the repository at `at`, its remotes reached and its
-    /// revisions merged as this binding does.
+    /// revisions merged as this binding does, the remote that its landing
+    /// reads the one that its branches share.
     pub fn history(&self, at: &Path) -> SeamResult<History> {
-        History::reaching(at, self.shared.clone(), self.merges.clone())
+        let history = History::reaching(at, self.shared.clone(), self.merges.clone())?;
+        Ok(history.landing_at(self.landing_remote.clone()))
     }
 
     /// The words of each store's head the binding's act left out of the
@@ -362,9 +406,22 @@ pub fn main(build: Build) -> ! {
     // clap keeps a version's words for the length of the process.
     let words: &'static str = Box::leak(version::name(build).line().into_boxed_str());
     let matches = Cli::command().version(words).get_matches();
-    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|refused| refused.exit());
+    let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|refused| refused.exit());
     let at = std::env::current_dir().expect("a working directory");
-    let binding = cli.command.binding(&at);
+    // The binding is made and the policy read before the first question, so
+    // the terminal is hushed before either. The process ends with no drop, so
+    // this one is dropped by hand.
+    let unseen = match &cli.command {
+        Command::Init(args) if args.asks_hidden() => Some(Unseen::begin()),
+        _ => None,
+    };
+    if let Some(Err(e)) = &unseen {
+        let _ = writeln!(
+            std::io::stderr(),
+            "the terminal still shows what is typed, so paste nothing before a question: {e}"
+        );
+    }
+    let binding = cli.bound(&at);
     let mut out = std::io::stdout().lock();
     let code = run(&cli, &binding, &at, &mut out);
     let _ = out.flush();
@@ -372,6 +429,7 @@ pub fn main(build: Build) -> ! {
         let passed_over = binding.seams.landing.passed_over();
         let _ = tell_passed_over(&passed_over, &mut std::io::stderr().lock());
     }
+    drop(unseen);
     std::process::exit(code);
 }
 

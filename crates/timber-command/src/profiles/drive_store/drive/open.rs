@@ -125,9 +125,19 @@ pub fn spoken() -> Spoken {
 /// `require/0/signers/0`; a text deeper than that is held to each form of
 /// secret.
 const REPOSITORY_NAMES: &[(&str, &str)] = &[
+    ("v1.ApplyFinished", "/component"),
+    ("v1.ApplyFinished", "/installation"),
+    ("v1.ApplyFinished", "/answer/source/profile"),
+    ("v1.ApplyFinished", "/answer/words"),
+    ("v1.ApplyJobStarted", "/component"),
+    ("v1.ApplyJobStarted", "/installation"),
+    ("v1.ApplyRetryRequested", "/component"),
+    ("v1.ApplyRetryRequested", "/installation"),
     ("v1.ApplyStarted", "/component"),
     ("v1.ApplyStarted", "/installation"),
     ("v1.ApplyStarted", "/channel"),
+    ("v1.ApplyTimedOut", "/component"),
+    ("v1.ApplyTimedOut", "/installation"),
     ("v1.ChannelClosed", "/component"),
     ("v1.ChannelClosed", "/channel"),
     ("v1.ChannelClosed", "/branch"),
@@ -590,7 +600,7 @@ pub static REFUSALS: LazyLock<Table> = LazyLock::new(|| {
 });
 
 /// Each policy a landing declares, by the sequence of its event, so a
-/// repository's newest is its row of the greatest sequence
+/// branch's newest is its row of the greatest sequence
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
     Table::new("policies")
@@ -600,6 +610,7 @@ pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("revision"))
         .column(Column::json("installations"))
         .column(Column::json("channels"))
+        .column(Column::json("publish").nullable())
         .column(Column::json("waits"))
         .column(Column::text("at"))
 });
@@ -629,11 +640,10 @@ fn seq(context: &MaterializeContext<'_>) -> Value {
 /// The store's LiveStore schema, which weir builds at the opening: its six
 /// tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
-/// read again leaves one row, and every event is a row
+/// read again leaves one row
 /// (timbers-records-are-events-of-its-store-for-each-drive). An event that
-/// the cloud alone writes into the store and timber reads nothing of, a
-/// start of an apply among them, is no row of timber's: its materializer
-/// writes nothing.
+/// no question of timber's reads from a table, those of an apply's start
+/// among them, is no row: its materializer writes nothing.
 pub fn schema() -> SchemaBuilder {
     let (publishes, promotions, reports, refusals, policies, signed) = (
         &*PUBLISHES,
@@ -651,6 +661,10 @@ pub fn schema() -> SchemaBuilder {
         .table(policies.clone())
         .table(signed.clone())
         .materialize::<v1::ApplyStarted, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyJobStarted, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyFinished, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyTimedOut, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyRetryRequested, _>(|_, _| Ok(()))
         .materialize::<v1::ChannelClosed, _>(|_, _| Ok(()))
         .materialize::<v1::PolicyLanded, _>(|_, _| Ok(()))
         .materialize::<v1::RunCarried, _>(|_, _| Ok(()))
@@ -665,6 +679,7 @@ pub fn schema() -> SchemaBuilder {
                     ("revision", json!(e.revision.0)),
                     ("installations", json!(e.installations)),
                     ("channels", json!(e.channels)),
+                    ("publish", json!(e.publish)),
                     ("waits", json!(e.waits)),
                     ("at", json!(e.at)),
                 ],
@@ -1188,6 +1203,14 @@ pub(super) mod tests {
                     "v1.SignedPolicyOffered",
                     example_of("SignedPolicyOffered", 0),
                 ),
+                ("v1.Declared", example_of("Declared", 4)),
+                ("v1.ApplyJobStarted", example_of("ApplyJobStarted", 0)),
+                ("v1.ApplyFinished", example_of("ApplyFinished", 0)),
+                ("v1.ApplyTimedOut", example_of("ApplyTimedOut", 0)),
+                (
+                    "v1.ApplyRetryRequested",
+                    example_of("ApplyRetryRequested", 0),
+                ),
             ];
             let inputs = events
                 .iter()
@@ -1199,7 +1222,7 @@ pub(super) mod tests {
                 ("promotions", 2),
                 ("reports", 1),
                 ("refusals", 2),
-                ("policies", 2),
+                ("policies", 3),
                 ("signed_policies", 1),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
@@ -1246,9 +1269,15 @@ pub(super) mod tests {
                 declared["installations"]
             );
             assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
+            assert!(declared.get("publish").is_none(), "{declared}");
+            assert_eq!(policies[0]["publish"], Value::Null);
             let gated = written(1);
             assert_eq!(policies[1]["seq"], 9);
             assert_eq!(json_of(&policies[1]["channels"]), gated["channels"]);
+            let started = written(4);
+            assert_eq!(policies[2]["seq"], 15);
+            assert!(started["publish"]["runs"].is_object(), "{started}");
+            assert_eq!(json_of(&policies[2]["publish"]), started["publish"]);
             let refusals = rows(&store, "refusals");
             for (n, seq) in [(0, 5), (1, 6)] {
                 assert_eq!(refusals[n]["seq"], seq);

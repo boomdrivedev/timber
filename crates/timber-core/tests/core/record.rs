@@ -50,6 +50,7 @@ fn site_built(world: &World) {
 /// `lib` at the head.
 fn published(world: &World) {
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     site_built(world);
     let web = world.publish_one(&Ask {
         revision: world.start.clone(),

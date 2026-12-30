@@ -539,7 +539,8 @@ mod tests {
                     signer: None,
                     trust: vec![],
                     upstreams: Default::default(),
-                    landing_reads_no_remote: false,
+                    landing_remote: None,
+                    landing_profile: None,
                     shared: Arc::new(FakeSharedHistory),
                     merges: Arc::new(FakeTreeMerge::default()),
                 })
