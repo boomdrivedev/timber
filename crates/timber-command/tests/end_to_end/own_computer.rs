@@ -437,6 +437,14 @@ impl TwoComputers {
     }
 }
 
+/// The names of what `dir` holds.
+fn names(dir: &Path) -> Vec<String> {
+    let entries = fs::read_dir(dir).unwrap();
+    entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
 #[test]
 fn another_computer_with_a_layout_of_its_own_is_refused_naming_it_and_offers_nothing() {
     let computers = TwoComputers::new();
@@ -466,7 +474,19 @@ fn another_computer_of_the_same_store_offers_the_version_and_builds_nothing() {
     let bytes = Digest::parse(artifact["bytes"].as_str().unwrap()).unwrap();
     let held = Layout::open(&shared).unwrap().read(&bytes);
     assert_eq!(held, Ok(Held::Bytes(WROTE.to_vec())));
-    assert!(!computers.clone.path.join(".moon/cache").exists());
+
+    // moon's cache holds the archive that studio pushed, rendered for the
+    // restore, and nothing of a run of moon, here and in the checkout.
+    let clone = &computers.clone.path;
+    let builds = clone.join(".git/timber/builds").join(&computers.landed);
+    for at in [clone, &builds] {
+        let cache = at.join(".moon/cache");
+        assert_eq!(names(&cache), ["outputs"], "{}", cache.display());
+    }
+    let outputs = clone.join(".moon/cache/outputs");
+    let pushed = format!("{BUILD}.tar.gz");
+    assert_eq!(names(&outputs), [pushed.as_str()]);
+    assert_eq!(fs::read(outputs.join(pushed)).unwrap(), archive());
 }
 
 /// Each command that takes both `--drive` and `--json`, as the command line
