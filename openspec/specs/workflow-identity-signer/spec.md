@@ -105,7 +105,14 @@ Where the job's token endpoint, the certificate authority or the log
 cannot be reached, or answers with a failure of its own, sign SHALL
 answer unreadable naming which and carrying its words, never absent and
 never refused, once its last try ends, and nothing SHALL be signed (58,
-59).
+59). An answer of the job's token endpoint that is not a success SHALL be
+told by its status alone, and no word of its body repeated
+(`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A token endpoint that refuses
+
+- **WHEN** the job's token endpoint answers 403 with a body that repeats the job's bearer
+- **THEN** the answer is unreadable naming the token endpoint and the status 403, and holds nothing of the body
 
 #### Scenario: No log at its address
 
@@ -145,7 +152,7 @@ service SHALL NOT be tried again.
 ### Requirement: verify reaches no service
 
 verify SHALL tell a signature from the envelope, its certificate and
-the log's entry it carries, and the trusted root the profile is bound
+the log's entry or the timestamp it carries, and the trusted root the profile is bound
 to, and SHALL reach no service, the instance's included (142,
 `a-bundle-is-verified-under-a-given-root-with-no-service`).
 
@@ -156,7 +163,7 @@ to, and SHALL reach no service, the instance's included (142,
 
 ### Requirement: verify checks the certificate and the log under the root
 
-verify SHALL count a signature only where its certificate chains to a
+Under a root that names a log, verify SHALL count a signature only where its certificate chains to a
 certificate authority the root names, valid at the time the log or a
 timestamp authority the root names gives the signature (143); the
 certificate's timestamp from a certificate log the root names holds;
@@ -178,6 +185,38 @@ pre-authentication encoding.
 
 - **WHEN** an envelope's payload is changed after it was signed and logged
 - **THEN** verify is refused, saying none of the signers checked made it
+
+### Requirement: A signature of an instance that keeps no log is told by its timestamp
+
+verify SHALL count a signature with no log entry only under a root that names no
+log and no certificate log, where a timestamp authority that the root names
+signed the time of that very signature, its certificate chains to an authority
+that the root names and was valid then, and the signature verifies over the
+envelope's pre-authentication encoding
+(`a-workflows-signature-with-no-log-entry-counts-by-its-instances-timestamp@9446ac4b6155`).
+
+#### Scenario: No time, or another's
+
+- **WHEN** such a signature carries no timestamp, one of another signature, one of an authority that the root does not name, or one outside its certificate's life
+- **THEN** verify is refused
+
+#### Scenario: A log entry taken away
+
+- **WHEN** a signature of an instance that keeps a log has lost its entry, and carries a timestamp in its place
+- **THEN** verify is refused
+
+### Requirement: The public root has GitHub's own instance beside it
+
+GitHub signs for a workflow of a private repository by an instance of its own,
+which keeps no log. Beside the public-good root, verify SHALL hold that
+instance's root, as the pinned Sigstore crates carry it, and SHALL tell by it
+only a signature with no log entry. A root that the host's configuration gives
+SHALL stand alone.
+
+#### Scenario: A private repository's workflow
+
+- **WHEN** a run on `main` signed with no log entry, by an instance that keeps no log, with a timestamp of its authority, and its workflow is listed
+- **THEN** verify names the signer and the run on `main`, and nothing is reached
 
 ### Requirement: verify tells a signature by the identity its certificate names
 
@@ -238,7 +277,7 @@ the signature good nor breaks it (81, 143).
 Where every listing of the profile's form among the signers checked
 parses, verify SHALL be refused, saying none of the signers checked
 made it and reaching nothing, for an envelope whose signatures carry no
-certificate and log entry, as a host key's or a key service's do (80).
+certificate, as a host key's or a key service's do (80).
 A listing of the profile's form that does not parse makes verify
 unreadable first, as a workflow identity's listing requires
 (`a-listed-signer-that-cannot-be-read-is-unreadable`).
@@ -300,7 +339,8 @@ hand in a GitHub Actions job against Sigstore's public-good instance
 ### Requirement: verify tells a pool's record as it tells a claim
 
 A pool's signed run record is an envelope in DSSE's own form, whose one
-signature carries Sigstore's verification material under `material`. verify
+signature carries under `material` the `mediaType` and the
+`verificationMaterial` of Sigstore's bundle. verify
 SHALL tell it as it tells a claim of a workflow's: by the bundle that it
 rebuilds from the envelope and that material, under the bound root and by the
 listing (142, `a-carried-act-counts-only-by-its-makers-own-signature`).
@@ -309,6 +349,11 @@ listing (142, `a-carried-act-counts-only-by-its-makers-own-signature`).
 
 - **WHEN** a pool's run record, read by the sluice landing, is verified against `forge` listed by its workflow on `main` under the root of its instance
 - **THEN** verify names `forge` and the run on `main` at its revision, and nothing is reached
+
+#### Scenario: Material that names no form, or another
+
+- **WHEN** a signature's `material` is the verification material alone, or its `mediaType` is not `application/vnd.dev.sigstore.bundle.v0.3+json`
+- **THEN** verify is refused, saying which form it reads
 
 #### Scenario: A signature beside another payload
 

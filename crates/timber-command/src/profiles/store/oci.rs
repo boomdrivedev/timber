@@ -24,10 +24,10 @@ use timber_seams::{
     canonical, utc, utc_seconds, ArtifactMeta, Digest, Ecosystem, Envelope, IndexMeta, Manifest,
     Name, SeamError, SeamResult, Source, Why, IN_TOTO,
 };
-use timber_verify::index::{self, ImageIndex, REVISION, VERSION};
+use timber_verify::index::{self, ImageIndex, ImageManifest, REVISION, VERSION};
 pub(super) use timber_verify::index::{names, Descriptor, IMAGE_INDEX};
 
-pub(super) const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+pub(super) use timber_verify::index::IMAGE_MANIFEST;
 /// An artifact's layer, and a blob a name names that no manifest entry
 /// does.
 pub(super) const OCTETS: &str = "application/octet-stream";
@@ -46,18 +46,6 @@ pub(super) const PREDICATE_TYPE: &str = "in-toto.io/predicate-type";
 /// creation time
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
 pub(super) const CREATED: &str = "org.opencontainers.image.created";
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImageManifest {
-    schema_version: u32,
-    media_type: String,
-    artifact_type: String,
-    config: Descriptor,
-    layers: Vec<Descriptor>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    annotations: BTreeMap<String, String>,
-}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

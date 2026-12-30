@@ -18,14 +18,15 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     no_cache_entries, printable, Branch, BuildId, CacheEntry, Check, ClaimKind, Contents, Digest,
-    Ecosystem, LandedResults, NamedSigner, Outcome, Output, Policy, Refusal, Revision, Seam,
-    SeamError, SeamResult, Seams, Source, UnknownKey, Verdict, Why,
+    Ecosystem, LandedResults, MisnamedClaim, NamedSigner, Outcome, Output, Policy, Refusal,
+    Revision, Seam, SeamError, SeamResult, Seams, Source, UnknownKey, Verdict, Why,
 };
 
 /// The cache name's one spelling, the seams'
 /// (a-channels-store-name-is-made-by-the-seams-one-function).
 pub use timber_seams::{cache_name, cache_name_at, CACHE};
 
+use crate::names;
 use crate::results;
 use crate::{
     answer_json, result_by, uncounted, AskedPolicy, At, History, Landed, Recorded, Requirement,
@@ -116,14 +117,21 @@ pub fn write(seams: &Seams, output: &Output, build: &BuildId) -> SeamResult<Writ
 /// The signers that the policy lists at a landing's judging revision, read
 /// the first time that a pass names a file and once.
 pub(crate) struct Listed<'a> {
+    /// The repository that each result has to be of.
+    own: names::Own<'a>,
     policy: &'a dyn Policy,
     judging: &'a Revision,
     read: OnceCell<SeamResult<Vec<NamedSigner>>>,
 }
 
 impl<'a> Listed<'a> {
-    pub(crate) fn at(policy: &'a dyn Policy, judging: &'a Revision) -> Listed<'a> {
+    pub(crate) fn at(
+        seams: &'a Seams,
+        policy: &'a dyn Policy,
+        judging: &'a Revision,
+    ) -> Listed<'a> {
         Listed {
+            own: names::own(seams),
             policy,
             judging,
             read: OnceCell::new(),
@@ -145,7 +153,7 @@ impl<'a> Listed<'a> {
     /// results found it.
     pub(crate) fn told(&self, seams: &Seams, result: Recorded<'_>) -> SeamResult<Told> {
         let signers = self.signers().as_ref().map_err(SeamError::clone)?;
-        result_by(&seams.signers, signers, result)
+        result_by(&seams.signers, signers, &self.own, result)
     }
 
     /// Whether the policy lists a signer of a merge queue's results. One that
@@ -160,9 +168,15 @@ impl<'a> Listed<'a> {
         }
     }
 
+    /// Why `verdict`, which the landing recorded, is not of this repository;
+    /// none where it is. The policy is asked nothing.
+    pub(crate) fn misnamed(&self, verdict: &Verdict) -> SeamResult<Option<MisnamedClaim>> {
+        Recorded::from(verdict).misnamed(&self.own)
+    }
+
     /// Those of `verdicts` that a provenance may carry, in their order: each
-    /// but a pass of another commit that stands by no replay of a signer whom
-    /// the policy lets claim a verdict of its check. A reader of the
+    /// that is of this repository, but a pass of another commit that stands by
+    /// no replay of a signer whom the policy lets claim a verdict of its check. A reader of the
     /// provenance is shown no replay, so what it carries is the landing's own
     /// or stands for it
     /// (a-replay-counts-only-through-a-trusted-pass-for-its-key). Where the
@@ -180,7 +194,9 @@ impl<'a> Listed<'a> {
         };
         let mut carried = Vec::new();
         for verdict in verdicts {
-            if Recorded::from(&verdict).stands(&seams.signers, signers)? {
+            if self.misnamed(&verdict)?.is_none()
+                && Recorded::from(&verdict).stands(&seams.signers, signers, &self.own)?
+            {
                 carried.push(verdict);
             }
         }
@@ -189,7 +205,7 @@ impl<'a> Listed<'a> {
 
     /// The first of `passes` that counts, whose build a publish takes; none
     /// where none does. A policy that lists no signer of results asks nothing
-    /// of one, and the first is taken.
+    /// of one but that it is of this repository, and the first such is taken.
     pub(crate) fn first_counted<'v>(
         &self,
         seams: &Seams,
@@ -197,7 +213,11 @@ impl<'a> Listed<'a> {
     ) -> SeamResult<Option<&'v Verdict>> {
         let by_results = self.asks_results()?;
         for pass in passes {
-            if !by_results || self.counts(seams, pass)? {
+            let taken = match by_results {
+                true => self.counts(seams, pass)?,
+                false => self.misnamed(pass)?.is_none(),
+            };
+            if taken {
                 return Ok(Some(pass));
             }
         }
@@ -226,7 +246,13 @@ impl<'a> Listed<'a> {
         requirement: Option<Requirement<'_>>,
     ) -> Option<Uncounted> {
         let signers = self.signers().as_ref().ok()?;
-        uncounted(&seams.signers, (self.judging, signers), requirement, result)
+        uncounted(
+            &seams.signers,
+            &self.own,
+            (self.judging, signers),
+            requirement,
+            result,
+        )
     }
 
     /// Why each of `passes` that does not count does not, each answer once,
@@ -360,9 +386,9 @@ pub struct Synced {
     /// the verdicts name them, with the answer for it: the digest and
     /// the projections that rendered it, or why not.
     pub entries: Vec<(BuildId, SeamResult<Filled>)>,
-    /// The check of each signed result that the landing names and that is
-    /// not taken, in the landing's order, with why: none of its entries is
-    /// among `entries`.
+    /// The check of each signed result that the landing names or recorded and
+    /// that is not taken, in the landing's order, with why: none of its entries
+    /// is among `entries`.
     pub not_taken: Vec<(Check, SeamError)>,
     /// Why the landing gives no result, where the merge queue that made it is
     /// too old for its results to be read: `entries` is then empty.
@@ -437,8 +463,11 @@ pub(crate) fn lacking_json(lacking: &SeamError) -> Value {
 /// entry whose name the store does
 /// not hold is answered by what resolve answered, and every other entry
 /// is rendered all the same. Where the landing names signed results, its
-/// verdicts are what a publish takes from them, and one that is not taken is
-/// answered beside the entries and stops no other; one that says nothing of
+/// verdicts are what a publish takes from them; where it recorded them itself,
+/// each is held to this repository
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component). One
+/// that is not taken is
+/// answered beside the entries and stops no other; a landing that says nothing of
 /// them after a landing that does, or that a later landing of its push names
 /// them, is refused. A landing whose merge queue is too old for its results to
 /// be read has no entry, and the answer says so. Sync asks the store only to resolve, and the
@@ -449,7 +478,7 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let judging = landed.judging();
     let asked = AskedPolicy::of(seams, history, &judging);
-    let listed = Listed::at(asked.policy(), judging.revision());
+    let listed = Listed::at(seams, asked.policy(), judging.revision());
     let mut builds: Vec<BuildId> = Vec::new();
     let mut not_taken = Vec::new();
     let mut lacking = None;
@@ -461,7 +490,21 @@ pub fn sync(seams: &Seams, history: &History, ask: &SyncAsk) -> SeamResult<Synce
         LandedResults::Before => {
             let recorded = seams.landing.verdicts_of(landed.revision())?;
             lacking = recorded.lacking;
-            recorded.verdicts
+            let mut own = Vec::new();
+            for verdict in recorded.verdicts {
+                match listed.misnamed(&verdict)? {
+                    None => own.push(verdict),
+                    Some(misnamed) => not_taken.push((
+                        verdict.check,
+                        SeamError::refused(
+                            &Source::new(Seam::Landing, BOUND),
+                            Why::Misnamed(misnamed),
+                            None,
+                        ),
+                    )),
+                }
+            }
+            own
         }
         LandedResults::Silent { earlier } => {
             return Err(results::silent(landed.revision(), earlier))

@@ -49,6 +49,27 @@ fn the_audience_given_is_the_one_the_token_endpoint_is_asked_with() {
 }
 
 #[test]
+fn a_token_endpoint_that_refuses_is_told_by_its_status_alone() {
+    for (status, told) in [
+        (403, "it answered 403 Forbidden"),
+        (500, "it answered 500 Internal Server Error"),
+    ] {
+        let body = json!({ "message": "no token", "asked": BEARER }).to_string();
+        let endpoint = Loopback::start(move |_| (status, body.clone()));
+        let url = format!("{}/token?api-version=2.0", endpoint.address());
+        let job = Job::reading(move |name| match name {
+            TOKEN_URL => Some(url.clone()),
+            TOKEN_BEARER => Some(BEARER.into()),
+            _ => None,
+        });
+        assert_eq!(
+            job.identity_token(AUDIENCE),
+            Err(Unasked::Unreadable(told.into()))
+        );
+    }
+}
+
+#[test]
 fn a_job_that_gives_no_token_url_names_the_setting_and_reaches_nothing() {
     let job = Job::reading(|name| (name == TOKEN_BEARER).then(|| BEARER.to_string()));
     assert_eq!(job.gives_token(), Err(Unasked::NotSet(TOKEN_URL)));

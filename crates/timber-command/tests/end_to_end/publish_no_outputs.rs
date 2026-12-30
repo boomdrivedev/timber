@@ -5,11 +5,14 @@
 //! The repository has no policy file and lands on its plain branch, its
 //! `origin` named `agentplot/plain` so the drive store keeps its records by
 //! that name (timbers-records-are-events-of-its-store-for-each-drive); the
-//! built binary runs with a `PATH` of git alone, the one program a
-//! publish runs, and a home, a configuration directory and a state
+//! built binary runs with a `PATH` of git and the shell that runs git's ssh, the programs
+//! that a publish runs, and a home, a configuration directory and a state
 //! directory in the scratch directory. A revision whose policy file holds a key that timber
 //! does not know publishes once a later one has mended the file, naming the
 //! key (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
+//! One whose channel's table cannot be read publishes with the policy
+//! reported beside its version
+//! (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
 //! Needs ssh-keygen, so it is in the
 //! tools layer.
 
@@ -30,7 +33,7 @@ const PUBLISHER: &str = "publisher";
 /// that publishes from it as [`PUBLISHER`].
 struct Host {
     scratch: Scratch,
-    /// The one program on its `PATH`: git.
+    /// The programs on its `PATH`: git, and the shell that runs its ssh.
     path: PathBuf,
 }
 
@@ -41,7 +44,7 @@ impl Host {
         repo.git(&["config", "branch.main.remote", "origin"]);
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         scratch.named("agentplot/plain");
-        let path = scratch.path_of("publisher-path", &["git"]);
+        let path = scratch.path_of("publisher-path", &["git", "sh"]);
         let host = Host { scratch, path };
         let key = host.dir("home").join(".config/timber/signing");
         fs::create_dir_all(key.parent().unwrap()).unwrap();
@@ -202,4 +205,31 @@ fn unknown_key_in_an_older_policy_is_named_by_its_publish() {
     let (code, published) = host.timber(&["publish", &mended]);
     assert_eq!(code, Some(0), "{published}");
     assert_eq!(published["value"].get("unknown_keys"), None, "{published}");
+}
+
+/// A channel that promotes from one that the policy lacks, which leaves every channel
+/// and installation of the file unreadable: the version is published, and the
+/// policy is reported beside it.
+#[test]
+fn a_channels_table_that_cannot_be_read_stops_no_version() {
+    let host = Host::new();
+    let repo = &host.scratch.repo;
+    repo.write(
+        scratch::POLICY_FILE,
+        "[channels.stable]\npromotes_from = \"nowhere\"\n",
+    );
+    let landed = repo.commit("feat: a channel");
+    repo.push();
+    let (code, published) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(3), "{published}");
+    let value = &published["value"];
+    let unread = &value["policy"]["error"];
+    assert_eq!(unread["kind"], "unreadable", "{published}");
+    let said = unread["said"].as_str().unwrap_or_default();
+    assert!(said.contains("nowhere"), "{published}");
+    assert_eq!(value["components"][0]["answer"], "ok", "{published}");
+    assert!(
+        value["components"][0]["value"]["version"].is_string(),
+        "{published}"
+    );
 }

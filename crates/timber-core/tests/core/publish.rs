@@ -1908,6 +1908,109 @@ fn links(world: &World, published: &Published) -> Vec<(Envelope, Link)> {
         .collect()
 }
 
+// Requirement: Each reader of a signed result asks its repository
+
+/// A task's pass that another repository's run made, and a pass of another
+/// commit that only another repository's run answers with, publish nothing;
+/// beside passes of this repository they are in no build record and no link.
+#[test]
+fn a_result_of_another_repository_publishes_nothing_and_is_carried_nowhere() {
+    let world = World::new();
+    let checks = LIB.map(|o| Check::new(format!("{o}:make"))).to_vec();
+    let signers = [world::verdicts_by(world::MAKER, checks)];
+    world.fakes.policy.signers(&signers);
+    world.pushed(&LIB);
+    let earlier = Revision::new("0a1b2c3");
+    let mut foreign = Vec::new();
+    for replayed in [false, true] {
+        for output in LIB {
+            let (task, build) = (
+                format!("{output}:make"),
+                world::build_of(output, &world.head),
+            );
+            let of = (task.as_str(), &build);
+            foreign.push(if replayed {
+                let replay = world::replayed_at(world::SITE, &world.head, of, world::MAKER);
+                let mut pass = world::passed_at(world::APP, &earlier, of, world::MAKER);
+                pass.replays = vec![replay];
+                pass
+            } else {
+                world::passed_at(world::SITE, &world.head, of, world::MAKER)
+            });
+        }
+    }
+    for verdict in &foreign {
+        world.fakes.landing.verdict(&world.head, verdict.clone());
+    }
+    let not = refused(world.publish_one(&world.ask_for("lib")));
+    let said = SeamError::Refused(not).to_string();
+    for address in [world::APP, world::SITE] {
+        assert!(said.contains(address), "{said}");
+    }
+
+    let own = world.tasks_passed(&LIB);
+    let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    let Published::Version { artifacts, .. } = &published else {
+        panic!("{published:?}")
+    };
+    for (artifact, own) in artifacts.iter().zip(&own) {
+        let claims = world.fakes.store.claims_of(&artifact.digest).unwrap();
+        let mut records = claims
+            .iter()
+            .filter_map(Claim::from_envelope)
+            .filter_map(|claim| timber_core::Provenance::of(&claim));
+        let carried = records.next().expect("a build record").carried;
+        let carried: Vec<_> = carried.into_iter().map(|c| c.envelope).collect();
+        assert_eq!(carried, std::slice::from_ref(&own.envelope));
+    }
+    let [(_, link)] = &links(&world, &published)[..] else {
+        panic!("one link")
+    };
+    let own: Vec<Digest> = own.iter().map(|v| v.envelope.digest()).collect();
+    assert_eq!(link.verdicts, own);
+}
+
+/// A repository with a new address publishes nothing and syncs no build by a
+/// result that names the address before it, though the store holds that the
+/// repository had that one; the checks that ran once more count.
+#[test]
+fn a_result_of_an_earlier_address_publishes_nothing_and_gives_no_build() {
+    let world = World::new();
+    world.pushed(&LIB);
+    world.tasks_passed(&LIB);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let roots = ["app", "site"].map(|name| timber_seams::RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    });
+    world.fakes.drive_store.across(&roots);
+    world.is_at(Some(world::SITE));
+
+    let not = refused(world.publish_one(&world.ask_for("lib")));
+    let said = SeamError::Refused(not).to_string();
+    let synced = || {
+        let ask = timber_core::SyncAsk {
+            branch: world.main.clone(),
+            revision: world.head.clone(),
+            at: ".".into(),
+        };
+        timber_core::sync(&world.fakes.seams(), &world.history(), &ask).unwrap()
+    };
+    let answer = synced();
+    assert!(answer.entries.is_empty(), "{answer:?}");
+    assert_eq!(answer.not_taken.len(), LIB.len(), "{answer:?}");
+    let words = answer.not_taken.iter().map(|(_, not)| not.to_string());
+    for said in words.chain([said]) {
+        for address in [world::APP, world::SITE] {
+            assert!(said.contains(address), "{address} is not in: {said}");
+        }
+    }
+
+    world.tasks_passed(&LIB);
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    assert_eq!(synced().entries.len(), LIB.len());
+}
+
 /// The link `published` answers.
 fn answered_link(published: &Published) -> &Attached {
     match published {
@@ -2760,6 +2863,44 @@ fn the_policy_recorded_is_the_landings_own_and_not_its_judging_revisions() {
     assert_eq!(policy.revision, world.head);
     assert_eq!(policy.installations, [named(&srv)]);
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+}
+
+// Requirement: A version needs only the tables that it uses
+
+/// `stable` of `lib` is in force at the judging revision alone, where its
+/// policy cannot be read however often it is asked.
+#[test]
+fn a_landing_that_mends_a_channels_table_is_published() {
+    let world = World::new();
+    judged_at_the_start(&world);
+    let stable = Audience::Channel(lib("stable"));
+    let required = Required::Channel {
+        claims: vec![required(ClaimKind::Review, "qa")],
+        promotes_from: None,
+        promoted_by: vec![],
+        approvers: Approvers::NoneNamed(vec![]),
+    };
+    let policy = &world.fakes.policy;
+    policy.require_at(&world.start, stable.clone(), required);
+    policy.cannot_read(stable, "bad table");
+    let publish = world.publish(&world.ask()).unwrap();
+    assert!(!outputs_of(&publish).is_empty());
+    assert_eq!(publish.policy.unwrap().revision, world.head);
+}
+
+#[test]
+fn what_each_version_requires_that_cannot_be_read_is_the_components_answer() {
+    let world = World::new();
+    world
+        .fakes
+        .policy
+        .cannot_read(Audience::Acceptance, "bad table");
+    let before = world.repo.tags(None);
+    let Err(SeamError::Unreadable(not)) = world.publish_one(&world.ask_for("lib")) else {
+        panic!("a version was published")
+    };
+    assert_eq!(not.said.as_deref(), Some("bad table"));
+    assert_eq!(world.repo.tags(None), before);
 }
 
 #[test]

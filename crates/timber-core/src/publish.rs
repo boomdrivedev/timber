@@ -105,10 +105,10 @@ use crate::notes::{self, Rendered};
 use crate::results;
 use crate::stored;
 use crate::{
-    also, answer_json, claim, declared_judged, derive, layout_policy_body, layout_policy_claims,
-    noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At, Carried, DeclaredAt,
-    Derived, FromResult, History, Judging, Landed, MadeBy, Provenance, Refusing, Requirement, Tag,
-    Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
+    also, answer_json, channels_at, claim, declared_judged, derive, layout_policy_body,
+    layout_policy_claims, noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At,
+    Carried, DeclaredAt, Derived, FromResult, History, Judging, Landed, MadeBy, Provenance,
+    Refusing, Requirement, Tag, Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -474,7 +474,7 @@ fn components(
         policy,
         recorded: None,
         named: BTreeMap::new(),
-        listed: Listed::at(policy, judging.revision()),
+        listed: Listed::at(seams, policy, judging.revision()),
         found: BTreeMap::new(),
         layout: None,
         repository: None,
@@ -753,29 +753,41 @@ impl<'a> Run<'a> {
     /// each of its outputs, and each check whose verdict the policy at the
     /// judging revision requires of a version, of one that a channel of the
     /// component takes, or of a layout. A policy that names no such claims
-    /// requires none, and one that cannot be read is the answer.
+    /// requires none. What the version itself needs, the claims required of
+    /// each version and of a layout, is the answer where it cannot be read. A
+    /// channel's table is needed by its moves alone, so the channels that
+    /// cannot be read, all or one, ask nothing here and stop no version; the
+    /// publish answers the landing's own policy apart
+    /// (a-publish-records-its-landings-policy-after-its-root-and-before-its-components).
     fn checks_of(&self, component: &Component) -> SeamResult<BTreeSet<Check>> {
         let outputs = component.outputs.iter();
         let mut checks: BTreeSet<Check> = outputs
             .filter_map(|output| self.declared.task_of(output).task)
             .map(|task| Check::new(task.as_str()))
             .collect();
-        let channels = self.policy.channels(self.judging.revision())?.in_force;
-        let channels = channels.into_iter().map(|declared| declared.channel);
-        let of_it = channels.filter(|channel| match &channel.component {
+        let verdicts = |required: &Required| -> Vec<Check> {
+            let claims = required.claims().iter();
+            let of_checks = claims.filter(|claim| claim.kind == ClaimKind::Verdict);
+            of_checks.filter_map(|claim| claim.check.clone()).collect()
+        };
+        for audience in [Audience::Acceptance, Audience::Layout] {
+            match policy_at(self.policy, self.judging, &audience) {
+                Ok(required) => checks.extend(verdicts(&required)),
+                Err(SeamError::Absent(_)) => {}
+                Err(not) => return Err(not),
+            }
+        }
+        let channels = channels_at(self.policy, self.judging).unwrap_or_default();
+        let of_it = channels.into_iter().map(|declared| declared.channel);
+        let of_it = of_it.filter(|channel| match &channel.component {
             Some(name) => *name == component.name,
             None => true,
         });
-        let audiences = [Audience::Acceptance, Audience::Layout];
-        for audience in audiences.into_iter().chain(of_it.map(Audience::Channel)) {
-            let required = match policy_at(self.policy, self.judging, &audience) {
-                Ok(required) => required,
-                Err(SeamError::Absent(_)) => continue,
-                Err(not) => return Err(not),
-            };
-            let verdicts = required.claims().iter();
-            let verdicts = verdicts.filter(|claim| claim.kind == ClaimKind::Verdict);
-            checks.extend(verdicts.filter_map(|claim| claim.check.clone()));
+        for channel in of_it {
+            let audience = Audience::Channel(channel);
+            if let Ok(required) = policy_at(self.policy, self.judging, &audience) {
+                checks.extend(verdicts(&required));
+            }
         }
         Ok(checks)
     }
@@ -1169,7 +1181,7 @@ impl<'a> Run<'a> {
 
     /// The publishing repository, by the owner and name of its landed
     /// branch's remote's address as the git configuration writes it,
-    /// whatever a host's `insteadOf` makes of it
+    /// with no `insteadOf` applied
     /// (an-address-a-client-records-names-no-host-and-no-owner,
     /// one-serving-process-answers-a-host); none where the branch names no
     /// remote or its address gives no owner and name, as a local path
@@ -1230,7 +1242,7 @@ impl<'a> Run<'a> {
         };
         let body = layout_policy_body(required.claims());
         for envelope in seams.store.claims_of(index)? {
-            let carried = Claim::from_envelope(&envelope).is_some_and(|c| {
+            let carried = Claim::on(&envelope, index).is_some_and(|c| {
                 c.subject == *index
                     && layout_policy_claims(&c).is_some_and(|claims| claims == required.claims())
             });
@@ -1277,7 +1289,8 @@ impl<'a> Run<'a> {
     /// The publish's link to its landing, about `index`, made for
     /// `revision`, the revision the version was claimed at, and naming the
     /// digest of each verdict of `read`, those that it takes for the landed
-    /// revision, every one in its order, none where it recorded none; and
+    /// revision, every one of this repository in its order, none where there is
+    /// none; and
     /// its answer (every-publish-signs-a-link-to-its-landing,
     /// every-claim-names-its-revision-and-its-build). A link the index
     /// carries already, of the ask's signer alone and the same body, is
@@ -1294,10 +1307,16 @@ impl<'a> Run<'a> {
         revision: &Revision,
         read: &Read,
     ) -> SeamResult<(Envelope, Attached)> {
+        let mut verdicts = Vec::new();
+        for verdict in &read.verdicts {
+            if self.listed.misnamed(verdict)?.is_none() {
+                verdicts.push(verdict.envelope.digest());
+            }
+        }
         let link = Link {
             index: index.clone(),
             revision: revision.clone(),
-            verdicts: read.verdicts.iter().map(|v| v.envelope.digest()).collect(),
+            verdicts,
         };
         let seams = self.seams;
         let attached = |envelope: Digest| Attached {
@@ -1786,7 +1805,7 @@ impl<'a> Run<'a> {
         let mut claims = Vec::new();
         let (mut signed, mut by_another) = (false, false);
         for envelope in self.seams.store.claims_of(digest)? {
-            let is_record = Claim::from_envelope(&envelope)
+            let is_record = Claim::on(&envelope, digest)
                 .is_some_and(|c| c.kind == ClaimKind::Provenance && c.subject == *digest);
             if !is_record {
                 continue;

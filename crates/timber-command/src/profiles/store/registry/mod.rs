@@ -732,8 +732,10 @@ impl Registry {
     /// where that answer names a largest part that they exceed, in parts and
     /// then a request with no bytes that names the digest of the whole. Where
     /// that largest part is under 1 MiB, they are refused and none of them is
-    /// sent, naming the largest part, the digest and the size
-    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
+    /// sent (timber-sends-a-file-over-64-mib-to-a-registry-in-parts). The blob
+    /// is stored by the registry's 201 to the last request alone: another
+    /// answer that takes the request does not say that the registry holds it,
+    /// and is unreadable.
     fn upload_to(
         &self,
         repository: &str,
@@ -749,15 +751,8 @@ impl Registry {
                 &[] as &[u8],
             ),
             Length::TooSmall(largest) => {
-                return Err(SeamError::refused(
-                    &self.source,
-                    Why::Said,
-                    Some(format!(
-                        "the largest part that the registry takes is {largest} bytes, and the \
-                         file {digest} is {} bytes: timber sends no file in parts under 1 MiB",
-                        bytes.len()
-                    )),
-                ));
+                let said = parts::refusal(largest, digest, bytes.len());
+                return Err(SeamError::refused(&self.source, Why::Said, Some(said)));
             }
         };
         let url = location.asking(&format!("digest={}", encoded(digest.as_str())));
@@ -768,8 +763,18 @@ impl Registry {
             &[("content-type", OCTETS)],
             Some(bytes),
         )?;
-        if !put.status.is_success() {
-            return Err(self.other_put(repository, &url, &put));
+        if put.status != StatusCode::CREATED {
+            return Err(if put.status.is_success() {
+                self.unread(
+                    &url,
+                    format!(
+                        "the registry answered {} to the upload's last request, and only a 201 says that it holds the file",
+                        put.status
+                    ),
+                )
+            } else {
+                self.other_put(repository, &url, &put)
+            });
         }
         self.named(digest, &put)
     }
@@ -5507,10 +5512,9 @@ mod tests {
     const UNITS_10: &str = "2621440";
     const UNITS_4096: &str = "1073741824";
 
-    /// The file that those tests put, 10 units long, each unit of a byte of
-    /// its own.
+    /// The file that those tests put, 10 units long, no two units alike.
     static FILE: LazyLock<Vec<u8>> =
-        LazyLock::new(|| (b'0'..=b'9').flat_map(|unit| vec![unit; UNIT]).collect());
+        LazyLock::new(|| (0..10 * UNIT).map(|at| (at % 251) as u8).collect());
 
     /// That `stub` holds [`FILE`] as the blob `digest`, saying `of` and none
     /// of its bytes where it does not.
@@ -5555,6 +5559,8 @@ mod tests {
             (None, Some(UNITS_2)),
             (Some(UNITS_10), None),
             (Some(UNITS_4096), Some(UNITS_2)),
+            (None, Some("2")),
+            (Some("4194304"), Some("2")),
             // No bound that can be read.
             (Some(""), None),
             (Some("0"), None),
@@ -5592,6 +5598,45 @@ mod tests {
             assert!(closed.ends_with(&digest), "{of}: {closed}");
             let read = store.read(&put.digest) == Ok(Held::Bytes(FILE.to_vec()));
             assert!(read, "{of}: the file is not read back");
+        }
+    }
+
+    /// A largest part under 1 MiB is refused for a file that exceeds it, with
+    /// nothing of the file sent.
+    #[test]
+    fn a_largest_part_under_1_mib_is_refused_naming_it_and_nothing_is_sent() {
+        for largest in ["1", "1048575"] {
+            let stub = Stub::start(naming(Some(largest), None), &[]);
+            match store(&stub).put_bytes(&FILE) {
+                Err(SeamError::Refused(not)) => {
+                    let said = not.said.unwrap();
+                    assert!(said.contains(&format!("than {largest} bytes")), "{said}");
+                }
+                other => panic!("a largest part of {largest} answered {other:?}"),
+            }
+            assert!(sent(&stub).is_empty(), "{largest}");
+        }
+    }
+
+    /// Another answer than a 201 to an upload's last request, sent whole or in
+    /// parts, is no word that the file is held.
+    #[test]
+    fn a_file_is_stored_only_by_a_201_to_its_last_request() {
+        for (closes, largest) in [(200, None), (202, None), (204, None), (202, Some(UNITS_4))] {
+            let stub = Stub::start(
+                Behaviour {
+                    closes_uploads_with: Some(closes),
+                    ..naming(largest, None)
+                },
+                &[],
+            );
+            match store(&stub).put_bytes(&FILE) {
+                Err(SeamError::Unreadable(not)) => {
+                    let said = not.said.unwrap();
+                    assert!(said.contains(&format!("answered {closes}")), "{said}");
+                }
+                other => panic!("a {closes} to the last request answered {other:?}"),
+            }
         }
     }
 

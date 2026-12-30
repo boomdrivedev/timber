@@ -43,6 +43,7 @@
 mod asks;
 mod commit;
 mod newest;
+pub(crate) mod own_key;
 mod records;
 
 #[cfg(test)]

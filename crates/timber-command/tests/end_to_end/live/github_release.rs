@@ -482,6 +482,7 @@ impl Proof {
         )
         .with_proof(Ok(timber_seams::Proof::new(
             Default::default(),
+            Default::default(),
             vec![],
             vec![],
         )));
@@ -892,6 +893,7 @@ impl TargetRig for GithubRig {
             Source::new(Seam::Store, timber_fakes::PROFILE),
         )
         .with_proof(Ok(timber_seams::Proof::new(
+            Default::default(),
             Default::default(),
             vec![],
             vec![],

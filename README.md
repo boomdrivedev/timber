@@ -43,7 +43,8 @@ your account.
 - **push.** Writes cache entries to the store. The merge queue ends each
   run with it, by `[cache] push = "timber push {folder}"` in
   `.config/sluice.toml`, and hands it the files that the run's passed
-  checks made. By hand, `timber push <revision>` writes those a landing's
+  checks made. It needs a sluice whose landing commits carry the line
+  `Sluice-Signed-Result`. By hand, `timber push <revision>` writes those a landing's
   build left in this checkout, and `--left` those its run left before a
   landing.
 - **sync.** Renders into a checkout the cache entries a landed

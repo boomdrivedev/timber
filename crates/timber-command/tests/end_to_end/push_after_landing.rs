@@ -25,7 +25,9 @@ use std::process::Command;
 
 use scratch::gate::{named_results, run_push, Gate, SIGNER};
 use scratch::recorder::Recorder;
-use scratch::{git_command, moon_hash, moon_workspace, policy_file, Repo, Scratch, Task};
+use scratch::{
+    git_command, moon_hash, moon_workspace, named_origin, policy_file, Repo, Scratch, Task,
+};
 use serde_json::{json, Value};
 use timber_command::profiles::store::layout::Layout;
 use timber_seams::{result_name, Store};
@@ -164,6 +166,8 @@ fn a_landing_pushed_on_its_host_replays_on_another_host() {
     let repo = &scratch.repo;
     repo.git(&["config", "branch.main.remote", "origin"]);
     repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+    // Another host counts the result by the address that it names.
+    scratch.named("acme/site");
     let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));
     moon_workspace(
         repo,
@@ -239,6 +243,7 @@ fn a_landing_pushed_on_its_host_replays_on_another_host() {
     // Host B: a clone of its own, its own common directory, a file naming
     // the same layout and sluice.
     let clone = scratch.clone_as("second");
+    named_origin(&clone, &scratch.remote, "acme/site");
     assert!(!clone.path.join(".moon/cache").exists());
     let b = Host::new(&scratch, "b");
     b.bind(&layout);

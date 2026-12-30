@@ -8,7 +8,9 @@
 //! tests'; a replay from the store, `push_after_landing.rs`'s and
 //! `pool_run_publish.rs`'s. An output is restored from the archive the
 //! second clone's moon made, copied where the bound repository's moon keeps
-//! its archives, with moon out of reach. Needs moon, so it is in the tools
+//! its archives, with moon out of reach. An output that moon keeps by its
+//! digest alone is read from moon's own store, in each place where moon
+//! keeps it. Needs moon, so it is in the tools
 //! layer.
 
 use crate::scratch;
@@ -22,7 +24,9 @@ use scratch::{moon_workspace, Repo, Scratch, Task};
 use timber_command::profiles::build::moon::Moon;
 use timber_conformance::seams::build::{self, BuildRig, Made};
 use timber_conformance::{run, Rig};
-use timber_seams::{Build, BuildTask, CacheEntry, Digest, OutputName, OutputTask, Revision};
+use timber_seams::{
+    Build, BuildTask, CacheEntry, Digest, OutputName, OutputTask, Revision, SeamError,
+};
 
 /// A scratch repository, a second clone of it, and moon over each, run
 /// through a link the rig can take away, and the task each output is
@@ -230,4 +234,95 @@ fn a_checkout_holds_the_revisions_tree_alone() {
         "second"
     );
     assert!(!at.join("web/added.html").exists());
+}
+
+/// An output of a workspace that sets `experiments.casOutputsCache`, for
+/// which moon writes no archive, is reported from the store that moon filled,
+/// and never restored from it: in the revision's checkout, in the repository's own
+/// checkout where worktrees share it, and in moon's home where they share it
+/// and the repository is bare.
+#[test]
+fn an_output_that_moon_keeps_by_digest_is_reported() {
+    const BY_DIGEST: &str = "experiments:\n  casOutputsCache: true\n";
+    const SHARED: &str = "cache:\n  unstable_sharedWorktreeCache: true\n";
+    for (place, shared, bare) in [
+        ("the checkout", false, false),
+        ("the repository", true, false),
+        ("moon's home", true, true),
+    ] {
+        let scratch = Scratch::new();
+        let repo = &scratch.repo;
+        moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
+        let workspace = fs::read_to_string(repo.path.join(".moon/workspace.yml")).unwrap();
+        let sharing = if shared { SHARED } else { "" };
+        repo.write(
+            ".moon/workspace.yml",
+            &format!("{workspace}{BY_DIGEST}{sharing}"),
+        );
+        let revision = Revision::new(repo.commit("feat: outputs kept by digest"));
+
+        let (bound, common) = if bare {
+            let project = scratch.path().join("project.git");
+            let tree = scratch.path().join("tree");
+            let (from, project_at) = (repo.path.to_str().unwrap(), project.to_str().unwrap());
+            repo.git(&["clone", "-q", "--bare", from, project_at]);
+            let tree_at = tree.to_str().unwrap();
+            scratch::git(&project, &["worktree", "add", "-q", "--detach", tree_at]);
+            (tree, project)
+        } else {
+            (repo.path.clone(), repo.path.join(".git"))
+        };
+        let home = scratch.path().join("moon-home");
+        let build = Moon::new(&bound).moon_home(&home);
+        let site = OutputTask {
+            output: OutputName::new("site"),
+            task: Some(BuildTask::new("web:build")),
+        };
+        assert_eq!(
+            build.ensure(&revision, std::slice::from_ref(&site)),
+            Ok(()),
+            "{place}"
+        );
+
+        let checkout = common.join("timber/builds").join(revision.as_str());
+        let file = checkout.join("web/dist/site.txt");
+        let report = build.report(&revision, &site).unwrap();
+        assert_eq!(report.files, [file.display().to_string()], "{place}");
+        let hash = report.build.as_str();
+        assert!(
+            !bound
+                .join(format!(".moon/cache/outputs/{hash}.tar.gz"))
+                .exists(),
+            "moon wrote an archive"
+        );
+        let store = match (shared, bare) {
+            (false, _) => checkout.join(".moon/cache"),
+            (true, false) => repo.path.join(".moon/cache"),
+            (true, true) => home.join("cache/shared"),
+        };
+        assert!(
+            store
+                .join("manifests")
+                .join(&hash[..2])
+                .join(&hash[2..])
+                .is_file(),
+            "moon keeps no manifest in {place}"
+        );
+
+        let gone = build.clone().moon_program(scratch.path().join("no-moon"));
+        assert_eq!(gone.report(&revision, &site), Ok(report.clone()), "{place}");
+        fs::remove_file(&file).unwrap();
+        let entry = CacheEntry {
+            build: report.build,
+            digest: Digest::of(b"a pass's file"),
+        };
+        assert!(
+            matches!(
+                gone.restore(&revision, &site, &entry),
+                Err(SeamError::Absent(_))
+            ),
+            "{place}"
+        );
+        assert!(!file.exists(), "{place}");
+    }
 }

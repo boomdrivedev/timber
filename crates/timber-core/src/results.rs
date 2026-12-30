@@ -20,6 +20,7 @@ use timber_seams::{
 };
 
 use crate::cache::Listed;
+use crate::names::Repository;
 use crate::{Landed, Recorded, BOUND};
 
 /// What a result says of the check that its line names: the check's build
@@ -398,21 +399,36 @@ pub(crate) fn each(
 }
 
 /// What each result of `named` says, whoever signed it, in the landing's
-/// order, each read from `store`; the first that `store` lacks, or that does
-/// not say what its line does, is the whole answer. `at` is the branch and
-/// the revision of the landing that names them.
+/// order, each read from `store`; the first that `store` lacks, that does
+/// not say what its line does, or that is not of `repository`, is the whole
+/// answer. `at` is the branch and the revision of the landing that names them.
 pub(crate) fn all(
     landing: &dyn Landing,
     store: &dyn Store,
+    repository: &dyn Repository,
     at: (&Branch, &Revision),
     named: &[LandedResult],
 ) -> SeamResult<Vec<Said>> {
     let mut held = Once::new(store);
     named
         .iter()
-        .map(|one| match held.bytes(one)? {
-            Some(bytes) => read(landing, one, &bytes),
-            None => Err(lost(landing, at, one, None)),
+        .map(|one| {
+            let Some(bytes) = held.bytes(one)? else {
+                return Err(lost(landing, at, one, None));
+            };
+            let said = read(landing, one, &bytes)?;
+            let result = Recorded {
+                signer: &SignerId::new(""),
+                check: &one.check,
+                build: &said.build,
+                outcome: Outcome::Pass,
+                envelope: &said.envelope,
+                replays: &[],
+            };
+            match result.misnamed(repository)? {
+                None => Ok(said),
+                Some(why) => Err(not_taken(one, why.to_string())),
+            }
         })
         .collect()
 }

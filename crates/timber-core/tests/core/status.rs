@@ -1428,6 +1428,33 @@ fn a_row_names_every_channels_head_and_the_installations_counts() {
 // Requirement: The repository is in the path, by its remote's owner and
 // name
 
+/// git fetches from the first address of a remote that has several, and an
+/// empty one clears those before it.
+#[test]
+fn a_remote_with_several_addresses_is_at_the_first() {
+    let world = World::new();
+    let (shop, site) = (
+        "https://example.com/acme/shop",
+        "https://example.com/acme/site",
+    );
+    world.repo.remote_add("upstream", shop);
+    let git = git2::Repository::open(&world.repo.path).unwrap();
+    // One more beside those there, as `git config --add` writes it.
+    let add = |url: &str| {
+        let mut config = git.config().unwrap();
+        config
+            .set_multivar("remote.upstream.url", "^no other$", url)
+            .unwrap();
+    };
+    let url = || world.history().remote_url("upstream").unwrap();
+    add(site);
+    assert_eq!(url().as_deref(), Some(shop));
+    add("");
+    assert_eq!(url(), None);
+    add(site);
+    assert_eq!(url().as_deref(), Some(site));
+}
+
 #[test]
 fn a_remotes_address_is_read_as_written_with_no_rewrite_applied() {
     let world = World::new();

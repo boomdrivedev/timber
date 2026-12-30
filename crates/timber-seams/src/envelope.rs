@@ -19,6 +19,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::once::Once;
 use crate::{canonical, Digest, SignerId};
 
 /// A payload signed: what it holds, and the bytes that it was written in.
@@ -50,8 +51,8 @@ pub struct Sealed {
 /// it (10, 142).
 ///
 /// A workflow identity's signature carries its certificate and the log's
-/// entry in `material`, as Sigstore's bundle writes its verification
-/// material. The core reads none of it: only the profile that made it
+/// entry in `material`, with the media type of their form, as Sigstore's
+/// bundle writes both. The core reads none of it: only the profile that made it
 /// does. The name and the key id are hints, and decide nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Signature {
@@ -229,10 +230,12 @@ impl Envelope {
         Envelope { held, written }
     }
 
-    /// The envelope that `bytes` are, which it keeps as they are.
+    /// The envelope that `bytes` are, which it keeps as they are. Bytes that
+    /// give a member twice are none, since two readers would read two.
     pub fn read(bytes: &[u8]) -> Result<Envelope, serde_json::Error> {
+        let Once(read) = serde_json::from_slice(bytes)?;
         Ok(Envelope {
-            held: serde_json::from_slice::<Dsse>(bytes)?.held()?,
+            held: serde_json::from_value::<Dsse>(read)?.held()?,
             written: bytes.to_vec(),
         })
     }
@@ -264,6 +267,14 @@ impl Envelope {
     /// the digest of the bytes that it was written in.
     pub fn digest(&self) -> Digest {
         Digest::of(&self.written)
+    }
+
+    /// The digest of the signed payload alone, by which a reader remembers a
+    /// move that it took. What stands around the payload is not signed, so
+    /// whoever hands the envelope on can write it another way, and this digest
+    /// stays.
+    pub fn payload_digest(&self) -> Digest {
+        Digest::of(&self.payload)
     }
 }
 
@@ -361,6 +372,10 @@ mod tests {
             (
                 br#"{"payloadType":"t","payload":"%","signatures":[]}"#,
                 "its payload is not base64",
+            ),
+            (
+                br#"{"payloadType":"t","payload":"e30=","signatures":[],"later":{"a":1,"a":2}}"#,
+                "it gives `a` twice",
             ),
         ] {
             let said = Envelope::read(given).unwrap_err().to_string();

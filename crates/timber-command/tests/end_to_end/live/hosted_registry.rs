@@ -5,7 +5,7 @@
 //! staging drive whose account keeps the cloud's own registry.
 //! `env.TIMBER_TOOLS_HOSTED_REGISTRY` names the drive's registry as the
 //! sign-in names it, `<name>/<path>`, such as
-//! `registry.codecorral.dev/acme/shop`, and `env.TIMBER_TOOLS_HOSTED_TOKEN`
+//! `registry.example.com/acme/shop`, and `env.TIMBER_TOOLS_HOSTED_TOKEN`
 //! the file of a token, which a person makes, that may push to the
 //! repository, write its workflows and run its actions. The `gh` is the
 //! one the tree pins, `TIMBER_TOOLS_GH_CLI`, never the `gh` on a person's
@@ -66,7 +66,7 @@ static CHECK: Check = Check {
     registry: Setting {
         name: REGISTRY,
         holds: "`<name>/<path>`, the drive's registry as staging's sign-in names it, such as \
-                `registry.codecorral.dev/acme/shop`",
+                `registry.example.com/acme/shop`",
     },
     token: Setting {
         name: TOKEN,
@@ -103,14 +103,14 @@ fn each_missing_setting_is_named() {
 
     let named = [
         (REPOSITORY, "acme/proof"),
-        (REGISTRY, "registry.codecorral.dev/acme/shop"),
+        (REGISTRY, "registry.example.com/acme/shop"),
         (TOKEN, "/tmp/token"),
     ];
     assert_eq!(
         of(&named),
         Ok(Settings {
             repository: "acme/proof".into(),
-            registry: "registry.codecorral.dev/acme/shop".into(),
+            registry: "registry.example.com/acme/shop".into(),
             token: PathBuf::from("/tmp/token"),
         })
     );

@@ -23,7 +23,9 @@ pub enum Remote {
 impl Remote {
     /// Where `remote`, as git's configuration writes it, says a repository
     /// is. An SSH address is at the same host and path over HTTPS, on
-    /// HTTPS's own port, and an address of the web is at itself.
+    /// HTTPS's own port, its host as it is written: which host that is by a
+    /// computer's SSH settings is asked before this. An address of the web is
+    /// at itself.
     pub fn read(remote: &str) -> Remote {
         // A helper's remote is `<helper>::<address>`.
         if remote.split_once("::").is_some_and(|(helper, _)| {
@@ -74,7 +76,7 @@ fn parsed(address: &str, no_port: bool) -> Remote {
 
 /// A repository's address: `https://<host>/<path>`, the host in lowercase,
 /// with no user, password, query, end `/` or end `.git`. Two addresses are
-/// one where they are the same without case.
+/// one where they are the same without the case of the letters A to Z.
 #[derive(Clone, Debug)]
 pub struct Address(String);
 
@@ -136,7 +138,7 @@ impl Address {
 
 impl PartialEq for Address {
     fn eq(&self, other: &Address) -> bool {
-        self.0.to_lowercase() == other.0.to_lowercase()
+        self.0.eq_ignore_ascii_case(&other.0)
     }
 }
 
@@ -144,7 +146,7 @@ impl Eq for Address {}
 
 impl Hash for Address {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.to_lowercase().hash(state);
+        self.0.to_ascii_lowercase().hash(state);
     }
 }
 
@@ -275,6 +277,15 @@ mod tests {
         ] {
             assert_eq!(Address::parse(text), None, "{text}");
         }
+
+        // The Kelvin sign is `k` in lowercase, and no letter from A to Z.
+        let of = |remote: &str| Address::of_remote(remote).unwrap();
+        assert_eq!(
+            of("https://github.com/acme/KIT"),
+            of("https://github.com/acme/kit")
+        );
+        let kelvin = of("https://github.com/acme/\u{212a}it");
+        assert_ne!(kelvin, of("https://github.com/acme/kit"));
 
         let main = Branch::new("main");
         let uri = shop.source(Some(&main));

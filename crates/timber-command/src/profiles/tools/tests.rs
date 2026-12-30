@@ -689,7 +689,7 @@ fn program_proof_is_one_file_for_each_state_and_gone_after() {
     let mut deploy = deploy(&store);
     let index = deploy.version.index().clone();
     let bytes = Bytes(store.bytes_of(&index).unwrap());
-    let proof = Proof::new([(index, bytes)].into(), vec![], vec![]);
+    let proof = Proof::new([(index, bytes)].into(), Default::default(), vec![], vec![]);
     deploy.version = deploy.version.with_proof(Ok(proof.clone()));
     let (tools, _, lines) = tellers(&store);
     let found = Rc::new(RefCell::new(Vec::new()));

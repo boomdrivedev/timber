@@ -15,7 +15,7 @@ use timber_core::{
     artifact_name, cache_name, cache_name_at, publish, sync_checkout, verify, Ask, CheckoutAsk,
     CheckoutSynced, History, Layouts, Publish, RepositoryName, Verified, VerifyAsk,
 };
-use timber_fakes::form::{made_file, ran, signed_by, tested};
+use timber_fakes::form::{made_file, ran_for, run_for, signed_by, tested};
 use timber_fakes::{
     BuildOp, Call, DriveStoreOp, FakeDriveStore, FakeProjection, FakeSharedHistory, FakeSigner,
     FakeStore, FakeTreeMerge, Fakes, StoreOp, TargetOp,
@@ -567,6 +567,9 @@ impl FakeWorld {
             .expect("the entry's name is made from nothing");
         self.seeded.borrow_mut().extend(from..store.calls().len());
         let run = made_file(revision.as_str(), build.as_str(), check, &digest);
+        let run = serde_json::from_slice(&run).expect("a statement reads");
+        let run = run_for(self.fakes.roots.address_now().as_ref(), run);
+        let run = serde_json::to_vec(&run).expect("a statement is plain data");
         let verdict = Verdict {
             envelope: signed_by(signer, run),
             files: vec![digest],
@@ -654,7 +657,12 @@ impl FakeWorld {
         outcome: Outcome,
         signer: &str,
     ) -> Verdict {
-        let run = ran(revision.as_str(), build.as_str(), &[(check, outcome)]);
+        let run = ran_for(
+            self.fakes.roots.address_now().as_ref(),
+            revision.as_str(),
+            build.as_str(),
+            &[(check, outcome)],
+        );
         Verdict {
             check: Check::new(check),
             build: build.clone(),

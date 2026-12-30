@@ -51,6 +51,7 @@ pub struct TargetState {
     credential_in: Option<String>,
     fills: Vec<(AppliedBy, String, Value)>,
     notes: BTreeMap<InstallationName, String>,
+    taken: BTreeMap<InstallationName, Digest>,
     given_by: Vec<AppliedBy>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
@@ -81,6 +82,7 @@ impl FakeTarget {
                 credential_in: None,
                 fills: Vec::new(),
                 notes: BTreeMap::new(),
+                taken: BTreeMap::new(),
                 given_by: Vec::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
@@ -144,6 +146,12 @@ impl FakeTarget {
     /// Each report of `installation` holds the note `note` from now.
     pub fn note(&self, installation: &InstallationName, note: impl Into<String>) {
         self.state().notes.insert(installation.clone(), note.into());
+    }
+
+    /// The deploy tool of `installation` last took the move whose signed
+    /// payload has the digest `taken`.
+    pub fn took(&self, installation: &InstallationName, taken: Digest) {
+        self.state().taken.insert(installation.clone(), taken);
     }
 
     /// An apply from now converges at `when`, an RFC 3339 time.
@@ -305,6 +313,10 @@ impl Target for FakeTarget {
             s.hand(credentials);
             s.running(installation, source).map(|r| r.digest.clone())
         })
+    }
+
+    fn last_taken(&self, installation: &Installation, _: &Given) -> SeamResult<Option<Digest>> {
+        Ok(self.state().taken.get(&installation.name).cloned())
     }
 
     fn apply(

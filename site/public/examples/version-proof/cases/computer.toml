@@ -1,0 +1,24 @@
+# The policy of a reader of a version that a computer signed. Each key is made
+# for these files alone, and anyone can make its private half.
+
+[[component]]
+name = "shop"
+outputs = ["web.tar.gz"]
+paths = ["**"]
+prefix = "v"
+
+[signers.host]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c"
+kinds = ["provenance", "promotion"]
+vouches_for_landing = true
+
+[signers.queue]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D1uPybOU"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[acceptance]
+require = [
+  { kind = "provenance", signers = ["host"] },
+  { kind = "verdict", check = "shop:test", signers = ["queue"] },
+]

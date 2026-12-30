@@ -26,8 +26,8 @@ input. Neither sluice nor moon knows timber exists.
 Each run of the merge queue ends with `timber push <folder>`, which puts
 the files that the run's passed checks made in the store's cache. The
 repository's `.config/sluice.toml` names it as
-`[cache] push = "timber push {folder}"`, and a pass is signed only after
-it exits 0. The queue names each file by its task
+`[cache] push = "timber push {folder}"`, and no pass counts before it
+exits 0. The queue names each file by its task
 hash, and timber writes each one under that hash and the digest of its
 bytes. The file `signed-result.json` is the run's signed result. timber
 writes it last, under the hash of its bytes, once the store has given
@@ -43,6 +43,11 @@ Two other forms are run by hand, in the checkout that ran the checks.
 landing passed and that checkout's own run left, under its task hash, and
 answers every other absent, naming the checkout. `timber push --left`
 writes what the checkout's own run left, and asks no landing.
+
+timber needs a sluice that names the signed results in its landing
+commits: `git log -1` on the branch shows a line that starts with
+`Sluice-Signed-Result:`. A landing without one was made by an older sluice,
+and timber reads no result of it.
 
 Where the landing carries verdicts, `timber publish` reads the
 landing's outputs from those cache entries: before moon is asked, it
@@ -283,8 +288,10 @@ root, as its file holds it; and the moment of the check, in RFC 3339. It
 answers the JSON that `timber verify --export --json` prints for the
 same documents and root, and tells a signer whose listing has expired by
 that moment. The module reads no file and calls no service. It verifies
-a workflow identity under Sigstore's public-good instance alone, so a
-trusted root whose `[sigstore]` names files cannot be read there.
+a workflow identity under the Sigstore roots that the binary carries: the
+public-good instance's, and GitHub's own for a signature with no log entry, as
+a private repository's workflow makes one. A trusted root whose `[sigstore]`
+names files cannot be read there.
 
 ```js
 import { initSync, verify } from "./timber_verify.js";
@@ -306,10 +313,12 @@ timber's:
 ```sh
 timber verify --proof proof.json \
   --policy-file policy.toml --policy channel:beta \
-  --repository https://github.com/acme/shop --component shop
+  --repository https://github.com/acme/shop --component shop \
+  --from sha256:a1a64086…
 ```
 
-It judges the channel's last move as an apply does, by the policy given, and
+`--from` is the move that they last took, and `--first` stands in its place the
+first time. It judges the channel's last move as an apply does, by the policy given, and
 says of each claim that it `counts`, is `refused` or is `not checked`. What no
 file can show, such as a soak, is `not checked` and never counts. It exits 0
 only where the last move counts and nothing is not checked. It says `as of` the

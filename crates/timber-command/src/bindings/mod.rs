@@ -231,6 +231,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::de::DeserializeOwned;
 use timber_core::{History, RepositoryName};
@@ -250,6 +251,7 @@ use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{self as cloud, JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::keys::HostKeys;
+use crate::profiles::landing::sluice::own_key;
 use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::person_key::PersonKey;
@@ -1527,10 +1529,13 @@ pub fn bind_in(
     };
     // Its address, which each claim names, by the same remote
     // (each-claim-that-timber-signs-names-its-repository-and-its-component).
-    let address = match (&bindings.landing, command) {
-        (None, For::Left) => profiles::landing::given_remote(file, repository)
-            .and_then(|given| address_named(repository, given.as_deref())),
-        _ => address_named(repository, remote.as_deref()),
+    let address = Addressed {
+        checkout: repository.to_path_buf(),
+        remote: match (&bindings.landing, command) {
+            (None, For::Left) => profiles::landing::given_remote(file, repository),
+            _ => Ok(remote.clone()),
+        },
+        read: OnceLock::new(),
     };
     // A publish or a push makes the layout at its store's first
     // operation, through whichever binding of it is asked first.
@@ -1807,6 +1812,8 @@ pub fn bind_in(
                 sign_in,
                 repository: named_repository.clone(),
                 address,
+                sluice: own_key::host_file(file),
+                home: home.map(Path::to_path_buf),
                 drive_store: client,
                 named: named.clone(),
             }),
@@ -1851,9 +1858,29 @@ struct HostRoots {
     store: Result<Table, SeamError>,
     sign_in: SignIn,
     repository: SeamResult<RepositoryName>,
-    address: SeamResult<Option<timber_seams::Address>>,
+    address: Addressed,
+    /// The host file of this computer's own sluice, read where a result asks
+    /// for the key that it names.
+    sluice: Option<PathBuf>,
+    home: Option<PathBuf>,
     drive_store: Client,
     named: Source,
+}
+
+/// The address of the repository that the checkout at `checkout` is of, by its
+/// landing's remote, read once and only where a command asks for it, since an
+/// SSH address starts ssh.
+struct Addressed {
+    checkout: PathBuf,
+    remote: SeamResult<Option<String>>,
+    read: OnceLock<SeamResult<Option<timber_seams::Address>>>,
+}
+
+impl Addressed {
+    fn read(&self) -> SeamResult<Option<timber_seams::Address>> {
+        let read = || address_named(&self.checkout, self.remote.clone()?.as_deref());
+        self.read.get_or_init(read).clone()
+    }
 }
 
 impl Roots for HostRoots {
@@ -1877,7 +1904,14 @@ impl Roots for HostRoots {
     }
 
     fn address(&self) -> SeamResult<Option<timber_seams::Address>> {
-        self.address.clone()
+        self.address.read()
+    }
+
+    fn results_key(&self) -> SeamResult<Option<timber_seams::domain::KeyLine>> {
+        match &self.sluice {
+            Some(file) => own_key::own_key(file, self.home.as_deref()),
+            None => Ok(None),
+        }
     }
 }
 
@@ -2163,9 +2197,11 @@ pub fn repository_named(checkout: &Path, remote: Option<&str>) -> SeamResult<Rep
 }
 
 /// The address of the repository that the checkout at `checkout` is of, as
-/// its landing's remote, `remote`, is written in git's configuration, with no
-/// `insteadOf` applied: none where the landing has no remote, or one that
-/// gives no address, and unreadable where the configuration does not read
+/// its landing's remote, `remote`, is written in git's configuration, with an
+/// SSH address's host the one that ssh says: none where the landing has no
+/// remote, or one that gives no address, and unreadable where the
+/// configuration does not read or sends git to another repository, and where
+/// ssh says no host or one with no name
 /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
 pub fn address_named(
     checkout: &Path,
@@ -2174,8 +2210,7 @@ pub fn address_named(
     let Some(remote) = remote else {
         return Ok(None);
     };
-    let url = History::open(checkout)?.remote_url(remote)?;
-    Ok(url.as_deref().and_then(timber_seams::Address::of_remote))
+    profiles::repository_address::of_checkout(checkout, remote)
 }
 
 /// The drive store alone, where a command's binding could not be made: the

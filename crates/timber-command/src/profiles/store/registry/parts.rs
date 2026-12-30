@@ -2,6 +2,8 @@
 //! the registry's own answer to the upload that it opened
 //! (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
 
+use timber_seams::Digest;
+
 use super::client::Answered;
 
 /// The most that timber puts in one part of its own accord, 64 MiB.
@@ -46,6 +48,16 @@ fn by(file: u64, largest: Option<u64>, least: Option<u64>) -> Length {
             Length::Parts(usize::try_from(part).unwrap_or(usize::MAX))
         }
     }
+}
+
+/// The words that refuse the file `digest` of `file` bytes, which exceeds the
+/// `largest` part that the registry names, one under [`LEAST_LARGEST`].
+pub(super) fn refusal(largest: u64, digest: &Digest, file: usize) -> String {
+    format!(
+        "the registry takes no more than {largest} bytes of a file in one request, the file \
+         {digest} holds {file} bytes, and timber sends no file in parts of less than \
+         {LEAST_LARGEST} bytes"
+    )
 }
 
 #[cfg(test)]
@@ -100,6 +112,25 @@ mod tests {
         ] {
             let of = format!("{file}, {largest:?}, {least:?}");
             assert_eq!(by(file, largest, least), each, "{of}");
+        }
+    }
+
+    #[test]
+    fn a_largest_part_under_1_mib_is_refused_for_a_file_that_exceeds_it_alone() {
+        for largest in [1, 4096, MIB - 1] {
+            for least in [None, Some(5 * MIB)] {
+                assert_eq!(
+                    by(largest, Some(largest), least),
+                    Length::Whole,
+                    "{largest}"
+                );
+                let over = by(largest + 1, Some(largest), least);
+                assert_eq!(over, Length::TooSmall(largest), "{largest}");
+                let file = usize::try_from(largest + 1).unwrap();
+                let said = refusal(largest, &Digest::of(b"a file"), file);
+                assert!(said.contains(&format!("than {largest} bytes")), "{said}");
+                assert!(said.contains(&format!("holds {}", largest + 1)), "{said}");
+            }
         }
     }
 }
