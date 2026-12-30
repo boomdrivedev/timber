@@ -26,6 +26,11 @@ build record by it. A key given so SHALL vouch for no landing
 - **WHEN** the reader gives the file of a key that signed neither
 - **THEN** the last move is refused, and the exit is 1
 
+#### Scenario: A channel that takes from another
+
+- **WHEN** the reader gives the signer of the last move, which moved `stable` once its requirements were met by a version that `beta` held
+- **THEN** the last move is refused, since the reader names no channel that `stable` takes from
+
 #### Scenario: A file that holds no key
 
 - **WHEN** the file given holds no public key

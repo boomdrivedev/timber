@@ -327,6 +327,24 @@ fn listed(file: &str) -> Vec<Listed> {
     [host].into_iter().chain(others).chain(results).collect()
 }
 
+/// The one key of the public file `file`, which its reader takes for builds and
+/// moves and no result of a check.
+fn one_signer(file: &str) -> Vec<Listed> {
+    let text = String::from_utf8(kept(&format!("cases/{file}"))).unwrap();
+    let key = match file.ends_with(".pub") {
+        true => Public::Ssh(PublicKey::from_openssh(text.trim()).unwrap(), NAMESPACE),
+        false => Public::P256(VerifyingKey::from_public_key_pem(&text).unwrap()),
+    };
+    vec![Listed {
+        key,
+        builds: true,
+        moves: true,
+        checks: &[],
+        tests: false,
+        ended: None,
+    }]
+}
+
 /// The faults of a proof, each once.
 #[derive(Default)]
 struct Faults(Vec<String>);
@@ -393,19 +411,25 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
             let name = &named["annotations"]["dev.timber.name"];
             let once = files.insert((ecosystem.to_string(), name.to_string()));
             faults.unless(once, "two files of one name");
-            // What the tool was given under that name has the bytes that the
+            // What the reader was given under that name has the bytes that the
             // manifest names.
             if let (Some(given), Some((_, bytes))) = (case["files"].as_object(), manifest) {
                 let manifest: Value = serde_json::from_slice(&bytes.0).unwrap();
                 let sha = manifest["layers"][0]["digest"].as_str().unwrap();
                 let held = given.get(name.as_str().unwrap());
                 let is_it =
-                    held.is_some_and(|held| format!("sha256:{}", held.as_str().unwrap()) == sha);
+                    held.is_none_or(|held| format!("sha256:{}", held.as_str().unwrap()) == sha);
                 faults.unless(is_it, "a file's name");
             }
             subjects.push(digest.trim_start_matches("sha256:").to_string());
         }
         faults.unless(subjects.len() == proof.manifests.len(), "manifest");
+        for given in case["files"].as_object().into_iter().flat_map(|f| f.keys()) {
+            let named = files
+                .iter()
+                .any(|(_, name)| serde_json::from_str::<String>(name).unwrap() == *given);
+            faults.unless(named, "a file that the version lacks");
+        }
     }
 
     // The moves: the last one's names, and the chain.
@@ -483,6 +507,10 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
         let its_commit = source["digest"]["gitCommit"] == *commit;
         faults.unless(its_commit, "a build's commit");
         let build = &record["predicate"]["runDetails"]["metadata"]["invocationId"];
+        // Who names one signer asks for no check's result.
+        if case["policy"].is_null() {
+            continue;
+        }
         let carried = &record["predicate"]["runDetails"]["byproducts"];
         let carried = carried.as_array().map_or(&[][..], Vec::as_slice);
         faults.unless(!carried.is_empty(), "test");
@@ -568,7 +596,10 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         .filter(|case| case["sigstore"].is_null())
         .map(|case| {
             let written = kept(&format!("cases/{}", case["proof"].as_str().unwrap()));
-            let keys = listed(case["policy"].as_str().unwrap());
+            let keys = match case["signer"].as_str() {
+                Some(signer) => one_signer(signer),
+                None => listed(case["policy"].as_str().unwrap()),
+            };
             let faults = faults(&written, &keys, reader, case);
             assert_eq!(faults.is_empty(), case["wrong"].is_null(), "{case}");
             let remembers = faults.is_empty().then(|| {
@@ -584,6 +615,7 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("applied-again", &[]),
         ("a-deploy-that-failed-after-its-move-was-saved", &[]),
         ("going-back", &[]),
+        ("a-release-after-going-back", &[]),
         ("wrong-key", &["key"]),
         (
             "another-repository",
@@ -647,6 +679,15 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("signed-by-a-key-service", &[]),
         ("a-key-whose-word-is-not-taken", &[]),
         ("signed-by-another-key-service", &["key"]),
+        ("one-signer-by-a-key-in-pem", &[]),
+        ("one-signer-by-an-ssh-key", &[]),
+        ("one-signer-who-signed-nothing", &["key"]),
+        ("a-download", &[]),
+        ("a-changed-download", &["a file's name"]),
+        (
+            "a-download-that-the-version-lacks",
+            &["a file that the version lacks"],
+        ),
         ("a-key-service-and-a-computer", &[]),
         ("signed-by-a-computer", &[]),
         ("a-move-in-a-persons-name", &["key"]),
