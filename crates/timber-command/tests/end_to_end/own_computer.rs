@@ -359,6 +359,88 @@ fn an_apply_by_the_pattern_puts_out_each_open_bolt_and_none_is_no_success() {
     none(apply());
 }
 
+/// The adapter runs in a checkout at the version's revision alone, as timber's
+/// own do, and one apply is of three bolts: each version goes out by its own
+/// files, the bolt whose deploy fails stops no other, and the person's checkout
+/// stays as it is, a file they are writing included.
+#[test]
+fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let at_revision = policy.replace(
+        "[adapters.folder]\n",
+        "[adapters.folder]\nat_revision = true\n",
+    );
+    assert_ne!(at_revision, policy);
+    repo.write(POLICY_FILE, &at_revision);
+    host.land("feat: the site");
+
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    repo.git(&["checkout", "-q", "-b", "bolt/fails", "main"]);
+    repo.write(
+        "deploy.sh",
+        "echo the deploy of this bolt fails >&2\nexit 1\n",
+    );
+    repo.commit("feat: a deploy that fails");
+    repo.git(&["checkout", "-q", "main"]);
+    host.merged_into("bolt/fails", "feat: of the one that fails");
+    let (_, y, _) = host.merged_into("bolt/y", "feat: of y");
+
+    let writing = "exit 7\n";
+    repo.write("deploy.sh", writing);
+    let before = repo.git(&["rev-parse", "HEAD"]);
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_ne!(code, Some(0), "{json}");
+    let answered = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(answered.len(), 3, "{json}");
+    for each in answered {
+        if each["channel"] == "alpha/fails" {
+            assert!(each.to_string().contains("this bolt fails"), "{json}");
+        } else {
+            assert_eq!(each["value"]["applied"], true, "{json}");
+        }
+    }
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(host.previewed("alpha/y"), Some(y));
+    assert_eq!(host.previewed("alpha/fails"), None);
+
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
+    let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
+    assert_eq!(left, writing);
+    let checkouts = repo.git(&["worktree", "list", "--porcelain"]);
+    assert_eq!(checkouts.matches("worktree ").count(), 1, "{checkouts}");
+}
+
+/// A bolt is deleted and another made under its name. The channel still holds the
+/// first one's version, which is none of the second's, so there is nothing to put
+/// out for it until it publishes, and that is no failure of the other bolt's.
+#[test]
+fn a_bolt_made_anew_under_an_old_name_has_no_version_until_it_publishes() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    host.land("feat: the site");
+    host.merged_into("bolt/x", "feat: of the first x");
+    host.merged_into("bolt/y", "feat: of y");
+    let repo = &host.scratch.repo;
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/x"]);
+    repo.git(&["branch", "-q", "-D", "bolt/x"]);
+    repo.git(&["checkout", "-q", "-b", "bolt/x", "main"]);
+    repo.write("web/anew.txt", "of the second x");
+    repo.commit("feat: of the second x");
+    repo.git(&["push", "-q", "origin", "bolt/x"]);
+    repo.git(&["checkout", "-q", "main"]);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    let applied = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(applied.len(), 1, "{json}");
+    assert_eq!(applied[0]["channel"], "alpha/y", "{json}");
+}
+
 // Requirement: Apply sends no preview to a place that every channel shares
 
 /// `preview` follows `alpha/*` through `cloudflare_workers`, whose Worker the
