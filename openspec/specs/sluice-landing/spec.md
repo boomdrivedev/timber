@@ -119,7 +119,8 @@ fetched among them (93, core.33).
 
 A run record SHALL be an envelope in DSSE's own form, a host's and a pool's
 alike, each signature naming the signer whose ref holds it under `signer`, and
-a pool's carrying Sigstore's verification material under `material`. Its
+a pool's carrying Sigstore's verification material, and the media type of its
+form, under `material`. Its
 payload SHALL be an in-toto statement of the type
 `https://in-toto.io/attestation/test-result/v0.1`
 (`every-record-a-signer-signs-is-a-kind-from-in-totos-catalogue`,
@@ -152,7 +153,8 @@ whose `digest.gitCommit` is the commit that the run is for, and the entry
 A record that is no DSSE envelope, a Sigstore bundle among them, and one whose
 statement is of another type, whose lists and subjects disagree, or whose
 `configuration` lacks an entry SHALL each be unreadable, naming the remote,
-the signer's ref and the record's path, and saying what is wrong with it
+the signer's ref and the record's path, and saying what is wrong with it and
+what must stand there
 (`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
 
 #### Scenario: A Sigstore bundle
@@ -169,6 +171,45 @@ the signer's ref and the record's path, and saying what is wrong with it
 
 - **WHEN** a subject marked replayed is in `passedTests`
 - **THEN** the record is unreadable, naming the record and the check
+
+#### Scenario: A statement of another kind
+
+- **WHEN** a record's statement is of the type `https://slsa.dev/provenance/v1`
+- **THEN** the record is unreadable, naming that type and `https://in-toto.io/attestation/test-result/v0.1`
+
+#### Scenario: Checks on two systems
+
+- **WHEN** a run's checks name `linux-x64` and `macos-arm64`
+- **THEN** the record is unreadable, naming both and saying that they must name one
+
+#### Scenario: A stray check in a list
+
+- **WHEN** `passedTests` names a check that is no subject
+- **THEN** the record is unreadable, naming `passedTests` and the check
+
+### Requirement: A run is read strictly, and another tool's note is passed over
+
+A run's `result` SHALL be `FAILED` where a check of it failed and `PASSED`
+otherwise. Each object of its statement that timber reads SHALL be an object
+and no list, and each member that timber reads SHALL stand once. A record that
+breaks one of these SHALL be unreadable, naming the record. A member that
+timber does not read, and an entry of `configuration` other than `combination`
+and `executor`, SHALL be passed over in any shape.
+
+#### Scenario: A run that warned
+
+- **WHEN** a run's `result` is `WARNED`, and no check of it failed
+- **THEN** the record is unreadable, naming `WARNED` and saying that it must be `PASSED`
+
+#### Scenario: A list for a mark
+
+- **WHEN** the subject of a check has `annotations` of `[true]`
+- **THEN** the record is unreadable, and the check is not read as replayed
+
+#### Scenario: Another tool's entry
+
+- **WHEN** `configuration` holds a number, and an entry `runner` whose `annotations` are a list, beside `combination` and `executor`
+- **THEN** the run reads as it does without them
 
 ### Requirement: Newest is the newest landing commit on each branch's line
 
@@ -505,13 +546,18 @@ the file or the check.
 
 A signed run's subjects SHALL be each check, named `<check>@<system>` with its
 key as the digest, and after a check each file that it made, named as the file
-is with the file's digest. Every check of a run SHALL name one system. A
+is with the file's digest, in the byte order of the names. Every check of a run SHALL name one system. A
 record with any other subjects SHALL be unreadable, naming the record.
 
 #### Scenario: Two files of one check
 
 - **WHEN** a check made two files, and their subjects follow its own
 - **THEN** the record reads, with both files on that check
+
+#### Scenario: Two files out of order
+
+- **WHEN** a check's subjects name `<key>.tar.gz` and then `<key>.Zip`
+- **THEN** the record is unreadable, naming both files and the order that they stand in
 
 #### Scenario: A file before any check
 

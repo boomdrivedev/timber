@@ -28,12 +28,11 @@ digest is not the one asked for SHALL be refused naming both (2).
 
 ### Requirement: A file goes in parts only where the registry names a part it exceeds
 
-The registry store SHALL send a blob in one request, whatever its size,
-unless the answer that opened its upload, a declined mount's among them,
-names an `OCI-Chunk-Max-Length` that the blob exceeds. It SHALL then send the
-blob by the protocol's chunked upload. A length that is no count of bytes
-over 0 SHALL be read as none named
-(`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
+The registry store SHALL send a blob in one request, whatever its size, unless
+the answer that opened its upload, a declined mount's among them, names an
+`OCI-Chunk-Max-Length` that the blob exceeds. It SHALL then send the blob by
+the protocol's chunked upload. A length that is no count of bytes over 0 SHALL
+be read as none named (`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
 
 #### Scenario: No largest part named
 
@@ -42,8 +41,8 @@ over 0 SHALL be read as none named
 
 #### Scenario: A blob over the largest part
 
-- **WHEN** a blob of 10 bytes is put, and the registry opens the upload naming an `OCI-Chunk-Max-Length` of 4
-- **THEN** the store sends the ranges `0-3`, `4-7` and `8-9`, each to the address that the answer before it gave, and then a request with no bytes that names the digest of the 10
+- **WHEN** a blob of 2.5 MiB is put, and the registry opens the upload naming an `OCI-Chunk-Max-Length` of 1048576
+- **THEN** the store sends the ranges `0-1048575`, `1048576-2097151` and `2097152-2621439`, each to the address that the answer before it gave, and then a request with no bytes that names the digest of the whole
 
 #### Scenario: A mount declined
 
@@ -54,6 +53,17 @@ over 0 SHALL be read as none named
 
 - **WHEN** the registry names an `OCI-Chunk-Max-Length` of `4 MiB`, or of `0`
 - **THEN** the blob is sent in one request
+
+### Requirement: A largest part under 1 MiB is refused
+
+Where the largest part named is under 1 MiB and the blob exceeds it, the
+registry store SHALL refuse the blob, naming both lengths, and SHALL send none
+of it.
+
+#### Scenario: A largest part under 1 MiB
+
+- **WHEN** a blob of 2.5 MiB is put, and the registry opens the upload naming an `OCI-Chunk-Max-Length` of 1048575
+- **THEN** the put is refused naming both lengths, and nothing of the blob is sent
 
 ### Requirement: A part is within the lengths that the registry names
 
@@ -71,6 +81,17 @@ last SHALL hold at least that least length, where it is not over the largest
 
 - **WHEN** a blob of 600 MiB is put, and the registry names a largest part of 500 MiB and a least of 100 MiB
 - **THEN** each part but the last holds 100 MiB
+
+### Requirement: A blob is stored only by the registry's 201
+
+The registry store SHALL count a blob that it uploads as stored only where the
+registry answers 201 to the upload's last request. Another answer that is a
+success SHALL be `unreadable`, naming the address and the status.
+
+#### Scenario: A last request answered 202
+
+- **WHEN** a blob is put, and the registry answers 202 to the request that names its digest
+- **THEN** the put is `unreadable` naming the status, and the blob is not counted as stored
 
 ### Requirement: A blob not taken whole is sent again from its first byte
 

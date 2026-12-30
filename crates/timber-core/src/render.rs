@@ -783,7 +783,7 @@ pub fn policy_for(
     let counted_by = readers(own, trusted, ClaimKind::LayoutPolicy, None);
     let mut found: Vec<(Digest, Claim)> = Vec::new();
     for envelope in on_index {
-        let Some(claim) = Claim::from_envelope(envelope) else {
+        let Some(claim) = Claim::on(envelope, index) else {
             continue;
         };
         if claim.kind != ClaimKind::LayoutPolicy || claim.subject != *index {
@@ -1005,6 +1005,8 @@ pub fn judge(
                                 branch,
                                 revision: &claim.revision,
                                 results,
+                                vouched: &[],
+                                counted: &[],
                             };
                             check::build_record(
                                 &seams.signers,
@@ -1063,8 +1065,14 @@ pub fn judge(
                     let told = Told {
                         on: on.clone(),
                         carried_in: Some(envelope.digest()),
-                        ..result_by(&seams.signers, &wanted.signers, Recorded::from(carried))?
+                        ..result_by(
+                            &seams.signers,
+                            &wanted.signers,
+                            publisher.read_for()?.repository,
+                            Recorded::from(carried),
+                        )?
                     };
+                    uncounted.extend(told.is_misnamed().map(|not| not.to_string()));
                     if satisfies(&told, wanted) {
                         let lapsed = carrier.expired.iter();
                         vouched = lapsed.cloned().collect();

@@ -12,7 +12,7 @@ use timber_core::{
     cache_name, promote, publish, record_signed, Ask, Asked, History, PromoteAsk, Promoted,
     Publish, Published, RecordAsk, NOTES,
 };
-use timber_fakes::form::{self, ran, run, signed_by};
+use timber_fakes::form::{self, ran_for, run, signed_by};
 use timber_fakes::{FakeLanding, FakeProjection, FakeSigner, FakeStore, Fakes};
 use timber_seams::{
     result_name, Artifact, AskedOf, Branch, BuildId, BuildTask, Check, Claim, ClaimKind, Component,
@@ -723,9 +723,22 @@ impl World {
     /// A verdict the landing recorded for the head, of `check` on `build`,
     /// signed by `signer` as the fake signer signs.
     pub fn verdict(&self, check: &str, build: &BuildId, outcome: Outcome, signer: &str) -> Verdict {
-        let verdict = verdict_at(&self.head, &[(check, outcome)], build, signer).remove(0);
+        let verdict = self.verdict_of(&self.head, (check, outcome), build, signer);
         self.fakes.landing.verdict(&self.head, verdict.clone());
         verdict
+    }
+
+    /// [`verdict_at`] of one check, for the repository at the address that it
+    /// has now.
+    fn verdict_of(
+        &self,
+        revision: &Revision,
+        check: (&str, Outcome),
+        build: &BuildId,
+        signer: &str,
+    ) -> Verdict {
+        let address = self.fakes.roots.address_now();
+        verdicts_for(address.as_ref(), revision, &[check], build, signer).remove(0)
     }
 
     /// The result of `check` at `revision` itself, recorded there by
@@ -738,7 +751,7 @@ impl World {
         signer: &str,
     ) -> Digest {
         let system = BuildId::new(format!("{check} on x86_64-linux"));
-        let result = verdict_at(revision, &[(check, outcome)], &system, signer).remove(0);
+        let result = self.verdict_of(revision, (check, outcome), &system, signer);
         self.fakes.landing.check(revision, result.clone());
         result.envelope.digest()
     }
@@ -789,9 +802,8 @@ impl World {
         for o in outputs {
             let build = build_of(o, revision);
             let task = format!("{o}:make");
-            for verdict in verdict_at(revision, &[(&task, Outcome::Pass)], &build, MAKER) {
-                self.fakes.landing.verdict(revision, verdict);
-            }
+            let verdict = self.verdict_of(revision, (&task, Outcome::Pass), &build, MAKER);
+            self.fakes.landing.verdict(revision, verdict);
             let bytes = format!("the archive of {build}");
             let digest = self.fakes.store.put_bytes(bytes.as_bytes()).unwrap().digest;
             let name = cache_name(&build);
@@ -825,8 +837,21 @@ pub fn verdict_at(
     build: &BuildId,
     signer: &str,
 ) -> Vec<Verdict> {
+    let address = timber_fakes::address();
+    verdicts_for(Some(&address), revision, checks, build, signer)
+}
+
+/// [`verdict_at`], for the repository at `address`, or for one with none.
+fn verdicts_for(
+    address: Option<&timber_seams::Address>,
+    revision: &Revision,
+    checks: &[(&str, Outcome)],
+    build: &BuildId,
+    signer: &str,
+) -> Vec<Verdict> {
     let id = SignerId::new(signer);
-    let envelope = signed_by(signer, ran(revision.as_str(), build.as_str(), checks));
+    let run = ran_for(address, revision.as_str(), build.as_str(), checks);
+    let envelope = signed_by(signer, run);
     checks
         .iter()
         .map(|(check, outcome)| Verdict {
@@ -840,6 +865,39 @@ pub fn verdict_at(
             replays: Vec::new(),
         })
         .collect()
+}
+
+/// A pass of `check` on `build` at `revision` that `signer` signed for the
+/// repository at `address`.
+pub fn passed_at(
+    address: &str,
+    revision: &Revision,
+    (check, build): (&str, &BuildId),
+    signer: &str,
+) -> Verdict {
+    let address = timber_seams::Address::parse(address);
+    let passed = [(check, Outcome::Pass)];
+    verdicts_for(address.as_ref(), revision, &passed, build, signer).remove(0)
+}
+
+/// That `signer` answered `check` on `build` at `revision` from an earlier
+/// pass, for the repository at `address`.
+pub fn replayed_at(
+    address: &str,
+    revision: &Revision,
+    (check, build): (&str, &BuildId),
+    signer: &str,
+) -> timber_seams::Replay {
+    let replayed = json!({
+        "check": check, "key": build, "outcome": Outcome::Pass, "replayed": true,
+    });
+    let run = run(revision.as_str(), "x86_64-linux", &[replayed]);
+    let run = form::run_for(timber_seams::Address::parse(address).as_ref(), run);
+    timber_seams::Replay {
+        signer: SignerId::new(signer),
+        envelope: signed_by(signer, serde_json::to_vec(&run).unwrap()),
+        found: format!("the fake landing's record of {check} on {build}"),
+    }
 }
 
 /// The version a published answer names, and its index.
@@ -1156,10 +1214,20 @@ pub const APP: &str = "https://github.com/acme/app";
 /// The address of another repository, whose policy lists the same signers.
 pub const SITE: &str = "https://github.com/acme/site";
 
+/// The listing of the key that this computer's own merge queue signs by.
+pub const OWN_KEY: &str = "ssh-ed25519 own";
+
 impl World {
     /// The checkout's repository is at `address` from now, none for one with
-    /// no address, and so is that of each claim that a test leaves unnamed.
+    /// no address, and so is that of each claim that a test leaves unnamed. The
+    /// results of one with none are by this computer's own key.
     pub fn is_at(&self, address: Option<&str>) {
+        if address.is_none() {
+            for signer in [LANDING, MAKER] {
+                self.fakes.signer.lists(&SignerId::new(signer), OWN_KEY);
+            }
+            self.fakes.roots.signs_results_by(Some(OWN_KEY));
+        }
         let address = address.map(|at| timber_seams::Address::parse(at).unwrap());
         self.fakes.roots.set_address(address.clone());
         self.fakes.signer.at(address);

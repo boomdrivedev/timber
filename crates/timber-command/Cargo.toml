@@ -120,6 +120,8 @@ weir-resident = { workspace = true, features = ["kit"] }
 # LiveStore's event of a name and raw arguments, by which a test puts an
 # event of another writer in a store.
 livestore-schema = { workspace = true, features = ["testing"] }
+# The table of the ledger's store, which a test changes under it.
+rusqlite.workspace = true
 # weir's keys made in software, the passkey among them, sign as a person
 # signs in the tests of a person's key.
 weir-sign = { workspace = true, features = ["soft"] }

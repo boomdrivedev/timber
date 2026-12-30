@@ -232,8 +232,9 @@ With `event`, timber answers once this computer's copy of the store holds
 that event, so the answer has the move that the event tells of. It waits
 for the event for a while, and then says that this computer does not hold
 it yet. A connection stays open for the next question, and each question
-is answered with one line, in the order asked. The whole answer, on more
-than one line here:
+is answered with one line, in the order asked. Where the answer has
+`warnings`, a list of texts beside `answer`, show each to the person: timber
+says it once. The whole answer, on more than one line here:
 
 ```json
 {
@@ -378,7 +379,11 @@ timber keys signing --json
 ```
 
 Each document has a `version`, now 1. Within a version a field can be
-added, and none is taken away. The ledger:
+added, and none is taken away. Where timber has something to tell the person
+that changes no answer, the document has `warnings` too, a list of texts. Show
+each of them: timber says it once, to whoever asks first. One says that timber
+had kept no word of how far the ledger went, and what a person does who put it
+back from a backup. The ledger:
 
 ```json
 {

@@ -7,7 +7,8 @@
 //! from the workspace's root and its own logs under `.moon/`; the task's
 //! files are the archive's regular-file entries outside `.moon/`
 //! (the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout).
-//! Report, left and restore read through it.
+//! Report, left and restore read through it, and report reads moon's store
+//! by digest, through `manifest`, where there is no archive.
 //!
 //! Nothing is written outside the checkout: a build identity that is not a
 //! task hash is refused naming it, and an archive with an entry whose path
@@ -140,13 +141,20 @@ fn scan(at: &Path, file: impl io::Read) -> SeamResult<Vec<PathBuf>> {
 /// absolute or leaves the checkout, whatever the entry is.
 fn a_file<R: io::Read>(at: &Path, entry: &tar::Entry<'_, R>) -> SeamResult<Option<PathBuf>> {
     let raw = entry.path().map_err(|e| unreadable(at, &e))?;
-    let leaves = |how: &str| {
+    let path = landing(&raw).map_err(|how| {
         refused(format!(
             "the archive {} holds the entry {}, whose path {how}",
             at.display(),
             raw.display()
         ))
-    };
+    })?;
+    Ok(path.filter(|_| entry.header().entry_type().is_file()))
+}
+
+/// Where the path `raw` that moon recorded lands, from the checkout's root;
+/// none where it is under `.moon/` or the root itself, and how it is
+/// outside the checkout where it is absolute or leaves it.
+pub(super) fn landing(raw: &Path) -> Result<Option<PathBuf>, &'static str> {
     let mut path = PathBuf::new();
     for part in raw.components() {
         match part {
@@ -154,20 +162,17 @@ fn a_file<R: io::Read>(at: &Path, entry: &tar::Entry<'_, R>) -> SeamResult<Optio
             Component::CurDir => {}
             Component::ParentDir => {
                 if !path.pop() {
-                    return Err(leaves("leaves the checkout"));
+                    return Err("leaves the checkout");
                 }
             }
-            Component::RootDir | Component::Prefix(_) => return Err(leaves("is absolute")),
+            Component::RootDir | Component::Prefix(_) => return Err("is absolute"),
         }
     }
     let in_moon = path
         .components()
         .next()
         .is_some_and(|first| first.as_os_str() == MOON);
-    if !entry.header().entry_type().is_file() || in_moon || path.as_os_str().is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(path))
+    Ok((!in_moon && !path.as_os_str().is_empty()).then_some(path))
 }
 
 /// The first of `file`'s directories in `checkout`, or `file` itself,
@@ -206,11 +211,11 @@ fn write(to: &Path, from: &mut impl io::Read, mode: Option<u32>) -> io::Result<(
     Ok(())
 }
 
-fn refused(said: String) -> SeamError {
+pub(super) fn refused(said: String) -> SeamError {
     SeamError::refused(&source(), Why::Said, Some(said))
 }
 
-fn unreadable(at: &Path, e: &io::Error) -> SeamError {
+pub(super) fn unreadable(at: &Path, e: &io::Error) -> SeamError {
     SeamError::unreadable(&source(), at.display().to_string(), Some(e.to_string()))
 }
 

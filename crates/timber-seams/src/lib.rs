@@ -87,6 +87,7 @@ pub mod merge;
 pub mod misnamed;
 pub mod moment;
 pub mod naming;
+pub mod once;
 pub mod policy;
 pub mod printed;
 pub mod projection;

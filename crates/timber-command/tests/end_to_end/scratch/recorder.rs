@@ -352,7 +352,7 @@ impl Recorder {
     /// as sluice signs it and recorded nowhere, with sorted keys and no
     /// spaces, as its push writes it.
     pub fn sign(&self, signer: &str, combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
-        let payload = Recorder::statement(combination, system, results);
+        let payload = self.statement(combination, system, results);
         let (key, keyid) = self.key(signer);
         let mut pae = format!("DSSEv1 {} {IN_TOTO} {} ", IN_TOTO.len(), payload.len()).into_bytes();
         pae.extend_from_slice(&payload);
@@ -375,8 +375,9 @@ impl Recorder {
         .unwrap()
     }
 
-    /// The statement that [`Recorder::sign`] signs.
-    pub fn statement(combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
+    /// The statement that [`Recorder::sign`] signs. It names the address that
+    /// the clone's remote has, as sluice reads it.
+    pub fn statement(&self, combination: &str, system: &str, results: &[Ran]) -> Vec<u8> {
         let results: Vec<Value> = results
             .iter()
             .map(|r| {
@@ -393,7 +394,12 @@ impl Recorder {
                 result
             })
             .collect();
-        serde_json::to_vec(&form::run(combination, system, &results)).unwrap()
+        let remote = self
+            .repo
+            .git(&["config", "--default", "", "--get", "remote.origin.url"]);
+        let address = timber_seams::Address::of_remote(remote.trim());
+        let run = form::run(combination, system, &results);
+        serde_json::to_vec(&form::run_for(address.as_ref(), run)).unwrap()
     }
 
     /// `bytes` added at `path` to `refs/sluice/runs/<signer>` on the

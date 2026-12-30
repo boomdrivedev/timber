@@ -171,6 +171,9 @@ pub(crate) struct Behaviour {
     pub least_part: Option<&'static str>,
     /// How it does not take the second part that it is sent, of all uploads.
     pub second_part: Option<Fault>,
+    /// The status with which it answers the last request of an upload, in the
+    /// place of a 201, holding nothing of it.
+    pub closes_uploads_with: Option<u16>,
 }
 
 impl Default for Behaviour {
@@ -189,6 +192,7 @@ impl Default for Behaviour {
             largest_part: None,
             least_part: None,
             second_part: None,
+            closes_uploads_with: None,
         }
     }
 }
@@ -671,6 +675,9 @@ fn handle(
             .header("range", format!("0-{}", end - 1));
     }
     if let (Some(upload), "PUT") = (bare.strip_prefix("/blobs/uploads/"), method) {
+        if let Some(status) = behaviour.closes_uploads_with {
+            return Reply::new(status);
+        }
         let Some(digest) = query(path, "digest").and_then(|d| Digest::parse(&d).ok()) else {
             return Reply::error(400, "DIGEST_INVALID", "no digest");
         };

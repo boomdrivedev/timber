@@ -14,7 +14,7 @@ use timber_seams::{
 };
 
 use crate::entries::{Names, SignerEntries, Vouchers};
-use crate::names::{self, tell_for, ReadFor};
+use crate::names::{self, tell_for, ReadFor, Repository};
 use crate::profiles::signer::workflow::means_workflow;
 use crate::provenance::Carried;
 use crate::reports::Reported;
@@ -128,9 +128,13 @@ pub fn tell(
 /// - Its signed statement says that the check ran on the key and came to the
 ///   outcome that `result` gives: what is written around the envelope decides
 ///   nothing ([`Run`]).
+/// - That statement names `repository`, or says that it has no address where
+///   `repository` has none ([`names::of_result`],
+///   each-claim-that-timber-signs-names-its-repository-and-its-component): one
+///   key can sign for many repositories.
 /// - Where it is a pass of another commit that replays of the landing's own
 ///   answer with, such a signer made one of them, and it says that check, that
-///   key and the pass's system
+///   key, the pass's system and `repository`
 ///   (a-replay-counts-only-through-a-trusted-pass-for-its-key).
 ///
 /// `signers` are those that the policy lists at the revision that the caller
@@ -141,13 +145,21 @@ pub fn tell(
 pub fn result_by(
     bound: &[Box<dyn Signer>],
     signers: &[NamedSigner],
+    repository: &dyn Repository,
     result: Recorded<'_>,
 ) -> SeamResult<Told> {
     let Recorded {
         check, envelope, ..
     } = result;
     let able = able(bound, signers, check, envelope)?;
-    let counts = able.is_some() && result.is_said() && result.stands(bound, signers)?;
+    let misnamed = match &able {
+        Some(_) if result.is_said() => result.misnamed(repository)?,
+        _ => None,
+    };
+    let counts = able.is_some()
+        && result.is_said()
+        && misnamed.is_none()
+        && result.stands(bound, signers, repository)?;
     let made = match able {
         Some(made) => Some(made),
         None => made_by(bound, signers, envelope, SignedAs::Result)?,
@@ -164,7 +176,7 @@ pub fn result_by(
         counts,
         checked: signers.iter().map(|s| s.id.clone()).collect(),
         carried_in: None,
-        misnamed: None,
+        misnamed: misnamed.map(|claim| claim.why),
     })
 }
 
@@ -333,18 +345,20 @@ pub fn publishers(signers: &[NamedSigner]) -> Vec<NamedSigner> {
 /// counts, of that provenance's build, and where one signer counts it by both
 /// policies, so no change has its own results counted by a key that it names
 /// (the-policy-is-read-from-a-landed-revision,
-/// a-claim-counts-only-through-a-signer-the-policy-names). It is told as
+/// a-claim-counts-only-through-a-signer-the-policy-names). It is read for
+/// `repository`, as every result is ([`result_by`]). It is told as
 /// expired where either entry tells it so.
 pub fn tell_carried(
     bound: &[Box<dyn Signer>],
     (entries, names): (&SignerEntries, Names<'_>),
+    repository: &dyn Repository,
     on: &Digest,
     carrier: &Carrier,
     carried: &Carried,
 ) -> SeamResult<Told> {
     let result = Recorded::from(carried);
     let by = |signers: &[NamedSigner]| -> SeamResult<Told> {
-        let told = result_by(bound, signers, result)?;
+        let told = result_by(bound, signers, repository, result)?;
         Ok(Told {
             on: on.clone(),
             carried_in: Some(carrier.envelope.clone()),
@@ -418,7 +432,7 @@ pub fn tell_run(
 ) -> SeamResult<(Told, Option<Made>)> {
     let signers = &by_a_key(signers);
     let made = made_by(bound, signers, envelope, SignedAs::Claim)?;
-    let claim = Claim::from_envelope(envelope);
+    let claim = Claim::on(envelope, on);
     // What is signed names what it is about: where it hangs says nothing.
     let of_it = claim.as_ref().is_some_and(|claim| claim.subject == *on);
     // What a report reports of `on`, none where its body is no report's of
@@ -571,27 +585,67 @@ impl Recorded<'_> {
 
     /// Whether the signed statement says what the words around it do: that
     /// the check ran on the key and came to the outcome.
-    fn is_said(&self) -> bool {
+    pub(crate) fn is_said(&self) -> bool {
         Run::read(self.envelope)
             .is_ok_and(|run| run.ran(self.check, self.build) == Some(self.outcome))
+    }
+
+    /// Why its signed statement counts for nothing in `repository` by what it
+    /// names ([`names::of_result`]); none where it is for that one, and for an
+    /// envelope that states no run, which counts for nothing anywhere. A pass
+    /// of another commit is asked of its replays too: where each is of another
+    /// repository, the first one's answer is the pass's.
+    pub fn misnamed(
+        &self,
+        repository: &dyn Repository,
+    ) -> SeamResult<Option<timber_seams::MisnamedClaim>> {
+        let of = |envelope: &Envelope| match Run::read(envelope) {
+            Ok(run) => names::of_result(envelope, &run, repository),
+            Err(_) => Ok(None),
+        };
+        if let Some(why) = of(self.envelope)? {
+            return Ok(Some(why));
+        }
+        let mut first = None;
+        for replay in self.replays {
+            match of(&replay.envelope)? {
+                None => return Ok(None),
+                Some(why) => first = first.or(Some(why)),
+            }
+        }
+        Ok(first)
     }
 
     /// Whether the result is the landing's own, or one of `signers` that may
     /// claim a verdict of the check made a replay that answers with it. The
     /// replay's signer may be another than the pass's, so `signers` are every
     /// one that the policy lists, and never a requirement's alone
-    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key).
-    pub fn stands(&self, bound: &[Box<dyn Signer>], signers: &[NamedSigner]) -> SeamResult<bool> {
+    /// (a-replay-counts-only-through-a-trusted-pass-for-its-key). A pass of
+    /// another commit and its replay are each of `repository`.
+    pub fn stands(
+        &self,
+        bound: &[Box<dyn Signer>],
+        signers: &[NamedSigner],
+        repository: &dyn Repository,
+    ) -> SeamResult<bool> {
         if self.replays.is_empty() {
             return Ok(true);
         }
         let Ok(ran) = Run::read(self.envelope) else {
             return Ok(false);
         };
+        if names::of_result(self.envelope, &ran, repository)?.is_some() {
+            return Ok(false);
+        }
         for replay in self.replays {
-            let answers = Run::read(&replay.envelope)
-                .is_ok_and(|run| run.system == ran.system && run.replayed(self.check, self.build));
-            if answers && able(bound, signers, self.check, &replay.envelope)?.is_some() {
+            let Ok(run) = Run::read(&replay.envelope) else {
+                continue;
+            };
+            if run.system == ran.system
+                && run.replayed(self.check, self.build)
+                && able(bound, signers, self.check, &replay.envelope)?.is_some()
+                && names::of_result(&replay.envelope, &run, repository)?.is_none()
+            {
                 return Ok(true);
             }
         }
@@ -610,6 +664,10 @@ pub struct Uncounted {
     /// The revision of the policy that lacks it.
     pub revision: Revision,
     pub because: Because,
+    /// What its signed statement says of its repository, where that is why it
+    /// does not count.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub misnamed: Option<timber_seams::MisnamedClaim>,
     /// The fingerprint of the key that made it, where a profile gives one, for
     /// a person to compare with the computer's; or the workflow that made it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -632,6 +690,8 @@ pub enum Because {
     SigningName,
     /// Its signed statement does not say what is written around it.
     Statement,
+    /// Its signed statement is of another repository, or names none.
+    Repository,
     /// No entry of the policy lists what made it.
     Key,
     /// The policy lists the signer of its name by another key.
@@ -682,6 +742,11 @@ impl Uncounted {
                 "its signed statement does not say that {check} passed on the build it is \
                  recorded for"
             )?,
+            Because::Repository => {
+                if let Some(misnamed) = &self.misnamed {
+                    write!(f, "{misnamed}")?;
+                }
+            }
             Because::OtherKey => {
                 let made = self.made_with.as_deref().unwrap_or("another");
                 write!(
@@ -789,8 +854,11 @@ pub fn channel_table(policy: &dyn Policy, revision: &Revision, channel: &Channel
 /// The name that a result was recorded under is proved by nothing. A line is
 /// given for a key only where the policy lists nobody of that name, with the
 /// key's fingerprint to compare, and never in place of a key that it lists.
+/// None is given for a result that is not of `repository`, whoever made it,
+/// since no line would let it count.
 pub fn uncounted(
     bound: &[Box<dyn Signer>],
+    repository: &dyn Repository,
     (revision, signers): (&Revision, &[NamedSigner]),
     requirement: Option<Requirement<'_>>,
     result: Recorded<'_>,
@@ -806,6 +874,7 @@ pub fn uncounted(
         check: check.clone(),
         revision: revision.clone(),
         because,
+        misnamed: None,
         made_with: None,
         listed_with: None,
         lines,
@@ -831,6 +900,14 @@ pub fn uncounted(
     if maker.is_none() && unasked {
         return None;
     }
+    if result.is_said() {
+        if let Some(misnamed) = result.misnamed(repository).ok()? {
+            return Some(Uncounted {
+                misnamed: Some(misnamed),
+                ..why(Because::Repository, Vec::new())
+            });
+        }
+    }
     let under = |id: &SignerId, line: String| PolicyLine {
         table: format!("[signers.{}]", key(id.as_str())),
         line,
@@ -839,7 +916,7 @@ pub fn uncounted(
         Some(_) if !result.is_said() => return Some(why(Because::Statement, Vec::new())),
         Some(entry) if may_claim(entry, check) => {
             if named(&entry.id) {
-                let stands = result.stands(bound, signers).ok()?;
+                let stands = result.stands(bound, signers, repository).ok()?;
                 return (!stands).then(|| why(Because::Replay, Vec::new()));
             }
             (&entry.id, why(Because::Requirement, Vec::new()))

@@ -40,6 +40,7 @@ use timber_seams::{
 };
 
 use crate::entries::{Names, SignerEntries};
+use crate::names::Repository;
 use crate::told::{result_by, Recorded};
 
 /// How each check required stands at a revision, in the policy's order,
@@ -55,13 +56,15 @@ pub struct Checks {
 /// What the checks that a channel requires of a version are judged by: the
 /// channel's own requirements, `required`, read at `read_at`; the version's
 /// own `revision`; the claims that the channel's move `counted` already;
-/// the bound signers and the entry that each result is told by; and the
+/// the bound signers and the entry that each result is told by; the
+/// `repository` that each has to be of; and the
 /// policy, asked who may have signed a replay only where there is one.
 #[derive(Clone, Copy)]
 pub struct Requiring<'a> {
     pub signers: &'a [Box<dyn Signer>],
     pub entries: &'a SignerEntries,
     pub policy: &'a dyn Policy,
+    pub repository: &'a dyn Repository,
     pub required: &'a [RequiredClaim],
     pub read_at: &'a Revision,
     pub revision: &'a Revision,
@@ -172,12 +175,13 @@ fn standing<'v>(
         let told = result_by(
             requiring.signers,
             &requiring.entries.of(names, &result.envelope),
+            requiring.repository,
             recorded.by_itself(),
         )?;
         let counted = told.counts
             && (result.replays.is_empty() || {
                 let listed = requiring.entries.all(requiring.policy, &result.envelope)?;
-                recorded.stands(requiring.signers, &listed)?
+                recorded.stands(requiring.signers, &listed, requiring.repository)?
             });
         if let (true, Some(by)) = (counted, told.made_by) {
             counts.push(Counts {

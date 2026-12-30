@@ -14,7 +14,9 @@ use timber_seams::{
 
 use super::policy::WORKFLOW;
 use super::{moves_told_by, Bytes, Followed, Records};
-use crate::index::{names, Descriptor, ImageIndex, IMAGE_INDEX, REVISION, VERSION};
+use crate::index::{
+    names, Descriptor, ImageIndex, ImageManifest, IMAGE_INDEX, IMAGE_MANIFEST, REVISION, VERSION,
+};
 use crate::provenance::{Carried, Found, Provenance};
 
 /// The publisher's policy: main's workflow promotes `beta` and records
@@ -50,17 +52,26 @@ pub fn revision(n: u32) -> Revision {
     Revision::new(format!("{n:040x}"))
 }
 
-/// A version published: where it moved to, its artifact and its revision.
+/// A version published: where it moved to, its artifact with the manifest
+/// that it is the digest of, the SHA-256 of its file, and its revision.
 #[derive(Clone)]
 pub struct Published {
     pub to: Moved,
     pub artifact: Digest,
+    pub manifest: Vec<u8>,
+    pub file: Digest,
     pub revision: Revision,
 }
 
 /// The publisher, and the records its reader is given.
 pub struct World {
     pub signer: FakeSigner,
+    /// The repository that each run of the merge queue names, null for one
+    /// with none, and left out where this is none.
+    pub ran_for: Option<serde_json::Value>,
+    /// What each run's signed statement says of its check, whatever the
+    /// record that carries it says beside it.
+    pub came_to: Outcome,
     pub records: Records,
 }
 
@@ -76,6 +87,8 @@ impl World {
         signer.component("shop");
         World {
             signer,
+            ran_for: Some(serde_json::json!(SHOP)),
+            came_to: Outcome::Pass,
             records: Records {
                 repository: "acme/shop".into(),
                 branch: Branch::new("main"),
@@ -142,14 +155,31 @@ impl World {
     /// `version` published at the revision `n`, its index given and
     /// none of its claims.
     pub fn publishes(&mut self, version: &str, n: u32) -> Published {
-        let artifact = Digest::of(format!("shop {version}").as_bytes());
+        let file = Digest::of(format!("shop {version}").as_bytes());
+        let described = |media_type: &str, digest: &Digest| Descriptor {
+            media_type: media_type.into(),
+            digest: digest.clone(),
+            size: 7,
+            artifact_type: None,
+            annotations: BTreeMap::new(),
+        };
+        let manifest = serde_json::to_vec(&ImageManifest {
+            schema_version: 2,
+            media_type: IMAGE_MANIFEST.into(),
+            artifact_type: names::artifact("file"),
+            config: described(names::META, &Digest::of(b"meta")),
+            layers: vec![described("application/octet-stream", &file)],
+            annotations: BTreeMap::new(),
+        })
+        .unwrap();
+        let artifact = Digest::of(&manifest);
         let named = |key: &str, value: &str| (key.to_string(), value.to_string());
         let index = serde_json::to_vec(&ImageIndex {
             schema_version: 2,
             media_type: IMAGE_INDEX.into(),
             artifact_type: names::INDEX.into(),
             manifests: vec![Descriptor {
-                media_type: "application/vnd.oci.image.manifest.v1+json".into(),
+                media_type: IMAGE_MANIFEST.into(),
                 digest: artifact.clone(),
                 size: 7,
                 artifact_type: None,
@@ -174,16 +204,25 @@ impl World {
                 index: digest,
             },
             artifact,
+            manifest,
+            file,
             revision: revision(n),
         }
     }
 
-    /// The merge queue's statement that `cli:test` passed on `build` at
-    /// `of`'s revision, signed as `by`.
+    /// The merge queue's statement of what `cli:test` came to on `build`
+    /// at `of`'s revision, signed as `by`.
     fn run(&self, of: &Published, build: &BuildId, by: &str) -> Envelope {
         self.signer.hold(&SignerId::new(by));
-        let passed = [("cli:test", Outcome::Pass)];
-        signed_by(by, ran(of.revision.as_str(), build.as_str(), &passed))
+        let passed = [("cli:test", self.came_to)];
+        let run = ran(of.revision.as_str(), build.as_str(), &passed);
+        let mut run: serde_json::Value = serde_json::from_slice(&run).unwrap();
+        let executor = &mut run["predicate"]["configuration"][1]["annotations"];
+        match &self.ran_for {
+            Some(repository) => executor["repository"] = repository.clone(),
+            None => drop(executor.as_object_mut().unwrap().remove("repository")),
+        }
+        signed_by(by, serde_json::to_vec(&run).unwrap())
     }
 
     /// The provenance of `of` by `signer`, carrying the verdict of

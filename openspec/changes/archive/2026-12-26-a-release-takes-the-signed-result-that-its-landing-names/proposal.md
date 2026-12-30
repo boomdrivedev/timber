@@ -75,7 +75,7 @@ None.
   signing before the push, `--again`, and which result a line names. It
   waits for a timber release with this change. This change is tried on
   signed results made in the form that sluice writes.
-- Any rule in Boom. The path is tried in the playground first.
+- Any rule in Boom. What one change builds stays in its change.
 - The bundle before the push in sluice-action's sign job: that action's
   next version.
 - How long prune keeps a signed result, the files of a landing of the last
@@ -85,8 +85,9 @@ None.
 - The credential of the push:
   `timber-push-signs-in-for-cache-entries-alone`. It has to cover
   `cache/runs` too.
-- The policy of Boomdrive Cloud's repository, which asks for the verdict of
-  a check that makes no file. It is mended there before its switch.
+- The policy of any other repository. One that asks for the verdict of a
+  check that makes no file is refused, and its repository takes the line
+  out.
 - `timber push <revision>` and `--left`, which write no signed result and
   renew no moment.
 

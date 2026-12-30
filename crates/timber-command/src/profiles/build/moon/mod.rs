@@ -7,7 +7,8 @@
 //! directory of the repository the build is bound over, as every checkout
 //! on a host shares it, so an archive any of them holds is replayed.
 //! Report reads moon's own record of the run, the task's hash its build
-//! identity, and the task's files from moon's archive of that hash. Left
+//! identity, and the task's files from moon's archive of that hash, or,
+//! where moon kept none, from its store of outputs by digest. Left
 //! reads a checkout's own run report and the archives moon's outputs
 //! directory holds (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
@@ -16,8 +17,13 @@
 //! report and left read where a task's files land from its archive in the
 //! checkout, through `archive`, and restore writes an output's files from
 //! the archive of the build identity it is given into the revision's
-//! checkout; none of the three runs moon, so a host with no moon reads a
-//! checkout and restores an output from an entry rendered there.
+//! checkout. Report takes a hash with no archive from moon's manifest of it,
+//! through `manifest`, in the checkout's cache or the store that worktrees
+//! share, whatever the workspace's settings say. Restore never does: its
+//! files are the bytes of the entry it is given, which a signed pass names,
+//! and a manifest is this host's own word. None of the three runs moon, so a
+//! host with no moon reads a checkout and restores an output from an entry
+//! rendered there.
 //!
 //! Every operation begins by reading the repository's common git
 //! directory, and ensure then reads moon's version, so a repository that
@@ -28,10 +34,11 @@
 
 mod archive;
 mod checkout;
+mod manifest;
 mod report;
 
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -53,6 +60,8 @@ pub struct Moon {
     repository: PathBuf,
     git: Tool,
     moon: Tool,
+    /// `MOON_HOME`, where it is set.
+    home: Option<OsString>,
 }
 
 fn source() -> Source {
@@ -61,18 +70,25 @@ fn source() -> Source {
 
 impl Moon {
     /// moon over the repository at `repository`, running `moon` and
-    /// `git` as found on `PATH`.
+    /// `git` as found on `PATH`, with moon's home where `MOON_HOME` says.
     pub fn new(repository: impl Into<PathBuf>) -> Moon {
         Moon {
             repository: repository.into(),
             git: Tool::new("git", source()),
             moon: Tool::new("moon", source()),
+            home: std::env::var_os("MOON_HOME").filter(|home| !home.is_empty()),
         }
     }
 
     /// moon run as `program`.
     pub fn moon_program(mut self, program: impl Into<PathBuf>) -> Moon {
         self.moon = Tool::new(program, source());
+        self
+    }
+
+    /// moon's home at `home`, as `MOON_HOME` names it.
+    pub fn moon_home(mut self, home: impl Into<OsString>) -> Moon {
+        self.home = Some(home.into());
         self
     }
 
@@ -147,18 +163,37 @@ impl Moon {
     /// moon run in `checkout` with `args`, with no variable of
     /// timber's own environment that names moon's settings or points
     /// git elsewhere, whatever it exits with. Of the `MOON_*` variables
-    /// it keeps `MOON_BUILTIN_REGISTRY_NAMESPACE` alone, which says where
-    /// moon's own plugins come from and sets nothing of the repository's:
-    /// a computer that holds no plugin yet cannot fetch one without it.
+    /// it keeps two alone: `MOON_BUILTIN_REGISTRY_NAMESPACE`, which says where
+    /// moon's own plugins come from and sets nothing of the repository's: a
+    /// computer that holds no plugin yet cannot fetch one without it; and
+    /// `MOON_HOME`, by which the profile reads moon's shared store.
     fn moon<S: AsRef<OsStr>>(&self, checkout: &Path, args: &[S]) -> SeamResult<Ran> {
         let mut env_drop = vec!["MOON_*"];
         env_drop.extend(GIT_REPOSITORY_ENV);
         let plugins_from = std::env::var_os(PLUGINS_FROM);
-        let kept: Vec<(&str, &OsStr)> = plugins_from
-            .iter()
-            .map(|value| (PLUGINS_FROM, value.as_os_str()))
-            .collect();
+        let kept: Vec<(&str, &OsStr)> = [
+            (PLUGINS_FROM, plugins_from.as_deref()),
+            ("MOON_HOME", self.home.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect();
         self.moon.ran(Some(checkout), args, &env_drop, &kept)
+    }
+
+    /// moon's home, as moon finds it: `MOON_HOME`, else `moon` in
+    /// `XDG_DATA_HOME`, else `~/.moon`; none where no variable names one.
+    fn moons_home(&self) -> Option<PathBuf> {
+        let named = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+        (self.home.clone().map(PathBuf::from))
+            .or_else(|| named("XDG_DATA_HOME").map(|data| Path::new(&data).join("moon")))
+            .or_else(|| named("HOME").map(|home| Path::new(&home).join(".moon")))
+    }
+
+    /// Where moon may keep the outputs of a task it ran in `checkout` by
+    /// their digests.
+    fn stores(&self, checkout: &Path, common: &Path) -> Vec<PathBuf> {
+        manifest::stores(checkout, common, self.moons_home().as_deref())
     }
 
     /// Where `target` says its outputs are, from `moon task <target>
@@ -257,12 +292,12 @@ impl Build for Moon {
 
     /// The hash of the task `output` is handed with as the build
     /// identity, its status as the outcome, and, for a pass, the files
-    /// moon's archive of that hash holds that are in the checkout, from
-    /// what moon recorded of the last ensure at the revision; a fail
-    /// names no files, since moon archives no task that fails. Absent
-    /// naming the output where it is handed no task, moon recorded
-    /// nothing of its task, or its passing task left no archive. No moon
-    /// runs.
+    /// moon's archive of that hash holds that are in the checkout, or its
+    /// manifest names where there is no archive, from what moon recorded
+    /// of the last ensure at the revision; a fail names no files, since
+    /// moon archives no task that fails. Absent naming the output where it
+    /// is handed no task, moon recorded nothing of its task, or its
+    /// passing task left neither. No moon runs.
     fn report(&self, revision: &Revision, output: &OutputTask) -> SeamResult<Report> {
         let common = self.common()?;
         let commit = self.commit(revision)?;
@@ -286,10 +321,13 @@ impl Build for Moon {
         let build = BuildId::new(hash.clone());
         let files = match outcome {
             Outcome::Fail => Vec::new(),
-            Outcome::Pass => match archive::files(&checkout, &build)? {
-                Some(files) => there(&checkout, &files),
-                None => return Err(absent()),
-            },
+            Outcome::Pass => {
+                let files = match archive::files(&checkout, &build)? {
+                    Some(files) => Some(files),
+                    None => manifest::files(&self.stores(&checkout, &common), &build)?,
+                };
+                there(&checkout, &files.ok_or_else(absent)?)
+            }
         };
         Ok(Report {
             build,
@@ -346,7 +384,9 @@ impl Build for Moon {
     /// output where the directory holds no archive of the build or the
     /// archive holds no file; refused, before the checkout is made, where
     /// the build is not a task hash, and before a file is written, where the
-    /// archive's bytes are not the entry's. No moon runs
+    /// archive's bytes are not the entry's. What moon's own store holds of the
+    /// build is never taken, since nothing shows it to be the entry's bytes
+    /// (a-pass-names-the-digest-of-each-file-its-check-made). No moon runs
     /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing,
     /// the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout).
     fn restore(
@@ -400,6 +440,7 @@ pub(super) mod tests {
     use timber_seams::Outcome;
 
     use super::archive::tests::{archived, entry};
+    use super::manifest::tests::stored;
     use super::report::tests::{APP_TEST, RAN, WEB_BUILD};
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
@@ -454,8 +495,13 @@ pub(super) mod tests {
                 .to_string()
         }
 
+        /// moon's home in a test, so none reads the host's.
+        pub fn home(&self) -> PathBuf {
+            self.path().join(".git/moon-home")
+        }
+
         pub fn moon(&self) -> Moon {
-            Moon::new(self.path())
+            Moon::new(self.path()).moon_home(self.home())
         }
     }
 
@@ -1028,6 +1074,117 @@ pub(super) mod tests {
         assert_eq!(stub.asked(), Vec::<String>::new());
     }
 
+    // Requirement: A hash with no archive is read from moon's store by digest
+
+    /// `web:build` passed at the landed commit with no archive, and the
+    /// checkout the ensure ran in.
+    fn built_with_no_archive(repo: &Repo, moon: &Moon, landed: &Revision) -> PathBuf {
+        moon.ensure(landed, &[handed("site", Some("web:build"))])
+            .unwrap();
+        let checkout = moon.made(&moon.common().unwrap(), landed.as_str()).unwrap();
+        assert!(!repo
+            .path()
+            .join(report::OUTPUTS)
+            .join(format!("{WEB_BUILD}.tar.gz"))
+            .exists());
+        checkout
+    }
+
+    #[test]
+    fn a_passing_task_with_no_archive_is_reported_from_each_store() {
+        for place in ["the checkout", "the repository", "moon's home"] {
+            let repo = Repo::new();
+            let _git = git();
+            let landed = Revision::new(repo.commit("landed"));
+            let stub = StubMoon::running(&[("web:build", SITE)], site_build("passed", false));
+            let moon = repo.moon().moon_program(stub.program());
+            let checkout = built_with_no_archive(&repo, &moon, &landed);
+            let store = match place {
+                "the checkout" => checkout.join(".moon/cache"),
+                "the repository" => repo.path().join(".moon/cache"),
+                _ => repo.home().join("cache/shared"),
+            };
+            stored(
+                &store,
+                WEB_BUILD,
+                &[
+                    ("web/dist/site.txt", "the site"),
+                    ("web/dist/gone.txt", "not in the checkout"),
+                ],
+            );
+            let asked = stub.asked();
+            let site = handed("site", Some("web:build"));
+            let at = |name: &str| checkout.join(name).display().to_string();
+            let report = moon.report(&landed, &site).unwrap();
+            assert_eq!(
+                (report.build.as_str(), report.outcome, report.files),
+                (WEB_BUILD, Outcome::Pass, vec![at("web/dist/site.txt")]),
+                "{place}"
+            );
+            assert_eq!(stub.asked(), asked, "a read ran moon");
+        }
+    }
+
+    #[test]
+    fn an_archive_is_taken_before_a_manifest() {
+        let repo = Repo::new();
+        let _git = git();
+        let landed = Revision::new(repo.commit("landed"));
+        let stub = StubMoon::running(&[("web:build", SITE)], site_build("passed", true));
+        let moon = repo.moon().moon_program(stub.program());
+        let site = handed("site", Some("web:build"));
+        moon.ensure(&landed, std::slice::from_ref(&site)).unwrap();
+        let checkout = moon.made(&moon.common().unwrap(), landed.as_str()).unwrap();
+        fs::write(checkout.join("web/dist/other.txt"), "other").unwrap();
+        stored(
+            &checkout.join(".moon/cache"),
+            WEB_BUILD,
+            &[("web/dist/other.txt", "other")],
+        );
+        assert_eq!(
+            moon.report(&landed, &site).unwrap().files,
+            [checkout.join("web/dist/site.txt").display().to_string()]
+        );
+    }
+
+    #[test]
+    fn restore_takes_nothing_of_moons_own_store() {
+        let _git = git();
+        let (repo, landed) = landed_with_an_older_site("an older site");
+        let site = handed("site", Some("web:build"));
+        stored(
+            &repo.path().join(".moon/cache"),
+            WEB_BUILD,
+            &[("web/dist/site.txt", "the store's")],
+        );
+        let moon = repo.moon();
+        assert_eq!(
+            moon.restore(&landed, &site, &entry(repo.path(), WEB_BUILD)),
+            Err(SeamError::absent(
+                &source(),
+                format!("output site at {landed}")
+            ))
+        );
+        let checkout = moon.made(&moon.common().unwrap(), landed.as_str()).unwrap();
+        assert_eq!(
+            fs::read_to_string(checkout.join("web/dist/site.txt")).unwrap(),
+            "an older site"
+        );
+    }
+
+    #[test]
+    fn left_names_no_build_that_has_no_archive() {
+        let repo = Repo::new();
+        let _git = git();
+        left_by_a_run(repo.path(), RAN, &[]);
+        stored(
+            &repo.path().join(".moon/cache"),
+            WEB_BUILD,
+            &[("web/dist/site.txt", "the site")],
+        );
+        assert_eq!(repo.moon().left(at(&repo)), Ok(vec![]));
+    }
+
     // Requirement: Restore writes nothing outside the checkout
 
     #[test]
@@ -1131,18 +1288,25 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn moon_is_told_where_its_plugins_come_from_and_no_other_setting() {
+    fn moon_is_told_its_home_and_where_its_plugins_come_from_and_no_other_setting() {
         let repo = Repo::new();
         let _git = git();
         let landed = repo.commit("one commit");
         let stub = StubMoon::new(&[]);
-        let moon = repo.moon().moon_program(stub.program());
-        let hosts = [
+        let home = repo.home();
+        let kept = [
             ("MOON_BUILTIN_REGISTRY_NAMESPACE", "a-maker"),
-            ("MOON_HOME", "/a/host/s/moon"),
+            ("MOON_HOME", home.to_str().unwrap()),
+        ];
+        let hosts = [
+            kept[0],
+            kept[1],
             ("MOON_CACHE", "off"),
+            ("MOON_EXPERIMENTS_CAS_OUTPUTS_CACHE", "false"),
         ];
         under_env(&hosts, || {
+            let moon = Moon::new(repo.path()).moon_program(stub.program());
+            assert_eq!(moon.moons_home(), Some(home.clone()));
             let _ = moon.ensure(&Revision::new(landed), &[handed("site", Some("web:build"))]);
         });
         let asked = stub.asked();
@@ -1151,13 +1315,14 @@ pub(super) mod tests {
             "moon ran no web:build: {asked:?}"
         );
         for call in stub.moon.calls() {
-            let named: Vec<_> = call
+            let mut named: Vec<_> = call
                 .env
                 .iter()
                 .filter(|(name, _)| name.to_string_lossy().starts_with("MOON_"))
                 .map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap()))
                 .collect();
-            assert_eq!(named, [hosts[0]], "{:?}", call.args_text());
+            named.sort_unstable();
+            assert_eq!(named, kept, "{:?}", call.args_text());
         }
     }
 

@@ -3,7 +3,7 @@
 //! signature, only as the bound identity, absent where the job gives no
 //! ID token, and unreadable where a service cannot be reached.
 
-use crate::keyless::StandIn;
+use crate::keyless::{without_the_log, Stamps, StandIn};
 use crate::ports;
 
 use std::time::Duration;
@@ -22,6 +22,7 @@ use timber_seams::{
     catalogue, Branch, BuildId, Check, Claim, ClaimKind, Digest, Envelope, Made, NamedSigner,
     Outcome, Ran, Revision, SeamError, SeamResult, SignedAs, Signer, SignerId, Verdict, IN_TOTO,
 };
+use timber_verify::profiles::signer::workflow::{self as half, Root};
 use x509_cert::der::{Decode, Encode};
 
 /// A provenance claim about one digest, for revision `4f2a9c1`.
@@ -59,7 +60,7 @@ fn three_tries() -> Retry {
 /// The one signature's certificate, as DER, from its material.
 fn certificate_of(envelope: &Envelope) -> Vec<u8> {
     let material = envelope.sole().unwrap().material.clone().unwrap();
-    let raw = material["certificate"]["rawBytes"]
+    let raw = material["verificationMaterial"]["certificate"]["rawBytes"]
         .as_str()
         .unwrap_or_else(|| panic!("no certificate in {material}"));
     STANDARD.decode(raw).unwrap()
@@ -85,7 +86,9 @@ fn a_claim_signed_in_a_job_carries_its_certificate_and_the_logs_entry() {
     assert_eq!(signature.signer, main());
     let material = signature.material.clone().expect("material");
     assert_eq!(
-        material["tlogEntries"].as_array().map(Vec::len),
+        material["verificationMaterial"]["tlogEntries"]
+            .as_array()
+            .map(Vec::len),
         Some(1),
         "{material}"
     );
@@ -198,7 +201,9 @@ fn a_busy_log_is_tried_again_and_the_claim_signed_at_the_try_it_takes() {
     assert_eq!(Claim::from_envelope(&envelope), Some(claim));
     let material = envelope.sole().unwrap().material.clone().unwrap();
     assert_eq!(
-        material["tlogEntries"].as_array().map(Vec::len),
+        material["verificationMaterial"]["tlogEntries"]
+            .as_array()
+            .map(Vec::len),
         Some(1),
         "{material}"
     );
@@ -376,18 +381,152 @@ fn a_certificate_from_another_authority_is_refused_with_the_verifiers_words_on_t
     assert!(said.to_lowercase().contains("chain"), "{said}");
 }
 
+/// The material names its form, as Sigstore's own bundle does, and with the
+/// envelope beside it is that bundle again. One that names no form, or
+/// another, is refused, naming the form that is read.
+#[test]
+fn a_signatures_material_names_its_form_and_is_a_bundle_with_the_envelope() {
+    let stand_in = StandIn::start();
+    let envelope = signed_then_stopped(&stand_in);
+    let form = "application/vnd.dev.sigstore.bundle.v0.3+json";
+    let mut bundle = envelope.sole().unwrap().material.clone().unwrap();
+    assert_eq!(bundle["mediaType"], form);
+    assert_eq!(bundle.as_object().unwrap().len(), 2);
+    let mut dsse: serde_json::Value = serde_json::from_slice(envelope.written()).unwrap();
+    let signature = dsse["signatures"][0].as_object_mut().unwrap();
+    signature.retain(|member, _| member == "sig");
+    bundle["dsseEnvelope"] = dsse;
+    let read = sigstore_types::Bundle::from_json(&bundle.to_string()).unwrap();
+    assert!(read.signing_certificate().is_some());
+
+    let bare = envelope.changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        *material = material["verificationMaterial"].take();
+    });
+    let another = envelope.changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        material["mediaType"] = json!("application/vnd.dev.sigstore.bundle.v0.4+json");
+    });
+    for (changed, names) in [(bare, "mediaType"), (another, form)] {
+        let (_, said) =
+            refused(bound(&stand_in).verify(&changed, &[main_listed()], SignedAs::Claim));
+        assert!(said.contains(names), "{said}");
+    }
+}
+
 #[test]
 fn an_entry_the_log_does_not_hold_is_refused() {
     let stand_in = StandIn::start();
     let envelope = signed_then_stopped(&stand_in).changed(|held| {
         let material = held.signatures[0].material.as_mut().unwrap();
-        material["tlogEntries"][0]["inclusionProof"]["rootHash"] =
+        material["verificationMaterial"]["tlogEntries"][0]["inclusionProof"]["rootHash"] =
             json!(STANDARD.encode([0u8; 32]));
     });
     let (checked, said) =
         refused(bound(&stand_in).verify(&envelope, &[main_listed()], SignedAs::Claim));
     assert_eq!(checked, [main()]);
     assert!(said.to_lowercase().contains("root"), "{said}");
+}
+
+// Requirement: A signature of an instance that keeps no log is told by its
+// timestamp
+
+/// A private repository's workflow signs by an instance that keeps no log. Its
+/// signature counts under that instance's root, given alone or beside the
+/// public one's, by the time that the root's authority signed, and names its
+/// run; the public instance's root alone does not take it.
+#[test]
+fn a_signature_with_a_timestamp_and_no_log_entry_counts_where_the_instance_keeps_no_log() {
+    let (public, private) = (StandIn::start(), StandIn::start());
+    let stamps = Stamps::new();
+    let envelope = stamps.in_place_of_the_log(&signed_then_stopped(&private), Duration::ZERO);
+    let connections = private.connections();
+    let alone = Root::new(private.trusted_with_no_log(&stamps), "the private one");
+    let beside = Root::new(public.trusted(), "the public one")
+        .beside_unlogged(private.trusted_with_no_log(&stamps));
+    for root in [alone, beside] {
+        let made = half::Workflow::under(root)
+            .verify(&envelope, &[main_listed()], SignedAs::Claim)
+            .unwrap();
+        assert_eq!(made.signer, main());
+        let ran = made.ran.unwrap();
+        assert_eq!(ran.branch, Some(Branch::new("main")));
+        assert_eq!(ran.revision, Revision::new("4f2a9c1"));
+    }
+    let public_alone = Root::new(public.trusted(), "the public one");
+    for root in [public_alone, Root::public_good()] {
+        refused(half::Workflow::under(root).verify(&envelope, &[main_listed()], SignedAs::Claim));
+    }
+    assert_eq!(private.connections(), connections);
+    assert_eq!(public.connections(), 0);
+}
+
+/// With no log, the time is the authority's word alone: without it, with one
+/// for another signature, with another authority's, and with a time outside the
+/// certificate's life, the signature does not count, nor for a workflow that
+/// is not listed.
+#[test]
+fn with_no_log_entry_a_signature_needs_its_own_timestamp_in_its_certificates_life() {
+    let private = StandIn::start();
+    let stamps = Stamps::new();
+    let other = bound(&private).sign(&provenance("other"), &main()).unwrap();
+    let envelope = signed_then_stopped(&private);
+    let of_other = stamps.in_place_of_the_log(&other, Duration::ZERO);
+    let material = of_other.sole().unwrap().material.clone();
+    let mut stamp = material.unwrap()["verificationMaterial"]["timestampVerificationData"].take();
+    let borrowed = without_the_log(&envelope).changed(|held| {
+        let material = held.signatures[0].material.as_mut().unwrap();
+        material["verificationMaterial"]["timestampVerificationData"] = stamp.take();
+    });
+    let root = || Root::new(private.trusted_with_no_log(&stamps), "the private one");
+    let told = |envelope: &Envelope, listed| {
+        half::Workflow::under(root()).verify(envelope, &[listed], SignedAs::Claim)
+    };
+    let hour = Duration::from_secs(3600);
+    for (changed, words) in [
+        (without_the_log(&envelope), "timestamp"),
+        (borrowed, "timestamp"),
+        (
+            Stamps::new().in_place_of_the_log(&envelope, Duration::ZERO),
+            "timestamp",
+        ),
+        (stamps.in_place_of_the_log(&envelope, hour), "certificate"),
+    ] {
+        let (checked, said) = refused(told(&changed, main_listed()));
+        assert_eq!(checked, [main()]);
+        let said = said.to_lowercase();
+        let said = said.split_once("for main: ").unwrap().1;
+        assert!(said.contains(words), "{words} is not in: {said}");
+    }
+    let good = stamps.in_place_of_the_log(&envelope, Duration::ZERO);
+    told(&good, main_listed()).unwrap();
+    let dev = listed("main", &StandIn::identity_on("refs/heads/dev"));
+    refused(told(&good, dev));
+}
+
+/// An instance that keeps a log is asked for its entry: a signature of it that
+/// lost the entry does not count by a timestamp in its place, and one with an
+/// entry of another log does not count beside it.
+#[test]
+fn a_signature_of_an_instance_that_keeps_a_log_needs_the_logs_entry() {
+    let (public, private) = (StandIn::start(), StandIn::start());
+    let stamps = Stamps::new();
+    let verifier = half::Workflow::under(
+        Root::new(public.trusted(), "the public one")
+            .beside_unlogged(private.trusted_with_no_log(&stamps)),
+    );
+    let logged = signed_then_stopped(&public);
+    let told = |envelope: &Envelope| verifier.verify(envelope, &[main_listed()], SignedAs::Claim);
+    told(&logged).unwrap();
+    refused(told(&stamps.in_place_of_the_log(&logged, Duration::ZERO)));
+    refused(told(&signed_then_stopped(&private)));
+    let mut root: serde_json::Value = serde_json::from_slice(&public.root_bytes()).unwrap();
+    let with_time = serde_json::to_value(public.trusted_with_no_log(&stamps)).unwrap();
+    root["timestampAuthorities"] = with_time["timestampAuthorities"].clone();
+    let root = sigstore_trust_root::TrustedRoot::from_json(&root.to_string()).unwrap();
+    let verifier = half::Workflow::under(Root::new(root, "one with both"));
+    let stamped = stamps.in_place_of_the_log(&logged, Duration::ZERO);
+    refused(verifier.verify(&stamped, &[main_listed()], SignedAs::Claim));
 }
 
 // Requirement: verify tells a signature by the identity its certificate
@@ -780,7 +919,11 @@ fn a_refusal_gives_the_line_that_would_name_the_merge_queues_workflow() {
     let bound: Vec<Box<dyn Signer>> = vec![Box::new(Workflow::verifying(stand_in.instance()))];
     let at = Revision::new("4f2a9c1");
     let why = |signers: &[NamedSigner]| {
-        uncounted(&bound, (&at, signers), None, Recorded::from(&verdict))
+        let own = timber_verify::names::Own::of((
+            || Ok(Some(timber_fakes::address())),
+            || Ok(timber_seams::Taken::default()),
+        ));
+        uncounted(&bound, &own, (&at, signers), None, Recorded::from(&verdict))
             .unwrap()
             .to_string()
     };

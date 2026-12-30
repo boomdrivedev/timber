@@ -255,12 +255,14 @@ pub type Run = Vec<String>;
 
 /// How a definition reads what runs: its runs, in order, and where the
 /// last run's answer, a JSON document, holds the index and the time it
-/// converged, each a JSON pointer.
+/// converged, each a JSON pointer. `last_move`, `move` in the table, points at
+/// the move that the deploy tool last took, where the definition names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Read {
     pub run: Vec<Run>,
     pub index: String,
     pub at: String,
+    pub last_move: Option<String>,
 }
 
 /// The arguments `{{asking}}` stands for in an apply's run: `terminal`
@@ -657,7 +659,7 @@ impl Reader<'_> {
         let Some(value) = value else {
             return Ok(None);
         };
-        let holds = "a read holds run, index and at";
+        let holds = "a read holds run, index and at, and may hold move";
         let table = value
             .as_table()
             .ok_or_else(|| self.no(format!("names read, which is no table: {holds}")))?;
@@ -684,6 +686,10 @@ impl Reader<'_> {
             run,
             index: pointer("index")?,
             at: pointer("at")?,
+            last_move: match table.contains_key("move") {
+                true => Some(pointer("move")?),
+                false => None,
+            },
         }))
     }
 
@@ -1238,6 +1244,7 @@ mod tests {
                     .to_vec()],
                     index: "/timber/index".into(),
                     at: "/timber/at".into(),
+                    last_move: None,
                 }),
                 code: None,
                 runs: BTreeMap::new(),

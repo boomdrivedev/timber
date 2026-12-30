@@ -58,7 +58,7 @@ use crate::checking::{Bound, Checking};
 use crate::checks::{self, Requiring};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::landed::{also, as_of, policy_at, At, Landed};
-use crate::names::{self, tell_for, ReadFor, Repository};
+use crate::names::{self, tell_for, Beside, ReadFor, Repository};
 use crate::provenance::{self, Provenance};
 use crate::run::Run;
 use crate::soak::{self, Soak, Soaking};
@@ -930,6 +930,8 @@ pub struct Judging {
     on_index: Vec<Envelope>,
     artifacts: Vec<(Digest, Made, Option<OutputTold>, Vec<Envelope>)>,
     counted: Vec<Digest>,
+    /// The signers by a key whose word is taken for the version's landing.
+    vouched: Vec<SignerId>,
     entries: SignerEntries,
     /// Who may vouch for a result, once a verdict asked for them
     /// ([`Judging::vouchers`]).
@@ -974,7 +976,7 @@ pub struct Reading<'a> {
 /// The head of a channel's chain, a move whose signer is told
 /// ([`signed`]), as [`head`] checks it: the landed head the policy is read
 /// at, the channel as the policy lists it and the policy for it, the
-/// move's maker, its promotion and the revision its claim names, the
+/// move's envelope and maker, its promotion and the revision its claim names, the
 /// promotion before it in the chain, none where it is the first, and where
 /// its version is found, asked once the check comes to the version.
 #[derive(Clone, Copy)]
@@ -983,6 +985,7 @@ pub struct Head<'a> {
     pub listed: &'a DeclaredChannel,
     pub required: &'a Required,
     pub asker: Asker,
+    pub envelope: &'a Envelope,
     pub made: &'a timber_seams::Made,
     pub promotion: &'a Promotion,
     pub revision: &'a Revision,
@@ -1041,7 +1044,9 @@ pub fn placed(
 /// the moment the move names, a claim the move counted counting though its
 /// signer has since expired or the head lists it no longer, through its
 /// entry at the revision the move names ([`Judging::judge`],
-/// [`for_cause`], [`SignerEntries`]). An apply
+/// [`for_cause`], [`SignerEntries`]). A test result counts where it names the
+/// address that the move names ([`Beside`]), so a move that was made before
+/// its repository had a new address counts by the results it was made on. An apply
 /// and a follower's check both ask it, so neither judges a move by rules
 /// of its own
 /// (a-reconciler-verifies-before-every-apply,
@@ -1050,9 +1055,18 @@ pub fn placed(
 /// each-check-of-a-move-works-out-the-acceptance,
 /// a-lapsed-signers-signature-is-made-and-expired).
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
+    let beside = Beside::claim(checking.repository, head.envelope);
+    let checking = &Checking {
+        repository: &beside,
+        ..*checking
+    };
     let (branch, promotion) = (head.at_head.branch(), head.promotion);
     let promoters = head.required.promoted_by();
-    let governed = (branch, Reads::at(head.at_head));
+    let reads = match head.at_head.vouched().contains(&head.made.signer) {
+        true if !head.made.expired => Reads::Landings,
+        _ => Reads::at(head.at_head),
+    };
+    let governed = (branch, reads);
     ran(checking.signers, promoters, governed, head.asker, head.made)?;
     let moved = Placing {
         listed: head.listed,
@@ -1228,6 +1242,7 @@ impl Judging {
             on_index,
             artifacts,
             counted,
+            vouched: at_head.vouched().to_vec(),
             entries,
             vouchers: OnceLock::new(),
             unknown_keys,
@@ -1322,6 +1337,8 @@ impl Judging {
             branch,
             revision: &self.revision,
             results: self.results.as_deref(),
+            vouched: &self.vouched,
+            counted: &self.counted,
         };
         let read_for = self.read_for(repository);
         build_record(bound, &read_for, &landed, promoters, &artifacts)
@@ -1376,6 +1393,15 @@ impl Judging {
         channel: (&ChannelId, &Required),
     ) -> SeamResult<Count> {
         Ok(self.judge_own(checking, channel)?.0)
+    }
+
+    /// Takes `wanting`, which a reader of a file answers for itself, out of
+    /// what each version requires and out of `channel`'s own requirements.
+    pub(crate) fn ask_no_more(&mut self, wanting: &RequiredClaim, channel: &mut Required) {
+        self.each_version.retain(|claim| claim != wanting);
+        if let Required::Channel { claims, .. } = channel {
+            claims.retain(|claim| claim != wanting);
+        }
     }
 
     /// [`Judging::judge`], and beside it the claims that met each of
@@ -1523,6 +1549,7 @@ impl Judging {
             signers: checking.signers,
             entries: &self.entries,
             policy: checking.policy,
+            repository: checking.repository,
             required: channel.claims(),
             read_at: &self.policy_at,
             revision: &self.revision,
@@ -1876,7 +1903,7 @@ impl Judging {
         let mut near = None;
         let mut passes: Vec<(provenance::Carried, bool)> = Vec::new();
         for (on, envelope) in attached {
-            let Some(claim) = Claim::from_envelope(envelope) else {
+            let Some(claim) = Claim::on(envelope, on) else {
                 continue;
             };
             if claim.revision != self.revision {
@@ -1908,8 +1935,14 @@ impl Judging {
                     };
                     let mut told = Vec::new();
                     for (carried, carrier) in vouching.each(of_it)? {
-                        let result =
-                            tell_carried(bound, (&self.entries, names), on, &carrier, carried)?;
+                        let result = tell_carried(
+                            bound,
+                            (&self.entries, names),
+                            checking.repository,
+                            on,
+                            &carrier,
+                            carried,
+                        )?;
                         if let Some(misnamed) = carrier.misnamed {
                             near.get_or_insert(WhyWanting::Misnamed(misnamed));
                         } else if !result.counts {
@@ -2040,6 +2073,7 @@ impl Judging {
         let why = |revision: &Revision, signers: &[NamedSigner]| {
             uncounted(
                 checking.signers,
+                checking.repository,
                 (revision, signers),
                 Some(requirement),
                 result,
@@ -2062,7 +2096,12 @@ impl Judging {
         if *asking.read_at == self.policy_at {
             return Ok(None);
         }
-        let told = result_by(checking.signers, &asking.wanted.signers, result)?;
+        let told = result_by(
+            checking.signers,
+            &asking.wanted.signers,
+            checking.repository,
+            result,
+        )?;
         let (Some(maker), Some(signers)) = (told.made_by, signers_at(&self.policy_at)?) else {
             return Ok(None);
         };
@@ -2086,7 +2125,7 @@ impl Judging {
     ) -> SeamResult<Vec<SignerId>> {
         let mut makers = Vec::new();
         for envelope in own {
-            let Some(claim) = Claim::from_envelope(envelope) else {
+            let Some(claim) = Claim::on(envelope, artifact) else {
                 continue;
             };
             let of_it = claim.subject == *artifact && claim.revision == self.revision;
@@ -2166,12 +2205,17 @@ pub fn build_record(
 /// The landing that a version's build record is held to ([`build_record`]):
 /// the governed branch, the version's revision there, and the signed results
 /// that its landing commit names, none where the check read no landing
-/// ([`Reads`]).
+/// ([`Reads`]); the signers by a key whose word a proof's reader takes in
+/// place of a landing; and the claims that a move counted already, whose
+/// signers' word stands though their key has ended since
+/// (a-lapsed-signers-signature-is-made-and-expired).
 #[derive(Clone, Copy, Debug)]
 pub struct Landing<'a> {
     pub branch: &'a Branch,
     pub revision: &'a Revision,
     pub results: Option<&'a [LandedResult]>,
+    pub vouched: &'a [SignerId],
+    pub counted: &'a [Digest],
 }
 
 /// Why `artifact`, carrying `own`, has no build record of the landing
@@ -2199,15 +2243,17 @@ fn unbuilt(
         if let Some(misnamed) = told.is_misnamed() {
             near.get_or_insert(Unbuilt::Misnamed(misnamed));
         }
+        let stands = !told.expired || landed.counted.contains(&told.envelope);
         let (true, Some(signer)) = (told.counts, told.made_by) else {
             continue;
         };
         let ran = made.and_then(|m| m.ran);
+        let vouched = stands && landed.vouched.contains(&signer);
         let why = match ran {
             None if !by_key(bound, promoters, &signer) => Unbuilt::NoRun { signer },
             // Told before a nearer one, since a check that can read the
             // landing asks it and judges again ([`wants_the_landing`]).
-            None if Reads::of(landed.results) == Reads::SignaturesAlone => {
+            None if !vouched && Reads::of(landed.results) == Reads::SignaturesAlone => {
                 near = Some(Unbuilt::LandingUnread { signer });
                 continue;
             }
@@ -2215,7 +2261,7 @@ fn unbuilt(
                 Unbuilt::OtherBranch { signer, ran }
             }
             Some(ran) if ran.revision != *landed.revision => Unbuilt::OtherRevision { signer, ran },
-            _ => match off_the_result(&claim, signer, landed.results) {
+            _ => match off_the_result(&claim, signer, read_for.repository, landed.results)? {
                 None => return Ok(None),
                 Some(why) => why,
             },
@@ -2242,6 +2288,9 @@ fn unbuilt(
 /// - Where `results` is none, the check has no landing to read. A provenance
 ///   that names a signed result is held to that one in the same way, and one
 ///   that names none is asked none.
+/// - The signed result that it carries is of `repository` and names the same
+///   address as the provenance, which may be an earlier one of a build
+///   ([`names::of_result`], [`Beside`]).
 ///
 /// It says what the promoter signed for and no more: no artifact's bytes are
 /// read
@@ -2249,16 +2298,17 @@ fn unbuilt(
 fn off_the_result(
     claim: &Claim,
     signer: SignerId,
+    repository: &dyn Repository,
     results: Option<&[LandedResult]>,
-) -> Option<Unbuilt> {
+) -> SeamResult<Option<Unbuilt>> {
     let provenance = Provenance::of(claim);
     let made_by = provenance.as_ref().and_then(|p| p.made_by.as_ref());
     let named: Vec<Digest> = match results {
-        Some([]) => return None,
-        Some(_) if provenance::is_of_notes(claim) => return None,
+        Some([]) => return Ok(None),
+        Some(_) if provenance::is_of_notes(claim) => return Ok(None),
         Some(results) => {
             let Some(made_by) = made_by else {
-                return Some(Unbuilt::NoResult { signer });
+                return Ok(Some(Unbuilt::NoResult { signer }));
             };
             let of_it = results.iter().filter(|r| r.check == made_by.check);
             of_it.map(|r| r.digest.clone()).collect()
@@ -2269,7 +2319,7 @@ fn off_the_result(
         }
     };
     let (Some(provenance), Some(made_by), false) = (&provenance, made_by, named.is_empty()) else {
-        return None;
+        return Ok(None);
     };
     let check = made_by.check.clone();
     let from = made_by
@@ -2281,25 +2331,32 @@ fn off_the_result(
         Some((from, carried.find(|c| c.digest() == from.result)?))
     });
     let Some((from, result)) = carried else {
-        return Some(Unbuilt::OtherResult {
+        return Ok(Some(Unbuilt::OtherResult {
             signer,
             check,
             named,
             result: made_by.from.as_ref().map(|from| from.result.clone()),
-        });
+        }));
     };
-    let made = Run::read(result).is_ok_and(|run| {
+    let run = Run::read(result).ok();
+    if let Some(run) = &run {
+        let beside = Beside::of(repository, claim.names());
+        if let Some(misnamed) = names::of_result(result, run, &beside)? {
+            return Ok(Some(Unbuilt::Misnamed(misnamed)));
+        }
+    }
+    let made = run.is_some_and(|run| {
         run.results
             .iter()
             .filter(|r| r.check == check.as_str())
             .filter(|r| claim.build.as_ref().is_some_and(|b| r.key == b.as_str()))
             .any(|r| r.files.digests().contains(&from.file))
     });
-    (!made).then(|| Unbuilt::OtherFile {
+    Ok((!made).then(|| Unbuilt::OtherFile {
         signer,
         check,
         file: from.file.clone(),
-    })
+    }))
 }
 
 /// Every signer that the policy at `head` lists, each let claim a
