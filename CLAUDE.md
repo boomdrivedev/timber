@@ -117,9 +117,10 @@ Every branch's gate requires `check-static`, for the projects a candidate
 affects. Main's alone requires `check-fast` and `check-tools` too, and the
 archives, `check-binary`, each built on its own system on timber's pool, the two
 Linux ones on its Linux runners and the macOS one on its Mac, and the
-site's archive `site:release` on the pool. A bolt's gate requires those
-four too (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`), and
-neither `check-fast` nor `check-tools`.
+site's archive `site:release` on the pool. A bolt's gate requires none of
+these. Once deneb's Sluice is the one that checks after a merge, the four
+archives come back to it, as checks that run after the merge
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 Three tests of `command:tools` wait for a Sluice that holds its commit
 b1af29aaf, which the pin of `devenv.nix` does not: a run names them as
 ignored and says which Sluice it was given. To run them, give the absolute
@@ -150,7 +151,7 @@ actions` writes. Run the gate's layers before a submit with
 ## The site
 
 `site/` is the Starlight site at https://timber.dev, the component `site`
-of timber's policy: each branch's gate builds its archive, and timber's
+of timber's policy: main's gate builds its archive, and timber's
 apply deploys each version `beta` takes to the Worker
 `timber-site` through `cloudflare_workers`, in
 `.github/workflows/timber.yml`. `site/README.md` says where its pages and diagram live.
