@@ -7,8 +7,8 @@ use crate::world::{chuck, World, HOST};
 use serde_json::json;
 use timber_core::follow::{following, left_out};
 use timber_core::{
-    follow, in_force, overview, promote, setup, verify, FollowAsk, Governed, InForceAsk, Landed,
-    OverviewAsk, PromoteAsk, SetupAsk, To, VerifyAsk,
+    follow, in_force, overview, promote, setup, takes_a_bolts_version, verify, FollowAsk, Governed,
+    InForceAsk, Landed, OverviewAsk, PromoteAsk, SetupAsk, To, VerifyAsk,
 };
 use timber_fakes::{LandingOp, TargetOp};
 use timber_seams::{
@@ -234,6 +234,32 @@ fn a_bolts_promote_of_mains_channel_is_refused() {
     };
     let answer = promote(&world.fakes.seams(), &world.history(), &ask);
     assert_eq!(said(answer), NOT_ITS_OWN);
+}
+
+/// `main`'s policy gives each bolt `alpha/*`, so a bolt's version is at home on
+/// one of those, and on any other channel of `main`'s it is said.
+#[test]
+fn a_bolts_version_on_a_channel_of_mains_is_told_before_it_moves() {
+    let (world, head) = world();
+    let seams = world.fakes.seams();
+    let mains = landed(&world, &world.main, &world.head);
+    let told = |at: &Landed, channel: &str, version: &str| {
+        takes_a_bolts_version(&seams, at, &of(channel), &Version::new(version))
+    };
+    let bolts = "0.3.0-bolt.x.1";
+    let words = told(&mains, "beta", bolts).unwrap();
+    assert!(words.contains("a version of the bolt x"), "{words}");
+    assert!(words.contains("beta is main's channel"), "{words}");
+    assert_eq!(words.lines().count(), 1, "{words}");
+    for (channel, version) in [
+        ("beta", "0.3.0"),
+        ("beta", "0.3.0-pre.1"),
+        ("alpha/x", bolts),
+    ] {
+        assert_eq!(told(&mains, channel, version), None, "{channel} {version}");
+    }
+    let at_bolt = landed(&world, &bolt(), &head);
+    assert_eq!(told(&at_bolt, "alpha/x", bolts), None);
 }
 
 /// The remote's default branch is `develop`, and the team publishes from

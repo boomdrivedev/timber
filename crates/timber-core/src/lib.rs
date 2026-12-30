@@ -134,7 +134,7 @@ pub use counted::{Counted, Waits};
 pub use declared::*;
 pub use export::{verify_export, ExportDocument, ExportVerified, HeadKey, StoreVerified};
 pub use follow::{follow_publish, follow_publish_at, following, FollowPublish, PublishFollowed};
-pub use governed::Governed;
+pub use governed::{takes_a_bolts_version, Governed};
 pub use history::*;
 pub use in_force::*;
 pub use moved::{Moved, MovedEntry};

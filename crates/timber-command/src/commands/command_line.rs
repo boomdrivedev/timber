@@ -3764,8 +3764,10 @@ pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes
         .signer
         .in_run(&SignerId::new("host"), Some(&Branch::new("main")));
+/// The site built at `revision`, over `fakes`.
+pub(super) fn built(fakes: &Fakes, revision: &Revision) {
     fakes.build.made(
-        second,
+        revision,
         &OutputName::new("site"),
         Report {
             build: BuildId::new("site-build-2"),
@@ -3773,28 +3775,37 @@ pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
             files: vec!["dist/site.tar".into()],
         },
     );
+}
+
+/// The version that a landing of `branch` makes at `revision`, published over
+/// `fakes` by the host.
+pub(super) fn published_on(host: &Host, fakes: &Fakes, branch: &Branch, revision: &Revision) {
     let history = host.history();
+    let published = publish(
+        &fakes.seams(),
+        &history,
+        &Ask {
+            branch: branch.clone(),
+            revision: revision.clone(),
+            component: None,
+            signer: SignerId::new("host"),
+            store: store(),
+            tree: history.workdir().unwrap().display().to_string(),
+            at: crate::commands::now(),
+            drive: None,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Private),
+        },
+    )
+    .unwrap();
+    let Ok(timber_core::Published::Version { .. }) = &published.components[0].1 else {
+        panic!("nothing was published: {published:?}")
+    };
+}
+
+    built(fakes, second);
     for revision in [&host.head, second] {
-        let published = publish(
-            &fakes.seams(),
-            &history,
-            &Ask {
-                branch: Branch::new("main"),
-                revision: revision.clone(),
-                component: None,
-                signer: SignerId::new("host"),
-                store: store(),
-                tree: history.workdir().unwrap().display().to_string(),
-                at: crate::commands::now(),
-                drive: None,
-                fresh_mark: timber_seams::Mark::of([7; 16]),
-                visibility: Ok(timber_core::Visibility::Private),
-            },
-        )
-        .unwrap();
-        let Ok(timber_core::Published::Version { .. }) = &published.components[0].1 else {
-            panic!("nothing was published: {published:?}")
-        };
+        published_on(host, fakes, &Branch::new("main"), revision);
     }
     let host_signer = NamedSigner {
         id: SignerId::new("host"),

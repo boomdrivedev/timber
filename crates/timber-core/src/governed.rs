@@ -16,10 +16,11 @@
 
 use timber_seams::{
     Audience, Branch, ChannelId, ChannelName, ChannelPattern, ComponentName, DeclaredInstallation,
-    InstallationName, Policy, PolicyDigests, Seam, SeamError, SeamResult, Seams, Source, Why,
-    BOUND,
+    InstallationName, Policy, PolicyDigests, Seam, SeamError, SeamResult, Seams, Source, Version,
+    Why, BOUND,
 };
 
+use crate::check::of_a_bolt;
 use crate::reading::followed;
 use crate::release::{newest_elsewhere, Stops, APPLY, MOVE};
 use crate::{Landed, Stated};
@@ -254,6 +255,38 @@ impl Governed {
         }
         SeamError::refused(&policy(), Why::Said, Some(said))
     }
+}
+
+/// What a person is told before they sign a move of `channel` to `version` by the
+/// policy at `at_head`: that it takes a bolt's version to a channel of the
+/// default branch's. None for any other version, for a channel that a pattern of
+/// the policy gives a bolt, and for a move by another branch's policy, which
+/// reaches that branch's own channel alone ([`Governed`]). None too where the
+/// policy cannot be read, which the move's own answer says.
+pub fn takes_a_bolts_version(
+    seams: &Seams,
+    at_head: &Landed,
+    channel: &ChannelId,
+    version: &Version,
+) -> Option<String> {
+    let parsed = semver::Version::parse(version.as_str()).ok()?;
+    let (bolt, _) = of_a_bolt(&parsed)?;
+    let branch = at_head.branch();
+    if seams.landing.default_branch().ok()? != *branch {
+        return None;
+    }
+    let patterns = seams.policy.channels(at_head.revision()).ok()?.patterns;
+    let a_bolts = patterns.iter().any(|pattern| {
+        let before = pattern.name.strip_suffix('*').unwrap_or(&pattern.name);
+        pattern.component == channel.component && channel.name.as_str().starts_with(before)
+    });
+    let name = &channel.name;
+    (!a_bolts).then(|| {
+        format!(
+            "{version} is a version of the bolt {bolt}, and {name} is {branch}'s channel: this \
+             move gives each installation that follows {name} what that bolt built"
+        )
+    })
 }
 
 impl ByDefault {
