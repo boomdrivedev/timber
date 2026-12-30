@@ -2,8 +2,9 @@
 
 ## Purpose
 timber's Boomdrive plugin, `plugins/boomdrive/`: the part of timber that
-a repository of a drive turns on, so that Boom shows a gate that does not
-require timber's check of the policy.
+a repository of a drive turns on. It gives Boom a policy, so that Boom shows
+a gate that does not require timber's check of the policy, and it gives
+flume two kinds, by which a computer of the drive publishes and applies.
 
 ## Requirements
 

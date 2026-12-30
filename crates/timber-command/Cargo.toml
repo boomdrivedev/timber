@@ -125,6 +125,9 @@ rusqlite.workspace = true
 # weir's keys made in software, the passkey among them, sign as a person
 # signs in the tests of a person's key.
 weir-sign = { workspace = true, features = ["soft"] }
+# weir's reader of a kind, with which the binary tier reads the plugin's kinds as
+# flume does (the-kind-format-is-weirs-and-read-through-weir-kinds-alone).
+weir-kinds.workspace = true
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }
