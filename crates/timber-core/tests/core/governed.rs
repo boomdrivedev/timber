@@ -221,6 +221,42 @@ fn a_bolts_follow_leaves_mains_channels_alone() {
     assert_eq!(answer.channels, vec![]);
 }
 
+/// `main`'s policy writes `alpha/x` by hand and binds it to `beta`, on reports
+/// and on its requirements: a plain `timber follow` on `main` would give the
+/// bolt's channel `main`'s version, so it leaves that channel alone, though it
+/// asks `stable`, bound alike.
+#[test]
+fn mains_follow_leaves_a_channel_that_a_pattern_makes_alone() {
+    for on_reports in [true, false] {
+        let (world, _) = world();
+        let policy = &world.fakes.policy;
+        for channel in ["alpha/x", "stable"] {
+            let bound = Required::Channel {
+                claims: vec![],
+                promotes_from: Some(ChannelName::new("beta")),
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![chuck()]),
+            };
+            if on_reports {
+                let live = [InstallationName::new("live")];
+                policy.after(&of(channel), &live, &[], bound);
+            } else {
+                policy.require(Audience::Channel(of(channel)), bound);
+                policy.auto(&of(channel), true);
+            }
+        }
+        let ask = FollowAsk {
+            branch: world.main.clone(),
+            component: lib(),
+            signer: SignerId::new(HOST),
+            at: AT,
+        };
+        let answer = follow(&world.fakes.seams(), &world.history(), &ask).unwrap();
+        let asked: Vec<&ChannelId> = answer.channels.iter().map(|(id, _)| id).collect();
+        assert_eq!(asked, [&of("stable")], "on reports: {on_reports}");
+    }
+}
+
 #[test]
 fn a_bolts_promote_of_mains_channel_is_refused() {
     let (world, _) = world();
