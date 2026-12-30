@@ -1161,7 +1161,8 @@ fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
         "a result recorded under the name studio does not count: the policy at {} lists no key \
          that made it. It was made with {}: compare it on that computer first. \
          To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
-         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it",
+         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it. \
+         {ASKED}",
         world.head,
         studio.fingerprint(),
         studio.ssh()
@@ -1175,7 +1176,64 @@ fn uncounted_files_are_none_where_every_pass_counts() {
     let listed = studio.listed(&[ClaimKind::Verdict], &["lib-pack:make"]);
     let named = Digest::of(b"never pushed");
     let refusal = refused_for_studios_entry(&world, &studio, named, &[listed]);
-    assert_eq!(refusal.said, None);
+    assert_eq!(refusal.said.as_deref(), Some(ASKED));
+}
+
+// Requirement: A publish refused for what its store lacks names the store
+
+/// What a refusal says of the world's store, which lacks an entry or a result.
+const ASKED: &str = "timber asked the store layout /srv/timber/layout. The run of the checks \
+                     pushed to another store, or did not push: publish on a computer that binds \
+                     the store it pushed to";
+
+#[test]
+fn store_asked_is_named_where_it_lacks_an_entry_and_nothing_is_built() {
+    let world = World::new();
+    world.tasks_passed(&LIB);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert!(matches!(r.why, Why::NotInStore { .. }), "{r:?}");
+    assert_eq!(r.said.as_deref(), Some(ASKED));
+    assert_eq!(world.fakes.build.calls(), []);
+    nothing_offered(&world);
+}
+
+#[test]
+fn store_asked_is_named_where_it_lacks_a_result_or_a_file_of_one() {
+    for lacks_the_result in [true, false] {
+        let world = World::new();
+        let store = &world.fakes.store;
+        let mut lines = world.results_in(store, &LIB);
+        lines[0].digest = if lacks_the_result {
+            Digest::of(b"pushed elsewhere")
+        } else {
+            let build = world::build_of("lib-pack", &world.head);
+            let file = Digest::of(b"pushed elsewhere");
+            let passed = world::passed("lib-pack:make", &build, &[file]);
+            world::result_in(store, &world::signed_run(&[passed], world::LANDING))
+        };
+        world.names(&lines);
+        let since = store.calls().len();
+        let r = refused(world.publish_one(&world.ask_for("lib")));
+        let Why::ResultNotStored { file, .. } = &r.why else {
+            panic!("{r:?}")
+        };
+        assert_eq!(file.is_none(), lacks_the_result, "{r:?}");
+        assert_eq!(r.said.as_deref(), Some(ASKED));
+        assert_eq!(world.fakes.build.calls(), []);
+        none_offered_since(&world, since);
+    }
+}
+
+/// Another refusal of a component says nothing of the store.
+#[test]
+fn store_asked_is_not_named_where_a_check_failed() {
+    let world = World::new();
+    world.pushed(&LIB);
+    let build = world::build_of("lib-pack", &world.head);
+    let failed = timber_seams::Outcome::Fail;
+    world.verdict("lib-pack:make", &build, failed, world::MAKER);
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert!(!r.said.unwrap_or_default().contains("asked the store"));
 }
 
 // Requirement: A component that declares no outputs asks the build nothing
