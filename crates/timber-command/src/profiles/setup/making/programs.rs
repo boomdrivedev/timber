@@ -60,6 +60,9 @@ pub struct Programs {
     terminals: RefCell<BTreeMap<String, Apart>>,
     lock: RefCell<Option<Held>>,
     open: RefCell<Vec<Record>>,
+    /// Why each session that may have opened, and was refused, is not known to
+    /// be closed, until it is said.
+    left: RefCell<Vec<String>>,
     /// The name of this run's sessions.
     session: OnceCell<String>,
     wait: fn(Duration),
@@ -80,6 +83,7 @@ impl Programs {
             terminals: RefCell::default(),
             lock: RefCell::default(),
             open: RefCell::default(),
+            left: RefCell::default(),
             session: OnceCell::new(),
             wait: std::thread::sleep,
         }
@@ -413,9 +417,10 @@ impl Programs {
             let there = self.items(of, &session.list, &known, None);
             there.is_ok_and(|there| there.iter().all(|it| it.name != record.session))
         };
-        if let (Err((provider, said)), true) = (&closed, record.opened && !is_gone()) {
+        if let (Err((provider, said)), false) = (&closed, closed.is_ok() || is_gone()) {
+            let is = if record.opened { "is" } else { "may be" };
             return Err(format!(
-                "timber's session {} with {provider} is still open: {said}; the next timber init closes it",
+                "timber's session {} with {provider} {is} still open: {said}; the next timber init closes it",
                 record.session
             ));
         }
@@ -472,8 +477,9 @@ impl Maker for Programs {
         let opened = self.opened(of, &session.open);
         let opened = opened.and_then(|()| records.write(&record(true)).map_err(not));
         if let Err(refused) = opened {
-            // There may be no session, so what this answers says nothing.
-            let _ = self.end(records, &record(false));
+            // It may have signed in and failed after, or been ended at its limit.
+            let left = self.end(records, &record(false)).err();
+            self.left.borrow_mut().extend(left);
             return Err(refused);
         }
         self.open.borrow_mut().push(record(true));
@@ -486,7 +492,9 @@ impl Maker for Programs {
         };
         let open = self.open.take();
         let ended = open.iter().map(|record| self.end(records, record));
-        ended.filter_map(Result::err).collect()
+        let mut not = self.left.take();
+        not.extend(ended.filter_map(Result::err));
+        not
     }
 
     fn accounts(&self, of: Of<'_>, known: &Known, key: Option<&Hidden>) -> Result<Vec<Item>, Not> {

@@ -793,6 +793,52 @@ fn session_that_is_gone_already_is_dropped_and_another_can_be_opened() {
     });
 }
 
+/// An opening that never ended may have signed in, so its record stays until
+/// the session is known to be gone.
+#[test]
+fn session_that_may_be_open_is_kept_until_it_is_known_to_be_gone() {
+    let sky = Sky::new();
+    sky.left(LEFT, false);
+    sky.refuses.replace(vec!["out", "ins"]);
+    let left = sky.bench.under(&[], |programs| programs.close_left());
+    assert_eq!(left.len(), 1);
+    assert!(
+        left[0].contains(LEFT) && left[0].contains("may be"),
+        "{}",
+        left[0]
+    );
+    assert_eq!(records(&sky.bench), [record(LEFT, false)]);
+
+    // Where no program can be had, nothing is known of it.
+    let offline = Bench::new(&[], |_| Ran::exited(0, "", ""));
+    let records_there = Records::of(&offline.state());
+    records_there.write(&record(LEFT, false)).unwrap();
+    let left = offline.under(&[], |programs| programs.close_left());
+    assert_eq!(left.len(), 1);
+    assert_eq!(records(&offline), [record(LEFT, false)]);
+
+    sky.refuses.take();
+    let left = sky.bench.under(&[], |programs| programs.close_left());
+    assert_eq!((left.len(), records(&sky.bench).len()), (0, 0));
+    assert_eq!(*sky.profiles.borrow(), [THEIRS]);
+}
+
+/// A refused opening whose session cannot be read is said by this run.
+#[test]
+fn session_whose_opening_is_refused_and_that_cannot_be_read_is_named() {
+    let sky = Sky::new();
+    sky.refuses.replace(vec!["in", "out", "ins"]);
+    let skyline = skyline();
+    let said = sky.bench.under(&[], |programs| {
+        programs.open(key(&skyline)).unwrap_err();
+        let name = programs.session().unwrap().to_string();
+        let said = programs.close();
+        assert_eq!(records(&sky.bench), [record(&name, false)]);
+        said
+    });
+    assert!(said.len() == 1 && said[0].contains("may be"), "{said:?}");
+}
+
 /// One that does not close keeps its record, is named, and none is opened.
 #[test]
 fn session_whose_closing_fails_is_kept_and_no_other_is_opened() {

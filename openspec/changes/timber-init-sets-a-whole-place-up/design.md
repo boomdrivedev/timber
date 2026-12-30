@@ -306,7 +306,9 @@ what an earlier one left before anything else, with no terminal too.
 `cf auth delete` fails for a profile that does not exist, and a run cut off
 while it closed its session leaves the record of one that is gone. So where
 `close` fails, timber reads the session's `list`, and drops the record where the
-name is not in it. Else the record stays, and the setup says so.
+name is not in it. Else the record stays, and the setup says so: also where
+`open` never ended, since it may have signed in, and where no program can be had
+to look.
 
 ### 6. Values
 

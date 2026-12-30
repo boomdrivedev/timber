@@ -150,7 +150,7 @@ pub trait Maker {
     fn open(&self, of: Of<'_>) -> Result<(), Not>;
 
     /// Every session that this run opened, closed; why not for each that would
-    /// not close.
+    /// not close, or that may stand though its opening was refused.
     fn close(&self) -> Vec<String>;
 
     /// The accounts that the person has, by timber's session, or that the

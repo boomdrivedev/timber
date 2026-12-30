@@ -159,7 +159,8 @@ asked for again with the provider's words, and nothing of the key in them.
 A session that the setup opens SHALL bear a name that no other run and no
 sign-in of the person's has, and the setup SHALL close it, by that name, before
 it ends. It SHALL keep a record of an open one on this computer, with no secret,
-and the next run SHALL close each one recorded before it opens any.
+and the next run SHALL close each one recorded before it opens any. It SHALL
+drop a record only once the session is closed or known to be gone.
 
 #### Scenario: The person is signed in already
 
@@ -180,6 +181,11 @@ and the next run SHALL close each one recorded before it opens any.
 
 - **WHEN** a record names a session that the provider's program no longer lists, and closing it fails
 - **THEN** the record is dropped, the setup says nothing of it, and another session can be opened
+
+#### Scenario: One that may be open
+
+- **WHEN** a run was killed while the provider asked the person, and the next cannot reach the provider's program
+- **THEN** the setup says that the session may be open, keeps its record, and does not exit 0
 
 #### Scenario: One that does not close
 
