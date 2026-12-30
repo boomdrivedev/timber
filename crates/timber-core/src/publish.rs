@@ -884,32 +884,28 @@ fn lacks_a_file(not: &SeamError) -> bool {
     )
 }
 
-/// `not`, saying besides, where it refuses a component for an entry or a
-/// signed result that the store lacks, that `store` is the one asked and that
-/// the run of the checks left neither there. A computer with a layout of its
-/// own meets this for a landing whose checks ran on another.
+/// `not`, the refusal of a component for an entry or a signed result that the
+/// store lacks, saying besides that `store` is the one asked and that the run
+/// of the checks left neither there. A computer with a layout of its own meets
+/// this for a landing whose checks ran on another.
 fn asked_of(not: SeamError, store: &Source) -> SeamError {
-    match not {
-        SeamError::Refused(Refusal {
-            why: Why::NotInStore { .. } | Why::ResultNotStored { .. },
-            ..
-        }) => with_words(
-            not,
-            format!(
-                "timber asked the store {}. The run of the checks pushed to another store, or \
-                 did not push: publish on a computer that binds the store it pushed to",
-                store.profile
-            ),
+    with_words(
+        not,
+        format!(
+            "timber asked the store {}. The run of the checks pushed to another store, or did \
+             not push: publish on a computer that binds the store it pushed to",
+            store.profile
         ),
-        not => not,
-    }
+    )
 }
 
-/// The refusal of `output`, made by `built`, of which no trusted result names
-/// the file, in one line with what a repository sets so that one does. No
-/// earlier merge is taken in its place, since each lacks the same
+/// The refusal of `component` for its `output`, made by `built`, of which no
+/// trusted result names the file, in one line with what a repository sets so
+/// that one does, and which landing is then published: a later one that leaves
+/// the component as it is asks for this merge's files again. No earlier merge
+/// is taken in its place, since each lacks the same
 /// (a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8).
-fn no_digest(output: &OutputName, built: &Built) -> SeamError {
+fn no_digest(component: &ComponentName, output: &OutputName, built: &Built) -> SeamError {
     let Built { build, check, .. } = built;
     SeamError::refused(
         &bound(Seam::Landing),
@@ -919,7 +915,8 @@ fn no_digest(output: &OutputName, built: &Built) -> SeamError {
              so timber takes none from the store. Write push = \"timber push {{folder}}\" under \
              [cache] in .config/sluice.toml, list who signs the result under [signers.<name>] in \
              timber's policy with kinds = [\"verdict\"] and checks = [\"{check}\"], and use a \
-             sluice later than 0.150.1: the landings after that one are published"
+             sluice later than 0.150.1. Once that has landed, the next landing that changes \
+             {component} is published"
         )),
     )
 }
@@ -1224,7 +1221,13 @@ impl<'a> Run<'a> {
     fn tried(&mut self, versioned: &Versioned, why: bool) -> Result<Published, NotMade> {
         let not = match self.component(versioned) {
             Ok(published) => return Ok(published),
-            Err(not) => asked_of(not, &self.ask.store),
+            Err(
+                not @ SeamError::Refused(Refusal {
+                    why: Why::ResultNotStored { .. },
+                    ..
+                }),
+            ) => asked_of(not, &self.ask.store),
+            Err(not) => not,
         };
         let claimed = || self.history.tag_at(&versioned.name);
         let mut not_made = NotMade {
@@ -1428,14 +1431,21 @@ impl<'a> Run<'a> {
         })
     }
 
-    /// The refusal of `output`, whose build has no entry rendered: where a
+    /// The refusal of `component` for `output`, whose build has no entry rendered: where a
     /// signed result that the landing names gives the build's files and the
     /// store holds none of them, naming the check, the result and the first
     /// file, with the command that makes them again; where no pass names a file
     /// of the build, saying what names one ([`no_digest`]); and otherwise naming
     /// the output and the build, with why each pass that names files of it does
-    /// not count.
-    fn not_stored(&self, output: &OutputTask, built: &Built, read: &Read) -> SeamError {
+    /// not count, and the store only where a pass that counts had it asked
+    /// ([`find`]).
+    fn not_stored(
+        &self,
+        component: &ComponentName,
+        output: &OutputTask,
+        built: &Built,
+        read: &Read,
+    ) -> SeamError {
         let Built {
             build,
             check,
@@ -1458,16 +1468,20 @@ impl<'a> Run<'a> {
         let trusted = trusted(self.seams, &self.listed, (build, check), naming);
         let names_one = trusted.is_ok_and(|digests| !digests.is_empty());
         if uncounted.is_empty() && !names_one {
-            return no_digest(&output.output, built);
+            return no_digest(component, &output.output, built);
         }
-        SeamError::refused(
+        let not = SeamError::refused(
             &bound(Seam::Store),
             Why::NotInStore {
                 output: output.output.clone(),
                 build: build.clone(),
             },
             check::words_of(&uncounted),
-        )
+        );
+        match names_one {
+            true => asked_of(not, &self.ask.store),
+            false => not,
+        }
     }
 
     /// The cache entry of `built` that the store holds, as [`find`] finds it,
@@ -1557,6 +1571,7 @@ impl<'a> Run<'a> {
     /// absent-refused-and-unreadable-are-three-answers).
     fn checked(
         &mut self,
+        component: &ComponentName,
         outputs: Vec<(OutputTask, Ecosystem, &'a dyn Projection)>,
         read: &Read,
     ) -> SeamResult<Vec<Checked<'a>>> {
@@ -1573,7 +1588,7 @@ impl<'a> Run<'a> {
             outputs.into_iter().zip(builds).zip(entries)
         {
             let Some(entry) = entry else {
-                return Err(self.not_stored(&handed, &built, read));
+                return Err(self.not_stored(component, &handed, &built, read));
             };
             let verdicts = self.listed.carried(self.seams, built.naming.clone())?;
             checked.push(Checked {
@@ -1597,7 +1612,12 @@ impl<'a> Run<'a> {
     /// what is there. Any other answer of a render or a restore is the whole
     /// answer. What a command of the repository writes after it is not
     /// checked, so the last restore comes after the last such command.
-    fn restored(&self, outputs: &[Checked<'a>], read: &Read) -> SeamResult<Vec<Judged<'a>>> {
+    fn restored(
+        &self,
+        component: &ComponentName,
+        outputs: &[Checked<'a>],
+        read: &Read,
+    ) -> SeamResult<Vec<Judged<'a>>> {
         let mut rendered = BTreeSet::new();
         for output in outputs {
             if !rendered.insert(&output.entry.build) {
@@ -1606,7 +1626,7 @@ impl<'a> Run<'a> {
             match fill(self.seams, output.entry.clone(), &self.ask.tree) {
                 Ok(_) => {}
                 Err(SeamError::Absent(_)) => {
-                    return Err(self.not_stored(&output.handed, &output.built, read));
+                    return Err(self.not_stored(component, &output.handed, &output.built, read));
                 }
                 Err(not) => return Err(not),
             }
@@ -1969,11 +1989,11 @@ impl<'a> Run<'a> {
         let (mut outputs, checked) = if !handed.is_empty() && self.made_here(&read)? {
             (self.ensured(handed, &read)?, Vec::new())
         } else {
-            (Vec::new(), self.checked(handed, &read)?)
+            (Vec::new(), self.checked(&component.name, handed, &read)?)
         };
         // Restored here for its answer alone, so one that cannot be restored
         // claims no name.
-        self.restored(&checked, &read)?;
+        self.restored(&component.name, &checked, &read)?;
 
         // The publishing repository, read before anything is claimed or
         // packed, so a configuration that cannot be read offers
@@ -2022,7 +2042,7 @@ impl<'a> Run<'a> {
         // the last pack nothing of the repository runs, so what is packed is
         // the bytes that the checks passed
         // (each-file-is-built-once-and-taken-everywhere-by-its-digest).
-        outputs.extend(self.restored(&checked, &read)?);
+        outputs.extend(self.restored(&component.name, &checked, &read)?);
 
         // Each output packed at its build identity with the version, its
         // component, the component's outputs as the build left them and

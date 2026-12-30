@@ -1732,7 +1732,7 @@ of `[signers]` that would name it.
 #### Scenario: A pass by a key not listed
 
 - **WHEN** the store holds the entry only under the digest that `studio`'s pass of `cli:dist` names, and no entry of the policy lists `studio`'s key
-- **THEN** the publish is refused naming the output and its build identity, and its words name `studio` and give its `[signers.studio]` lines
+- **THEN** the publish is refused naming the output and its build identity, and its words name `studio`, give its `[signers.studio]` lines and name no store
 
 #### Scenario: Every pass counts
 
@@ -1742,16 +1742,17 @@ of `[signers]` that would name it.
 ### Requirement: A publish of a landing that names no file says what to set
 
 Where no trusted result of an output's task names the file that it made, a
-publish SHALL be refused in one line that names the output, its build
-identity and the task, and says what to set: `[cache] push`, a signer of
-the task's result, and a sluice later than 0.150.1. It SHALL ask the store
-for no entry of the output, and take no earlier merge in its place
+publish SHALL be refused in one line that names the output, its build and the
+task, says to set `[cache] push`, a signer of the task's result and a sluice
+later than 0.150.1, and says that the next landing that changes the component
+is then published. It SHALL ask the store for no entry of the output, and take
+no earlier merge in its place
 (`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`).
 
 #### Scenario: A pass that names no file
 
 - **WHEN** the one pass of `cli:dist` names no file, and the store holds bytes under its build identity's own name
-- **THEN** the publish is refused naming `cli:dist`, `timber push {folder}`, `[signers.<name>]` and the sluice, and no tag is claimed
+- **THEN** the publish is refused naming `cli:dist`, `timber push {folder}`, `[signers.<name>]`, the sluice and the next landing that changes the component, and no tag is claimed
 
 ### Requirement: Only a result that counts chooses the build a publish takes
 
@@ -1993,8 +1994,9 @@ landing found it (12).
 Where a publish is refused since its store holds no cache entry of an output, or
 no signed result that the landing names, the refusal SHALL name the store asked,
 as a publish records it, and say that the run of the checks pushed to another
-store or did not push. It SHALL offer nothing, and build nothing in the entry's
-place (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
+store or did not push. Where no pass that counts names a file, no store is
+asked, and it SHALL say neither. It SHALL offer nothing, and build nothing in the
+entry's place (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
 
 #### Scenario: A computer that did not run the checks
 

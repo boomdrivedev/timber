@@ -2100,7 +2100,9 @@ that publishes from the store sets three things:
 3. A sluice later than 0.150.1, whose landing commits name the results.
 
 Where one of them is missing, the publish is refused and says so in one
-line, and `timber sync` answers that the entry is absent, so the task builds
+line. Once it is set, the next landing that changes the component is
+published: one that leaves the component as it is asks for the earlier
+landing's files again, and is refused too. `timber sync` answers that the entry is absent, so the task builds
 again. A landing with no result at all, under a policy that lists no signer
 of results, is built where it is published and needs none of the three.
 
