@@ -48,10 +48,14 @@ require = [
   # still asks for them.
   # "#check-fast",
   # "#check-tools",
-  "cli:dist-x86_64-linux",
-  "cli:dist-aarch64-linux",
-  "cli:dist-aarch64-darwin",
-  "site:release",
+  # Off since 29 December 2026, until deneb's Sluice is the one that checks after
+  # a merge: a merge into a bolt waits for no archive, and main builds them. Then
+  # they come back here, all together, as checks that run after the merge
+  # (a-bolts-merge-builds-the-same-files-as-a-merge-into-main).
+  # "cli:dist-x86_64-linux",
+  # "cli:dist-aarch64-linux",
+  # "cli:dist-aarch64-darwin",
+  # "site:release",
 ]
 systems = ["macos-arm64"]
 parallel = 2
