@@ -388,6 +388,39 @@ fn mains_next_version_is_free_whatever_a_bolt_published() {
     }
 }
 
+/// A release's plain number that a bolt's tag holds outside `main`'s history is
+/// refused at every landing, until a merge takes that history in without its
+/// files: the next version then comes after it.
+#[test]
+fn a_plain_number_that_a_bolt_took_is_passed_once_main_holds_its_tag() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/x", None);
+    let bolts = repo.touch("feat: of the bolt", &["crates/lib"]);
+    repo.tag("lib-v1.3.0", &bolts);
+    repo.checkout("main");
+    let feat = repo.touch("feat: of main", &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    let refused = timber_core::claim(&repo.history(), &landed(&feat), &v);
+    let Err(timber_seams::SeamError::Refused(not)) = refused else {
+        panic!("answered {refused:?}")
+    };
+    let held = timber_seams::Why::NameHeld {
+        name: "lib-v1.3.0".into(),
+        revision: feat,
+        other: bolts.clone(),
+    };
+    assert_eq!(not.why, held);
+
+    // As `git merge -s ours lib-v1.3.0`.
+    let tree = repo.tree_with(&[]);
+    repo.commit_tree("chore: take the tag's history in", &tree, Some(&bolts));
+    assert_eq!(repo.tag_at("lib-v1.3.0").as_deref(), Some(bolts.as_str()));
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!(v.name, "lib-v1.4.0");
+    timber_core::claim(&repo.history(), &landed(&repo.head()), &v).unwrap();
+}
+
 /// A bolt dropped and cut again by the same name takes no name that its tags
 /// hold, though its history reaches none of them.
 #[test]

@@ -2159,6 +2159,19 @@ A bolt's version holds the bolt's whole name, such as
 publish of a bolt whose version is longer is refused before a tag, a build
 or a write. Land the work on a bolt with a shorter name.
 
+A version is also refused where a tag of its name is at another commit. A
+plain number such as `v1.3.0` on a commit of a bolt that `main` does not
+hold is one: each later landing of `main` derives that number again, and is
+refused too. No tag is moved or removed. Land one merge on `main` that takes
+the tag's history in and none of its files:
+
+```sh
+git merge -s ours v1.3.0
+```
+
+The merge has to land as a merge commit, since a squash holds no history.
+`main`'s next version then comes after `v1.3.0`.
+
 ### The run job's push
 
 The push is the same `[cache] push = "timber push {folder}"`, and the

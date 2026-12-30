@@ -126,6 +126,17 @@ SHALL be a `-` in the name
 - **WHEN** `bolt/x` published 1.2.4-bolt.x.1 and was dropped, and another `bolt/x` that does not reach that tag lands a fix
 - **THEN** its version is 1.2.4-bolt.x.2
 
+### Requirement: A plain number held outside the branch's history is passed by a merge
+
+A version whose name a tag of another commit holds SHALL be refused, and the
+tag SHALL stay. Once the branch's history reaches that commit, the tag SHALL
+count as its last release, so the next version comes after it.
+
+#### Scenario: A bolt's tag of a plain number
+
+- **WHEN** the tag 1.3.0 names a commit of a bolt that `main` does not hold, and `main` lands a feature
+- **THEN** its version is refused, naming 1.3.0 and both commits; and after a merge that takes that commit in with none of its files, `main`'s next version is 1.4.0
+
 ### Requirement: A version too long for its store claims no tag
 
 A publish SHALL ask its store whether it can hold the version's name before
