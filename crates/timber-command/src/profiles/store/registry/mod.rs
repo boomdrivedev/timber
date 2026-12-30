@@ -2124,9 +2124,12 @@ impl Registry {
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed;
 /// the-registry-store-on-githubs-registry-asks-to-pull-and-push).
 impl Store for Registry {
-    /// Refused where no tag can hold the name ([`tag::of`]).
+    /// Refused where no tag can hold the name ([`tag::of`]): a declared
+    /// component's version by its own tag alone, since its component is the
+    /// repository's, as [`Registry::place`] holds it.
     fn takes_name(&self, name: &Name) -> SeamResult<()> {
-        self.tag(name).map(drop)
+        let version = name.as_version().map(|(_, tag)| Name::new(tag));
+        self.tag(version.as_ref().unwrap_or(name)).map(drop)
     }
 
     /// The blob asked after first, and uploaded only when it is not held,
@@ -5904,23 +5907,25 @@ mod tests {
         }
     }
 
-    /// Asked of the name alone: nothing listens at the registry's address.
+    /// Asked of the name alone: nothing listens at the registry's address. A
+    /// component's name is its repository's and takes no part of the tag.
     #[test]
     fn a_name_longer_than_a_tag_is_refused_with_no_request() {
         let registry = Registry::new("127.0.0.1:1/acme/store").unwrap();
-        let version = |bolt: usize| format!("web:v1.3.0-bolt.{}.1", "x".repeat(bolt));
-        // `:` takes three characters of a tag.
-        let fits = 128 - version(0).len() - 2;
-        assert_eq!(registry.takes_name(&Name::new(version(fits))), Ok(()));
-        let long = version(fits + 1);
-        let Err(SeamError::Refused(not)) = registry.takes_name(&Name::new(&long)) else {
-            panic!("a name longer than a tag was taken")
-        };
-        let said = not.said.unwrap();
-        assert!(
-            said.contains(&long) && said.contains("129 characters"),
-            "{said}"
-        );
+        let version = |bolt: usize| format!("v1.3.0-bolt.{}.1", "x".repeat(bolt));
+        let fits = 128 - version(0).len();
+        for component in ["", "web:", "a-component-with-a-long-name:"] {
+            let name = |bolt: usize| Name::new(format!("{component}{}", version(bolt)));
+            assert_eq!(registry.takes_name(&name(fits)), Ok(()), "{component}");
+            let Err(SeamError::Refused(not)) = registry.takes_name(&name(fits + 1)) else {
+                panic!("a name longer than a tag was taken")
+            };
+            let said = not.said.unwrap();
+            assert!(
+                said.contains(&version(fits + 1)) && said.contains("129 characters"),
+                "{said}"
+            );
+        }
     }
 
     #[test]

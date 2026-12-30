@@ -151,6 +151,11 @@ shorter name
 - **WHEN** a publish of a bolt whose name is 125 characters runs, and its store is a registry, whose tag holds 128 characters
 - **THEN** it is refused naming the version, its length, 128 and the bolt, and no history holds a tag of the version
 
+#### Scenario: A version that fills a registry's tag
+
+- **WHEN** a version of the component `web` is 128 characters, and the store is a registry, which holds it as a tag of `web`'s own repository
+- **THEN** the store can hold it, since the component's name is no part of the tag
+
 ### Requirement: The default branch's next version is free whatever a bolt published
 
 A version of the default branch SHALL be derived with no bolt's tag read, one
