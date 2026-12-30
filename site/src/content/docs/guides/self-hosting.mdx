@@ -123,7 +123,7 @@ to the given ones (118):
   `origin` answers every command unreadable, naming each remote and
   `[landing] remote`, the one line that picks one.
 - **The drive store**, which no table binds: timber's store for the
-  command's drive, `--drive`, else `TIMBER_DRIVE`, else `local`, in
+  command's drive (see [the drive](/guides/integrations/ledgers/#the-drive)), in
   `stores/timber_<drive>/` of timber's state folder,
   `~/.local/state/timber` or under `$XDG_STATE_HOME`, so a second
   checkout of the same repository on the drive reads the same chain with
@@ -2540,7 +2540,7 @@ job's own token, has one with its mark alone. The reviewers and
 the wait that a person sets there stay. A marked one that no installation
 of the policy needs is removed, and the keys at the provider are left.
 Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
-the drive of `--drive`.
+the command's drive: `--drive`, else the drive that keeps the repository.
 
 **A deploy that a host runs.** For any other `runs` but a CI service, run
 the command on the host that applies the installation. The sign-in and the

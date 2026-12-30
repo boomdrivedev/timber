@@ -68,7 +68,8 @@ pub struct PolicyArgs {
     #[arg(long)]
     pub signed: Option<PathBuf>,
     /// The drive whose store this command reads and records in; by
-    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    /// default the drive `TIMBER_DRIVE` names, else the one that keeps
+    /// this repository, else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
     /// Print the answer as one JSON document.

@@ -62,21 +62,106 @@ SHALL refuse an event of any other form as one that the set does not hold
 - **WHEN** an event of a version that the pinned set does not hold is read
 - **THEN** it is refused as any event that the set does not hold, and nothing says which form it had before
 
-### Requirement: A command's drive is the one it names, else local
+### Requirement: A command's drive is the named one, else its repository's, else the default
 
-A command SHALL take its drive from `--drive`, else `TIMBER_DRIVE`, else
-`local`. A drive that is not of a drive's form, letters, digits, `-` and
-`_`, SHALL refuse the command naming it before anything is read.
+Outside a GitHub Actions job, a command SHALL take its drive from
+`--drive`, else `TIMBER_DRIVE`, each an id or a name, else the drive that
+keeps the repository of its checkout's remote, else the computer's default,
+by weir's one reading of the `host.toml` files in flume's configuration
+folder
+(`timber-takes-the-named-drive-else-its-repositorys-else-the-default`).
+What weir's rule refuses SHALL refuse the command.
 
-#### Scenario: No drive named
+#### Scenario: A repository that a drive keeps
 
-- **WHEN** `timber publish` runs with no `--drive` and no `TIMBER_DRIVE`
-- **THEN** its publish is recorded in the store `timber_local`
+- **WHEN** a `host.toml` lists `acme/app` in the drive `d1` alone, and `timber publish` runs in a checkout whose remote is `acme/app`, with no drive named
+- **THEN** its publish is recorded in the store `timber_d1`, and nothing is recorded in `timber_local`
+
+#### Scenario: Two drives that keep the repository
+
+- **WHEN** the `host.toml` files list `acme/app` in `d1` and in `d2`, and `timber publish` runs there with no drive named
+- **THEN** it is refused naming `d1` and `d2`, and no store is opened
+
+#### Scenario: A repository that no drive keeps
+
+- **WHEN** no drive keeps the checkout's repository, and the computer's own `host.toml` names the default drive `d4`
+- **THEN** the command takes `d4`
+
+#### Scenario: No default drive
+
+- **WHEN** a `host.toml` is there, no drive keeps the checkout's repository, and no default drive is named
+- **THEN** the command is refused saying so
 
 #### Scenario: A drive of no drive's form
 
 - **WHEN** `timber status --drive 'a b'` runs
 - **THEN** it is refused naming the drive, and no store is opened
+
+### Requirement: A command says which drive it takes and what gave it
+
+Outside a GitHub Actions job, a command that takes a drive SHALL say in one
+line on standard error which drive it is, and whether `--drive`,
+`TIMBER_DRIVE`, the repository or the default gave it.
+
+#### Scenario: The repository's drive said
+
+- **WHEN** `timber publish --json` takes the drive `d1`, which keeps `acme/app`
+- **THEN** standard error says that `d1` keeps `acme/app`, and standard output is one JSON document
+
+### Requirement: A computer with no host.toml, and a job, keep local
+
+Where nothing names a drive and the computer has no `host.toml`, a
+command's drive SHALL be `local`. In a GitHub Actions job, it SHALL be
+`--drive`, else `TIMBER_DRIVE`, else `local`, and no `host.toml` is read.
+
+#### Scenario: No host.toml
+
+- **WHEN** `timber publish` runs with no drive named on a computer with no `host.toml`
+- **THEN** its publish is recorded in the store `timber_local`
+
+#### Scenario: No drive named in a job
+
+- **WHEN** a command runs in a GitHub Actions job with no `--drive` and no `TIMBER_DRIVE`
+- **THEN** its drive is `local`, whatever a `host.toml` on the runner lists
+
+### Requirement: An unreadable host.toml gives no drive
+
+A `host.toml` that does not read and may hold the drive that a command
+asks for SHALL make the command unreadable, naming the file.
+
+#### Scenario: A broken host.toml
+
+- **WHEN** the computer's own `host.toml` does not read, and `timber publish` runs with no drive named
+- **THEN** it is unreadable naming the file, and no store is opened
+
+### Requirement: A command never begins a history again beside local's
+
+Outside a GitHub Actions job, a publish, a promote, a follow or an apply
+whose drive `--drive` does not name SHALL be refused, recording nothing,
+where that drive's store holds no publish of the repository and the store
+of `local` holds one, under its name or an earlier name that `host.toml`
+gives. A store that does not read SHALL answer why.
+
+#### Scenario: A history in local
+
+- **WHEN** `local` holds a version of `acme/app`, the drive `d1` keeps `acme/app` now and holds none, and `timber publish` runs with no drive named
+- **THEN** it is refused, and no store `timber_d1` is made
+
+#### Scenario: A drive that holds a version
+
+- **WHEN** `local` and `d1` each hold a version of `acme/app`, and `timber publish` runs with no drive named
+- **THEN** its publish is recorded in the store `timber_d1`
+
+### Requirement: The refusal of a second history gives each way on
+
+The refusal SHALL give `--drive local` to go on there, the drive's own name
+to begin in it, and, for a drive of no account, `timber rebuild --drive
+<drive>`, which records there first what the store and git hold.
+
+#### Scenario: The ways on from local
+
+- **WHEN** a publish is refused since `local` holds the history, and its drive `d1` is of no account
+- **THEN** the words name `--drive local`, `--drive d1` and `timber rebuild --drive d1`
 
 ### Requirement: A drive's store is a folder of timber's state
 
