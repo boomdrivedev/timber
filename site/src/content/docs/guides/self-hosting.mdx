@@ -1803,6 +1803,12 @@ failed the time before. A channel that a person moved back from a version
 stays where they put it. Where the branch can be read only as last fetched,
 or the policy can't be read, it publishes nothing and says why.
 
+Each move is made by the policy of the newest merged commit, also where the
+checkout's own branch is behind it, so a rule that you tightened counts at once.
+The command leaves the checkout's branch where it is. Where `[landing]` names no
+`remote` and git names one for the branch, a newer merge there can't be seen, so
+the command is refused and names the line to write.
+
 **A build in AWS.** `codebuild` needs the release project's name and its
 region, once for the repository:
 

@@ -547,6 +547,7 @@ fn binding(seams: timber_seams::Seams) -> Binding {
         signer: None,
         trust: vec![],
         upstreams: Default::default(),
+        landing_reads_no_remote: false,
         shared: Arc::new(FakeSharedHistory),
         merges: Arc::new(timber_fakes::FakeTreeMerge::default()),
     }

@@ -28,6 +28,8 @@ struct Noting<'a> {
     asked: RefCell<Vec<(String, usize, usize)>>,
     refuses: Option<&'static str>,
     clock: Cell<u64>,
+    /// The revision whose policy each move was asked under.
+    policies: RefCell<Vec<Revision>>,
 }
 
 impl<'a> Noting<'a> {
@@ -37,6 +39,7 @@ impl<'a> Noting<'a> {
             asked: RefCell::default(),
             refuses: None,
             clock: Cell::new(timber_fakes::NOW),
+            policies: RefCell::default(),
         }
     }
 
@@ -55,11 +58,18 @@ impl Caller for Noting<'_> {
     fn before(&self, act: Acting<'_>) -> SeamResult<()> {
         let act = match act {
             Acting::Publish(revision) => format!("publish {revision}"),
-            Acting::Move { component, version } => format!(
-                "move {} {}",
-                component.map_or("none", ComponentName::as_str),
-                version.map_or("none", Version::as_str)
-            ),
+            Acting::Move {
+                policy_at,
+                component,
+                version,
+            } => {
+                self.policies.borrow_mut().push(policy_at.clone());
+                format!(
+                    "move {} {}",
+                    component.map_or("none", ComponentName::as_str),
+                    version.map_or("none", Version::as_str)
+                )
+            }
         };
         let refused = self.refuses.is_some_and(|start| act.starts_with(start));
         let recorded = recorded(self.world).len();
@@ -210,6 +220,8 @@ fn release_of_a_landing_as_last_fetched_is_unreadable_in_its_words() {
     assert_eq!(not.source.seam, Seam::Landing);
     assert_eq!(not.said.as_deref(), Some(WORDS));
     assert!(not.what.contains("the newest landing of main"), "{not:?}");
+    let unknown = "a newer one may have landed, whose policy is not known here";
+    assert!(not.what.contains(unknown), "{not:?}");
     assert_eq!(released.follow, []);
     assert_eq!(caller.acts(), [""; 0], "an act was begun");
     assert_eq!(recorded(&world), []);
@@ -371,6 +383,116 @@ fn release_started_again_undoes_no_persons_move() {
     assert_eq!(version.as_str(), "0.3.0");
     assert_eq!(on_version(&again, &beta()), None);
     assert_eq!(chain(&world), before);
+}
+
+// Requirement: The moves of a publish are made by the newest landing's policy
+
+/// One landing more, `subject`, that the checkout's `main` does not hold.
+fn behind(world: &World, subject: &str) -> Revision {
+    let newest = world.next(subject);
+    world
+        .repo
+        .update_ref("refs/heads/main", world.head.as_str());
+    assert_eq!(world.repo.head(), world.head, "the checkout is not behind");
+    newest
+}
+
+/// The older policy lets the host move `beta`, and the newest does not.
+#[test]
+fn release_behind_a_landing_that_forbids_the_move_moves_nothing() {
+    let world = beta_world();
+    let newest = behind(&world, "feat: lib grows again");
+    let mut other = host();
+    other.id = SignerId::new("another");
+    world.fakes.policy.require_at(
+        &newest,
+        Audience::Channel(beta()),
+        Required::Channel {
+            claims: vec![],
+            promotes_from: None,
+            promoted_by: vec![other.clone()],
+            approvers: Approvers::NoneNamed(vec![other]),
+        },
+    );
+    let released = released(&world);
+    let Ok(Published::Version { revision, .. }) = answer(&released, "lib") else {
+        panic!("lib was not published: {released:?}")
+    };
+    assert_eq!(*revision, newest);
+    let refused = on_version(&released, &beta());
+    assert!(
+        matches!(refused, Some(Err(SeamError::Refused(_)))),
+        "{released:?}"
+    );
+    assert_eq!(chain(&world), []);
+    assert_eq!(named(&world), None);
+    let refusals = world.fakes.drive_store.refusals_recorded();
+    let [refusal] = <[_; 1]>::try_from(refusals).unwrap();
+    assert_eq!(
+        (refusal.act, refusal.revision),
+        (Act::Promote, Some(newest))
+    );
+}
+
+/// The same policy at both landings: the move is made, and names the newest
+/// as the revision that its policy was read at.
+#[test]
+fn release_behind_a_landing_of_the_same_policy_moves_by_the_newest() {
+    let world = beta_world();
+    let newest = behind(&world, "feat: lib grows again");
+    let caller = Noting::over(&world);
+    let released = released_by(&world, &caller);
+    assert!(moved(on_version(&released, &beta())), "{released:?}");
+    let [promotion] = <[_; 1]>::try_from(chain(&world)).unwrap();
+    assert_eq!(promotion.policy.revision, newest);
+    let policies = caller.policies.borrow();
+    assert!(!policies.is_empty());
+    assert!(policies.iter().all(|at| *at == newest), "{policies:?}");
+    assert_eq!(world.repo.head(), world.head, "the checkout was moved");
+}
+
+// Requirement: A publish that can't know the newest landing moves nothing
+
+/// The landing answers from its copy, so the checkout can't know whether it is
+/// behind.
+#[test]
+fn release_behind_and_out_of_reach_of_the_remote_moves_nothing() {
+    let world = beta_world();
+    behind(&world, "feat: lib grows again");
+    world.fakes.landing.newest().unwrap();
+    world.fakes.landing.unreachable(WORDS);
+    let released = released(&world);
+    let Err(SeamError::Unreadable(not)) = &released.publish else {
+        panic!("not unreadable: {released:?}")
+    };
+    assert_eq!(not.said.as_deref(), Some(WORDS));
+    assert_eq!(released.follow, []);
+    assert_eq!(recorded(&world), []);
+    assert_eq!(chain(&world), []);
+}
+
+/// The landing answers as its newest a landing that lacks what the checkout's
+/// `main` landed.
+#[test]
+fn release_whose_newest_landing_lacks_the_checkouts_is_refused_saying_what_to_do() {
+    let world = beta_world();
+    world.fakes.landing.land(&world.main, &world.start);
+    let caller = Noting::over(&world);
+    let released = released_by(&world, &caller);
+    let Err(SeamError::Refused(not)) = &released.publish else {
+        panic!("not refused: {released:?}")
+    };
+    let said = not.said.as_deref().unwrap_or_default();
+    for words in [
+        world.head.as_str(),
+        world.start.as_str(),
+        "bring the checkout's main to the landing's",
+    ] {
+        assert!(said.contains(words), "{words} is not in {said}");
+    }
+    assert_eq!(released.follow, []);
+    assert_eq!(caller.acts(), [""; 0], "an act was begun");
+    assert_eq!(recorded(&world), []);
 }
 
 // Requirement: The moves of a publish are made beside its answer

@@ -293,6 +293,9 @@ pub struct Binding {
     /// `signer` alone, none where the file names no `[signing]`
     /// (timber-reads-public-packages-through-a-pull-through-cache).
     pub upstreams: std::collections::BTreeMap<timber_seams::Ecosystem, timber_seams::Upstream>,
+    /// Whether the landing reads the checkout's own branches alone, no remote
+    /// being bound, so what landed at a remote of theirs is not known here.
+    pub landing_reads_no_remote: bool,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).
