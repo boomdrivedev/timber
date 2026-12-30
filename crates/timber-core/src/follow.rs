@@ -31,7 +31,7 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     Act, Audience, Branch, Cause, ChannelId, ComponentName, DeclaredChannel, Digest, Moved,
-    PolicyChannels, Revision, SeamError, SeamResult, Seams, SignerId, Version, Why,
+    Revision, SeamError, SeamResult, Seams, SignerId, Version, Why,
 };
 
 use crate::after::promotions;
@@ -121,16 +121,10 @@ pub fn following(
     }
     let governed = Governed::of(seams, landed.branch())?;
     let takes_it = !is_prerelease(version) || !governed.is_the_default();
-    let PolicyChannels {
-        in_force, patterns, ..
-    } = policy_channels_at(seams.policy.as_ref(), landed)?;
-    // A channel that a pattern makes takes its own branch's versions alone,
-    // though the default branch's file writes it too.
-    let is_a_branchs = |channel: &ChannelId| patterns.iter().any(|pattern| pattern.makes(channel));
-    let mut left: Vec<DeclaredChannel> = in_force
+    let channels = policy_channels_at(seams.policy.as_ref(), landed)?;
+    let mut left: Vec<DeclaredChannel> = governed
+        .moved_by_the_policy(channels)
         .into_iter()
-        .filter(|c| governed.governs(&c.channel))
-        .filter(|c| !governed.is_the_default() || !is_a_branchs(&c.channel))
         .filter(|c| {
             c.moves_on_publish()
                 && c.channel.component_name() == *component

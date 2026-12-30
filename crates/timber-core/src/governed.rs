@@ -16,8 +16,8 @@
 
 use timber_seams::{
     Audience, Branch, ChannelId, ChannelName, ChannelPattern, ComponentName, DeclaredChannel,
-    DeclaredInstallation, InstallationName, Policy, PolicyDigests, Seam, SeamError, SeamResult,
-    Seams, Source, Version, Why, BOUND,
+    DeclaredInstallation, InstallationName, Policy, PolicyChannels, PolicyDigests, Seam, SeamError,
+    SeamResult, Seams, Source, Version, Why, BOUND,
 };
 
 use crate::check::of_a_bolt;
@@ -91,6 +91,23 @@ impl Governed {
         self.by_default
             .as_ref()
             .is_none_or(|by| by.own.iter().any(|(_, own)| own == channel))
+    }
+
+    /// Of `channels`, those that the branch's policy lists, the ones that the
+    /// policy's move moves by the branch: those that it governs, and of the default
+    /// branch's none that a pattern makes, though its file writes one by hand too,
+    /// since such a channel takes its own branch's versions alone
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    pub(crate) fn moved_by_the_policy(&self, channels: PolicyChannels) -> Vec<DeclaredChannel> {
+        let PolicyChannels {
+            in_force, patterns, ..
+        } = channels;
+        let is_a_branchs = |c: &ChannelId| patterns.iter().any(|pattern| pattern.makes(c));
+        in_force
+            .into_iter()
+            .filter(|c| self.governs(&c.channel))
+            .filter(|c| !self.is_the_default() || !is_a_branchs(&c.channel))
+            .collect()
     }
 
     /// Refused, naming whose `channel` is, where the branch's policy does not

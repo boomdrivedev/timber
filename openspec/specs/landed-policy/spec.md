@@ -386,9 +386,10 @@ this branch the one.
 
 ### Requirement: A version moves the channels of its own branch alone
 
-On a publish, a version of the default branch SHALL move no channel for a bolt,
-and a bolt's version none for the default branch or another bolt, whatever a
-policy says of prereleases. A bolt's own channel SHALL take each version of
+The policy's move, on a publish, on reports or on requirements, SHALL by the
+default branch move no channel that a pattern makes, though its file writes one
+by hand, and by a bolt none of the default branch's or another bolt's, whatever
+a policy says of prereleases. A bolt's own channel SHALL take each version of
 that bolt, though its table does not name `prereleases`
 (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
@@ -401,6 +402,11 @@ that bolt, though its table does not name `prereleases`
 
 - **WHEN** `timber follow 0.3.0 --branch bolt/x` runs, and `bolt/x`'s policy has `alpha/x` move on a publish
 - **THEN** no channel moves
+
+#### Scenario: A bolt's channel that main's file writes
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]` with `promotes_from = "beta"`, and `timber follow` runs for `main`
+- **THEN** `alpha/x` is not moved and not answered, and each other channel moves as it would
 
 #### Scenario: A bolt's own channel
 
