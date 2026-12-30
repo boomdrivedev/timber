@@ -15,7 +15,11 @@
 //! timber read of the ledger, which its state folder keeps ([`LastHead`]), so
 //! a ledger that lost its end is refused.
 //! A read where the data folder holds no `ledger/host/stores/ledger_local/`
-//! answers no entry and makes none: only an append makes the store. A store's
+//! and no last head is kept answers no entry and makes none: only an append
+//! makes the store. Where a last head is kept, the ledger is gone, and each
+//! read and each append is refused, with no folder made, but for a
+//! `timber init --key`, which begins a new ledger once the old one's folder
+//! is away ([`LocalLedger::beginning`]). A store's
 //! head is refused where an account's `host.toml` is in flume's
 //! configuration folder, since the host's earliest attach froze its
 //! ledger (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
@@ -107,6 +111,7 @@ pub struct LocalLedger {
     at: SeamResult<Folders>,
     wait: Duration,
     holding: Holding,
+    begins: bool,
     accounts: Option<PathBuf>,
     opened: Arc<Mutex<Option<Opened>>>,
     appended: Arc<AtomicU64>,
@@ -145,6 +150,7 @@ impl LocalLedger {
             at,
             wait: WAIT,
             holding: Holding::Command,
+            begins: false,
             accounts: None,
             opened: Arc::default(),
             appended: Arc::default(),
@@ -156,6 +162,15 @@ impl LocalLedger {
     /// each read and each append alone.
     pub fn each_call(mut self) -> LocalLedger {
         self.holding = Holding::EachCall;
+        self
+    }
+
+    /// The same ledger for the one act that begins a new ledger in the place of
+    /// one that is gone, a `timber init` that names the owner's key: a store
+    /// that is not there is a new ledger's, whatever last head is kept, once
+    /// `ledger/host/` of the data folder is not there either.
+    pub fn beginning(mut self) -> LocalLedger {
+        self.begins = true;
         self
     }
 
@@ -251,6 +266,49 @@ impl LocalLedger {
         Ok(false)
     }
 
+    /// Whether the host has the store; unreadable where it has none and timber
+    /// kept a last head of it, since that ledger is gone, but where a new one
+    /// begins ([`LocalLedger::beginning`]). Every path to a store
+    /// that is not there comes by here, before it makes a folder.
+    fn there(&self) -> SeamResult<bool> {
+        if self.exists()? {
+            return Ok(true);
+        }
+        let begins = self.begins && self.is_away()?;
+        let judged = self.last_head(|last| {
+            let judged = if begins {
+                last.may_begin()
+            } else {
+                last.gone()
+            };
+            judged.map_err(|said| Self::not_on(&last, said))
+        })?;
+        match judged {
+            Ok(()) => Ok(false),
+            // Another process can make the store and keep its head between the
+            // two looks.
+            Err(_) if self.exists()? => Ok(true),
+            Err(gone) => Err(gone),
+        }
+    }
+
+    /// Whether nothing of the ledger's folder in the data folder is there;
+    /// unreadable where that cannot be looked at.
+    fn is_away(&self) -> SeamResult<bool> {
+        let at = self.at.as_ref().map_err(Clone::clone)?;
+        let folder = open::backed_up(&at.data);
+        folder.try_exists().map(|there| !there).map_err(|error| {
+            let what = format!("whether {} is there", folder.display());
+            Self::unreadable(&what, error.to_string())
+        })
+    }
+
+    /// Unreadable: the ledger does not go on from `last`, as `said` tells.
+    fn not_on(last: &LastHead, said: String) -> SeamError {
+        let what = format!("this computer's ledger of keys, {}", last.ledger.display());
+        Self::unreadable(&what, said)
+    }
+
     /// Unreadable: the store's folder is there and holds no entry, which is
     /// no host that never had a ledger.
     pub fn emptied(&self) -> SeamError {
@@ -274,7 +332,7 @@ impl LocalLedger {
     fn open(&self) -> SeamResult<Opened> {
         let what = format!("the store {STORE_ID}");
         let at = self.at.as_ref().map_err(Clone::clone)?;
-        let made = !self.exists()?;
+        let made = !self.there()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -348,12 +406,13 @@ impl LocalLedger {
     }
 
     /// `read` over the store, let go again where no operation held it before;
-    /// none where the host has no such store, which it does not make.
+    /// none where the host has no such store, which it does not make; unreadable
+    /// where that store is gone.
     fn once<T>(&self, read: impl FnOnce(&Opened) -> SeamResult<T>) -> SeamResult<Option<T>> {
         if let Some(opened) = self.opened().as_ref() {
             return read(opened).map(Some);
         }
-        if !self.exists()? {
+        if !self.there()? {
             return Ok(None);
         }
         read(&self.open()?).map(Some)
@@ -422,10 +481,7 @@ impl LocalLedger {
         }
         self.last_head(|last| {
             last.hold(&events, &head, &|| Self::taken(&events), &*self.say)
-                .map_err(|said| {
-                    let what = format!("this computer's ledger of keys, {}", last.ledger.display());
-                    Self::unreadable(&what, said)
-                })
+                .map_err(|said| Self::not_on(&last, said))
         })??;
         Ok(events)
     }
@@ -516,11 +572,11 @@ fn seconds(wait: Duration) -> String {
 
 impl Ledger for LocalLedger {
     /// Every entry the store holds; none where the data folder holds no
-    /// `ledger/host/stores/ledger_local/` and the store is not open, with no
-    /// folder made.
+    /// `ledger/host/stores/ledger_local/`, no last head of it is kept and the
+    /// store is not open, with no folder made.
     fn entries(&self) -> SeamResult<Vec<Entry>> {
         let held = self.opened().is_some();
-        if !held && !self.exists()? {
+        if !held && !self.there()? {
             return Ok(Vec::new());
         }
         self.with_store(|opened| self.read(opened))
@@ -531,7 +587,9 @@ impl Ledger for LocalLedger {
     /// head otherwise, and refused naming the event and why where the
     /// store's check of the event as the cloud speaks it refuses it, the
     /// store holding none of it. The ledger's head with the entry is kept as
-    /// its last before the append answers, where each entry passes its checks.
+    /// its last before the append answers, where each entry passes its checks;
+    /// a first entry says before that where it takes the place of a ledger
+    /// that is gone.
     /// A store's head is refused naming the account's `host.toml` where one is
     /// in flume's accounts folder, with the store not opened.
     fn append(&self, after: Option<&Head>, event: &KeyEvent) -> SeamResult<Entry> {
@@ -574,6 +632,9 @@ impl Ledger for LocalLedger {
                 let whole = entries.is_empty() || last.is_at(next - 1);
                 let a_head = !entries.is_empty() && matches!(event, KeyEvent::Head(_));
                 if whole && (a_head || Self::taken(&events)) {
+                    if entries.is_empty() {
+                        last.begun(&*self.say);
+                    }
                     last.keep(&events, &now, &*self.say);
                 }
             })?;

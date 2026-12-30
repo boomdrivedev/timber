@@ -42,7 +42,9 @@ Two other forms are run by hand, in the checkout that ran the checks.
 `timber push <revision>` writes the archive of each task that both the
 landing passed and that checkout's own run left, under its task hash, and
 answers every other absent, naming the checkout. `timber push --left`
-writes what the checkout's own run left, and asks no landing.
+writes what the checkout's own run left, and asks no landing. Where moon
+keeps outputs by digest and writes no archive, both pack the archive
+themselves from the files that moon keeps.
 
 timber needs a sluice that names the signed results in its landing
 commits: `git log -1` on the branch shows a line that starts with
