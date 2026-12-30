@@ -2546,10 +2546,12 @@ a new one: its proof lacks the move that you hold.
 | such a key, whose word you take | a policy file with [`vouches_for_landing`](#a-version-that-a-key-signed) | yes |
 
 `--signer` is for a channel that each publish moves, such as `beta`. Under it a move that a
-person made is refused, as on a `stable` that people promote, and so is a move that a channel
-made once another one's version met what it requires. Give a
-policy file that lists the channel's `promotes_from` and the person's key: the answer is then
-`not checked`, and names [each thing](#what-a-proof-cannot-show) that no file can show, with
+person made by another key than the one you give is refused, as on a `stable` that people
+promote. Where the signer that you give made a person's move itself, the answer is
+`not checked` and names `person`, since no file shows that its key is a person's. A move that
+a channel made once another one's version met what it requires is refused too. For such a
+channel, give a policy file that lists its `promotes_from` and the person's key: the answer is
+then `not checked`, and names [each thing](#what-a-proof-cannot-show) that no file can show, with
 the signatures and your file checked all the same. The check never says that a version is the
 newest.
 

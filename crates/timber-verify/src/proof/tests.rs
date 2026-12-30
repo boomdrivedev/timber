@@ -2058,3 +2058,51 @@ fn one_signer_takes_no_move_made_on_requirements() {
     let checked = case.checks_by(&case.proof(&one), &given).unwrap();
     refusal(&checked.last.answer);
 }
+
+/// What a reader who names the key of seed 7 alone is told, where that key
+/// signed the build record and a person took `beta` back with the key of
+/// `seed`.
+fn taken_back_with(seed: u8) -> Checked {
+    let (mut case, one) = vouched(by_a_file(VOUCHES), 7);
+    let first = case.world.records.moves[0].digest();
+    let two = case.world.accepted("1.1.0", 2);
+    let second = case.world.moved("beta", &two, Some((&first, &one)));
+    let mut back = case.world.promotion("beta", &one, Some((&second, &two)));
+    (back.asker, back.cause) = (Asker::Person, None);
+    case.world.moves(&back, &one.revision, "ada");
+    let unsigned = case.world.records.moves.pop().unwrap();
+    case.world.records.moves.push(with_p256(&unsigned, seed));
+    let bytes = pem(7);
+    let signer = OneSigner::Key {
+        file: "main.pem",
+        bytes: &bytes,
+    };
+    let given = trusting(&case, &signer).unwrap();
+    case.checks_by(&case.proof(&one), &given).unwrap()
+}
+
+#[test]
+fn one_signer_takes_no_persons_move_by_another_key() {
+    let checked = taken_back_with(8);
+    let why = refusal(&checked.last.answer);
+    assert!(
+        why.contains("no signer that the policy lists made it"),
+        "{why}"
+    );
+    assert_eq!(checked.last.signer, None);
+    assert!(!checked.holds);
+}
+
+/// The key is the one that the reader named, and no file shows it to be a
+/// person's.
+#[test]
+fn one_signer_leaves_a_persons_move_of_its_own_unchecked() {
+    let checked = taken_back_with(7);
+    unchecked(&checked.last.answer);
+    assert!(
+        kinds(&checked).contains(&UnshownKind::Person),
+        "{checked:?}"
+    );
+    assert_eq!(checked.last.person, Some(SignerId::new(ONE_SIGNER)));
+    assert!(!checked.holds);
+}
