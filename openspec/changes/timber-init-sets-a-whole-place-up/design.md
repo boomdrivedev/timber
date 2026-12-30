@@ -119,6 +119,7 @@ env = { CLOUDFLARE_ACCOUNT_ID = "{{account}}" }
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.session]
 open = [["cf", "auth", "create", "{{session}}", "--scopes", "account:read", "account_api_tokens:create", "workers-scripts.write"]]
 close = [["cf", "auth", "delete", "{{session}}"]]
+list = { run = [["cf", "auth", "list"]], id = "/name", name = "/name" }
 
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.accounts]
 run = [["cf", "accounts", "list", "--profile", "{{session}}"]]
@@ -154,7 +155,7 @@ run = [["cf", "workers", "scripts", "search"]]
 | `rights` | what the key must be allowed, in the provider's words |
 | `page` | the provider's page that makes the key, with its rights filled in |
 | `consent` | how the provider asks the person: `fingerprint` or `browser` |
-| `session` | timber's own sign-in with the provider: `open` and `close` |
+| `session` | timber's own sign-in with the provider: `open`, `close`, and `list`, the sessions that are there |
 | `accounts` | the accounts that the person has there |
 | `list` | the places that the account has |
 | `mark` | where the place says who made it |
@@ -302,10 +303,10 @@ while its run lives, so a second `timber init` waits for it and never closes a
 session in use. One lock covers the sessions of every provider. A setup closes
 what an earlier one left before anything else, with no terminal too.
 
-`cf auth delete` fails for a profile that does not exist. So where the record
-says that `open` never ended, the next run runs `close` and drops the
-record whatever it answers: there may be no session. Where `open` ended, a
-`close` that fails keeps the record, and the setup says so.
+`cf auth delete` fails for a profile that does not exist, and a run cut off
+while it closed its session leaves the record of one that is gone. So where
+`close` fails, timber reads the session's `list`, and drops the record where the
+name is not in it. Else the record stays, and the setup says so.
 
 ### 6. Values
 

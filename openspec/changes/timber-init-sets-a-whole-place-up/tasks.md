@@ -73,6 +73,7 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 Each is a commit of its own, with the test that shows it.
 
 - [x] 8.1 A session bears a name of its run's own, kept in its record and closed by it, so no profile of the person's is signed in over or ended. The stand-ins for `cf` sign in over a profile that is there, as the real one does. Check: `T --lib profiles::setup::making::tests::session_has_a_name_of_its_run_`
+- [x] 8.2 A definition's `session` has a `list`, and a session that is there no more is dropped with its record, so one that a cut-off run or a person ended blocks nothing. Check: `T --lib profiles::setup::making::tests::session_that_is_gone_already_`
 
 ## Workflow follow-up
 

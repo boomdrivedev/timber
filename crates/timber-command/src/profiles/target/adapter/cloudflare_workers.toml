@@ -133,6 +133,11 @@ open = [
 ]
 close = [["cf", "auth", "delete", "{{session}}"]]
 
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.session.list]
+run = [["cf", "auth", "list"]]
+id = "/name"
+name = "/name"
+
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.accounts]
 run = [["cf", "accounts", "list", "--profile", "{{session}}"]]
 id = "/id"

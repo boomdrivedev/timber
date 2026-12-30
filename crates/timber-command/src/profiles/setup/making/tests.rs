@@ -188,7 +188,7 @@ pub(crate) fn skyline() -> Definition {
         page = "https://keys.skyline.example/new?name={{key_name}}"
         consent = "browser"
         env = { SKYLINE_ACCOUNT = "{{account}}" }
-        session = { open = [["sky", "in", "{{session}}"]], close = [["sky", "out", "{{session}}"]] }
+        session = { open = [["sky", "in", "{{session}}"]], close = [["sky", "out", "{{session}}"]], list = { run = [["sky", "ins"]], id = "/name", name = "/name" } }
         accounts = { run = [["sky", "accounts", "--as", "{{session}}"]], id = "/id", name = "/name" }
         create = { run = [["sky", "keys", "make", "--as", "{{session}}", "{{key_name}}"]], value = "/value" }
         try = { run = [["sky", "sites"]] }
@@ -656,6 +656,11 @@ impl Sky {
                 ("in", false) => held.push(args[1].clone()),
                 ("out", true) => held.retain(|name| *name != args[1]),
                 ("out", false) => return Ran::exited(1, "", "no such profile"),
+                ("ins", _) => {
+                    let listed = held.iter().map(|name| serde_json::json!({ "name": name }));
+                    let listed: Vec<_> = listed.collect();
+                    return Ran::exited(0, serde_json::json!(listed).to_string(), "");
+                }
                 _ => {}
             }
             Ran::exited(0, "[]", "")
@@ -770,6 +775,22 @@ fn session_that_an_earlier_run_left_is_closed_by_the_next() {
     let left = sky.bench.under(&[], |programs| programs.close_left());
     assert!(left.is_empty());
     assert!(sky.bench.calls().is_empty() && !sky.bench.state().exists());
+}
+
+/// A run cut off while the program closed its session leaves the record of one
+/// that is gone, as a person does who deletes the profile.
+#[test]
+fn session_that_is_gone_already_is_dropped_and_another_can_be_opened() {
+    let sky = Sky::new();
+    sky.left(LEFT, true);
+    sky.profiles.borrow_mut().retain(|name| name != LEFT);
+    let skyline = skyline();
+    sky.bench.under(&[], |programs| {
+        assert_eq!(programs.close_left(), Vec::<String>::new());
+        assert_eq!(records(&sky.bench), []);
+        assert_eq!(programs.open(key(&skyline)), Ok(()));
+        assert_eq!(programs.close(), Vec::<String>::new());
+    });
 }
 
 /// One that does not close keeps its record, is named, and none is opened.

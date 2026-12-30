@@ -121,7 +121,8 @@ unreadable.
 provider's own app asks once for each terminal, so its runs have a terminal of
 their own. `browser` says that the provider asks on its page, so a `session`
 SHALL stand beside it. `session` SHALL hold `open` and `close`, each a
-list of runs. Another word, or `browser` with no `session`, SHALL make the
+list of runs, and `list`, the sessions that the program holds, read as
+`accounts` is. Another word, or `browser` with no `session`, SHALL make the
 definition unreadable.
 
 #### Scenario: A browser and no session

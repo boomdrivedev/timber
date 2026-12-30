@@ -176,6 +176,11 @@ and the next run SHALL close each one recorded before it opens any.
 - **WHEN** a run was killed while its session was open, and the setup runs again
 - **THEN** it closes that session first, also where nothing is missing
 
+#### Scenario: One that is gone
+
+- **WHEN** a record names a session that the provider's program no longer lists, and closing it fails
+- **THEN** the record is dropped, the setup says nothing of it, and another session can be opened
+
 #### Scenario: One that does not close
 
 - **WHEN** closing fails

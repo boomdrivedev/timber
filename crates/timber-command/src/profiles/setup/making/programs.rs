@@ -379,9 +379,9 @@ impl Programs {
         Ok(not)
     }
 
-    /// The session of `record` ended, and its record dropped. One whose
-    /// opening never ended may not be there, so nothing that its closing
-    /// answers keeps the record.
+    /// The session of `record` ended, and its record dropped. One that its
+    /// provider's program no longer lists is ended too: a run cut off as it
+    /// closed one, or a person, may have ended it before.
     fn end(&self, records: &Records, record: &Record) -> Result<(), String> {
         let of = self.shipped.iter().find_map(|definition| {
             if definition.name != record.adapter {
@@ -406,7 +406,14 @@ impl Programs {
                 "this timber knows no way to close it".to_string(),
             )),
         };
-        if let (Err((provider, said)), true) = (&closed, record.opened) {
+        let is_gone = || {
+            let (Some(of), Some(session)) = (of, session) else {
+                return false;
+            };
+            let there = self.items(of, &session.list, &known, None);
+            there.is_ok_and(|there| there.iter().all(|it| it.name != record.session))
+        };
+        if let (Err((provider, said)), true) = (&closed, record.opened && !is_gone()) {
             return Err(format!(
                 "timber's session {} with {provider} is still open: {said}; the next timber init closes it",
                 record.session
@@ -457,7 +464,8 @@ impl Maker for Programs {
             )));
         }
         // The program is had before the record, so one that cannot be leaves none.
-        for run in session.open.iter().chain(&session.close) {
+        let runs = session.open.iter().chain(&session.close);
+        for run in runs.chain(&session.list.run) {
             self.program(of.definition(), &run[0])?;
         }
         records.write(&record(false)).map_err(not)?;

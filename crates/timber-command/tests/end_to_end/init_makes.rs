@@ -131,6 +131,7 @@ printf 'cf %s\n' "$*" >> "$s/log"
 signed_in() { [ -e "$s/sessions/$1" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; }
 case "$*" in
   "auth create timber-init-"*" --scopes "*) [ -t 0 ] && echo timber > "$s/sessions/$3" ;;
+  "auth list") for p in "$s"/sessions/*; do jq -n --arg name "$(basename "$p")" '{$name}'; done | jq -s . ;;
   "auth delete timber-init-"*) rm "$s/sessions/$3" ;;
   "accounts list --profile timber-init-"*) signed_in "$4" && echo '[{"id":"@CLOUDFLARE@","name":"Acme"}]' ;;
   "accounts tokens create --profile timber-init-"*" --name "*"api.account.@CLOUDFLARE@"*)

@@ -116,6 +116,9 @@ pub enum Consent {
 pub struct Session {
     pub open: Vec<Run>,
     pub close: Vec<Run>,
+    /// The sessions that are there, by which one that does not close is known
+    /// to be gone.
+    pub list: Items,
 }
 
 /// Runs whose last prints a list, and where each item holds its id and its
@@ -570,10 +573,11 @@ impl<'a> At<'a> {
         let Some(at) = self.under("session")? else {
             return Ok(None);
         };
-        at.holds(&["open", "close"])?;
+        at.holds(&["open", "close", "list"])?;
         Ok(Some(Session {
             open: at.runs("open")?,
             close: at.runs("close")?,
+            list: at.required("list", at.items("list")?)?,
         }))
     }
 
@@ -750,7 +754,7 @@ mod tests {
         page = "https://keys.example.com/?name={{key_name}}"
         consent = "browser"
         env = { KEYS_ACCOUNT = "{{account}}" }
-        session = { open = [["keys", "in", "{{session}}"]], close = [["keys", "out", "{{session}}"]] }
+        session = { open = [["keys", "in", "{{session}}"]], close = [["keys", "out", "{{session}}"]], list = { run = [["keys", "ins"]], id = "/name", name = "/name" } }
         accounts = { run = [["keys", "accounts"]], id = "/id", name = "/name" }
         create = { run = [["keys", "make", "{{key_name}}"]], value = "/value" }
         try = { run = [["keys", "list"]] }
@@ -848,10 +852,15 @@ mod tests {
                 "browser",
             ],
         );
-        let session = "session = { open = [[\"keys\", \"in\", \"{{session}}\"]], close = [[\"keys\", \"out\", \"{{session}}\"]] }";
+        let session = "session = { open = [[\"keys\", \"in\", \"{{session}}\"]], close = [[\"keys\", \"out\", \"{{session}}\"]], list = { run = [[\"keys\", \"ins\"]], id = \"/name\", name = \"/name\" } }";
         refused(
             changed(session, ""),
             &["[adapters.vault.keys.TOKEN]", "session"],
+        );
+        let list = ", list = { run = [[\"keys\", \"ins\"]], id = \"/name\", name = \"/name\" }";
+        refused(
+            changed(list, ""),
+            &["[adapters.vault.keys.TOKEN.session]", "list"],
         );
         refused(
             changed("consent = \"browser\"", ""),
