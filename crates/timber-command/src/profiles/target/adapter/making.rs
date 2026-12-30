@@ -265,7 +265,7 @@ fn is_a_name(name: &str) -> bool {
 
 /// `text` with each `%` and two hex digits read as its byte; none where one
 /// is cut short or the bytes are no UTF-8.
-fn decoded(text: &str) -> Option<String> {
+pub(crate) fn decoded(text: &str) -> Option<String> {
     let mut bytes = Vec::new();
     let mut rest = text.bytes();
     while let Some(byte) = rest.next() {

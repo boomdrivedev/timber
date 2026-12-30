@@ -270,7 +270,7 @@ fn whole_place_is_made_in_one_run_and_the_second_makes_and_asks_nothing() {
     for words in [
         "repository/live lacks:",
         "the vault acme-repository-live, in 1Password, account acme.1password.com",
-        "CLOUDFLARE_KEY, a key of Cloudflare's: Workers Scripts Write, on one account",
+        "CLOUDFLARE_KEY, a key of Cloudflare's, into the vault",
         "a sign-in for GitHub, which reads that vault alone",
         "made the vault acme-repository-live",
         "made CLOUDFLARE_KEY for repository/live, in Cloudflare, account Acme",

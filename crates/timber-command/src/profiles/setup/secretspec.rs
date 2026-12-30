@@ -19,7 +19,8 @@ use secretspec::{
 use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source, FINGERPRINT_KEY};
 use zeroize::Zeroizing;
 
-use super::{unseen, Hidden, Keys, Lacks, PROFILE, PROJECT};
+use super::plain_file::PlainFile;
+use super::{as_shown, unseen, Hidden, Keys, Lacks, PROFILE, PROJECT};
 
 fn source() -> Source {
     Source::new(Seam::Host, "SecretSpec")
@@ -97,6 +98,10 @@ impl Keys for SecretSpec {
         secrets(address, of, [key_of(key.as_str(), of)])
             .and_then(|secrets| secrets.set(key.as_str(), SecretBytes::from_slice(value.secret())))
             .map_err(unreadable(format!("{key} of {of} into {address}")))
+    }
+
+    fn plain_file(&self, address: &str, key: &str) -> Option<PlainFile> {
+        PlainFile::of(address, key)
     }
 
     fn make_fingerprint_key(&self, address: &str, of: &str) -> SeamResult<()> {
@@ -197,7 +202,7 @@ pub fn ask_key(prompt: &dyn Prompt, key: &CredentialName, of: &str) -> SeamResul
 pub fn ask_sign_in(prompt: &dyn Prompt, name: &str, address: &str) -> SeamResult<Option<Hidden>> {
     ask_for(
         prompt,
-        &format!("the sign-in {name} of {address}"),
+        &format!("the sign-in {name} of {}", as_shown(address)),
         "give one that reads that place alone; it is not shown, and Esc leaves it missing",
     )
 }

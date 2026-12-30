@@ -192,7 +192,7 @@ fn ask_names_the_target_where_nothing_says_what_the_key_is() {
     let (shown, printed, needs) = lacking(world, true);
     assert_eq!(
         shown,
-        "CLOUDFLARE_API for site/live: the target fly needs it"
+        "CLOUDFLARE_API for site/live goes into vault://kv/site-live\nCLOUDFLARE_API for site/live: the target fly needs it"
     );
     assert!(!printed.contains("https://"), "{printed}");
     assert_eq!(needs[0]["target"], "fly");

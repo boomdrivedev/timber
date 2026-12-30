@@ -2636,7 +2636,9 @@ does this in order:
    [below](#a-new-place-in-1password), it does nothing more for that
    installation.
 2. It asks for each key that is missing, which is not shown, and stores it
-   in the place. Where the adapter's definition says so, the ask names what
+   in the place, whose whole address the ask names first. A `dotenv://` or
+   `file://` address keeps it in plain text, so the ask says that too, and a
+   file in a checkout that git tracks or does not ignore is refused. Where the adapter's definition says so, the ask names what
    the key must be allowed and the page that makes one, and the key is tried
    at its provider before it is stored.
 3. It makes the place's fingerprint key, `TIMBER_FINGERPRINT_KEY`, where
@@ -2675,6 +2677,7 @@ export const timberInitMakes = [
   "  the vault acme-api-live, in 1Password, account acme.1password.com",
   "  a sign-in for this computer, which reads that vault alone",
   "? make them? (y/N) y",
+  "FLY_API for api/live goes into onepassword+token://acme-api-live",
   "FLY_API for api/live: the repository's definition of fly says: a key of Fly.io's, which must be allowed: Deploy, on one app; make one on fly.io: https://fly.io/dashboard/personal/tokens",
   "? FLY_API for api/live: ********",
   "from the policy at main's landed head, 3f2a9c1…",

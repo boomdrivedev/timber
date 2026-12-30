@@ -12,6 +12,7 @@ use super::fakes::{
 use super::plan::By;
 use super::{code, document, text, SetUp};
 use crate::profiles::setup::making::session::Begun;
+use crate::profiles::setup::plain_file::PlainFile;
 use crate::render;
 
 const KEY: &str = "SKYLINE_KEY";
@@ -122,7 +123,7 @@ fn list_names_each_thing_with_its_provider_and_asks_once() {
         [
             "site/live lacks:",
             "  the strongbox acme-site-live, in Coffer, account acme.coffer.example",
-            "  SKYLINE_KEY, a key of Skyline's: Sites Write, on one account",
+            "  SKYLINE_KEY, a key of Skyline's, into the strongbox acme-site-live: Sites Write, on one account",
             "  a sign-in for this computer, which reads that strongbox alone",
         ]
     );
@@ -215,19 +216,133 @@ fn list_holds_no_key_of_a_definition_that_timber_did_not_write() {
     }
 }
 
+/// `site/live` over a place at `store`, which no definition takes and which
+/// holds nothing, its target's key one that timber can make.
+fn elsewhere(store: &str) -> World {
+    let address = store.replace("{installation}", "site-live");
+    nothing()
+        .naming(store, &[NAME])
+        .empty(&address)
+        .on_host("site/live", &address)
+        .giving(&[Some(VALUE)])
+}
+
+/// The repository chose the address, so a key that a yes made could land in a
+/// file of its own or at another's.
 #[test]
 fn list_is_none_at_an_address_that_no_definition_takes() {
-    let store = "vault://kv/{installation}";
-    let world = nothing().naming(store, &[NAME]);
-    world.targets.borrow_mut().clear();
+    let world = elsewhere("vault://their-host/kv/{installation}");
     let made = run(&world);
     let calls = world.take();
+    assert!(made_of(&calls).is_empty(), "{calls:?}");
+    assert_eq!(questions(&calls), ["SKYLINE_KEY for site/live:"]);
+    let shown = shown(&world);
     assert!(
-        !calls.iter().any(|call| call.starts_with("provider ")),
-        "{calls:?}"
+        shown.starts_with("SKYLINE_KEY for site/live goes into vault://their-host/kv/site-live\n"),
+        "{shown}"
     );
-    assert!(questions(&calls).is_empty());
-    assert_eq!(made.installations[0].missing, None);
+    for words in [
+        "Sites Write, on one account",
+        "https://keys.skyline.example/",
+    ] {
+        assert!(shown.contains(words), "{words}: {shown}");
+    }
+    assert_eq!(exit(&made), render::OK, "{}", printed(&made));
+}
+
+// Requirement: A key goes to no file that git could commit
+
+#[test]
+fn ask_for_a_key_that_a_file_will_hold_says_so() {
+    let world = elsewhere("dotenv://site/keys.env");
+    let file = PlainFile {
+        path: "site/keys.env".into(),
+        refused: None,
+    };
+    let mut files = world.plain_files.borrow_mut();
+    files.insert("dotenv://site/keys.env".into(), file);
+    drop(files);
+    let made = run(&world);
+    let shown = shown(&world);
+    assert!(
+        shown.starts_with("SKYLINE_KEY for site/live goes into dotenv://site/keys.env. It will stand in plain text in site/keys.env\n"),
+        "{shown}"
+    );
+    assert!(made_of(&world.take()).is_empty());
+    assert_eq!(exit(&made), render::OK, "{}", printed(&made));
+}
+
+#[test]
+fn ask_is_none_for_a_key_that_git_could_commit() {
+    for (lacks, attended) in [(&[KEY][..], true), (&[][..], false)] {
+        let world = elsewhere("dotenv://site/keys.env");
+        if lacks.is_empty() {
+            // Its fingerprint key alone is missing, which no person gives.
+            let mut held = world.held.borrow_mut();
+            let place = held.get_mut("dotenv://site/keys.env").unwrap();
+            place.insert(KEY.into(), VALUE.as_bytes().to_vec());
+        }
+        let file = PlainFile {
+            path: "site/keys.env".into(),
+            refused: Some("git tracks it".into()),
+        };
+        let mut files = world.plain_files.borrow_mut();
+        files.insert("dotenv://site/keys.env".into(), file);
+        drop(files);
+        let made = world.sets_up(site(), "local", attended);
+        let calls = world.take();
+        assert!(questions(&calls).is_empty(), "{calls:?}");
+        assert!(
+            calls.iter().all(|call| call.starts_with("read ")),
+            "{calls:?}"
+        );
+        let said = not(&made);
+        for words in ["site/keys.env", "git tracks it", "plain text"] {
+            assert!(said.contains(words), "{words}: {said}");
+        }
+        assert_eq!(exit(&made), render::REFUSED);
+    }
+}
+
+// Requirement: The setup lists what it will make and asks once
+
+#[test]
+fn list_says_whose_the_place_is_that_a_key_goes_into() {
+    let at = "into the strongbox acme-site-live, in Coffer, account acme.coffer.example";
+    for (words, whose) in [
+        (OURS, ""),
+        ("our keys", ", which timber did not make"),
+        (
+            "made by timber init for acme/blog",
+            ", which timber made for acme/blog",
+        ),
+        (
+            "made by timber init for \u{202e}",
+            ", which timber did not make",
+        ),
+    ] {
+        let world = standing(words, &[]).on_host("site/live", ADDRESS);
+        run(&world);
+        let line =
+            format!("  SKYLINE_KEY, a key of Skyline's, {at}{whose}: Sites Write, on one account");
+        let shown = shown(&world);
+        assert!(shown.lines().any(|it| it == line), "{line}: {shown}");
+        assert_eq!(stored(&world).unwrap(), MADE_KEY.as_bytes());
+    }
+}
+
+/// Where the place is not found, nobody can say whose it is.
+#[test]
+fn list_holds_no_key_for_a_place_that_was_not_looked_at() {
+    let world = standing(OURS, &[])
+        .on_host("site/live", ADDRESS)
+        .refusing("provider list of", "no answer")
+        .giving(&[Some(VALUE)]);
+    run(&world);
+    let calls = world.take();
+    assert!(made_of(&calls).is_empty(), "{calls:?}");
+    assert_eq!(questions(&calls), ["SKYLINE_KEY for site/live:"]);
+    assert!(shown(&world).contains("no answer"), "{}", shown(&world));
 }
 
 // Requirement: The person picks the account

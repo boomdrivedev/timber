@@ -90,8 +90,9 @@ empty answer.
 
 ### Requirement: An ask says what a key must be allowed and where it comes from
 
-Where the definition of an installation's target says it, the ask for a key
-SHALL name the key's provider, what the key must be allowed, and the page that
+The ask for a key SHALL first name the whole address of the place that it goes
+into. Where the definition of an installation's target says it, the ask SHALL
+name the key's provider, what the key must be allowed, and the page that
 makes one. Where a host's or the repository's definition says it, the ask SHALL begin with
 which of them does, whether it names a page or none. Where none says it, the ask
 SHALL name the target that needs the key. With no terminal, and with `--json`, the answer SHALL hold the same beside
@@ -111,6 +112,25 @@ the missing key.
 
 - **WHEN** `api/live` deploys by `[adapters.fly]` of the repository's, which names no `keys`, and lacks `FLY_KEY`
 - **THEN** the ask names `FLY_KEY`, `api/live` and `fly`, and no page
+
+### Requirement: A key goes to no file that git could commit
+
+Where the address keeps a key in a file as plain text, as `dotenv://` and
+`file://` do, the ask SHALL say so and name the file. Where that file lies in a
+checkout of git's, and git tracks it, does not ignore it or cannot say, the
+setup SHALL ask for no key, write none there, the fingerprint key among them,
+and refuse the installation naming the file and the reason. A link on the way
+SHALL be followed first.
+
+#### Scenario: A file that git ignores
+
+- **WHEN** the policy names `store = "dotenv://site/keys.env"`, git ignores that file, and `CLOUDFLARE_KEY` is missing
+- **THEN** the ask says `It will stand in plain text in site/keys.env`
+
+#### Scenario: A file that git tracks
+
+- **WHEN** the same file is tracked
+- **THEN** the setup asks for no key, writes nothing to it, says that git tracks it, and exits 1
 
 ### Requirement: A page is shown whole and never opened
 

@@ -20,6 +20,7 @@ use super::{set_up, SetUp, Systems};
 use crate::profiles::setup::making::session::Begun;
 use crate::profiles::setup::making::tests::{coffer, skyline};
 use crate::profiles::setup::making::{Cause, Item, Known, Maker, Not, Of};
+use crate::profiles::setup::plain_file::PlainFile;
 use crate::profiles::setup::secretspec::Prompt;
 use crate::profiles::setup::{
     Forge, Hidden, Holding, Keys, Lacks, Local, Pattern, Place, Rule, ADDRESS_VARIABLE,
@@ -102,6 +103,8 @@ pub struct World {
     /// Whether what that call does is done first, as a signal to timber leaves
     /// a provider's program to finish.
     pub cuts_after: Cell<bool>,
+    /// The file of each place that keeps its keys in plain text, by its address.
+    pub plain_files: RefCell<BTreeMap<String, PlainFile>>,
     /// The records of what a run began to make.
     pub begun: RefCell<BTreeMap<String, Begun>>,
 }
@@ -147,6 +150,7 @@ impl World {
             picked_before: RefCell::default(),
             cut: Cell::default(),
             cuts_after: Cell::default(),
+            plain_files: RefCell::default(),
             begun: RefCell::default(),
         }
         .naming(STORE, &[NAME])
@@ -513,6 +517,10 @@ impl Keys for World {
             .insert(key.to_string(), value.secret().to_vec());
         self.did();
         Ok(())
+    }
+
+    fn plain_file(&self, address: &str, _: &str) -> Option<PlainFile> {
+        self.plain_files.borrow().get(address).cloned()
     }
 
     fn make_fingerprint_key(&self, address: &str, of: &str) -> SeamResult<()> {

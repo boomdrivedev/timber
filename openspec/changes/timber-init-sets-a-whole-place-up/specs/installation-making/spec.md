@@ -13,7 +13,8 @@ has asked them.
 
 The setup SHALL make a place and its sign-in by timber's definition whose
 `stores` take the place's address, and a key by timber's definition of the
-adapter that the installation's target names. Where a host or the repository
+adapter that the installation's target names, for such a place alone: at any
+other address, a file's or another host's, it SHALL make no key. Where a host or the repository
 defines that adapter, or no definition of timber's makes the thing, the setup
 SHALL ask for it
 (`timbers-setup-makes-each-installations-github-environment`). <!-- boom: allow environment -->
@@ -22,6 +23,11 @@ SHALL ask for it
 
 - **WHEN** a new repository's `site/live` names `CLOUDFLARE_KEY`, no vault stands at its address, and the person agrees
 - **THEN** one run makes the vault, the key in it, the fingerprint key and a sign-in where `site/live` runs, keeps the address, and exits 0
+
+#### Scenario: A store that the repository chose
+
+- **WHEN** the policy names `store = "dotenv://site/keys.env"` and `site/live` deploys by timber's `cloudflare_workers`
+- **THEN** no key is made and none is listed, and the ask names `dotenv://site/keys.env` first
 
 #### Scenario: The repository's own adapter
 
@@ -32,7 +38,10 @@ SHALL ask for it
 
 Before it makes anything, the setup SHALL list each place, key and sign-in that
 it is about to make, by installation, each with its provider, its account where
-it is known and what it is allowed, and ask once whether to make them. A no, or
+it is known and what it is allowed, and ask once whether to make them. A key's
+line SHALL name the place that it goes into, with the place's account where it
+stands, and say whose it is where its mark is not of timber's for this
+repository. A no, or
 no answer, SHALL make none, and each SHALL be asked for as where no definition
 makes it.
 
@@ -40,6 +49,11 @@ makes it.
 
 - **WHEN** `site/live` lacks its vault, `CLOUDFLARE_KEY` and its sign-in
 - **THEN** the setup names all three with 1Password's account and `Workers Scripts Write`, asks once, and makes them on a yes
+
+#### Scenario: A vault that timber did not make
+
+- **WHEN** the vault `acme-site-live` stands, its description says nothing of timber, and `CLOUDFLARE_KEY` is missing
+- **THEN** the key's line names the vault and its account and says `which timber did not make`, before the question
 
 #### Scenario: A no
 

@@ -243,8 +243,8 @@ the app's yes, and it would end the person's own session.
 1. Close each session that an earlier run left (decision 5).
 2. For each installation, as today: check its names, read where it runs, and
    read its place through SecretSpec.
-3. Where the place cannot be read, or its sign-in is missing, and a definition
-   takes the address: in a terminal, pick the account and read `list` and
+3. Where a definition takes the address, and the place cannot be read or lacks
+   its sign-in or a key that can be made: in a terminal, pick the account and read `list` and
    `mark`. This is the first moment that 1Password asks. Nothing is written.
 4. List all that is missing and can be made, and ask once.
 5. Make each place. Then make each key that the provider can make, all of one
@@ -253,6 +253,12 @@ the app's yes, and it would end the person's own session.
    in the order that stands today.
 7. Say what was made.
 
+The repository chooses the address, so a key that timber makes goes only where a
+definition of timber's takes it, and its line names the place and whose it is. At
+any other address timber asks for the key, and the ask names the address first.
+A file is refused where git could take it into a commit: `git check-ignore` says
+no of a file that git tracks too, so one run of git's answers both.
+
 A run that finds all there never reaches step 3, so it starts no making
 program. An installation that shares a place shares what was made for it.
 
@@ -260,7 +266,7 @@ program. An installation that shares a place shares what was made for it.
 $ timber init
 site/live lacks:
   the vault acme-site-live, in 1Password, account acme.1password.com
-  CLOUDFLARE_KEY, a key of Cloudflare's: Workers Scripts Write, on one account
+  CLOUDFLARE_KEY, a key of Cloudflare's, into the vault acme-site-live: Workers Scripts Write, on one account
   a sign-in for this computer, which reads that vault alone
 make them? [y/N] y
 your browser opens Cloudflare: allow it there

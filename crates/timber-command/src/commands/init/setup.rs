@@ -56,7 +56,7 @@ use serde_json::{json, Value};
 use timber_core::{answer_json, setup, History, SetupAsk, SetupInstallation, SetupInstallations};
 use timber_seams::{
     sign_in_variable, AppliedBy, Branch, CredentialName, Installation, RepositoryName, Revision,
-    Seam, SeamError, SeamResult, Secrets, Source, Why,
+    Seam, SeamError, SeamResult, Secrets, Source, Why, FINGERPRINT_KEY,
 };
 use weir_resident::store::DriveId;
 
@@ -509,6 +509,9 @@ impl<'a> Setup<'a> {
             if self.is_unkept(address, &key) {
                 continue;
             }
+            if self.systems.prompt.is_some() {
+                self.writable(address, key.as_str())?;
+            }
             let asked = ("key", address.to_string(), key.to_string());
             let ask = |prompt: &dyn Prompt| self.pasted(prompt, installation, address, of, &key);
             let Some(value) = self.given(asked, ask)? else {
@@ -519,6 +522,7 @@ impl<'a> Setup<'a> {
             missing.retain(|lacks| *lacks != key);
         }
         if lacks.fingerprint_key {
+            self.writable(address, FINGERPRINT_KEY)?;
             keys.make_fingerprint_key(&opened, of)?;
             self.written(address);
         }

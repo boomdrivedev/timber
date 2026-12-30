@@ -16,12 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use timber_core::SetupInstallation;
 use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source, Why};
+use timber_verify::policy::is_shown;
 
 use super::{mark, Prompt, Read, Runs, Setup};
 use crate::profiles::setup::making::session::Begun;
 use crate::profiles::setup::making::{needs_account, Cause, Item, Known, Maker, Not, Of};
 use crate::profiles::setup::secretspec::ask_key;
-use crate::profiles::setup::{Hidden, Lacks};
+use crate::profiles::setup::{as_shown, Hidden, Lacks};
 use crate::profiles::target::adapter::definition::Definition;
 use crate::profiles::target::adapter::making::{
     encoded_in, taking, Consent, Key, Place, Taken, ACCOUNT, PLACE,
@@ -177,13 +178,47 @@ fn plain(name: &str) -> String {
 /// Whether the account holds the place.
 enum Stands {
     No,
-    /// It does, and this repository's mark is in it, or why no sign-in is made
-    /// for it.
-    Yes(Result<(), String>),
+    /// It does, and whose it is by its mark.
+    Yes(Whose),
     /// It holds several of the name.
     Several,
     /// It was not read, for this reason.
     Unread(String),
+}
+
+/// Who made a place that stands.
+#[derive(Debug, PartialEq, Eq)]
+enum Whose {
+    /// timber, for this repository.
+    Ours,
+    /// timber, for the repository of this name.
+    Anothers(String),
+    /// None that says it is timber.
+    NotTimbers,
+}
+
+impl Whose {
+    /// Why timber makes no sign-in to the `noun` `name`; none where it does.
+    fn why_no_sign_in(&self, noun: &str, name: &str) -> Option<String> {
+        match self {
+            Whose::Ours => None,
+            Whose::Anothers(other) => Some(format!(
+                "timber made the {noun} {name} for {other}, so it makes no sign-in to it here"
+            )),
+            Whose::NotTimbers => Some(format!(
+                "timber did not make the {noun} {name}, so it makes no sign-in to it"
+            )),
+        }
+    }
+
+    /// What the list says of a place that a key goes into.
+    fn beside_a_key(&self) -> String {
+        match self {
+            Whose::Ours => String::new(),
+            Whose::Anothers(other) => format!(", which timber made for {other}"),
+            Whose::NotTimbers => ", which timber did not make".into(),
+        }
+    }
 }
 
 /// What is known of the place at one address.
@@ -553,7 +588,7 @@ impl<'a> Setup<'a> {
                     known.insert(ACCOUNT.into(), found.id.clone());
                 }
                 account = found;
-                self.stands(of, place, &taken, &mut known)
+                self.stands(of, &taken, &mut known)
             })
             .unwrap_or_else(|not| Stands::Unread(not.said));
         let found = PlaceOf {
@@ -587,13 +622,7 @@ impl<'a> Setup<'a> {
         self.systems.makes.maker.keep_account(address, &account.id);
     }
 
-    fn stands(
-        &self,
-        of: Of<'_>,
-        place: &Place,
-        taken: &Taken,
-        known: &mut Known,
-    ) -> Result<Stands, Not> {
+    fn stands(&self, of: Of<'_>, taken: &Taken, known: &mut Known) -> Result<Stands, Not> {
         let maker = self.systems.makes.maker;
         let listed = maker.list(of, known)?;
         let named = |item: &&Item| item.name == taken.place || item.id == taken.place;
@@ -606,20 +635,15 @@ impl<'a> Setup<'a> {
         };
         known.insert("place_id".into(), one.id.clone());
         let said = maker.mark(of, known)?;
-        let (noun, name) = (&place.noun, &taken.place);
         let ours = known.get("mark").map(|mark| mark.to_lowercase());
         let said = said.trim();
         Ok(Stands::Yes(
             if ours.as_ref() == Some(&said.to_lowercase()) {
-                Ok(())
-            } else if let Some(other) = said.strip_prefix(MARK) {
-                Err(format!(
-                    "timber made the {noun} {name} for {other}, so it makes no sign-in to it here"
-                ))
+                Whose::Ours
+            } else if let Some(other) = said.strip_prefix(MARK).filter(|it| is_shown(it)) {
+                Whose::Anothers(other.to_string())
             } else {
-                Err(format!(
-                    "timber did not make the {noun} {name}, so it makes no sign-in to it"
-                ))
+                Whose::NotTimbers
             },
         ))
     }
@@ -672,15 +696,20 @@ impl<'a> Setup<'a> {
         let keys = installation.credentials.as_ref().ok()?.keys.clone();
         let of = mark(&installation.component, &installation.name);
         let at = self.at(installation, &keys, &of).ok()??;
-        let made_here = keys.iter().any(|key| self.makes_key(&of, key).is_some());
-        if !self.takes(at.address) && !made_here {
+        // A key that timber makes goes to no other place: an address that the
+        // repository chose may be a file, or another's.
+        if !self.takes(at.address) {
             return None;
         }
         let read = self.read(installation, Some(at), &of).ok()?;
         let signed = signed_in(&read, at, &installation.joined);
         let mut lacks = self.lacks(at.address, &of, &keys);
         let lacks_sign_in = signed.as_ref().is_some_and(|it| !it.missing.is_empty());
-        if self.takes(at.address) && (lacks.is_err() || lacks_sign_in) {
+        let lacks_a_key = lacks.as_ref().is_ok_and(|lacks| {
+            let mut keys = lacks.keys.iter();
+            keys.any(|key| self.makes_key(&of, key).is_some())
+        });
+        if lacks.is_err() || lacks_sign_in || lacks_a_key {
             self.look(at.address, installation);
             if lacks.is_err() || self.making.opened.borrow().contains_key(at.address) {
                 lacks = self.lacks(at.address, &of, &keys);
@@ -725,18 +754,25 @@ impl<'a> Setup<'a> {
                 }
                 Stands::No => {
                     let why = format!("the {noun} {name} is not among those {at}");
-                    self.because(&address, SIGN_IN, why);
+                    self.nothing_is_made_for(&address, &of, &keys, why);
                 }
                 Stands::Unread(why) => {
                     self.because(&address, PLACE, why.clone());
-                    self.because(&address, SIGN_IN, why.clone());
+                    self.nothing_is_made_for(&address, &of, &keys, why.clone());
                 }
-                Stands::Yes(Err(why)) => self.because(&address, SIGN_IN, why.clone()),
-                Stands::Yes(Ok(())) => {}
+                Stands::Yes(whose) => {
+                    if let Some(why) = whose.why_no_sign_in(noun, name) {
+                        self.because(&address, SIGN_IN, why);
+                    }
+                }
             }
         }
-        let ours =
-            makes_place || matches!(place, Some(p) if matches!(p.stands, Stands::Yes(Ok(()))));
+        let stands = |whose: fn(&Whose) -> bool| {
+            let is = |place: &PlaceOf<'_>| matches!(&place.stands, Stands::Yes(it) if whose(it));
+            makes_place || place.is_some_and(is)
+        };
+        let ours = stands(|whose| *whose == Whose::Ours);
+        let holds_keys = stands(|_| true);
         let gives = |name: &String| {
             place.is_some_and(|place| place.place.sign_in.values.contains_key(name))
         };
@@ -747,9 +783,9 @@ impl<'a> Setup<'a> {
                 && at.sign_in.iter().all(gives)
         });
         let missing = match &lacks {
-            Ok(lacks) => lacks.keys.clone(),
+            Ok(lacks) if holds_keys => lacks.keys.clone(),
             Err(_) if makes_place => keys,
-            Err(_) => Vec::new(),
+            _ => Vec::new(),
         };
         let mut first = |thing: String| held.insert((address.clone(), thing));
         let lacking = Lacking {
@@ -768,6 +804,17 @@ impl<'a> Setup<'a> {
         Some(lacking)
     }
 
+    /// Why neither a sign-in nor any of `keys` that timber could make for `of`
+    /// is made for the place at `address`.
+    fn nothing_is_made_for(&self, address: &str, of: &str, keys: &[CredentialName], why: String) {
+        for key in keys {
+            if self.makes_key(of, key).is_some() {
+                self.because(address, key.as_str(), why.clone());
+            }
+        }
+        self.because(address, SIGN_IN, why);
+    }
+
     fn because(&self, address: &str, thing: &str, why: String) {
         let thing = (address.to_string(), thing.to_string());
         self.making.why.borrow_mut().insert(thing, why);
@@ -777,16 +824,24 @@ impl<'a> Setup<'a> {
     fn listed(&self, it: &Lacking) -> Vec<String> {
         let places = self.making.places.borrow();
         let mut lines = Vec::new();
+        let mut into = String::new();
         if let Some(PlaceOf {
             place,
             taken,
             account,
+            stands,
             ..
         }) = places.get(&it.address)
         {
             let account = account.as_ref().map(|account| account.name.as_str());
             let at = at_provider(&place.provider, account);
             let (noun, name) = (&place.noun, &taken.place);
+            into = match stands {
+                Stands::Yes(whose) => {
+                    format!("into the {noun} {name}, {at}{}", whose.beside_a_key())
+                }
+                _ => format!("into the {noun} {name}"),
+            };
             if it.place {
                 lines.push(format!("  the {noun} {name}, {at}"));
             }
@@ -804,7 +859,10 @@ impl<'a> Setup<'a> {
             if let Some((_, made)) = self.makes_key(&it.of, key) {
                 let (provider, rights) = (&made.words.provider, &made.words.rights);
                 let before = lines.len() - usize::from(it.sign_in.is_some());
-                lines.insert(before, format!("  {key}, a key of {provider}'s: {rights}"));
+                lines.insert(
+                    before,
+                    format!("  {key}, a key of {provider}'s, {into}: {rights}"),
+                );
             }
         }
         if !lines.is_empty() {
@@ -824,7 +882,7 @@ impl<'a> Setup<'a> {
         let why = match self.systems.makes.maker.make_place(found.of, &found.known) {
             Ok(id) => {
                 found.known.insert("place_id".into(), id);
-                found.stands = Stands::Yes(Ok(()));
+                found.stands = Stands::Yes(Whose::Ours);
                 self.reaches(&it.address, found);
                 self.making.made.borrow_mut().push(Made {
                     what: PLACE,
@@ -987,6 +1045,19 @@ impl<'a> Setup<'a> {
         several && self.making.beside.borrow().contains_key(of)
     }
 
+    /// That a value under `key` can be written to the place at `address`;
+    /// refused, with the reason, before it is made or asked for.
+    pub(super) fn writable(&self, address: &str, key: &str) -> SeamResult<()> {
+        let file = self.systems.keys.plain_file(address, key);
+        let Some((path, why)) = file.and_then(|file| Some((file.path, file.refused?))) else {
+            return Ok(());
+        };
+        Err(refused(
+            "git",
+            format!("{key} is not written to {path}, where it would stand in plain text: {why}. Name in [secrets] a store that is no file, or a file that git ignores"),
+        ))
+    }
+
     /// The key that the person pastes for `key` of `of`, whose place is at
     /// `address`, once its provider took a first use of it; none where they
     /// cancel an ask.
@@ -998,6 +1069,11 @@ impl<'a> Setup<'a> {
         of: &str,
         key: &CredentialName,
     ) -> SeamResult<Option<Hidden>> {
+        let mut into = format!("{key} for {of} goes into {}", as_shown(address));
+        if let Some(file) = self.systems.keys.plain_file(address, key.as_str()) {
+            into.push_str(&format!(". It will stand in plain text in {}", file.path));
+        }
+        prompt.show(&into);
         let why = self.making.why.borrow();
         if let Some(why) = why.get(&(address.to_string(), key.to_string())) {
             prompt.show(why);
@@ -1112,7 +1188,7 @@ impl<'a> Setup<'a> {
     fn make_sign_in(&self, of: &str, address: &str, kept: Where) -> Option<SignInMade> {
         let places = self.making.places.borrow();
         let found = places.get(address)?;
-        if !matches!(found.stands, Stands::Yes(Ok(()))) {
+        if !matches!(found.stands, Stands::Yes(Whose::Ours)) {
             return None;
         }
         let mut known = found.known.clone();
