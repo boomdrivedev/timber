@@ -34,8 +34,8 @@ use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Given,
     Head, Installation, InstallationId, InstallationName, IntegrationName, IssueKey, Moved,
-    NamedSigner, NotesFrom, OnePlace, OutputSetting, Promotion, Required, RequiredClaim, Revision,
-    Running, Seam, SeamError, SeamResult, SignerId, Store, Target, TargetProfile, TargetTable,
+    NamedSigner, NotesFrom, OutputSetting, Promotion, Required, RequiredClaim, Revision, Running,
+    Seam, SeamError, SeamResult, SignerId, Store, Target, TargetPlace, TargetProfile, TargetTable,
     ToolTold, Verified, Version, Why,
 };
 
@@ -391,8 +391,8 @@ impl Target for Watched {
         Target::outputs(&self.inner, installation)
     }
 
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
-        self.inner.one_place(installation)
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
     }
 }
 

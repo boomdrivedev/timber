@@ -53,8 +53,8 @@ use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
     Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation,
-    InstallationName, OnePlace, OutputSetting, RepositoryName, Running, Seam, SeamError,
-    SeamResult, Source, Store, Target, TargetProfile, Verified, Why,
+    InstallationName, OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source,
+    Store, Target, TargetPlace, TargetProfile, Verified, Why,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -78,10 +78,10 @@ const NOTES: Words = Words {
     carries: "notes",
 };
 
-/// The one place that a definition of timber's own puts every channel of the
-/// installation, whose table it is handed read; none where each channel has its
-/// own ([`Target::one_place`]).
-pub type OnePlaceOf = fn(&Installation, &Table) -> Option<OnePlace>;
+/// The place where a definition of timber's own puts the installation, whose
+/// table it is handed read; none where no version overwrites another's
+/// ([`Target::place`]).
+pub type PlaceOf = fn(&Installation, &Table) -> Option<TargetPlace>;
 
 /// The target over a definition: the definition, the checkout every run
 /// runs in and its repository as the binding read it from its remote,
@@ -103,9 +103,9 @@ pub struct Adapter {
     /// Whether the definition is the repository's own, which reads its own
     /// settings, so its table is handed as written.
     repositorys: bool,
-    /// The one place of every channel, for a definition of timber's own; none
-    /// for a host's or a repository's, whose runs timber cannot judge.
-    one_place: Option<OnePlaceOf>,
+    /// Where a definition of timber's own puts an installation; none for a
+    /// host's or a repository's, whose runs timber cannot judge.
+    place: Option<PlaceOf>,
     /// What the last apply of each installation did not do, by the version
     /// that it applied, which that version's report holds.
     undone: RefCell<BTreeMap<InstallationName, (Digest, String)>>,
@@ -128,7 +128,7 @@ impl Adapter {
             reaching,
             source,
             repositorys: false,
-            one_place: None,
+            place: None,
             undone: RefCell::default(),
         }
     }
@@ -141,11 +141,11 @@ impl Adapter {
         self
     }
 
-    /// The adapter over a definition that timber ships, `one_place` telling
-    /// where it puts every channel.
-    pub fn shipped(self, one_place: OnePlaceOf) -> Adapter {
+    /// The adapter over a definition that timber ships, `place` telling where it
+    /// puts an installation.
+    pub fn shipped(self, place: PlaceOf) -> Adapter {
         Adapter {
-            one_place: Some(one_place),
+            place: Some(place),
             ..self
         }
     }
@@ -462,11 +462,9 @@ impl Target for Adapter {
 
     /// As timber's own definition says, once the table is read; none for a
     /// host's or a repository's, whose own runs say where a version goes.
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
         let table = Table::read(&self.definition, installation, &self.source)?;
-        Ok(self
-            .one_place
-            .and_then(|one_place| one_place(installation, &table)))
+        Ok(self.place.and_then(|place| place(installation, &table)))
     }
 
     /// The index the definition's read finds, or its code answers.

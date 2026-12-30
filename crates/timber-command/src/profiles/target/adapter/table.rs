@@ -50,11 +50,15 @@ impl fmt::Display for Named<'_> {
     }
 }
 
-/// Whether `installation`'s table names the channel in its setting `key`, as it
-/// is written.
-pub fn names_the_channel(installation: &Installation, key: &str) -> bool {
-    let written = installation.settings.get(key).and_then(Value::as_str);
-    written.is_some_and(|text| text.contains(&braced(CHANNEL)))
+/// The setting `key` of `installation`'s table as it is written, where it names
+/// the channel in either form.
+pub fn names_the_channel<'a>(installation: &'a Installation, key: &str) -> Option<&'a str> {
+    let written = installation.settings.get(key).and_then(Value::as_str)?;
+    let names = [CHANNEL, CHANNEL_SLUG].map(braced);
+    names
+        .iter()
+        .any(|name| written.contains(name))
+        .then_some(written)
 }
 
 /// The words every refusal of the table ends with: what the adapter

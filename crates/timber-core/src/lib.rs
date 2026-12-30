@@ -148,7 +148,9 @@ pub use publish::*;
 pub use publisher::Publisher;
 pub use push::*;
 pub use qualify::*;
-pub use reading::{reading, AskedFor, FoundTarget, ReadInstallation, Reading, Stated, Targets};
+pub use reading::{
+    reading, AskedFor, FoundTarget, ReadFor, ReadInstallation, Reading, Stated, Targets,
+};
 pub use record::*;
 pub use refused::*;
 pub use render::*;

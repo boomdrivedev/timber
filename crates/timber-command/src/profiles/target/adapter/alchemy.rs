@@ -13,9 +13,9 @@
 //! handed by value in the variable the installation names
 //! (timber-meets-each-system-through-an-adapter, timber-keeps-no-credential).
 
-use timber_seams::{Installation, OnePlace};
+use timber_seams::{Installation, TargetPlace};
 
-use super::table::{names_the_channel, Table};
+use super::table::Table;
 
 /// The adapter's name.
 pub const NAME: &str = "alchemy";
@@ -23,16 +23,18 @@ pub const NAME: &str = "alchemy";
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("alchemy.toml");
 
-/// The stage, by which a deploy finds what it replaces, but where the table
-/// names the channel in it.
-pub fn one_place(installation: &Installation, table: &Table) -> Option<OnePlace> {
-    (!names_the_channel(installation, "stage")).then(|| OnePlace {
-        place: format!(
-            "the stage {} of the stack {}",
-            table.string("stage"),
-            table.string("stack")
-        ),
+/// The stage of the stack, by which a deploy finds what it replaces. Alchemy
+/// takes no `/` in one, which the channel of each branch holds.
+pub fn place(_: &Installation, table: &Table) -> Option<TargetPlace> {
+    let stage = table.string("stage");
+    let not_taken = stage
+        .contains('/')
+        .then(|| format!("its stage fills to {stage}, and Alchemy takes no / in a stage"));
+    Some(TargetPlace {
+        place: format!("the stage {stage} of the stack {}", table.string("stack")),
         setting: Some("stage".into()),
+        holds_the_channel: true,
+        not_taken,
     })
 }
 

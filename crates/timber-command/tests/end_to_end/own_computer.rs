@@ -382,7 +382,8 @@ fn a_bolts_preview_never_goes_out_over_a_worker_of_one_name() {
     host.land("feat: the site");
     host.merged_into("bolt/x", "feat: of the bolt");
 
-    // Every deploy is a run of `bun`, which writes down what it is given.
+    // Every deploy is a run of `bun`, which writes down what it is given, and
+    // refuses a Worker's name that Wrangler refuses.
     let (programs, ran) = (
         host.scratch.path().join("bin"),
         host.scratch.path().join("ran"),
@@ -391,7 +392,13 @@ fn a_bolts_preview_never_goes_out_over_a_worker_of_one_name() {
     let bun = programs.join("bun");
     fs::write(
         &bun,
-        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", ran.display()),
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\nwhile [ $# -gt 0 ]; do\n\
+             if [ \"$1\" = --name ]; then case $2 in\n\
+             '' | -* | *[!a-z0-9_-]*) echo \"no Worker's name: $2\" >&2; exit 1 ;;\n\
+             esac; fi\nshift\ndone\n",
+            ran.display()
+        ),
     )
     .unwrap();
     let marked = Command::new("chmod").arg("+x").arg(&bun).status().unwrap();
@@ -407,14 +414,14 @@ fn a_bolts_preview_never_goes_out_over_a_worker_of_one_name() {
     for args in [&["--branch", "bolt/x"][..], &[]] {
         let (code, json) = apply(args);
         assert_eq!(code, Some(1), "{json}");
-        for named in ["/preview follows alpha/*", "Worker", "{{channel}}"] {
+        for named in ["/preview follows alpha/*", "Worker", "{{channel_slug}}"] {
             assert!(json.to_string().contains(named), "{named} is not in {json}");
         }
         assert!(!ran.exists(), "a deploy ran");
     }
 
     previews(&format!(
-        "target.workers = {{ name = \"site-{{{{channel}}}}\", path = \"{}/{{{{channel}}}}\" }}\n\n\
+        "target.workers = {{ name = \"site-{{{{channel_slug}}}}\", path = \"{}/{{{{channel}}}}\" }}\n\n\
          [adapters.workers]\n\
          apply = [[\"bun\", \"x\", \"wrangler\", \"deploy\", \"--name\", \"{{{{name}}}}\"], \
          [\"sh\", \"deploy.sh\", \"{{{{path}}}}\"]]\n\n\
@@ -427,7 +434,7 @@ fn a_bolts_preview_never_goes_out_over_a_worker_of_one_name() {
     let (code, json) = apply(&["--branch", "bolt/x"]);
     assert_eq!(code, Some(0), "{json}");
     let ran = fs::read_to_string(&ran).unwrap();
-    assert_eq!(ran, "x wrangler deploy --name site-alpha/x\n");
+    assert_eq!(ran, "x wrangler deploy --name site-alpha-x\n");
 }
 
 /// The one channel's answer of `timber follow`, which must be `beta`'s.

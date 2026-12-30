@@ -159,21 +159,33 @@ kept, which it does not read.
 - **WHEN** `[secrets]` names a `store` and `sign_in = []`
 - **THEN** nothing is refused for it
 
-### Requirement: timber check refuses a preview at a place that every channel shares
+### Requirement: timber check refuses a preview at a place that is not its own
 
-`timber check` SHALL refuse each installation that follows a channel pattern and
-whose target says that it puts every channel at one place, in the words that an
-apply of it gives, so that a merge says it before a deploy does.
+`timber check` SHALL refuse each preview that an apply would refuse for its
+place, in the apply's words: at one place for every channel, at one that its
+target's system does not take, or at another installation's. It SHALL judge a
+pattern by channels that the pattern would make, and by each channel of it that
+another installation follows.
 
 #### Scenario: A stage of one name
 
 - **WHEN** `preview` of `web` follows `alpha/*` with `target.alchemy = { stage = "preview" }`
-- **THEN** it refuses, naming `web/preview`, the stage `preview` and `write {{channel}} in its stage`, and exits 1
+- **THEN** it refuses, naming `web/preview`, the stage `preview` and `write {{channel_slug}} in its stage`, and exits 1
 
 #### Scenario: The channel in the stage
 
-- **WHEN** the same table says `stage = "preview-{{channel}}"`
+- **WHEN** the same table says `stage = "preview-{{channel_slug}}"`
 - **THEN** nothing is refused for it
+
+#### Scenario: A stage that holds a slash
+
+- **WHEN** the same table says `stage = "preview-{{channel}}"`
+- **THEN** it refuses, naming the stage `preview-alpha/x`, that Alchemy takes no `/` there, and `write {{channel_slug}} in its stage`
+
+#### Scenario: Another installation's Worker
+
+- **WHEN** `live` follows `beta` with `folder = "site"`, and `preview` follows `alpha/x` with `folder = "./site/"`, both through `cloudflare_workers`
+- **THEN** it refuses `preview`, naming `live` and the Worker
 
 ### Requirement: Each refusal of timber check is one the reader can act on
 

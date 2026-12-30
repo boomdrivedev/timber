@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Value};
 use timber_seams::{
     Adapters, AppliedBy, CredentialName, Digest, Given, Head, Installation, InstallationName,
-    OnePlace, OutputName, OutputSetting, Running, Seam, SeamError, SeamResult, Secret, Source,
-    Target, TargetProfile, Verified,
+    OutputName, OutputSetting, Running, Seam, SeamError, SeamResult, Secret, Source, Target,
+    TargetPlace, TargetProfile, Verified,
 };
 
 use crate::Fake;
@@ -56,7 +56,8 @@ pub struct TargetState {
     notes: BTreeMap<InstallationName, String>,
     taken: BTreeMap<InstallationName, Digest>,
     keeps_moves: bool,
-    one_place: Option<OnePlace>,
+    place: Option<TargetPlace>,
+    place_in: Option<String>,
     given_by: Vec<AppliedBy>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
@@ -89,7 +90,8 @@ impl FakeTarget {
                 notes: BTreeMap::new(),
                 taken: BTreeMap::new(),
                 keeps_moves: false,
-                one_place: None,
+                place: None,
+                place_in: None,
                 given_by: Vec::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
@@ -169,10 +171,19 @@ impl FakeTarget {
     /// From now the target puts every channel's version at `place`, and
     /// `setting` would give each channel a place of its own, where one is.
     pub fn puts_every_channel_at(&self, place: impl Into<String>, setting: Option<&str>) {
-        self.state().one_place = Some(OnePlace {
+        self.state().place = Some(TargetPlace {
             place: place.into(),
             setting: setting.map(str::to_string),
+            holds_the_channel: setting.is_some(),
+            not_taken: None,
         });
+    }
+
+    /// From now the target puts an installation at the place that its setting
+    /// `key` fills to, `{{channel}}` and `{{channel_slug}}` its channel, as an
+    /// adapter fills them.
+    pub fn puts_each_at_its(&self, key: impl Into<String>) {
+        self.state().place_in = Some(key.into());
     }
 
     /// An apply from now converges at `when`, an RFC 3339 time.
@@ -464,9 +475,23 @@ impl Target for FakeTarget {
         })
     }
 
-    /// The place that a test said it puts every channel at.
-    fn one_place(&self, _: &Installation) -> SeamResult<Option<OnePlace>> {
-        Ok(self.state().one_place.clone())
+    /// The place that a test said it puts every channel at, or that the setting
+    /// which a test named fills to.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        let state = self.state();
+        let Some(key) = &state.place_in else {
+            return Ok(state.place.clone());
+        };
+        let channel = &installation.channel.name;
+        let written = installation.settings.get(key).and_then(Value::as_str);
+        Ok(written.map(|written| TargetPlace {
+            place: written
+                .replace("{{channel}}", channel.as_str())
+                .replace("{{channel_slug}}", &channel.slug()),
+            setting: Some(key.clone()),
+            holds_the_channel: true,
+            not_taken: None,
+        }))
     }
 }
 

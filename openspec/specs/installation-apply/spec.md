@@ -88,10 +88,10 @@ own. Where there is none, it SHALL be absent, naming the pattern
 ### Requirement: Apply sends no preview to a place that every channel shares
 
 Where the default branch's policy has an installation follow a pattern, and its
-target says that it puts every channel at one place, apply SHALL be refused
-before a key is read or the target is asked what runs, naming the installation,
-the pattern, the place, and what gives each channel a place of its own
-(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+settings fill to one place for two channels of it, or to one that the target's
+system does not take, apply SHALL be refused before a key is read or the target
+is asked what runs, naming the installation, the pattern, the place, and what
+gives each channel its own (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
 #### Scenario: A Worker of one name
 
@@ -100,13 +100,37 @@ the pattern, the place, and what gives each channel a place of its own
 
 #### Scenario: The channel in the name
 
-- **WHEN** `preview` follows `alpha/*` through the repository's own definition, with `name = "site-{{channel}}"`, and is applied for `bolt/x`
-- **THEN** the version goes out, and the run is given `site-alpha/x`
+- **WHEN** `preview` follows `alpha/*` through the repository's own definition, with `name = "site-{{channel_slug}}"`, and is applied for `bolt/x`
+- **THEN** the version goes out, and the run is given `site-alpha-x`
 
 #### Scenario: Another installation
 
 - **WHEN** the policy also declares `live` on `beta`, and `live` is applied
 - **THEN** the preview's place stops nothing
+
+### Requirement: Apply sends no preview out over another installation
+
+A preview, an installation that follows a pattern or a channel that a pattern
+makes, SHALL be refused, before a key is read or the target is asked what runs,
+where its target puts it at the place of another installation of the policy,
+whichever branch it goes by. The places SHALL be compared as the settings fill to
+them, never as a setting or a channel is written, and the refusal SHALL name both
+and the place (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: One channel by its name
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]`, `preview` follows it, and `live` follows `beta`, both through `cloudflare_workers` with one folder
+- **THEN** `timber apply preview` is refused by `main` and by `bolt/x`, naming `preview`, `live` and the Worker, and no program is run
+
+#### Scenario: Two stages that fill to one
+
+- **WHEN** `live` names `stage = "alpha-x"`, `preview` names `stage = "{{channel_slug}}"`, and it is applied for `bolt/x`
+- **THEN** it is refused naming `live` and the stage `alpha-x`, and for `bolt/y` it goes out
+
+#### Scenario: A place that the target cannot tell
+
+- **WHEN** both go out through a definition of the repository's
+- **THEN** nothing is refused for their places, since timber cannot judge its runs
 
 ### Requirement: A preview's reports are read for its own channel
 

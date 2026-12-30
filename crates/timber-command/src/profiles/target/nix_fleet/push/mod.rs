@@ -65,9 +65,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use timber_seams::{
-    AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation, OnePlace,
-    OutputSetting, RepositoryName, Revision, Running, Seam, SeamError, SeamResult, Source, Store,
-    Stores, Target, Verified, Why,
+    AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
+    RepositoryName, Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
+    TargetPlace, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
@@ -343,11 +343,13 @@ impl Target for ClanPush {
     }
 
     /// The machine, which runs one closure.
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
         let table = Table::read(installation, &self.source)?;
-        Ok(Some(OnePlace {
+        Ok(Some(TargetPlace {
             place: format!("the machine {}", table.machine),
-            setting: None,
+            setting: Some("machine".into()),
+            holds_the_channel: false,
+            not_taken: None,
         }))
     }
 

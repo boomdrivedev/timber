@@ -1720,18 +1720,21 @@ slug is cut to make room and ends in a dash and the first 8 hex digits of the
 name's SHA-256: `alpha/Reads/its-store-of-every-version-that-landed` gives
 `alpha-reads-its-store-of-every-daa94992`.
 
-Where an adapter of timber's own puts every channel at one place, a bolt's
-version would go over another bolt's, or over what is live. timber refuses that
-preview: `timber check` before the merge, and `timber apply` before it reads a
-key or runs anything. An apply of any other installation goes on.
+A preview never goes out over another bolt's, nor over another installation of
+the policy. timber works out the place that the settings of each installation fill
+to, and compares them, whether the preview follows the pattern or one channel of
+it by name. It refuses a preview at a place that is not its own: `timber check`
+before the merge, and `timber apply` before it reads a key or runs anything. An
+apply of any other installation goes on.
 
 ```text
-site/preview follows alpha/*, and cloudflare_workers puts every channel at one place, the Worker that the Wrangler configuration in site names, where one bolt's version would overwrite what runs: cloudflare_workers has no setting that gives each channel a place of its own, so have site/preview follow one channel, or name an adapter whose setting for the place holds {{channel}}
+site/preview follows alpha/*, and cloudflare_workers puts every channel at one place, the Worker that the Wrangler configuration in site names, where one bolt's version would overwrite what runs: cloudflare_workers has no setting that gives each channel a place of its own, so name an adapter whose setting for the place holds {{channel_slug}}
+site/preview follows alpha/x, and alchemy puts it at the stage next of the stack site, where site/live is, which follows beta: a preview never goes out over another installation, so give site/preview a stage that no other installation has, with {{channel_slug}} in it
 ```
 
 | adapter | do two channels meet? |
 |---|---|
-| `alchemy` | yes, at the one stage, unless `stage` holds `{{channel}}` |
+| `alchemy` | yes, at the one stage, unless `stage` holds `{{channel_slug}}`; Alchemy takes no `/` in a stage, so `{{channel}}` there is refused |
 | `cloudflare_workers` | yes, at the Worker that the Wrangler configuration names |
 | `github_release` | yes, at the release marked latest, or at `v<major>` with `draft = true` |
 | `clan` | yes, at the machine |
@@ -1741,7 +1744,10 @@ site/preview follows alpha/*, and cloudflare_workers puts every channel at one p
 | your own, in the repository's policy or on a host | timber cannot know |
 
 timber cannot judge the runs of an adapter that you define, so it applies them,
-and whoever writes the definition answers for a place of its own for each bolt.
+and whoever writes the definition answers for a place of its own for each bolt,
+apart from every other installation. Nor does timber read a Wrangler
+configuration or an Alchemy program: two folders whose configurations name one
+Worker are one place, and timber takes them for two.
 
 - The branch's name becomes the channel's, and a run may hand that to a shell. So
   a pattern makes a channel of ASCII letters, digits, `.`, `_`, `-` and `/` alone.

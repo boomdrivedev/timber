@@ -2608,24 +2608,24 @@ its settings.
 - **WHEN** the `alchemy` target is asked of an installation
 - **THEN** it answers no setting
 
-### Requirement: A target says the one place where it puts every channel
+### Requirement: A target says the place where it puts an installation
 
-A target SHALL say, for an installation, the one place that its version goes to
-whatever channel it is of, and the setting that would hold the channel, where it
-has one. It SHALL say none where the settings give each channel its own place,
-where no version overwrites another's, and for a host's or a repository's
-definition, whose runs timber cannot judge. It SHALL read its settings alone and
-run nothing.
+A target SHALL say the place that an installation's version goes to for the
+channel that it is of, as its settings fill to it, the same words for the same
+place; the setting that says it, and whether that can hold the channel; and why
+its system takes no such place. It SHALL say none where no version overwrites
+another's, and for a host's or a repository's definition, whose runs timber
+cannot judge. It SHALL read its settings alone and run nothing.
 
 #### Scenario: Two channels that meet
 
-- **WHEN** timber's `cloudflare_workers`, `github_release`, `clan`, `dash0` or `jira_version` is asked, whatever its table holds
-- **THEN** it says the Worker, the release marked latest or the major version's tag, the machine, the dataset, or the project
+- **WHEN** timber's `cloudflare_workers`, `github_release`, `clan`, `dash0` or `jira_version` is asked for two channels
+- **THEN** it says for both the same Worker, release marked latest or tag of the major version, machine, dataset, or project
 
 #### Scenario: A stage
 
-- **WHEN** timber's `alchemy` is asked with `stage = "preview"`, and with `stage = "preview-{{channel}}"`
-- **THEN** it says the stage and the setting `stage`, and then none
+- **WHEN** timber's `alchemy` is asked for `alpha/x` with `stage = "preview-{{channel_slug}}"`, and with `stage = "preview-{{channel}}"`
+- **THEN** it says the stage `preview-alpha-x` and the setting `stage`, and then that Alchemy takes no `/` in a stage
 
 #### Scenario: Two channels that never meet
 

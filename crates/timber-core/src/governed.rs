@@ -37,6 +37,7 @@ pub struct Governed {
 #[derive(Clone, Debug)]
 struct ByDefault {
     landed: Landed,
+    patterns: Vec<ChannelPattern>,
     /// Each pattern that the branch moves, as the channel that an installation
     /// which follows it names, and the branch's own channel by it.
     own: Vec<(ChannelId, ChannelId)>,
@@ -68,6 +69,7 @@ impl Governed {
             let patterns = seams.policy.channels(landed.revision())?.patterns;
             Some(ByDefault {
                 own: own(&patterns, branch)?,
+                patterns,
                 installations: seams.policy.installations(landed.revision())?,
                 landed,
             })
@@ -157,21 +159,12 @@ impl Governed {
         }
     }
 
-    /// The pattern that the default branch's policy has the preview `name` of
-    /// `component` follow, for another branch than the default one; none where
-    /// it names the branch's own channel, and for the default branch, no channel
-    /// of which is a pattern's.
-    pub(crate) fn pattern_of(
-        &self,
-        component: &ComponentName,
-        name: &InstallationName,
-    ) -> Option<&ChannelId> {
-        let installations = &self.by_default.as_ref()?.installations;
-        let named = |it: &&DeclaredInstallation| {
-            it.name == *name && it.channel.component_name() == *component
-        };
-        let follows = &installations.iter().find(named)?.channel;
-        ChannelPattern::names(follows).then_some(follows)
+    /// The installations and the channel patterns that the default branch's policy
+    /// declares, for another branch than the default one, whose previews it
+    /// places; none for the default branch, whose own the act reads.
+    pub(crate) fn placed_among(&self) -> Option<(&[DeclaredInstallation], &[ChannelPattern])> {
+        let by = self.by_default.as_ref()?;
+        Some((&by.installations, &by.patterns))
     }
 
     /// The installations that the act may reach: every one that the policy at

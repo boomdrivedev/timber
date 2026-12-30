@@ -11,7 +11,7 @@
 //! folder, and is handed the installation's credential in `GH_TOKEN`
 //! alone (timber-keeps-no-credential).
 
-use timber_seams::{Installation, OnePlace};
+use timber_seams::{Installation, TargetPlace};
 
 use super::definition::Typed;
 use super::table::Table;
@@ -25,14 +25,16 @@ pub const DEFINITION: &str = include_str!("github_release.toml");
 /// What an apply moves to its version in the checkout's repository: the one
 /// release that GitHub marks latest, or, for a table that sets `draft = true`,
 /// the tag of the version's major.
-pub fn one_place(_: &Installation, table: &Table) -> Option<OnePlace> {
+pub fn place(_: &Installation, table: &Table) -> Option<TargetPlace> {
     let place = match table.settings.get("draft") {
         Some(Typed::Boolean(true)) => "the repository's tag v<major>",
         _ => "the release that GitHub marks latest",
     };
-    Some(OnePlace {
+    Some(TargetPlace {
         place: place.into(),
         setting: None,
+        holds_the_channel: false,
+        not_taken: None,
     })
 }
 

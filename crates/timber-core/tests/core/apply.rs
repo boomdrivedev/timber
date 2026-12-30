@@ -25,10 +25,10 @@ use timber_seams::{
     channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, BranchPattern,
     ChannelId, ChannelName, ChannelPattern, Claim, ClaimKind, ComponentName, CredentialName,
     DeclaredInstallation, Digest, DriveStore, Envelope, Given, Head, Installation,
-    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner, OnePlace,
-    Outcome, OutputName, OutputSetting, Proof, ProvenAt, Report, RepositoryName, Required,
-    RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult, Seams, Secrets, Signer,
-    SignerId, Source, Step, Store, Stores, Target, TargetProfile, TargetTable, ToolTold, Untold,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner, Outcome,
+    OutputName, OutputSetting, Proof, ProvenAt, Report, RepositoryName, Required, RequiredClaim,
+    Revision, Root, Running, Seam, SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Source,
+    Step, Store, Stores, Target, TargetPlace, TargetProfile, TargetTable, ToolTold, Untold,
     Verified, Version, Why,
 };
 
@@ -420,8 +420,8 @@ impl Target for ReadsItself {
         Target::outputs(&self.inner, installation)
     }
 
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
-        self.inner.one_place(installation)
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
     }
 }
 
@@ -476,8 +476,8 @@ impl Target for ReportsOther {
         Target::outputs(&self.inner, installation)
     }
 
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
-        self.inner.one_place(installation)
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
     }
 }
 
@@ -1096,8 +1096,8 @@ impl Target for PolicyLost {
         Target::outputs(&self.inner, installation)
     }
 
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
-        self.inner.one_place(installation)
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
     }
 }
 
@@ -3410,8 +3410,8 @@ impl Target for JudgedPolicyLost {
         Target::outputs(&self.inner, installation)
     }
 
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
-        self.inner.one_place(installation)
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
     }
 }
 
@@ -6218,6 +6218,37 @@ fn a_preview_by_one_channel_never_goes_out_over_another_installation() {
     }
     assert_eq!(ops(&bolt.it.target), [], "the target was asked");
     assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+}
+
+/// `cache` is at the very place that the preview's setting fills to for `bolt/x`,
+/// which no reader of the two settings as written would see. At a place of its
+/// own the preview goes out, by the pattern and by the one channel alike.
+#[test]
+fn a_preview_is_judged_by_the_place_that_its_settings_fill_to() {
+    for follows in ["alpha/*", "alpha/x"] {
+        let bolt = bolt();
+        let policy = &bolt.it.world.fakes.policy;
+        bolt.it.target.puts_each_at_its("at");
+        let live_at = |at: &str| {
+            let mut live = cache_on(stable(), Some("fake"));
+            live.target.as_mut().unwrap().settings = json!({ "at": at });
+            policy.declares_at(&bolt.it.world.head, live);
+        };
+        let previews = preview_on(follows, "fake", "site-{{channel_slug}}");
+        policy.declares_at(&bolt.it.world.head, previews);
+
+        live_at("site-alpha-x");
+        let Err(SeamError::Refused(not)) = bolt.applied(preview()) else {
+            panic!("{follows}: the preview went out over cache")
+        };
+        let said = not.said.unwrap();
+        let where_it_is = "puts it at site-alpha-x, where lib/cache is";
+        assert!(said.contains(where_it_is), "{said}");
+        assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+
+        live_at("site");
+        assert!(bolt.applied(preview()).unwrap().applied, "{follows}");
+    }
 }
 
 /// `main`'s policy names the previews, so one that the bolt's alone declares is

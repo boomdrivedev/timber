@@ -55,7 +55,9 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{answer_json, default_decides, reading, History, ReadInstallation, Targets};
+use timber_core::{
+    answer_json, default_decides, reading, History, ReadFor, ReadInstallation, Targets,
+};
 use timber_seams::{
     Branch, ComponentName, InstallationName, Required, RequiredClaim, Seam, SeamError, SeamResult,
     Source, TargetProfile, Tools, Why, WorkflowPolicy,
@@ -249,7 +251,10 @@ fn check(at: &Path, strict: bool) -> Checked {
         .into_iter()
         .for_each(|not| refused.push(Refusal::of_policy(not)));
     if let Some(policy) = &policy {
-        match reading(policy.stated.clone(), targets, None, &WORDS) {
+        // Patterns that cannot be read are refused below.
+        let patterns = policy.patterns.as_deref().unwrap_or_default();
+        let of = ReadFor::Check(patterns);
+        match reading(policy.stated.clone(), targets, of, &WORDS) {
             Ok(read) => {
                 installations = read
                     .installations
@@ -937,7 +942,7 @@ jobs:
         for named in [
             "web/preview follows alpha/*",
             "the Worker that the Wrangler configuration in site names",
-            "an adapter whose setting for the place holds {{channel}}",
+            "an adapter whose setting for the place holds {{channel_slug}}",
         ] {
             assert!(printed.contains(named), "{named} is not in {printed}");
         }
@@ -948,13 +953,68 @@ jobs:
         assert_eq!(code, render::REFUSED, "{printed}");
         for named in [
             "the stage preview of the stack web",
-            "write {{channel}} in its stage",
+            "write {{channel_slug}} in its stage",
         ] {
             assert!(printed.contains(named), "{named} is not in {printed}");
         }
-        let apart = "alchemy = { stage = \"preview-{{channel}}\" }";
+        // Alchemy takes no `/` in a stage, so the true name is no way on.
+        let slashed = "alchemy = { stage = \"preview-{{channel}}\" }";
+        let (code, printed) = preview("alpha/*", slashed).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for named in ["preview-alpha/x", "write {{channel_slug}} in its stage"] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        let apart = "alchemy = { stage = \"preview-{{channel_slug}}\" }";
         let (code, printed) = preview("alpha/*", apart).check();
         assert_eq!(code, render::OK, "{printed}");
+    }
+
+    /// `web`'s `live` follows `beta` with the target `live`, and `preview`
+    /// follows `follows`, one channel among them, with the target `previews`.
+    fn beside_live(live: &str, follows: &str, previews: &str) -> (i32, String) {
+        Scratch::of(&format!(
+            "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [channels.web.\"alpha/x\"]\nprereleases = true\n\n\
+             [installations.web.live]\nchannel = \"beta\"\ntarget.{live}\n\n\
+             [installations.web.preview]\nchannel = \"{follows}\"\ntarget.{previews}\n"
+        ))
+        .check()
+    }
+
+    /// The places are compared, never the way that a setting or a channel is
+    /// written.
+    #[test]
+    fn a_preview_where_another_installation_is_is_refused_however_it_is_written() {
+        let site = "cloudflare_workers = { folder = \"site\" }";
+        let same_site = "cloudflare_workers = { folder = \"./site/\" }";
+        let stage = |name: &str| format!("alchemy = {{ stage = \"{name}\" }}");
+        for (live, follows, previews) in [
+            (site.to_string(), "alpha/x", same_site.to_string()),
+            (stage("next"), "alpha/x", stage("next")),
+            (stage("alpha-x"), "alpha/x", stage("{{channel_slug}}")),
+            (stage("alpha-x"), "alpha/*", stage("{{channel_slug}}")),
+        ] {
+            let (code, printed) = beside_live(&live, follows, &previews);
+            assert_eq!(code, render::REFUSED, "{live} and {previews}: {printed}");
+            let of = format!("web/preview follows {follows}");
+            for named in [
+                of.as_str(),
+                "where web/live is, which follows beta",
+                "a preview never goes out over another installation",
+            ] {
+                assert!(printed.contains(named), "{named} is not in {printed}");
+            }
+        }
+        let other = "cloudflare_workers = { folder = \"previews\" }";
+        for (live, follows, previews) in [
+            (site.to_string(), "alpha/x", other.to_string()),
+            (stage("live"), "alpha/*", stage("p-{{channel_slug}}")),
+            // `beta` is no preview, so what it shares is its author's to say.
+            (site.to_string(), "beta", site.to_string()),
+        ] {
+            let (code, printed) = beside_live(&live, follows, &previews);
+            assert_eq!(code, render::OK, "{live} and {previews}: {printed}");
+        }
     }
 
     // Requirement: timber check passes no policy that would be refused in

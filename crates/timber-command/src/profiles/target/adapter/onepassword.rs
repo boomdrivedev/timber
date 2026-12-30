@@ -5,7 +5,7 @@
 //! `target` does (timbers-setup-makes-each-installations-github-environment, <!-- boom: allow environment -->
 //! timber-meets-each-system-through-an-adapter).
 
-use timber_seams::{Installation, OnePlace};
+use timber_seams::{Installation, TargetPlace};
 
 use super::table::Table;
 
@@ -16,7 +16,7 @@ pub const NAME: &str = "onepassword";
 pub const DEFINITION: &str = include_str!("onepassword.toml");
 
 /// None: it deploys nothing.
-pub fn one_place(_: &Installation, _: &Table) -> Option<OnePlace> {
+pub fn place(_: &Installation, _: &Table) -> Option<TargetPlace> {
     None
 }
 

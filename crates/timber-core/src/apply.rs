@@ -93,11 +93,12 @@ use std::collections::BTreeMap;
 use serde::{Serialize, Serializer};
 use timber_seams::moment;
 use timber_seams::{
-    Act, AppliedBy, Asker, Audience, Before, Branch, Cause, ChannelId, ChannelName, Component,
-    ComponentName, CredentialName, DeclaredChannel, Deploy, Digest, Envelope, Fingerprint, Given,
-    Held, Installation, InstallationId, InstallationName, InstallationReport, Manifest, Moved,
-    Record, Required, Revision, Running, Seam, SeamError, SeamResult, Seams, Secrets, SignerId,
-    Source, Step, Store, Target, TargetTable, UnknownKey, Verified, Version, Why,
+    Act, AppliedBy, Asker, Audience, Before, Branch, Cause, ChannelId, ChannelName, ChannelPattern,
+    Component, ComponentName, CredentialName, DeclaredChannel, DeclaredInstallation, Deploy,
+    Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationId, InstallationName,
+    InstallationReport, Manifest, Moved, Record, Required, Revision, Running, Seam, SeamError,
+    SeamResult, Seams, Secrets, SignerId, Source, Step, Store, Target, TargetTable, UnknownKey,
+    Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
@@ -109,15 +110,17 @@ use crate::issues;
 use crate::moves::Moves;
 use crate::names;
 use crate::output_settings::{self, Revisions};
+use crate::place::Placed;
 use crate::promotion::{head_move, held, listed, HeadMove};
+use crate::reading::others;
 use crate::release::{AsOf, NewestKnown};
 use crate::shown::{Agreed, ApplyShown, Checked, Yes};
 use crate::standing::Stands;
 use crate::telling::Told;
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
-    AskedFor, Governed, History, Landed, ReadInstallation, Refusing, Reported, Targets, BOUND,
-    LOCAL,
+    AskedFor, Governed, History, Landed, ReadFor, ReadInstallation, Refusing, Reported, Targets,
+    BOUND, LOCAL,
 };
 use crate::{place, proof, stored};
 
@@ -438,6 +441,45 @@ impl MovedBy<'_> {
     }
 }
 
+/// Refused where `asked`, the installation of the apply, is a preview that would
+/// go out over another ([`place::apart`]): among those that the default branch's
+/// policy declares, which `read` holds where the apply goes by that branch.
+fn apart(
+    seams: &Seams,
+    governed: &Governed,
+    at_head: &Landed,
+    asked: Placed<'_>,
+    read: &[ReadInstallation<'_>],
+) -> SeamResult<()> {
+    let own = &asked.declared.channel;
+    if let Some((declared, patterns)) = governed.placed_among() {
+        let is_asked = |it: &&DeclaredInstallation| {
+            it.name == asked.declared.name && it.channel.component == own.component
+        };
+        let Some(mains) = declared.iter().find(is_asked) else {
+            return Ok(());
+        };
+        let preview = Placed {
+            declared: mains,
+            ..asked
+        };
+        let others = others(
+            declared.iter().filter(|it| !is_asked(it)),
+            Targets::bound_in(seams),
+        )?;
+        let others: Vec<Placed<'_>> = others.iter().filter_map(Placed::of).collect();
+        return place::apart(&preview, Some(own), &others, patterns);
+    }
+    // Every channel that a pattern makes holds a `/`, and the pattern itself is
+    // no channel, so its apply finds no version.
+    if ChannelPattern::names(own) || !own.name.as_str().contains('/') {
+        return Ok(());
+    }
+    let patterns = seams.policy.channels(at_head.revision())?.patterns;
+    let others: Vec<Placed<'_>> = read.iter().filter_map(Placed::of).collect();
+    place::apart(&asked, Some(own), &others, &patterns)
+}
+
 /// The apply `ask` names, unrecorded, `refusing` naming what it learned.
 fn applying(
     seams: &Seams,
@@ -472,10 +514,10 @@ fn applying(
     // its first refusal the answer, before the installation is looked for
     // or anything else is asked. A target is asked the credentials its
     // settings name, which opens none, and nothing of what it runs.
-    let read = reading(
+    let mut read = reading(
         governed.stated(seams.policy.as_ref(), &at_head),
         Targets::bound_in(seams),
-        Some(AskedFor {
+        ReadFor::Apply(AskedFor {
             component: ask.component.as_ref(),
             installation: &ask.installation,
         }),
@@ -496,11 +538,12 @@ fn applying(
         handed,
     } = read
         .installations
-        .into_iter()
-        .find(|e| {
+        .iter()
+        .position(|e| {
             e.declared.name == ask.installation
                 && e.declared.channel.component_name() == component.name
         })
+        .map(|at| read.installations.remove(at))
         .ok_or_else(|| {
             SeamError::absent(
                 &policy(),
@@ -510,20 +553,16 @@ fn applying(
                 ),
             )
         })?;
-    // A preview that would go over another channel's, or over what is live, is
-    // refused before its channel is read, a key opened or anything run
-    // (each-bolt-moves-an-alpha-channel-of-its-own).
-    if let (Some(pattern), Some(found), Some(installation)) = (
-        governed.pattern_of(&component.name, &ask.installation),
-        &found,
-        &handed,
-    ) {
-        place::apart(
-            found.target(),
-            installation,
-            &declared_installation,
-            pattern,
-        )?;
+    // A preview that would go over another channel's, or over another
+    // installation, is refused before its channel is read, a key opened or
+    // anything run (each-bolt-moves-an-alpha-channel-of-its-own).
+    if let (Some(found), Some(handed)) = (&found, &handed) {
+        let asked = Placed {
+            declared: &declared_installation,
+            target: found.target(),
+            handed,
+        };
+        apart(seams, &governed, &at_head, asked, &read.installations)?;
     }
     let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found), Some(installation)) =

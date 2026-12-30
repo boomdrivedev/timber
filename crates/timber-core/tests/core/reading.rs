@@ -3,7 +3,7 @@
 //! following beta and stable.
 
 use serde_json::{json, Value};
-use timber_core::{reading, AskedFor, FoundTarget, Stated, Targets};
+use timber_core::{reading, AskedFor, FoundTarget, ReadFor, Stated, Targets};
 use timber_fakes::{
     AdaptersOp, FakeAdapters, FakePolicy, FakeTarget, Fault, PolicyOp, TargetOp, Times, CI_WORDS,
 };
@@ -99,6 +99,7 @@ impl Judging {
             component: Some(&web),
             installation,
         });
+        let asked = asked.map_or(ReadFor::Check(&[]), ReadFor::Apply);
         reading(Stated::at(&self.policy, &head()), targets, asked, &CI_WORDS).map(|read| {
             read.installations
                 .into_iter()
@@ -288,7 +289,7 @@ fn a_refusal_given_twice_is_answered_once() {
         adapters: &judging.adapters,
     };
     assert_eq!(
-        reading(stated, targets, None, &CI_WORDS).err(),
+        reading(stated, targets, ReadFor::Check(&[]), &CI_WORDS).err(),
         Some(vec![same])
     );
 }
@@ -444,7 +445,7 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
     let Ok(read) = reading(
         Stated::at(&judging.policy, &head()),
         targets,
-        None,
+        ReadFor::Check(&[]),
         &CI_WORDS,
     ) else {
         panic!("refused a policy that reads")

@@ -186,14 +186,23 @@ pub struct OutputSetting {
     pub names: Vec<OutputName>,
 }
 
-/// The one place that a target puts an installation's version, whatever channel
-/// it is of, as a refusal names it, such as `the stage preview of the stack
-/// web`; and the setting in which the channel's name would give each channel a
-/// place of its own, none where the target has no such setting.
+/// Where a target puts an installation's version for the channel that it is of.
+/// Two installations of one place overwrite each other, and so do two channels
+/// of one installation.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OnePlace {
+pub struct TargetPlace {
+    /// The place as the settings fill to it, as a refusal names it, such as `the
+    /// stage preview of the stack web`; the same words for the same place.
     pub place: String,
+    /// The setting that says the place; none where the target has no such
+    /// setting, or where another value of it can still say the same place.
     pub setting: Option<String>,
+    /// Whether that setting can hold the channel, which then gives each channel
+    /// a place of its own.
+    pub holds_the_channel: bool,
+    /// Why the target's system takes no such place, in words that follow `and`;
+    /// none where it takes it.
+    pub not_taken: Option<String>,
 }
 
 /// A target reads no setting but its own: a key of the installation's
@@ -299,15 +308,14 @@ pub trait Target {
     /// target's key.
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>>;
 
-    /// The one place that `installation`'s version goes to whatever channel it
-    /// is of, where two channels would overwrite each other
-    /// (each-bolt-moves-an-alpha-channel-of-its-own); none where its settings
-    /// give each channel a place of its own, where no version overwrites
-    /// another's, and where the target cannot know, as for the runs that a
-    /// repository or a host defines. It is read from the target's own settings
-    /// alone, runs nothing and opens no credential; where the settings cannot be
-    /// read it is unreadable naming the key, as desired is.
-    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>>;
+    /// The place that `installation`'s version goes to for the channel that it
+    /// follows, a branch's own and never a pattern
+    /// (each-bolt-moves-an-alpha-channel-of-its-own); none where no version
+    /// overwrites another's, and where the target cannot know, as for the runs
+    /// that a repository or a host defines. It is read from the target's own
+    /// settings alone, runs nothing and opens no credential; where the settings
+    /// cannot be read it is unreadable naming the key, as desired is.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>>;
 }
 
 /// The binding's one maker of targets from the repository's definitions
