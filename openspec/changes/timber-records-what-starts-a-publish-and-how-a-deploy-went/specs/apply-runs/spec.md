@@ -149,8 +149,7 @@ channel.
 A run whose begin counts SHALL record one end: `converged` with the index, or
 `refused`, `unreadable` or `absent` with the source and its words, verbatim
 (`absent-refused-and-unreadable-are-three-answers`). An error of a check, a key,
-the target or the report SHALL each be such an end. The end SHALL hold no key's
-value.
+the target or the report SHALL each be such an end.
 
 #### Scenario: A key that cannot be read
 
@@ -171,6 +170,18 @@ value.
 
 - **WHEN** the target converged, the report is recorded, and the registry refuses to hold it beside the index
 - **THEN** the end is `converged`, and the answer gives the registry's words for the report
+
+### Requirement: An end holds no key
+
+The end SHALL hold no key's value. Once the target is handed a key, an answer of
+the target SHALL be recorded with how its program ended and none of the program's
+words, which stay in the run's output
+(`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A target's program that repeats its key
+
+- **WHEN** the program of `live`'s target is handed a key, writes it to its output and exits 3
+- **THEN** the store's end `unreadable` holds no key and names exit code 3, and the run's own answer gives the program's words
 
 ### Requirement: An apply that never had a start records no run
 

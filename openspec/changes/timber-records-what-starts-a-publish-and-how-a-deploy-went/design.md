@@ -121,6 +121,11 @@ The rules that bind the design:
 15. **An installation that runs its version signs nothing.** The apply attaches the
     report that the store holds and tells a target that keeps the version's moves.
     A target that can't be read is the answer, and it is no run.
+16. **An end holds no word of a program that was handed a key.** The store and the
+    status show an end, and a program can write its key to its output in any form,
+    so the end names how the program ended. Its words stay in the run's output.
+    - Not taken: the key's value cut out of the words, which misses each other form
+      of it, such as its base64.
 
 ## Risks / Trade-offs
 
