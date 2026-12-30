@@ -303,6 +303,8 @@ let
 
 in
 {
+  imports = [ "${inputs.boomdrive}/nix/devenv/structure.nix" ];
+
   # The system tools are this file's. The application tools are .prototools',
   # which timber:proto:install installs.
   packages = [
