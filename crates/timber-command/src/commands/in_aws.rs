@@ -7,14 +7,15 @@
 //! an-apply-runs-wherever-the-operator-binds-it).
 //!
 //! A command asks it before anything is signed, recorded or asked of a store,
-//! a target or a person. An apply is judged at the branch's landed head, whose
-//! policy it applies. A publish is judged at the branch's newest landing, as
-//! the landing answers it, since the checkout's own branch can be behind it,
-//! ahead of it or not there ([`at_newest`]). The core reads nothing of a binding
+//! a target or a person. Each is judged at the branch's newest landing, since the
+//! checkout's own branch can be behind it: an apply as the core's apply reads
+//! it, whose policy it applies ([`newest_landed`]), and a publish as the landing
+//! answers it, also where the checkout's branch is ahead of it or not there
+//! ([`at_newest`]). The core reads nothing of a binding
 //! (the-core-starts-nothing-after-an-offer-or-a-landing). A policy that can't
 //! be read here is left to the act itself, whose answer it is.
 
-use timber_core::{History, Landed};
+use timber_core::{release::newest_landed, History, Landed};
 use timber_seams::{
     AppliedBy, Branch, ComponentName, DeclaredInstallation, InstallationName, ReleaseBinding,
     Revision, Seam, SeamError, SeamResult, Source, StartedBy, Why, BOUND,
@@ -110,17 +111,16 @@ fn at_newest(
     })
 }
 
-/// The landed head of `branch` and what starts a publish there; none where
-/// either can't be read.
+/// The landed head of `branch`, its newest landing, and what starts a publish
+/// there; none where either can't be read.
 fn at_head(
     binding: &Binding,
     history: &History,
     branch: &Branch,
 ) -> Option<(Revision, ReleaseBinding)> {
-    let head = history.head(branch).ok()?;
-    let landed = Landed::check(binding.seams.landing.as_ref(), branch, &head).ok()?;
+    let landed = newest_landed(&binding.seams, history, branch).ok()?;
     let release = binding.seams.policy.release(landed.revision()).ok()?;
-    Some((head, release))
+    Some((landed.revision().clone(), release))
 }
 
 /// The one refusal of both: `table`, which names the build, its project, and

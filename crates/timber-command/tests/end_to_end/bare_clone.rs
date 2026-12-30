@@ -1,4 +1,4 @@
-//! A publish as a runner of the drive starts it: in a worktree
+//! A publish and an apply as a runner of the drive starts them: in a worktree
 //! of a bare clone, which git gives no `branch.main.remote`, and beside a
 //! second such clone. The remote is the one that the bindings file's
 //! `[landing]` names, so a version that one clone made is there for the other.
@@ -154,4 +154,53 @@ fn bare_clone_with_no_remote_named_anywhere_publishes_nothing_and_says_what_to_w
     }
     assert!(tags(&host).is_empty());
     assert_eq!(runner.clone.git(&["tag", "--list"]).trim(), "");
+}
+
+// Requirement: Apply finds the installation at the landed head
+
+/// Another clone's landing declares `preview` and its publish moves `beta`:
+/// the first clone, whose own `main` holds neither, applies it.
+#[test]
+fn bare_clone_applies_what_another_clone_landed_since() {
+    let host = computer();
+    let first = Runner::of(&host, "first");
+    first.publishes();
+
+    let policy = host.scratch.repo.path.join(".config/timber.toml");
+    let before = fs::read_to_string(&policy).unwrap();
+    let folder = host.scratch.path().join("preview");
+    let preview = format!(
+        "{before}\n[installations.preview]\nchannel = \"beta\"\n\n\
+         [installations.preview.target.folder]\npath = \"{}\"\n",
+        folder.display()
+    );
+    fs::write(&policy, preview).unwrap();
+    host.scratch.repo.write("web/more.txt", "more");
+    let landed = host.land("feat: the site grows");
+    let (version, index) = Runner::of(&host, "second").publishes();
+    assert_eq!(version, "0.2.0");
+
+    assert_ne!(first.clone.git(&["rev-parse", "main"]), landed);
+    let (code, json) = first.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["value"]["version"], version.as_str(), "{json}");
+    assert_eq!(json["value"]["applied"], true, "{json}");
+    let state = fs::read_to_string(folder.with_extension("state")).unwrap();
+    assert_eq!(state.lines().next(), Some(index.as_str()));
+}
+
+/// Whether another clone landed since is not known, so nothing is applied.
+#[test]
+fn bare_clone_whose_remote_does_not_answer_applies_nothing() {
+    let host = computer();
+    let runner = Runner::of(&host, "runner");
+    runner.publishes();
+    let remote = &host.scratch.remote;
+    fs::rename(remote, remote.with_extension("away")).unwrap();
+
+    let (code, json) = runner.timber(&["apply", "production"]);
+    assert_eq!(code, Some(3), "{json}");
+    assert_eq!(json["error"]["kind"], "unreadable", "{json}");
+    assert!(json["error"].to_string().contains("landing"), "{json}");
+    assert!(!host.folder.exists(), "the site was put in place");
 }

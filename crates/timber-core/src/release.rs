@@ -157,20 +157,38 @@ impl Serialize for Released {
     }
 }
 
-/// What follows from a landing that answers as last fetched.
-const NEWER_MAY_HAVE_LANDED: &str =
-    ": a newer one may have landed, whose policy is not known here, \
-     so nothing is published or moved until the landing's remote answers";
+/// The words of an act that needs a branch's newest landing, where that landing
+/// can't be known.
+struct Stops {
+    /// What is not done until the landing's remote answers.
+    nothing: &'static str,
+    /// The act to start again.
+    again: &'static str,
+}
+
+const PUBLISH: Stops = Stops {
+    nothing: "nothing is published or moved",
+    again: "the publish",
+};
+
+const APPLY: Stops = Stops {
+    nothing: "nothing is applied",
+    again: "the apply",
+};
 
 /// The commit that `branch`'s newest landing landed; absent, naming the
 /// branch, where the landing has none, and unreadable in the landing's words
 /// where it answers as last fetched, since a newer one may have landed.
-fn newest(landing: &dyn Landing, branch: &Branch) -> SeamResult<Revision> {
+fn newest(landing: &dyn Landing, branch: &Branch, stops: &Stops) -> SeamResult<Revision> {
     let answer = landing.newest()?;
     let what = || format!("the newest landing of {branch}");
     from_the_source(&answer.read, what).map_err(|not| match not {
         SeamError::Unreadable(mut unread) => {
-            unread.what.push_str(NEWER_MAY_HAVE_LANDED);
+            unread.what.push_str(&format!(
+                ": a newer one may have landed, whose policy is not known here, so {} until the \
+                 landing's remote answers",
+                stops.nothing
+            ));
             SeamError::Unreadable(unread)
         }
         other => other,
@@ -181,6 +199,31 @@ fn newest(landing: &dyn Landing, branch: &Branch) -> SeamResult<Revision> {
         .find(|landing| landing.branch == *branch)
         .map(|landing| landing.revision)
         .ok_or_else(|| SeamError::absent(&Source::new(Seam::Landing, BOUND), what()))
+}
+
+/// The newest landing of `branch`, as an apply reads it: asked of the landing's
+/// source, since the checkout's own branch can be behind what another clone
+/// landed, and brought into the checkout where it is not held yet. The
+/// checkout's own head must have landed too, and the newest landing hold it.
+///
+/// Unreadable in the landing's words where it answers as last fetched, and
+/// refused where the newest landing lacks the checkout's own, since which policy
+/// is the newest is then not known
+/// (the-policy-is-read-from-a-landed-revision).
+pub fn newest_landed(seams: &Seams, history: &History, branch: &Branch) -> SeamResult<Landed> {
+    let landing = seams.landing.as_ref();
+    // Read before the landing is asked, so the newest landing holds it.
+    let head = history.head(branch)?;
+    let own = Landed::check(landing, branch, &head)?;
+    let newest = newest(landing, branch, &APPLY)?;
+    if head == newest {
+        return Ok(own);
+    }
+    let landed = Landed::check(landing, branch, &newest)?;
+    if history.reaches(&newest, &head)? {
+        return Ok(landed);
+    }
+    Err(not_held(branch, &head, &newest, &APPLY))
 }
 
 /// The newest landing of `ask`'s branch published, and then the policy's
@@ -216,7 +259,7 @@ fn published(
     caller: &dyn Caller,
 ) -> SeamResult<(Landed, Publish)> {
     let head = history.head(&ask.branch);
-    let revision = newest(seams.landing.as_ref(), &ask.branch)?;
+    let revision = newest(seams.landing.as_ref(), &ask.branch, &PUBLISH)?;
     let head = head?;
     let refusing = |revision: &Revision| Refusing {
         branch: Some(ask.branch.clone()),
@@ -233,7 +276,7 @@ fn published(
         // The check brings a landing that the checkout does not hold yet.
         landed = check(&revision)?;
         if !history.reaches(&revision, &head)? {
-            let not = not_held(&ask.branch, &head, &revision);
+            let not = not_held(&ask.branch, &head, &revision, &PUBLISH);
             return recorded(seams, Err(not), refusing(&head));
         }
     }
@@ -245,14 +288,15 @@ fn published(
 /// The refusal of a checkout whose `branch` landed `head`, which `newest`, the
 /// newest landing as the landing answers it, does not hold: which of the two
 /// policies is the newer is not known.
-fn not_held(branch: &Branch, head: &Revision, newest: &Revision) -> SeamError {
+fn not_held(branch: &Branch, head: &Revision, newest: &Revision, stops: &Stops) -> SeamError {
     SeamError::refused(
         &Source::new(Seam::Landing, BOUND),
         Why::Said,
         Some(format!(
             "the checkout's {branch} is at {head}, which {newest}, the newest landing of \
              {branch}, does not hold, so which policy is the newest is not known: bring the \
-             checkout's {branch} to the landing's, and start the publish again"
+             checkout's {branch} to the landing's, and start {} again",
+            stops.again
         )),
     )
 }

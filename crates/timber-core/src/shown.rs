@@ -16,6 +16,7 @@ use timber_verify::run::Run;
 use crate::check::{self, Gathered, Subject};
 use crate::names;
 use crate::promotion::{head_move, held};
+use crate::release::newest_landed;
 use crate::{is_of_notes, newest, reporters, tell, History, Landed, Newest, Provenance, LOCAL};
 
 /// One apply as a person is shown it before it is made.
@@ -150,7 +151,8 @@ impl Checked<'_, '_> {
     /// Whether the branch, the channel or what the installation runs moved
     /// since `agreed` was read, so what was shown may stand no more.
     pub(crate) fn moved(&self, agreed: &Agreed) -> SeamResult<bool> {
-        if self.history.head(self.branch)? != *self.at_head.revision() {
+        let landed = newest_landed(self.seams, self.history, self.branch)?;
+        if landed.revision() != self.at_head.revision() {
             return Ok(true);
         }
         let chain = held(self.seams.drive_store.as_ref(), self.channel)?;

@@ -200,6 +200,7 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
     world.fakes.stores.bind(name, world.fakes.store.clone());
     let recorded = timber_seams::Source::new(Seam::Store, name);
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
             &world.start,
@@ -523,6 +524,59 @@ fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renam
 }
 
 // Requirement: Apply finds the installation at the landed head
+
+/// One landing more, made by another clone: the checkout's own `main` stays
+/// where it was.
+fn landed_elsewhere(world: &World) -> Revision {
+    let newest = world.next("chore: another clone");
+    world
+        .repo
+        .update_ref("refs/heads/main", world.head.as_str());
+    newest
+}
+
+#[test]
+fn an_apply_behind_another_clones_landing_reads_the_policy_there() {
+    // The newest landing declares no `cache`, which the checkout's own does.
+    let Applying { world, target, .. } = applying();
+    let newest = landed_elsewhere(&world);
+    let a = absent(applied(&world));
+    assert!(a.what.contains(newest.as_str()), "{}", a.what);
+    assert_eq!(ops(&target), [], "the target was asked");
+
+    let policy = &world.fakes.policy;
+    policy.declares_at(&newest, cache_on(stable(), Some("fake")));
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(world.repo.head(), world.head, "the checkout was moved");
+}
+
+/// Another clone lands while the person answers: the yes puts nothing live by
+/// the policy that it was shown.
+#[test]
+fn an_apply_whose_branch_another_clone_landed_on_before_the_yes_reads_it_again() {
+    let Applying { world, target, .. } = applying();
+    let (answer, times) = asked_of(&world, |_, _| {
+        landed_elsewhere(&world);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Absent(_)) = answer else {
+        panic!("the apply answered {answer:?}, not absent")
+    };
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+}
+
+#[test]
+fn an_apply_whose_newest_landing_lacks_the_checkouts_is_refused_saying_what_to_do() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.landing.land(&world.main, &world.start);
+    let Err(SeamError::Refused(not)) = applied(&world) else {
+        panic!("the apply was not refused")
+    };
+    let said = not.said.unwrap_or_default();
+    assert!(said.contains("start the apply again"), "{said}");
+    assert_eq!(ops(&target), [], "the target was asked");
+}
 
 #[test]
 fn an_installation_the_policy_does_not_declare_in_the_component_is_absent_naming_both() {
@@ -2212,11 +2266,21 @@ fn an_apply_keeps_a_check_whose_signer_has_expired_since_the_move() {
     handed_over(&applying);
 }
 
+/// A newer landing may hold a tighter policy, so a landing that answers as last
+/// fetched stops the apply, whatever the move counted.
 #[test]
-fn an_apply_keeps_a_check_the_landing_answers_as_last_fetched() {
+fn an_apply_whose_landing_answers_as_last_fetched_is_unreadable_and_asks_no_target() {
     let applying = moved_on_a_check();
     applying.world.fakes.landing.unreachable("no route");
-    handed_over(&applying);
+    let Err(SeamError::Unreadable(not)) = applied(&applying.world) else {
+        panic!("the apply was not unreadable")
+    };
+    assert_eq!(not.source.seam, Seam::Landing);
+    assert_eq!(not.said.as_deref(), Some("no route"));
+    for words in ["the newest landing of main", "nothing is applied"] {
+        assert!(not.what.contains(words), "no {words} in {}", not.what);
+    }
+    assert_eq!(ops(&applying.target), [], "the target was asked");
 }
 
 /// A check the landed policy came to require since the move is asked of

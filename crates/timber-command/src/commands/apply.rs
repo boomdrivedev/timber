@@ -1339,6 +1339,7 @@ mod tests {
         s.declares("cache", "beta", "fake", json!({}));
         let first = Revision::new(format!("{:040x}", 1));
         s.fakes.landing.land(&Branch::new("main"), &first);
+        s.fakes.landing.land(&Branch::new("main"), &s.head);
         s.fakes.policy.first_policy(&first);
         let Required::Channel {
             claims,

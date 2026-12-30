@@ -12,15 +12,35 @@ reports, and no name moved and no store made (40, 42, 88 to 90).
 
 ### Requirement: Apply finds the installation at the landed head
 
-The core's apply SHALL read the governed branch's head, landed, and the
-component it is asked for, as a promotion reads them (65, 77, 123), and
-SHALL find the installation of that name in that component among the
-installations the policy answers at that revision (136, rule core.22).
+The core's apply SHALL take as the landed head the governed branch's newest
+landing, as the landing answers it from its source, also where the checkout's
+own branch is behind it. It SHALL read the component it is asked for there
+(65, 77, 123), and SHALL find the installation of that name in that component
+among the installations the policy answers at that revision (136, rule
+core.22).
 
 #### Scenario: An installation the policy does not declare
 
 - **WHEN** apply is asked for `cache` of `web`, and the policy at the landed head declares no installation `cache` in `web`
 - **THEN** the answer is absent naming `cache` and `web`, and no target is asked anything
+
+#### Scenario: A merge by another clone
+
+- **WHEN** another clone landed a revision that declares `preview` and published it, and apply of `preview` runs in a clone whose own `main` is at the landing before
+- **THEN** the policy is read at the newer landing, and the version that `preview`'s channel names is applied
+
+### Requirement: An apply that can't know the newest landing applies nothing
+
+Where the landing answers the newest landing as last fetched, an apply SHALL
+be unreadable naming that landing with the landing's words. Where the newest
+landing lacks the checkout's own landed head, the apply SHALL be refused
+saying what to do, as a publish is. In each case no target SHALL be asked
+anything.
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** `timber apply` runs and the landing's remote does not answer
+- **THEN** it exits 3 naming the newest landing of `main` and the remote's words, and nothing is applied
 
 ### Requirement: Apply reaches the target the installation names
 
@@ -189,7 +209,7 @@ no build as sealed for what its provenance states of its executor.
 
 ### Requirement: An apply makes exactly what a yes was given to
 
-After a yes the core SHALL read the branch's head, the channel's chain and
+After a yes the core SHALL read the newest landing, the channel's chain and
 the newest report again, and SHALL check the head's move again as it did
 before the question, the channel's policy, its counted approvers and the
 standing of the move's key included. A head that counts no more SHALL refuse

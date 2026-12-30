@@ -14,7 +14,9 @@
 //! every apply of it, in the words the check gives. The installation, its
 //! channel and its target are learned through the
 //! policy seam alone, at the governed branch's landed head
-//! (the-policy-is-read-from-a-landed-revision); the channel's head
+//! (the-policy-is-read-from-a-landed-revision), its newest landing as the
+//! landing answers it and not the checkout's own branch
+//! ([`crate::release::newest_landed`]); the channel's head
 //! through the drive store alone, read from its chain and never from the
 //! channel's name in the store (a-channels-head-is-read-from-its-chain);
 //! the target through the binding's maker where the policy carries the
@@ -104,6 +106,7 @@ use crate::moves::Moves;
 use crate::names;
 use crate::output_settings::{self, Revisions};
 use crate::promotion::{head_move, held, listed, HeadMove};
+use crate::release::newest_landed;
 use crate::shown::{Agreed, ApplyShown, Checked};
 use crate::standing::Stands;
 use crate::telling::Told;
@@ -426,10 +429,12 @@ fn applying(
     refusing: &mut Refusing,
     asking: Option<&mut Asking<'_, '_>>,
 ) -> SeamResult<Round> {
-    // 1: the branch's head, landed
+    // 1: the branch's newest landing, as the landing answers it from its
+    // source, since the checkout's own branch can be behind another clone's
     // (the-policy-is-read-from-a-landed-revision).
-    let head = history.head(&ask.branch)?;
-    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    let at_head = newest_landed(seams, history, &ask.branch)?;
+    let head = at_head.revision().clone();
+    refusing.revision = Some(head.clone());
 
     // 2: the whole policy at that head read as `timber check` reads it,
     // its first refusal the answer, before the installation is looked for
