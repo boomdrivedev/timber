@@ -1837,6 +1837,7 @@ pub fn bind_in(
             For::Sync => bindings.upstreams.clone(),
             _ => BTreeMap::new(),
         },
+        landing_reads_no_remote: remote.is_none(),
         shared: std::sync::Arc::new(timber_core::GitCommand),
         merges: std::sync::Arc::new(timber_core::GitCommand),
     })

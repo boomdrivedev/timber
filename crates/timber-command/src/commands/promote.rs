@@ -124,6 +124,7 @@ fn record(
             component: Some(&signed.component),
             channel: Some(&signed.channel),
             version: Some(&signed.to.version),
+            policy_at: None,
         };
         asked::moves(binding, &history, &branch, moves)?;
     }
@@ -159,6 +160,7 @@ fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
             To::Version(version) => Some(version),
             To::Back => None,
         },
+        policy_at: None,
     };
     asked::moves(binding, &history, &ask.branch, moves)?;
     promote(&binding.seams, &history, &ask)

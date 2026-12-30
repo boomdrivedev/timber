@@ -167,6 +167,44 @@ a move that failed is made
 - **WHEN** `timber publish` runs twice at one commit
 - **THEN** the second publishes nothing, moves nothing and exits 0
 
+### Requirement: The moves of a publish are made by the newest landing's policy
+
+`timber publish` with no revision SHALL make each move by the policy at the
+branch's newest landing, the one that it publishes, whatever the checkout's own
+branch holds, and SHALL leave that branch where it is
+(`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A checkout behind a policy that forbids the move
+
+- **WHEN** the checkout's `main` is one landing behind, its policy lets the host move `beta`, the newest landing's does not, and `timber publish` runs
+- **THEN** the newest landing is published, the move of `beta` is refused and recorded with the newest landing as its revision, and `beta` stays where it is
+
+#### Scenario: A checkout behind the same policy
+
+- **WHEN** the checkout's `main` is one landing behind, both landings hold one policy that lets the host move `beta`, and `timber publish` runs
+- **THEN** `beta` moves, its move names the newest landing as the revision of its policy, and the checkout's `main` stays where it was
+
+### Requirement: A publish that can't know the newest landing moves nothing
+
+Where `timber publish` with no revision can't know which landing of the branch
+is the newest, it SHALL publish and move nothing, and SHALL say why. Where the
+checkout or the bindings file is the cause, it SHALL say what to change there.
+
+#### Scenario: A checkout that can't reach its remote
+
+- **WHEN** the landing answers as last fetched, with the remote's failure
+- **THEN** the command is unreadable with those words, says that a newer landing may be there whose policy is not known, and moves nothing
+
+#### Scenario: A newest landing that lacks the checkout's
+
+- **WHEN** the checkout's `main` is at a landing that the newest landing does not hold
+- **THEN** the command is refused naming both commits and saying to bring the checkout's `main` to the landing's, and nothing is published or moved
+
+#### Scenario: A landing that reads no remote
+
+- **WHEN** `[landing]` names no remote, git names `origin` for `main`, and `timber publish` runs
+- **THEN** it is refused naming `[landing]` and the `remote` line to write, and nothing is published; and where git names no remote for `main`, it publishes
+
 ### Requirement: A second start undoes no person's move
 
 `timber publish` with no revision SHALL ask for the move of an unchanged

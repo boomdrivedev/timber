@@ -683,6 +683,7 @@ mod tests {
                 signer: Some(SignerId::new(HOST)),
                 trust: vec![],
                 upstreams: Default::default(),
+                landing_reads_no_remote: false,
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
                 merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
             }
