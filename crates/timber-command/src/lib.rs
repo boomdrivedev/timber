@@ -333,6 +333,9 @@ pub struct Binding {
     /// repository shares; none where it reads the checkout's own branches
     /// alone, so what landed at a remote of theirs is not known here.
     pub landing_remote: Option<String>,
+    /// The profile that the bindings file's `[landing]` names; none where the
+    /// file has no such table, and the landing is the one given.
+    pub landing_profile: Option<String>,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).

@@ -297,21 +297,92 @@ fn bare_clone_follows_and_promotes_by_the_policy_that_another_clone_landed() {
     assert_eq!(json["error"]["kind"], "refused", "{json}");
 }
 
-// Requirement: A repository with no remote is published for a trial
+// Requirement: A publish needs a repository with a remote
 
-/// The command lets it through and the drive's store does not: every event
-/// names its repository by the landing's remote, so nothing is made.
-#[test]
-fn repository_with_no_remote_is_stopped_by_the_drives_store_and_makes_nothing() {
-    let host = computer();
-    names_no_remote(&host);
-    let repo = &host.scratch.repo;
-    repo.git(&["remote", "remove", "origin"]);
-    let args = ["publish", "--json"];
-    let (code, json) = answered(command(&host.scratch.path(), &repo.path, &args));
-    assert_eq!(code, Some(3), "{json}");
-    let error = &json["publish"]["error"];
-    assert_eq!(error["source"]["seam"], "drive_store", "{json}");
-    assert!(error.to_string().contains("landing's remote"), "{json}");
+/// The bindings file's `[landing]` table and its line, which `to` replaces.
+fn landing_becomes(host: &Host, to: &str) {
+    let file = host.scratch.path().join("config/timber/config.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let from = "[landing]\nbranch = { remote = \"origin\" }\n";
+    assert!(text.contains(from), "{text}");
+    fs::write(&file, text.replace(from, to)).unwrap();
+}
+
+/// `timber publish` in `repo`, which has no remote, is refused before anything
+/// is made. A person then does what its lines say, with a new bare repository
+/// as the remote, and publishes: what the first and the last printed.
+fn follows_the_lines(host: &Host, repo: &Repo) -> (String, String) {
+    let publish = || {
+        let mut command = command(&host.scratch.path(), &repo.path, &["publish"]);
+        command.env_remove("GIT_COMMITTER_DATE");
+        let out = command.output().unwrap();
+        let text = |bytes| String::from_utf8_lossy(bytes).into_owned();
+        (out.status.code(), text(&out.stdout) + &text(&out.stderr))
+    };
+    let (code, refused) = publish();
+    assert_eq!(code, Some(1), "{refused}");
     assert_eq!(repo.git(&["tag", "--list"]).trim(), "");
+
+    let root = host.scratch.path();
+    git(&root, &["init", "-q", "--bare", "-b", "main", "new.git"]);
+    for line in refused.lines().filter_map(|line| line.strip_prefix("  ")) {
+        let line = line.replace("<host>:<owner>/<name>.git", ADDRESS);
+        if let Some(line) = line.strip_prefix("git ") {
+            // The one quoted argument, a message, is the last.
+            let (words, message) = line.split_once('"').unwrap_or((line, ""));
+            let message = message.trim_end_matches('"');
+            let mut args: Vec<&str> = words.split_whitespace().collect();
+            args.extend(Some(message).filter(|message| !message.is_empty()));
+            repo.git(&args);
+        } else {
+            let file = root.join("config/timber/config.toml");
+            let text = fs::read_to_string(&file).unwrap();
+            assert!(text.contains("[landing]\nbranch = {}\n"), "{text}");
+            fs::write(&file, text.replace("branch = {}", &line)).unwrap();
+        }
+        if line.starts_with("git remote add") {
+            reached_by_ssh(&repo.path, &root.join("new.git"), ADDRESS, "studio");
+        }
+    }
+    let (code, published) = publish();
+    assert_eq!(code, Some(0), "{refused}\n{published}");
+    (refused, published)
+}
+
+#[test]
+fn repository_with_no_remote_publishes_once_the_lines_of_its_refusal_are_run() {
+    for landing in [
+        "",
+        "[landing]\nbranch = {}\n",
+        "[landing]\nbranch = { remote = \"origin\" }\n",
+    ] {
+        let host = computer();
+        landing_becomes(&host, landing);
+        let repo = &host.scratch.repo;
+        repo.git(&["remote", "remove", "origin"]);
+        let (refused, _) = follows_the_lines(&host, repo);
+        let asks = refused.contains("in the bindings file");
+        assert_eq!(asks, landing.contains("{}"), "{refused}");
+        let new = host.scratch.path().join("new.git");
+        assert_eq!(git(&new, &["tag", "--list"]).trim(), "v0.1.0");
+    }
+}
+
+/// From `git init` on, with no commit yet: the publish passes, and its empty
+/// first commit is no version.
+#[test]
+fn empty_repository_publishes_once_the_lines_of_its_refusal_are_run() {
+    let host = computer();
+    landing_becomes(&host, "[landing]\nbranch = {}\n");
+    let root = host.scratch.path();
+    git(&root, &["init", "-q", "-b", "main", "empty"]);
+    let repo = Repo {
+        path: root.join("empty"),
+    };
+    let (refused, published) = follows_the_lines(&host, &repo);
+    assert!(refused.contains("git commit --allow-empty"), "{refused}");
+    assert!(
+        published.contains("no component was touched"),
+        "{published}"
+    );
 }

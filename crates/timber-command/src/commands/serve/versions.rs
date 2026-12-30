@@ -540,6 +540,7 @@ mod tests {
                     trust: vec![],
                     upstreams: Default::default(),
                     landing_remote: None,
+                    landing_profile: None,
                     shared: Arc::new(FakeSharedHistory),
                     merges: Arc::new(FakeTreeMerge::default()),
                 })

@@ -1845,6 +1845,7 @@ pub fn bind_in(
             _ => BTreeMap::new(),
         },
         landing_remote: remote,
+        landing_profile: bindings.landing.as_ref().map(|table| table.key().into()),
         shared: std::sync::Arc::new(timber_core::GitCommand),
         merges: std::sync::Arc::new(timber_core::GitCommand),
     })

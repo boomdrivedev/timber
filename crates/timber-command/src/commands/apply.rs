@@ -765,6 +765,7 @@ mod tests {
                 trust: vec![],
                 upstreams: Default::default(),
                 landing_remote: None,
+                landing_profile: None,
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
                 merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
             }

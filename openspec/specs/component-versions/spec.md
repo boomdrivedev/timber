@@ -205,23 +205,24 @@ the version again, and which line to add to `[landing]`.
 - **WHEN** the repository has the remote `origin`, `[landing]` names none, git has no `branch.main.remote`, and `timber publish` runs, with a revision or with none
 - **THEN** it exits 1 with those words, and no tag, version or record is made
 
-### Requirement: A repository with no remote keeps its tags
+### Requirement: A publish needs a repository with a remote
 
-The missing remote SHALL not refuse a publish of a repository that has no
-remote at all, since a trial on a computer is one
-(`each-claim-that-timber-signs-names-its-repository-and-its-component`). A
-publish that goes through SHALL say in one line that the tag of each version
-stays in this clone.
+`timber publish` in a repository that has no remote SHALL be refused before
+anything is made, also where `[landing]` names a remote. It SHALL say that
+timber can't tell its versions from another repository's without one, and
+SHALL give each line that adds it: a first commit where the branch has none,
+the remote, the push, and the bindings file's line where its `[landing]` names
+no remote.
 
-#### Scenario: A trial on a computer
+#### Scenario: A repository with no remote
 
-- **WHEN** the repository has no remote, the drive store bound keeps records of such a one, and `timber publish` runs
-- **THEN** the version is published, its tag is in the clone, and one line says that it stays there
+- **WHEN** the repository has no remote, and `timber publish` runs, with a revision or with none
+- **THEN** it exits 1 with those words and `git remote add origin <host>:<owner>/<name>.git`, and no tag, version or record is made
 
-#### Scenario: A drive store that needs a remote
+#### Scenario: The lines are followed
 
-- **WHEN** the repository has no remote, and the drive's own store is bound, which names each repository by its landing's remote
-- **THEN** `timber publish` exits 3 with that store's words, and no tag is made
+- **WHEN** a person runs each line that the refusal gives, with their remote's address, and then `timber publish`
+- **THEN** the version is published, and the remote holds its tag
 
 ### Requirement: A name another revision holds refuses the publish
 
