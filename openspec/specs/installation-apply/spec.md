@@ -66,8 +66,9 @@ asked, naming the channel that it follows, and one that it lacks SHALL be absent
 
 Where apply is asked by the default branch for an installation that follows a
 pattern, it SHALL be made once for each branch that the pattern names, that the
-repository holds and whose own channel holds a version, each answered on its
-own. Where there is none, it SHALL be absent, naming the pattern
+repository holds and whose own channel holds a version that landed on it, each
+answered on its own: one that fails SHALL stop no other. Where there is none, it
+SHALL be absent, naming the pattern
 (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
 #### Scenario: Two bolts
@@ -80,10 +81,38 @@ own. Where there is none, it SHALL be absent, naming the pattern
 - **WHEN** `bolt/x` is deleted, and `timber apply preview` runs again
 - **THEN** `alpha/y` alone is applied
 
+#### Scenario: A bolt made anew
+
+- **WHEN** `bolt/x` is deleted once it published, another `bolt/x` is made of `main` and published nothing, and `timber apply preview` runs
+- **THEN** `alpha/x` is not applied, and `alpha/y` is, with exit 0
+
+#### Scenario: A bolt that fails
+
+- **WHEN** the deploy of `bolt/x` fails, and that of `bolt/y` goes well
+- **THEN** `alpha/y` runs its version, the answer names the failure at `alpha/x`, and the exit is not 0
+
 #### Scenario: No bolt
 
 - **WHEN** no open bolt has a version, and `timber apply preview` runs
 - **THEN** it is absent naming `alpha/*`, exits as absent, and no target is asked anything
+
+### Requirement: Each open branch's preview goes out from its own revision
+
+Where one apply is of each open branch's preview, each SHALL be made in a
+detached worktree at its version's revision, under the repository's common git
+directory, removed once that apply is over. The checkout that the apply was asked
+in SHALL stay as it is
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: An adapter that needs the revision
+
+- **WHEN** `preview` follows `alpha/*` through an adapter whose definition says `at_revision = true`, `bolt/x` and `bolt/y` each published, and `timber apply preview` runs in a checkout at `main`
+- **THEN** both versions go out, each run in a checkout at its own revision
+
+#### Scenario: The person's checkout
+
+- **WHEN** that checkout holds a change to a tracked file
+- **THEN** its head and that file are as they were, and `git worktree list` names it alone
 
 ### Requirement: Apply sends no preview to a place that every channel shares
 

@@ -38,8 +38,9 @@
 //!
 //! An installation that follows a channel pattern, applied by the default
 //! branch, is applied once for each open bolt that has a version, each answered
-//! on its own, and an apply that finds none says so and is no success
-//! ([`previews`]; each-bolt-moves-an-alpha-channel-of-its-own).
+//! on its own and put out from a checkout of its version's revision
+//! ([`worktree`](super::worktree)), and an apply that finds none says so and is
+//! no success ([`previews`]; each-bolt-moves-an-alpha-channel-of-its-own).
 //!
 //! `--params` gives the drive, the component, the installation and the start
 //! from a file, as a kind's launch carries them ([`params`]). It is no yes. The
@@ -54,12 +55,13 @@ use serde_json::json;
 use timber_core::release::AsOf;
 use timber_core::{
     answer_json, apply, apply_asking, previews, Answered, Applied, ApplyAsk, ApplyShown, History,
-    PreviewOf, Previews, Yes,
+    Previews, Yes,
 };
 use timber_seams::{
     printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
 };
 
+use crate::commands::worktree::Worktree;
 use crate::commands::{in_aws, now, params};
 use crate::{render, unsigned, Binding};
 
@@ -132,10 +134,20 @@ impl ApplyArgs {
     }
 }
 
-pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
+/// Makes the binding of the command in the checkout at a path.
+pub type Bind<'a> = &'a dyn Fn(&Path) -> SeamResult<Binding>;
+
+/// `args` asked in the checkout at `at` over `binding`; an apply of each open
+/// bolt is made in a checkout of its own, over what `bind` binds there.
+pub fn run(
+    args: &ApplyArgs,
+    (binding, bind): (&SeamResult<Binding>, Bind<'_>),
+    at: &Path,
+    out: &mut dyn Write,
+) -> i32 {
     let mut typed = question::typed;
     let person = question::person_there().then_some(&mut typed as &mut Typed<'_>);
-    run_before(args, binding, at, out, person)
+    run_before(args, (binding, bind), at, out, person)
 }
 
 /// [`run`] before the `person` at the terminal, where one is there, who
@@ -143,7 +155,7 @@ pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut
 /// nothing.
 fn run_before(
     args: &ApplyArgs,
-    binding: &SeamResult<Binding>,
+    (binding, bind): (&SeamResult<Binding>, Bind<'_>),
     at: &Path,
     out: &mut dyn Write,
     person: Option<&mut Typed<'_>>,
@@ -155,7 +167,7 @@ fn run_before(
     // apply is of each open bolt's preview.
     if let Some(previews) = previews_of(args, binding, at, &answer) {
         match previews {
-            Ok(previews) => return each(args, binding, at, out, (person, &previews)),
+            Ok(previews) => return each(args, (binding, bind), at, out, (person, &previews)),
             Err(not) => answer = Err(not),
         }
     }
@@ -220,12 +232,12 @@ fn previews_of(
     )
 }
 
-/// The apply of each of `previews`, by its own branch, each answered on its
-/// own: one that is refused, or that the person declines, stops no other. The
-/// exit is the worst of them.
+/// The apply of each of `previews`, by its own branch and in a checkout at its
+/// version's revision, each answered on its own: one that is refused, that fails
+/// or that the person declines stops no other. The exit is the worst of them.
 fn each(
     args: &ApplyArgs,
-    binding: &SeamResult<Binding>,
+    (binding, bind): (&SeamResult<Binding>, Bind<'_>),
     at: &Path,
     out: &mut dyn Write,
     (mut person, previews): (Option<&mut Typed<'_>>, &Previews),
@@ -233,12 +245,22 @@ fn each(
     let drive = binding.as_ref().ok().map(|b| &b.drive);
     let mut codes = Vec::new();
     let mut channels = Vec::new();
-    for PreviewOf { branch, channel } in &previews.of {
+    for preview in &previews.of {
+        let (branch, channel) = (&preview.branch, &preview.channel);
         let one = ApplyArgs {
             branch: branch.to_string(),
             ..args.clone()
         };
-        let (answer, as_of) = made(&one, binding, at, out, person.as_deref_mut());
+        let own = preview.revision.as_ref();
+        let own = own.map(|revision| Worktree::of(at, revision)).transpose();
+        let (answer, as_of) = match &own {
+            Ok(Some(own)) => {
+                let own = own.path();
+                made(&one, &bind(&own), &own, out, person.as_deref_mut())
+            }
+            Ok(None) => made(&one, binding, at, out, person.as_deref_mut()),
+            Err(not) => (Err(not.clone()), Vec::new()),
+        };
         let answer = match answer {
             Ok(Answered::Applied(applied)) => Ok(*applied),
             Ok(Answered::Declined(shown)) => {
@@ -1892,7 +1914,9 @@ mod tests {
             };
             let mut out = Vec::new();
             let binding = Ok(self.binding());
-            let code = run_before(args, &binding, &self.repo, &mut out, Some(&mut typed));
+            let bind: Bind<'_> = &|_| Ok(self.binding());
+            let bound = (&binding, bind);
+            let code = run_before(args, bound, &self.repo, &mut out, Some(&mut typed));
             (code, String::from_utf8(out).unwrap(), answered)
         }
 

@@ -1703,7 +1703,11 @@ The first publish of `bolt/x` and a `timber follow` of its version make the
 channel `alpha/x`, and each later one moves it. `timber apply preview --branch
 bolt/x` puts that bolt's version out. `timber apply preview` alone does so for
 each bolt that has a version and whose branch is there, with an answer for
-each. Where there is none, it says so and exits 4.
+each. One that fails stops no other, and the exit is the worst of them. Each goes
+out from a worktree of its own at its version's revision, which timber makes
+under the repository's git folder and removes after, so your checkout stays as it
+is. The worktree holds what git tracks alone. Where no bolt has a version, the
+apply says so and exits 4.
 
 One installation has a preview for each bolt, so its address has to hold the
 channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, which
@@ -1794,11 +1798,12 @@ at the landed head.
 
 The flake is the repository's own source, so the definition names
 `at_revision = true`: the apply runs in the checkout at the revision the
-version's index names, with no change to a tracked file, and makes no
-worktree of its own. It is refused otherwise, naming both revisions, the
+version's index names, with no change to a tracked file, and the adapter makes
+no worktree of its own. It is refused otherwise, naming both revisions, the
 checkout, or the index that names no revision, and nothing runs. What
 runs the apply checks the version's revision out first; in CI, timber's
-action does.
+action does. An apply of [every bolt's preview](#a-preview-of-each-bolt) checks
+out each revision itself.
 
 The apply writes each file of the version into a folder of its own, then
 runs `sh` once:

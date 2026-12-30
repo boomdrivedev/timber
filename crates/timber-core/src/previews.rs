@@ -1,16 +1,16 @@
 //! The open bolts that an apply by the default branch's policy is of, where the
 //! installation follows a channel pattern: each branch that the pattern names,
-//! that the repository still holds, and whose own channel holds a version
+//! that the repository still holds, and whose own channel holds a version of it
 //! (each-bolt-moves-an-alpha-channel-of-its-own). One apply is made for each,
 //! by that branch, as for a branch that is named: the default branch's policy
 //! says where the preview goes ([`Governed`](crate::Governed)).
 
 use timber_seams::{
-    Branch, ChannelId, ChannelPattern, ComponentName, InstallationName, Seam, SeamError,
-    SeamResult, Seams, Source, BOUND,
+    Branch, ChannelId, ChannelPattern, ComponentName, InstallationName, Revision, Seam, SeamError,
+    SeamResult, Seams, Source, Why, BOUND,
 };
 
-use crate::promotion::held;
+use crate::promotion::{head_move, held};
 use crate::{History, Landed};
 
 /// The previews of an installation that follows `pattern`, by their branches.
@@ -21,11 +21,15 @@ pub struct Previews {
     pub of: Vec<PreviewOf>,
 }
 
-/// One branch's preview: the branch, and its own channel.
+/// One branch's preview.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreviewOf {
     pub branch: Branch,
+    /// The branch's own channel.
     pub channel: ChannelId,
+    /// The revision of the version that the channel holds; none where the chain
+    /// could not be read, which the branch's own apply tells.
+    pub revision: Option<Revision>,
 }
 
 /// The previews that an apply of `installation` by `branch` is of. None where
@@ -83,10 +87,20 @@ pub fn previews(
             };
             // A chain that cannot be read is told by that branch's own apply.
             let chain = held(seams.drive_store.as_ref(), &channel);
-            let moved = chain.map_or(true, |chain| !chain.is_empty());
-            moved.then(|| PreviewOf {
+            let revision = match chain.and_then(|chain| head_move(&channel, &chain)) {
+                Ok(head) => Some(head?.revision),
+                Err(_) => None,
+            };
+            // A branch made anew under a deleted one's name has no version yet,
+            // though the channel holds the last one's.
+            let anothers = revision.as_ref().is_some_and(|revision| {
+                let landed = Landed::check(seams.landing.as_ref(), &landing.branch, revision);
+                matches!(landed, Err(SeamError::Refused(not)) if matches!(not.why, Why::NotLanded { .. }))
+            });
+            (!anothers).then(|| PreviewOf {
                 branch: landing.branch.clone(),
                 channel,
+                revision,
             })
         })
         .collect();
