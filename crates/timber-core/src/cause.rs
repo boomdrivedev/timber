@@ -18,7 +18,7 @@ use timber_seams::{
 };
 
 use crate::publish::published_index;
-use crate::{History, Landed, Tag};
+use crate::{History, Landed, Tag, VersionsOf};
 
 /// A component's last version: the tag that claimed it and its index.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,14 +33,17 @@ pub struct Last {
 /// none where the line carries none. A version of a branch merged in is
 /// not on the line, and a tag whose publish stopped before its index is
 /// passed over, so the changes since the answer hold every one that no
-/// earlier version named.
+/// earlier version named. So is a version of another bolt than `of`, and each
+/// bolt's for the default branch, whose next version names what it held.
 pub fn last_version(
     seams: &Seams,
     history: &History,
     landed: &Landed,
+    of: &VersionsOf,
     component: &Component,
 ) -> SeamResult<Option<Last>> {
     let mut tags = history.tags(landed, &component.prefix)?;
+    tags.retain(|tag| of.reads(tag));
     if tags.is_empty() {
         return Ok(None);
     }

@@ -2383,6 +2383,74 @@ mod tests {
         assert!(s.target.calls().is_empty(), "the target was asked");
     }
 
+    /// `preview` following `alpha/*`, which `bolt/*` moves, applied by
+    /// `mains` in the policy of `main` and by `bolts` in that of `bolt/x`, one
+    /// commit after it.
+    fn preview_applied_by(
+        mains: Option<timber_seams::AppliedBy>,
+        bolts: Option<timber_seams::AppliedBy>,
+    ) -> Scratch {
+        let s = cache_applied_by(None);
+        let repo = git2::Repository::open(&s.repo).unwrap();
+        let main = repo.head().unwrap().peel_to_commit().unwrap();
+        let (author, tree) = (main.author(), main.tree().unwrap());
+        let message = "feat: of the bolt";
+        let head = Some("refs/heads/bolt/x");
+        let head = repo.commit(head, &author, &author, message, &tree, &[&main]);
+        let head = Revision::new(head.unwrap().to_string());
+        let bolt = Branch::new("bolt/x");
+        for landed in [&s.head, &head] {
+            s.fakes.landing.land(&bolt, landed);
+        }
+        s.fakes.policy.pattern(timber_seams::ChannelPattern {
+            component: Some(ComponentName::new(COMPONENT)),
+            name: "alpha/*".into(),
+            branches: timber_seams::BranchPattern::new("bolt/*"),
+        });
+        for (at, channel, applied_by) in [(&s.head, "alpha/*", mains), (&head, "alpha/x", bolts)] {
+            let policy = &s.fakes.policy;
+            policy.declares_at(
+                at,
+                DeclaredInstallation {
+                    name: InstallationName::new("preview"),
+                    channel: of(channel),
+                    waits: false,
+                    approvers: vec![],
+                    target: Some(TargetTable {
+                        profile: TargetProfile::new("fake"),
+                        settings: json!({}),
+                        definition: None,
+                    }),
+                    applied_by,
+                    setup: vec![],
+                    address: None,
+                    agents: AgentRules::default(),
+                },
+            );
+        }
+        s
+    }
+
+    /// `main`'s policy says what applies a bolt's preview, so the bolt's own
+    /// neither takes the build in AWS away nor names one.
+    #[test]
+    fn codebuild_that_applies_a_bolts_preview_is_named_by_mains_policy_alone() {
+        let build = || Some(timber_seams::AppliedBy::Ci("codebuild".into()));
+        let refused = "starts no build in AWS";
+        let args = ["apply", "preview", "--branch", "bolt/x"];
+
+        let s = preview_applied_by(build(), None);
+        let (code, printed) = s.run(&args);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for named in ["[installations.swancloud-srv.preview]", refused] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert!(s.target.calls().is_empty(), "the target was asked");
+
+        let (_, printed) = preview_applied_by(None, build()).run(&args);
+        assert!(!printed.contains(refused), "{printed}");
+    }
+
     /// The publish's binding is none of the installation's.
     #[test]
     fn codebuild_for_the_publish_alone_leaves_the_apply_to_the_computer() {

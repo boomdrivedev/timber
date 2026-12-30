@@ -6,25 +6,26 @@ use std::sync::Arc;
 
 use timber_core::{
     last_version, publish, Ask, Brought, History, Landed, Last, Published, Said, Takers, Unsaid,
-    Visibility,
+    VersionsOf, Visibility,
 };
 use timber_fakes::{
     FakeSharedHistory, FakeStore, FakeStores, FakeTreeMerge, Fault, StoreOp, Times,
 };
 use timber_seams::cause::Cause;
 use timber_seams::{
-    Bump, Caused, Claim, ComponentName, Digest, Held, IndexMeta, Link, Manifest, Mark, Name,
-    PushedRef, RepositoryName, Revision, Seam, SeamError, SeamResult, SharedHistory, Source, Store,
-    Takes, Version, Why,
+    Branch, Bump, Caused, Claim, ComponentName, Digest, Held, IndexMeta, Link, Manifest, Mark,
+    Name, PushedRef, RepositoryName, Revision, Seam, SeamError, SeamResult, SharedHistory,
+    SignerId, Source, Store, Takes, Version, Why,
 };
 
-use crate::world::{version_of, World};
+use crate::world::{version_of, World, HOST};
 
 /// `lib`'s last version before the landed `revision`.
 fn last(world: &World, revision: &Revision) -> Option<Last> {
     let landed = Landed::check(&world.fakes.landing, &world.main, revision).unwrap();
     let lib = &world.declared.components[0];
-    last_version(&world.fakes.seams(), &world.history(), &landed, lib).unwrap()
+    let of = VersionsOf::Default;
+    last_version(&world.fakes.seams(), &world.history(), &landed, &of, lib).unwrap()
 }
 
 /// The ask of `component` at `revision`.
@@ -82,6 +83,29 @@ fn a_merged_branchs_version_is_not_the_last_version() {
     let found = named(last(&world, &merge));
     assert_ne!(found, Some(aside));
     assert_eq!(found, Some(release));
+}
+
+/// A bolt's version on the commit that `main` then takes is none that `main`'s
+/// next one comes after, so that one names every change since `main`'s last.
+#[test]
+fn a_bolts_version_on_mains_line_is_not_mains_last_version() {
+    let world = World::new();
+    let release = published_at(&world, &world.head);
+    let feat = world.next("feat: of the bolt");
+    let bolt = Branch::new("bolt/x");
+    world.fakes.landing.land(&bolt, &feat);
+    let host = SignerId::new(HOST);
+    world.fakes.signer.in_run(&host, Some(&bolt));
+    let on_the_bolt = Ask {
+        branch: bolt,
+        ..asked(&world, "lib", &feat)
+    };
+    let published = world.publish_one(&on_the_bolt).unwrap();
+    assert_eq!(version_of(&published).0.as_str(), "0.3.0-bolt.x.1");
+    world.fakes.signer.in_run(&host, Some(&world.main));
+    let next = world.next("fix: mend");
+    assert_eq!(named(last(&world, &next)), Some(release));
+    assert_eq!(published_at(&world, &next).0, "lib-v0.3.0");
 }
 
 #[test]

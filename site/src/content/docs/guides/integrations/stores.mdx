@@ -431,7 +431,8 @@ A repository's cache entries are kept for as long as its policy says,
 thirty days from their push unless its `.config/timber.toml` writes
 `[cache] expire_after`, a [length of
 time](/guides/self-hosting/#removing-old-cache-entries) such as `"14d"`,
-read at a landed revision; `timber policy` shows the time in force (145). `timber prune`
+read at a landed revision of the default branch, whichever branch
+`timber prune --branch` names; `timber policy` shows the time in force (145). `timber prune`
 lists the store's cache entries, the builds' and the signed results in
 `cache/runs`, and removes each one pushed longer ago that no landing
 below names; it removes

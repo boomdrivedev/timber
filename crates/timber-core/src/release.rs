@@ -171,6 +171,11 @@ const PUBLISH: Stops = Stops {
     again: "the publish",
 };
 
+pub(crate) const PRUNE: Stops = Stops {
+    nothing: "nothing is removed",
+    again: "the prune",
+};
+
 pub(crate) const APPLY: Stops = Stops {
     nothing: "nothing is applied",
     again: "the apply",

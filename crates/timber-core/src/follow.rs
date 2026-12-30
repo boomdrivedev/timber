@@ -41,7 +41,7 @@ use crate::promotion::{moved, Asking, Move, Moving};
 use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After,
-    Governed, History, Landed, Refusing,
+    Governed, History, Landed, Refusing, VersionsOf,
 };
 
 /// What the policy's move on a publish is asked: the version, of the one
@@ -105,22 +105,29 @@ fn each_channel<S: Serializer>(
 /// profile refuses and a fake may script, is taken in the answer's order.
 /// The answer's own where it cannot be read, so nothing is moved
 /// (a-channel-is-its-component-and-its-name). Of another branch than the
-/// default one, its own channel alone ([`Governed`]).
+/// default one, its own channel alone ([`Governed`]), which takes each version
+/// of that branch, all of them prereleases. A version of one branch moves no
+/// channel of another (each-bolt-moves-an-alpha-channel-of-its-own).
 pub fn following(
     seams: &Seams,
     landed: &Landed,
     component: &ComponentName,
     version: &Version,
 ) -> SeamResult<Vec<DeclaredChannel>> {
-    let prerelease = is_prerelease(version);
+    let of = VersionsOf::branch(seams.landing.as_ref(), landed.branch())?;
+    let parsed = semver::Version::parse(version.as_str());
+    if parsed.is_ok_and(|version| VersionsOf::version(&version) != of) {
+        return Ok(Vec::new());
+    }
     let governed = Governed::of(seams, landed.branch())?;
+    let takes_it = !is_prerelease(version) || !governed.is_the_default();
     let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), landed)?
         .into_iter()
         .filter(|c| governed.governs(&c.channel))
         .filter(|c| {
             c.moves_on_publish()
                 && c.channel.component_name() == *component
-                && (c.promotes_from.is_some() || c.prereleases || !prerelease)
+                && (c.promotes_from.is_some() || c.prereleases || takes_it)
         })
         .collect();
     let mut ordered = Vec::with_capacity(left.len());
@@ -133,6 +140,31 @@ pub fn following(
         ordered.push(left.remove(next));
     }
     Ok(ordered)
+}
+
+/// What a person is told beside a publish of `branch`, or a move on one: the
+/// channels that its policy moves on a publish and that no version of it moves,
+/// and which branch decides. None for the default branch, for a bolt and for a
+/// branch with a channel of its own, and none where a read of it does not
+/// answer, since the act's own answer says that.
+pub fn left_out(seams: &Seams, history: &History, branch: &Branch) -> Option<String> {
+    if seams.landing.default_branch().ok()? == *branch {
+        return None;
+    }
+    let advice = Governed::of(seams, branch).ok()?.advice()?;
+    let landed = newest_known(seams, history, branch, &MOVE).ok()?.landed;
+    let channels = channels_at(seams.policy.as_ref(), &landed).ok()?;
+    let moves = channels.iter().filter(|c| c.moves_on_publish());
+    let mut names: Vec<&str> = moves.map(|c| c.channel.name.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    (!names.is_empty()).then(|| {
+        format!(
+            "each version of {branch} is a prerelease of its own, and moves none of these \
+             channels: {}. {advice}",
+            names.join(", ")
+        )
+    })
 }
 
 /// The version `ask` names, its name resolved to its index first and its

@@ -55,7 +55,12 @@ asked, naming the channel that it follows, and one that it lacks SHALL be absent
 #### Scenario: An installation that the bolt's policy alone declares
 
 - **WHEN** `bolt/x`'s policy declares `own`, which `main`'s does not, and `timber apply own --branch bolt/x` runs
-- **THEN** it is absent, naming `main`'s policy
+- **THEN** it is absent, naming `main`'s policy and saying that a preview has to land there before a branch can put it out
+
+#### Scenario: A default branch that is not the one released from
+
+- **WHEN** the remote's default branch is `develop`, whose policy has `cache` follow `stable`, and `timber apply cache` runs for `main`
+- **THEN** it is refused naming `develop`'s `stable`, and says that `develop`'s policy decides and how to make `main` the remote's default branch
 
 ### Requirement: A branch's apply needs the default branch's newest landing
 

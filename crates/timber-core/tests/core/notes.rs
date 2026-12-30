@@ -9,7 +9,7 @@ use std::fs;
 
 use crate::common::{landed, Fixture, Repo, CLIFF_TOML};
 use crate::world::{self, World};
-use timber_core::{derive, noted_of, notes, rebuild, Derived, RebuildAsk, Versioned};
+use timber_core::{derive, noted_of, notes, rebuild, Derived, RebuildAsk, Versioned, VersionsOf};
 use timber_fakes::PolicyOp;
 use timber_seams::{Component, ComponentName, DriveStore as _, Revision, SeamError};
 
@@ -26,6 +26,7 @@ fn versioned(repo: &Repo) -> Versioned {
     match derive(
         &repo.history(),
         &landed(&repo.head()),
+        &VersionsOf::Default,
         &timber_seams::VersionRule::default(),
         &lib(),
     )

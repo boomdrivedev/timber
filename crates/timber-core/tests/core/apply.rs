@@ -5907,6 +5907,9 @@ struct Bolt {
     index: Digest,
 }
 
+/// The version of `lib` that the bolt published.
+const BOLTS: &str = "0.3.0-bolt.x.1";
+
 fn preview() -> InstallationName {
     InstallationName::new("preview")
 }
@@ -5923,7 +5926,7 @@ fn preview_on(channel: &str, profile: &str, at: &str) -> DeclaredInstallation {
 
 /// [`applying`], where the policy of `main` has `bolt/*` move `alpha/*`,
 /// `cache` follow `stable` and `preview` follow `alpha/*`; and `bolt/x`, one
-/// commit after `main`, published 0.3.0 and moved `alpha/x` to it. The bolt's
+/// commit after `main`, published [`BOLTS`] and moved `alpha/x` to it. The bolt's
 /// policy gives `preview` the target, the place and the store of another, and
 /// has `cache` follow `alpha/x`.
 fn bolt() -> Bolt {
@@ -5970,7 +5973,7 @@ fn bolt() -> Bolt {
         revision: head.clone(),
         ..world.ask_for("lib")
     });
-    let index = index_of(&published.unwrap(), "0.3.0");
+    let index = index_of(&published.unwrap(), BOLTS);
     crate::world::tested_by(world, &index, GATE);
     crate::world::rebuilt_by(world, &index, REBUILD, true);
     let own = of("lib", "alpha/x");
@@ -5979,7 +5982,7 @@ fn bolt() -> Bolt {
         branch: bolt.clone(),
         component: Some(ComponentName::new("lib")),
         channel: own.name,
-        to: To::Version(Version::new("0.3.0")),
+        to: To::Version(Version::new(BOLTS)),
         from: None,
         at: AT,
     });
@@ -6087,8 +6090,67 @@ fn a_preview_that_the_bolts_policy_alone_declares_is_absent() {
     };
     bolt.it.world.fakes.policy.declares_at(&bolt.head, declared);
     let not = absent(bolt.applied(own));
-    assert!(not.what.contains("the policy of main"), "{}", not.what);
+    let to_land = "the policy of main, where a preview has to land";
+    assert!(not.what.contains(to_land), "{}", not.what);
     assert_eq!(ops(&bolt.others), []);
+}
+
+/// The remote's default branch is `develop`: an apply for `main` is refused
+/// with the branch that decides, and what makes `main` that branch.
+#[test]
+fn an_apply_for_a_branch_that_is_not_the_remotes_default_one_says_which_decides() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let develop = Branch::new("develop");
+    world.fakes.landing.land(&develop, &world.head);
+    world.fakes.landing.defaults_to(&develop);
+    let ask = ApplyAsk {
+        branch: world.main.clone(),
+        installation: cache(),
+        ..bolt.ask.clone()
+    };
+    let answer = applied_over(world, &world.fakes.seams(), &ask);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    let said = not.said.unwrap();
+    for words in [
+        "cache follows develop's stable.",
+        "To release from main, make main the remote's default branch.",
+    ] {
+        assert!(said.contains(words), "{words} is not in {said}");
+    }
+}
+
+/// What a bolt's version carries is the bolt's to say: each setting that names
+/// outputs is read at the revision whose gate judged the bolt's landing, and
+/// every other one at `main`'s
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn a_bolts_preview_takes_its_output_names_from_the_bolts_judging_revision() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.names_outputs("files", true);
+    let judging = Revision::new(JUDGING);
+    let landing = &world.fakes.landing;
+    landing.land_judged(&bolt.ask.branch, &bolt.head, &judging);
+    for (revision, channel, at, file) in [
+        (&world.head, "alpha/*", "the previews", "lib-new"),
+        (&bolt.head, "alpha/x", "the bolt's", "lib-newer"),
+        (&judging, "alpha/x", "the bolt's", "lib-pack"),
+    ] {
+        let mut declared = preview_on(channel, "fake", at);
+        let settings = json!({ "at": at, "files": [file] });
+        declared.target.as_mut().unwrap().settings = settings;
+        world.fakes.policy.declares_at(revision, declared);
+    }
+    assert!(bolt.applied(preview()).unwrap().applied);
+    let calls = bolt.it.target.calls();
+    let handed = calls.iter().rfind(|c| c.op == TargetOp::Apply).unwrap();
+    assert_eq!(
+        handed.given["installation"]["settings"],
+        json!({ "at": "the previews", "files": ["lib-pack"] })
+    );
 }
 
 /// `main` lands another place for the previews while a person answers: nothing

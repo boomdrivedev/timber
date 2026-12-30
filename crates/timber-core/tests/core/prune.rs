@@ -413,7 +413,7 @@ proptest! {
                 matches!(&answer, Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some(POLICY_WORDS)),
                 "{:?}", answer
             );
-            prop_assert_eq!(&landing_ops, &[LandingOp::Landed]);
+            prop_assert_eq!(&landing_ops, &[LandingOp::Landed, LandingOp::DefaultBranch]);
             prop_assert!(asked.is_empty(), "the store was asked {asked:?}");
             prop_assert_eq!(store.contents(), before);
             return Ok(());
@@ -422,6 +422,7 @@ proptest! {
             &landing_ops,
             &[
                 LandingOp::Landed,
+                LandingOp::DefaultBranch,
                 LandingOp::Newest,
                 LandingOp::NamingSince,
                 LandingOp::ResultsOf,
@@ -714,6 +715,40 @@ fn lands(
     landing.results(&revision, LandedResults::Named(lines));
     landing.dated(&revision, NOW - days * DAY);
     revision
+}
+
+/// The store holds main's entries beside a bolt's, so a prune of the bolt
+/// keeps each for main's time, at main's newest landing, whatever the bolt's
+/// own policy says.
+#[test]
+fn a_prune_of_a_bolt_keeps_each_entry_for_mains_time() {
+    let world = World::new();
+    let bolt = Branch::new("bolt/x");
+    let on_the_bolt = lands(&world, &bolt, "b1", 1, &[]);
+    world.fakes.policy.keeps_at(&world.start, 7 * DAY);
+    world.fakes.policy.keeps_at(&world.head, 30 * DAY);
+    world.fakes.policy.keeps_at(&on_the_bolt, 14 * DAY);
+    let store = &world.fakes.store;
+    let (young, old) = (BuildId::new("a1"), BuildId::new("a2"));
+    entry(store, &young, Some(NOW - 20 * DAY));
+    entry(store, &old, Some(NOW - 31 * DAY));
+
+    let ask = PruneAsk {
+        branch: bolt,
+        revision: on_the_bolt,
+        now: NOW,
+    };
+    let pruned = prune(&world.fakes.seams(), &world.history(), &ask).unwrap();
+    assert_eq!(pruned.keeping.seconds, 30 * DAY);
+    let kept = Fate::Kept {
+        pushed: NOW - 20 * DAY,
+        until: NOW + 10 * DAY,
+    };
+    assert_eq!(fate(&pruned, &cache_name(&young)), kept);
+    let removed = Fate::Removed {
+        pushed: Some(NOW - 31 * DAY),
+    };
+    assert_eq!(fate(&pruned, &cache_name(&old)), removed);
 }
 
 #[test]

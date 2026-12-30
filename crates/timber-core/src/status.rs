@@ -79,7 +79,7 @@ use crate::waiting::{self, Unversioned};
 use crate::{
     also, answer_json, channels_at, declared, kept_reports, names, newest_of, notes, policy_at,
     reporters, Channel, Governed, History, Landed, Noted, RepositoryName, SignerEntries, Tag,
-    BOUND, LOCAL,
+    VersionsOf, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -958,10 +958,15 @@ fn unversioned(
     };
     let asked = |c: &&Component| ask.component.as_ref().is_none_or(|name| c.name == *name);
     let components = declared.components.iter().filter(asked);
+    let of = VersionsOf::branch(seams.landing.as_ref(), landed.branch());
+    let waits = |component| {
+        let of = of.as_ref().map_err(SeamError::clone)?;
+        Ok(waiting::line(history, landed, of, component)?.merges())
+    };
     components
         .map(|component| Unversioned {
             component: component.name.clone(),
-            merges: waiting::line(history, landed, component).map(|line| line.merges()),
+            merges: waits(component),
         })
         .filter(|waits| waits.merges != Ok(Vec::new()))
         .collect()

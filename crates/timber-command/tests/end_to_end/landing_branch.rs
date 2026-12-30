@@ -585,6 +585,38 @@ fn the_default_branch_is_never_the_one_checked_out() {
     assert_eq!(default(None), Ok(Branch::new("trunk")));
 }
 
+/// The remote's own word is the default branch, whatever it is called, asked
+/// again at each read. With the remote away it is the one that the clone was
+/// told, and unreadable in the remote's words where the clone holds none, since
+/// `main` would then be a guess.
+#[test]
+fn the_default_branch_of_a_remote_whose_head_is_not_main() {
+    let scratch = Scratch::new();
+    let host = scratch.clone_as("host");
+    host.git(&["push", "-q", "origin", "main:refs/heads/develop"]);
+    let remote = scratch.remote.to_str().unwrap();
+    let head_is = |branch: &str| {
+        let name = format!("refs/heads/{branch}");
+        host.git(&["-C", remote, "symbolic-ref", "HEAD", &name]);
+    };
+    let landing = PlainBranch::new(&host.path, Some("origin".into()));
+    let develop = Branch::new("develop");
+    assert_eq!(landing.default_branch(), Ok(main_branch()));
+    head_is("develop");
+    assert_eq!(landing.default_branch(), Ok(develop.clone()));
+
+    host.git(&["remote", "set-head", "origin", "--auto"]);
+    let away = scratch.remote.with_extension("away");
+    fs::rename(&scratch.remote, &away).unwrap();
+    assert_eq!(landing.default_branch(), Ok(develop));
+    host.git(&["remote", "set-head", "origin", "--delete"]);
+    let answer = landing.default_branch();
+    assert!(
+        matches!(&answer, Err(SeamError::Unreadable(not)) if not.said.is_some()),
+        "{answer:?}"
+    );
+}
+
 /// The newest landing that the host read, by timber's copy or by git's own of
 /// the remote, whichever holds the other, and never the clone's own `main`.
 #[test]

@@ -1707,6 +1707,34 @@ fn follow_behind_another_clones_merge_reads_the_policy_there() {
     }
 }
 
+/// The remote's default branch is `develop`, and the team publishes `main`: the
+/// publish names the channel that it leaves out and which branch decides, as
+/// text and as JSON, and still answers.
+#[test]
+fn a_publish_of_a_branch_that_is_not_the_remotes_default_one_warns_what_it_leaves_out() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    let develop = Branch::new("develop");
+    host.fakes.landing.land(&develop, &host.head);
+    host.fakes.landing.defaults_to(&develop);
+    let (code, printed) = host.run(&["publish", "HEAD"]);
+    assert_eq!(code, 0, "{printed}");
+    let advice = "develop is the remote's default branch, so its policy decides. To release \
+                  from main, make main the remote's default branch.";
+    let mut warnings = printed.lines().filter(|l| l.starts_with("warning: "));
+    let warning = warnings.next().expect(&printed);
+    assert!(warning.contains("beta"), "{printed}");
+    assert!(warning.ends_with(advice), "{printed}");
+    assert_eq!(warnings.next(), None, "{printed}");
+
+    let (code, printed) = host.run(&["publish", "HEAD", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let words = warning.strip_prefix("warning: ").unwrap();
+    assert_eq!(printed["warnings"], json!([words]), "{printed}");
+}
+
 /// After a pull with the remote away, git's copy alone holds the head: status
 /// says when that commit merged, and never that it was fetched then.
 #[test]

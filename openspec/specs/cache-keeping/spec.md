@@ -13,9 +13,10 @@ released, the record of versions claimed or the ledger (145, 54, 22,
 
 Prune SHALL ask the landing first and refuse a revision its branch has
 not landed, naming both, before the policy or the store is asked (14).
-It SHALL then read the keeping time from the policy at that revision
-(65, rule core.22). Any answer but a time SHALL end prune with that
-answer, the store not asked and nothing removed.
+It SHALL then read the keeping time from the policy at that revision, or,
+where another branch than the default one landed it, at the default
+branch's newest landing (65, rule core.22). Any answer but a time SHALL end
+prune with that answer, the store not asked and nothing removed.
 
 #### Scenario: A revision not landed
 
@@ -26,6 +27,11 @@ answer, the store not asked and nothing removed.
 
 - **WHEN** the policy at the landed revision answers the keeping time unreadable
 - **THEN** prune answers that, and the store was asked nothing
+
+#### Scenario: A bolt with a shorter time
+
+- **WHEN** `main`'s policy gives thirty days, `bolt/x`'s gives fourteen, an entry was pushed twenty days ago, and prune runs with `--branch bolt/x`
+- **THEN** the entry is kept, naming the moment ten days after, and the answer says thirty days
 
 ### Requirement: An entry past its keeping time is removed
 
