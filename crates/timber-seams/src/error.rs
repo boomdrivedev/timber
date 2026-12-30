@@ -11,6 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::printed::without_secrets;
 use crate::{
     standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
     CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
@@ -72,7 +73,7 @@ impl SeamError {
     pub fn absent(source: &Source, what: impl Into<String>) -> Self {
         SeamError::Absent(Absent {
             source: source.clone(),
-            what: what.into(),
+            what: source.shows(what.into()),
         })
     }
 
@@ -81,7 +82,7 @@ impl SeamError {
         SeamError::Refused(Refusal {
             source: source.clone(),
             why,
-            said,
+            said: said.map(|said| source.shows(said)),
             unrecorded: None,
         })
     }
@@ -91,8 +92,8 @@ impl SeamError {
     pub fn unreadable(source: &Source, what: impl Into<String>, said: Option<String>) -> Self {
         SeamError::Unreadable(Unreadable {
             source: source.clone(),
-            what: what.into(),
-            said,
+            what: source.shows(what.into()),
+            said: said.map(|said| source.shows(said)),
             ended: None,
         })
     }
@@ -377,9 +378,23 @@ impl Source {
     }
 
     /// The repository's history, read through git: `at` the remote that
-    /// holds the shared history, or `local` for the repository's own.
+    /// holds the shared history, or `local` for the repository's own; an
+    /// address with no secret that it holds.
     pub fn history(at: impl fmt::Display) -> Self {
+        let at = without_secrets(&at.to_string());
         Source::new(Seam::History, format!("git, {at}"))
+    }
+
+    /// `words` as an answer of this source shows them. The landing and the
+    /// history are read from git's remotes, whose addresses can hold a token
+    /// that a person wrote there, and both timber's words and git's name the
+    /// address: there each is shown with no secret
+    /// (timber-keeps-no-credential).
+    fn shows(&self, words: String) -> String {
+        match self.seam {
+            Seam::Landing | Seam::History if words.contains("://") => without_secrets(&words),
+            _ => words,
+        }
     }
 
     /// The host itself, by the file or directory of its own it read: the

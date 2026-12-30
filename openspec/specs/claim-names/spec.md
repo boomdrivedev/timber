@@ -87,7 +87,7 @@ from which git fetches. No command, request or policy SHALL give it
 Where git's settings, `insteadOf`, `pushInsteadOf`, `pushurl` or a second `url`
 among them, send a fetch or a push of the remote to another repository than its
 address names, the address SHALL be unreadable, naming both addresses and the
-setting, and no user or password. No claim SHALL be signed or counted then. The
+setting, and no secret of either. No claim SHALL be signed or counted then. The
 settings SHALL be those that git lists. Another way to the same repository is no
 difference (`a-repository-is-signed-for-only-where-git-goes-to-it@e981387a90a1`).
 
@@ -199,7 +199,9 @@ A to Z, whatever branch stands beside either.
 ### Requirement: An address holds no secret and no path of a computer
 
 An address SHALL hold no part of the remote's user, password or query, and
-timber SHALL name none of them in an answer about it. A remote at a path of
+timber SHALL name none of them in an answer about it, but for the user that an
+SSH address names with no password. The same SHALL hold for every answer of the
+landing and of the history, in git's own words too. A remote at a path of
 the computer's own disk SHALL give no address, so no signed claim names a
 folder of a host.
 
@@ -207,6 +209,11 @@ folder of a host.
 
 - **WHEN** the remote is `https://ci:s3cret@github.com/acme/shop.git`
 - **THEN** each claim names `https://github.com/acme/shop`, and neither the claims nor the answer hold `ci` or `s3cret`
+
+#### Scenario: A token as the user, with the remote away
+
+- **WHEN** `[landing]` or git names the remote `https://t0ken@forge.example/o/r.git`, and it does not answer, gives no owner and name, or is the one that a refusal says to add
+- **THEN** no answer holds `t0ken`, as text or as JSON
 
 ### Requirement: A claim of a repository with no address says so
 

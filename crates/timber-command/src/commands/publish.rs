@@ -69,8 +69,8 @@ use timber_core::{
     Published, Said, Unsaid, LOCAL,
 };
 use timber_seams::{
-    printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId, Source, Why,
-    BOUND,
+    printable, without_secrets, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId,
+    Source, Why, BOUND,
 };
 
 use crate::commands::asked::{self, Moves};
@@ -356,7 +356,7 @@ fn no_remote(binding: &Binding, history: &History, branch: &Branch) -> SeamResul
     let landing = binding.landing_remote.as_deref();
     let (remote, address) = match landing {
         Some(name) if History::names_a_remote(name) => (name, ADDRESS),
-        Some(address) if holds_a_password(address) => {
+        Some(address) if without_secrets(address) != address => {
             (ORIGIN, "<the address that [landing] names>")
         }
         Some(address) => (ORIGIN, address),
@@ -399,14 +399,6 @@ fn lacks(history: &History, branch: &Branch) -> SeamResult<bool> {
         Err(SeamError::Absent(_)) => Ok(true),
         Err(not) => Err(not),
     }
-}
-
-/// Whether the address of a remote carries a password, which no answer prints.
-fn holds_a_password(address: &str) -> bool {
-    let after_scheme = address.split_once("://").map_or("", |(_, rest)| rest);
-    let host = after_scheme.split('/').next().unwrap_or_default();
-    host.rsplit_once('@')
-        .is_some_and(|(user, _)| user.contains(':'))
 }
 
 /// Refused where the landing reads the checkout's own branches alone and git
@@ -1682,20 +1674,19 @@ mod tests {
     }
 
     /// git takes no address for a remote's name, and no answer prints a
-    /// password.
+    /// password or a token.
     #[test]
     fn branch_whose_landing_gives_an_address_adds_it_as_origin() {
         let host = following(&[]);
         let own = git2::Repository::open(&host.repo).unwrap();
         own.remote_delete("origin").unwrap();
+        let hidden = Some("<the address that [landing] names>");
         for (address, shown) in [
             ("https://example.com/sites/shop.git", None),
             ("ssh://git@example.com/sites/shop.git", None),
             ("studio:sites/shop.git", None),
-            (
-                "https://me:secret@example.com/sites/shop.git",
-                Some("<the address that [landing] names>"),
-            ),
+            ("https://me:s3cret@example.com/sites/shop.git", hidden),
+            ("https://s3cret@example.com/sites/shop.git", hidden),
         ] {
             let shown = shown.unwrap_or(address);
             let lines = [
@@ -1703,6 +1694,10 @@ mod tests {
                 "git push -u origin main".into(),
             ];
             assert_eq!(lines_of(&host, Some(address)), lines);
+            for args in [&["publish"][..], &["publish", "--json"]] {
+                let (_, printed) = host.run_reading(Some(address), args);
+                assert!(!printed.contains("s3cret"), "{args:?}: {printed}");
+            }
         }
     }
 

@@ -3857,6 +3857,26 @@ fn names_the_remote_that_the_landing_names() {
     );
 }
 
+/// The drive store keeps a repository's records by the owner and name that its
+/// remote's address ends in. An address with neither, in git's settings or in
+/// `[landing]`, is named with no token.
+#[test]
+fn names_a_remote_of_no_repository_with_no_secret() {
+    let host = Host::new();
+    let address = "https://t0ken@forge.example/shop.git";
+    let (repo, _) = committed(&host, Some(Path::new(address)));
+    for remote in ["origin", address] {
+        let not = repository_named(&repo, Some(remote)).unwrap_err();
+        for printed in [not.to_string(), serde_json::to_string(&not).unwrap()] {
+            assert!(!printed.contains("t0ken"), "{printed}");
+            assert!(
+                printed.contains("https://forge.example/shop.git"),
+                "{printed}"
+            );
+        }
+    }
+}
+
 /// Where git goes to another repository than the remote's address names, no
 /// address is signed or counted, and the answer names both and the setting.
 #[test]

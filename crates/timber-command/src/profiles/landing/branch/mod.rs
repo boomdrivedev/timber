@@ -425,6 +425,7 @@ impl Landing for PlainBranch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profiles::run::stand_in::StandIn;
 
     /// An ask is refused naming the landing, the revision and each check,
     /// with a remote bound and with none, and git is not run: no stand-in
@@ -446,6 +447,32 @@ mod tests {
             };
             let expected = SeamError::refused(&Source::new(Seam::Landing, "branch"), why, None);
             assert_eq!(refused, Err(expected));
+        }
+    }
+
+    /// The remote is away and no copy is held: git's command and git's words
+    /// name the address that `[landing]` gives, and no token of it.
+    #[test]
+    fn a_remote_that_does_not_answer_is_named_with_no_secret() {
+        let address = "https://t0ken@forge.example/o/r.git";
+        let _git = StandIn::new("git", move |call| {
+            let away = call.args.iter().any(|arg| arg == "ls-remote");
+            Ok(Ran {
+                code: Some(if away { 128 } else { 0 }),
+                status: String::new(),
+                stdout: Vec::new(),
+                stderr: format!("fatal: could not read Password for '{address}'").into(),
+            })
+        });
+        let landing = PlainBranch::new("/shop", Some(address.into()));
+        let main = Branch::new("main");
+        let asked = landing.landed(&main, &Revision::new("4f1c9ae"));
+        for not in [asked.unwrap_err(), landing.newest().unwrap_err()] {
+            for printed in [not.to_string(), serde_json::to_string(&not).unwrap()] {
+                assert!(!printed.contains("t0ken"), "{printed}");
+                let shown = printed.matches("https://forge.example/o/r.git");
+                assert_eq!(shown.count(), 2, "{printed}");
+            }
         }
     }
 }

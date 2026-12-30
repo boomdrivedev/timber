@@ -122,7 +122,7 @@ pub use merge::*;
 pub use misnamed::*;
 pub use naming::{NamedRepository, Origin};
 pub use policy::*;
-pub use printed::{moves_text, printable};
+pub use printed::{moves_text, printable, without_secrets};
 pub use projection::*;
 pub use proof::Proof;
 pub use root::*;
