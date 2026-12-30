@@ -325,8 +325,9 @@ pub(crate) enum How<'a> {
     Found,
     /// Up to the person's yes: every check that needs no key, and then the
     /// question. No key is read, the target is not asked what it runs, no
-    /// tool is told and nothing is recorded.
-    Asked,
+    /// tool is told and nothing is recorded. Absent with no question where the
+    /// installation does not follow this channel, which its start names.
+    Asked(&'a ChannelName),
     /// Of an installation that runs its channel's version by the store: its
     /// report attached where the registry lacks it, and a target that keeps
     /// the version's moves handed them. Nothing is signed or applied, and no
@@ -411,7 +412,7 @@ pub(crate) fn rounds(
         let answer = applying(seams, history, &ask, how, &mut refusing, asking);
         let answer = match how {
             How::Run(under) => under.ended(seams, answer, refusing),
-            How::Asked => answer,
+            How::Asked(_) => answer,
             How::Whole | How::Found | How::Kept => recorded(seams, answer, refusing),
         };
         match answer? {
@@ -575,6 +576,12 @@ fn applying(
     }
     if let How::Run(under) = how {
         under.is_of(&declared_installation.channel.name, &head)?;
+    }
+    if let How::Asked(channel) = how {
+        if declared_installation.channel.name != *channel {
+            let what = format!("channel {channel} of {} at {head}", ask.installation);
+            return Err(SeamError::absent(&policy(), what));
+        }
     }
     let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found), Some(installation)) =
@@ -972,7 +979,7 @@ fn converge(
 
     // A question before any start is asked by what needs no key
     // (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
-    if let How::Asked = judged.how {
+    if let How::Asked(_) = judged.how {
         let held = gathered.index(index).map_err(at(Step::Files))?;
         handed
             .held(&held, verified.store())
@@ -1011,6 +1018,7 @@ fn converge(
             seams.credentials.read(installation, &place, &names)
         })
     }
+    .or_else(|not| judged.in_time().and(Err(not)))
     .map_err(at(Step::Keys))?;
 
     let current = target.current(installation, &given);
@@ -1116,6 +1124,12 @@ fn converge(
         &running,
         &mut recorded,
     );
+    // So too a program that the hour ended after the target's apply. A report
+    // that is held stands.
+    let reported = match &recorded {
+        Some(_) => reported,
+        None => reported.or_else(|not| judged.in_time().and(Err(not))),
+    };
     Ok(Converged {
         installation: handed.installation,
         already,

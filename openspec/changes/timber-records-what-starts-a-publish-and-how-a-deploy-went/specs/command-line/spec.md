@@ -25,14 +25,19 @@ does, and SHALL give it in its answer: in a line of its text, and as the member
 ### Requirement: An apply takes the start that it runs under
 
 `timber apply --start <id>` SHALL run the apply under that start and write none, on
-a host and in a CI job alike. The answer of each apply that had a start SHALL name
-the start's id and the run's, as a line of its text with the version and the try,
-and as the members `start` and `run` with `--json`.
+a host and in a CI job alike. The answer of each apply that had a start, given or its own, SHALL name
+the start's id, and the run's where its begin was written, as a line of its text
+with the version and the try, and as the members `start` and `run` with `--json`.
 
 #### Scenario: A start given in a job
 
 - **WHEN** a CI job runs `timber apply live --start <id> --json`, and the start counts
 - **THEN** the answer's `start` is that id, and `run` is the id of the begin in the store
+
+#### Scenario: An error after the start
+
+- **WHEN** a host's apply wrote its start, and the store does not take the run's begin
+- **THEN** the answer is unreadable with the store's words, and it names the start and no run
 
 #### Scenario: An id of another form
 

@@ -218,6 +218,17 @@ nothing, and the run SHALL meet it again and record it as its end.
 - **WHEN** the channel moves to `0.5.0` after a yes to `0.4.0` and before the target is handed a version
 - **THEN** `0.4.0` is not applied, and the person is asked about `0.5.0`
 
+### Requirement: The question under a given start comes before the begin
+
+At a terminal, an apply under a start that it was given SHALL ask the same
+question before it records its begin, so no run holds the start while a person
+thinks. A no SHALL write no event and leave the start as it is.
+
+#### Scenario: A person who says no to a given start
+
+- **WHEN** `timber apply live --start <id>` runs at a terminal, and a person answers no
+- **THEN** no key is read, the store holds no begin and no end, and the start still waits for its run
+
 ### Requirement: An installation that runs its version is only kept up to date
 
 Where the rule makes no start since the installation runs its channel's version,
@@ -259,6 +270,11 @@ report and record an end `unreadable` that names the hour.
 
 - **WHEN** the target's program still runs one hour after the begin
 - **THEN** the program and what it started are ended, the apply exits 3 naming the hour, and the store holds no report
+
+#### Scenario: A program that reads what runs
+
+- **WHEN** the target took the version, and the hour ends the program that reads what it runs then
+- **THEN** the apply signs no report, and its end is `unreadable` and names the hour
 
 #### Scenario: A computer that slept
 

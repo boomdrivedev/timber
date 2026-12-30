@@ -1370,8 +1370,9 @@ fn a_run_that_converged_under_its_start(world: &FakeWorld) {
         panic!("recorded {records:?}")
     };
     assert_eq!(start.index, second);
-    assert_eq!((&begin.start, &begin.run), (&start.id, &under.run));
-    assert_eq!((&end.start, &end.run), (&start.id, &under.run));
+    assert_eq!(under.run.as_ref(), Some(&begin.run));
+    assert_eq!(begin.start, start.id);
+    assert_eq!((&end.start, &end.run), (&start.id, &begin.run));
     assert_eq!(end.answer, ApplyAnswer::Converged { index: second });
     assert!(
         matches!(with.as_deref(), Some(EndsWith::Report(_))),

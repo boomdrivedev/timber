@@ -2001,7 +2001,6 @@ fn named_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<Option<&'r 
     }
 }
 
-/// The store's word for a refusal's seam, the seam's own.
 /// A source as an event holds it, its profile with no path and no secret.
 fn source_written(source: &Source) -> v1::Source {
     v1::Source {
@@ -2032,6 +2031,7 @@ fn answer_written(answer: &ApplyAnswer) -> v1::ApplyFinishedAnswer {
     }
 }
 
+/// The store's word for a refusal's seam, the seam's own.
 fn source_seam(seam: Seam) -> v1::SourceSeam {
     match seam {
         Seam::Store => v1::SourceSeam::Store,

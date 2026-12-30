@@ -37,3 +37,11 @@ Built once the crate `timber-starts` and the pin of the published set are on
 ## 6. The workflow
 
 - [x] 6.1 `timber init actions` writes the input `start` and `timeout-minutes: 60`; this repository's `timber.yml` holds both, and the guide shows them. Check: `sluice exec main -- moon run command:test-files -- the_workflow_takes_the_dispatchs_start`
+
+## 7. What each answer says
+
+- [x] 7.1 At a terminal a given start is asked about before its begin, and a no leaves no begin and no end. Check: `sluice exec main -- moon run core:test-files -- a_no_to_a_given_start_writes_no_begin`
+- [x] 7.2 `timber status` takes what a stopped deploy waits for from the rule's answer, a try that is due now among them. Check: `sluice exec main -- moon run core:test-files -- the_status_asks_the_rule_what_a_stopped_deploy_waits_for`
+- [x] 7.3 `timber status` shows the newest start of an installation that follows a pattern, with its channel, and the guide says so. Check: `sluice exec main -- moon run core:test-files -- the_status_shows_the_newest_start_of_an_installation_that_follows_a_pattern`
+- [x] 7.4 A program that the hour ends beside the target's apply gives an end that names the hour. Check: `sluice exec main -- moon run core:test-files -- a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour`
+- [x] 7.5 An answer after the start names the start, and the run where its begin was written, an error among them. Check: `sluice exec main -- moon run command:test-files -- an_apply_that_fails_after_its_start_names_it`

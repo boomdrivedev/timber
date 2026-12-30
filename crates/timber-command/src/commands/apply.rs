@@ -369,22 +369,22 @@ fn asked(args: &ApplyArgs, binding: &Binding) -> SeamResult<ApplyAsk> {
     })
 }
 
-/// The line of the start and the run, with the version and the try, or of the
-/// start that was `given` where no run of it began; none with neither.
+/// The line of the start, with its run where one's begin was written, the
+/// version and the try, or of the start that was `given` alone where the store
+/// was not read as far as it; none with neither.
 fn start_line(
     out: &mut dyn Write,
     under: Option<&RanUnder>,
     given: Option<&ActId>,
 ) -> io::Result<()> {
     match (under, given) {
-        (Some(under), _) => writeln!(
-            out,
-            "start {}, run {}: {}, try {}",
-            under.start,
-            under.run,
-            printable(&under.version),
-            under.try_
-        ),
+        (Some(under), _) => {
+            let run = under.run.as_ref();
+            let run = run.map_or_else(String::new, |run| format!(", run {run}"));
+            let version = printable(&under.version);
+            let (start, try_) = (&under.start, under.try_);
+            writeln!(out, "start {start}{run}: {version}, try {try_}")
+        }
         (None, Some(start)) => writeln!(out, "start {start}"),
         (None, None) => Ok(()),
     }
@@ -412,8 +412,8 @@ fn json(
     if let Some(start) = went.under.as_ref().map(|under| &under.start).or(given) {
         value["start"] = start.as_str().into();
     }
-    if let Some(under) = &went.under {
-        value["run"] = under.run.as_str().into();
+    if let Some(run) = went.under.as_ref().and_then(|under| under.run.as_ref()) {
+        value["run"] = run.as_str().into();
     }
     if let Some(not) = &went.unrecorded {
         value["unrecorded"] = not.to_string().into();
@@ -2342,8 +2342,10 @@ mod tests {
         let (code, printed, answered) = s.run_before(&["apply", "--params", &file], &["n"]);
         assert_eq!((code, answered), (render::REFUSED, 1), "{printed}");
         assert!(printed.contains(QUESTION), "{printed}");
-        assert!(printed.contains(&format!("start {START}, ")), "{printed}");
+        let line = format!("start {START}: {}, try 1\n", s.second);
+        assert!(printed.contains(&line), "{printed}");
         assert!(!s.handed(), "{printed}");
+        assert_eq!(s.recorded(), [""; 0]);
 
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
@@ -2426,6 +2428,37 @@ mod tests {
             let words = refused.to_string();
             for named in named {
                 assert!(words.contains(named), "no {named} in {words}");
+            }
+        }
+    }
+
+    /// The store takes no begin: the answer names the start that this computer
+    /// wrote, in the text and in the JSON, and no run.
+    #[test]
+    fn an_apply_that_fails_after_its_start_names_it() {
+        for json in [false, true] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.fakes.drive_store.fault_recording(
+                timber_fakes::Recording::Begin,
+                Fault::Unreadable("disk full".into()),
+                Times::Once,
+            );
+            let more: &[&str] = if json { &["--json"] } else { &[] };
+            let (code, printed) = s.run(&[&["apply", "cache"], more].concat());
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert!(printed.contains("disk full"), "{printed}");
+            let records = s.fakes.drive_store.applies_recorded();
+            let [ApplyRecord::Start(start)] = records.as_slice() else {
+                panic!("recorded {records:?}")
+            };
+            if json {
+                let printed: Value = serde_json::from_str(&printed).expect("one JSON document");
+                assert_eq!(printed["start"], start.id.as_str(), "{printed}");
+                assert!(printed.get("run").is_none(), "{printed}");
+            } else {
+                let line = format!("start {}: {}, try 1\n", start.id, s.second);
+                assert!(printed.contains(&line), "{printed}");
             }
         }
     }

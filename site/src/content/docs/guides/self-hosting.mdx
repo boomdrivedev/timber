@@ -1892,7 +1892,9 @@ runs, it asks for nothing and says so. A CI job can't ask.
 
 **Read how it went.** `timber status` shows each installation's newest start
 beneath its line: the version, the try, and whether it waits, runs or stopped,
-with the reason and when the next try is, or that `--again` starts it. `timber
+with the reason and when the next try is, or that `--again` starts it. An
+installation that follows a pattern, such as `alpha/*`, shows the newest start of
+all its channels, with the channel's name, and the cloud starts each of them. `timber
 status --json` gives the same as the installation's `start`, null where there is
 none. Where the target's program was handed a key, the reason says how the program
 ended, and what it printed is in the run's own output alone.

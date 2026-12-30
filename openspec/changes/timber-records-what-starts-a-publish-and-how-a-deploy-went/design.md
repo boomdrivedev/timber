@@ -62,7 +62,9 @@ The rules that bind the design:
      apply --> finish["the end"]
    ```
 
-   A job and a launch enter at the begin, with the start that they were given.
+   A job and a launch enter at the begin, with the start that they were given. At
+   a terminal a given start is asked about first too, and a no leaves it out for the
+   next run of it.
    - Not taken: the question under the start. A person who goes to lunch would hold
      the installation until the wait ends, and a no would need an end.
 3. **"Nothing to start" is an answer and not an error**, exit 0: a scheduler that

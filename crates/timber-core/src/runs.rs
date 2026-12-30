@@ -73,11 +73,13 @@ pub enum Goes<'a> {
     Under(&'a ActId),
 }
 
-/// The start and the run of an apply that began.
+/// The start that an apply was given or wrote, whether or not it counts, and
+/// its run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RanUnder {
     pub start: ActId,
-    pub run: ActId,
+    /// None where no begin was written.
+    pub run: Option<ActId>,
     /// The start's version: its name where a publish recorded it, and its
     /// index otherwise.
     pub version: String,
@@ -88,7 +90,7 @@ pub struct RanUnder {
 /// What an apply came to.
 #[derive(Clone, Debug)]
 pub struct Went {
-    /// The start and the run, where a run began.
+    /// The start and the run, where the apply had a start.
     pub under: Option<RanUnder>,
     /// Why no run began, where nothing was to start.
     pub nothing: Option<String>,
@@ -140,6 +142,7 @@ pub fn run(
         ask,
         host,
         warned: RefCell::new(BTreeSet::new()),
+        had: RefCell::new(None),
     };
     let mut asking = person.map(|(yes, as_of, question)| Asking::new(yes, as_of, question));
     let went = match goes {
@@ -149,6 +152,12 @@ pub fn run(
     };
     let mut went = went.unwrap_or_else(|not| Went::of(Err(not)));
     went.warnings = apply.warned.take().into_iter().collect();
+    went.under = apply.had.take().map(|had| RanUnder {
+        version: version_name(seams, &had.of.component, &had.index),
+        start: had.start,
+        run: had.run,
+        try_: had.try_,
+    });
     went
 }
 
@@ -278,6 +287,34 @@ impl Facts {
             .collect()
     }
 
+    /// Each channel that the rule is asked of for `of`, which follows
+    /// `followed`: that one, or, where it is a pattern, each that a start of
+    /// the installation names, since the rule takes a channel and no pattern.
+    fn channels(&self, of: &AppliedTo, followed: &ChannelName) -> BTreeSet<String> {
+        if !is_pattern(followed) {
+            return BTreeSet::from([followed.to_string()]);
+        }
+        let starts = self.events.iter().filter_map(|event| match event {
+            Event::ApplyStarted(start) => Some(start),
+            _ => None,
+        });
+        starts
+            .filter(|start| {
+                start.repository == self.repository
+                    && start.component == of.component.as_str()
+                    && start.installation == of.installation.as_str()
+            })
+            .map(|start| start.channel.clone())
+            .collect()
+    }
+
+    /// The place in the store's order of the start `start` that `counts`.
+    fn place(&self, start: &str, counts: &[bool]) -> Option<usize> {
+        self.events.iter().zip(counts).position(|(event, counts)| {
+            *counts && matches!(event, Event::ApplyStarted(made) if made.id == start)
+        })
+    }
+
     /// When the run of the start `start` ended, by the end that `counts`.
     fn ended(&self, start: &str, counts: &[bool]) -> Option<Timestamp> {
         let ends = self.held.iter().zip(&self.events).zip(counts);
@@ -287,6 +324,13 @@ impl Facts {
             _ => None,
         })
     }
+}
+
+/// Whether `channel`, which an installation follows, is a pattern such as
+/// `alpha/*`.
+#[must_use]
+pub fn is_pattern(channel: &ChannelName) -> bool {
+    channel.as_str().ends_with("/*")
 }
 
 /// The moment that `event` names as its own.
@@ -326,6 +370,18 @@ struct Apply<'a> {
     ask: &'a ApplyAsk,
     host: &'a dyn Host,
     warned: RefCell<BTreeSet<String>>,
+    /// The start that this apply was given or wrote, so each answer after it
+    /// names it, an error among them.
+    had: RefCell<Option<Had>>,
+}
+
+/// The start of an apply, and its run once the begin is written.
+struct Had {
+    of: AppliedTo,
+    start: ActId,
+    run: Option<ActId>,
+    index: String,
+    try_: u64,
 }
 
 /// What an apply asks the rule of: one installation on one channel.
@@ -372,6 +428,23 @@ impl Apply<'_> {
     /// the one order.
     fn written(&self, record: &ApplyRecord) -> SeamResult<Facts> {
         self.seams.drive_store.record_apply(record)?;
+        match record {
+            ApplyRecord::Start(start) => {
+                self.had.replace(Some(Had {
+                    of: start.of.clone(),
+                    start: start.id.clone(),
+                    run: None,
+                    index: start.index.to_string(),
+                    try_: start.try_,
+                }));
+            }
+            ApplyRecord::Begin(begin) => {
+                if let Some(had) = self.had.borrow_mut().as_mut() {
+                    had.run = Some(begin.run.clone());
+                }
+            }
+            _ => {}
+        }
         let what = format!("whether the cloud took {}", record.what());
         self.settled(Some(record.of()), &what)
     }
@@ -381,9 +454,10 @@ impl Apply<'_> {
         facts.judge(branch, &asked.of, asked.channel.as_str(), asked.alone, now)
     }
 
-    /// The apply under the start `start`, which something else wrote.
-    fn given(&self, start: &ActId, asking: Option<&mut Asking<'_, '_>>) -> SeamResult<Went> {
-        let facts = self.settled(None, &format!("the start {start}"))?;
+    /// The apply under the start `start`, which something else wrote. A person
+    /// is asked before its run begins, so a no leaves the start as it is.
+    fn given(&self, start: &ActId, mut asking: Option<&mut Asking<'_, '_>>) -> SeamResult<Went> {
+        let mut facts = self.settled(None, &format!("the start {start}"))?;
         let started = facts.events.iter().find_map(|event| match event {
             Event::ApplyStarted(started) if started.id == start.as_str() => Some(started),
             _ => None,
@@ -408,7 +482,38 @@ impl Apply<'_> {
             channel: ChannelName::new(&started.channel),
             alone: !self.syncs()?,
         };
+        self.had.replace(Some(Had {
+            of: asked.of.clone(),
+            start: start.clone(),
+            run: None,
+            index: started.index.clone(),
+            try_: started.try_,
+        }));
+        if let Some(asking) = &mut asking {
+            if let Err(why) = self.out(&facts, &asked, start) {
+                return Ok(Went::nothing(why));
+            }
+            match self.asks(&asked, asking) {
+                Some(Came::Answered(declined)) => return Ok(Went::of(Ok(Some(declined)))),
+                Some(_) => {
+                    facts = self.settled(Some(&asked.of), &format!("the start {start}"))?;
+                }
+                None => {}
+            }
+        }
         self.under(&facts, &asked, start, asking)
+    }
+
+    /// What the person said to the version that `asked`'s channel names: agreed
+    /// or declined, and none where a check failed first, which the run meets
+    /// again and records.
+    fn asks(&self, asked: &Asked, asking: &mut Asking<'_, '_>) -> Option<Came> {
+        let ask = ApplyAsk {
+            component: Some(asked.of.component.clone()),
+            ..self.ask.clone()
+        };
+        let how = How::Asked(&asked.channel);
+        rounds(self.seams, self.history, &ask, how, Some(asking)).ok()
     }
 
     /// The refusal of the start `start`, which is of the installation `of`
@@ -444,7 +549,7 @@ impl Apply<'_> {
             component,
             installation: ask.installation.clone(),
         };
-        if channel.as_str().ends_with("/*") {
+        if is_pattern(&channel) {
             return Ok(Went::nothing(format!(
                 "{of} follows the channels {channel}, and the cloud starts each deploy of it"
             )));
@@ -481,7 +586,7 @@ impl Apply<'_> {
             {
                 break;
             }
-            let Ok(came) = rounds(seams, history, ask, How::Asked, Some(asking)) else {
+            let Some(came) = self.asks(&asked, asking) else {
                 break;
             };
             let index = match came {
@@ -540,26 +645,26 @@ impl Apply<'_> {
         start: &ActId,
         asking: Option<&mut Asking<'_, '_>>,
     ) -> SeamResult<Went> {
+        match self.out(facts, asked, start) {
+            Ok(own) => self.begun(asked, &own, asking),
+            Err(why) => Ok(Went::nothing(why)),
+        }
+    }
+
+    /// The start `start` of `facts`, where it counts and waits for its run, and
+    /// otherwise why no run of it begins.
+    fn out(&self, facts: &Facts, asked: &Asked, start: &ActId) -> Result<Newest, String> {
         let judged = self.judged(facts, asked, self.host.now());
-        let newest = judged.newest.as_ref();
-        let counts = facts
-            .events
-            .iter()
-            .zip(&judged.counts)
-            .any(|(event, counts)| {
-                *counts && matches!(event, Event::ApplyStarted(made) if made.id == start.as_str())
-            });
-        match newest {
+        let counts = facts.place(start.as_str(), &judged.counts).is_some();
+        match judged.newest {
             Some(own)
                 if counts
                     && own.id == start.as_str()
                     && own.state == (State::Out { run: None }) =>
             {
-                self.begun(asked, own, asking)
+                Ok(own)
             }
-            _ => Ok(Went::nothing(
-                self.not_out(facts, asked, start, counts, newest),
-            )),
+            newest => Err(self.not_out(facts, asked, start, counts, newest.as_ref())),
         }
     }
 
@@ -727,12 +832,6 @@ impl Apply<'_> {
             _ => unreachable!("a run is applied, declined or stopped"),
         });
         Ok(Went {
-            under: Some(RanUnder {
-                version: version_name(self.seams, &asked.of.component, &newest.index),
-                try_: newest.try_,
-                start: start.clone(),
-                run: run.clone(),
-            }),
             unrecorded: under.unrecorded.take(),
             ..Went::of(answer)
         })
@@ -1077,6 +1176,8 @@ pub enum StartState {
 pub enum NextTry {
     /// The next try starts at this moment.
     At(String),
+    /// A new fact came since, so the rule makes a start now.
+    Due,
     /// A new fact starts it, or a person's ask.
     Asked,
 }
@@ -1096,7 +1197,9 @@ impl Starts {
     }
 
     /// The newest start that counts of `of` on `channel`, under the policy of
-    /// `branch`; none where none was made.
+    /// `branch`; none where none was made. Where the installation follows a
+    /// pattern, such as `alpha/*`, each channel of it has starts of its own,
+    /// and the newest of them all is answered.
     pub(crate) fn newest(
         &self,
         seams: &Seams,
@@ -1105,13 +1208,26 @@ impl Starts {
         channel: &ChannelName,
     ) -> SeamResult<Option<StartShown>> {
         let facts = self.facts.as_ref().map_err(SeamError::clone)?;
-        // How a start stands turns on no time of now.
-        let judged = facts.judge(branch, of, channel.as_str(), false, 0);
+        // How a start stands turns on no time of now, and at the first moment
+        // the rule names the end of each wait.
+        let channels = facts.channels(of, channel);
+        let judged = channels.iter().filter_map(|channel| {
+            let judged = facts.judge(branch, of, channel, false, 0);
+            let at = facts.place(&judged.newest.as_ref()?.id, &judged.counts)?;
+            Some((at, judged))
+        });
+        let Some((_, judged)) = judged.max_by_key(|(at, _)| *at) else {
+            return Ok(None);
+        };
         let Some(newest) = judged.newest else {
             return Ok(None);
         };
         let written = |at: Option<Timestamp>| at.map(|at| utc(seconds(at)));
-        let next = NextTry::At(utc(seconds(newest.wait_until)));
+        let next = match judged.answer {
+            Answer::Start(_) => NextTry::Due,
+            Answer::Nothing(NoStart::Waits { until }) => NextTry::At(utc(seconds(until))),
+            Answer::Nothing(_) => NextTry::Asked,
+        };
         let state = match &newest.state {
             State::Out { run: None } => StartState::Waits {
                 until: utc(seconds(newest.wait_until)),
@@ -1129,11 +1245,7 @@ impl Starts {
                         answer,
                         words: words.to_string(),
                         at,
-                        next: if answer == "unreadable" {
-                            next
-                        } else {
-                            NextTry::Asked
-                        },
+                        next,
                     },
                 }
             }

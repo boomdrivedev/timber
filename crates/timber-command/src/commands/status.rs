@@ -30,7 +30,7 @@ use std::path::Path;
 
 use clap::Args;
 use serde_json::Value;
-use timber_core::runs::{NextTry, StartState};
+use timber_core::runs::{is_pattern, NextTry, StartState};
 use timber_core::{
     overview, overview_kept, overview_unbound, AskedMove, Between, Channel, ChannelStatus,
     Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations,
@@ -743,8 +743,15 @@ fn installation(
 /// (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
 fn start(installation: &InstallationStatus) -> Option<String> {
     let start = installation.start.as_ref().ok()?.as_ref()?;
+    let patterned = is_pattern(&installation.channel);
     let next = |next: &NextTry| match next {
         NextTry::At(at) => format!("; the next try at {at}"),
+        NextTry::Due => "; the next try is due now".into(),
+        // No computer asks for a deploy of a channel of a pattern.
+        NextTry::Asked if patterned => format!(
+            "; the next move of {} starts it",
+            printable(start.channel.as_str())
+        ),
         NextTry::Asked => format!(
             "; `timber apply {} --again` tries it once more",
             printable(installation.installation.as_str())
@@ -779,7 +786,11 @@ fn start(installation: &InstallationStatus) -> Option<String> {
         Some(version) => printable(version.as_str()),
         None => start.index.clone(),
     };
-    Some(format!("start {version}, try {}: {stands}", start.try_))
+    let of = match patterned {
+        true => format!(" of {}", printable(start.channel.as_str())),
+        false => String::new(),
+    };
+    Some(format!("start {version}{of}, try {}: {stands}", start.try_))
 }
 
 /// Where a channel's head puts an installation: a version and its index,
@@ -1034,6 +1045,11 @@ mod versions_printed {
                 }),
             ),
             (
+                StartState::Lapsed { next: NextTry::Due },
+                "lapsed; the next try is due now".into(),
+                json!({ "type": "lapsed", "next": "due" }),
+            ),
+            (
                 stopped("refused", "no rebuild", NextTry::Asked),
                 format!(
                     "refused at {at}: no rebuild; `timber apply srv --again` tries it once more"
@@ -1076,6 +1092,25 @@ mod versions_printed {
             },
         }));
         assert_eq!(lines(|out| installation(out, &srv, 3)).len(), 1);
+
+        // Each channel of a pattern has its own starts, which no computer asks
+        // for once more.
+        let mut patterned = installed("1.0.1");
+        patterned.channel = ChannelName::new("alpha/*");
+        patterned.start = Ok(Some(StartShown {
+            start: id(1),
+            channel: ChannelName::new("alpha/x"),
+            version: Some(Version::new("1.0.2")),
+            index: Digest::of(b"1.0.2's index").to_string(),
+            try_: 1,
+            state: stopped("refused", "no rebuild", NextTry::Asked),
+        }));
+        let shown = lines(|out| installation(out, &patterned, 3));
+        let line = format!(
+            "       start 1.0.2 of alpha/x, try 1: refused at {at}: no rebuild; the next move of \
+             alpha/x starts it"
+        );
+        assert_eq!(shown[1], line);
 
         let events = Source::new(timber_seams::Seam::DriveStore, "stores/timber");
         srv.start = Err(SeamError::unreadable(&events, "v9.Later", None));

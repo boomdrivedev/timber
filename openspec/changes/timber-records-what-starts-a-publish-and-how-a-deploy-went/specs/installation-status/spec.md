@@ -21,11 +21,23 @@ version that runs SHALL give no line.
 - **WHEN** no start of `live` is held
 - **THEN** its lines are as without this requirement, and the JSON's `start` is null
 
+### Requirement: The status of a pattern shows the newest start of its channels
+
+For an installation that follows a pattern of channels, `timber status` SHALL give
+the newest start that counts of them all, with the channel that it was made for.
+
+#### Scenario: An installation that follows a pattern
+
+- **WHEN** `preview` follows `alpha/*`, and the cloud made a start for `alpha/x` and then one for `alpha/y`
+- **THEN** the line beneath `preview` gives the start for `alpha/y` and names `alpha/y`
+
 ### Requirement: The status says what a stopped deploy waits for
 
 For a newest start that lapsed or ended other than converged, `timber status` SHALL
 give when the rule of when tries again, or, where only a new fact starts it, name
-`timber apply <installation> --again`.
+`timber apply <installation> --again`. Once a new fact came, it SHALL say that the
+next try is due now. For an installation that follows a pattern, which no computer
+starts, it SHALL name the next move of the start's channel in place of `--again`.
 
 #### Scenario: A deploy that could not read its key
 
@@ -36,3 +48,8 @@ give when the rule of when tries again, or, where only a new fact starts it, nam
 
 - **WHEN** the newest start of `live` ended `refused`
 - **THEN** the line gives the refusal's words and `timber apply live --again`, and no next try
+
+#### Scenario: A move after a refusal
+
+- **WHEN** the newest start of `live` ended `refused`, and its channel moved since
+- **THEN** the line says that the next try is due now, and does not name `--again`
