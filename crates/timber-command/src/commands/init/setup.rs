@@ -78,6 +78,14 @@ pub struct SetupArgs {
     pub json: bool,
 }
 
+impl SetupArgs {
+    /// Whether the setup asks a person for what is missing: one is at the
+    /// terminal, and the answer is not for a program.
+    pub(super) fn asks(&self) -> bool {
+        !self.json && in_terminal()
+    }
+}
+
 /// The systems the setup reaches, each through its trait. GitHub and the
 /// host are why not where the repository has no name or the host no
 /// folder, which is the answer of an installation that needs them; the
@@ -697,7 +705,7 @@ fn ask(args: &SetupArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult
                 .as_ref()
                 .map(|host| host as &dyn Local)
                 .map_err(SeamError::clone),
-            prompt: (!args.json && in_terminal()).then_some(&Terminal as &dyn Prompt),
+            prompt: args.asks().then_some(&Terminal as &dyn Prompt),
         },
         &asked,
         &binding.drive,

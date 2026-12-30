@@ -11,19 +11,30 @@
 //! the address and names the key that is missing; once the file holds the
 //! key, the second exits 0 and writes nothing; and once the policy lands
 //! without the installation, the third removes its place on GitHub and
-//! leaves the file. No output and no argument holds a value
+//! leaves the file. In a terminal, what is typed before the hidden question
+//! is never shown, and the terminal is put back at each end of the run. No
+//! output and no argument holds a value
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 use std::fs;
+use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
 use crate::scratch::{git, program, HOME_ENV, MAIN, POLICY_FILE};
+use crate::terminal::{Stands, Terminal};
 
 /// The value of the key `CACHIX_KEY`.
 const VALUE: &str = "the_keys_value";
+
+/// What a person pastes before they are asked.
+const EARLY: &str = "pasted_too_early";
+
+/// The hidden question of the key that the place lacks.
+const QUESTION: &str = "CACHIX_KEY for repository/live:";
 
 /// The name on GitHub of the policy's one installation.
 const PLACE: &str = "repository-live";
@@ -49,11 +60,13 @@ fn policy(keys: &Path) -> String {
 
 /// `gh` keeping the repository in the folder `GH_STAND_IN` names: a folder
 /// for each place, with its rule, and a file for each pattern, variable
-/// and secret it holds, by its name.
+/// and secret it holds, by its name. It answers nothing while the file
+/// `hold` is there.
 const GH: &str = r#"#!/bin/sh
 set -eu
 s=$GH_STAND_IN
 printf '%s\n' "$*" >> "$s/log"
+while [ -e "$s/hold" ]; do sleep 0.05; done
 if [ "$1 $2" = "secret set" ]; then
   [ "$4 $6 $7" = "--env --repo github.com/Acme/shop" ]
   cat > "$s/places/$5/secrets/$3"
@@ -164,10 +177,8 @@ impl Host {
         git(&self.repo, &["commit", "-q", "-m", message]);
     }
 
-    /// The built binary run in the repository with no terminal and outside
-    /// a CI job: its exit, its standard output and its standard error, each
-    /// of which holds no value.
-    fn timber(&self, args: &[&str]) -> (i32, String, String) {
+    /// The built binary with `args` in the repository, outside a CI job.
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(crate::program::timber());
         command.args(args).current_dir(&self.repo);
         for (name, dir) in HOME_ENV {
@@ -177,12 +188,21 @@ impl Host {
         }
         let bin = self.root.path().join("bin");
         let path = std::env::var("PATH").unwrap_or_default();
-        let out = command
+        command
             .env("PATH", format!("{}:{path}", bin.display()))
             .env("GH_STAND_IN", self.root.path().join("gh"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env_remove("GITHUB_ACTIONS")
+            .env("TERM", "xterm")
+            .env_remove("GITHUB_ACTIONS");
+        command
+    }
+
+    /// [`Host::command`] run with no terminal: its exit, its standard output
+    /// and its standard error, each of which holds no value.
+    fn timber(&self, args: &[&str]) -> (i32, String, String) {
+        let out = self
+            .command(args)
             .stdin(Stdio::null())
             .output()
             .expect("the binary runs");
@@ -193,6 +213,44 @@ impl Host {
             assert!(!said.contains(&value), "{said}");
         }
         (out.status.code().unwrap_or(-1), printed, said)
+    }
+
+    /// `timber init` in a terminal, held at its first look at GitHub, before
+    /// it asks anything, and how the terminal stood before it began.
+    fn looking(&self) -> (Terminal, Stands) {
+        fs::write(self.hold(), "").unwrap();
+        // The program waits for a line, so the terminal is read before it.
+        let mut begun = Command::new("/bin/sh");
+        begun.args(["-c", "read -r begin && exec \"$@\"", "sh"]);
+        let command = self.command(&["init", "--drive", "d1"]);
+        begun.arg(command.get_program()).args(command.get_args());
+        begun.current_dir(&self.repo);
+        for (name, value) in command.get_envs() {
+            match value {
+                Some(value) => begun.env(name, value),
+                None => begun.env_remove(name),
+            };
+        }
+        let mut terminal = Terminal::run(begun);
+        let before = terminal.stands();
+        assert!(before.shows_what_is_typed());
+        terminal.types("");
+        let until = Instant::now() + Duration::from_secs(120);
+        while self.runs().is_empty() {
+            assert!(Instant::now() < until, "{}", terminal.shown());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (terminal, before)
+    }
+
+    /// The file that holds the stand-in for `gh`.
+    fn hold(&self) -> PathBuf {
+        self.root.path().join("gh/hold")
+    }
+
+    /// The stand-in for `gh` let go on.
+    fn let_go(&self) {
+        fs::remove_file(self.hold()).unwrap();
     }
 
     /// What GitHub holds at `path` of the installation's place.
@@ -278,4 +336,60 @@ fn init_setup_makes_keeps_and_removes_an_installations_place() {
     }
     let state = git(&host.repo, &["status", "--porcelain"]);
     assert_eq!(state, "", "timber init wrote in the checkout");
+}
+
+#[test]
+fn what_is_pasted_before_the_hidden_question_is_never_shown_nor_taken() {
+    let host = Host::new();
+    let (mut terminal, before) = host.looking();
+    terminal.types(EARLY);
+    host.let_go();
+    terminal.waits_for(QUESTION);
+    terminal.pastes(&format!("{VALUE}\r"));
+    let code = terminal.exit().code();
+    assert_eq!(terminal.stands(), before);
+    let (_, shown) = terminal.ended();
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(!shown.contains(EARLY), "{shown}");
+    assert!(!shown.contains(VALUE), "{shown}");
+    let held = fs::read_to_string(host.keys()).unwrap();
+    assert!(held.contains(VALUE) && !held.contains(EARLY));
+}
+
+#[test]
+fn the_terminal_is_put_back_where_the_hidden_question_is_cancelled() {
+    let host = Host::new();
+    let (mut terminal, before) = host.looking();
+    host.let_go();
+    terminal.waits_for(QUESTION);
+    terminal.pastes("\x1b");
+    let code = terminal.exit().code();
+    assert_eq!(terminal.stands(), before);
+    let (_, shown) = terminal.ended();
+    assert_eq!(code, Some(1), "{shown}");
+}
+
+/// What was pasted goes with the run, since the shell that reads the
+/// terminal next would show it.
+#[test]
+fn the_terminal_is_put_back_where_the_run_is_killed_before_or_at_the_question() {
+    for asked in [false, true] {
+        let host = Host::new();
+        let (mut terminal, before) = host.looking();
+        assert!(!terminal.stands().shows_what_is_typed());
+        if asked {
+            host.let_go();
+            terminal.waits_for(QUESTION);
+        }
+        terminal.types(EARLY);
+        terminal.signals(libc::SIGTERM);
+        let status = terminal.exit();
+        assert_eq!(terminal.stands(), before, "asked: {asked}");
+        if !asked {
+            host.let_go();
+        }
+        let (_, shown) = terminal.ended();
+        assert_eq!(status.signal(), Some(libc::SIGTERM), "{shown}");
+        assert!(!shown.contains(EARLY), "{shown}");
+    }
 }

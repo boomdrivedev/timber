@@ -151,6 +151,30 @@ nothing and name each missing key.
 - **WHEN** the setup runs with no terminal, and a place lacks `WORKOS_API_KEY`
 - **THEN** it asks nothing, names `WORKOS_API_KEY` with its installation, and does the rest of its work
 
+### Requirement: What is typed while the setup runs is never shown
+
+Where it can ask, the setup SHALL have the terminal show nothing typed,
+from before it reads its bindings until its last hidden question is
+answered. It SHALL drop what was typed before a question, not take it as
+the answer. At each end, a signal that can be caught among them, it SHALL
+drop what is unread and put the terminal back as it was
+(`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A key pasted too early
+
+- **WHEN** a person pastes a value while the setup still looks at the place, and another at the ask
+- **THEN** the terminal shows neither, and the place holds the second alone
+
+#### Scenario: Esc at the ask
+
+- **WHEN** the person cancels the last ask with Esc
+- **THEN** the setup ends as with a key missing, and the terminal shows what is typed as before
+
+#### Scenario: A run killed
+
+- **WHEN** SIGTERM ends the setup while it looks, or while an ask stands
+- **THEN** the terminal is as it was before the run, and what was pasted and not read is gone
+
 ### Requirement: The setup makes each place's fingerprint key
 
 Where the place of an installation with a key lacks
