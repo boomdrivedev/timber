@@ -1475,6 +1475,74 @@ fn an_emptied_ledger_is_refused_and_a_new_one_begins_once_its_folder_is_away() {
     });
 }
 
+// Requirement: A ledger whose folder is gone is refused
+
+/// With the ledger's whole folder gone, or its store's alone, each read and an
+/// append is refused naming the entries that are missing and what to do, and
+/// makes no folder; the folder put back whole is read as before.
+#[test]
+fn a_ledger_whose_folder_is_gone_is_refused_naming_what_is_missing() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let (backup, whole) = (scratch.join("backup"), scratch.join("whole"));
+        let folder = open::backed_up(&at.data);
+        let [one, two] = with_a_backup_of_one(&at, &backup);
+        put_back(&folder, &whole);
+        let kept = open::last_head(&at.state);
+        for gone in [folder.clone(), open::folder(&at.data)] {
+            std::fs::remove_dir_all(&gone).unwrap();
+            for said in [
+                refused_at(&at, |ledger| ledger.entries()),
+                refused_at(&at, LocalLedger::entries_once),
+                refused_at(&at, LocalLedger::events_once),
+                refused_at(&at, |ledger| ledger.append(None, &first(3))),
+            ] {
+                for words in [
+                    "it is not there, and timber last read 2 entries of it: entries 1 to 2 are missing",
+                    &format!("Put {} back from a backup", folder.display()),
+                    ONCE_BACK,
+                    "take each key that you revoked out of the policy",
+                    "timber init --key <file>",
+                    &format!("move {} away", kept.display()),
+                ] {
+                    assert!(said.contains(words), "{said}");
+                }
+                assert!(!gone.exists(), "{} was made", gone.display());
+            }
+            put_back(&whole, &folder);
+            let entries = LocalLedger::at(&at).entries().unwrap();
+            assert_eq!(entries, [one.clone(), two.clone()]);
+        }
+    });
+}
+
+/// A gone ledger's last head that does not read is not read as none.
+#[test]
+fn a_gone_ledger_whose_last_head_does_not_read_is_refused_naming_the_file() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        let (folder, kept) = (open::backed_up(&at.data), open::last_head(&at.state));
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&kept, "{}").unwrap();
+        for said in [
+            refused_at(&at, |ledger| ledger.entries()),
+            refused_at(&at, LocalLedger::events_once),
+            refused_at(&at, |ledger| ledger.append(None, &first(2))),
+        ] {
+            for words in [
+                &format!("{} keeps how far", kept.display()),
+                "does not read",
+                "the ledger is not there",
+                ONCE_BACK,
+            ] {
+                assert!(said.contains(words), "{said}");
+            }
+            assert!(!folder.exists(), "{} was made", folder.display());
+        }
+    });
+}
+
 /// A last head that does not read is not read as none.
 #[test]
 fn a_last_head_that_does_not_read_refuses_the_ledger_naming_its_file() {

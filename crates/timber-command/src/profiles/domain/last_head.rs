@@ -4,7 +4,8 @@
 //! restore would put both back. No signature of a cloud says how many entries
 //! a computer's own ledger holds, so a ledger that ends before its last head,
 //! or gives another root there, is refused, naming what is missing and what
-//! to do, and one that goes on from it is taken
+//! to do, and one that goes on from it is taken. A ledger that is not there at
+//! all is judged by the same head, as one that ends before its first entry
 //! (an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation,
 //! a-key-the-ledger-has-held-is-never-registered-in-it-again).
 //!
@@ -79,10 +80,10 @@ impl LastHead<'_> {
         taken: &dyn Fn() -> bool,
         say: &dyn Fn(&str) -> bool,
     ) -> Result<(), String> {
-        let last = self.read()?;
+        let last = self.read(true)?;
         match &last {
             Some(last) if last.size == at.size && last.root == at.root => return Ok(()),
-            Some(last) => self.goes_on(last, events)?,
+            Some(last) => self.goes_on(last, events, true)?,
             None if events.is_empty() => return Ok(()),
             None => {}
         }
@@ -101,10 +102,20 @@ impl LastHead<'_> {
         Ok(())
     }
 
+    /// The ledger's store is not there: the words why it is refused where a
+    /// head of it is kept, or the file does not read; nothing where no head is
+    /// kept, as on a computer that never had a ledger.
+    pub fn gone(&self) -> Result<(), String> {
+        match self.read(false)? {
+            Some(last) => self.goes_on(&last, &[], false),
+            None => Ok(()),
+        }
+    }
+
     /// Whether the head kept is at `size`: once [`LastHead::hold`] took a
     /// ledger of that size, whether its own head is the one kept.
     pub fn is_at(&self, size: u64) -> bool {
-        matches!(self.read(), Ok(Some(last)) if last.size == size)
+        matches!(self.read(true), Ok(Some(last)) if last.size == size)
     }
 
     /// `at`, the head of `events`, each of which was taken, kept as the last
@@ -132,13 +143,22 @@ impl LastHead<'_> {
     }
 
     /// The head that the file keeps, none where it is not there; the words why
-    /// it does not read.
-    fn read(&self) -> Result<Option<Kept>, String> {
+    /// it does not read, with the way on for a ledger that is `there` or is not.
+    fn read(&self, there: bool) -> Result<Option<Kept>, String> {
         let unread = |why: String| {
-            format!(
-                "{} keeps how far the ledger went, and it does not read: {why}; {}",
-                self.kept.display(),
+            let way = if there {
                 self.as_it_is()
+            } else {
+                format!(
+                    "the ledger is not there either. Move {} away and put {} back from a backup; {ONCE_BACK}. {}",
+                    self.kept.display(),
+                    self.ledger.display(),
+                    self.with_no_backup()
+                )
+            };
+            format!(
+                "{} keeps how far the ledger went, and it does not read: {why}; {way}",
+                self.kept.display()
             )
         };
         let text = match fs::read(self.kept) {
@@ -160,8 +180,9 @@ impl LastHead<'_> {
     /// Whether `events` go on from `last`, as weir's reader judges it; the
     /// words of what is missing and what to do where they do not. The caller
     /// holds `events` to be a whole log from entry 1, each in its place, so
-    /// weir comes to the last head before it refuses anything else.
-    fn goes_on(&self, last: &Kept, events: &[Event]) -> Result<(), String> {
+    /// weir comes to the last head before it refuses anything else. Whether the
+    /// ledger's store is `there` chooses the words alone.
+    fn goes_on(&self, last: &Kept, events: &[Event], there: bool) -> Result<(), String> {
         let known = Known::Last {
             domain: last.domain.clone(),
             head: HeadAt {
@@ -171,7 +192,12 @@ impl LastHead<'_> {
         };
         let gone = match Ledger::read_entries(events.to_vec(), &known, &words()) {
             Err(Unread::AnotherDomain { found: None, .. }) => format!(
-                "its folder is there and holds no entry, and timber last read {} of it: {} missing",
+                "{}, and timber last read {} of it: {} missing",
+                if there {
+                    "its folder is there and holds no entry"
+                } else {
+                    "it is not there"
+                },
                 counted(last.size),
                 run(1, last.size)
             ),
@@ -195,11 +221,30 @@ impl LastHead<'_> {
             ),
             _ => return Ok(()),
         };
+        let ledger = self.ledger.display();
+        let way = if there {
+            format!(
+                "Put {ledger} back from a backup that holds every entry. With no such backup, {}",
+                self.as_it_is()
+            )
+        } else {
+            format!(
+                "Put {ledger} back from a backup; {ONCE_BACK}. {}",
+                self.with_no_backup()
+            )
+        };
         Err(format!(
-            "{gone}; a key that was revoked there would count again. Put {} back from a backup that holds every entry. With no such backup, {}",
-            self.ledger.display(),
-            self.as_it_is()
+            "{gone}; a key that was revoked there would count again. {way}"
         ))
+    }
+
+    /// What a person does where the ledger is not there and no backup holds it.
+    fn with_no_backup(&self) -> String {
+        format!(
+            "With no backup, first take each key that you revoked out of the policy: without the old ledger, the policy alone says whether such a key counts. Then begin a new ledger: move {} away if any of it is there, and run timber init --key <file>. Or, on a computer that is to have no ledger, move {} away",
+            self.ledger.display(),
+            self.kept.display()
+        )
     }
 
     /// How a person has timber take the ledger that is there.

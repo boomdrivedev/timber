@@ -455,8 +455,8 @@ A document holds `answer` with `ok`, or an `error` of one of two kinds:
 | what it holds | what it means | the command's exit |
 |---|---|---|
 | `answer`, `ok` | the value is there | 0 |
-| an `error`, `absent` | this computer has no ledger, or no key that signs; the words name `timber init --key <file>` | 4 |
-| an `error`, `unreadable` | timber could not read it, a key entry of the ledger fails a check, or the ledger's folder is there and holds no entry, so there may be one, or one was lost; ask again, and show the person the words | 3 |
+| an `error`, `absent` | this computer has no ledger and timber kept no last head of one, or it has no key that signs; the words name `timber init --key <file>` | 4 |
+| an `error`, `unreadable` | timber could not read it, a key entry of the ledger fails a check, the ledger's folder is there and holds no entry, or the ledger is gone and timber kept its last head, so there may be one, or one was lost; ask again, and show the person the words | 3 |
 
 ### Your store's head in this computer's ledger
 
