@@ -78,6 +78,13 @@ impl<'a> Of<'a> {
         }
     }
 
+    fn pass(self) -> &'a [String] {
+        match self {
+            Of::Place(..) => &[],
+            Of::Key(_, _, key) => &key.pass,
+        }
+    }
+
     fn env(self) -> &'a BTreeMap<String, String> {
         match self {
             Of::Place(_, place) => &place.env,

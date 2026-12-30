@@ -188,6 +188,7 @@ pub(crate) fn skyline() -> Definition {
         page = "https://keys.skyline.example/new?name={{key_name}}"
         consent = "browser"
         env = { SKYLINE_ACCOUNT = "{{account}}" }
+        pass = ["SKYLINE_IN_KEYCHAIN"]
         session = { open = [["sky", "in", "{{session}}"]], close = [["sky", "out", "{{session}}"]], list = { run = [["sky", "ins"]], id = "/name", name = "/name" } }
         accounts = { run = [["sky", "accounts", "--as", "{{session}}"]], id = "/id", name = "/name" }
         create = { run = [["sky", "keys", "make", "--as", "{{session}}", "{{key_name}}"]], value = "/value" }
@@ -420,6 +421,26 @@ fn sees_the_shells_variables_less_those_dropped_and_then_its_own() {
     assert_eq!(accounts.var("COFFER_APP"), Some(OsStr::new("true")));
     assert_eq!(accounts.var("COFFER_ACCOUNT"), None);
     assert_eq!(list.var("COFFER_ACCOUNT"), Some(OsStr::new("A2")));
+}
+
+/// A variable that a definition passes is the person's word of where a
+/// session is kept, so its own runs see it, and npm does not.
+#[test]
+fn sees_what_the_definition_passes_as_the_shell_has_it() {
+    let skyline = skyline();
+    for shell in [&[("SKYLINE_IN_KEYCHAIN", "true")][..], &[]] {
+        let bench = Bench::new(&["npm"], |_| Ran::exited(0, "[]", ""));
+        bench.under(shell, |programs| {
+            programs.open(key(&skyline)).unwrap();
+            assert_eq!(programs.close(), Vec::<String>::new());
+        });
+        let calls = bench.calls();
+        assert_eq!(calls[0].var("SKYLINE_IN_KEYCHAIN"), None);
+        for call in &calls[1..] {
+            let expected = shell.first().map(|(_, value)| OsStr::new(value));
+            assert_eq!(call.var("SKYLINE_IN_KEYCHAIN"), expected);
+        }
+    }
 }
 
 /// Each program gets what is its own alone: npm and the programs of one

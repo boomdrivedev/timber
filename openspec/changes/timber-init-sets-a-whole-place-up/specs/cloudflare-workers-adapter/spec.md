@@ -77,13 +77,19 @@ to run without the setting. No gate task SHALL run it
 
 Each run of `session`, `accounts` and `create` SHALL see no variable of the
 shell's that begins `CLOUDFLARE_`, `CF_` or `WRANGLER_`, so `cf` uses timber's
-profile and no token of the person's. `try` SHALL see the key that it tries in
+profile and no token of the person's; but for `CLOUDFLARE_AUTH_USE_KEYRING`,
+which holds no secret and says that `cf` keeps its sign-ins in the keychain. `try` SHALL see the key that it tries in
 `CLOUDFLARE_API_TOKEN`, and no other token.
 
 #### Scenario: A token in the shell, and a session
 
 - **WHEN** the shell sets `CLOUDFLARE_API_TOKEN`, and the setup makes a key
 - **THEN** no run that opens or closes the session, reads the accounts or makes the key sees it
+
+#### Scenario: A person who keeps sign-ins in the keychain
+
+- **WHEN** the shell sets `CLOUDFLARE_AUTH_USE_KEYRING` to `true`, and the setup makes a key
+- **THEN** each run of `cf` sees it, so timber's session is in no plain file
 
 #### Scenario: A token in the shell, and the new key
 

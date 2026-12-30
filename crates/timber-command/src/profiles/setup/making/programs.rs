@@ -318,7 +318,15 @@ impl Programs {
         let env = env.iter().map(|(v, text)| (v.as_str(), OsStr::new(text)));
         let key = of.variable().zip(key);
         let key = key.map(|(variable, key)| (variable, OsStr::from_bytes(key.secret())));
-        let set: Vec<(&str, &OsStr)> = env.chain(key).collect();
+        let passed: Vec<(&str, OsString)> = of
+            .pass()
+            .iter()
+            .filter_map(|name| Some((name.as_str(), std::env::var_os(name)?)))
+            .collect();
+        let passed = passed
+            .iter()
+            .map(|(name, value)| (*name, value.as_os_str()));
+        let set: Vec<(&str, &OsStr)> = passed.chain(env).chain(key).collect();
         let apart = self.terminal(of, &known)?;
         Ok(start(&program, &args, &set, apart.as_deref()))
     }

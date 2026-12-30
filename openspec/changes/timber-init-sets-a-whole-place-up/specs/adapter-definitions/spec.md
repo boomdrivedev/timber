@@ -100,8 +100,10 @@ session opens the place. No two of timber's definitions SHALL take one scheme.
 
 `keys.<variable>` SHALL hold `provider` and `rights`, what the key must be
 allowed in the provider's words, and MAY hold `page`, the provider's page that
-makes one with those rights filled in, `accounts`, `env`, `try`, and, to make
-one, `consent`, `session` and `create`. A `create` with no `consent`, and a
+makes one with those rights filled in, `accounts`, `env`, `pass`, `try`, and, to make
+one, `consent`, `session` and `create`. `pass` SHALL list variables of the
+shell's by their whole names, which the key's runs see though a `drop` names
+them. A `create` with no `consent`, and a
 `consent` or a `session` with no `create`, SHALL make the definition
 unreadable.
 

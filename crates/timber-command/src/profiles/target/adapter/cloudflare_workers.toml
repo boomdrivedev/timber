@@ -117,6 +117,8 @@ rights = "Workers Scripts Write, on one account"
 page = "https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name={{key_name}}"
 consent = "browser"
 env = { CLOUDFLARE_ACCOUNT_ID = "{{account}}" }
+# A person who has `cf` keep its sign-ins in the keychain has timber's there too.
+pass = ["CLOUDFLARE_AUTH_USE_KEYRING"]
 
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.session]
 open = [

@@ -105,6 +105,7 @@ mod tests {
             (KEY, "old"),
             ("CF_API_TOKEN", "old"),
             ("WRANGLER_AUTH_URL", "https://old.example"),
+            KEYCHAIN,
         ];
         bench.under(&shell, |programs| {
             programs.open(of).unwrap();
@@ -228,27 +229,33 @@ mod tests {
 
     const ACCOUNT: (&str, &str) = ("CLOUDFLARE_ACCOUNT_ID", "acc1");
 
+    /// The person's word that `cf` keeps no sign-in in a plain file.
+    const KEYCHAIN: (&str, &str) = ("CLOUDFLARE_AUTH_USE_KEYRING", "true");
+
     #[test]
     fn shell_is_unseen_by_the_runs_of_the_session() {
-        sees_alone(&run_of(&["auth", "create"]), &[]);
-        sees_alone(&run_of(&["auth", "delete"]), &[]);
+        sees_alone(&run_of(&["auth", "create"]), &[KEYCHAIN]);
+        sees_alone(&run_of(&["auth", "delete"]), &[KEYCHAIN]);
     }
 
     #[test]
     fn shell_is_unseen_by_the_run_that_lists_the_accounts() {
-        sees_alone(&run_of(&["accounts", "list"]), &[]);
+        sees_alone(&run_of(&["accounts", "list"]), &[KEYCHAIN]);
     }
 
     #[test]
     fn shell_is_unseen_by_the_run_that_makes_the_key() {
-        sees_alone(&run_of(&["accounts", "tokens", "create"]), &[ACCOUNT]);
+        sees_alone(
+            &run_of(&["accounts", "tokens", "create"]),
+            &[ACCOUNT, KEYCHAIN],
+        );
     }
 
     #[test]
     fn shell_is_unseen_by_the_try_which_sees_the_new_key() {
         sees_alone(
             &run_of(&["workers", "scripts", "search"]),
-            &[ACCOUNT, (KEY, "new")],
+            &[ACCOUNT, (KEY, "new"), KEYCHAIN],
         );
     }
 

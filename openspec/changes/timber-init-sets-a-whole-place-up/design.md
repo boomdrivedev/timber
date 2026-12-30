@@ -115,6 +115,7 @@ rights = "Workers Scripts Write, on one account"
 page = "https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name={{key_name}}"
 consent = "browser"
 env = { CLOUDFLARE_ACCOUNT_ID = "{{account}}" }
+pass = ["CLOUDFLARE_AUTH_USE_KEYRING"]
 
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.session]
 open = [["cf", "auth", "create", "{{session}}", "--scopes", "account:read", "account_api_tokens:create", "workers-scripts.write"]]
@@ -162,6 +163,7 @@ run = [["cf", "workers", "scripts", "search"]]
 | `create` | what makes the place, or the key |
 | `sign_in` | what makes the sign-in, and under `values` each of SecretSpec's names for it |
 | `try` | a first use of the key, before it is kept |
+| `pass` | the variables of the shell's that the key's runs see though a `drop` names them |
 
 `run`, `env`, `drop`, and a JSON pointer as a value have the meaning that they
 have in a definition today. A pointer of `accounts` and of `list` is read in
@@ -193,7 +195,7 @@ providers before they stood here. Not taken, for each:
 
 There `timber init` asks for the key, so there the person needs the words. Such
 a definition may name `provider`, `rights` and `page` under `keys.<variable>`.
-It may name nothing that makes or runs a thing: `programs`, `place`, `consent`,
+It may name nothing that makes or runs a thing: `programs`, `place`, `consent`, `pass`,
 `session`, `accounts`, `create`, `try`, and the `env` of those runs.
 
 ```toml

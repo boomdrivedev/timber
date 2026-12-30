@@ -172,6 +172,9 @@ pub struct Place {
 pub struct Key {
     pub words: KeyWords,
     pub env: BTreeMap<String, String>,
+    /// The variables of the shell's that the key's runs see though a `drop`
+    /// names them, since they are no secret and a person sets them.
+    pub pass: Vec<String>,
     pub accounts: Option<Items>,
     /// A first use of the key.
     pub tries: Option<Vec<Run>>,
@@ -544,6 +547,17 @@ impl<'a> At<'a> {
         Ok(env)
     }
 
+    fn pass(&self) -> Result<Vec<String>, String> {
+        let Some(pass) = self.table.get("pass") else {
+            return Ok(Vec::new());
+        };
+        let whole = |names: &Vec<String>| names.iter().all(|name| !name.contains('*'));
+        strings(pass).filter(whole).ok_or_else(|| {
+            self.reader
+                .no("names pass, which is no list of variables, each by its whole name")
+        })
+    }
+
     fn items(&self, key: &str) -> Result<Option<Items>, String> {
         let Some(at) = self.under(key)? else {
             return Ok(None);
@@ -711,6 +725,7 @@ impl<'a> At<'a> {
         Ok(Key {
             words,
             env: self.env()?,
+            pass: self.pass()?,
             accounts: self.items("accounts")?,
             tries,
             makes,
@@ -754,6 +769,7 @@ mod tests {
         page = "https://keys.example.com/?name={{key_name}}"
         consent = "browser"
         env = { KEYS_ACCOUNT = "{{account}}" }
+        pass = ["KEYS_IN_KEYCHAIN"]
         session = { open = [["keys", "in", "{{session}}"]], close = [["keys", "out", "{{session}}"]], list = { run = [["keys", "ins"]], id = "/name", name = "/name" } }
         accounts = { run = [["keys", "accounts"]], id = "/id", name = "/name" }
         create = { run = [["keys", "make", "{{key_name}}"]], value = "/value" }
@@ -795,6 +811,7 @@ mod tests {
         assert_eq!(makes.consent, Consent::Browser);
         assert_eq!(makes.create.at, "/value");
         assert_eq!(key.tries.as_ref().unwrap()[0], ["keys", "list"]);
+        assert_eq!(key.pass, ["KEYS_IN_KEYCHAIN"]);
     }
 
     #[test]
@@ -824,6 +841,16 @@ mod tests {
             changed("[[\"vault\", \"accounts\"]]", "[[\"op\", \"accounts\"]]"),
             &["[adapters.vault.place.accounts]", "op"],
         );
+    }
+
+    #[test]
+    fn reads_the_whole_name_of_each_variable_that_passes() {
+        for pass in ["[\"KEYS_*\"]", "\"KEYS\"", "[1]"] {
+            refused(
+                changed("[\"KEYS_IN_KEYCHAIN\"]", pass),
+                &["[adapters.vault.keys.TOKEN]", "pass"],
+            );
+        }
     }
 
     #[test]
