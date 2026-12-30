@@ -529,13 +529,18 @@ fn moves(
         let version = match answer {
             Ok(Published::Version { version, .. }) => Some(version.clone()),
             // Its newest version, whose move may have failed.
-            Ok(Published::Unchanged {
-                last: Some(tag), ..
-            }) => declared.as_ref().ok().and_then(|declared| {
+            Ok(
+                Published::Unchanged {
+                    last: Some(tag), ..
+                }
+                | Published::Waiting {
+                    last: Some(tag), ..
+                },
+            ) => declared.as_ref().ok().and_then(|declared| {
                 let of = declared.components.iter().find(|c| c.name == *component)?;
                 tag.strip_prefix(&of.prefix).map(Version::new)
             }),
-            Ok(Published::Unchanged { last: None, .. }) | Err(_) => None,
+            Ok(Published::Unchanged { .. } | Published::Waiting { .. }) | Err(_) => None,
         };
         let Some(version) = version else {
             continue;

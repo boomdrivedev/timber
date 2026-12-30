@@ -295,6 +295,19 @@ pub enum ProvenAt {
     Merged(#[serde(with = "utc_text")] u64),
 }
 
+/// When a branch's landing runs a check of a merge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Runs {
+    /// The merge waits for it.
+    Before,
+    /// It runs at the merged commit, and no merge waits for it
+    /// (the-policy-names-the-checks-that-run-after-each-merge).
+    After,
+    /// The branch's policy names no such check.
+    Never,
+}
+
 /// Each read says how it was read: [`Read::Source`] from the landing's
 /// remote, or from the repository itself where no remote is bound; and
 /// where the remote does not answer, [`Read::Kept`] from the host's copy
@@ -391,6 +404,20 @@ pub trait Landing {
     /// result recorded here never enters what a publish signs
     /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts>;
+
+    /// When a merge into `branch` runs `check`, by the landing's own policy at
+    /// `judging`, the revision whose gate judged the landing of `revision`,
+    /// which holds the check's task. What the policy or the task does not
+    /// settle is unreadable with why, and never [`Runs::Never`]; absent where
+    /// the landing has no policy of checks
+    /// (absent-refused-and-unreadable-are-three-answers).
+    fn runs(
+        &self,
+        branch: &Branch,
+        judging: &Revision,
+        revision: &Revision,
+        check: &Check,
+    ) -> SeamResult<Runs>;
 
     /// Each signed record that this landing could not read, once, since it
     /// was bound: unreadable naming the record and why. Such a record counts

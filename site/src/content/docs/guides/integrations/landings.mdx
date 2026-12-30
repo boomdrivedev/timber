@@ -51,6 +51,11 @@ because timber runs in a CI job, or in the landing's own words. An ask
 that could not be made is unreadable, never refused. `timber qualify`
 alone makes one (see [self-hosting](/guides/self-hosting/)).
 
+**runs** takes a branch, a merge and a check, and answers whether the merge
+runs the check before it lands, after it, or never, by the landing's own
+policy. `timber publish` asks it where a file is missing, to tell a file that
+no check was to build from one that should be there.
+
 `timber prune` asks one question more: the **recent landings**, each
 landing commit after a moment that names signed results, with its date,
 those results and each line of them that cannot be read, from every branch

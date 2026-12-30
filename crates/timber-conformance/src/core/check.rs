@@ -389,7 +389,9 @@ pub(crate) fn offered_under(world: &FakeWorld, each_version: Vec<RequiredClaim>)
 pub(crate) fn revision_of(published: &Published) -> Revision {
     match published {
         Published::Version { revision, .. } => revision.clone(),
-        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 
@@ -400,7 +402,9 @@ pub(crate) fn artifacts(published: &Published) -> Vec<(Digest, String)> {
             .iter()
             .map(|a| (a.digest.clone(), a.output.to_string()))
             .collect(),
-        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 
@@ -2008,7 +2012,9 @@ fn laid_out(
             .expect("the site's artifact")
             .name
             .clone(),
-        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     };
     world.lockfile(crate::world::FILE, &[(site.as_str(), version.as_str())]);
     let synced = ok(

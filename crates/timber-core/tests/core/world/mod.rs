@@ -905,7 +905,9 @@ pub fn replayed_at(
 pub fn version_of(published: &Published) -> (&Version, &Digest) {
     match published {
         Published::Version { version, index, .. } => (version, index),
-        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 

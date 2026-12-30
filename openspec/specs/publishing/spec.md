@@ -66,6 +66,108 @@ nothing claimed or offered.
 - **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1` is a housekeeping commit on `lib`'s paths
 - **THEN** `lib` takes the version `lib-v0.1.1-pre.2`
 
+### Requirement: A publish makes the version of the newest merge that is built
+
+For each component that changed since its newest version, a publish SHALL
+take the newest merge, up to the revision asked for, that changed one of its
+paths and at which each of its files is built. It SHALL make the version of
+that merge, at its commit and under the policy that judged it. Where none
+has its files, it SHALL make none
+(`a-publish-names-what-runs-it-as-an-apply-does`,
+`a-version-holds-every-file-built-for-its-own-merge`).
+
+#### Scenario: A page after a feature whose publish did not run
+
+- **WHEN** a feature that changed `lib` merged with its files built, a page of documents merged after it, and the page's publish runs, twice
+- **THEN** the first makes `lib`'s version at the feature's commit, and the second makes nothing
+
+#### Scenario: The newest merge lacks its file and an earlier one has it
+
+- **WHEN** two merges changed `lib`, the newer has no result of a task of its outputs, and the older has each
+- **THEN** the version of the older is made at its commit
+
+#### Scenario: Two components, one changed
+
+- **WHEN** an earlier merge that changed `lib` waits without its files, and a merge that changed only `web` has `web`'s
+- **THEN** `web` takes its version, and `lib` takes none
+
+#### Scenario: A component with a version whose change no policy declares
+
+- **WHEN** `lib` has a version, the policy that judged a merge that changed it declares no `lib`, and the policy of a page of documents after it does
+- **THEN** no version is made, and the page's publish names the merge that waits
+
+### Requirement: A component with no version takes its first at any merge that declares it
+
+A component with no version yet has all of its files changed since its last
+version, since there is none, and the merge that declares it is what makes it
+one. So its first version SHALL be of the newest merge, up to the revision
+asked for, whose policy declares it and at which each of its files is built,
+whatever that merge changed, and of none from before the declaration. From then
+on, only a change of its paths SHALL make a version.
+
+#### Scenario: A component declared after its files were merged
+
+- **WHEN** the files of `late` merged, a policy then declared it, and a merge judged under that policy touches none of them and has its file built
+- **THEN** `late`'s first version is of that merge, so the team that declares a component touches no file for it
+
+#### Scenario: Declared after its files, with a file that is not built
+
+- **WHEN** that merge has no result of the task of `late`'s output, which its gate requires, and a page of documents merges after it
+- **THEN** each publish makes no version and says that the first version waits for a file that is not built, the first exits not 0, and the page's exits 0
+
+#### Scenario: A merge after the first version
+
+- **WHEN** `late` has its first version, and a merge that touches none of its files has its file built
+- **THEN** that merge makes no version of `late`
+
+### Requirement: One push is one merge
+
+A publish SHALL count every entry that landed in one push as one merge, made
+at the last of them, which names the results of all. Commits that say nothing
+of where their push began SHALL count as one push since the component's newest
+version.
+
+#### Scenario: Two merges in one push, the earlier of which changed the component
+
+- **WHEN** one push lands an entry that changed `lib` and then one that did not, and the last names the results of `lib`'s tasks
+- **THEN** `lib`'s version is made at the last entry's commit
+
+### Requirement: A publish names the merges that wait
+
+Where the newest merge that changed a component has no version, the publish
+SHALL say that this merge has made none, whether it changed the component,
+which merges wait for the next version, the newest first, and why the newest
+has none. With `--json`, the component's answer SHALL hold them as `waiting`.
+
+#### Scenario: A page of documents after three publishes that failed
+
+- **WHEN** three merges changed `lib` and lack its files, and a page of documents merges after them
+- **THEN** the page's publish prints `lib: no version from this merge, it changed nothing there. 3 earlier merges wait for the next version:` and the three, claims no name, and exits 0
+
+### Requirement: A publish exits not 0 only for a file that should be there
+
+A publish SHALL exit not 0 for a missing file where the merge that started it
+changed the component and should have the file, also where it made the version
+of an earlier merge. It SHALL exit 0 where that merge changed nothing of the
+component, where the branch's policy names no check that makes the file, and
+where that check runs after the merge and has not ended. It SHALL say which.
+What cannot be read is none of these.
+
+#### Scenario: A check that had to pass before the merge
+
+- **WHEN** the merge that started the publish changed `lib`, its gate requires `lib`'s task, and no result of the task is named
+- **THEN** the newest merge is refused and recorded, and the exit is a refusal's, also where an earlier merge's version was made
+
+#### Scenario: No check builds the file
+
+- **WHEN** the policy of the branch names no check that is the task of `lib`'s output
+- **THEN** the publish says so, and exits 0
+
+#### Scenario: A check after the merge that runs still
+
+- **WHEN** the task of `lib`'s output is a check that runs after the merge, and no result of it is recorded at the commit
+- **THEN** the publish says so, and exits 0
+
 ### Requirement: A component is unchanged only since a published version
 
 A component SHALL be answered unchanged since a tag only where the

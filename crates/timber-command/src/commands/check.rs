@@ -40,10 +40,11 @@
 //! ends each run is `timber push {folder}`, `.config/sluice.toml`'s
 //! `[cache] push`, which waits on the reader of that setting.
 
-pub(super) mod gates;
+pub(crate) mod gates;
 pub(super) mod release;
+pub(crate) mod runs;
 mod scripts;
-pub(super) mod tasks;
+pub(crate) mod tasks;
 mod workflows;
 
 use std::io::{self, Write};

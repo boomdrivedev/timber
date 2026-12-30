@@ -120,6 +120,7 @@ mod telling;
 pub mod verify;
 pub mod version;
 pub mod versions;
+pub mod waiting;
 
 pub use actions::*;
 pub use after::*;
@@ -155,6 +156,7 @@ pub use standing::Stands;
 pub use status::*;
 pub use verify::*;
 pub use version::*;
+pub use waiting::{NotBuilt, Unversioned, Waiting};
 
 // The one JSON form of an answer, and the profile that an answer the core
 // makes names, are the seams', which timber-verify writes too; the core

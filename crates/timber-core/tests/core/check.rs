@@ -234,7 +234,9 @@ fn artifacts(published: &Published) -> Vec<Digest> {
         Published::Version { artifacts, .. } => {
             artifacts.iter().map(|a| a.digest.clone()).collect()
         }
-        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 
