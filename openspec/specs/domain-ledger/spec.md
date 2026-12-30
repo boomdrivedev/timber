@@ -240,6 +240,11 @@ holds already SHALL count for nothing and refuse nothing.
 - **WHEN** a `v1.HeadWritten` whose `writtenBy` is the cloud is committed to `ledger_local`
 - **THEN** the commit is refused naming `/writtenBy/is`
 
+#### Scenario: The first head of a store that started over
+
+- **WHEN** a `v1.HeadWritten` that a host wrote names in `startedOverFrom` the size and root of its store's head before
+- **THEN** it reads back as the head that it is without that field
+
 #### Scenario: A head written and read again
 
 - **WHEN** a head of `timber_local` is appended, and the ledger is opened anew and read

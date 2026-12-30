@@ -6,8 +6,7 @@ use std::collections::BTreeMap;
 use jiff::Timestamp;
 use serde_json::{json, Value};
 use timber_starts::{judge, Answer, Event, Judgement, Start, Subject, Why};
-
-use crate::events;
+use timber_verify::events;
 
 /// An event of a case. `counts` says of a start, a begin, an end, a lapse
 /// and an ask whether the rule must count it, and is false for the others.
@@ -25,7 +24,8 @@ impl Given {
         self
     }
 
-    fn event(&self) -> Event {
+    /// The event as the rule reads it, once it holds to its published form.
+    pub fn event(&self) -> Event {
         if let Err(refused) = events::Event::write(self.name, self.args.clone()) {
             panic!("{} is not as its form asks: {refused:?}", self.name);
         }

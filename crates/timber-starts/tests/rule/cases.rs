@@ -5,8 +5,8 @@
 
 use serde_json::{json, Value};
 use timber_starts::{Event, Why};
+use timber_verify::events;
 
-use crate::events;
 use crate::given::*;
 
 /// main's policy of staging on `beta`.
@@ -596,6 +596,16 @@ cases! {
         ended("refused", [ask(1, 1).with("member", Value::Null)])
             .at("10:10", starts("B", 1, "10:25").carrying(1)),
     ];
+}
+
+/// Each event that the pinned set holds is one that the crate knows, so an
+/// event that the set gains fails here until the rule reads it or says that it
+/// holds no fact.
+#[test]
+fn each_published_event_reads() {
+    for name in events::NAMES {
+        example(name).event();
+    }
 }
 
 /// An event of a name that the crate does not know, or one that lacks a

@@ -87,9 +87,6 @@
     # command:test compares them byte for byte with what weir
     # writes (each-stores-events-have-one-schema-and-one-generator).
     "crates/timber-verify/src/events/**"
-    # The same store's events from the next published set, which the tests of
-    # timber-starts read until the shell pins that set.
-    "crates/timber-starts/tests/rule/events/**"
     # The trust domain's ledger's events, as `weir schema gen` writes them
     # from the published set's stores/ledger/, which command:test
     # compares byte for byte with what weir writes

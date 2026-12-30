@@ -14,10 +14,9 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-# What the events' types in tests/events take, by which each event of a case
-# is held to its published form.
-livestore-schema.workspace = true
-weir-instance.workspace = true
+# timber's store's events, by which each event of a case is held to its
+# published form.
+timber-verify = { path = "../timber-verify" }
 
 [lints]
 workspace = true
