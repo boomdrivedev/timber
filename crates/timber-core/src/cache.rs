@@ -328,14 +328,33 @@ pub(crate) fn two_tasks(build: &BuildId, one: &Check, other: &Check) -> SeamErro
     )
 }
 
+/// The digest of each file that a pass of `check` on `build` which counts by
+/// `listed` names, in the order of `verdicts`; the policy is asked only where
+/// a pass names one.
+pub(crate) fn trusted<'v>(
+    seams: &Seams,
+    listed: &Listed<'_>,
+    (build, check): (&BuildId, &Check),
+    verdicts: &'v [Verdict],
+) -> SeamResult<Vec<&'v Digest>> {
+    let mut named = Vec::new();
+    for verdict in verdicts {
+        if names_files(verdict, build, check) && listed.counts(seams, verdict)? {
+            named.extend(&verdict.files);
+        }
+    }
+    Ok(named)
+}
+
 /// The digest that the cache entry of `build`, which `check` made, is at, for
 /// a reader of a landing's `verdicts`. A pass of another check says nothing of
 /// it. Where a pass of `check` on the build that counts by `listed`
 /// names the files that its run pushed, it is the first of those digests
 /// that a name of the build's entry is at, and an entry at any other bytes
-/// is none of them (a-pass-names-the-digest-of-each-file-its-check-made);
-/// where none does, the digest that the build identity's own name is at.
-/// Absent where the store holds no such entry.
+/// is none of them. Absent where the store holds no such entry, and, with
+/// the store asked nothing, where no such pass names a file: a name shows
+/// where to look, and never proves the bytes
+/// (a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8).
 pub(crate) fn find(
     seams: &Seams,
     listed: &Listed<'_>,
@@ -343,14 +362,12 @@ pub(crate) fn find(
     verdicts: &[Verdict],
 ) -> SeamResult<Digest> {
     let store = &seams.store;
-    let mut named: Vec<&Digest> = Vec::new();
-    for verdict in verdicts {
-        if names_files(verdict, build, check) && listed.counts(seams, verdict)? {
-            named.extend(&verdict.files);
-        }
-    }
+    let named = trusted(seams, listed, (build, check), verdicts)?;
     if named.is_empty() {
-        return store.resolve(&cache_name(build));
+        return Err(SeamError::absent(
+            &Source::new(Seam::Landing, BOUND),
+            format!("a trusted result of {check} on {build} that names the file it made"),
+        ));
     }
     for digest in &named {
         for name in [cache_name_at(build, digest), cache_name(build)] {
@@ -461,8 +478,8 @@ pub(crate) fn lacking_json(lacking: &SeamError) -> Value {
 /// build identity is not asked for, and a record of the landing's that could
 /// not be read stops nothing, since the landing says that its gate passed. An
 /// entry whose name the store does
-/// not hold is answered by what resolve answered, and every other entry
-/// is rendered all the same. Where the landing names signed results, its
+/// not hold, or whose file no trusted pass names, is answered absent, and
+/// every other entry is rendered all the same. Where the landing names signed results, its
 /// verdicts are what a publish takes from them; where it recorded them itself,
 /// each is held to this repository
 /// (each-claim-that-timber-signs-names-its-repository-and-its-component). One

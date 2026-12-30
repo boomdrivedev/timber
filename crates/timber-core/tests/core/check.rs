@@ -1033,7 +1033,9 @@ fn published_passing(
         store
             .name(&timber_core::cache_name(&build), &digest, None)
             .unwrap();
+        world.fakes.landing.pushed(&build, &digest);
     }
+    world.fakes.policy.lists_makers();
     published_next(world, at)
 }
 
@@ -1818,8 +1820,13 @@ fn a_told_outputs_verdict_counts_only_in_the_provenances_that_told_it() {
     );
     world.tasks_passed(&["lib-docs"]);
     world.pushed(&["lib-pack", "lib-docs"]);
-    // The publish is under a policy that lists no signer of a result.
+    // The publish is under a policy that lists `elsewhere`, and the check of a
+    // move under one that does not.
+    let pack = vec![Check::new("lib-pack:make")];
+    let listed = [crate::world::verdicts_by("elsewhere", pack)];
+    world.fakes.policy.signers(&listed);
     let published = world.publish_one(&world.ask_for("lib")).unwrap();
+    world.fakes.policy.signers(&[]);
     world.fakes.policy.require(
         Audience::Acceptance,
         Required::Acceptance {

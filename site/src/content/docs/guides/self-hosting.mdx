@@ -2081,13 +2081,33 @@ has none, an older sluice made the landing, and timber can read no result
 of it: `timber push <revision>` refuses it, and `timber sync` renders no
 cache entry of it. Update sluice, and land again.
 
+### What a publish from the cache needs
+
+A publish and a sync take a file from the store only by the digest that a
+signed result names, and never by the name of its build alone. A repository
+that publishes from the store sets three things:
+
+1. In `.config/sluice.toml`, `push = "timber push {folder}"` under `[cache]`,
+   so that each run pushes its files and its signed result.
+2. In timber's policy, a `[signers.<name>]` table for whoever signs those
+   results, with `kinds = ["verdict"]` and each output's task in `checks`. The
+   policy before a landing judges it, so the table counts from the landing
+   after the one that adds it.
+3. A sluice later than 0.150.1, whose landing commits name the results.
+
+Where one of them is missing, the publish is refused and says so in one
+line, and `timber sync` answers that the entry is absent, so the task builds
+again. A landing with no result at all, under a policy that lists no signer
+of results, is built where it is published and needs none of the three.
+
 ### Two pushes by hand
 
 Two other forms are for you to run by hand, in the checkout that ran the
 checks. `timber push <revision>` writes the archives of each task that
 both the landing's passing verdicts and that checkout's own run name, and
 answers every other absent, naming the checkout. `timber push --left`
-writes what the checkout's own run left, and asks no landing.
+writes what the checkout's own run left, and asks no landing. A publish and a
+sync take what these wrote only where a signed result names its digest.
 
 ### The publish
 

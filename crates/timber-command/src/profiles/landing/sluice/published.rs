@@ -1,8 +1,8 @@
 //! The verdicts and the version of one signed run in two forms: a run that
 //! names its files, and that run naming none. Each is read by the reader that
-//! a publish reads its landing with, and published over fakes, so a file named
-//! changes no verdict and no version. A run that names its files is
-//! published from the entries that `timber push <folder>` wrote. A landing
+//! a publish reads its landing with, so a file named changes no verdict. A
+//! run that names its files is published from the entries that `timber push
+//! <folder>` wrote, and one that names none is not published. A landing
 //! may hold such a run beside one that names no file: each build is then
 //! published and synced by what the runs say of that build alone. A digest
 //! counts only from a run of a signer that the policy lists for the check.
@@ -172,61 +172,40 @@ fn a_run_that_names_its_files_gives_the_same_verdicts() {
     }
 }
 
+/// The store holds other bytes under each build's own name and the run's file
+/// at its digest: the run that names the file is published from it, and the
+/// one that names none is refused, with nothing rendered or built.
 #[test]
-fn a_landing_whose_runs_name_their_files_publishes_the_same_version() {
-    let named = Digest::of(RUNS_BYTES);
-    let versions = landings().map(|(form, held)| {
+fn a_landing_is_published_only_from_the_files_that_its_runs_name() {
+    for (form, held) in landings() {
         let verdicts = verdicts(&held);
         let world = FakeWorld::new();
         world.fakes.policy.declares(one_output());
         land(&world, &verdicts);
-        world.pushed(&verdicts);
+        under_own_names(&world, &verdicts);
         world.outputs(&world.head, &[(OUTPUT.0, Outcome::Pass)]);
-
-        // Beside the entry under the build's own name, the store holds the
-        // file that the run made; a run that names it is published from
-        // it, and any other from the build's own name.
-        let store = &world.fakes.store;
-        let own = store
-            .resolve(&cache_name(&BuildId::new(BUILD)))
-            .expect(form);
-        store.corrupt(&named, RUNS_BYTES);
-        let name = cache_name_at(&BuildId::new(BUILD), &named);
-        store.name(&name, &named, None).expect(form);
+        let named = push_the_runs(&world);
         let mut results = held.record.run.results.iter();
-        let names = results.any(|r| !r.files.digests().is_empty());
 
-        let mut answered = publish(&world.seams(), &world.history(), &world.ask(&world.head))
-            .expect(form)
-            .components;
-        assert_eq!(answered.len(), 1, "{form}: {answered:?}");
-        let taken = if names { &named } else { &own };
-        assert_eq!(rendered(&world), [json!(taken)], "{form}");
-        let Published::Version {
-            version,
-            tag,
-            index,
-            artifacts,
-            ..
-        } = answered.remove(0).1.expect(form)
-        else {
-            panic!("{form}: the head is a new version")
-        };
-        let [artifact] = <[_; 1]>::try_from(artifacts).expect("one artifact");
-        assert_eq!(artifact.build, BuildId::new(BUILD), "{form}");
-        let same = (
-            version,
-            tag,
-            index,
-            artifact.digest,
-            artifact.bytes,
-            artifact.build,
+        let answer = published(&world);
+        if results.any(|r| !r.files.digests().is_empty()) {
+            let Ok(Published::Version { artifacts, .. }) = answer else {
+                panic!("{form}: {answer:?}")
+            };
+            assert_eq!(artifacts[0].build, BuildId::new(BUILD), "{form}");
+            assert_eq!(rendered(&world), [json!(named)], "{form}");
+        } else {
+            names_no_file(answer, OUTPUT.1);
+            assert_eq!(rendered(&world), [] as [Value; 0], "{form}");
+        }
+        assert_eq!(
+            world
+                .build_calls()
+                .iter()
+                .filter(|c| c.op == BuildOp::Ensure)
+                .count(),
+            0
         );
-        (form, same)
-    });
-    let (_, first) = &versions[0];
-    for (form, version) in &versions {
-        assert_eq!(version, first, "{form}");
     }
 }
 
@@ -251,7 +230,7 @@ fn a_run_whose_folder_was_pushed_is_published_from_it_and_builds_nothing() {
     world.fakes.policy.declares(one_output());
     land(&world, &verdicts);
     // Another run's bytes under the build's own name are not taken.
-    world.pushed(&verdicts);
+    under_own_names(&world, &verdicts);
     world.outputs(&world.head, &[(OUTPUT.0, Outcome::Pass)]);
     let publish = || {
         let ask = world.ask(&world.head);
@@ -338,10 +317,36 @@ fn landed_by(runs: &[records::Held], outputs: &[(&str, &str)]) -> FakeWorld {
     let world = FakeWorld::new();
     world.fakes.policy.declares(declared);
     land(&world, &verdicts);
-    world.pushed(&verdicts);
+    under_own_names(&world, &verdicts);
     let made: Vec<_> = outputs.iter().map(|o| (o.0, Outcome::Pass)).collect();
     world.outputs(&world.head, &made);
     world
+}
+
+/// Bytes of another run held under the own name of each build that `verdicts`
+/// pass, and named by none of them.
+fn under_own_names(world: &FakeWorld, verdicts: &[Verdict]) {
+    let store = &world.fakes.store;
+    for verdict in verdicts.iter().filter(|v| v.outcome == Outcome::Pass) {
+        let name = cache_name(&verdict.build);
+        if store.resolve(&name).is_err() {
+            let bytes = format!("another run's archive of {}", verdict.build);
+            let digest = store.put_bytes(bytes.as_bytes()).unwrap().digest;
+            store.name(&name, &digest, None).unwrap();
+        }
+    }
+}
+
+/// `answer` is the refusal of a publish of which no trusted result of `check`
+/// names a file.
+fn names_no_file(answer: SeamResult<Published>, check: &str) {
+    let Err(SeamError::Refused(refusal)) = answer else {
+        panic!("published with no file named: {answer:?}")
+    };
+    assert_eq!(refusal.why, Why::Said);
+    let said = refusal.said.unwrap();
+    let words = format!("no trusted result of {check} names the file that it made");
+    assert!(said.contains(&words), "{said}");
 }
 
 /// The digest that the build's own name is at.
@@ -390,27 +395,19 @@ fn synced(world: &FakeWorld) -> BTreeMap<String, SeamResult<Digest>> {
 }
 
 #[test]
-fn a_build_of_a_run_that_names_no_file_is_taken_by_its_own_name_beside_one_that_pushed() {
+fn a_build_of_a_run_that_names_no_file_is_taken_by_no_reader_beside_one_that_pushed() {
     let plain = || of_the_plain_form(SITE.1, SITE_BUILD);
     for runs in [[that_pushed(), plain()], [plain(), that_pushed()]] {
         let world = landed_by(&runs, &[OUTPUT, SITE]);
         let named = push_the_runs(&world);
-        let site = own(&world, SITE_BUILD);
         assert_ne!(own(&world, BUILD), named);
 
-        let answer = published(&world);
-        assert!(
-            matches!(answer, Ok(Published::Version { .. })),
-            "{answer:?}"
-        );
-        assert_eq!(rendered(&world), [json!(named), json!(site)]);
-        assert_eq!(
-            synced(&world),
-            BTreeMap::from([
-                (BUILD.to_string(), Ok(named)),
-                (SITE_BUILD.to_string(), Ok(site)),
-            ])
-        );
+        names_no_file(published(&world), SITE.1);
+        assert!(!rendered(&world).contains(&json!(own(&world, SITE_BUILD))));
+        let synced = synced(&world);
+        assert_eq!(synced[BUILD], Ok(named));
+        let site = &synced[SITE_BUILD];
+        assert!(matches!(site, Err(SeamError::Absent(_))), "{site:?}");
     }
 }
 
@@ -467,13 +464,12 @@ fn a_digest_counts_only_from_a_pass_of_a_signer_that_the_policy_lists() {
         let world = landed_by(&runs, &[OUTPUT]);
         push_an_entry(&world, STRANGERS_BYTES);
         let named = push_the_runs(&world);
-        let taken = if listed { named } else { own(&world, BUILD) };
 
         let answer = published(&world);
         if listed {
             let version = matches!(answer, Ok(Published::Version { .. }));
             assert!(version, "{answer:?}");
-            assert_eq!(rendered(&world), [json!(taken)]);
+            assert_eq!(rendered(&world), [json!(named)]);
         } else {
             let Err(SeamError::Refused(refusal)) = answer else {
                 panic!("published on a result that does not count: {answer:?}")
@@ -482,10 +478,11 @@ fn a_digest_counts_only_from_a_pass_of_a_signer_that_the_policy_lists() {
             assert!(said.contains("no pass of it counts"), "{said}");
             assert_eq!(rendered(&world), [] as [Value; 0]);
         }
-        assert_eq!(
-            synced(&world),
-            BTreeMap::from([(BUILD.to_string(), Ok(taken))]),
-            "listed: {listed}"
-        );
+        let synced = &synced(&world)[BUILD];
+        if listed {
+            assert_eq!(synced, &Ok(named));
+        } else {
+            assert!(matches!(synced, Err(SeamError::Absent(_))), "{synced:?}");
+        }
     }
 }

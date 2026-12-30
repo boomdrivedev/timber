@@ -1473,6 +1473,9 @@ fn an_entry_missing_from_the_store(world: &FakeWorld) {
         .cloned()
         .collect();
     world.pushed(&held);
+    // The server's pass names a file that the store never took.
+    let server = build_of("server", &world.head);
+    world.names_file(&server, &Digest::of(b"never pushed"));
     let r = refused(
         one(world.publish(&world.ask(&world.head))),
         "a publish whose entry the store lacks",

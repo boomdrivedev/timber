@@ -12,10 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
-    canonical, AskState, AskedCheck, AsksAnswered, Branch, Check, Digest, IsLanded, LandedResult,
-    LandedResults, Landing, LastRead, Newest, NewestLanding, NoAsk, ProvenAt, Read, RecentLanding,
-    Revision, Runs, Seam, SeamError, SeamResult, SignedResult, Source, UnreadLine, UnreadRecord,
-    Verdict, Verdicts, Why,
+    canonical, AskState, AskedCheck, AsksAnswered, Branch, BuildId, Check, Digest, IsLanded,
+    LandedResult, LandedResults, Landing, LastRead, Newest, NewestLanding, NoAsk, Outcome,
+    ProvenAt, Read, RecentLanding, Revision, Runs, Seam, SeamError, SeamResult, SignedResult,
+    Source, UnreadLine, UnreadRecord, Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -39,13 +39,15 @@ pub enum LandingOp {
 
 /// What each branch landed, in the order landed, each revision with the
 /// judging revision its landing names, the verdicts recorded for each
-/// revision, and apart from them the results recorded at each.
+/// revision, and apart from them the results recorded at each; and the file
+/// that the run of a build pushed, where a test says so.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Held {
     landed: BTreeMap<Branch, Vec<(Revision, Option<Revision>)>>,
     verdicts: BTreeMap<Revision, Vec<Verdict>>,
     checks: BTreeMap<Revision, Vec<Verdict>>,
     unread: BTreeMap<Revision, Vec<UnreadRecord>>,
+    pushed: BTreeMap<BuildId, Digest>,
 }
 
 impl Held {
@@ -60,8 +62,18 @@ impl Held {
             .map(|(_, judging)| judging.clone())
     }
 
+    /// The verdicts of `revision`, each pass that names no file naming the one
+    /// that its build's run pushed, where a test says that it pushed one.
     fn verdicts(&self, revision: &Revision) -> Vec<Verdict> {
-        self.verdicts.get(revision).cloned().unwrap_or_default()
+        let mut verdicts = self.verdicts.get(revision).cloned().unwrap_or_default();
+        for verdict in &mut verdicts {
+            if verdict.outcome == Outcome::Pass && verdict.files.is_empty() {
+                verdict
+                    .files
+                    .extend(self.pushed.get(&verdict.build).cloned());
+            }
+        }
+        verdicts
     }
 
     /// Each branch held, by name, at the revision landed there last.
@@ -311,6 +323,13 @@ impl FakeLanding {
             .entry(revision.clone())
             .or_default()
             .push(verdict);
+    }
+
+    /// The run that made `build` pushed `file`: each pass of it, recorded
+    /// before or after, names that file where it names none of its own.
+    pub fn pushed(&self, build: &BuildId, file: &Digest) {
+        let mut state = self.state();
+        state.held.pushed.insert(build.clone(), file.clone());
     }
 
     /// `revision`'s landing says `results` of its signed results; a

@@ -6,7 +6,7 @@
 //! the policy and the world are [`super::computer`]'s.
 
 use serde_json::{json, Value};
-use timber_conformance::world::{FakeWorld, HOST, WHEN};
+use timber_conformance::world::{FakeWorld, HOST, MAKER, WHEN};
 use timber_core::{
     apply, cache_name, cache_name_at, judge, publish, sync, After, Applied, ApplyAsk, Carried,
     Located, Promoted, Provenance, Published, SyncAsk,
@@ -120,8 +120,8 @@ fn a_publish_takes_the_archive_of_the_pass_that_counts() {
 
 /// `mini` is listed for [`TEST`] alone, and its pass is on the archive's key
 /// and names a file: the archive is the one that `studio`'s pass of the
-/// archive's own task names, or, where that names none, the one at the
-/// build's own name, whichever pass is recorded first.
+/// archive's own task names, and, where that names none, there is none to
+/// take, whichever pass is recorded first.
 #[test]
 fn a_publish_takes_the_files_of_the_archives_own_task_alone() {
     let its = key("the landing");
@@ -152,11 +152,25 @@ fn a_publish_takes_the_files_of_the_archives_own_task_alone() {
             studio.record(STUDIO, RESULT_NAMESPACE, head, &[archives]),
         ];
         own.rotate_left(first);
-        let seams = landed(&world, &read(&world, &own, &[]));
-        published(&world, &seams);
-        let by_name = store.resolve(&cache_name(&BuildId::new(its.as_str())));
-        let taken = if names { archive } else { by_name.unwrap() };
-        assert_eq!(rendered(&world), [json!(taken)], "{names} {first}");
+        for verdict in read(&world, &own, &[]) {
+            world.fakes.landing.verdict(&world.head, verdict);
+        }
+        // Another run's bytes lie under the build's own name.
+        let theirs = store.put_bytes(b"another run's").unwrap().digest;
+        let own_name = cache_name(&BuildId::new(its.as_str()));
+        store.name(&own_name, &theirs, None).unwrap();
+        world.outputs(&world.head, &[(ARCHIVE.0, Outcome::Pass)]);
+        let seams = seams(&world);
+        if names {
+            published(&world, &seams);
+            assert_eq!(rendered(&world), [json!(archive)], "{first}");
+            continue;
+        }
+        let ask = world.ask(&world.head);
+        let mut answered = publish(&seams, &world.history(), &ask).unwrap();
+        let said = refusal(answered.components.remove(0).1).said.unwrap();
+        let words = format!("no trusted result of {} names the file", ARCHIVE.1);
+        assert!(said.contains(&words), "{first}: {said}");
     }
 }
 
@@ -468,14 +482,14 @@ fn an_earlier_pass_moves_a_channel_only_through_a_listed_signers_replay() {
     }
 }
 
-/// The policy that judges lists no signer of results, and the landing brings
-/// `studio` and `mini`, of whom `beta` requires `mini`'s pass of the archive's
+/// The policy that judges lists the maker of the archive alone, whose pass
+/// names it, and the landing brings `studio` and `mini`, of whom `beta` requires `mini`'s pass of the archive's
 /// task. A replay by a signer whom the landing itself lists is signed by none
 /// that the judging policy lists, as one by a key that nobody lists is, so
 /// `mini`'s pass of another commit is not carried and `beta` stays. Its pass
 /// for the landing itself moves `beta`.
 #[test]
-fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
+fn a_landing_that_lists_more_signers_carries_no_earlier_pass_of_theirs() {
     let its = key("the landing");
     for (replayed_by, moves) in [("unlisted", false), (STUDIO, false), ("nobody", true)] {
         let (studio, mini, unlisted) = (Computer::new(), Computer::new(), Computer::new());
@@ -490,6 +504,15 @@ fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
         );
         let world = under(&publishers);
         holds(&world, &world.head, &brought);
+        world.fakes.policy.makers(&[NamedSigner {
+            id: SignerId::new(MAKER),
+            verified_by: format!("{MAKER}'s key"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![Check::new(ARCHIVE.1)],
+            root: None,
+            installations: None,
+            machines: None,
+        }]);
         let head = world.head.as_str();
         let signed = |by: &Computer, name: &str, at: &str, result: Value| {
             by.record(name, RESULT_NAMESPACE, at, &[result])
@@ -505,14 +528,20 @@ fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
         if !moves {
             earlier.push(minis(ELSEWHERE));
         }
-        let verdicts = read(&world, &own, &earlier);
+        let mut verdicts = read(&world, &own, &earlier);
         assert_eq!(verdicts.len(), 2, "replayed by {replayed_by}");
+        let build = BuildId::new(its.as_str());
+        verdicts.push(world.verdict(&world.head, ARCHIVE.1, &build, Outcome::Pass, MAKER));
         let seams = landed(&world, &verdicts);
         let version = published(&world, &seams);
 
         let (_, _, provenance) = provenance(&world, &version);
         let carried = provenance.carried.iter().map(|c| c.signer.as_str());
-        let expected: &[&str] = if moves { &[STUDIO, "mini"] } else { &[STUDIO] };
+        let expected: &[&str] = if moves {
+            &[STUDIO, "mini", MAKER]
+        } else {
+            &[STUDIO, MAKER]
+        };
         assert_eq!(
             carried.collect::<Vec<_>>(),
             expected,

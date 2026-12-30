@@ -98,7 +98,7 @@ use timber_seams::{
 
 use timber_verify::provenance::{self, Notes};
 
-use crate::cache::{fill, find, two_tasks, Listed};
+use crate::cache::{fill, find, trusted, two_tasks, Listed};
 use crate::carry::{self, Rooted};
 use crate::cause::{combine, last_version, Takers, Unsaid, Visibility};
 use crate::check;
@@ -903,6 +903,25 @@ fn asked_of(not: SeamError, store: &Source) -> SeamError {
     }
 }
 
+/// The refusal of `output`, made by `built`, of which no trusted result names
+/// the file, in one line with what a repository sets so that one does. No
+/// earlier merge is taken in its place, since each lacks the same
+/// (a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8).
+fn no_digest(output: &OutputName, built: &Built) -> SeamError {
+    let Built { build, check, .. } = built;
+    SeamError::refused(
+        &bound(Seam::Landing),
+        Why::Said,
+        Some(format!(
+            "{output} from {build}: no trusted result of {check} names the file that it made, \
+             so timber takes none from the store. Write push = \"timber push {{folder}}\" under \
+             [cache] in .config/sluice.toml, list who signs the result under [signers.<name>] in \
+             timber's policy with kinds = [\"verdict\"] and checks = [\"{check}\"], and use a \
+             sluice later than 0.150.1: the landings after that one are published"
+        )),
+    )
+}
+
 /// `not` with `words` after its source's own, where it is a refusal.
 fn with_words(not: SeamError, words: String) -> SeamError {
     let SeamError::Refused(refusal) = not else {
@@ -1410,8 +1429,9 @@ impl<'a> Run<'a> {
     /// The refusal of `output`, whose build has no entry rendered: where a
     /// signed result that the landing names gives the build's files and the
     /// store holds none of them, naming the check, the result and the first
-    /// file, with the command that makes them again; and otherwise naming the
-    /// output and the build, with why each pass that names files of it does
+    /// file, with the command that makes them again; where no pass names a file
+    /// of the build, saying what names one ([`no_digest`]); and otherwise naming
+    /// the output and the build, with why each pass that names files of it does
     /// not count.
     fn not_stored(&self, output: &OutputTask, built: &Built, read: &Read) -> SeamError {
         let Built {
@@ -1432,13 +1452,19 @@ impl<'a> Run<'a> {
                 return results::lost(self.seams.landing.as_ref(), at, named, file);
             }
         }
+        let uncounted = self.listed.uncounted(self.seams, (build, check), naming);
+        let trusted = trusted(self.seams, &self.listed, (build, check), naming);
+        let names_one = trusted.is_ok_and(|digests| !digests.is_empty());
+        if uncounted.is_empty() && !names_one {
+            return no_digest(&output.output, built);
+        }
         SeamError::refused(
             &bound(Seam::Store),
             Why::NotInStore {
                 output: output.output.clone(),
                 build: build.clone(),
             },
-            check::words_of(&self.listed.uncounted(self.seams, (build, check), naming)),
+            check::words_of(&uncounted),
         )
     }
 
