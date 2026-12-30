@@ -111,8 +111,12 @@ someone runs `timber apply`.
 `runs`: it checks the same claims, applies the same version and signs
 its report as the host that ran it. Each run closes the difference
 between the version the channel's head names and the one the
-installation last reported, and a run that finds none does nothing.
-timber itself starts no CI job, offers no launch and runs no scheduler.
+installation last reported, under [a start in timber's
+store](/guides/self-hosting/#what-starts-a-publish), and an apply that finds
+none says `nothing:` and why. Where a target was changed by hand and runs
+another version than its newest report says, the apply names both versions and
+changes nothing, until the channel moves. timber itself starts no CI job, offers
+no launch and runs no scheduler.
 
 ### A kind that applies
 

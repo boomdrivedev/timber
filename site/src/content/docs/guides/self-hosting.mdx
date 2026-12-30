@@ -1844,8 +1844,58 @@ file holds, so one of them beside it is refused. `--json` is taken beside it, an
 The file's `drive` stands for `--drive`, so it wins over `TIMBER_DRIVE` and over the
 drive that keeps the repository, and the answer names the drive taken.
 
-`start` is the id of what started the apply. timber gives it back in its answer
-and does not check it.
+`start` is the id of the start that the apply runs under, as `--start` takes it.
+The next part says what a start is.
+
+**What starts a deploy.** Each `timber apply` runs under a start: an event in
+timber's store that names the installation, the version and the try. One rule,
+which timber, the cloud and the status page share, says when a start is due: the
+installation's channel moved, a try that could not read something has waited its
+time, or a person asked once more.
+
+- On a computer, `timber apply <installation>` writes the start that is due and
+  runs it. It records when the run began, and how it ended: `converged`, or
+  `refused`, `unreadable` or `absent` with the words of what stopped it. So
+  everyone on the drive can read how a deploy went, also one that failed.
+- In a CI job, the cloud writes the start and hands the job its id, and the job
+  runs `timber apply <installation> --start <id>`. A job with no start applies
+  nothing and says so.
+
+Where nothing is due, the command prints one line that begins with `nothing:`,
+says why and exits 0, so a scheduler can run it as often as you like:
+
+```text
+nothing: the start 019b2f1e-7c40-7a11-9e2d-3b5f6a7c8d90 of 0.4.0, try 1, ended unreadable: the vault is locked. Its next try starts at 2027-01-04T14:15:00Z, and `timber apply live --again` asks for it sooner
+```
+
+One deploy of an installation runs at a time, whichever computer runs it. A run
+holds its start for one hour at most: timber then ends the installation's
+programs and records the end as `unreadable`. The time that a computer sleeps
+counts.
+
+A drive with the cloud takes its order from the cloud, so timber waits up to 30
+seconds for the cloud to take the start before it touches anything. A computer
+that can't reach the cloud deploys nothing and gives the reason. A drive with no
+cloud needs none: the computer's own store is the order.
+
+**Once more.** A deploy that ended `refused` or `absent` isn't tried again until
+something changes, such as a move of the channel. Once you mended the cause, ask
+for it yourself:
+
+```sh
+timber apply live --again
+```
+
+It records that you asked, and then deploys at once. It serves as well for a
+deploy that waits for its next try. Where the newest deploy converged or still
+runs, it asks for nothing and says so. A CI job can't ask.
+
+**Read how it went.** `timber status` shows each installation's newest start
+beneath its line: the version, the try, and whether it waits, runs or stopped,
+with the reason and when the next try is, or that `--again` starts it. `timber
+status --json` gives the same as the installation's `start`, null where there is
+none. Where the target's program was handed a key, the reason says how the program
+ended, and what it printed is in the run's own output alone.
 
 **A build in AWS.** `codebuild` needs the release project's name and its
 region, once for the repository:
@@ -2448,11 +2498,13 @@ export const timberWorkflow = [
   "      channel: {}",
   "      after: {}",
   "      machine: {}",
+  "      start: {}",
   "permissions: {}",
   "jobs:",
   "  timber:",
   "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))",
   "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}",
+  "    timeout-minutes: 60",
   "    environment:", // boom: allow environment
   "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
   "      deployment: false",
@@ -2482,7 +2534,9 @@ export const timberWorkflow = [
 pattern names, its `branches = "bolt/*"` written `'bolt/**'`; the
 deletion of such a branch, which the job's `if` takes for those branches
 alone; and the cloud's dispatch, whose inputs are `drive`, `component`,
-the installation's name, `channel`, `after` and `machine`, and no other.
+the installation's name, `channel`, `after`, `machine` and `start`, and no
+other. `start` is the start that the job's apply runs under, and the job ends
+within the hour that a run may hold it.
 With no channel pattern, the push names `main` alone and the workflow
 runs on no deletion. timber's action publishes a push of `main` today: a
 bolt's run waits on timber-action to publish a bolt's push, and is
