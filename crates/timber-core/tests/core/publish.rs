@@ -2074,7 +2074,9 @@ fn a_result_of_an_earlier_address_publishes_nothing_and_gives_no_build() {
 fn answered_link(published: &Published) -> &Attached {
     match published {
         Published::Version { link, .. } => link,
-        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 

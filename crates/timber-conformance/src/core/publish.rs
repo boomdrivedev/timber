@@ -429,7 +429,9 @@ pub(crate) fn link_on(world: &FakeWorld, index: &Digest) -> Envelope {
 pub(crate) fn version_of(published: &Published) -> (&Version, &Digest) {
     match published {
         Published::Version { version, index, .. } => (version, index),
-        Published::Unchanged { .. } => panic!("the component is unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 
@@ -2202,7 +2204,9 @@ fn links_on(world: &FakeWorld, index: &Digest) -> Vec<(Envelope, timber_seams::L
 fn link_of(published: &Published) -> &timber_core::Attached {
     match published {
         Published::Version { link, .. } => link,
-        Published::Unchanged { .. } => panic!("the component is unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 

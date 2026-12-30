@@ -207,6 +207,20 @@ fn release_takes_the_newest_landing_and_the_changes_of_each_before_it() {
     assert!(notes.contains("lib holds"), "{notes}");
 }
 
+/// A page of documents merged after `lib`'s change, whose own start never ran:
+/// the version is the change's, and `beta` moves to it.
+#[test]
+fn release_after_a_page_publishes_the_change_before_it_and_moves_its_channel() {
+    let world = beta_world();
+    world.next_touching("docs: a page", &["docs"]);
+    let released = released(&world);
+    let Ok(Published::Version { revision, .. }) = answer(&released, "lib") else {
+        panic!("lib was not published: {released:?}")
+    };
+    assert_eq!(*revision, world.head);
+    assert!(moved(on_version(&released, &beta())), "{released:?}");
+}
+
 #[test]
 fn release_of_a_landing_as_last_fetched_is_unreadable_in_its_words() {
     let world = beta_world();

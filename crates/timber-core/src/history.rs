@@ -381,6 +381,35 @@ impl History {
         }))
     }
 
+    /// Whether the merge or the commit of `revision` changed a file that
+    /// `paths` hold: whether one differs between its tree and its first
+    /// parent's, or is in its tree where it has no parent, matched as
+    /// [`paths_hold`] matches a path.
+    pub fn changed_by(&self, revision: &Revision, paths: &[String]) -> SeamResult<bool> {
+        let holds = paths_hold(paths)?;
+        let unreadable = |e: git2::Error| {
+            SeamError::unreadable(
+                &local(),
+                format!("the files that {revision} changed"),
+                words(&e),
+            )
+        };
+        let commit = self.held(revision)?;
+        let before = match commit.parent_count() {
+            0 => None,
+            _ => Some(
+                commit
+                    .parent(0)
+                    .and_then(|p| p.tree())
+                    .map_err(unreadable)?,
+            ),
+        };
+        let after = commit.tree().map_err(unreadable)?;
+        let differing = self.differing(before.as_ref(), &after);
+        let differing = differing.map_err(unreadable)?;
+        Ok(differing.iter().any(|path| holds(path)))
+    }
+
     /// The message of the commit `revision` names, as written, read from
     /// the local history alone and never a remote; absent naming the
     /// revision when the history holds no such commit

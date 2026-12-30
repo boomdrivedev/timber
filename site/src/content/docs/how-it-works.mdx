@@ -62,6 +62,21 @@ landing gate runs carries no verdicts, and its publish builds on the
 host it runs on, where the policy lists no signer of results. Where it
 lists one, the publish builds nothing and refuses each such output.
 
+A publish makes the version of the newest merge that changed a component
+and has its files, at that merge's commit. A page of documents that merges
+after a feature so makes the feature's version, where the feature's own
+publish did not run. Where no such merge has its files, the publish makes no
+version and names the merges that wait, as `timber status` does until the
+next version:
+
+```text
+lib: no version from this merge, it changed nothing there. 3 earlier merges wait for the next version: d580a763ce, 88d9b82631, 3437a7d303.
+```
+
+It exits 0 there, since the fault is not of the merge that started it. The
+publish of a merge that changed the component and should have its files exits
+not 0.
+
 What takes a version is a component: the outputs the repository's
 authors declare to version together, the paths whose changes version
 them and the prefix their tags carry. A repository that declares none is
