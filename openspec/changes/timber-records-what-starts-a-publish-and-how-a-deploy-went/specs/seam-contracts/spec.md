@@ -1,0 +1,33 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: The drive store records each start and run of an apply
+
+The drive store SHALL record a start, a run's begin, its end, a lapse and an ask,
+each answering where it stands: held in the store's order, or waiting for the
+cloud. A report and a refusal SHALL each be recorded with the end of the run that
+made it. Where the store can't take one, it SHALL answer unreadable with the
+store's words.
+
+#### Scenario: A begin that waits
+
+- **WHEN** a begin is recorded while the store's sync is not connected
+- **THEN** the drive store answers that it waits for the cloud, and not that it is held
+
+### Requirement: The drive store answers one installation's events in order
+
+The drive store SHALL answer, for one component, installation and channel, each
+event that the rule of when reads, in the store's one order, and how they were
+read. It SHALL answer them as the pinned set's events, so the core hands them to
+the rule unchanged.
+
+#### Scenario: Two installations of one name
+
+- **WHEN** starts of `live` of `site` and of `live` of `web` are held, and the events of `live` of `site` are asked
+- **THEN** the answer holds none of `web`'s
+
+#### Scenario: Events as last read
+
+- **WHEN** the store's sync is not connected
+- **THEN** the events are answered as last read, with the sync's words
