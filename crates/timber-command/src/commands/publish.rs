@@ -25,6 +25,9 @@
 //! revision or none, it is refused where the policy binds the publish to a
 //! build in AWS ([`in_aws`]).
 //!
+//! `--params` gives the drive and the branch from a file, as a kind's launch
+//! carries them ([`params`]).
+//!
 //! Before the components, the text says the root the publish recorded,
 //! or the history it carried from the root the repository left, as the
 //! core's answer carries it; then, where the store moved, the store left,
@@ -46,7 +49,7 @@
 //! declarations'; a revision that declares no component fails nothing.
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
 use ssh_key::rand_core::{OsRng, RngCore as _};
@@ -61,7 +64,7 @@ use timber_seams::{
 };
 
 use crate::commands::asked::{self, Moves};
-use crate::commands::{follow, in_aws, now};
+use crate::commands::{follow, in_aws, now, params};
 use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
@@ -81,9 +84,32 @@ pub struct PublishArgs {
     /// default the drive `TIMBER_DRIVE` names, else `local`.
     #[arg(long)]
     pub drive: Option<String>,
+    /// Read the arguments from this file, one JSON object with the keys
+    /// `drive` and `branch`, each a string. No other argument but `--json`
+    /// stands beside it.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["revision", "branch", "component", "drive"]
+    )]
+    pub params: Option<PathBuf>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
+}
+
+impl PublishArgs {
+    /// The drive and the branch that the file of `--params` gives, taken in
+    /// place of the arguments; a relative path is of `at`.
+    pub(crate) fn take_params(&mut self, at: &Path) -> SeamResult<()> {
+        if let Some(file) = &self.params {
+            let keys = ["drive", "branch"];
+            let [drive, branch] = params::read(&at.join(file), "timber publish", keys)?;
+            self.drive = Some(drive);
+            self.branch = branch;
+        }
+        Ok(())
+    }
 }
 
 pub fn run(
@@ -1211,6 +1237,7 @@ mod tests {
     // Requirement: A publish with no revision then makes the policy's moves;
     // The moves of a publish are made beside its answer
 
+    use clap::Parser as _;
     use timber_fakes::{Fault, PolicyOp, Times};
     use timber_seams::{
         Approvers, AskedOf, Audience, ClaimKind, CodeBuild, DriveStore, NamedSigner,
@@ -1221,6 +1248,7 @@ mod tests {
     use crate::profiles::drive_store::drive::alone::Alone;
     use crate::profiles::drive_store::drive::live::{Keeping, Reading};
     use crate::profiles::drive_store::drive::open;
+    use crate::Cli;
 
     fn listed(id: &str, kinds: &[ClaimKind]) -> NamedSigner {
         NamedSigner {
@@ -1392,6 +1420,99 @@ mod tests {
         let beta = ChannelId::new(None, ChannelName::new("beta"));
         let moved = host.fakes.drive_store.chain(&beta);
         assert!(moved.map_or(true, |chain| chain.claims.is_empty()));
+    }
+
+    // Requirement: Publish takes its drive and its branch from a file
+
+    /// `held` written beside `host`'s repository; the file's path.
+    fn params_file(host: &Host, held: &str) -> String {
+        let file = host.root().join("p.json");
+        std::fs::write(&file, held).unwrap();
+        file.display().to_string()
+    }
+
+    /// `args` as the command line parses them.
+    fn parsed(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn params_publish_the_branch_into_the_drive_and_move_its_channels() {
+        let host = following(&[]);
+        let file = params_file(&host, r#"{"drive": "d1", "branch": "main"}"#);
+        let (code, printed) = host.run(&["publish", "--params", &file, "--json"]);
+        assert_eq!(code, render::OK, "{printed}");
+        let printed = document(&printed);
+        let of_publish = &printed["publish"]["value"]["components"][0]["value"];
+        assert_eq!(of_publish["version"], "0.1.0", "{printed}");
+        assert_eq!(of_publish["branch"], "main", "{printed}");
+        let beta = &printed["follow"][0]["value"]["channels"][0];
+        assert_eq!(beta["value"]["promoted"], "moved", "{printed}");
+        assert_eq!(printed["drive"], "d1", "{printed}");
+    }
+
+    /// The file's drive is the one whose store is opened, whatever drive the
+    /// environment names.
+    #[test]
+    fn params_name_the_drive_over_the_environments() {
+        let host = following(&[]);
+        let file = params_file(&host, r#"{"drive": "d1", "branch": "main"}"#);
+        let mut cli = parsed(&["publish", "--params", &file]).unwrap();
+        cli.take_params(&host.repo).unwrap();
+        assert_eq!(cli.command.drive(), Some("d1"));
+        let opened = crate::profiles::run::under_env(&[("TIMBER_DRIVE", "d2")], || {
+            open::command_drive(cli.command.drive())
+        });
+        assert_eq!(opened.unwrap().as_str(), "d1");
+    }
+
+    #[test]
+    fn params_beside_another_argument_are_refused_naming_both() {
+        for (beside, named) in [
+            (&["HEAD"][..], "REVISION"),
+            (&["--branch", "main"], "--branch"),
+            (&["--component", "site"], "--component"),
+            (&["--drive", "d1"], "--drive"),
+        ] {
+            let args = [&["publish", "--params", "p.json"][..], beside].concat();
+            let refused = parsed(&args).expect_err("both were taken");
+            assert_eq!(refused.exit_code(), 2, "{args:?}: {refused}");
+            let words = refused.to_string();
+            for named in ["--params", named] {
+                assert!(words.contains(named), "no {named} in {words}");
+            }
+        }
+    }
+
+    /// A file that is missing or wrong is the answer, with nothing opened,
+    /// asked, signed or recorded.
+    #[test]
+    fn params_that_cannot_be_read_answer_for_the_publish_and_ask_nothing() {
+        let host = following(&[]);
+        let missing = host.root().join("none.json").display().to_string();
+        let held = r#"{"drive": "d1", "branch": "main", "revision": "HEAD"}"#;
+        let wrong = params_file(&host, held);
+        for (file, named) in [(&missing, "No such file"), (&wrong, "revision")] {
+            let args = ["publish", "--params", file];
+            let (code, printed) = host.run(&args);
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            for named in [file, named, "drive, branch"] {
+                assert!(printed.contains(named), "no {named} in {printed}");
+            }
+
+            let (code, printed) = host.run(&[&args[..], &["--json"]].concat());
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            let error = document(&printed)["publish"]["error"].to_string();
+            for named in [file, named] {
+                assert!(error.contains(named), "no {named} in {printed}");
+            }
+
+            let bound = parsed(&args).unwrap().bound(&host.repo);
+            assert!(matches!(bound, Err(SeamError::Unreadable(_))));
+        }
+        assert!(host.fakes.store.calls().is_empty(), "the store was asked");
+        assert!(host.fakes.signer.calls().is_empty(), "a signer was asked");
+        nothing_recorded(&host.fakes.drive_store);
     }
 
     // Requirement: timber starts no build in AWS, and does not take its place

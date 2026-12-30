@@ -167,6 +167,27 @@ pub enum Command {
     Serve(commands::serve::ServeArgs),
 }
 
+impl Cli {
+    /// What the command's file of `--params` gives, taken into its arguments;
+    /// a relative path is of `at`. Nothing for a command given none.
+    pub fn take_params(&mut self, at: &Path) -> SeamResult<()> {
+        match &mut self.command {
+            Command::Publish(args) => args.take_params(at),
+            Command::Apply(args) => args.take_params(at),
+            _ => Ok(()),
+        }
+    }
+
+    /// The binding the command is made in the repository at `at`, once its
+    /// file of `--params` is taken, so that the drive whose store is opened is
+    /// the file's. A file that can't be read answers in place of the binding,
+    /// with nothing opened.
+    pub fn bound(&mut self, at: &Path) -> SeamResult<Binding> {
+        self.take_params(at)?;
+        self.command.binding(at)
+    }
+}
+
 impl Command {
     /// The drive the command names with `--drive`, where it takes one
     /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
@@ -359,9 +380,9 @@ pub fn main(build: Build) -> ! {
     // clap keeps a version's words for the length of the process.
     let words: &'static str = Box::leak(version::name(build).line().into_boxed_str());
     let matches = Cli::command().version(words).get_matches();
-    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|refused| refused.exit());
+    let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|refused| refused.exit());
     let at = std::env::current_dir().expect("a working directory");
-    let binding = cli.command.binding(&at);
+    let binding = cli.bound(&at);
     let mut out = std::io::stdout().lock();
     let code = run(&cli, &binding, &at, &mut out);
     let _ = out.flush();
