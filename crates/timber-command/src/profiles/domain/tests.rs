@@ -1073,6 +1073,23 @@ fn a_head_reads_as_one_where_a_host_wrote_it() {
     assert_eq!(written.input().unwrap().args(), &published);
 }
 
+/// The first head of a store that started over reads as the same head without
+/// what it started over from, and one whose `startedOverFrom` lacks its root
+/// cannot be read.
+#[test]
+fn the_first_head_of_a_store_that_started_over_reads_as_a_head() {
+    let domain = Digest::of(b"a domain");
+    let read = |args: &Value| super::map::key_event(super::map::HEAD, args, &domain);
+    let plain = example(super::map::HEAD, 1);
+    let mut first = plain.clone();
+    first["startedOverFrom"] = json!({ "size": 175, "root": plain["root"] });
+    let head = read(&first).unwrap();
+    assert!(matches!(head, KeyEvent::Head(_)), "{head:?}");
+    assert_eq!(head, read(&plain).unwrap());
+    first["startedOverFrom"] = json!({ "size": 175 });
+    assert!(read(&first).unwrap_err().contains("cannot be read"));
+}
+
 // Requirement: A head's write holds the ledger only from its read to its append
 
 /// Whether another opening reads the ledger in `state` with no wait.

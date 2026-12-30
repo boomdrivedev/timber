@@ -683,7 +683,11 @@ impl<'a> LiveDriveStore<'a> {
             Event::Refused(_) => "the record of a refusal",
             Event::PolicySigned(_) => "the record of a signed policy",
             Event::ApplyStarted(_)
-            | Event::ChannelClosed(_)
+            | Event::ApplyJobStarted(_)
+            | Event::ApplyFinished(_)
+            | Event::ApplyTimedOut(_)
+            | Event::ApplyRetryRequested(_) => "the record of an apply's start",
+            Event::ChannelClosed(_)
             | Event::PolicyLanded(_)
             | Event::RunCarried(_)
             | Event::SignedPolicyOffered(_) => "an event that the cloud writes",

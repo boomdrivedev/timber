@@ -8643,6 +8643,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "timber-starts"
+version = "0.0.0"
+dependencies = [
+ "jiff 1.1.0",
+ "serde",
+ "serde_json",
+ "timber-verify",
+]
+
+[[package]]
 name = "timber-verify"
 version = "0.0.0"
 dependencies = [
