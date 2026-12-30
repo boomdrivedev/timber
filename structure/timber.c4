@@ -33,7 +33,11 @@ model {
           'crates/timber-command/src/profiles/*.rs',
           'crates/timber-command/src/profiles/build/**',
           'crates/timber-command/src/profiles/jira/**',
-          'crates/timber-command/src/profiles/keys/**',
+          'crates/timber-command/src/profiles/keys/clouds.rs',
+          'crates/timber-command/src/profiles/keys/conformance.rs',
+          'crates/timber-command/src/profiles/keys/mod.rs',
+          'crates/timber-command/src/profiles/keys/stand_in.rs',
+          'crates/timber-command/src/profiles/keys/tests.rs',
           'crates/timber-command/src/profiles/landing/**',
           'crates/timber-command/src/profiles/policy/**',
           'crates/timber-command/src/profiles/projection/**',
@@ -54,7 +58,7 @@ model {
       }
     }
     versions = store 'Versions' {
-      description 'Signed files and build caches, in a folder or a registry you own'
+      description 'Signed files and build caches, in a folder or a registry'
       metadata {
         paths ['crates/timber-command/src/profiles/store/**']
       }
@@ -66,9 +70,9 @@ model {
       }
     }
     ledger = store 'Ledger of keys' {
-      description 'Whose keys count on this computer'
+      description 'Whose keys count: this computer\'s own ledger, and a copy of each account\'s'
       metadata {
-        paths ['crates/timber-command/src/profiles/domain/**']
+        paths ['crates/timber-command/src/profiles/domain/**', 'crates/timber-command/src/profiles/keys/account.rs']
       }
     }
     pane = container 'herdr pane' {
@@ -98,7 +102,7 @@ model {
     command -[calls]-> serve 'starts, asks for records'
     command -[calls]-> versions 'reads and writes'
     command -[calls]-> records 'reads and writes'
-    command -[calls]-> ledger 'reads and writes'
+    command -[calls]-> ledger 'reads and writes its own'
     command -[calls]-> github 'fetches from, releases on'
     command -[calls]-> registries 'takes public packages from'
     command -[calls]-> sigstore 'signs through'
@@ -107,15 +111,15 @@ model {
     command -[calls]-> cachix 'pushes builds to'
     command -[calls]-> boomdrive.sluice 'asks for checks'
     command -[calls]-> boomdrive.weir 'builds in'
-    command -[calls]-> boomdrive.cloud 'syncs with, in a job'
+    command -[calls]-> boomdrive.cloud 'pushes versions to its registry, syncs in a job'
     serve -[calls]-> versions 'reads, adds public packages'
     serve -[calls]-> records 'reads and writes'
-    serve -[calls]-> ledger 'reads and writes'
+    serve -[calls]-> ledger 'writes its own, syncs the copies'
     serve -[calls]-> github 'fetches from'
     serve -[calls]-> registries 'takes public packages from'
+    serve -[calls]-> boomdrive.weir 'builds in'
     serve -[calls]-> boomdrive.cloud 'syncs with'
     pane -[calls]-> serve 'starts, asks'
-    guard -[calls]-> claude 'runs inside'
     module -[calls]-> command 'installs'
     site -[calls]-> cloudflare 'is served by'
     site -[calls]-> boomdrive.site-theme 'builds in'
@@ -126,6 +130,7 @@ model {
   you -[calls]-> boomdrive.timber.serve 'reads its pages'
   you -[calls]-> boomdrive.timber.pane 'opens'
   you -[calls]-> boomdrive.timber.site 'reads'
+  claude -[calls]-> boomdrive.timber.guard 'loads'
 }
 
 views {
