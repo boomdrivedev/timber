@@ -1,66 +1,45 @@
 # Verification
 
-Judged at `c39a24d142`, by reading the code, the tests and the documents. The work
-falls short in one place, so the change is not archived.
+Judged at `bc25c5ba49`, by reading the code, the tests and the documents. No test
+of this change was seen to pass here. By reading, every requirement is met, so the
+change is archived.
 
 ## The checks
 
 | Check | Outcome |
 |---|---|
-| `sluice exec bolt/timber-next` | Not run, on the person's word that no test runs on this computer |
-| `openspec instructions apply --json` | 45 of 45 tasks done |
+| `sluice exec bolt/timber-next` | Not passed: started once, and ended before its end on the person's word that no test runs on this computer. Up to then `conformance:lint` passed and nothing had failed |
+| `openspec instructions apply --json` | 49 of 49 tasks done |
 | `openspec validate --strict` | valid |
-| `openspec archive` in a scratch copy of `openspec/` | applies: 43 requirements added, 4 modified, 1 renamed. All 97 items then pass `openspec validate --specs --strict` |
 
 **Runs that are owed**, on the Mac Studio on the bolt's newest head: every check that
 `sluice exec bolt/timber-next` names, format, lint and type check among them, and
-with them each test that a task names. Each named test exists. None was seen to
-pass here.
+with them each test that a task names. Each named test exists.
 
-## What falls short
+## The core's own git in a run
 
-### The core's own git in a run keeps neither the hour nor timber's end
+After its begin a run asks the repository's remote for its roots.
 
-Two requirements of `apply-runs`:
-
-- *No program of a run outlives timber*: "the programs of a run SHALL end when timber
-  ends, however timber ended".
-- *A host's run ends itself one hour after its begin*: "a run SHALL end its adapter's
-  program, and each program that it started, one hour after the begin".
-
-After the begin, `applying` (`crates/timber-core/src/apply.rs`) calls
-`carry::hand_known_roots`. Where the landing was read from its source and the branch
-names a remote, that reaches `History::root_record`, which runs `git ls-remote` and
-`git fetch`. `GitCommand::run` (`crates/timber-core/src/shared.rs`) starts each with
-`Command::output`, past `profiles/run.rs`: no process group, no `Watcher`, no hour
-and no limit. `bindings/mod.rs` binds that `GitCommand` for `timber apply`.
-
-- A remote that never answers keeps timber waiting past the hour, so the run writes no
-  end at its hour.
-- Where timber is killed, that git goes on, with the ssh or the credential helper that
-  it started.
-
-No target is reached by it: `in_time` stops the run before the target's apply.
-
-Needed: the git of the shared history held to the run's hour and watched as each other
-program of a run is, or not started after the begin, and a test of it.
-
-## What holds, by reading
-
-The three faults found at `d33c44be16` are mended:
-
-| Fault | Now |
+| Asked | By reading |
 |---|---|
-| a begin after its start's lapse exits 0 | `Apply::no_run` answers it by the rule, as before a begin: 3 with the next try, and 0 where another branch's run is at work |
-| a program with a limit outlives timber | `hour::Leads` watches each program that `profiles/run.rs` starts in a run, and timber starts the registry's credential helper itself |
-| an end found at a second look is not said to wait | `Under::is_recorded` answers `Stood::Waits` with the sync's words, and the end is waited for |
+| that git ends at the run's hour, with what it started | Met. `bindings/mod.rs` hands the core `GitCommand::run_by(profiles::run::git)`, for the shared history and for merges. `started` runs it through `within_the_hour`, in a process group of its own |
+| that git ends with timber, however timber ended | Met. `Leads::start` gives it a `Watcher`, as each other program of a run |
+| the run's end names the hour, and the target is handed nothing | Met. `Under::ended` answers each unreadable of a run by `in_time` first |
+
+`GitCommand::default`, which waits for git's own end, is left to `History::open`,
+which `timber apply` calls only where nothing was bound, and so where no run begins.
+Apart from the serving process, which outlives a command by design, no other program
+of timber's starts past `profiles/run.rs`. SecretSpec reads in timber's own binary,
+which that module starts.
+
+## The capabilities
 
 | Capability | Judgement |
 |---|---|
-| `apply-runs` | Each requirement but the two above is met |
+| `apply-runs` | Met: one function records a run's end, a begin that does not count changes nothing, and one run goes on over every branch |
 | `apply-starts` | Met: an ask that names itself counts once where no start is held, and never under a pattern |
-| `command-line` | Met: `--again` where no start is held records the ask, its start, the begin and the end |
-| `installation-status` | Met, by the bolt's `Governed` too |
+| `command-line` | Met: `--start`, `--again`, the line `nothing:`, and the members `start`, `run` and `nothing` |
+| `installation-status` | Met |
 | `drive-store`, `seam-contracts`, `seam-fakes`, `conformance-suite` | Met |
 | `actions-workflow` | Met: the input `start` and `timeout-minutes: 60`, in the writer, its snapshots and `timber.yml` |
 
@@ -75,8 +54,7 @@ The branch holds the head of `bolt/timber-next`, `65f0cd2bea`, so nothing confli
   `an_apply_in_a_job_with_no_start_applies_nothing` stands above
   `an_end_that_is_tried_again_says_what_is_live_and_what_ctrl_c_leaves`.
 - An installation that is only kept up to date, where a run begins between the two
-  looks at it, exits 3 beside its line `nothing:`, though another run is at work
-  (`Apply::kept`).
+  looks at it, exits 3, though another run is at work (`Apply::kept`).
 - On a drive with the cloud, an event that timber doesn't know is read again for 30
   seconds before the answer, though no wait changes it (`Apply::settled`).
 - No test has a target's program exit 3 after it was handed a key and reads the
