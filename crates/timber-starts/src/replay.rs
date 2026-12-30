@@ -147,11 +147,14 @@ impl<'a> Replay<'a> {
         let Some(newest) = &self.newest else {
             return start(1, None);
         };
-        let new = self.new_fact || self.asked.is_some() || newest.index != *head;
+        // A start, its end and its refusal hold back only a start for their
+        // own channel, but for a run that goes on.
+        let new = self.new_fact
+            || self.asked.is_some()
+            || newest.index != *head
+            || newest.channel != channel;
         match &newest.state {
             State::Out { run: Some(_) } => Answer::Nothing(Why::RunGoesOn),
-            // A start for the channel that the installation left is
-            // replaced too, whichever version it names.
             State::Out { run: None } if newest.index == *head && newest.channel == channel => {
                 Answer::Nothing(Why::RunNotBegun)
             }

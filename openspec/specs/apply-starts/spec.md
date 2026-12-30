@@ -132,7 +132,8 @@ An installation that follows a pattern such as `alpha/*` SHALL have its own
 starts, tries, runs and reports for each channel of it
 (`each-bolt-moves-an-alpha-channel-of-its-own`). An installation that follows
 one channel SHALL have one start at a time, whichever channel it followed when
-the start was made.
+the start was made. A start, its end and its refusal SHALL hold back only a
+start for their own channel, but for a run that goes on.
 
 #### Scenario: Two channels of a pattern (each-bolt-moves-an-alpha-channel-of-its-own)
 
@@ -143,6 +144,11 @@ the start was made.
 
 - **WHEN** a run of staging's start on `beta` goes on, and a newer policy declares staging on `stable`
 - **THEN** the rule answers nothing for `stable`, a run going on, and nothing for `beta`, which staging does not follow
+
+#### Scenario: An end on the channel that the installation left (a-refused-apply-starts-again-only-on-a-new-fact)
+
+- **WHEN** staging's start of B on `beta` is out, a newer policy declares staging on `stable`, which names B too, and then a run of that start begins and, by 10:10, ends refused, absent or unreadable, or lapses
+- **THEN** the rule answers at 10:10 for `stable` a start of B at try 1 whose wait ends at 10:25 and that replaces none, and nothing more once a run of that start ends refused
 
 ### Requirement: One start is out at a time, and a move replaces one whose run has not begun
 
@@ -270,7 +276,7 @@ at try 1, at once, that replaces none.
 
 #### Scenario: A policy that changed beside the run
 
-- **WHEN** a newer policy changes staging's entry after the begin of a run that then ends refused, or before that begin
+- **WHEN** a newer policy changes staging's `runs` after the begin of a run that then ends refused, or before that begin
 - **THEN** in the first case the rule answers a start of B at try 1, and in the second nothing, since the run read that policy
 
 #### Scenario: No ask and no new fact (a-refused-apply-starts-again-only-on-a-new-fact)

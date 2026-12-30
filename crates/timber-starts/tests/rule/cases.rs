@@ -472,6 +472,25 @@ cases! {
         .at("10:10", nothing(Why::RefusedOrAbsent)),
     ];
 
+    an_end_on_the_channel_that_an_installation_left_holds_back_no_start => [
+        left_for_stable_at("B", [begin(1, 1), ends(1, 1, "refused")])
+            .at("10:10", starts("B", 1, "10:25")),
+        left_for_stable_at("B", [begin(1, 1), ends(1, 1, "absent")])
+            .at("10:10", starts("B", 1, "10:25")),
+        left_for_stable_at("B", [begin(1, 1), ends(1, 1, "unreadable")])
+            .at("10:10", starts("B", 1, "10:25")),
+        left_for_stable_at("B", [begin(1, 1), lapses(1, Some(1))])
+            .at("10:10", starts("B", 1, "10:25")),
+        left_for_stable_at("B", [
+            begin(1, 1),
+            ends(1, 1, "refused"),
+            start(2, "B", 1, "10:10", "10:25").with("channel", json!("stable")),
+            begin(2, 2),
+            ends(2, 2, "refused"),
+        ])
+        .at("10:30", nothing(Why::RefusedOrAbsent)),
+    ];
+
     a_refused_version_stays_refused_with_no_new_fact => [
         ended("refused", []).at("23:59", nothing(Why::RefusedOrAbsent)),
     ];
