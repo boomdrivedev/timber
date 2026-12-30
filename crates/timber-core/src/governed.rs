@@ -1,81 +1,275 @@
-//! Which branch's policy speaks for an installation
+//! Which branch's policy governs a channel or an installation
 //! (the-policy-is-read-from-a-landed-revision): the default branch's, and a
-//! branch's own only for an installation that follows that branch's own channel
-//! (each-bolt-moves-an-alpha-channel-of-its-own). Which channel is a branch's
-//! own, the default branch's policy says, by the patterns that it declares.
+//! branch's own only for that branch's own channel and preview
+//! (each-bolt-moves-an-alpha-channel-of-its-own). Every act that reads a policy
+//! by a branch's name asks [`Governed`] what of it the branch may reach, so one
+//! place decides it.
+//!
+//! The default branch's policy says which channel is a branch's own, by the
+//! patterns that it declares: with `alpha/*` moved by `bolt/*`, the own channel
+//! of `bolt/x` is `alpha/x`. The branch's preview is the installation that the
+//! default branch's policy has follow that pattern, on the branch's own channel.
+//! Its target, its address, its keys and the tools told of its deploys are the
+//! default branch's to say
+//! (a-bolts-preview-is-deployed-by-timber-or-run-by-sluice-as-its-installation-says);
+//! what its version carries, and what its channel requires of it, the branch's.
 
 use timber_seams::{
-    Branch, ChannelName, ChannelPattern, ComponentName, InstallationName, Seam, SeamError,
-    SeamResult, Seams, Source, Why, BOUND,
+    Audience, Branch, ChannelId, ChannelName, ChannelPattern, ComponentName, DeclaredInstallation,
+    InstallationName, Policy, PolicyDigests, Seam, SeamError, SeamResult, Seams, Source, Why,
+    BOUND,
 };
 
-use crate::release::newest_elsewhere;
-use crate::shown::Yes;
+use crate::reading::followed;
+use crate::release::{newest_elsewhere, Stops, APPLY, MOVE};
+use crate::{Landed, Stated};
 
-/// Whether the policy of `branch`, which has `installation` of `component`
-/// follow `channel`, a channel or a pattern such as `alpha/*`, speaks for it:
-/// refused, naming the branch whose policy does, where it does not. The default
-/// branch's policy is read as `yes` reads any
-/// ([`Yes::newest`]).
-pub(crate) fn speaks(
-    seams: &Seams,
-    yes: Yes,
-    branch: &Branch,
-    component: &ComponentName,
-    installation: &InstallationName,
-    channel: &ChannelName,
-) -> SeamResult<()> {
-    let default = seams.landing.default_branch()?;
-    if *branch == default {
-        return Ok(());
-    }
-    let landed = newest_elsewhere(seams.landing.as_ref(), &default, yes)?;
-    let policy = seams.policy.as_ref();
-    let patterns = policy.channels(landed.revision())?.patterns;
-    let mut own = patterns
-        .iter()
-        .filter(|pattern| pattern.component.as_ref().is_none_or(|c| c == component));
-    if let Some(own) = own.find(|pattern| is_own(pattern, branch, channel)) {
-        // One that the default branch has on another channel is not the branch's.
-        let installations = policy.installations(landed.revision())?;
-        let elsewhere = installations.iter().any(|declared| {
-            declared.name == *installation
-                && declared.channel.component_name() == *component
-                && declared.channel.name.as_str() != own.name
-        });
-        if !elsewhere {
-            return Ok(());
-        }
-    }
-    let on = match default.as_str() {
-        "main" => String::new(),
-        _ => format!(" --branch {default}"),
-    };
-    Err(SeamError::refused(
-        &Source::new(Seam::Policy, BOUND),
-        Why::Said,
-        Some(format!(
-            "the policy of {branch} speaks only for the installations that follow {branch}'s own \
-             channel, and {installation} of {component} on {channel} is not one of them by the \
-             policy of {default}. `timber apply {installation} --component {component}{on}` \
-             applies it by that policy"
-        )),
-    ))
+/// What an act that goes by a branch may reach.
+#[derive(Clone, Debug)]
+pub struct Governed {
+    branch: Branch,
+    /// What the default branch's policy says, where the branch is another.
+    by_default: Option<ByDefault>,
 }
 
-/// Whether `channel` is the own channel of `branch` by `pattern`: the pattern
-/// itself, or the channel that it makes for the branch, `alpha/x` for `bolt/x`.
-fn is_own(pattern: &ChannelPattern, branch: &Branch, channel: &ChannelName) -> bool {
-    let Some(name) = under(pattern.branches.prefix(), branch.as_str()) else {
-        return false;
-    };
-    let before = pattern.name.strip_suffix("/*");
-    channel.as_str() == pattern.name
-        || before.and_then(|before| under(before, channel.as_str())) == Some(name)
+/// The default branch's policy at its newest landing.
+#[derive(Clone, Debug)]
+struct ByDefault {
+    landed: Landed,
+    patterns: Vec<ChannelPattern>,
+    installations: Vec<DeclaredInstallation>,
+}
+
+impl Governed {
+    /// What an act that puts nothing live may reach by `branch`: where the
+    /// landing's remote does not answer, by the default branch's policy as last
+    /// read, as the act reads the branch's own.
+    pub fn of(seams: &Seams, branch: &Branch) -> SeamResult<Governed> {
+        Governed::by(seams, branch, &MOVE, true)
+    }
+
+    /// What an apply may reach by `branch`: by the default branch's newest
+    /// landing alone, unreadable where the landing's remote does not answer.
+    pub fn of_an_apply(seams: &Seams, branch: &Branch) -> SeamResult<Governed> {
+        Governed::by(seams, branch, &APPLY, false)
+    }
+
+    fn by(seams: &Seams, branch: &Branch, stops: &Stops, as_read: bool) -> SeamResult<Governed> {
+        let default = seams.landing.default_branch()?;
+        let by_default = if *branch == default {
+            None
+        } else {
+            let landed = newest_elsewhere(seams.landing.as_ref(), &default, stops, as_read)?;
+            Some(ByDefault {
+                patterns: seams.policy.channels(landed.revision())?.patterns,
+                installations: seams.policy.installations(landed.revision())?,
+                landed,
+            })
+        };
+        Ok(Governed {
+            branch: branch.clone(),
+            by_default,
+        })
+    }
+
+    /// Whether the branch is the repository's default one.
+    pub fn is_the_default(&self) -> bool {
+        self.by_default.is_none()
+    }
+
+    /// Whether the branch's policy governs `channel`: every one of the default
+    /// branch's, and of another branch its own alone.
+    pub fn governs(&self, channel: &ChannelId) -> bool {
+        self.by_default
+            .as_ref()
+            .is_none_or(|by| by.own(&self.branch).any(|(_, own)| own == *channel))
+    }
+
+    /// Refused, naming whose `channel` is, where the branch's policy does not
+    /// govern it.
+    pub(crate) fn channel(&self, channel: &ChannelId) -> SeamResult<()> {
+        match &self.by_default {
+            Some(by) if !self.governs(channel) => {
+                let default = by.landed.branch();
+                Err(self.refused(format!("{} is {default}'s channel", channel.name)))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Refused where the branch is not the default one: an act over every
+    /// installation of a policy goes by the default branch's.
+    pub(crate) fn every_installation(&self) -> SeamResult<()> {
+        match &self.by_default {
+            Some(by) => {
+                let default = by.landed.branch();
+                Err(self.refused(format!("{default}'s policy names each installation")))
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the act may reach the installation `name` of `component`, or of
+    /// any where none is named, asked before anything of it is read. For another
+    /// branch than the default one: refused, naming the channel that it follows,
+    /// where it is no preview of the default branch's policy, and absent where
+    /// that policy declares none of the name.
+    pub(crate) fn installation(
+        &self,
+        component: Option<&ComponentName>,
+        name: &InstallationName,
+    ) -> SeamResult<()> {
+        let Some(by) = &self.by_default else {
+            return Ok(());
+        };
+        let is_asked = |declared: &&DeclaredInstallation| {
+            declared.name == *name
+                && component.is_none_or(|c| declared.channel.component_name() == *c)
+        };
+        if by.previews(&self.branch).iter().any(|it| is_asked(&it)) {
+            return Ok(());
+        }
+        let default = by.landed.branch();
+        match by.installations.iter().find(is_asked) {
+            Some(other) => {
+                let follows = &other.channel.name;
+                Err(self.refused(format!("{name} follows {default}'s {follows}")))
+            }
+            None => {
+                let of = component.map_or_else(String::new, |c| format!(" of {c}"));
+                Err(SeamError::absent(
+                    &policy(),
+                    format!(
+                        "installation {name}{of} at {}, the policy of {default}",
+                        by.landed.revision()
+                    ),
+                ))
+            }
+        }
+    }
+
+    /// The installations that the act may reach: every one that the policy at
+    /// `at_head`, the branch's landed head, declares where the branch is the
+    /// default one, and otherwise its previews.
+    pub fn installations(
+        &self,
+        policy: &dyn Policy,
+        at_head: &Landed,
+    ) -> SeamResult<Vec<DeclaredInstallation>> {
+        match &self.by_default {
+            Some(by) => Ok(by.previews(&self.branch)),
+            None => policy.installations(at_head.revision()),
+        }
+    }
+
+    /// The landing whose policy says where an installation is, `at_head` being
+    /// the branch's own: its target, its address and its keys.
+    pub fn placed_at<'a>(&'a self, at_head: &'a Landed) -> &'a Landed {
+        self.by_default.as_ref().map_or(at_head, |by| &by.landed)
+    }
+
+    /// What `policy` states for an apply that goes by the branch, at `at_head`:
+    /// for another branch than the default one, its previews, where their keys
+    /// are and the tools told of their deploys as the default branch's says.
+    pub(crate) fn stated(&self, policy: &dyn Policy, at_head: &Landed) -> Stated {
+        let mut stated = Stated::at(policy, at_head.revision());
+        if let Some(by) = &self.by_default {
+            let default = by.landed.revision();
+            stated.installations = Ok(by.previews(&self.branch));
+            stated.channels = followed(&stated.installations)
+                .into_iter()
+                .map(|own| policy.policy_for(at_head.revision(), &Audience::Channel(own)))
+                .collect();
+            stated.secrets = policy.secrets(default);
+            stated.tools = policy.tools_told(default);
+        }
+        stated
+    }
+
+    /// The tables of `installation` and of `channel`, which it follows, as a
+    /// person is shown them: an installation's where it is placed.
+    pub(crate) fn written_for(
+        &self,
+        policy: &dyn Policy,
+        at_head: &Landed,
+        channel: &ChannelId,
+        installation: &InstallationName,
+    ) -> SeamResult<String> {
+        let declared = self.by_default.as_ref().and_then(|by| {
+            let named = |it: &&DeclaredInstallation| {
+                it.name == *installation && it.channel.component == channel.component
+            };
+            by.installations.iter().find(named)
+        });
+        let follows = declared.map_or(channel, |declared| &declared.channel);
+        policy.written_for(self.placed_at(at_head).revision(), follows, installation)
+    }
+
+    /// The digests of the default branch's policy, by which an installation of
+    /// another branch is placed; none for the default branch, whose own the act
+    /// reads.
+    pub(crate) fn placed_by(&self, policy: &dyn Policy) -> SeamResult<Option<PolicyDigests>> {
+        let landed = self.by_default.as_ref().map(|by| by.landed.revision());
+        landed
+            .map(|revision| Ok(policy.signed_over(revision)?.digests()))
+            .transpose()
+    }
+
+    /// Whether the default branch, or its newest landing, is another than when
+    /// this was read.
+    pub(crate) fn moved(&self, seams: &Seams) -> SeamResult<bool> {
+        let now = Governed::of_an_apply(seams, &self.branch)?;
+        let placed = |governed: &Governed| {
+            let by = governed.by_default.as_ref();
+            by.map(|by| (by.landed.branch().clone(), by.landed.revision().clone()))
+        };
+        Ok(placed(&now) != placed(self))
+    }
+
+    fn refused(&self, whose: String) -> SeamError {
+        let said = format!("{whose}. {} may only put out its own preview.", self.branch);
+        SeamError::refused(&policy(), Why::Said, Some(said))
+    }
+}
+
+impl ByDefault {
+    /// Each pattern that `branch` moves, as the channel that an installation
+    /// which follows it names, and `branch`'s own channel by it.
+    fn own<'a>(&'a self, branch: &'a Branch) -> impl Iterator<Item = (ChannelId, ChannelId)> + 'a {
+        self.patterns.iter().filter_map(|pattern| {
+            let name = under(pattern.branches.prefix(), branch.as_str())?;
+            let before = pattern.name.strip_suffix('*')?;
+            let of = |name| ChannelId::new(pattern.component.clone(), ChannelName::new(name));
+            Some((of(pattern.name.clone()), of(format!("{before}{name}"))))
+        })
+    }
+
+    /// The previews of `branch`: each installation that follows a pattern which
+    /// `branch` moves, or `branch`'s own channel, on that channel.
+    fn previews(&self, branch: &Branch) -> Vec<DeclaredInstallation> {
+        let own: Vec<(ChannelId, ChannelId)> = self.own(branch).collect();
+        self.installations
+            .iter()
+            .filter_map(|declared| {
+                let follows = |(pattern, own): &&(ChannelId, ChannelId)| {
+                    declared.channel == *pattern || declared.channel == *own
+                };
+                let (_, channel) = own.iter().find(follows)?;
+                Some(DeclaredInstallation {
+                    channel: channel.clone(),
+                    ..declared.clone()
+                })
+            })
+            .collect()
+    }
 }
 
 /// What `named` holds after `prefix` and a `/`, where it holds more.
 fn under<'a>(prefix: &str, named: &'a str) -> Option<&'a str> {
     let rest = named.strip_prefix(prefix)?.strip_prefix('/')?;
     (!rest.is_empty()).then_some(rest)
+}
+
+fn policy() -> Source {
+    Source::new(Seam::Policy, BOUND)
 }

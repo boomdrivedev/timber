@@ -1488,8 +1488,9 @@ the line says so, and `--json` carries the revision as `acceptance_at`:
 acceptance, read at 4f2a9c1…, which judged 7b0e3d9…
 ```
 
-`--branch` names another governed branch, and `--json` prints the
-answer as one document. It asks the landing, the policy and the signed
+`--branch` names another branch than the default one, such as a bolt. Its
+policy governs that branch's own channel alone, `alpha/x` for `bolt/x`, so
+that channel is the one shown. `--json` prints the answer as one document. It asks the landing, the policy and the signed
 policies alone and writes nothing (60); a head the branch has not merged
 is refused naming both, before the policy is read.
 

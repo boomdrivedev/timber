@@ -47,7 +47,8 @@ pub struct FollowArgs {
     /// reports; needed only where more than one is declared.
     #[arg(long)]
     pub component: Option<String>,
-    /// The branch whose newest landing holds the policy.
+    /// The branch whose newest landing holds the policy; another than the
+    /// default one moves its own channel alone.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by

@@ -18,7 +18,7 @@
 //! be read here is left to the act itself, whose answer it is.
 
 use timber_core::release::AsOf;
-use timber_core::{History, Landed, Yes};
+use timber_core::{Governed, History, Landed, Yes};
 use timber_seams::{
     AppliedBy, Branch, ComponentName, DeclaredInstallation, InstallationName, ReleaseBinding,
     Revision, Seam, SeamError, SeamResult, Source, StartedBy, Why, BOUND,
@@ -47,8 +47,8 @@ pub(super) fn publish(
 }
 
 /// An apply of the installation `name`, of `component` where one is named,
-/// under the policy of `branch`, refused where the policy names a build in AWS
-/// for it. A name that several components declare is the act's to refuse.
+/// under the policy that governs it for `branch` ([`Governed`]), refused where
+/// that policy names a build in AWS for it. A name that several components declare is the act's to refuse.
 /// `yes` is how the apply's is given, and `as_of` is then as of when the policy
 /// of a refusal is known, where the landing's remote does not answer. Where
 /// that needs a person and none is there, the landing's answer is this one's
@@ -66,11 +66,15 @@ pub(super) fn apply(
         Err(not @ SeamError::Unreadable(_)) => return Err(not),
         Err(_) => return Ok(()),
     };
-    let head = known.landed.revision();
-    let Ok(release) = binding.seams.policy.release(head) else {
+    // What the branch may not reach is the act's to refuse.
+    let Ok(governed) = Governed::of_an_apply(&binding.seams, branch) else {
         return Ok(());
     };
-    let Ok(installations) = binding.seams.policy.installations(head) else {
+    let policy = binding.seams.policy.as_ref();
+    let Ok(release) = policy.release(governed.placed_at(&known.landed).revision()) else {
+        return Ok(());
+    };
+    let Ok(installations) = governed.installations(policy, &known.landed) else {
         return Ok(());
     };
     let is_asked = |declared: &&DeclaredInstallation| {

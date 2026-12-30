@@ -1,0 +1,279 @@
+//! Which branch's policy governs a channel or an installation, and that each
+//! act that goes by a branch asks it: `main`'s policy has `bolt/*` move
+//! `alpha/*`, `live` follow `beta` and `preview` follow `alpha/*`, and
+//! `bolt/x`'s names `beta` and `alpha/x` and has both follow the latter.
+
+use crate::world::{chuck, World, HOST};
+use serde_json::json;
+use timber_core::follow::following;
+use timber_core::{
+    follow, in_force, overview, promote, setup, verify, FollowAsk, Governed, InForceAsk, Landed,
+    OverviewAsk, PromoteAsk, SetupAsk, To, VerifyAsk,
+};
+use timber_fakes::{LandingOp, TargetOp};
+use timber_seams::{
+    AgentRules, Approvers, Audience, Branch, BranchPattern, ChannelId, ChannelName, ChannelPattern,
+    ComponentName, DeclaredInstallation, InstallationName, Required, Revision, SeamError,
+    SeamResult, SignerId, TargetProfile, TargetTable, Version, Why,
+};
+
+/// The moment each act is asked at.
+const AT: u64 = 1_767_225_600;
+
+fn lib() -> Option<ComponentName> {
+    Some(ComponentName::new("lib"))
+}
+
+fn of(name: &str) -> ChannelId {
+    ChannelId::new(lib(), ChannelName::new(name))
+}
+
+fn bolt() -> Branch {
+    Branch::new("bolt/x")
+}
+
+/// `name` following `channel`, `at` its place on the target `fake`.
+fn placed(name: &str, channel: &str, at: &str) -> DeclaredInstallation {
+    DeclaredInstallation {
+        name: InstallationName::new(name),
+        channel: of(channel),
+        waits: false,
+        approvers: vec![],
+        target: Some(TargetTable {
+            profile: TargetProfile::new("fake"),
+            settings: json!({ "at": at }),
+            definition: None,
+        }),
+        applied_by: None,
+        setup: vec![],
+        address: None,
+        agents: AgentRules::default(),
+    }
+}
+
+/// The world, and the head of `bolt/x`, one commit after `main`.
+fn world() -> (World, Revision) {
+    let world = World::new();
+    let (policy, landing) = (&world.fakes.policy, &world.fakes.landing);
+    policy.pattern(ChannelPattern {
+        component: lib(),
+        name: "alpha/*".into(),
+        branches: BranchPattern::new("bolt/*"),
+    });
+    for channel in ["alpha/x", "alpha/y", "beta"] {
+        let required = Required::Channel {
+            claims: vec![],
+            promotes_from: None,
+            promoted_by: vec![],
+            approvers: Approvers::NoneNamed(vec![chuck()]),
+        };
+        policy.require(Audience::Channel(of(channel)), required);
+        policy.auto(&of(channel), true);
+    }
+    policy.declares_at(&world.head, placed("live", "beta", "live"));
+    policy.declares_at(&world.head, placed("preview", "alpha/*", "previews"));
+
+    world.repo.branch(bolt().as_str(), None);
+    let head = world.repo.touch("feat: of the bolt", &["crates/lib"]);
+    landing.land(&world.main, &world.start);
+    landing.land(&world.main, &world.head);
+    for landed in [&world.start, &world.head, &head] {
+        landing.land(&bolt(), landed);
+    }
+    policy.declares_at(&head, placed("live", "alpha/x", "the bolt's"));
+    policy.declares_at(&head, placed("preview", "alpha/x", "live"));
+    (world, head)
+}
+
+fn landed(world: &World, branch: &Branch, revision: &Revision) -> Landed {
+    Landed::check(&world.fakes.landing, branch, revision).unwrap()
+}
+
+/// The words of a refusal that names nothing beyond them.
+fn said<T: std::fmt::Debug>(answer: SeamResult<T>) -> String {
+    match answer {
+        Err(SeamError::Refused(not)) if not.why == Why::Said => not.said.unwrap(),
+        other => panic!("answered {other:?}"),
+    }
+}
+
+const NOT_ITS_OWN: &str = "beta is main's channel. bolt/x may only put out its own preview.";
+
+// Requirement: The default branch's policy governs all but a branch's own
+// channel and preview
+
+#[test]
+fn the_default_branchs_policy_governs_every_channel_and_installation() {
+    let (world, _) = world();
+    let seams = world.fakes.seams();
+    let governed = Governed::of(&seams, &world.main).unwrap();
+    assert!(governed.is_the_default());
+    assert!(["alpha/x", "beta"].iter().all(|c| governed.governs(&of(c))));
+    let at_head = landed(&world, &world.main, &world.head);
+    let installations = governed.installations(seams.policy.as_ref(), &at_head);
+    let declared = [
+        placed("live", "beta", "live"),
+        placed("preview", "alpha/*", "previews"),
+    ];
+    assert_eq!(installations.unwrap(), declared);
+}
+
+#[test]
+fn a_branchs_policy_governs_its_own_channel_and_main_places_its_preview() {
+    let (world, head) = world();
+    let seams = world.fakes.seams();
+    let governed = Governed::of(&seams, &bolt()).unwrap();
+    let governs = ["alpha/x", "alpha/y", "alpha/*", "beta"].map(|c| governed.governs(&of(c)));
+    assert_eq!(governs, [true, false, false, false]);
+    let web = ChannelId::new(Some(ComponentName::new("web")), of("alpha/x").name);
+    assert!(!governed.governs(&web), "another component's");
+
+    let at_head = landed(&world, &bolt(), &head);
+    let installations = governed.installations(seams.policy.as_ref(), &at_head);
+    let mains = placed("preview", "alpha/x", "previews");
+    assert_eq!(installations.unwrap(), [mains]);
+    assert_eq!(governed.placed_at(&at_head).revision(), &world.head);
+}
+
+/// `release` matches no pattern of `main`'s policy, whatever its own declares.
+#[test]
+fn a_branch_that_no_pattern_of_mains_policy_names_has_no_channel() {
+    let (world, head) = world();
+    let release = Branch::new("release");
+    world.fakes.landing.land(&release, &head);
+    let seams = world.fakes.seams();
+    let governed = Governed::of(&seams, &release).unwrap();
+    assert!(!["alpha/x", "beta"].iter().any(|c| governed.governs(&of(c))));
+    let at_head = landed(&world, &release, &head);
+    let installations = governed.installations(seams.policy.as_ref(), &at_head);
+    assert_eq!(installations, Ok(vec![]));
+}
+
+/// Where the remote does not answer, a move goes on by `main`'s policy as last
+/// read, and an apply does not.
+#[test]
+fn an_apply_of_a_bolt_needs_mains_newest_landing_from_its_source() {
+    let (world, _) = world();
+    let seams = world.fakes.seams();
+    Governed::of(&seams, &bolt()).unwrap();
+    world.fakes.landing.unreachable("no route");
+    assert!(Governed::of(&seams, &bolt())
+        .unwrap()
+        .governs(&of("alpha/x")));
+    let answer = Governed::of_an_apply(&seams, &bolt());
+    let Err(SeamError::Unreadable(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    assert!(not.what.contains("main"), "{}", not.what);
+    let asked = world.fakes.landing.calls();
+    assert!(asked.iter().any(|c| c.op == LandingOp::DefaultBranch));
+}
+
+// Requirement: Every act that goes by a branch asks what the branch may reach
+
+#[test]
+fn a_bolts_publish_moves_its_own_channel_alone() {
+    let (world, head) = world();
+    let seams = world.fakes.seams();
+    let moves = |branch: &Branch, revision: &Revision| {
+        let at_head = landed(&world, branch, revision);
+        let (lib, version) = (ComponentName::new("lib"), Version::new("0.3.0"));
+        let channels = following(&seams, &at_head, &lib, &version).unwrap();
+        let names = channels.into_iter().map(|c| c.channel.name.to_string());
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(moves(&bolt(), &head), ["alpha/x"]);
+    assert!(moves(&world.main, &world.head).contains(&"beta".into()));
+}
+
+/// `beta` waits on reports in the bolt's policy, and no chain is read for it.
+#[test]
+fn a_bolts_follow_leaves_mains_channels_alone() {
+    let (world, _) = world();
+    let bound = Required::Channel {
+        claims: vec![],
+        promotes_from: Some(ChannelName::new("alpha/x")),
+        promoted_by: vec![],
+        approvers: Approvers::NoneNamed(vec![chuck()]),
+    };
+    let preview = [InstallationName::new("preview")];
+    world.fakes.policy.after(&of("beta"), &preview, &[], bound);
+    let ask = FollowAsk {
+        branch: bolt(),
+        component: lib(),
+        signer: SignerId::new(HOST),
+        at: AT,
+    };
+    let answer = follow(&world.fakes.seams(), &world.history(), &ask).unwrap();
+    assert_eq!(answer.channels, vec![]);
+}
+
+#[test]
+fn a_bolts_promote_of_mains_channel_is_refused() {
+    let (world, _) = world();
+    let ask = PromoteAsk {
+        branch: bolt(),
+        component: lib(),
+        channel: of("beta").name,
+        to: To::Version(Version::new("0.2.0")),
+        from: None,
+        at: AT,
+    };
+    let answer = promote(&world.fakes.seams(), &world.history(), &ask);
+    assert_eq!(said(answer), NOT_ITS_OWN);
+}
+
+#[test]
+fn a_bolts_status_and_policy_show_its_own_channel_and_preview() {
+    let (mut world, _) = world();
+    world.fakes.target(&TargetProfile::new("fake"));
+    let (seams, history) = (world.fakes.seams(), world.history());
+    let ask = InForceAsk { branch: bolt() };
+    let channels = in_force(&seams, &history, &ask).unwrap().channels.unwrap();
+    let names = channels.in_force.iter().map(|c| c.channel.channel.clone());
+    assert_eq!(names.collect::<Vec<_>>(), [of("alpha/x")]);
+
+    let ask = OverviewAsk {
+        branch: bolt(),
+        component: None,
+        revision: None,
+        at: AT,
+    };
+    let shown = serde_json::to_value(overview(&seams, &history, &ask)).unwrap();
+    let installations = &shown["installations"]["installations"];
+    assert_eq!(installations.as_array().map(Vec::len), Some(1), "{shown}");
+    let words = shown.to_string();
+    let mains = ["\"beta\"", "\"live\""];
+    assert!(!mains.iter().any(|name| words.contains(name)), "{shown}");
+}
+
+#[test]
+fn a_bolts_verify_for_mains_channel_is_refused() {
+    let (world, _) = world();
+    world.repo.checkout("main");
+    world.publish_one(&world.ask_for("lib")).unwrap();
+    let ask = VerifyAsk {
+        branch: bolt(),
+        component: lib(),
+        version: Version::new("0.2.0"),
+        audience: Audience::Channel(of("beta")),
+    };
+    let answer = verify(&world.fakes.seams(), &world.history(), &ask);
+    assert_eq!(said(answer), NOT_ITS_OWN);
+}
+
+/// Setting up makes the place of each installation, which `main`'s policy
+/// names, so a bolt's is refused with no target asked.
+#[test]
+fn a_bolts_setup_is_refused() {
+    let (mut world, _) = world();
+    let target = world.fakes.target(&TargetProfile::new("fake"));
+    let ask = SetupAsk { branch: bolt() };
+    let answer = setup(&world.fakes.seams(), &world.history(), &ask);
+    assert_eq!(
+        said(answer),
+        "main's policy names each installation. bolt/x may only put out its own preview."
+    );
+    let asked = target.calls();
+    assert!(!asked.iter().any(|c| c.op == TargetOp::Credentials));
+}

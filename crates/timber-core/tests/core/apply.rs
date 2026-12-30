@@ -5895,12 +5895,40 @@ fn names_of_another_repositorys_build_record_show_no_builder() {
     assert_eq!(built_at(crate::world::APP), both);
 }
 
-// Requirement: A branch's own policy speaks only for its own channel
+// Requirement: Another branch than the default one applies its own preview alone
 
-/// `it` with `bolt/x` landed one commit after `main`, whose policy there has
-/// `cache` follow `beta`, which is at 0.2.0, and `preview` follow `alpha/*`,
-/// the pattern of the bolts.
-fn with_a_bolt(it: &Applying) -> ApplyAsk {
+/// A bolt, and the version of `lib` that it published in a run of its own.
+struct Bolt {
+    it: Applying,
+    /// The target that the bolt's policy names for its preview.
+    others: FakeTarget,
+    ask: ApplyAsk,
+    head: Revision,
+    index: Digest,
+}
+
+fn preview() -> InstallationName {
+    InstallationName::new("preview")
+}
+
+/// `preview` following `channel` on the target `profile`, with `at` its place.
+fn preview_on(channel: &str, profile: &str, at: &str) -> DeclaredInstallation {
+    let mut declared = DeclaredInstallation {
+        name: preview(),
+        ..cache_on(of("lib", channel), Some(profile))
+    };
+    declared.target.as_mut().unwrap().settings = json!({ "at": at });
+    declared
+}
+
+/// [`applying`], where the policy of `main` has `bolt/*` move `alpha/*`,
+/// `cache` follow `stable` and `preview` follow `alpha/*`; and `bolt/x`, one
+/// commit after `main`, published 0.3.0 and moved `alpha/x` to it. The bolt's
+/// policy gives `preview` the target, the place and the store of another, and
+/// has `cache` follow `alpha/x`.
+fn bolt() -> Bolt {
+    let mut it = applying();
+    let others = it.world.fakes.target(&TargetProfile::new("others"));
     let (world, bolt) = (&it.world, Branch::new("bolt/x"));
     let (policy, landing) = (&world.fakes.policy, &world.fakes.landing);
     policy.pattern(ChannelPattern {
@@ -5908,65 +5936,185 @@ fn with_a_bolt(it: &Applying) -> ApplyAsk {
         name: "alpha/*".into(),
         branches: BranchPattern::new("bolt/*"),
     });
-    let beta = of("lib", "beta");
-    policy.require(Audience::Channel(beta.clone()), stable_policy(REBUILD));
-    let to = To::Version(Version::new("0.2.0"));
-    promoted_by_chuck(world, "lib", beta.name.clone(), to, AT);
-    world.repo.branch(bolt.as_str(), None);
-    world.repo.checkout(bolt.as_str());
-    let on_the_bolt = world.repo.touch("feat: of the bolt", &["crates/lib"]);
-    world.repo.checkout("main");
-    landing.land(&bolt, &on_the_bolt);
-    policy.declares_at(&on_the_bolt, cache_on(beta, Some("fake")));
-    let preview = DeclaredInstallation {
-        name: InstallationName::new("preview"),
-        ..cache_on(of("lib", "alpha/*"), Some("fake"))
+    policy.declares_at(&world.head, preview_on("alpha/*", "fake", "the previews"));
+    let store = |of: &str| {
+        let address = format!("vault://{of}.acme.dev/{{installation}}");
+        Secrets::new(address, vec!["access_token".into()]).unwrap()
     };
-    policy.declares_at(&on_the_bolt, preview);
-    ApplyAsk {
+    policy.names_secrets_at(&world.head, store("b"));
+
+    world.repo.branch(bolt.as_str(), None);
+    let config = git2::Repository::open(&world.repo.path).unwrap().config();
+    let remote = format!("branch.{bolt}.remote");
+    config.unwrap().set_str(&remote, "origin").unwrap();
+    let head = world.repo.touch("feat: of the bolt", &["crates/lib"]);
+    for landed in [&world.start, &world.head, &head] {
+        landing.land(&bolt, landed);
+    }
+    for o in ["lib-pack", "lib-docs"] {
+        let report = Report {
+            build: build_of(o, &head),
+            outcome: Outcome::Pass,
+            files: vec![format!("dist/{o}.tar")],
+        };
+        world.fakes.build.made(&head, &OutputName::new(o), report);
+    }
+    policy.declares_at(&head, preview_on("alpha/x", "others", "where cache is"));
+    policy.declares_at(&head, cache_on(of("lib", "alpha/x"), Some("fake")));
+    policy.names_secrets_at(&head, store("others"));
+
+    let host = SignerId::new(crate::world::HOST);
+    world.fakes.signer.in_run(&host, Some(&bolt));
+    let published = world.publish_one(&timber_core::Ask {
+        branch: bolt.clone(),
+        revision: head.clone(),
+        ..world.ask_for("lib")
+    });
+    let index = index_of(&published.unwrap(), "0.3.0");
+    crate::world::tested_by(world, &index, GATE);
+    crate::world::rebuilt_by(world, &index, REBUILD, true);
+    let own = of("lib", "alpha/x");
+    policy.require(Audience::Channel(own.clone()), stable_policy(REBUILD));
+    let promoted = world.chuck_moves(&PromoteAsk {
+        branch: bolt.clone(),
+        component: Some(ComponentName::new("lib")),
+        channel: own.name,
+        to: To::Version(Version::new("0.3.0")),
+        from: None,
+        at: AT,
+    });
+    assert!(promoted.is_ok(), "{promoted:?}");
+    it.target.runs_nothing(&preview());
+    let ask = ApplyAsk {
         branch: bolt,
+        installation: preview(),
         ..ask()
+    };
+    Bolt {
+        it,
+        others,
+        ask,
+        head,
+        index,
     }
 }
 
-/// `cache` follows `stable` by the default branch's policy, so what the bolt's
-/// says of it puts nothing live, whichever channel that names.
-#[test]
-fn a_branchs_own_policy_speaks_only_for_the_installations_of_its_own_channel() {
-    let it = applying();
-    let (world, ask) = (&it.world, with_a_bolt(&it));
-    let refused = |ask: &ApplyAsk| {
-        let answer = applied_over(world, &world.fakes.seams(), ask);
-        let Err(SeamError::Refused(not)) = &answer else {
+impl Bolt {
+    fn applied(&self, installation: InstallationName) -> SeamResult<Applied> {
+        let ask = ApplyAsk {
+            installation,
+            ..self.ask.clone()
+        };
+        applied_over(&self.it.world, &self.it.world.fakes.seams(), &ask)
+    }
+
+    /// The words that an apply of `cache` is refused in, once nothing of it was
+    /// asked: no key read, and no target asked anything.
+    fn refuses_cache(&self) -> String {
+        let fakes = &self.it.world.fakes;
+        let asked = (ops(&self.it.target), ops(&self.others));
+        let answer = self.applied(cache());
+        let Err(SeamError::Refused(not)) = answer else {
             panic!("answered {answer:?}")
         };
-        let said = not.said.clone().unwrap();
-        assert!(said.contains("bolt/x") && said.contains("policy of main"));
-        assert!(!ops(&it.target).contains(&TargetOp::Apply));
-        said
-    };
-    let said = refused(&ask);
-    let own = "`timber apply cache --component lib` applies it";
-    assert!(said.contains(own), "{said}");
+        assert_eq!((ops(&self.it.target), ops(&self.others)), asked);
+        assert_eq!(fakes.credentials.reads().len(), 0, "a key was read");
+        assert_eq!(fakes.kept.calls().len(), 0, "a kept address was read");
+        not.said.unwrap()
+    }
+}
 
-    // Nor where the bolt has it follow the bolts' own pattern.
-    let landing = &world.fakes.landing;
-    let head = world.history().head(&ask.branch).unwrap();
-    let policy = &world.fakes.policy;
-    policy.declares_at(&head, cache_on(of("lib", "alpha/*"), Some("fake")));
-    refused(&ask);
+const ONLY_ITS_OWN: &str = "cache follows main's stable. bolt/x may only put out its own preview.";
 
-    // The bolt's own preview is the bolt's to say.
-    let preview = ApplyAsk {
-        installation: InstallationName::new("preview"),
-        ..ask.clone()
-    };
-    let own = applied_over(world, &world.fakes.seams(), &preview);
-    assert!(!matches!(own, Err(SeamError::Refused(_))), "{own:?}");
+/// The bolt's policy, as `main`'s does, has `cache` follow `stable`.
+#[test]
+fn a_bolts_apply_of_an_installation_on_mains_channel_is_refused_before_a_key_is_read() {
+    let bolt = bolt();
+    let policy = &bolt.it.world.fakes.policy;
+    policy.declares_at(&bolt.head, cache_on(stable(), Some("fake")));
+    credentialed(&bolt.it.world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    assert_eq!(bolt.refuses_cache(), ONLY_ITS_OWN);
+}
 
-    // The same policy, once its branch is the default one, is taken.
-    policy.declares_at(&head, cache_on(of("lib", "beta"), Some("fake")));
-    landing.defaults_to(&ask.branch);
-    let applied = applied_over(world, &world.fakes.seams(), &ask).unwrap();
+/// The bolt's policy has `cache` follow the bolt's own channel, or the pattern
+/// of every bolt's.
+#[test]
+fn a_bolts_policy_that_gives_mains_installation_its_own_channel_does_not_move_it() {
+    let bolt = bolt();
+    credentialed(&bolt.it.world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    assert_eq!(bolt.refuses_cache(), ONLY_ITS_OWN);
+    let policy = &bolt.it.world.fakes.policy;
+    policy.declares_at(&bolt.head, cache_on(of("lib", "alpha/*"), Some("fake")));
+    assert_eq!(bolt.refuses_cache(), ONLY_ITS_OWN);
+}
+
+/// The preview goes out at the bolt's own version, by the target, the place and
+/// the store of keys that `main`'s policy gives it, whatever the bolt's says.
+#[test]
+fn a_bolts_preview_goes_out_where_mains_policy_puts_previews() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    let (value, fingerprint) = credential("CACHIX");
+    let name = CredentialName::of("CACHIX").unwrap();
+    world.fakes.credentials.holds(&name, &value, &fingerprint);
+    let mains = "vault://b.acme.dev/lib-preview";
+    world.fakes.kept.keep("lib/preview", mains);
+
+    let applied = bolt.applied(preview()).unwrap();
     assert!(applied.applied, "{applied:?}");
+    assert_eq!(applied.index, bolt.index);
+    assert_eq!(applied.channel.as_str(), "alpha/x");
+    assert_eq!(ops(&bolt.others), [], "the bolt's target was asked");
+    let calls = asked(&bolt.it.target);
+    let apply = calls.iter().find(|c| c.op == TargetOp::Apply).unwrap();
+    let handed = &apply.given["installation"];
+    assert_eq!(handed["settings"], json!({ "at": "the previews" }));
+    let reads = world.fakes.credentials.reads();
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].place.as_ref().unwrap().address, mains);
+}
+
+/// `main`'s policy names the previews, so one that the bolt's alone declares is
+/// none, and nothing is asked of its target.
+#[test]
+fn a_preview_that_the_bolts_policy_alone_declares_is_absent() {
+    let bolt = bolt();
+    let own = InstallationName::new("own");
+    let declared = DeclaredInstallation {
+        name: own.clone(),
+        ..preview_on("alpha/x", "others", "anywhere")
+    };
+    bolt.it.world.fakes.policy.declares_at(&bolt.head, declared);
+    let not = absent(bolt.applied(own));
+    assert!(not.what.contains("the policy of main"), "{}", not.what);
+    assert_eq!(ops(&bolt.others), []);
+}
+
+/// `main` lands another place for the previews while a person answers: nothing
+/// goes to the place that its policy named before.
+#[test]
+fn a_bolts_apply_reads_mains_policy_again_where_main_lands_before_the_yes() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let mut asked = 0;
+    let mut question = |_: &ApplyShown| {
+        asked += 1;
+        if asked == 1 {
+            world.repo.checkout("main");
+            let next = world.next("chore: another place for the previews");
+            world.repo.checkout("bolt/x");
+            let placed = preview_on("alpha/*", "fake", "the new place");
+            world.fakes.policy.declares_at(&next, placed);
+        }
+        Some(APPLIED_AT)
+    };
+    let seams = world.fakes.seams();
+    let (history, yes) = (world.history(), Yes::Given);
+    let answer = apply_asking(&seams, &history, &bolt.ask, yes, &mut None, &mut question);
+    assert!(matches!(answer, Ok(Answered::Applied(_))), "{answer:?}");
+    let calls = self::asked(&bolt.it.target);
+    let apply = calls.iter().find(|c| c.op == TargetOp::Apply).unwrap();
+    let settings = &apply.given["installation"]["settings"];
+    assert_eq!(settings, &json!({ "at": "the new place" }));
 }

@@ -25,7 +25,9 @@
 //! repository's definition of the adapter the installation's `target`
 //! table names (timber-meets-each-system-through-an-adapter), and
 //! otherwise through the one bound by that name
-//! (the-host-binds-its-seams-in-one-file). The
+//! (the-host-binds-its-seams-in-one-file). For another branch than the
+//! default one, only the branch's own preview is applied, and the default
+//! branch's policy says where it is ([`Governed`]). The
 //! target is handed the installation with its own settings as the policy
 //! answered them, and reads them itself (timber-keeps-no-credential,
 //! the-core-names-no-channel-and-only-the-policy-profile-reads-the-policy):
@@ -114,7 +116,8 @@ use crate::standing::Stands;
 use crate::telling::Told;
 use crate::{
     acted_reports, also, answer_json, chosen, newest_of, policy_at, reading, recorded, reporters,
-    AskedFor, History, Landed, ReadInstallation, Refusing, Reported, Stated, Targets, BOUND, LOCAL,
+    AskedFor, Governed, History, Landed, ReadInstallation, Refusing, Reported, Targets, BOUND,
+    LOCAL,
 };
 use crate::{place, proof, stored};
 
@@ -457,12 +460,20 @@ fn applying(
     let head = at_head.revision().clone();
     refusing.revision = Some(head.clone());
 
+    // What the branch may reach: any other installation than its own preview is
+    // refused here, before anything of it is read. Another branch's than the
+    // default one is placed by the default branch's policy: its target, its
+    // address and its keys (the-policy-is-read-from-a-landed-revision).
+    let governed = Governed::of_an_apply(seams, &ask.branch)?;
+    governed.installation(ask.component.as_ref(), &ask.installation)?;
+    let placed_at = governed.placed_at(&at_head);
+
     // 2: the whole policy at that head read as `timber check` reads it,
     // its first refusal the answer, before the installation is looked for
     // or anything else is asked. A target is asked the credentials its
     // settings name, which opens none, and nothing of what it runs.
     let read = reading(
-        Stated::at(seams.policy.as_ref(), at_head.revision()),
+        governed.stated(seams.policy.as_ref(), &at_head),
         Targets::bound_in(seams),
         Some(AskedFor {
             component: ask.component.as_ref(),
@@ -470,7 +481,7 @@ fn applying(
         }),
         &seams.ci,
     )
-    .map_err(|refused| first_of(refused, &head))?;
+    .map_err(|refused| first_of(refused, placed_at.revision()))?;
 
     // The component asked for, one it declares
     // (a-version-belongs-to-a-declared-component), and the installation of
@@ -499,14 +510,6 @@ fn applying(
                 ),
             )
         })?;
-    crate::governed::speaks(
-        seams,
-        yes,
-        &ask.branch,
-        &component.name,
-        &ask.installation,
-        &declared_installation.channel.name,
-    )?;
     let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found), Some(installation)) =
         (declared_installation.target, found, handed)
@@ -655,6 +658,7 @@ fn applying(
         again: &again,
         chain: &chain,
         at_head: &at_head,
+        governed: &governed,
         as_of: as_of.as_ref(),
         component,
         table: &table,
@@ -752,6 +756,8 @@ struct Judged<'a> {
     /// The channel's chain that the head was read from, oldest first.
     chain: &'a [Envelope],
     at_head: &'a Landed,
+    /// What the branch may reach, and where that is placed.
+    governed: &'a Governed,
     /// As of when the policy there is known, where the remote does not answer.
     as_of: Option<&'a AsOf>,
     component: &'a Component,
@@ -835,7 +841,7 @@ fn converge(
     let handed = output_settings::read(
         &Revisions {
             policy: seams.policy.as_ref(),
-            head: judged.at_head,
+            head: judged.governed.placed_at(judged.at_head),
             judging: &gathered.judging().map_err(at(Step::Settings))?,
         },
         *target,
@@ -1009,6 +1015,7 @@ fn agreed(
         history: judged.history,
         branch: &judged.ask.branch,
         at_head: judged.at_head,
+        governed: judged.governed,
         as_of: judged.as_of,
         yes: asking.yes,
         component: judged.component,

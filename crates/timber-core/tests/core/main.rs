@@ -21,6 +21,7 @@ mod domain;
 mod follow;
 mod followed;
 mod given;
+mod governed;
 mod heads;
 mod history;
 mod in_force;

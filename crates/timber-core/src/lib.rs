@@ -7,6 +7,7 @@
 //! | module | what it keeps | claims |
 //! |---|---|---|
 //! | [`landed`] | a revision is read only once the landing seam says its branch landed it, and the policy for an audience only at such a revision or at the judging revision its landing names | publish-refuses-a-revision-that-has-not-landed, the-policy-is-read-from-a-landed-revision |
+//! | [`governed`] | the default branch's policy governs every channel and installation but another branch's own channel and preview, and each act that goes by a branch asks it here | the-policy-is-read-from-a-landed-revision, each-bolt-moves-an-alpha-channel-of-its-own |
 //! | [`history`] | the files, commits and tags of a landed revision, from the local history and the shared one; the record of the roots the repository published under, read from the shared history into a copy that only moves forward and written without force; each component's mark, made once and read from the shared history ever after; a commit's message, and the commit as the rule's tool reads it, from the local history alone; a remote's address as written; a branch's head and the newest revision of it a checkout descends from, a revision resolved to its commit, the working tree's root, the common directory every worktree shares, and each worktree's own git directory | the-version-is-derived-from-history-after-the-landing, the-version-is-derived-and-claimed-before-anything-is-packed, every-record-is-readable-with-no-timber-process-running, the-policy-is-read-from-a-landed-revision, one-serving-process-answers-a-host, a-version-belongs-to-a-declared-component, a-versions-notes-are-rendered-by-the-version-rules-tool, every-act-resolves-a-name-to-a-digest-first, each-version-carries-the-path-of-what-caused-it |
 //! | [`declared`] | the components, each output's build task, the version rule and the projection each output is packed by, as the policy seam answers them at the landed revision, or for a publish at the revision whose gate judged its landing | the-policy-is-read-from-a-landed-revision, a-version-belongs-to-a-declared-component |
 //! | [`version`] | a version per component from the history alone, the commits it is derived from, the components a landing touched, and the claim of the version's name | the-version-is-derived-from-history-after-the-landing, the-version-is-derived-and-claimed-before-anything-is-packed, a-version-is-derived-for-one-declared-component, a-versions-notes-are-rendered-by-the-version-rules-tool, a-name-moves-only-from-the-digest-it-is-expected-at |
@@ -83,7 +84,7 @@ pub mod declared;
 pub mod domain;
 pub mod follow;
 pub mod given;
-mod governed;
+pub mod governed;
 pub mod heads;
 pub mod history;
 pub mod in_force;
@@ -133,6 +134,7 @@ pub use counted::{Counted, Waits};
 pub use declared::*;
 pub use export::{verify_export, ExportDocument, ExportVerified, HeadKey, StoreVerified};
 pub use follow::{follow_publish, follow_publish_at, following, FollowPublish, PublishFollowed};
+pub use governed::Governed;
 pub use history::*;
 pub use in_force::*;
 pub use moved::{Moved, MovedEntry};
