@@ -104,6 +104,11 @@ from the clone, and SHALL be unreadable where the clone lacks that tag.
 - **WHEN** neither the landing's remote nor the drive store answers, and `timber apply` runs at a terminal
 - **THEN** it exits 3 with the drive store's words, and the person is asked nothing
 
+#### Scenario: A clone that lacks the version's tag
+
+- **WHEN** the remote does not answer, the clone lacks the version's tag, and `timber apply` runs at a terminal
+- **THEN** it exits 3, and the person is asked nothing
+
 ### Requirement: Apply reaches the target the installation names
 
 An installation that names no target SHALL be absent naming the

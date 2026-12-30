@@ -301,6 +301,26 @@ fn clone_whose_remote_goes_away_after_a_pull_applies_by_the_pulled_landing() {
     assert!(!host.runs().is_empty(), "{shown}");
 }
 
+/// The version's tag is not in the clone, and the remote that holds it is away:
+/// the act ends before anybody is asked.
+#[test]
+fn clone_that_lacks_the_versions_tag_applies_nothing_with_the_remote_away() {
+    let host = computer();
+    let (clone, _) = pulled(&host);
+    clone.git(&["tag", "-d", "v0.1.0"]);
+    let remote = &host.scratch.remote;
+    fs::rename(remote, remote.with_extension("away")).unwrap();
+
+    let (code, shown) = at_a_terminal(&host, &clone, &["apply", "production"]).ended();
+    assert_eq!(code, Some(3), "{shown}");
+    assert!(!shown.contains("[y/N]"), "{shown}");
+    assert!(
+        shown.contains("The policy and its roots are from "),
+        "{shown}"
+    );
+    assert!(!host.folder.exists(), "{shown}");
+}
+
 /// The clone has the version's tag, whose commit no copy of the remote's `main`
 /// holds: whether it landed is not known, so nobody is asked.
 #[test]
