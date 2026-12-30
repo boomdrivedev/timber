@@ -26,14 +26,14 @@ use serde_json::Value;
 use timber_command::profiles::store::layout::Layout;
 use timber_seams::{result_name, BuildId, Digest, Held, Name, Store};
 
-const CHECK: &str = "site:make";
-const SYSTEM: &str = "linux-x64";
+pub const CHECK: &str = "site:make";
+pub const SYSTEM: &str = "linux-x64";
 
 /// What the check wrote on the run's machine, and no other machine holds.
-const WROTE: &[u8] = b"the site that the run made";
+pub const WROTE: &[u8] = b"the site that the run made";
 
 /// The identity of the build that the run answers for, as moon names one.
-const BUILD: &str = "b7e1c0ffee00000000000000000000000000000000000000000000000000c0de";
+pub const BUILD: &str = "b7e1c0ffee00000000000000000000000000000000000000000000000000c0de";
 
 /// A template of a version's notes, whose command writes into the file that
 /// the run made, in each checkout of a revision that a publish keeps, and
@@ -79,7 +79,7 @@ fn bind(home: &Path, text: &str) {
 }
 
 /// The archive that moon keeps of the build: the one file that it wrote.
-fn archive() -> Vec<u8> {
+pub fn archive() -> Vec<u8> {
     let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     let mut tar = tar::Builder::new(gzip);
     let mut header = tar::Header::new_gnu();

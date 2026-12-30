@@ -13,6 +13,7 @@ pub mod init;
 pub mod keys;
 pub mod ledger;
 pub mod of_host;
+mod params;
 pub mod policy;
 pub mod promote;
 pub mod prune;

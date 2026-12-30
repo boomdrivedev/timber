@@ -8555,6 +8555,7 @@ dependencies = [
  "weir-attach",
  "weir-bounded",
  "weir-instance",
+ "weir-kinds",
  "weir-ledger",
  "weir-resident",
  "weir-schema",
@@ -9753,6 +9754,15 @@ version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
 
 [[package]]
+name = "weir-engine"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
+dependencies = [
+ "time",
+ "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
 name = "weir-git-tree"
 version = "0.0.0"
 source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
@@ -9765,6 +9775,18 @@ dependencies = [
  "jsonschema 0.60.2",
  "serde_json",
  "weir-words",
+]
+
+[[package]]
+name = "weir-kinds"
+version = "0.0.0"
+source = "git+https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94dbe857847322b3e70c6c20575d9bc6c3"
+dependencies = [
+ "toml 1.1.8+spec-1.1.0",
+ "weir-capture",
+ "weir-duration",
+ "weir-engine",
+ "weir-policy",
 ]
 
 [[package]]
