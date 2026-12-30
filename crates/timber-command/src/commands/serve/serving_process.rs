@@ -1482,3 +1482,48 @@ fn a_repository_none_named_and_a_checkout_that_cannot_be_bound_are_their_own_ans
     assert_eq!(text(&response), format!("{unbound}\n"));
     assert!(consumer.projection.requests().len() == 1, "served unbound");
 }
+
+// Requirement: A computer that kept no last head says so once
+
+/// What the host's ledger tells a person stands on the first page that they
+/// open, once: a layout and a `status.json`, asked before, leave it to the
+/// page.
+#[test]
+fn a_page_says_once_that_no_last_head_was_kept_and_what_no_one_reads_leaves_it() {
+    use crate::commands::of_host::tests::host_with_a_machine;
+    use crate::profiles::domain::open::last_head;
+    use timber_seams::domain::Ledger as _;
+
+    let consumer = Consumer::new();
+    let at = TempDir::new().unwrap();
+    let computer = host_with_a_machine(at.path());
+    let kept = last_head(&computer.state);
+    let get = |path: &str| {
+        let response = respond_with(
+            asked_at(),
+            &consumer.world.host,
+            &|_, _| {
+                assert_eq!(computer.ledger().entries().unwrap().len(), 2);
+                Ok(consumer.world.binding())
+            },
+            "GET",
+            path,
+        );
+        text(&response)
+    };
+    let says = |page: &str| page.matches("kept no word of how far").count();
+    for page in ["/", "/agentplot/consumer/status"] {
+        fs::remove_file(&kept).unwrap();
+        for path in [
+            "/agentplot/consumer/eco/pkg/1.2.0",
+            "/status.json",
+            "/agentplot/consumer/status.json",
+        ] {
+            assert_eq!(says(&get(path)), 0, "{path}");
+            assert!(!kept.exists(), "{path} kept a head that no one heard of");
+        }
+        assert_eq!(says(&get(page)), 1, "{page}");
+        assert!(kept.exists());
+        assert_eq!(says(&get(page)), 0, "{page}");
+    }
+}

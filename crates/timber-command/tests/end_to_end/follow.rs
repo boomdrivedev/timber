@@ -301,7 +301,9 @@ impl Host {
 /// The identity the certificate `envelope`'s one signature carries names.
 fn certified(envelope: &Envelope) -> String {
     let material = envelope.sole().unwrap().material.clone().expect("material");
-    let raw = material["certificate"]["rawBytes"].as_str().unwrap();
+    let raw = material["verificationMaterial"]["certificate"]["rawBytes"]
+        .as_str()
+        .unwrap();
     let der = STANDARD.decode(raw).unwrap();
     let certificate = <x509_cert::Certificate as x509_cert::der::Decode>::from_der(&der).unwrap();
     let names = certificate
@@ -319,7 +321,9 @@ fn certified(envelope: &Envelope) -> String {
 fn logged(envelope: &Envelope) {
     let signature = envelope.sole().unwrap();
     let material = signature.material.clone().expect("material");
-    let entries = material["tlogEntries"].as_array().expect("log entries");
+    let entries = material["verificationMaterial"]["tlogEntries"]
+        .as_array()
+        .expect("log entries");
     let [entry] = &entries[..] else {
         panic!("{} log entries in {material}", entries.len())
     };

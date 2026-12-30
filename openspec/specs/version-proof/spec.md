@@ -8,16 +8,16 @@ can check the version by itself, offline, with a policy of its own.
 
 ### Requirement: The proof is one file that says its own form
 
-The proof SHALL be one JSON object with four members and no other: `format`,
-which is `timber-proof/1`, `indexes`, `claims` and `moves`. `indexes` SHALL
-hold an index's bytes in base64 by their digest. `claims` and `moves` SHALL
+The proof SHALL be one JSON object with five members and no other: `format`,
+which is `timber-proof/1`, `indexes`, `manifests`, `claims` and `moves`.
+`indexes` and `manifests` SHALL hold bytes in base64 by their digest. `claims` and `moves` SHALL
 each be a list of envelopes, each envelope its own bytes in base64, as
 the check of a followed channel reads them (`followed-moves`).
 
 #### Scenario: A proof read back
 
 - **WHEN** a proof is written to its JSON and read back
-- **THEN** it holds the same index and the same envelopes in the same order, and writes the same bytes again
+- **THEN** it holds the same index, the same manifests and the same envelopes in the same order, and writes the same bytes again
 
 ### Requirement: Any DSSE library opens an entry of the proof
 
@@ -54,11 +54,26 @@ know.
 - **WHEN** a person reads the guide's part on the proof
 - **THEN** it shows one entry's envelope as JSON, and says what opens it and what a reader passes over
 
+### Requirement: The guide lists each rule by which a proof counts
+
+The guide SHALL give one ordered list of all that has to be true for a proof to
+count, so that a reader in another language is written from it alone. It SHALL
+name for each rule a case that breaks it, or how a right case is made to.
+timber's own tests SHALL hold a reader of the guide's rules alone to each case
+that keys signed.
+
+#### Scenario: Each case breaks one rule
+
+- **WHEN** a reader that follows the guide's list, with nothing of timber's own check, reads a case that is wrong
+- **THEN** it refuses it for the rule that names the case, and it refuses no case that is right
+
 ### Requirement: A form that a reader does not know is refused
 
-timber's reader of a proof SHALL refuse a `format` or a member that it does
-not know, naming it. A later form of the file SHALL have a greater number. A
-claim of a kind that the reader does not know SHALL be passed over.
+timber's reader of a proof SHALL refuse a `format` or a member at the top that
+it does not know, naming it. A form with another member SHALL have a greater
+number. A claim of a kind that the reader does not know SHALL refuse nothing, so
+a record that has to stop a reader SHALL come with a new `format`, and never as a
+new kind of claim alone.
 
 #### Scenario: A later form
 
@@ -90,6 +105,18 @@ version's store holds, under the digest that `TIMBER_INDEX` gives.
 - **WHEN** the version's index holds an annotation that timber does not read
 - **THEN** the bytes in the proof hold that annotation, and have the index's digest
 
+### Requirement: The proof holds the manifest of each artifact
+
+`manifests` SHALL hold the manifest of each artifact that the index names, and
+no other, in the exact bytes that the version's store holds, under the digest
+that the index gives. The one layer of a file's manifest is the SHA-256 of the
+file's own bytes, so a signed record that names the index names each file.
+
+#### Scenario: From a file to the index
+
+- **WHEN** a deploy tool computes the SHA-256 of `worker` in the folder that `TIMBER_FILES` names
+- **THEN** it is the digest of the one layer of a manifest in `manifests`, and that manifest's own SHA-256 is the digest that the index gives `worker`
+
 ### Requirement: The proof holds every claim of the version
 
 `claims` SHALL hold every claim that the store holds beside the index, and then
@@ -106,12 +133,13 @@ once. It SHALL hold them whoever signed them and whatever the policy asks for.
 - **WHEN** the store holds beside `worker` a claim by a signer that the policy names nowhere
 - **THEN** `claims` holds it, and the proof says nothing of its signer
 
-### Requirement: The moves begin with the one to the version that runs
+### Requirement: The moves begin with the first one to the version that runs
 
-`moves` SHALL hold the latest move of the installation's channel to the index
+`moves` SHALL hold the first move of the installation's channel to the index
 that the installation runs, and then each one after it, oldest first, up to and
 including the move that the apply judged. It SHALL hold no move of another
-channel, and none appended after the one that was judged.
+channel, and none appended after the one that was judged. So it holds the move
+that a deploy tool last took, whichever of the moves to that version that was.
 
 #### Scenario: Two moves since
 
@@ -121,12 +149,47 @@ channel, and none appended after the one that was judged.
 #### Scenario: A version that the channel came back to
 
 - **WHEN** a channel moved to `1.0.0`, `1.1.0`, `1.0.0` and `1.2.0`, and `production` runs `1.0.0`
-- **THEN** `moves` holds the second move to `1.0.0` and the one to `1.2.0`
+- **THEN** `moves` holds the four moves
 
 #### Scenario: A person's move
 
 - **WHEN** a member moved the channel to `1.2.0` with a passkey
 - **THEN** `moves` holds the envelope that the member signed, with that signature, and no word of timber's that they approved
+
+### Requirement: The moves go back to the one that the deploy tool names
+
+Where the installation's target names the move that the deploy tool last took, and
+that one is before the first move to the index that runs, `moves` SHALL begin with
+it. Where the channel's chain lacks the move named, or the target cannot say which
+it is, `moves` SHALL hold every move. What is named SHALL cut no move off.
+
+#### Scenario: A tool that stopped before it saved
+
+- **WHEN** the tool took `1.1.0`, deployed `1.2.0` and stopped before it saved that move, and the channel moves to `1.3.0`
+- **THEN** `moves` holds the moves to `1.1.0`, `1.2.0` and `1.3.0`
+
+### Requirement: The moves begin anew under a new address
+
+`moves` SHALL hold no move before the first one of those at its end that name the
+address of the last one. Nothing that runs, or that the deploy tool names, SHALL
+lengthen it past that move, since a reader can't tell that an earlier address was
+the same repository's.
+
+#### Scenario: A rename between two moves
+
+- **WHEN** `beta` moved to `1.0.0` in `acme/store`, the repository was renamed `acme/shop`, `beta` moved to `1.1.0`, and `site/production` runs `1.0.0`
+- **THEN** `moves` holds the move to `1.1.0` alone
+
+### Requirement: The guide says when a tool saves the move
+
+The guide SHALL say that a tool saves the move after the check and before the
+deploy, what a tool that saves later gives the adapter's `read`, and when a memory
+that was lost may be treated as a first.
+
+#### Scenario: A crash at any step
+
+- **WHEN** a tool that follows the guide's order stops after any step
+- **THEN** the next proof holds the move that it remembers
 
 ### Requirement: The proof holds every move where no start is known
 

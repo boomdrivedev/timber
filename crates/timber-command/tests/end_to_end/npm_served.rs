@@ -249,13 +249,7 @@ fn base(address: SocketAddr) -> String {
 /// `repo`, a checkout of the consumer, its landing's remote named
 /// `agentplot/consumer` and reached at `remote`.
 fn named(repo: &Repo, remote: &Path) {
-    let named = "https://example.com/agentplot/consumer.git";
-    repo.git(&["remote", "set-url", "origin", named]);
-    repo.git(&[
-        "config",
-        &format!("url.{}.insteadOf", remote.display()),
-        named,
-    ]);
+    crate::scratch::named_origin(repo, remote, "agentplot/consumer");
 }
 
 /// The consumer: `agentplot/consumer`, with no lockfile, its landed

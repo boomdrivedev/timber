@@ -4396,10 +4396,16 @@ fn stables_chain(world: &World) -> Vec<Envelope> {
     drive_store.chain(&stable()).unwrap().claims
 }
 
-/// How many times the store was asked for the bytes under a digest.
-fn bytes_asked(world: &World) -> usize {
+/// How many times a proof was gathered: the store was asked for its first
+/// bytes, and then for those of each other digest once.
+fn gathered(world: &World) -> usize {
     let calls = world.fakes.store.calls().into_iter();
-    calls.filter(|c| c.op == StoreOp::BytesOf).count()
+    let asked: Vec<_> = calls
+        .filter(|c| c.op == StoreOp::BytesOf)
+        .map(|c| c.given)
+        .collect();
+    let first = asked.first();
+    asked.iter().filter(|one| Some(*one) == first).count()
 }
 
 /// `cache` runs 0.1.0, which `stable` came back to before 0.2.0: the one
@@ -4435,7 +4441,22 @@ fn proof_reaches_the_target_and_each_tool_with_the_version() {
     assert_eq!(proof.claims, claims);
     let chain = stables_chain(&it.world);
     assert_eq!((chain.len(), &proof.moves[..]), (3, &chain[1..]));
-    assert_eq!(bytes_asked(&it.world), 1, "gathered more than once");
+    assert_eq!(gathered(&it.world), 1, "gathered more than once");
+}
+
+/// The tool remembers a move from before what runs, as one that stopped
+/// between its deploy and its record does: the proof goes back to it.
+#[test]
+fn proof_goes_back_to_the_move_that_the_deploy_tool_last_took() {
+    let it = applying_told();
+    for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
+        let to = To::Version(Version::new(version));
+        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    }
+    let chain = stables_chain(&it.world);
+    it.target.took(&cache(), chain[0].payload_digest());
+    applied_after(&it, 180).unwrap();
+    assert_eq!(one_proof(&versions_handed(&it)).moves, chain);
 }
 
 /// Where the target cannot say what runs, no move is known to begin with.
@@ -4485,7 +4506,7 @@ fn proof_is_not_gathered_where_the_version_runs() {
     runs_the_head(&it);
     let answer = applied(&it.world).unwrap();
     assert!(!answer.applied && answer.report.is_ok(), "{answer:?}");
-    assert_eq!(bytes_asked(&it.world), 0);
+    assert_eq!(gathered(&it.world), 0);
     let handed = versions_handed(&it);
     assert_eq!(handed.len(), 1, "one state: {handed:?}");
     assert_eq!(handed[0].proof(), None);
@@ -4497,7 +4518,7 @@ fn proof_is_none_where_the_apply_ends_before_it() {
     let it = applying_told();
     unread(&it, TargetOp::Desired);
     applied(&it.world).unwrap_err();
-    assert_eq!(bytes_asked(&it.world), 0);
+    assert_eq!(gathered(&it.world), 0);
     let handed = versions_handed(&it);
     assert_eq!(handed.len(), 1, "one state: {handed:?}");
     assert_eq!(handed[0].proof(), None);
@@ -4518,7 +4539,7 @@ fn proof_is_gathered_anew_where_the_channel_moved_while_a_person_decides() {
         Some(YES_AT)
     });
     assert!(matches!(answer, Ok(Answered::Applied(_))), "{answer:?}");
-    assert_eq!((times, bytes_asked(&it.world)), (2, 2));
+    assert_eq!((times, gathered(&it.world)), (2, 2));
     let proof = one_proof(&versions_handed(&it));
     let chain = stables_chain(&it.world);
     assert_eq!((chain.len(), &proof.moves[..]), (3, &chain[1..]));

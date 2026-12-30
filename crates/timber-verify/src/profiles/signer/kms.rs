@@ -240,7 +240,7 @@ impl Signer for Kms {
 /// One of an envelope's signatures, read as a DER-encoded ECDSA P-256
 /// signature with its S made low, as `p256` verifies only those and KMS
 /// does not promise one; or the words saying why it is none.
-fn read_sig(held: &Signature) -> Result<p256::ecdsa::Signature, String> {
+pub(super) fn read_sig(held: &Signature) -> Result<p256::ecdsa::Signature, String> {
     let sig = p256::ecdsa::Signature::from_der(&held.sig).map_err(|_| {
         format!(
             "the signature the envelope names as made by {} is not a DER-encoded ECDSA \

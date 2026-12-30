@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::scratch::{git_command, ssh_keygen, Scratch};
+use crate::scratch::{git_command, reached_by_ssh, ssh_keygen, Scratch};
 use clap::Parser;
 use serde_json::Value;
 use tempfile::TempDir;
@@ -32,8 +32,8 @@ fn store() -> Source {
 const POLICY: &str = "outputs = [\"site\"]\n\n[projections]\nsite = \"eco\"\n";
 
 /// The address the scratch repository's `origin` names it by, git
-/// reading it from the bare shared history beside it.
-const NAMED: &str = "https://example.com/agentplot/site.git";
+/// reaching the bare shared history beside it there.
+const NAMED: &str = "ssh://git@example.com/agentplot/site.git";
 
 /// A repository on `main` whose shared history is a bare one beside it,
 /// its remote's address naming `agentplot/site`, with the policy and one
@@ -62,14 +62,8 @@ impl Host {
             .clone(root.path().join("shared.git").to_str().unwrap(), &repo)
             .unwrap();
         cloned.set_head("refs/heads/main").unwrap();
-        cloned.remote_set_url("origin", NAMED).unwrap();
+        reached_by_ssh(&repo, &root.path().join("shared.git"), NAMED, "example.com");
         let mut config = cloned.config().unwrap();
-        config
-            .set_str(
-                &format!("url.{}.insteadOf", root.path().join("shared.git").display()),
-                NAMED,
-            )
-            .unwrap();
         config.set_str("branch.main.remote", "origin").unwrap();
         config
             .set_str("branch.main.merge", "refs/heads/main")

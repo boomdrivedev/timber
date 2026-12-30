@@ -24,7 +24,11 @@
 //! response is answered as given, bytes and all
 //! (sync-renders-each-ecosystems-own-layout-under-the-policy,
 //! one-serving-process-answers-a-host). The process holds no layout of its
-//! own. Its working directory is the state directory, never a checkout.
+//! own. What the host's ledger of keys tells a person and that refuses nothing
+//! is on the page that they opened. A layout has no place for it, and a
+//! `status.json` is asked again every few seconds by the herdr pane, which
+//! shows no such words, so there it waits for the next answer that gives it
+//! ([`telling`]). Its working directory is the state directory, never a checkout.
 
 use std::fs::Permissions;
 use std::io::{self, BufRead as _, BufReader, Write};
@@ -62,6 +66,7 @@ mod serving_process;
 mod tests;
 pub mod versions;
 
+use crate::profiles::domain::telling;
 use crate::profiles::drive_store::drive::job::TIMBER_CLOUD;
 use crate::profiles::drive_store::drive::open::Accounts;
 use crate::profiles::drive_store::drive::protocol::SOCKET;
@@ -593,7 +598,9 @@ pub fn respond_with(
 ) -> Response {
     let path = target.split_once('?').map_or(target, |(path, _)| path);
     if let Some((repository, ecosystem, rest)) = served_layout(path) {
-        return layout(address, host, bind, &repository, &ecosystem, method, rest);
+        return telling::with_no_words(|| {
+            layout(address, host, bind, &repository, &ecosystem, method, rest)
+        });
     }
     if method != "GET" {
         return Response::text(405, format!("{method} is not answered; only GET is\n"));
@@ -602,12 +609,12 @@ pub fn respond_with(
         return Response::json(200, &Serving::ours());
     }
     if path == "/status.json" {
-        let answer = repositories(host, bind);
+        let answer = telling::with_no_words(|| repositories(host, bind));
         return Response::json(status_of(&answer), &answer_json(&answer));
     }
     if path == "/" {
-        let answer = repositories(host, bind);
-        return Response::html(status_of(&answer), page::root(&answer));
+        let (answer, words) = telling::with_words(|| repositories(host, bind));
+        return Response::html(status_of(&answer), page::root(&answer, &words));
     }
     let parts: Vec<&str> = path.strip_prefix('/').unwrap_or(path).split('/').collect();
     match parts[..] {
@@ -618,17 +625,19 @@ pub fn respond_with(
             };
             match last {
                 "status.json" => {
-                    let (answer, drive) = overview_of(host, bind, &repository);
+                    let (answer, drive) =
+                        telling::with_no_words(|| overview_of(host, bind, &repository));
                     Response::json(
                         status_of(&answer),
                         &crate::commands::status::document(&answer, drive.as_ref()),
                     )
                 }
                 "status" => {
-                    let (answer, drive) = overview_of(host, bind, &repository);
+                    let ((answer, drive), words) =
+                        telling::with_words(|| overview_of(host, bind, &repository));
                     Response::html(
                         status_of(&answer),
-                        page::repository(&repository, &answer, drive.as_ref()),
+                        page::repository(&repository, &answer, drive.as_ref(), &words),
                     )
                 }
                 _ => not_found(path),

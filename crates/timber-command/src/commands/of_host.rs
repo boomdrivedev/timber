@@ -25,6 +25,11 @@
 //! the ledger's newest head of the store, where it holds one. The next head
 //! that timber takes covers every act before it.
 //!
+//! What the ledger tells a person and that refuses nothing, such as that no
+//! last head of it was kept, is in the document's `warnings`, from the serving
+//! process, whose standard error no one reads, and from the command alike
+//! ([`telling`]).
+//!
 //! ```console
 //! $ timber keys signing
 //! the blue key signs for you on this computer, and asks for a touch
@@ -53,7 +58,7 @@ use crate::commands::now;
 use crate::commands::serve::host::Host;
 use crate::profiles::domain::open::{leaf, STORE_ID};
 use crate::profiles::domain::signing::{kept, Kept};
-use crate::profiles::domain::LocalLedger;
+use crate::profiles::domain::{telling, LocalLedger};
 use crate::profiles::drive_store::drive::protocol::AboutHost;
 use crate::render;
 
@@ -211,10 +216,18 @@ fn document<T: Serialize>(answer: &SeamResult<T>) -> Value {
     value
 }
 
+/// The document that `make` gives, what the ledger told while it was made
+/// among its `warnings`.
+fn telling_document(make: impl FnOnce() -> Value) -> Value {
+    let (mut value, words) = telling::with_words(make);
+    render::with_warnings(&mut value, &words);
+    value
+}
+
 /// What a tool asked of the host, or why its question does not read, answered
 /// over `ledger` as one document.
 pub fn answered(about: Result<AboutHost, serde_json::Error>, ledger: &LocalLedger) -> Value {
-    match about {
+    telling_document(|| match about {
         Ok(AboutHost::Ledger) => document(&entries(ledger)),
         Ok(AboutHost::SigningKey) => document(&signing_key(ledger)),
         Err(error) => document::<()>(&Err(SeamError::unreadable(
@@ -222,16 +235,16 @@ pub fn answered(about: Result<AboutHost, serde_json::Error>, ledger: &LocalLedge
             "the question",
             Some(error.to_string()),
         ))),
-    }
+    })
 }
 
 /// The head that a tool gave, or why its line does not read, taken into the
 /// ledger of `host`, as one document.
 pub fn took(given: Result<GivenHead, serde_json::Error>, host: &Host) -> Value {
-    match given {
+    telling_document(|| match given {
         Ok(given) => head_document(&given, &head(host, &given, now())),
         Err(error) => document(&unread_head(&error)),
-    }
+    })
 }
 
 fn unread_head(error: &serde_json::Error) -> SeamResult<Taken> {
@@ -279,14 +292,15 @@ fn head_warning(given: &GivenHead, not: &SeamError) -> Option<String> {
 pub fn head_command(given: &mut dyn Read, json: bool, out: &mut dyn Write) -> i32 {
     let host = match unplaced(Host::of_environment()) {
         Ok(host) => host,
-        Err(not) => return told(json, &Err::<Taken, _>(not), taken_text, out),
+        Err(not) => return told(json, || Err::<Taken, _>(not), taken_text, out),
     };
     let given: GivenHead = match serde_json::from_reader(given) {
         Ok(given) => given,
-        Err(error) => return told(json, &unread_head(&error), taken_text, out),
+        Err(error) => return told(json, || unread_head(&error), taken_text, out),
     };
-    let answer = head(&host, &given, now());
-    let document = head_document(&given, &answer);
+    let (answer, words) = heard(json, || head(&host, &given, now()));
+    let mut document = head_document(&given, &answer);
+    render::with_warnings(&mut document, &words);
     let _ = match (&answer, document["warning"].as_str()) {
         _ if json => render::document(out, &document),
         (Ok(taken), _) => taken_text(out, taken),
@@ -298,30 +312,45 @@ pub fn head_command(given: &mut dyn Read, json: bool, out: &mut dyn Write) -> i3
 
 /// `timber ledger entries` over this host's ledger.
 pub fn entries_command(json: bool, out: &mut dyn Write) -> i32 {
-    let answer = unplaced(LocalLedger::of_host()).and_then(|ledger| entries(&ledger));
-    told(json, &answer, entries_text, out)
+    let answer = || unplaced(LocalLedger::of_host()).and_then(|ledger| entries(&ledger));
+    told(json, answer, entries_text, out)
 }
 
 /// `timber keys signing` over this host's ledger.
 pub fn signing_key_command(json: bool, out: &mut dyn Write) -> i32 {
-    let answer = unplaced(LocalLedger::of_host()).and_then(|ledger| signing_key(&ledger));
-    told(json, &answer, signing_key_text, out)
+    let answer = || unplaced(LocalLedger::of_host()).and_then(|ledger| signing_key(&ledger));
+    told(json, answer, signing_key_text, out)
 }
 
-/// `answer` written to `out`, as its document or, by `text`, as a person
-/// reads it; its exit code.
+/// `answer` made, and what the ledger told meanwhile where the answer is one
+/// document, `json`, which gives it to the tool; a person reads it on standard
+/// error.
+fn heard<T>(json: bool, answer: impl FnOnce() -> T) -> (T, Vec<String>) {
+    match json {
+        true => telling::with_words(answer),
+        false => (answer(), Vec::new()),
+    }
+}
+
+/// `answer` made and written to `out`, as its document or, by `text`, as a
+/// person reads it; its exit code.
 fn told<T: Serialize>(
     json: bool,
-    answer: &SeamResult<T>,
+    answer: impl FnOnce() -> SeamResult<T>,
     text: fn(&mut dyn Write, &T) -> io::Result<()>,
     out: &mut dyn Write,
 ) -> i32 {
-    let _ = match answer {
-        _ if json => render::document(out, &document(answer)),
+    let (answer, words) = heard(json, answer);
+    let _ = match &answer {
+        answer if json => {
+            let mut value = document(answer);
+            render::with_warnings(&mut value, &words);
+            render::document(out, &value)
+        }
         Ok(value) => text(out, value),
         Err(not) => render::not(out, "", not),
     };
-    render::exit(answer)
+    render::exit(&answer)
 }
 
 fn entries_text(out: &mut dyn Write, held: &Entries) -> io::Result<()> {

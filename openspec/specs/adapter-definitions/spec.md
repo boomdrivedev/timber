@@ -147,7 +147,7 @@ role or `folder` (42, `a-reconciler-verifies-before-every-apply`).
 ### Requirement: The read names its runs and where its answer holds what runs
 
 `read` SHALL be a table of `run`, a non-empty list of runs, and `index`
-and `at`, each a JSON pointer, all three required. The last run's
+and `at`, each a JSON pointer, all three required, beside `move`, which may be left out. The last run's
 standard output SHALL be read as one JSON document: `index` points at
 the digest the installation runs, and `at` at the time it converged, as
 text (89, 91).
@@ -156,6 +156,24 @@ text (89, 91).
 
 - **WHEN** a definition's `read` names `run` and `index` and no `at`
 - **THEN** the definition is unreadable naming `read` and `at`
+
+### Requirement: The read may say which move the tool last took
+
+`read` MAY hold `move`, a JSON pointer to the move that the deploy tool last took,
+by the SHA-256 of its signed payload. An answer that holds nothing or `null` there
+SHALL say that it took none, and one that holds no digest SHALL be unreadable.
+timber SHALL ask it before an apply's proof is gathered (`version-proof`), and
+SHALL judge nothing by it.
+
+#### Scenario: A tool with a memory
+
+- **WHEN** a definition names `move = "/timber/move"`, and the read's last run prints a digest there
+- **THEN** the proof of the next apply goes back to that move
+
+#### Scenario: A definition that names none
+
+- **WHEN** a definition's `read` holds no `move`
+- **THEN** the read is not run for it
 
 ### Requirement: The definition says how its credentials are handed
 

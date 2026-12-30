@@ -819,6 +819,17 @@ set.
 - **WHEN** a test sets one unknown key at a revision and none at another
 - **THEN** the channels of the first are unreadable naming the key, those of the first as of an older revision are answered, and the second is answered in both ways
 
+### Requirement: The fake policy answers one audience unreadable each time
+
+Where a test says that the policy for an audience cannot be read, the fake
+policy SHALL answer it unreadable with the test's words each time it is
+asked, at every revision, and every other audience as scripted.
+
+#### Scenario: One channel's policy
+
+- **WHEN** a test says that the policy for `stable` cannot be read, with the words `bad table`, and `stable` is asked twice and `beta` once
+- **THEN** `stable` is unreadable with `bad table` both times, and `beta` is answered as scripted
+
 ### Requirement: The fake landing names the results a test sets
 
 The fake landing SHALL answer the results, the empty set or the earlier

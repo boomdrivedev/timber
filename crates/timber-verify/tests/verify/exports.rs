@@ -358,7 +358,10 @@ fn public_good() -> Envelope {
             signer: SignerId::new("ci"),
             keyid: String::new(),
             sig: decode(&dsse["signatures"][0]["sig"]),
-            material: Some(bundle["verificationMaterial"].clone()),
+            material: Some(serde_json::json!({
+                "mediaType": bundle["mediaType"],
+                "verificationMaterial": bundle["verificationMaterial"],
+            })),
         },
     )
 }

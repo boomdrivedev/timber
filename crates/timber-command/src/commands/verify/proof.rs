@@ -3,8 +3,9 @@
 //! store, checkout, landing or service
 //! (a-bundle-is-verified-under-a-given-root-with-no-service).
 //!
-//! It exits 0 only where the last move counts and nothing is not checked, so
-//! a script that reads the exit alone takes no "not checked" for a yes.
+//! It exits 0 only where the last move counts, and it counts only where nothing
+//! that it needs or that the policy asks for is not checked, so a script that
+//! reads the exit alone takes no "not checked" for a yes.
 
 use std::fs;
 use std::io::{self, Write};
@@ -16,21 +17,21 @@ use timber_seams::{
     SeamResult, SignerId, Source,
 };
 use timber_verify::profiles::signer::workflow::Root;
-use timber_verify::proof::{check, Anchors, Answer, Checked, ClaimTold, Given};
+use timber_verify::proof::{check, Anchors, Answer, Checked, ClaimTold, Given, LandingBy, Taken};
 
 use super::VerifyArgs;
 use crate::{clock, render};
 
 /// The proof that `args` names checked, its files found from `at`, each
 /// workflow's signature told under Sigstore's trusted root `root`; the answer
-/// written to `out`. Answers the exit code: 0 where the last move counts and
-/// nothing is not checked, 1 where a check is refused or something is not
-/// checked, 2 where `--policy` names no channel, and then no file is read, 3
+/// written to `out`. Answers the exit code: 0 where the last move counts, 1
+/// where the proof or that move is refused or that move is not checked, 2 where `--policy` names no channel or neither the move last taken
+/// nor `--first` is given, and then no file is read, 3
 /// where the proof or the policy file does not read, and 4 where either is
 /// absent.
 pub fn run(args: &VerifyArgs, at: &Path, root: &Root, out: &mut dyn Write) -> i32 {
-    let channel = match channel(args) {
-        Ok(channel) => channel,
+    let (channel, last_taken) = match channel(args).and_then(|c| Ok((c, last_taken(args)?))) {
+        Ok(given) => given,
         Err(wrong) => {
             let _ = writeln!(io::stderr().lock(), "error: {wrong}");
             return render::ARGUMENTS;
@@ -47,7 +48,7 @@ pub fn run(args: &VerifyArgs, at: &Path, root: &Root, out: &mut dyn Write) -> i3
             component: &ComponentName::new(args.component.as_ref().expect(taken)),
             channel,
             branch: &Branch::new(&args.branch),
-            from: args.from.as_ref(),
+            taken: last_taken,
         };
         let now = clock::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let now = i64::try_from(now.as_secs()).unwrap_or(i64::MAX);
@@ -71,6 +72,20 @@ fn channel(args: &VerifyArgs) -> Result<&ChannelName, &'static str> {
     match &args.policy {
         Audience::Channel(channel) => Ok(&channel.name),
         _ => Err("a proof is checked for a channel: name it with --policy channel:<name>"),
+    }
+}
+
+/// The move that the reader last took, or that they take their first; why
+/// the arguments are wrong where they say neither.
+pub(super) fn last_taken(args: &VerifyArgs) -> Result<Taken<'_>, &'static str> {
+    match &args.from {
+        Some(last) => Ok(Taken::Move(last)),
+        None if args.first => Ok(Taken::First),
+        None => Err(
+            "an old proof is true too, so say which move you last took: give it with --from \
+             <move>, `move` in the answer to the proof before this one, or give --first where you \
+             take your first",
+        ),
     }
 }
 
@@ -115,6 +130,23 @@ fn answered(answer: &Answer) -> String {
     }
 }
 
+/// What shows that the version of a last move that counts was built from a
+/// merged commit.
+fn landed(checked: &Checked) -> String {
+    let named = checked.last.vouched_by.iter().map(SignerId::as_str);
+    let named = named.collect::<Vec<_>>().join(" and ");
+    match checked.last.landing {
+        Some(LandingBy::Run) => {
+            format!(
+                "; landed by its run on {}",
+                printable(checked.branch.as_str())
+            )
+        }
+        Some(LandingBy::Key) => format!("; landed by the word of {}", printable(&named)),
+        None => String::new(),
+    }
+}
+
 /// Who made a claim or a move, where the policy given tells that.
 fn by(signer: Option<&SignerId>) -> String {
     match signer {
@@ -137,8 +169,8 @@ fn claim(told: &ClaimTold) -> [String; 3] {
 }
 
 /// The answer as text: a line for the index, for where the moves begin, for
-/// each claim, each move and each thing not checked, and last the time of the
-/// last move, since no file shows a newer one.
+/// each file, each claim, each move and each thing not checked, and last the
+/// last move's digest and its time, since no file shows a newer one.
 fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
     let checked = match answer {
         Ok(checked) => checked,
@@ -162,11 +194,18 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         },
         printable(checked.start.version.as_str()),
         if checked.start.compared {
-            "as given"
+            "holds the move given"
         } else {
-            "start not compared"
+            "your first, compared with no move"
         }
     )?;
+    for file in &checked.files {
+        let name = printable(file.name.as_str());
+        writeln!(out, "  file {name}  {}", file.digest)?;
+    }
+    if let Some(notes) = &checked.notes {
+        writeln!(out, "  notes, no file to install, manifest {notes}")?;
+    }
     let mut lines: Vec<[String; 3]> = checked.claims.iter().map(claim).collect();
     let about = lines.iter().map(|[about, ..]| about.chars().count()).max();
     let about = about.unwrap_or(0);
@@ -178,7 +217,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         let version = printable(told.version.as_str());
         lines.push((
             format!("move to {version} {}", by(told.signer.as_ref())),
-            "before the last, not judged".to_string(),
+            "before the last, not judged".into(),
         ));
     }
     let last = &checked.last;
@@ -195,7 +234,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         match &last.answer {
             // Each thing not checked has a line of its own.
             Answer::NotChecked { .. } => format!("not checked; {person}"),
-            told => format!("{}; {person}", answered(told)),
+            told => format!("{}{}; {person}", answered(told), landed(checked)),
         },
     ));
     let wide = lines.iter().map(|(what, _)| what.chars().count()).max();
@@ -204,14 +243,19 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         writeln!(out, "  {what:<wide$}  {answer}")?;
     }
     for what in &checked.not_checked {
-        writeln!(out, "  not checked: {}", printable(what))?;
+        writeln!(out, "  not checked: {}", printable(&what.why))?;
     }
-    if checked.unknown > 0 {
+    for signer in &checked.disabled_not_asked {
+        let signer = printable(signer.as_str());
         writeln!(
             out,
-            "  {} of the records hold no claim that this timber knows, and are passed over",
-            checked.unknown
+            "  the key of {signer} is the one in your file: nobody was asked whether it was disabled"
         )?;
     }
+    for told in &checked.unknown {
+        let named = printable(&told.named);
+        writeln!(out, "  record {named}  {}", answered(&told.answer))?;
+    }
+    writeln!(out, "last move {}", checked.last_move)?;
     writeln!(out, "as of {}", checked.as_of)
 }

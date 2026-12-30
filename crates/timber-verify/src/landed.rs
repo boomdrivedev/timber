@@ -12,7 +12,7 @@
 use timber_seams::{
     Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
     IsLanded, LandedResult, LandedResults, Landing, Policy, PolicyChannels, Read, Required,
-    Revision, Seam, SeamError, SeamResult, Source, UnknownKey, Why, BOUND,
+    Revision, Seam, SeamError, SeamResult, SignerId, Source, UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the
@@ -35,6 +35,9 @@ pub struct Landed {
     /// Whether the landing itself said so, and no policy record in its place.
     asked: bool,
     read: Read,
+    /// The signers by a key whose word a reader takes for the landing of what
+    /// they signed; none but in the reading of a proof.
+    vouched: Vec<SignerId>,
 }
 
 impl Landed {
@@ -64,6 +67,7 @@ impl Landed {
                 judging,
                 asked: true,
                 read,
+                vouched: Vec::new(),
             }),
             IsLanded {
                 landed: false,
@@ -106,7 +110,23 @@ impl Landed {
             judging: None,
             asked: false,
             read: Read::Source,
+            vouched: Vec::new(),
         }
+    }
+
+    /// This, where the reader's own policy takes the word of each of `signers`
+    /// that a version was built from a commit merged into the branch
+    /// (what-a-proofs-reader-says-for-itself).
+    pub(crate) fn by_the_word_of(self, signers: Vec<SignerId>) -> Landed {
+        Landed {
+            vouched: signers,
+            ..self
+        }
+    }
+
+    /// The signers by a key whose word is taken for a landing.
+    pub(crate) fn vouched(&self) -> &[SignerId] {
+        &self.vouched
     }
 
     pub fn branch(&self) -> &Branch {

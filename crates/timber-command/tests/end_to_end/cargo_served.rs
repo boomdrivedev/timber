@@ -396,15 +396,7 @@ impl Consumer {
         );
         repo.commit("feat: a consumer of the family");
         repo.push();
-        // The remote's address names the repository; git reads it from
-        // the scratch remote.
-        let named = "https://example.com/agentplot/consumer.git";
-        repo.git(&["remote", "set-url", "origin", named]);
-        repo.git(&[
-            "config",
-            &format!("url.{}.insteadOf", scratch.remote.display()),
-            named,
-        ]);
+        scratch.named("agentplot/consumer");
         let cargo = sealed_cargo(&scratch.path());
         Consumer { scratch, cargo }
     }
@@ -871,13 +863,7 @@ fn cargo_builds_a_crates_io_crate_through_the_pull_through_cache() {
     repo.write(".gitignore", "target/\n");
     repo.commit("feat: a consumer of a crates.io crate");
     repo.push();
-    let named = "https://example.com/agentplot/consumer.git";
-    repo.git(&["remote", "set-url", "origin", named]);
-    repo.git(&[
-        "config",
-        &format!("url.{}.insteadOf", consumer.remote.display()),
-        named,
-    ]);
+    consumer.named("agentplot/consumer");
     let at = repo.path.clone();
     name(
         &host,

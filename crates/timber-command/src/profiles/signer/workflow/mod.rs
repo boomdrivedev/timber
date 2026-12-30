@@ -37,7 +37,7 @@ use timber_seams::{
     Claim, Envelope, Made, NamedSigner, SeamError, SeamResult, Signature, SignedAs, Signer,
     SignerId, Source, IN_TOTO,
 };
-use timber_verify::profiles::signer::workflow::{self as half, words, Root};
+use timber_verify::profiles::signer::workflow::{self as half, words, Material, Root};
 
 pub use half::{listed, means_workflow, WorkflowIdentity, ISSUER};
 
@@ -274,8 +274,10 @@ impl Job {
     /// The job's ID token for `audience`, asked now of its token URL with
     /// the job's bearer, within [`WITHIN`]: the token as the endpoint
     /// gives it; or the setting not set where the job gives no means to
-    /// ask one, and the words of the endpoint that cannot be reached or
-    /// answers no token. The workflow signer asks with Sigstore's
+    /// ask one, and why where the endpoint cannot be reached or answers no
+    /// token: an answer that is not a success by its status alone, since its
+    /// body can repeat what it was asked with
+    /// (no-tool-repeats-a-secret-or-a-private-name). The workflow signer asks with Sigstore's
     /// audience, and a job's sync with the cloud's origin; each ask is a
     /// token of its own.
     pub fn identity_token(&self, audience: &str) -> Result<String, Unasked> {
@@ -312,7 +314,7 @@ impl Job {
             .read_to_string()
             .map_err(|e| unreadable(e.to_string()))?;
         if !status.is_success() {
-            return Err(unreadable(format!("it answered {status}: {body}")));
+            return Err(unreadable(format!("it answered {status}")));
         }
         serde_json::from_str::<serde_json::Value>(&body)
             .ok()
@@ -502,12 +504,13 @@ impl Workflow {
                 "the instance answered no DSSE envelope".into(),
             ));
         };
-        let material = serde_json::to_value(&bundle.verification_material).map_err(|e| {
-            unreadable(
-                format!("a signature through {}", self.instance.root.named()),
-                e.to_string(),
-            )
-        })?;
+        let material =
+            serde_json::to_value(Material::new(bundle.verification_material)).map_err(|e| {
+                unreadable(
+                    format!("a signature through {}", self.instance.root.named()),
+                    e.to_string(),
+                )
+            })?;
         Ok(Envelope::signed(
             IN_TOTO,
             payload,

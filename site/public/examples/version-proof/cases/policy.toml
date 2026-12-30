@@ -20,5 +20,36 @@ kinds = ["provenance", "promotion"]
 ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO1JKMYo0cLG6ukDOJBZlWEpWSc6XGP5NjbBRhSshzfR"
 kinds = ["promotion"]
 
+[signers.former]
+ssh = 'valid-before="20261201Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMqTrBcFGHBx1nuDx/8O/oEI6OxFMFdddyaHkzPb2r58'
+kinds = ["promotion"]
+
+[signers.builder]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG56HN0psLeP0Tr0xVmP7/TvKpcWbjym8uT7/M2AUFvx"
+kinds = ["provenance"]
+
+[signers.queue]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIE5dw6ofRdfVqNUZsNMfszLjYqRtO43ol32D1uPybOU"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[signers.old-queue]
+ssh = 'valid-before="20261225Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs'
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[signers.older-queue]
+ssh = 'valid-before="20261201Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBOY9ixtGkV8UbpqS189vS9p/KkyFiGNyJl+QWvRfZPK'
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[signers.linter]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqHX/8es4RRV3rNWv7kBUVlaN18ieCQhjoFV7x69J8X"
+kinds = ["verdict"]
+checks = ["shop:lint"]
+
 [acceptance]
-require = [{ kind = "provenance", signers = ["host", "ci"] }]
+require = [
+  { kind = "provenance", signers = ["host", "ci"] },
+  { kind = "verdict", check = "shop:test", signers = ["queue", "old-queue", "older-queue"] },
+]

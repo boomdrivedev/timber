@@ -98,13 +98,12 @@ each an `sshsig` in `timber-key` over its message
 
 ### Requirement: A key entry that fails a check refuses the whole ledger
 
-Where a key entry fails a check, or an event is one that no owner's
-signature proves, timber SHALL answer the ledger unreadable to
-`timber keys`, to an append and to a tool that asks. The words SHALL
-give the entry's number, why, and that a backup of timber's data folder
-brings the ledger back, as weir's reader refuses it
-(`weir-reads-the-hosts-copy-of-the-ledger-for-every-tool`). A store's
-head that is not proved SHALL refuse nothing.
+Where a key entry fails a check, or an event is one that no owner's signature
+proves, timber SHALL answer the ledger unreadable to `timber keys`, to an
+append and to a tool that asks, as weir's reader does. The words SHALL
+give the entry's number, why, that a backup of timber's data folder brings the
+ledger back, and that a person then revokes again each key revoked since. A store's head that is not proved SHALL refuse nothing
+(`weir-reads-the-hosts-copy-of-the-ledger-for-every-tool`).
 
 #### Scenario: The entries that refuse a ledger
 

@@ -37,6 +37,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
+use timber_seams::once::Once;
 use timber_seams::{
     answer_json, Claim, ClaimKind, Digest, Envelope, Made, NamedRepository, NamedSigner,
     RepositoryName, Seam, SeamError, SeamResult, SignedAs, Signer, SignerId, Source, BOUND,
@@ -88,18 +89,27 @@ fn is_later(text: &str) -> bool {
 
 /// The document of a store whose file in an export is `bytes`, or the words
 /// why it does not read: no JSON, a format that this timber does not read, a
-/// member it lacks, or a member of no form. Its `format` is read first,
-/// wherever in the text it stands, and a document of another format is
-/// judged by nothing else, so its owner learns which timber reads it
+/// member it lacks, a member of no form, or a member that one object of it
+/// gives twice, of which a map would keep the last in silence. Its `format`
+/// is read first, wherever in the text it stands, and a document of another
+/// format is judged by nothing else, so its owner learns which timber reads it
 /// (a-drives-export-is-a-folder-of-one-json-document-for-each-store).
 pub fn read_document(bytes: &[u8]) -> Result<Document, String> {
-    let mut held: serde_json::Map<String, Value> =
-        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let format = held.remove("format");
+    /// The format alone, which two of would each name another reader.
+    #[derive(Deserialize)]
+    struct Named {
+        #[serde(default)]
+        format: Option<Value>,
+    }
+    let said = |e: serde_json::Error| e.to_string();
+    let mut held: serde_json::Map<String, Value> = serde_json::from_slice(bytes).map_err(said)?;
+    let Named { format } = serde_json::from_slice(bytes).map_err(said)?;
     if format.as_ref().and_then(Value::as_str) != Some(FORMAT) {
         return Err(another_format(format));
     }
-    serde_json::from_value(Value::Object(held)).map_err(|e| e.to_string())
+    let _: Once = serde_json::from_slice(bytes).map_err(said)?;
+    held.remove("format");
+    serde_json::from_value(Value::Object(held)).map_err(said)
 }
 
 /// `document` as its file in an export holds it: its format first.
@@ -484,7 +494,7 @@ fn digests(
     let envelope =
         Envelope::read(&bytes).map_err(|e| format!("its envelope does not read: {e}"))?;
     let claim =
-        Claim::from_envelope(&envelope).ok_or("its envelope holds no claim of timber's form")?;
+        Claim::on(&envelope, index).ok_or("its envelope holds no claim of timber's form")?;
     if claim.kind != kind {
         return Err(format!(
             "its claim is of the kind {}, not {kind}",
@@ -855,6 +865,43 @@ mod tests {
             "before":["AB"]}"#;
         let why = read_document(short.as_bytes()).unwrap_err();
         assert!(why.contains("`AB`"), "{why}");
+    }
+
+    /// A part given twice is refused by its name at any depth, whatever the
+    /// two hold, and a later format is still judged by its format alone.
+    #[test]
+    fn document_that_gives_one_part_twice() {
+        let whole = r#"{"format":"boomdrive-export/1","store":"timber_d1","class":"TimberStore","events":[{"number":1,"parent":0,"name":"v1.Declared","args":{"a":{"b":1}},"client":"c1","session":"s1"}],"heads":[]}"#;
+        assert!(read_document(whole.as_bytes()).is_ok());
+        for (part, twice) in [
+            ("store", r#""store":"timber_d2","store":"#),
+            ("class", r#""class":"TimberStore","class":"#),
+            ("events", r#""events":[],"events":"#),
+            ("heads", r#""heads":["a"],"heads":"#),
+            ("number", r#""number":2,"number":"#),
+            ("args", r#""args":null,"args":"#),
+            ("b", r#""b":2,"b":"#),
+        ] {
+            let text = whole.replacen(&format!(r#""{part}":"#), twice, 1);
+            assert_ne!(text, whole, "{part}");
+            let why = read_document(text.as_bytes()).unwrap_err();
+            assert!(
+                why.starts_with(&format!("it gives `{part}` twice")),
+                "{why}"
+            );
+        }
+
+        let formats = whole.replacen('{', r#"{"format":"boomdrive-export/2","#, 1);
+        let why = read_document(formats.as_bytes()).unwrap_err();
+        assert!(why.contains("duplicate field `format`"), "{why}");
+
+        let later = whole.replacen("export/1", "export/2", 1).replacen(
+            r#""heads":"#,
+            r#""heads":[],"heads":"#,
+            1,
+        );
+        let why = read_document(later.as_bytes()).unwrap_err();
+        assert!(why.contains("with a newer timber"), "{why}");
     }
 
     #[test]

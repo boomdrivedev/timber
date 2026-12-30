@@ -1528,18 +1528,24 @@ each installation that the signed policy counts for.
 - **WHEN** `timber policy --signed notes.txt` runs, and `notes.txt` holds no DSSE envelope
 - **THEN** it exits 3 naming `notes.txt` with the parser's words, and the core is not asked
 
-### Requirement: A signed file is DSSE's JSON as the cloud's page writes it
+### Requirement: A signed file is DSSE's JSON with the .sig file in it
 
 The file SHALL hold `payloadType`, `payload` in standard base64, and
-`signatures` with one entry, whose `sig` is the standard base64 of the
-`SSHSIG` blob and whose `keyid`, where it names one, is the key's
-fingerprint. timber SHALL take the key from the signature, and SHALL
-refuse a `keyid` that names another.
+`signatures` with one entry, whose `sig` is the standard base64 of the text of
+the `.sig` file as `ssh-keygen -Y sign` writes it, and whose `keyid`, where it
+names one, is the key's fingerprint. timber SHALL keep those bytes in the
+envelope, and SHALL refuse any other form of a signature. It SHALL take the
+key from the signature, and SHALL refuse a `keyid` that names another.
 
 #### Scenario: The page's committed vector
 
 - **WHEN** the envelope of the cloud's committed vector is read
 - **THEN** its payload, its one signature and its key's fingerprint are the vector's
+
+#### Scenario: A signature in another form
+
+- **WHEN** the file's `sig` is the base64 of the signature without its first and last lines
+- **THEN** it is unreadable naming the file, saying that `sig` is not the text of a `.sig` file as `ssh-keygen` writes it
 
 #### Scenario: Two signatures
 
@@ -1585,13 +1591,18 @@ SHALL exit as a refusal.
 
 `timber verify --proof <file>` SHALL take `--policy-file`, `--policy
 channel:<name>`, `--repository` and `--component`, and SHALL not start without
-each of them. It MAY take `--from`, `--branch` and `--json`. It SHALL take no
-version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
+each of them, nor without one of `--from` and `--first`. It MAY take `--branch`
+and `--json`. It SHALL take no version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
 
 #### Scenario: No repository
 
 - **WHEN** `timber verify --proof <file>` is run with no `--repository`
 - **THEN** it exits 2 naming `--repository`, and the file is not read
+
+#### Scenario: Neither a move nor a first
+
+- **WHEN** it is run with neither `--from` nor `--first`
+- **THEN** it exits 2, its words name both, and no file is read
 
 #### Scenario: An audience that is no channel
 
@@ -1608,12 +1619,11 @@ version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
 - **WHEN** it is run with `--repository https://github.com/acme/shop.git`
 - **THEN** it answers as for `https://github.com/acme/shop`
 
-### Requirement: Verify of a proof exits 0 only where all of it counts
+### Requirement: Verify of a proof exits 0 exactly where its last move counts
 
-`timber verify --proof` SHALL exit 0 where the last move counts and nothing is
-not checked, 1 where a check is refused or a claim or the last move is not
-checked, 3 where the proof or the policy file cannot be read, and 4 where
-either is absent (58).
+`timber verify --proof` SHALL exit 0 exactly where the last move counts, 1 where
+the proof or its last move is refused or that move is not checked, 3 where the
+proof or the policy file cannot be read, and 4 where either is absent (58).
 
 #### Scenario: A soak that no file shows
 
@@ -1627,7 +1637,7 @@ either is absent (58).
 
 ### Requirement: Verify of a proof says each answer apart
 
-The text SHALL have a line for the index, each claim, each move and each thing
+The text SHALL have a line for the index, each file, the last move's digest, each claim, each move, each record of an unknown type and each thing
 not checked. In the JSON, `counts`, `refused` and `not_checked` SHALL be three
 values of `answer`, so no reader takes one for another (57).
 
