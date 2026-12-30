@@ -305,10 +305,11 @@ const answer = JSON.parse(verify(
 
 ### Verifying a version's proof
 
-`timber verify --proof <file>` checks the proof of one version, the file that
-timber hands a deploy tool in `TIMBER_PROOF`. Whoever installs the version runs
-it with a policy file of their own, on a host that needs nothing else of
-timber's:
+`timber verify --proof <file>` checks the proof of one version: the file that
+timber hands a deploy tool in `TIMBER_PROOF`, or the `timber-proof.json` that a
+GitHub release carries where its table says `proof = true`. Whoever installs the version runs
+it with a policy file of their own, or names the one signer that they trust with
+`--signer`, on a host that needs nothing else of timber's:
 
 ```sh
 timber verify --proof proof.json \
@@ -321,12 +322,14 @@ timber verify --proof proof.json \
 first time. It judges the channel's last move as an apply does, by the policy given, and
 says of each claim that it `counts`, is `refused` or is `not checked`. What no
 file can show, such as a soak, is `not checked` and never counts. It exits 0
-only where the last move counts and nothing is not checked. It says `as of` the
+only where the last move counts and nothing is not checked. With `--file` it compares a
+download with the version's file of that name too, and a file that differs is no yes. It says `as of` the
 time of the last move, and never that the version is the newest.
 
 [Checking it with timber](/guides/integrations/targets/#checking-it-with-timber)
 gives each argument, answer and exit, and the two steps that are left to the
-deploy tool.
+deploy tool. [Checking a download](/guides/integrations/targets/#checking-a-download)
+gives the line for a person with a file from a release.
 
 ### Checking the moves of a channel you follow
 

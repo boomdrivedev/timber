@@ -35,13 +35,13 @@ Paths named `mod.rs`, `gh.rs`, `scripted.rs` and `tests.rs` are under
 
 ## 5. What people read
 
-- [ ] 5.1 In `site/src/content/docs/guides/integrations/targets.mdx`, under "A GitHub release", add "Checking a download": what to download, the command and where a project gives it, the answer of a right file and of a changed one, which projects get a yes and which `not checked`, what `proof = true` makes public, and an immutable release after a way back. Follow it in the settings, in "What apply checks and runs", in "An Action's release", in the targets' table, in "Checking it with timber" and in the table of the published cases. Follow it in `site/src/content/docs/how-it-works.mdx`, "Verifying a version's proof". Verify with `sluice exec main -- moon run site:build`.
-- [ ] 5.2 In `README.md`, show the check of a download of `acme/shop`'s, and say that a release carries `timber-proof.json` where its table says `proof = true`; in `plugins/claude-code/skills/setting-up-timber/SKILL.md`, name `proof` among the release's settings, with what it makes public. Verify that `grep -n 'timber-proof.json' README.md plugins/claude-code/skills/setting-up-timber/SKILL.md` prints lines of both; no task may read Markdown (`no-task-reads-markdown`).
+- [x] 5.1 In `site/src/content/docs/guides/integrations/targets.mdx`, under "A GitHub release", add "Checking a download": what to download, the command and where a project gives it, the answer of a right file and of a changed one, which projects get a yes and which `not checked`, what `proof = true` makes public, and an immutable release after a way back. Follow it in the settings, in "What apply checks and runs", in "An Action's release", in the targets' table, in "Checking it with timber" and in the table of the published cases. Follow it in `site/src/content/docs/how-it-works.mdx`, "Verifying a version's proof". Verify with `sluice exec main -- moon run site:build`.
+- [x] 5.2 In `README.md`, show the check of a download of `acme/shop`'s, and say that a release carries `timber-proof.json` where its table says `proof = true`; in `plugins/claude-code/skills/setting-up-timber/SKILL.md`, name `proof` among the release's settings, with what it makes public. Verify that `grep -n 'timber-proof.json' README.md plugins/claude-code/skills/setting-up-timber/SKILL.md` prints lines of both; no task may read Markdown (`no-task-reads-markdown`).
 
 ## 6. The specs and the static checks
 
-- [ ] 6.1 Read the delta specs against what was built, and amend each requirement that the build showed wrong. Verify with `sluice exec main -- moon run root:changes`.
-- [ ] 6.2 Format the files that the change touched with `devenv shell -- treefmt`. Verify that the crates are clean, each by its own lint: `sluice exec main -- moon run seams:lint`, `sluice exec main -- moon run core:lint`, `sluice exec main -- moon run verify:lint` and `sluice exec main -- moon run command:lint`.
+- [x] 6.1 Read the delta specs against what was built, and amend each requirement that the build showed wrong. Verify with `sluice exec main -- moon run root:changes`.
+- [x] 6.2 Format the files that the change touched with `devenv shell -- treefmt`. Verify that the crates are clean, each by its own lint: `sluice exec main -- moon run seams:lint`, `sluice exec main -- moon run core:lint`, `sluice exec main -- moon run verify:lint` and `sluice exec main -- moon run command:lint`.
 
 ## Workflow follow-up
 

@@ -269,7 +269,7 @@ An installation that runs the version already is left as it is.
 | a Nix binary cache, through Attic or Cachix | push: the version's list of store paths made with one `nix build` of the flake at the version's revision, checked against the list, and pushed to the cache with `attic push` or `cachix push`, with the cache's own credential; current and report unread, since a cache keeps no marker; see below | built, `nix_cache` |
 | Dash0's dashboards | push: each dashboard the version holds applied to one dataset by its fixed identifier with Dash0's own CLI, from the host that holds the dataset's write token, and each one an earlier version applied that this one does not hold removed; a marker dashboard in the dataset; see below | built, `dash0` |
 | a stage of an Alchemy program | push: `alchemy deploy` of the program at the version's revision to the stage the installation names, its credentials handed by value; current is the stack's output, where the program records what it runs; see below | built, `alchemy` |
-| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, each with its checksum file `<file>.sha256`, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
+| a GitHub release | push: the release of the version's tag made or updated in the checkout's repository with `gh`, GitHub's own CLI, its notes as the release's text and the outputs the table names as its assets, each with its checksum file `<file>.sha256`, and, where the table sets `proof = true`, the version's proof as `timber-proof.json`, from the host that holds a token that may write its releases; current is the release GitHub marks latest; a table with `draft = true`, for a GitHub Action, leaves the release a draft and sets `v<major>`, and its current is what `v<major>` names; see below | built, `github_release` |
 | a Jira project's versions | push: a released version named as the version's tag, among the fix versions of the version's issues, and each newer one of the installation's marked unreleased, through Jira Cloud's own interface; current is a property of the project; see [below](#jira) | built, `jira_version` |
 
 A target's credential is the installation's own, and timber keeps none.
@@ -682,16 +682,20 @@ timber verify --proof "$TIMBER_PROOF" \
 
 | argument | what its reader gives |
 |---|---|
+| `--signer` | in place of `--policy-file`, the one signer that they trust: a workflow's identity with its branch, `https://github.com/<owner>/<repository>/.github/workflows/<file>@refs/heads/<branch>`, or a file that holds a public key, a P-256 key in PEM or an SSH key's `.pub` file. timber then asks for a build record and a move by that signer, and for no check's result |
+| `--file` | a file that they have, as many times as they have files. Its SHA-256 is compared with the one that the proof gives for the version's file of that name |
 | `--policy-file` | a policy file of their own, in the form of `.config/timber.toml`: the component, the signers that they trust, what a version must have, and the channel's own lines where it has any. Each root file that it names is read from the folder that it is in |
 | `--policy` | the channel that they follow |
 | `--repository` | the repository's address, in any way that git writes it |
 | `--component` | the component that they deploy |
 | `--from` | the move that they last took. A proof that does not hold it is refused |
-| `--first` | in place of `--from`: they take their first move of this channel, or their first since the repository got [a new address](#the-move-that-a-tool-remembers). With neither, the command reads no file and exits 2 |
+| `--first` | in place of `--from`: they take their first move of this channel, or their first since the repository got [a new address](#the-move-that-a-tool-remembers). With neither of the two, the command reads no file and exits 2 |
 | `--branch` | the governed branch, `main` where it is not given |
 | `--json` | the same answer as one JSON document |
 
-Take none of these from the proof, nor from whoever handed it over. It answers
+Take none of these from the proof, nor from whoever handed it over. With neither
+`--policy-file` nor `--signer`, timber checks nothing and exits 2: it tells who the
+records say signed them, and has no default. It answers
 for the case `signed-by-a-workflow` [below](#proofs-to-test-a-tool-with):
 
 ```text
@@ -716,19 +720,20 @@ Each claim and the last move is answered with one of three words, which
 
 | exit | when |
 |---|---|
-| 0 | the last move counts |
-| 1 | the proof or its last move is refused, or that move is not checked |
-| 2 | the arguments are wrong, and no file is read |
-| 3 | the proof or the policy file cannot be read |
-| 4 | the proof or the policy file is not there |
+| 0 | the last move counts, and each `--file` matches |
+| 1 | the proof, its last move or a `--file` is refused, or that move is not checked |
+| 2 | the arguments are wrong, or name nobody to trust, and nothing is checked |
+| 3 | the proof, the policy file, the signer's file or a `--file` cannot be read |
+| 4 | one of them is not there |
 
 **What is not checked, for a program.** In the JSON answer, whose members all stand
 under `value`, `not_checked` is a list with an object for each thing that no file can
 show and that your policy asks for or the last move needs, such as
 `{"kind":"person","why":"…"}`: `kind` is a fixed word, and `why` is for a person. [Each word](#what-a-proof-cannot-show) stands below. A real failure is apart:
 `last.answer` is `refused` there and `not_checked` here, and a refusal stands before
-every note. `last.answer` is `counts` exactly where the exit is 0, and the list is empty
-there. A tool that lets a person decide on a way back asks that `last.answer` is
+every note. Without `--file`, `last.answer` is `counts` exactly where the exit is 0, and
+the list is empty there. With it, `given` holds each file with `matches` or `refused`, and
+a wrong file makes the exit 1 though the move counts, so read `holds`. A tool that lets a person decide on a way back asks that `last.answer` is
 `not_checked` and that `person` is the one `kind` in the list: then a key that you list
 made the move. A move that only names a person whom you list is a `claim`, and no tool
 offers it to anybody. A tool that meets a word that it doesn't know deploys nothing.
@@ -742,12 +747,12 @@ The check is refused where the index names something that is no plain file, such
 as an npm package, since the answer could not tell its bytes. The version's notes
 are named apart, `notes` in the JSON: timber writes them, and nobody installs them.
 
-Two steps are left to the deploy tool, since timber sees only the proof:
+Two steps are left to the deploy tool:
 
 1. compare `TIMBER_INDEX` with the index in the answer's first line, `index` in
    the JSON;
-2. compare the SHA-256 of each file in `TIMBER_FILES` with the one that the
-   answer gives for it, `files` in the JSON.
+2. give each file in `TIMBER_FILES` with `--file`, or compare its SHA-256 with the
+   one that the answer gives for it, `files` in the JSON.
 
 #### A version that a key signed
 
@@ -1039,9 +1044,11 @@ These proofs are right, or wrong in one thing alone. timber's own tests make
 them and read the same files, and each version of this site gives them.
 <a href="/examples/version-proof/cases/cases.json" download>`cases.json`</a>
 lists them. `reader` holds the repository, the component and the channel, the same in
-each. A case has its `proof`; `policy`, its reader's policy file; `branch`, the governed
+each. A case has its `proof`; `policy`, its reader's policy file; `signer`, the one signer
+that they name in its place, `null` where they give a policy file; `branch`, the governed
 branch that they give; `from`, the move that the reader last took, `null` where they
-take their first; `files`, the SHA-256 of each file in `TIMBER_FILES` by its name, `null`
+take their first; `files`, the SHA-256 of each file that the reader has, such as those in
+`TIMBER_FILES`, by its name, `null`
 where the case has nothing to do with them; `move`, what the reader remembers after it, `null` where the case is
 wrong; `wrong`, `null` where nothing is; `timber`, what `timber verify --proof`
 answers; `not_checked`, each `kind` in its list, `null` where timber refuses the case or
@@ -1051,11 +1058,11 @@ cannot read it; and
 
 The policy is
 <a href="/examples/version-proof/cases/policy.toml" download>`policy.toml`</a>, and in
-five groups of cases another:
+six groups of cases another:
 <a href="/examples/version-proof/cases/asks-for-a-test.toml" download>`asks-for-a-test.toml`</a>
 for the two of a test,
 <a href="/examples/version-proof/cases/key-service.toml" download>`key-service.toml`</a>
-for those of a key service and of a person's way back,
+for those of a key service, of a person's way back and of a download,
 <a href="/examples/version-proof/cases/computer.toml" download>`computer.toml`</a>
 for the one that a computer signed,
 <a href="/examples/version-proof/cases/a-person.toml" download>`a-person.toml`</a> and
@@ -1068,6 +1075,9 @@ for the one whose reader takes no word. The public keys that those name are
 the release machine's key before it,
 <a href="/examples/version-proof/cases/acme-versions-before.pem" download>`acme-versions-before.pem`</a>,
 and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-checks.pem`</a>.
+The readers who name one signer give the first of them, or
+<a href="/examples/version-proof/cases/host.pub" download>`host.pub`</a>, the SSH key of
+`host`, or the identity of the workflow.
 
 | case | the file | what a tool finds | `timber` |
 |---|---|---|---|
@@ -1075,6 +1085,7 @@ and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-check
 | `applied-again` | <a href="/examples/version-proof/cases/applied-again.json" download>`applied-again.json`</a> | right: a version that was applied again. Its one move names the one before it, which the file does not hold, and it is the move that the reader last took | `not_checked` |
 | `a-deploy-that-failed-after-its-move-was-saved` | <a href="/examples/version-proof/cases/an-old-file-after-going-back.json" download>`an-old-file-after-going-back.json`</a> | right: the reader saved the last move, their deploy failed, and they check the same file again | `not_checked` |
 | `going-back` | <a href="/examples/version-proof/cases/going-back.json" download>`going-back.json`</a> | right: the reader last took the move to `1.1.0`, and a person moved the channel back to `1.0.0` | `not_checked` |
+| `a-release-after-going-back` | <a href="/examples/version-proof/cases/a-release-after-going-back.json" download>`a-release-after-going-back.json`</a> | right: the file that a GitHub release of `1.0.0` holds after the channel moved to it, to `1.1.0` and back. It holds all three moves, and the reader last took the move to `1.1.0` | `not_checked` |
 | `wrong-key` | <a href="/examples/version-proof/cases/wrong-key.json" download>`wrong-key.json`</a> | the move names `host` as its signer, and another key signed it | `refused` |
 | `another-repository` | <a href="/examples/version-proof/cases/another-repository.json" download>`another-repository.json`</a> | the right key signed each record, for `acme/site` | `refused` |
 | `another-repositorys-result` | <a href="/examples/version-proof/cases/another-repositorys-result.json" download>`another-repositorys-result.json`</a> | the right key signed the result that the build record carries, for `acme/site` | `refused` |
@@ -1120,6 +1131,12 @@ and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-check
 | `signed-by-a-key-service` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | right: a key of a key service signed the build record and the move, another one the check's result, and the reader takes the first one's word for the merge | `counts` |
 | `a-key-whose-word-is-not-taken` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | right: the same file, and its reader's policy does not name `vouches_for_landing` | `not_checked` |
 | `signed-by-another-key-service` | <a href="/examples/version-proof/cases/signed-by-another-key-service.json" download>`signed-by-another-key-service.json`</a> | another key signed the build record and the move under the name of the reader's key | `refused` |
+| `one-signer-by-a-key-in-pem` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | right: the reader names `acme-versions.pem` as the one signer. A key given so shows no merge, so the one `kind` is `landing` | `not_checked` |
+| `one-signer-by-an-ssh-key` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the reader names `host.pub`. The one `kind` is `landing` | `not_checked` |
+| `one-signer-who-signed-nothing` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | `host` signed each record, and the reader names `acme-versions.pem` | `refused` |
+| `a-download` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | right: the reader's `web.tar.gz` has the bytes that the proof gives | `counts` |
+| `a-changed-download` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | nothing is wrong in the proof, and the reader's `web.tar.gz` has other bytes, so the exit is 1 | `counts` |
+| `a-download-that-the-version-lacks` | <a href="/examples/version-proof/cases/signed-by-a-key-service.json" download>`signed-by-a-key-service.json`</a> | nothing is wrong in the proof, and the reader has a file `extra.tar.gz`, which the version does not, so the exit is 1 | `counts` |
 | `a-key-service-and-a-computer` | <a href="/examples/version-proof/cases/a-key-service-and-a-computer.json" download>`a-key-service-and-a-computer.json`</a> | right: a key of a key service signed the version, and the merge queue on a computer its check, with an SSH key | `counts` |
 | `signed-by-a-computer` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the file of the first case, whose reader takes the word of `host`, a computer's SSH key | `counts` |
 | `a-move-in-a-persons-name` | <a href="/examples/version-proof/cases/a-move-in-a-persons-name.json" download>`a-move-in-a-persons-name.json`</a> | the last move names `grace`, a person whom the reader lists, and has no signature that reads. The one `kind` in `not_checked` is `claim` | `not_checked` |
@@ -1131,6 +1148,7 @@ and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-check
 | `a-build-by-an-ended-key` | <a href="/examples/version-proof/cases/a-build-by-an-ended-key.json" download>`a-build-by-an-ended-key.json`</a> | the reader lists `acme-versions-before` until 25 December, and it signed the build record, which the move does not name | `refused` |
 | `a-build-that-counted-before-its-key-ended` | <a href="/examples/version-proof/cases/a-build-that-counted-before-its-key-ended.json" download>`a-build-that-counted-before-its-key-ended.json`</a> | right: `acme-versions-before` signed the build record, and the move of 22 December, by the new key `acme-versions`, names that record. The reader takes the word of both | `counts` |
 | `signed-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the first move, and each record signed by a run of `timber.yml` on `main` | `counts` |
+| `one-signer-by-a-workflow` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | right: the reader names the identity of `timber.yml` on `main` as the one signer | `counts` |
 | `a-run-on-another-branch` | <a href="/examples/version-proof/cases/signed-by-a-workflow.json" download>`signed-by-a-workflow.json`</a> | the certificates name `main`, and the reader governs `release` | `refused` |
 | `a-run-at-another-commit` | <a href="/examples/version-proof/cases/a-run-at-another-commit.json" download>`a-run-at-another-commit.json`</a> | the certificates name another commit than the index | `refused` |
 | `a-move-by-a-run-on-another-branch` | <a href="/examples/version-proof/cases/a-move-by-a-run-on-another-branch.json" download>`a-move-by-a-run-on-another-branch.json`</a> | a run on `main` signed the build record, and a run of the same workflow on `topic` the move | `refused` |
@@ -1139,12 +1157,15 @@ timber says `not_checked` of each case that is right and that a key signed under
 `policy.toml`: no file shows that what a key signed landed on `main`, and that
 policy takes no key's word for it. A workflow's certificate names the branch that its
 run was on, so `signed-by-a-workflow` counts, and `signed-by-a-key-service` counts
-since its reader takes the key's word. In `going-back` and `a-persons-way-back` nothing
-shows either that ada's key is a person's. In `files-under-each-others-names` the fault
-is in what the tool was given, which timber does not see. `unreadable` is for a file that timber reads no proof from,
+since its reader takes the key's word. In `going-back`, `a-release-after-going-back` and
+`a-persons-way-back` nothing
+shows either that ada's key is a person's. In `files-under-each-others-names`,
+`a-changed-download` and `a-download-that-the-version-lacks` the fault
+is in what the reader was given: `timber` is the answer about the last move, and timber
+refuses the file beside it where `--file` gives it. `unreadable` is for a file that timber reads no proof from,
 which exits 3.
 
-The certificates of the five cases of a workflow are of an instance made for
+The certificates of the six cases of a workflow are of an instance made for
 them, whose root is
 <a href="/examples/version-proof/cases/sigstore.json" download>`sigstore.json`</a>.
 Trust it in no place but a test. The timber program tells every workflow under
@@ -2172,6 +2193,10 @@ A release that an earlier timber made has no checksum files. `timber apply`
 of its installation adds them, and uploads no file that the release holds
 already.
 
+With `proof = true`, the release also holds `timber-proof.json`, by which anybody can
+[check a download](#checking-a-download). Read
+[what it makes public](#what-the-proof-makes-public) before you turn it on.
+
 ### The integration's tables
 
 A table `[integrations.<name>.releases.<component>]` is the installation
@@ -2186,7 +2211,7 @@ The table holds:
   `approvers`, `after`, `require`, `runs` and the others, with the meaning
   that they have under `[installations]`;
 - each setting of the adapter that makes the release: for GitHub,
-  `files`, `draft` and `credential`, [below](#the-release-and-its-settings).
+  `files`, `draft`, `proof` and `credential`, [below](#the-release-and-its-settings).
 
 The integration's own table, `[integrations.<name>]`, is optional. It holds:
 
@@ -2309,17 +2334,19 @@ env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NO
 [adapters.github_release.settings]
 files = { type = "outputs", default = [] }
 draft = { type = "boolean", default = false }
+proof = { type = "boolean", default = false }
 
 # … and under [adapters.github_release.runs], each run of gh by its role
 ```
 
-The target reads three settings, and no others:
+The target reads four settings, and no others:
 
 | key | what |
 |---|---|
 | `credential` | optional where `github-actions` runs the release, the job's own token by the name `TIMBER_GITHUB_TOKEN` where it is not written; required elsewhere: the SecretSpec name of a token that may write the repository's releases: in a job, a variable that holds the job's own token, and elsewhere, a key that the installation's place holds |
 | `files` | optional, `[]` where it is not written, for a release of notes alone; the component's outputs the release carries, each once, and each with its checksum file `<file>.sha256`, which `files` does not name |
 | `draft` | optional, `false` where it is not written; `true` for a GitHub Action's release, which an apply leaves a draft for a person to publish (see [An Action's release](#an-actions-release)) |
+| `proof` | optional, `false` where it is not written; `true` puts the version's proof, `timber-proof.json`, on the release, for [whoever downloads from it](#checking-a-download). `files` never names that file |
 
 ```toml
 [integrations.github.releases.flume]
@@ -2333,8 +2360,9 @@ An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
 finds each asset by the name it asked for. Any other key, a required key
 missing, or one of another form is unreadable at every operation,
-naming the installation, the key and the three the table reads, and
-nothing runs. There is no key for a token, a path, a host or a
+naming the installation, the key and the four the table reads, and
+nothing runs. A definition of a host's or a repository's own for `github_release` has to
+declare `proof` too, and its run `release` asks `gh` for `isDraft` and `isImmutable`. There is no key for a token, a path, a host or a
 repository (45).
 
 ### The credential
@@ -2399,12 +2427,18 @@ steps, and stops at the first that fails, answering it:
 6. Where there is none, it makes one as a draft, titled by the tag, the
    notes its text: `gh release create <tag> --verify-tag --draft`.
 7. It uploads, in one `gh release upload <tag> --clobber`, each named
-   asset, and each one's checksum file `<file>.sha256`, that the release
+   asset, each one's checksum file `<file>.sha256`, and, where the table sets
+   `proof = true`, `timber-proof.json`, that the release
    holds no uploaded asset of with the digest of its bytes, replacing one
    of that name; none where every one is held.
 8. It publishes the release last, the notes its text and the tag its
    title, not a prerelease, and marked latest: `gh release edit <tag>
    --verify-tag --draft=false --prerelease=false --latest`.
+
+With `proof = true`, a proof that cannot be read stops the apply before step 4, so no
+release is made without one. Each later apply brings the proof up to date, also where the
+version runs already: it then uploads that one file where the release lacks its bytes, and
+writes nothing else.
 
 No step makes, moves or deletes a version's tag: step 4 refuses before
 any write, and `--verify-tag` stops `gh` making one. The one tag an
@@ -2447,8 +2481,103 @@ An apply removes no asset, no release and no tag, and moves no
 version's tag; a table that sets `draft = true` moves `v<major>` alone,
 and deletes it never. A release is one version's, so an asset the
 version does not name was put there by hand or by an apply under an
-earlier `files`, and it stays. A release's text or title edited by
-hand is written back by the next apply.
+earlier `files`, and it stays. So does a `timber-proof.json` after `proof = true` is
+taken out. A release's text or title edited by
+hand is written back by the next apply, but for an Action's release that a person
+published.
+
+### Checking a download
+
+A person who downloads a program from a release can check that it is the one that the
+project published, with timber's program and nothing else: no account, no sign-in and no
+store. Two files are needed, both from the release: the program's own, here
+`shop-x86_64-linux.tar.gz`, and `timber-proof.json`.
+
+```sh
+timber verify --proof timber-proof.json --file shop-x86_64-linux.tar.gz \
+  --signer https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main \
+  --repository https://github.com/acme/shop --component shop \
+  --policy channel:beta --first
+```
+
+If this is your project, put that whole line on its own page, with your names in it, so a
+reader copies it. If you are the reader, take the line from the project's page and never from
+the release: whoever could change the release could change a line there too.
+
+`--signer` says whom you trust. timber has no default for it. Without it, or a policy file
+in its place, timber checks nothing, and says who the records name.
+
+For the right file the answer ends well, and the exit is 0:
+
+```text
+proof of 1.0.0, index sha256:229dd142…, for shop of https://github.com/acme/shop
+  starts at the channel's first move to 1.0.0, your first, compared with no move
+  file shop-x86_64-linux.tar.gz  sha256:949d285e…
+  your file shop-x86_64-linux.tar.gz  matches the proof
+  shop-x86_64-linux.tar.gz  provenance by signer                                  counts
+  shop-x86_64-linux.tar.gz  verdict shop:test by no signer that the policy tells  refused: it names queue as its signer, and no signer that the policy lists made it
+  move to 1.0.0 by signer                                                         counts; landed by its run on main; no person's signature
+last move sha256:fe51a10c…
+as of 2026-12-22T00:00:00Z
+```
+
+For a changed one the exit is 1, and the line of your file says why:
+
+```text
+  your file shop-x86_64-linux.tar.gz  refused: its SHA-256 is aa2353a7…, and the proof gives 949d285e… for shop-x86_64-linux.tar.gz
+```
+
+Do not run a file that is refused.
+
+The line of `verdict` is the merge queue's own result of a check, signed by another key. You
+named one signer, so that result does not count here, and nothing asks for it. To ask for it
+too, give [a policy file](#checking-it-with-timber) that lists both.
+
+**A later download.** `last move` in the answer is what you took. Keep it, and give it the
+next time with `--from sha256:…` in place of `--first`. An old release then does not pass for
+a new one: its proof lacks the move that you hold.
+
+**Which projects get a yes.**
+
+| who signs the project's versions | what you give | the answer |
+|---|---|---|
+| a workflow on GitHub, on the governed branch | `--signer` with its identity | yes: its certificate names the branch |
+| a computer's key, or a key of a key service | `--signer` with the public key's file | `not checked`, exit 1: the signature is good and the file is compared, and no key shows that the version was merged |
+| such a key, whose word you take | a policy file with [`vouches_for_landing`](#a-version-that-a-key-signed) | yes |
+
+`--signer` is for a channel that each publish moves, such as `beta`. Under it a move that a
+person made is refused, as on a `stable` that people promote, and so is a move that a channel
+made once another one's version met what it requires. Give a
+policy file that lists the channel's `promotes_from` and the person's key: the answer is then
+`not checked`, and names [each thing](#what-a-proof-cannot-show) that no file can show, with
+the signatures and your file checked all the same. The check never says that a version is the
+newest.
+
+#### What the proof makes public
+
+`proof = true` is off until you write it, since everybody can then read, in
+`timber-proof.json`:
+
+- who signed: the names of the people and the computers, and the identity of the workflows;
+- the checks that ran, and how each ended;
+- the channel's moves, each with its version and its time, back to the first one under the
+  repository's present address;
+- the commits.
+
+A copy that somebody made can't be called back, also where you take the file down. See all of
+it beforehand: `timber apply` hands the same records to a deploy tool in `TIMBER_PROOF`, and
+`timber verify --proof` with that file shows them.
+
+#### A release that GitHub locked
+
+Where the repository has GitHub's
+[immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+on, a release takes no new file once it is published. A first release is whole, since timber
+attaches each file while it is a draft. But when the channel goes back to an earlier version,
+that version's release keeps the proof that it has, which ends before the last move. The apply
+ends well, marks the release latest and says so. A reader who took the later version, and gives
+that move with `--from`, is refused there. Publish a new version in place of going back, or
+leave immutable releases off, if your readers need that.
 
 ### An Action's release
 
@@ -2463,15 +2592,16 @@ channel = "stable"
 draft = true
 ```
 
-Its apply runs steps 1 to 7 as for any table, then two steps of its own
+Its apply runs steps 1 to 7 as for any table, but to a release that a person published it
+uploads nothing but the proof, where the table sets `proof = true`. Then it runs two steps of its own
 in place of the publish, and stops at the first that fails:
 
-8. It writes the release's title as the tag and its text as the notes,
+8. It writes the draft's title as the tag and its text as the notes,
    and nothing more: `gh release edit <tag> --verify-tag --title <tag>
    --notes-file <notes>`, naming no `--draft`, `--prerelease` or
-   `--latest`. A draft stays a draft for a maintainer to publish, and a
-   release a maintainer published stays published, marked latest or not
-   as they left it. The apply never publishes the release, never marks
+   `--latest`. A draft stays a draft for a maintainer to publish. For a
+   release that a maintainer published this step does not run: its title, text,
+   files and mark stay as they left them. The apply never publishes the release, never marks
    it latest or a prerelease, and never makes a published release a
    draft again.
 9. It sets `v<major>`, `v` and the version's major number whatever the
