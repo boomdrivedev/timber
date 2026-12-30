@@ -4512,6 +4512,91 @@ fn proof_is_not_gathered_where_the_version_runs() {
     assert_eq!(handed[0].proof(), None);
 }
 
+// Requirement: An apply hands over every move of the channel
+
+/// `stable` moved to 0.2.0, back to 0.1.0 and to 0.2.0 again.
+fn moved_away_and_back(it: &Applying) -> Vec<Envelope> {
+    for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
+        let to = To::Version(Version::new(version));
+        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    }
+    stables_chain(&it.world)
+}
+
+/// `cache` runs 0.1.0, so the proof's own moves begin with the second one.
+#[test]
+fn apply_moves_are_every_one_whatever_runs() {
+    let it = applying_told();
+    let chain = moved_away_and_back(&it);
+    applied_after(&it, 180).unwrap();
+    let handed = versions_handed(&it);
+    assert_eq!((chain.len(), handed[0].moves()), (3, &chain[..]));
+    assert_eq!(one_proof(&handed).moves, chain[1..]);
+}
+
+// Requirement: A target that keeps the moves is handed the version that runs
+
+/// The version of each time that the target was handed the moves of what it
+/// runs already.
+fn versions_kept(it: &Applying) -> Vec<Verified> {
+    let asked = it.target.calls().into_iter();
+    let asked = asked.filter(|c| c.op == TargetOp::KeepMoves);
+    asked.map(|c| verified(&c.given["version"])).collect()
+}
+
+/// The channel moved away and back with no apply between. The report of the
+/// first apply is held, so nothing is told of the second one.
+#[test]
+fn apply_moves_reach_a_target_that_keeps_them_for_a_version_that_runs() {
+    let it = applying_told();
+    it.target.keeps_moves();
+    applied(&it.world).unwrap();
+    assert_eq!(
+        versions_kept(&it),
+        [],
+        "an apply hands the moves over itself"
+    );
+    let told_before = told(&it.world);
+    let chain = moved_away_and_back(&it);
+    let answer = applied_after(&it, 180).unwrap();
+    assert!(!answer.applied && answer.report.is_ok(), "{answer:?}");
+    let kept = versions_kept(&it);
+    assert_eq!(kept.len(), 1);
+    assert_eq!((chain.len(), kept[0].moves()), (3, &chain[..]));
+    let proof = kept[0].proof().expect("a proof was gathered").unwrap();
+    assert!(proof.indexes.contains_key(&it.second));
+    let applies = it.target.calls().into_iter();
+    let applies = applies.filter(|c| c.op == TargetOp::Apply).count();
+    assert_eq!((applies, told(&it.world)), (1, told_before));
+}
+
+#[test]
+fn apply_moves_that_a_target_cannot_keep_stand_in_the_reports_place() {
+    let it = applying_told();
+    it.target.keeps_moves();
+    runs_the_head(&it);
+    unread(&it, TargetOp::KeepMoves);
+    let before = signed(&it.world);
+    let answer = applied(&it.world).unwrap();
+    assert!(!answer.applied, "{answer:?}");
+    for not in [answer.running.err(), answer.report.err()] {
+        let Some(SeamError::Unreadable(not)) = not else {
+            panic!("answered {not:?}")
+        };
+        assert_eq!(not.said.as_deref(), Some(WORDS));
+    }
+    assert_eq!(signed(&it.world), before, "a report was signed");
+    assert_eq!(told(&it.world), Vec::<String>::new());
+}
+
+#[test]
+fn apply_moves_are_handed_to_no_other_target_whose_version_runs() {
+    let it = applying_told();
+    runs_the_head(&it);
+    applied(&it.world).unwrap();
+    assert_eq!((versions_kept(&it), gathered(&it.world)), (vec![], 0));
+}
+
 /// An apply that ends before the proof tells its end with none.
 #[test]
 fn proof_is_none_where_the_apply_ends_before_it() {
