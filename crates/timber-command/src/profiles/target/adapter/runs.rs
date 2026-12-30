@@ -538,12 +538,21 @@ mod tests {
         given: &Given,
         f: impl FnOnce(&Runs<'_>) -> T,
     ) -> T {
-        let installation = production(settings);
-        let table = Table::read(definition, &installation, &source()).unwrap();
+        operating_on(definition, &production(settings), given, f)
+    }
+
+    /// [`operating`], for `installation`.
+    fn operating_on<T>(
+        definition: &Definition,
+        installation: &Installation,
+        given: &Given,
+        f: impl FnOnce(&Runs<'_>) -> T,
+    ) -> T {
+        let table = Table::read(definition, installation, &source()).unwrap();
         let runs = Runs {
             definition,
             table: &table,
-            installation: &installation,
+            installation,
             checkout: Path::new("/work/checkout"),
             repository: &Ok(RepositoryName {
                 owner: "acme".into(),
@@ -685,6 +694,31 @@ mod tests {
         let call = tool.calls().remove(0);
         assert_eq!(call.args_text(), ["stable", "previews/stable"]);
         assert_eq!(call.var("TIMBER_CHANNEL"), Some(OsStr::new("stable")));
+    }
+
+    /// A tool that takes no `/` in a name is given the channel's other form, in a
+    /// run, in a setting and in each run's `TIMBER_CHANNEL_SLUG`.
+    #[test]
+    fn a_run_is_named_the_channel_in_a_form_that_holds_no_slash() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "apply = [[\"tool\", \"{{channel_slug}}\", \"{{stage}}\"]]\n[settings]\nstage = {}\n",
+        );
+        for (channel, slug) in [
+            ("beta", "beta"),
+            ("alpha/reads-its-store", "alpha-reads-its-store"),
+        ] {
+            let mut followed = production(json!({ "stage": "site-{{channel_slug}}" }));
+            followed.channel.name = timber_seams::ChannelName::new(channel);
+            operating_on(&definition, &followed, &Given::none(), |runs| {
+                let operation = runs.begin().unwrap();
+                operation.run(&definition.apply, None).unwrap();
+            });
+            let call = tool.calls().pop().unwrap();
+            assert_eq!(call.args_text(), [slug.to_string(), format!("site-{slug}")]);
+            assert_eq!(call.var("TIMBER_CHANNEL"), Some(OsStr::new(channel)));
+            assert_eq!(call.var("TIMBER_CHANNEL_SLUG"), Some(OsStr::new(slug)));
+        }
     }
 
     /// A definition that has a setting named `channel` of its own keeps it.
