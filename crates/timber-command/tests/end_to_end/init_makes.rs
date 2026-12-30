@@ -121,18 +121,20 @@ mkdir -p "$3/node_modules/.bin"
 cp "$STAND_INS/cf" "$3/node_modules/.bin/cf"
 "#;
 
-/// `cf`, whose session is the file `session`, opened at a terminal alone.
+/// `cf`, which keeps each profile as a file of `sessions`, opened at a terminal
+/// alone. As the real one does, it signs in over a profile that is there and
+/// fails to delete one that is not.
 const CF: &str = r#"#!/bin/sh
 set -eu
 s=$STAND_INS
 printf 'cf %s\n' "$*" >> "$s/log"
-signed_in() { [ -e "$s/session" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; }
+signed_in() { [ -e "$s/sessions/$1" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; }
 case "$*" in
-  "auth create timber-init --scopes "*) [ -t 0 ] && : > "$s/session" ;;
-  "auth delete timber-init") rm "$s/session" ;;
-  "accounts list --profile timber-init") signed_in && echo '[{"id":"@CLOUDFLARE@","name":"Acme"}]' ;;
-  "accounts tokens create --profile timber-init --name "*"api.account.@CLOUDFLARE@"*)
-    signed_in && echo '{"id":"t1","value":"@KEY@"}' ;;
+  "auth create timber-init-"*" --scopes "*) [ -t 0 ] && echo timber > "$s/sessions/$3" ;;
+  "auth delete timber-init-"*) rm "$s/sessions/$3" ;;
+  "accounts list --profile timber-init-"*) signed_in "$4" && echo '[{"id":"@CLOUDFLARE@","name":"Acme"}]' ;;
+  "accounts tokens create --profile timber-init-"*" --name "*"api.account.@CLOUDFLARE@"*)
+    signed_in "$5" && echo '{"id":"t1","value":"@KEY@"}' ;;
   "workers scripts search")
     [ "$CLOUDFLARE_API_TOKEN $CLOUDFLARE_ACCOUNT_ID" = "@KEY@ @CLOUDFLARE@" ] ;;
   *) echo "the stand-in cf runs no $*" >&2; exit 1 ;;
@@ -163,7 +165,15 @@ impl Bench {
         let bench = Bench {
             host: Host::of(policy),
         };
-        fs::create_dir_all(bench.stand_ins().join("vaults")).unwrap();
+        for folder in ["vaults", "sessions"] {
+            fs::create_dir_all(bench.stand_ins().join(folder)).unwrap();
+        }
+        // The person's own, which no run of timber's touches.
+        fs::write(
+            bench.stand_ins().join("sessions/timber-init"),
+            "the person's",
+        )
+        .unwrap();
         let bin = bench.host.bin();
         program(&bin, "op", &filled(OP));
         program(&bin, "npm", NPM);
@@ -181,6 +191,17 @@ impl Bench {
         let runs = lines(&log);
         let _ = fs::remove_file(log);
         runs
+    }
+
+    /// Each profile of `cf`'s, by its name, with who made it.
+    fn sessions(&self) -> Vec<(String, String)> {
+        let entries = fs::read_dir(self.stand_ins().join("sessions")).unwrap();
+        let entries = entries.map(|entry| {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            (name, fs::read_to_string(entry.path()).unwrap())
+        });
+        entries.collect()
     }
 
     /// `timber init` in a terminal of its own.
@@ -258,7 +279,10 @@ fn whole_place_is_made_in_one_run_and_the_second_makes_and_asks_nothing() {
         bench.host.held("variables/SECRETSPEC_PROVIDER"),
         "onepassword+token://acme-repository-live"
     );
-    assert!(!bench.stand_ins().join("session").exists());
+    assert_eq!(
+        bench.sessions(),
+        [("timber-init".to_string(), "the person's".to_string())]
+    );
     let runs = bench.runs();
     let writes = bench.host.writes();
 

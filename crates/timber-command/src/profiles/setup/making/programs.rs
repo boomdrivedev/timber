@@ -20,7 +20,7 @@ use timber_seams::{Seam, SeamError, Source};
 use zeroize::Zeroizing;
 
 use super::apart::Apart;
-use super::session::{Held, Record, Records, SESSION};
+use super::session::{fresh, Held, Record, Records};
 use super::{Cause, Hidden, Item, Known, Maker, Not, Of};
 use crate::profiles::run::{Ran, Tool};
 use crate::profiles::sent::{one_line, Sent};
@@ -36,6 +36,10 @@ const SETTLES: Duration = Duration::from_secs(30);
 const BETWEEN: Duration = Duration::from_secs(2);
 
 const NPM: &str = "npm";
+
+/// What a run names its session by, filled from the record where a session that
+/// was recorded is ended, and else with this run's own.
+const SESSION: &str = "session";
 
 /// A program that is had, and the folder that it was fetched into.
 #[derive(Debug)]
@@ -56,6 +60,8 @@ pub struct Programs {
     terminals: RefCell<BTreeMap<String, Apart>>,
     lock: RefCell<Option<Held>>,
     open: RefCell<Vec<Record>>,
+    /// The name of this run's sessions.
+    session: OnceCell<String>,
     wait: fn(Duration),
 }
 
@@ -74,6 +80,7 @@ impl Programs {
             terminals: RefCell::default(),
             lock: RefCell::default(),
             open: RefCell::default(),
+            session: OnceCell::new(),
             wait: std::thread::sleep,
         }
     }
@@ -83,6 +90,16 @@ impl Programs {
     pub fn waiting(mut self, wait: fn(Duration)) -> Programs {
         self.wait = wait;
         self
+    }
+
+    /// The name of this run's sessions, of its own.
+    pub fn session(&self) -> Result<&str, Not> {
+        if self.session.get().is_none() {
+            let made = fresh();
+            let made = made.map_err(|e| Not::no_program(format!("no name for a session: {e}")))?;
+            let _ = self.session.set(made);
+        }
+        Ok(self.session.get().expect("it was just made"))
     }
 
     fn is_the_checkouts(&self, path: &Path) -> bool {
@@ -274,7 +291,9 @@ impl Programs {
         use std::os::unix::ffi::OsStrExt as _;
 
         let mut known = known.clone();
-        known.insert("session".into(), SESSION.into());
+        if !known.contains_key(SESSION) {
+            known.insert(SESSION.into(), self.session()?.into());
+        }
         let program = self.program(of.definition(), &run[0])?;
         let args: Option<Vec<String>> = run[1..].iter().map(|arg| filled(arg, &known)).collect();
         let args = args.ok_or_else(|| {
@@ -377,9 +396,10 @@ impl Programs {
             }
         });
         let session = of.and_then(Of::session);
+        let known = Known::from([(SESSION.to_string(), record.session.clone())]);
         let closed = match (of, session) {
             (Some(of), Some(session)) => self
-                .run(of, &session.close, &Known::new(), None, &[])
+                .run(of, &session.close, &known, None, &[])
                 .map_err(|not| (of.provider(), not.said)),
             _ => Err((
                 record.adapter.as_str(),
@@ -414,10 +434,11 @@ impl Maker for Programs {
         let Some(session) = of.session() else {
             return Ok(());
         };
+        let name = self.session()?;
         let record = |opened| Record {
             adapter: of.definition().name.clone(),
             variable: of.variable().map(str::to_string),
-            session: SESSION.into(),
+            session: name.into(),
             opened,
         };
         if self.open.borrow().contains(&record(true)) {
@@ -428,10 +449,11 @@ impl Maker for Programs {
         })?;
         let not = |e: std::io::Error| Not::no_program(format!("the record of a session: {e}"));
         self.locked(records).map_err(not)?;
-        let same = |left: &Record| left.is_of(&record(true));
-        if records.all().map_err(not)?.iter().any(same) {
+        let left = records.all().map_err(not)?;
+        if let Some(left) = left.iter().find(|left| left.is_of(&record(true))) {
             return Err(Not::refused(format!(
-                "timber's session {SESSION}, which an earlier run left there, is still open"
+                "timber's session {}, which an earlier run left there, is still open",
+                left.session
             )));
         }
         // The program is had before the record, so one that cannot be leaves none.

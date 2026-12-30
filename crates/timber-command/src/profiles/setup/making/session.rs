@@ -11,9 +11,21 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use ssh_key::rand_core::{OsRng, RngCore as _};
 
-/// The name of each session, apart from any that the person has.
-pub const SESSION: &str = "timber-init";
+/// What the name of each session begins with.
+const BEGINS: &str = "timber-init-";
+
+/// A name for one run's session. No other run and no person has one of it, so
+/// opening it signs in over nothing and closing it ends nothing else.
+pub fn fresh() -> io::Result<String> {
+    let mut digits = [0; 8];
+    OsRng
+        .try_fill_bytes(&mut digits)
+        .map_err(|not| io::Error::other(not.to_string()))?;
+    let digits: String = digits.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{BEGINS}{digits}"))
+}
 
 /// The folder of the records in timber's state folder.
 const FOLDER: &str = "making";
@@ -26,6 +38,7 @@ pub struct Record {
     pub adapter: String,
     /// The variable of the key; none for a place's session.
     pub variable: Option<String>,
+    /// Its name, by which the run after a cut one ends it.
     pub session: String,
     /// Whether the opening ended, so a session is there to end.
     pub opened: bool,

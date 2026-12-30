@@ -290,8 +290,13 @@ Not taken: a choice for each key. With five installations it is ten questions.
 
 ### 5. A session that was cut off
 
+Each run names its sessions `timber-init-` and 16 random digits. `cf auth create`
+signs in anew over a profile that is there, and `cf auth delete` ends whatever
+bears the name, so no fixed name is safe: a person may have made one of it. The
+name is in the record, and the next run closes the session by that.
+
 Before `open`, timber writes a record in its state folder: the adapter, the
-variable, the session's name, `timber-init`, and whether `open` ended, with
+variable, the session's name and whether `open` ended, with
 no secret. It removes the record once `close` ends well. The record is locked
 while its run lives, so a second `timber init` waits for it and never closes a
 session in use. One lock covers the sessions of every provider. A setup closes

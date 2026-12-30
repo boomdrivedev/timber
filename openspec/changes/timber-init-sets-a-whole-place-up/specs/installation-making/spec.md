@@ -156,15 +156,20 @@ asked for again with the provider's words, and nothing of the key in them.
 
 ### Requirement: A session is timber's own and ends before the setup does
 
-A session that the setup opens SHALL bear timber's own name, apart from the
-person's own sign-in with that program, and the setup SHALL close it before it
-ends. It SHALL keep a record of an open one on this computer, with no secret,
+A session that the setup opens SHALL bear a name that no other run and no
+sign-in of the person's has, and the setup SHALL close it, by that name, before
+it ends. It SHALL keep a record of an open one on this computer, with no secret,
 and the next run SHALL close each one recorded before it opens any.
 
 #### Scenario: The person is signed in already
 
 - **WHEN** the person's own `cf` is signed in, and the setup makes a key
 - **THEN** after the setup their own sign-in is as it was, and timber's is ended
+
+#### Scenario: A profile of the person's named as timber's are
+
+- **WHEN** the person's `cf` holds a profile `timber-init`, and they refuse on the provider's page
+- **THEN** that profile is as it was, and no run named it
 
 #### Scenario: A run cut off
 

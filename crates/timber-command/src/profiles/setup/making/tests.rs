@@ -15,7 +15,7 @@ use tempfile::TempDir;
 
 use super::apart::Apart;
 use super::programs::{Programs, LIMIT};
-use super::session::{Record, Records, SESSION};
+use super::session::{Record, Records};
 use super::{Cause, Hidden, Known, Maker as _, Not, Of};
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::{fed_within, under_env, Call, Ran};
@@ -609,50 +609,101 @@ fn records(bench: &Bench) -> Vec<Record> {
     Records::of(&bench.state()).all().unwrap()
 }
 
-fn record(opened: bool) -> Record {
+/// The session that an earlier run left.
+const LEFT: &str = "timber-init-0123456789abcdef";
+
+/// The profile that the person made, by the name that is nearest to timber's.
+const THEIRS: &str = "timber-init";
+
+fn record(session: &str, opened: bool) -> Record {
     Record {
         adapter: "skyline".into(),
         variable: Some("SKYLINE_TOKEN".into()),
-        session: SESSION.into(),
+        session: session.into(),
         opened,
     }
 }
 
-/// `sky`, whose `verb` is refused, with the records that stood in `state` at
-/// each run of it.
-fn sky(refused: &'static str) -> (Bench, Rc<RefCell<Vec<(String, Vec<Record>)>>>) {
-    let at: Rc<RefCell<PathBuf>> = Rc::default();
-    let stood: Rc<RefCell<Vec<(String, Vec<Record>)>>> = Rc::default();
-    let (state, keeps) = (at.clone(), stood.clone());
-    let bench = Bench::new(&["npm"], move |call| {
-        let args = call.args_text();
-        let records = Records::of(&state.borrow()).all().unwrap();
-        keeps.borrow_mut().push((args.join(" "), records));
-        match args[0] == refused {
-            true => Ran::exited(1, "", "no such profile"),
-            false => Ran::exited(0, "", ""),
+/// A computer whose `sky` keeps profiles as Cloudflare's `cf` does: opening
+/// one that is there signs in over it, and closing one that is not fails.
+struct Sky {
+    bench: Bench,
+    profiles: Rc<RefCell<Vec<String>>>,
+    /// Each run, with the records that stood as it began.
+    stood: Rc<RefCell<Vec<(String, Vec<Record>)>>>,
+    /// The verbs that it refuses.
+    refuses: Rc<RefCell<Vec<&'static str>>>,
+}
+
+impl Sky {
+    fn new() -> Sky {
+        let at: Rc<RefCell<PathBuf>> = Rc::default();
+        let profiles = Rc::new(RefCell::new(vec![THEIRS.to_string()]));
+        let stood: Rc<RefCell<Vec<(String, Vec<Record>)>>> = Rc::default();
+        let refuses: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+        let (state, held) = (at.clone(), profiles.clone());
+        let (keeps, refused) = (stood.clone(), refuses.clone());
+        let bench = Bench::new(&["npm"], move |call| {
+            let args = call.args_text();
+            let records = Records::of(&state.borrow()).all().unwrap();
+            keeps.borrow_mut().push((args.join(" "), records));
+            if refused.borrow().contains(&args[0].as_str()) {
+                return Ran::exited(1, "", "no answer");
+            }
+            let mut held = held.borrow_mut();
+            let is_there = args.get(1).is_some_and(|name| held.contains(name));
+            match (args[0].as_str(), is_there) {
+                ("in", false) => held.push(args[1].clone()),
+                ("out", true) => held.retain(|name| *name != args[1]),
+                ("out", false) => return Ran::exited(1, "", "no such profile"),
+                _ => {}
+            }
+            Ran::exited(0, "[]", "")
+        });
+        at.replace(bench.state());
+        Sky {
+            bench,
+            profiles,
+            stood,
+            refuses,
         }
-    });
-    at.replace(bench.state());
-    (bench, stood)
+    }
+
+    /// The session `name` that an earlier run opened, and its record.
+    fn left(&self, name: &str, opened: bool) {
+        self.profiles.borrow_mut().push(name.into());
+        let records = Records::of(&self.bench.state());
+        records.write(&record(name, opened)).unwrap();
+    }
+
+    fn runs(&self) -> Vec<String> {
+        self.stood
+            .borrow()
+            .iter()
+            .map(|(run, _)| run.clone())
+            .collect()
+    }
 }
 
 #[test]
 fn session_is_recorded_before_it_opens_and_dropped_once_it_closed() {
-    let (bench, stood) = sky("none");
+    let sky = Sky::new();
+    let bench = &sky.bench;
     let skyline = skyline();
-    bench.under(&[("SKYLINE_TOKEN", "old")], |programs| {
+    let name = bench.under(&[("SKYLINE_TOKEN", "old")], |programs| {
+        let name = programs.session().unwrap().to_string();
         programs.open(key(&skyline)).unwrap();
         programs.open(key(&skyline)).unwrap();
-        assert_eq!(records(&bench), [record(true)]);
+        assert_eq!(records(bench), [record(&name, true)]);
         assert_eq!(programs.close(), Vec::<String>::new());
-        assert_eq!(records(&bench), []);
+        assert_eq!(records(bench), []);
+        name
     });
     assert_eq!(
-        *stood.borrow(),
+        *sky.stood.borrow(),
         [
-            ("in timber-init".to_string(), vec![record(false)]),
-            ("out timber-init".to_string(), vec![record(true)]),
+            (format!("in {name}"), vec![record(&name, false)]),
+            (format!("out {name}"), vec![record(&name, true)]),
         ]
     );
     let calls = bench.calls();
@@ -661,72 +712,90 @@ fn session_is_recorded_before_it_opens_and_dropped_once_it_closed() {
     assert!(calls.iter().all(|call| call.var("SKYLINE_TOKEN").is_none()));
 }
 
+/// A person may have a profile of any name, so timber neither signs in over
+/// one nor ends it, also where they refuse on the page.
+#[test]
+fn session_has_a_name_of_its_run_and_leaves_the_persons_as_they_were() {
+    let skyline = skyline();
+    let mut names = Vec::new();
+    for refused in [&[][..], &["in"]] {
+        let sky = Sky::new();
+        sky.refuses.replace(refused.to_vec());
+        sky.bench.under(&[], |programs| {
+            names.push(programs.session().unwrap().to_string());
+            assert_eq!(programs.open(key(&skyline)).is_ok(), refused.is_empty());
+        });
+        assert_eq!(*sky.profiles.borrow(), [THEIRS]);
+        let runs = sky.runs();
+        assert!(runs.iter().all(|run| !run.ends_with(THEIRS)), "{runs:?}");
+    }
+    assert_ne!(names[0], names[1]);
+    assert!(names.iter().all(|name| name.starts_with("timber-init-")));
+}
+
 #[test]
 fn session_that_is_refused_leaves_no_record() {
-    let (bench, _) = sky("in");
+    let sky = Sky::new();
+    sky.refuses.replace(vec!["in"]);
     let skyline = skyline();
-    let not = bench.under(&[], |programs| programs.open(key(&skyline)));
-    assert_eq!(not, Err(Not::refused("sky in: no such profile")));
-    assert_eq!(records(&bench), []);
+    let not = sky
+        .bench
+        .under(&[], |programs| programs.open(key(&skyline)));
+    assert_eq!(not, Err(Not::refused("sky in: no answer")));
+    assert_eq!(records(&sky.bench), []);
 }
 
 #[test]
 fn session_still_open_as_the_run_ends_is_closed() {
-    let (bench, stood) = sky("none");
+    let sky = Sky::new();
     let skyline = skyline();
-    bench.under(&[], |programs| programs.open(key(&skyline)).unwrap());
-    assert_eq!(stood.borrow().last().unwrap().0, "out timber-init");
-    assert_eq!(records(&bench), []);
+    sky.bench
+        .under(&[], |programs| programs.open(key(&skyline)).unwrap());
+    assert_eq!(*sky.profiles.borrow(), [THEIRS]);
+    assert_eq!(records(&sky.bench), []);
 }
 
 #[test]
 fn session_that_an_earlier_run_left_is_closed_by_the_next() {
     for opened in [true, false] {
-        let (bench, stood) = sky("none");
-        Records::of(&bench.state()).write(&record(opened)).unwrap();
-        let left = bench.under(&[], |programs| programs.close_left());
+        let sky = Sky::new();
+        sky.left(LEFT, opened);
+        let left = sky.bench.under(&[], |programs| programs.close_left());
         assert_eq!(left, Vec::<String>::new());
-        assert_eq!(stood.borrow().len(), 1);
-        assert_eq!(records(&bench), []);
+        assert_eq!(sky.runs(), [format!("out {LEFT}")]);
+        assert_eq!(*sky.profiles.borrow(), [THEIRS]);
+        assert_eq!(records(&sky.bench), []);
     }
-    let (bench, _) = sky("none");
-    assert!(bench
-        .under(&[], |programs| programs.close_left())
-        .is_empty());
-    assert!(bench.calls().is_empty() && !bench.state().exists());
+    let sky = Sky::new();
+    let left = sky.bench.under(&[], |programs| programs.close_left());
+    assert!(left.is_empty());
+    assert!(sky.bench.calls().is_empty() && !sky.bench.state().exists());
 }
 
-/// Where the opening never ended there may be no session, so a closing that
-/// fails keeps no record; where it ended, it does, and none is opened.
+/// One that does not close keeps its record, is named, and none is opened.
 #[test]
-fn session_whose_closing_fails_is_kept_only_where_it_was_opened() {
-    let (bench, _) = sky("out");
-    Records::of(&bench.state()).write(&record(false)).unwrap();
-    assert!(bench
-        .under(&[], |programs| programs.close_left())
-        .is_empty());
-    assert_eq!(records(&bench), []);
-
-    Records::of(&bench.state()).write(&record(true)).unwrap();
+fn session_whose_closing_fails_is_kept_and_no_other_is_opened() {
+    let sky = Sky::new();
+    sky.left(LEFT, true);
+    sky.refuses.replace(vec!["out"]);
     let skyline = skyline();
-    bench.under(&[], |programs| {
+    sky.bench.under(&[], |programs| {
         let left = programs.close_left();
         assert_eq!(left.len(), 1);
-        for words in ["Skyline", SESSION, "no such profile"] {
+        for words in ["Skyline", LEFT, "no answer"] {
             assert!(left[0].contains(words), "{}", left[0]);
         }
-        assert_eq!(
-            programs.open(key(&skyline)).unwrap_err().cause,
-            Cause::Refused
-        );
+        let not = programs.open(key(&skyline)).unwrap_err();
+        assert_eq!(not.cause, Cause::Refused);
     });
-    assert_eq!(records(&bench), [record(true)]);
-    assert!(!bench.lines().contains(&format!("sky in {SESSION}")));
+    assert_eq!(records(&sky.bench), [record(LEFT, true)]);
+    assert!(!sky.runs().iter().any(|run| run.starts_with("in ")));
 }
 
 #[test]
 fn session_in_use_is_waited_for_and_never_closed_by_another() {
-    let (bench, stood) = sky("none");
+    let sky = Sky::new();
+    let bench = &sky.bench;
     let skyline = skyline();
     bench.under(&[], |programs| {
         programs.open(key(&skyline)).unwrap();
@@ -748,7 +817,7 @@ fn session_in_use_is_waited_for_and_never_closed_by_another() {
     });
     let left = OTHER.with(|kept| kept.take()).unwrap().join().unwrap();
     assert_eq!(left, []);
-    assert_eq!(stood.borrow().len(), 2);
+    assert_eq!(sky.runs().len(), 2);
 }
 
 thread_local! {

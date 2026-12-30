@@ -21,7 +21,6 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_command::profiles::setup::making::programs::Programs;
-use timber_command::profiles::setup::making::session::SESSION;
 use timber_command::profiles::setup::making::{Known, Maker, Of};
 use timber_command::profiles::target::shipped;
 
@@ -37,11 +36,13 @@ struct Cf {
     program: PathBuf,
     folder: TempDir,
     account: String,
+    /// The name of timber's session.
+    session: String,
 }
 
 impl Cf {
     /// `cf` fetched at `version`, as timber fetches its own.
-    fn fetched(version: &str, account: &str) -> Cf {
+    fn fetched(version: &str, account: &str, session: &str) -> Cf {
         let folder = TempDir::new().unwrap();
         let ran = Command::new("npm")
             .args(["install", "--ignore-scripts", "--no-audit", "--no-fund"])
@@ -61,6 +62,7 @@ impl Cf {
             program: folder.path().join("node_modules/.bin/cf"),
             folder,
             account: account.into(),
+            session: session.into(),
         }
     }
 
@@ -78,7 +80,7 @@ impl Cf {
         }
         let ran = command
             .args(args)
-            .args(["--profile", SESSION])
+            .args(["--profile", &self.session])
             .env("CLOUDFLARE_ACCOUNT_ID", &self.account)
             .current_dir(self.folder.path())
             .stdin(Stdio::null())
@@ -139,11 +141,12 @@ fn a_key_with_the_one_right_is_made_tried_and_deleted() {
         .unwrap();
     let (variable, key) = definition.making.keys.get_key_value(KEY).unwrap();
     let of = Of::Key(definition, variable, key);
-    let cf = Cf::fetched(&definition.making.programs["cf"].version, &account);
     let state = TempDir::new().unwrap();
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
     // Declared before the key, so its session ends after the key is deleted.
     let programs = Programs::new(checkout, shipped.clone(), Some(state.path()));
+    let version = &definition.making.programs["cf"].version;
+    let cf = Cf::fetched(version, &account, programs.session().unwrap());
 
     println!("your browser opens Cloudflare: allow it there");
     programs.open(of).unwrap();

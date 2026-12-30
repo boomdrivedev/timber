@@ -185,17 +185,23 @@ mod tests {
 
     #[test]
     fn key_is_made_under_timbers_own_profile_with_three_scopes() {
-        let runs: Vec<String> = runs()
+        let calls = runs();
+        let name = calls[0].args_text()[2].clone();
+        assert!(
+            name.starts_with("timber-init-") && name.len() > 20,
+            "{name}"
+        );
+        let runs: Vec<String> = calls
             .iter()
             .map(|call| call.args_text().join(" "))
             .collect();
         assert_eq!(
             runs[0],
-            "auth create timber-init --scopes account:read account_api_tokens:create workers-scripts.write"
+            format!("auth create {name} --scopes account:read account_api_tokens:create workers-scripts.write")
         );
-        assert_eq!(runs[1], "accounts list --profile timber-init");
-        assert!(runs[2].starts_with("accounts tokens create --profile timber-init "));
-        assert_eq!(runs[3], "auth delete timber-init");
+        assert_eq!(runs[1], format!("accounts list --profile {name}"));
+        assert!(runs[2].starts_with(&format!("accounts tokens create --profile {name} ")));
+        assert_eq!(runs[3], format!("auth delete {name}"));
         assert_eq!(runs[4], "workers scripts search");
         assert_eq!(runs.len(), 5);
     }

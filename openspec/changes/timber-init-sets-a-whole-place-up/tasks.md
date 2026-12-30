@@ -68,6 +68,12 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 - [x] 7.2 `plugins/claude-code/skills/setting-up-places/SKILL.md` and `setting-up-timber/SKILL.md`: for 1Password the person runs `timber init` at a terminal of their own, and the steps by hand stay for each other provider. Neither says that timber makes a key of Cloudflare's. Check: `sluice exec main -- moon run plugin-claude-code:skills`
 - [x] 7.3 `structure/timber.c4`: `timber init` reaches 1Password and Cloudflare through a definition's programs. Check: `sluice exec main -- moon run root:lint-structure`
 
+## 8. What a second reading found
+
+Each is a commit of its own, with the test that shows it.
+
+- [x] 8.1 A session bears a name of its run's own, kept in its record and closed by it, so no profile of the person's is signed in over or ended. The stand-ins for `cf` sign in over a profile that is there, as the real one does. Check: `T --lib profiles::setup::making::tests::session_has_a_name_of_its_run_`
+
 ## Workflow follow-up
 
 - One card to the person, at the end, for the two tests that need their own
