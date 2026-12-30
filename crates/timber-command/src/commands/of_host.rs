@@ -999,6 +999,33 @@ pub(crate) mod tests {
         });
     }
 
+    /// A ledger that timber read and that is not there was lost: neither
+    /// question and no head is told that the computer never had one.
+    #[test]
+    fn a_ledger_that_is_gone_is_unreadable_and_never_absent() {
+        in_kit(|at| {
+            let host = host_with_a_machine(&at);
+            let folder = at.join("data/timber/ledger/host");
+            std::fs::remove_dir_all(&folder).unwrap();
+            let missing = "entries 1 to 2 are missing";
+            for about in [AboutHost::Ledger, AboutHost::SigningKey] {
+                let answer = answered(Ok(about), &host.ledger());
+                assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
+                assert!(answer.to_string().contains(missing), "{answer}");
+            }
+            let answer = gave(&host, tools_head("rollway", 1, None));
+            assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
+            let warning = answer["warning"].as_str().unwrap();
+            assert!(warning.contains(missing), "{warning}");
+            let mut out = Vec::new();
+            let entries = told(true, || entries(&host.ledger()), entries_text, &mut out);
+            let key = || signing_key(&host.ledger());
+            let key = told(true, key, signing_key_text, &mut out);
+            assert_eq!((entries, key), (3, 3));
+            assert!(!folder.exists());
+        });
+    }
+
     /// A folder that cannot be looked in may hold a ledger.
     #[test]
     fn a_folder_that_cannot_be_looked_in_is_unreadable() {
