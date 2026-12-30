@@ -580,7 +580,7 @@ The target bound or defined under the name `github_release` SHALL answer that
 what runs an installation gives its credentials where that is the CI service
 `github-actions`, and for nothing else that runs one. Each other target of
 timber's SHALL answer no
-(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@6911c2c07610`).
 
 #### Scenario: A job and a host
 
@@ -603,7 +603,7 @@ The target bound under the name `github_release`, timber's own or a host's,
 SHALL be handed `TIMBER_GITHUB_TOKEN` for the `credential` of a table that
 names none, where `github-actions` runs the installation. A definition of
 the repository's own SHALL be handed its table as written
-(`a-github-release-target-runs-gh-with-a-token-read-at-use@c4eaa2fadd46`).
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@6911c2c07610`).
 
 #### Scenario: Timber's own in a job
 

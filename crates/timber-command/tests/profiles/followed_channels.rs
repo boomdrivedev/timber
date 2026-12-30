@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use timber_command::profiles::signer::workflow::Workflow;
-use timber_fakes::form::ran;
+use timber_fakes::form::ran_for;
 use timber_seams::{
     Address, Asker, Branch, BuildId, Cause, ChannelName, Check, Claim, ComponentName, Digest,
     Ecosystem, EcosystemName, Envelope, Moved, Origin, Outcome, OutputName, PolicyLanding,
@@ -256,7 +256,9 @@ impl Shop {
     /// revision `at`, signed as `forge` by its workflow on main.
     fn passed(&self, build: &BuildId, at: &Revision) -> Envelope {
         let forge = SignerId::new("forge");
-        let run = ran(at.as_str(), build.as_str(), &[("cli:test", Outcome::Pass)]);
+        let passed = [("cli:test", Outcome::Pass)];
+        let address = Address::parse(self.names);
+        let run = ran_for(address.as_ref(), at.as_str(), build.as_str(), &passed);
         self.job(&forge, SLUICE, (MAIN, at))
             .sign_statement(run, &forge)
             .unwrap()

@@ -185,6 +185,18 @@ pub trait Target {
     /// it applied, never a guess.
     fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest>;
 
+    /// The move that the deploy tool of `installation` last took, by the digest
+    /// of its signed payload, where the target can ask the tool; none where it
+    /// cannot or the tool took none. It says only how far back the proof of
+    /// the next version begins, and nothing is judged by it.
+    fn last_taken(
+        &self,
+        _installation: &Installation,
+        _given: &Given,
+    ) -> SeamResult<Option<Digest>> {
+        Ok(None)
+    }
+
     /// `installation` converged on `version`, which the reconciler has
     /// verified (a-reconciler-verifies-before-every-apply), or what
     /// stopped it.
@@ -325,7 +337,7 @@ mod tests {
     fn verified_proof_is_the_one_given() {
         let index = Digest::of(b"index");
         let indexes = BTreeMap::from([(index, Bytes(b"index".to_vec()))]);
-        let proof = Proof::new(indexes, vec![], vec![]);
+        let proof = Proof::new(indexes, Default::default(), vec![], vec![]);
         let with = verified().with_proof(Ok(proof.clone()));
         assert_eq!(with.proof(), Some(Ok(&proof)));
         round_trip(with);

@@ -694,7 +694,10 @@ pub(super) mod tests {
                 assert!(u.what.contains(Digest::of(&bytes).as_str()), "{u:?}");
                 assert_eq!(
                     u.said.as_deref(),
-                    Some("the statement's predicate is https://slsa.dev/provenance/v1, not a run")
+                    Some(
+                        "the statement's predicate is https://slsa.dev/provenance/v1, and a \
+                         run's must be https://in-toto.io/attestation/test-result/v0.1"
+                    )
                 );
             }
             answer => panic!("another statement answered {answer:?}"),
@@ -725,11 +728,11 @@ pub(super) mod tests {
         type Change = fn(&mut Vec<Value>);
         let cases: [(&str, Change); 5] = [
             (
-                "app:pack@linux-x64 has no outcome, and is not marked replayed",
+                "app:pack@linux-x64 has no outcome, and must be in passedTests or failedTests",
                 |s| s[0]["name"] = json!("app:pack@linux-x64"),
             ),
             (
-                "app:lint@linux-x64 has an outcome and is no check's subject",
+                "passedTests names app:lint@linux-x64, which is no check's subject",
                 |s| {
                     s.pop();
                 },

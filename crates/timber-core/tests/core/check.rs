@@ -2676,6 +2676,8 @@ fn the_build_record_over_two_artifacts_refuses_the_second_made_in_a_run_on_anoth
         branch: &world.main,
         revision: &revision,
         results: None,
+        vouched: &[],
+        counted: &[],
     };
     let Err(SeamError::Refused(not)) = check::build_record(
         &world.fakes.seams().signers,
@@ -2766,6 +2768,8 @@ impl Executors {
             branch: &Branch::new("main"),
             revision: &Revision::new(BUILT),
             results,
+            vouched: &[],
+            counted: &[],
         };
         why(check::build_record(
             &bound,
@@ -4807,6 +4811,8 @@ fn names_head_a_version_with_no_address_moves_no_channel_until_published_again()
         .any(|c| c.op == SignerOp::Sign);
     assert!(!signed, "a refused move was signed");
 
+    // Its checks run again too, since their results had no address either.
+    world.tasks_passed(&["lib-pack", "lib-docs"]);
     world.publish_one(&world.ask_for("lib")).unwrap();
     goes_on_to_the_claims(&world);
     let asked = person_asks(&world);

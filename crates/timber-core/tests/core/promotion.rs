@@ -3220,6 +3220,37 @@ fn names_of_a_persons_move_are_in_its_statement_and_asked_at_its_record() {
     assert_eq!(head_of_stable(&world).1.names(), at_app());
 }
 
+/// A statement that a person signed before the repository had a new address is
+/// recorded no more after it: the move would be made now, and names the
+/// address before.
+#[test]
+fn names_of_a_statement_signed_before_a_new_address_are_refused() {
+    let Two { world, .. } = two();
+    let answer = timber_core::promote(
+        &world.fakes.seams(),
+        &world.history(),
+        &ask(To::Version(Version::new("0.2.0"))),
+    )
+    .unwrap();
+    let signed = world::signed_move(&answer, world::CHUCK);
+    let roots = ["app", "site"].map(|name| timber_seams::RepositoryName {
+        owner: "acme".into(),
+        name: name.into(),
+    });
+    world.fakes.drive_store.across(&roots);
+    world.is_at(Some(world::SITE));
+    let not = record(&world, &signed);
+    let words = not.as_ref().unwrap_err().to_string();
+    let refused = world::misnamed(not);
+    let why = timber_seams::Misnamed::Repository {
+        named: timber_seams::Address::parse(world::APP).unwrap(),
+        read_for: world::SITE.into(),
+    };
+    assert_eq!(refused.why, why);
+    assert!(words.contains("ask for the statement again"), "{words}");
+    assert_eq!(appended(&world), 0, "a refused move was appended");
+}
+
 /// A chain attached before the drive's store whose move names another project
 /// is not brought, and the move after it is refused.
 #[test]

@@ -77,14 +77,13 @@ impl Kind {
 
 pub use ports::unanswered;
 
-/// A port for a registry: below the ephemeral ranges every host hands a
-/// listener on port 0 from (32768 on Linux, 49152 on macOS), so no
+/// A port for a registry, of a range of its own ([`ports::REGISTRIES`]), so no
 /// listener of a test takes it before the registry binds it.
 fn server_port() -> u16 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed) + u64::from(std::process::id()) * 131;
-        let port = 30000 + (n % 2700) as u16;
+        let port = ports::nth(&ports::REGISTRIES, n);
         if TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }

@@ -1,7 +1,7 @@
 {
   "error": {
     "kind": "refused",
-    "message": "the policy (policy records) refused: sha256:b13ee6d648727b346a0e12b4b06f699ad9d6f3552cab58868f9cbb38d6e187cb names sha256:0b8d1351979b5044c2bbb392edf78261542c78bf3d7ed1519ef1a96d112a560f as the one before it, which is not given",
+    "message": "the policy (policy records) refused: sha256:e862e7a7af28f468d494a6f3ef3204ec19e478e64f531d93a26011799f5b8abc names sha256:6104d5790d7ba3a3ddc283e0cfd0cb1b1db55d4c9d00dce83d0008321e4f0f25 as the one before it, which is not given",
     "next": [],
     "source": {
       "seam": "policy",
@@ -9,8 +9,8 @@
     },
     "why": {
       "no_predecessor": {
-        "of": "sha256:b13ee6d648727b346a0e12b4b06f699ad9d6f3552cab58868f9cbb38d6e187cb",
-        "missing": "sha256:0b8d1351979b5044c2bbb392edf78261542c78bf3d7ed1519ef1a96d112a560f"
+        "of": "sha256:e862e7a7af28f468d494a6f3ef3204ec19e478e64f531d93a26011799f5b8abc",
+        "missing": "sha256:6104d5790d7ba3a3ddc283e0cfd0cb1b1db55d4c9d00dce83d0008321e4f0f25"
       }
     },
     "said": null

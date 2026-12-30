@@ -767,7 +767,7 @@ pub fn is_over(
     revision: &Revision,
     over: &SignedOver,
 ) -> SeamResult<bool> {
-    let Some(claim) = Claim::from_envelope(envelope) else {
+    let Some(claim) = Claim::on(envelope, &over.policy) else {
         return Ok(false);
     };
     let is_over = claim.kind == ClaimKind::PolicyChange

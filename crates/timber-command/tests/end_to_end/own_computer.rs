@@ -21,7 +21,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use scratch::{git_command, moon_workspace, policy_file, ssh_keygen, Scratch, Task};
+use scratch::{
+    git_command, moon_workspace, policy_file, reached_by_ssh, ssh_keygen, Scratch, Task,
+};
 use serde_json::Value;
 
 /// The computer that the policy lists by its host key.
@@ -74,9 +76,7 @@ impl Host {
         let repo = &scratch.repo;
         // A bare repository on a computer, reached by SSH, and no forge.
         let address = "studio:sites/shop.git";
-        repo.git(&["remote", "set-url", "origin", address]);
-        let instead = format!("url.{}.insteadOf", scratch.remote.display());
-        repo.git(&["config", &instead, address]);
+        reached_by_ssh(&repo.path, &scratch.remote, address, "studio");
         repo.git(&["config", "branch.main.remote", "origin"]);
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
 

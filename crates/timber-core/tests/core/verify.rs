@@ -1305,6 +1305,7 @@ fn told_as_a_result_what_the_landing_answers() {
         signers: &seams.signers,
         entries: &SignerEntries::at_head(seams.policy.as_ref(), &world.head, &world.head).unwrap(),
         policy: seams.policy.as_ref(),
+        repository: &timber_core::names::own(&seams),
         required: &required,
         read_at: &world.head,
         revision: &world.head,

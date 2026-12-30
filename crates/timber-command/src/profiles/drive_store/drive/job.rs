@@ -769,7 +769,7 @@ mod tests {
         let timbers = job(&settings).unwrap();
         assert_eq!(timbers.identity_token(), Ok("id-1".to_string()));
         let mut staging = settings.to_vec();
-        staging.push((TIMBER_CLOUD, "https://timber.codecorral.dev"));
+        staging.push((TIMBER_CLOUD, "https://timber.example.com"));
         let staging = job(&staging).unwrap();
         assert_eq!(staging.identity_token(), Ok("id-2".to_string()));
 
@@ -782,7 +782,7 @@ mod tests {
             audiences,
             [
                 Some("https://app.timber.dev".to_string()),
-                Some("https://timber.codecorral.dev".to_string())
+                Some("https://timber.example.com".to_string())
             ]
         );
         let asked = endpoint.asked_at("/token");

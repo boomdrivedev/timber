@@ -4014,13 +4014,12 @@ pub(super) fn signed_file(host: &Host, payload: &str, principal: &str) -> PathBu
             ),
         )
         .unwrap();
-    let body: String = armored.lines().filter(|l| !l.starts_with("--")).collect();
     let signed = json!({
         "payloadType": timber_seams::IN_TOTO,
         "payload": STANDARD.encode(payload),
         "signatures": [{
             "keyid": timber_core::domain::fingerprint(&key.line()),
-            "sig": body,
+            "sig": STANDARD.encode(armored),
         }],
     });
     let path = host.root().join("yes.json");

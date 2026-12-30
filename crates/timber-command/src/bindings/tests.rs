@@ -20,6 +20,7 @@ use crate::profiles::drive_store::drive::open;
 use crate::profiles::drive_store::drive::protocol::{Answer, Ask, Asked, PROTOCOL};
 use crate::profiles::drive_store::drive::stand_in::{self as serving, Does};
 use crate::profiles::landing::checkout;
+use crate::profiles::repository_address::tests::ssh_with;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
 use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
@@ -3812,18 +3813,11 @@ fn names_a_detached_checkout_by_its_one_remote() {
 }
 
 #[test]
-fn names_the_remote_that_the_landing_names_as_git_has_it_written() {
+fn names_the_remote_that_the_landing_names() {
     let host = Host::new();
     let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
     let git = git2::Repository::open(&repo).unwrap();
     git.remote("fork", "https://ci:s3cret@github.com/ann/shop.git")
-        .unwrap();
-    git.config()
-        .unwrap()
-        .set_str(
-            "url.https://mirror.example/.insteadOf",
-            "https://github.com/",
-        )
         .unwrap();
     assert_eq!(
         address_of(&host, &repo, For::Status),
@@ -3834,6 +3828,78 @@ fn names_the_remote_that_the_landing_names_as_git_has_it_written() {
         address_of(&host, &repo, For::Status),
         Ok(Some("https://github.com/ann/shop".into()))
     );
+}
+
+/// Where git goes to another repository than the remote's address names, no
+/// address is signed or counted, and the answer names both and the setting.
+#[test]
+fn names_nothing_where_git_goes_to_another_repository() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("https://github.com/acme/shop.git")));
+    profiles::store::layout::Layout::create(host.given_layout()).unwrap();
+    let git = git2::Repository::open(&repo).unwrap();
+    let rule = "url.https://mirror.example/.insteadOf";
+    let mut config = git.config().unwrap();
+    config.set_str(rule, "https://github.com/").unwrap();
+    for command in [For::Publish, For::Promote, For::Status, For::Apply] {
+        let not = address_of(&host, &repo, command).unwrap_err();
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        for part in [
+            "https://github.com/acme/shop",
+            "https://mirror.example/acme/shop",
+            "`url.https://mirror.example/.insteadOf = https://github.com/`",
+        ] {
+            assert!(not.to_string().contains(part), "{part} is not in: {not}");
+        }
+    }
+}
+
+/// A remote whose host is a name of the computer's SSH settings is at the host
+/// that ssh says, which is asked once and only where the address is; where ssh
+/// is not there, the address is unreadable with the name.
+#[test]
+fn names_an_ssh_remote_by_the_host_that_ssh_says() {
+    let host = Host::new();
+    let (repo, _) = committed(&host, Some(Path::new("git@gh-work:acme/shop")));
+    {
+        let ssh = ssh_with(&[("gh-work", "github.com", 22)]);
+        let binding = host.bind(&repo, For::Status).unwrap();
+        assert!(ssh.calls().is_empty(), "ssh is asked before the address is");
+        for _ in 0..2 {
+            let address = binding.seams.roots.address().unwrap().unwrap();
+            assert_eq!(address.as_str(), "https://github.com/acme/shop");
+        }
+        assert_eq!(ssh.calls().len(), 1);
+    }
+    let _ssh = StandIn::missing("ssh");
+    let not = address_of(&host, &repo, For::Status).unwrap_err();
+    assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+    assert!(not.to_string().contains("`gh-work`"), "{not}");
+}
+
+/// A computer whose git turns the forge's SSH addresses into HTTPS ones has
+/// the same repository at each.
+#[test]
+fn names_the_same_address_where_git_turns_ssh_into_https() {
+    for remote in [
+        "git@github.com:acme/shop.git",
+        "ssh://git@github.com/acme/shop.git",
+    ] {
+        let host = Host::new();
+        let (repo, _) = committed(&host, Some(Path::new(remote)));
+        let git = git2::Repository::open(&repo).unwrap();
+        let mut config = git.config().unwrap();
+        for prefix in ["git@github.com:", "ssh://git@github.com/"] {
+            let rule = "url.https://github.com/.insteadOf";
+            config.set_multivar(rule, "^$", prefix).unwrap();
+        }
+        let _ssh = ssh_with(&[]);
+        assert_eq!(
+            address_of(&host, &repo, For::Publish),
+            Ok(Some("https://github.com/acme/shop".into())),
+            "{remote}"
+        );
+    }
 }
 
 #[test]
