@@ -13,6 +13,14 @@
 //! here reads what the policy binds a publish to, and nothing starts it but
 //! its caller (the-core-starts-nothing-after-an-offer-or-a-landing).
 //!
+//! Each move is judged by the policy of that newest landing, whatever the
+//! checkout's own branch holds: a checkout that is behind it would else move a
+//! channel by a policy that was tightened since
+//! (the-policy-is-read-from-a-landed-revision). Where the landing answers as
+//! last fetched, or answers a landing that lacks what the checkout's branch
+//! landed, which landing is the newest is not known, and nothing is published
+//! or moved.
+//!
 //! A clock starts it again at a commit that it published already. The publish
 //! then ends where the first did, and a channel whose move failed is moved. A
 //! channel that held the version and was moved from it since is left where it
@@ -22,15 +30,16 @@ use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
     Act, Branch, ChannelId, ComponentName, Landing, Mark, Revision, Seam, SeamError, SeamResult,
-    Seams, SignerId, Source, Version,
+    Seams, SignerId, Source, Version, Why,
 };
 
+use crate::after::follow_at;
 use crate::cause::Visibility;
 use crate::follow::follow_once;
 use crate::named::from_the_source;
 use crate::{
-    answer_json, declared, follow, publish, recorded, After, Ask, FollowAsk, FollowPublish,
-    Follows, History, Landed, Publish, PublishFollowed, Published, Refusing, BOUND,
+    answer_json, declared, publish, recorded, After, Ask, FollowAsk, FollowPublish, Follows,
+    History, Landed, Publish, PublishFollowed, Published, Refusing, BOUND,
 };
 
 /// What a publish of a branch is asked: what [`Ask`] holds, but the revision,
@@ -71,8 +80,10 @@ impl ReleaseAsk {
 pub enum Acting<'a> {
     Publish(&'a Revision),
     /// The policy's move of a component's channels, to a version, or on the
-    /// reports and the requirements.
+    /// reports and the requirements, under the policy at `policy_at`, the
+    /// branch's newest landing.
     Move {
+        policy_at: &'a Revision,
         component: Option<&'a ComponentName>,
         version: Option<&'a Version>,
     },
@@ -146,13 +157,24 @@ impl Serialize for Released {
     }
 }
 
+/// What follows from a landing that answers as last fetched.
+const NEWER_MAY_HAVE_LANDED: &str =
+    ": a newer one may have landed, whose policy is not known here, \
+     so nothing is published or moved until the landing's remote answers";
+
 /// The commit that `branch`'s newest landing landed; absent, naming the
 /// branch, where the landing has none, and unreadable in the landing's words
 /// where it answers as last fetched, since a newer one may have landed.
 fn newest(landing: &dyn Landing, branch: &Branch) -> SeamResult<Revision> {
     let answer = landing.newest()?;
     let what = || format!("the newest landing of {branch}");
-    from_the_source(&answer.read, what)?;
+    from_the_source(&answer.read, what).map_err(|not| match not {
+        SeamError::Unreadable(mut unread) => {
+            unread.what.push_str(NEWER_MAY_HAVE_LANDED);
+            SeamError::Unreadable(unread)
+        }
+        other => other,
+    })?;
     answer
         .landings
         .into_iter()
@@ -163,8 +185,8 @@ fn newest(landing: &dyn Landing, branch: &Branch) -> SeamResult<Revision> {
 
 /// The newest landing of `ask`'s branch published, and then the policy's
 /// moves, as this module says. A refusal of the whole publish makes no move,
-/// and so does a head of the branch that has not landed, whose policy each
-/// move would read (the-policy-is-read-from-a-landed-revision). A component
+/// and so does a checkout whose head of the branch has not landed, or that the
+/// newest landing does not hold. A component
 /// that is refused stops the moves of its own version alone, and no move's
 /// answer stops the next.
 pub fn run(seams: &Seams, history: &History, ask: &ReleaseAsk, caller: &dyn Caller) -> Released {
@@ -184,28 +206,55 @@ pub fn run(seams: &Seams, history: &History, ask: &ReleaseAsk, caller: &dyn Call
     }
 }
 
-/// The branch's landed head and the publish of its newest landing.
+/// The branch's newest landing, whose policy each move is made by, and its
+/// publish. The checkout's own head of the branch is read before the landing is
+/// asked, so the newest landing holds each one that the checkout held then.
 fn published(
     seams: &Seams,
     history: &History,
     ask: &ReleaseAsk,
     caller: &dyn Caller,
 ) -> SeamResult<(Landed, Publish)> {
+    let head = history.head(&ask.branch);
     let revision = newest(seams.landing.as_ref(), &ask.branch)?;
-    let head = history.head(&ask.branch)?;
-    let landed = recorded(
-        seams,
-        Landed::check(seams.landing.as_ref(), &ask.branch, &head),
-        Refusing {
-            branch: Some(ask.branch.clone()),
-            revision: Some(head.clone()),
-            component: ask.component.clone(),
-            ..Refusing::of(Act::Publish, caller.now())
-        },
-    )?;
+    let head = head?;
+    let refusing = |revision: &Revision| Refusing {
+        branch: Some(ask.branch.clone()),
+        revision: Some(revision.clone()),
+        component: ask.component.clone(),
+        ..Refusing::of(Act::Publish, caller.now())
+    };
+    let check = |revision: &Revision| {
+        let landed = Landed::check(seams.landing.as_ref(), &ask.branch, revision);
+        recorded(seams, landed, refusing(revision))
+    };
+    let mut landed = check(&head)?;
+    if head != revision {
+        // The check brings a landing that the checkout does not hold yet.
+        landed = check(&revision)?;
+        if !history.reaches(&revision, &head)? {
+            let not = not_held(&ask.branch, &head, &revision);
+            return recorded(seams, Err(not), refusing(&head));
+        }
+    }
     caller.before(Acting::Publish(&revision))?;
     let publish = publish(seams, history, &ask.at(revision, caller.now()))?;
     Ok((landed, publish))
+}
+
+/// The refusal of a checkout whose `branch` landed `head`, which `newest`, the
+/// newest landing as the landing answers it, does not hold: which of the two
+/// policies is the newer is not known.
+fn not_held(branch: &Branch, head: &Revision, newest: &Revision) -> SeamError {
+    SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::Said,
+        Some(format!(
+            "the checkout's {branch} is at {head}, which {newest}, the newest landing of \
+             {branch}, does not hold, so which policy is the newest is not known: bring the \
+             checkout's {branch} to the landing's, and start the publish again"
+        )),
+    )
 }
 
 /// The policy's move on each version that `publish` answered, and then on the
@@ -236,6 +285,7 @@ fn moves(
             continue;
         };
         let acting = Acting::Move {
+            policy_at: landed.revision(),
             component: Some(component),
             version: Some(&version),
         };
@@ -250,6 +300,7 @@ fn moves(
                     signer: ask.signer.clone(),
                     at: caller.now(),
                 },
+                landed.revision(),
             )
         });
         follow_all.push(Follow {
@@ -271,11 +322,12 @@ fn moves(
     };
     follow_all.extend(components.into_iter().map(|component| {
         let acting = Acting::Move {
+            policy_at: landed.revision(),
             component: component.as_ref(),
             version: None,
         };
         let answer = caller.before(acting).and_then(|()| {
-            follow(
+            follow_at(
                 seams,
                 history,
                 &FollowAsk {
@@ -284,6 +336,7 @@ fn moves(
                     signer: ask.signer.clone(),
                     at: caller.now(),
                 },
+                Ok(landed.revision().clone()),
             )
         });
         Follow {

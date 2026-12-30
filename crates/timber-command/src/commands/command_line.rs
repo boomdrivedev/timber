@@ -133,6 +133,7 @@ impl Host {
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
             upstreams: Default::default(),
+            landing_reads_no_remote: false,
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
@@ -154,6 +155,13 @@ impl Host {
     ) -> (i32, String) {
         let mut binding = self.binding();
         binding.seams.drive_store = drive_store;
+        self.run_bound(binding, args)
+    }
+
+    /// [`Host::run`] with a landing bound to no remote.
+    pub(super) fn run_reading_no_remote(&self, args: &[&str]) -> (i32, String) {
+        let mut binding = self.binding();
+        binding.landing_reads_no_remote = true;
         self.run_bound(binding, args)
     }
 

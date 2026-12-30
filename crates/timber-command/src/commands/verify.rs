@@ -15,9 +15,10 @@
 //! the signer profiles are built verify-only under it, reaching no
 //! service. It exits by the worst of its stores.
 //!
-//! `timber verify --proof <file>`: the proof of a version that a deploy tool
-//! was handed, checked with the reader's own policy file, repository,
-//! component and channel, on any host ([`proof`]).
+//! `timber verify --proof <file>`: the proof of a version, which a deploy tool
+//! was handed or a GitHub release carries, checked with the reader's own
+//! policy file or signer, repository, component and channel, on any host
+//! ([`proof`]).
 
 pub mod proof;
 
@@ -74,14 +75,15 @@ pub struct VerifyArgs {
     #[arg(long, value_name = "FILE", requires = "export")]
     pub trust: Option<PathBuf>,
     /// The proof of a version to check in place of one in the store: the
-    /// file that TIMBER_PROOF names for a deploy tool. It is checked with
-    /// --policy-file, --policy channel:<name>, --repository, --component, and
-    /// --from or --first alone, each yours and never from whoever gave you the proof. No
+    /// timber-proof.json of a GitHub release, or the file that TIMBER_PROOF
+    /// names for a deploy tool. It is checked with --policy-file or --signer,
+    /// --policy channel:<name>, --repository, --component, and --from or
+    /// --first alone, each yours and never from whoever gave you the proof. No
     /// store, checkout, bindings file or service is read.
     #[arg(
         long,
         value_name = "FILE",
-        requires_all = ["policy_file", "repository", "component"],
+        requires_all = ["repository", "component"],
         conflicts_with = "version"
     )]
     pub proof: Option<PathBuf>,
@@ -89,6 +91,23 @@ pub struct VerifyArgs {
     /// names is read from the folder that it is in.
     #[arg(long, value_name = "FILE", requires = "proof")]
     pub policy_file: Option<PathBuf>,
+    /// The one signer that you trust, in place of --policy-file: a workflow's
+    /// identity with its branch, https://github.com/<owner>/<repository>/
+    /// .github/workflows/<file>@refs/heads/<branch>, or a file that holds a
+    /// public key, a P-256 key in PEM or an SSH key's .pub file. The project's
+    /// own page gives it, and there is no default. A key given so shows no
+    /// merge, so its answer is never yes; a policy file can take its word.
+    #[arg(
+        long,
+        value_name = "IDENTITY OR FILE",
+        requires = "proof",
+        conflicts_with = "policy_file"
+    )]
+    pub signer: Option<String>,
+    /// A file that you downloaded, compared with the version's file of its
+    /// name; as many times as you have files.
+    #[arg(long, value_name = "FILE", requires = "proof")]
+    pub file: Vec<PathBuf>,
     /// The address of the repository that the proof has to be of:
     /// https://<host>/<path>.
     #[arg(long, value_name = "ADDRESS", requires = "proof", value_parser = address)]
@@ -567,7 +586,7 @@ signing = "~/sigstore/signing_config.json"
 
     #[test]
     fn proof_asked_without_what_its_reader_gives_names_it() {
-        for lacks in ["--repository", "--component", "--policy-file"] {
+        for lacks in ["--repository", "--component"] {
             let args = [&["--proof", "none.json"], &without(lacks)[..]].concat();
             let said = parsed(&args).unwrap_err();
             assert!(said.contains(lacks), "{lacks}: {said}");
@@ -651,6 +670,8 @@ signing = "~/sigstore/signing_config.json"
         for alone in [
             ["--repository", "https://github.com/acme/shop"],
             ["--policy-file", "policy.toml"],
+            ["--signer", "host.pub"],
+            ["--file", "web.tar.gz"],
         ] {
             let said = parsed(&[&["1.2.0"], &alone[..]].concat()).unwrap_err();
             assert!(said.contains("--proof"), "{said}");
@@ -879,5 +900,175 @@ signer that the policy lists made it; no person's signature
         assert!(text.contains("roots/acme.json"), "{text}");
         fs::copy(cases().join("sigstore.json"), mine.join("roots/acme.json")).unwrap();
         assert_eq!(proved(dir.path(), &args).0, render::OK);
+    }
+    // Requirement: The reader's own files are held to the proof
+    // Requirement: A file that is not there is told apart from a wrong one
+
+    /// The case that a workflow signed, whose last move counts, checked with
+    /// the files `given`, each a name and its bytes, in a folder of their own.
+    fn downloaded(given: &[(&str, &str)], more: &[&str]) -> (i32, String) {
+        let dir = TempDir::new().unwrap();
+        for (name, bytes) in given {
+            fs::write(dir.path().join(name), bytes).unwrap();
+        }
+        let paths: Vec<PathBuf> = given
+            .iter()
+            .map(|(name, _)| dir.path().join(name))
+            .collect();
+        let mut args = more.to_vec();
+        for path in &paths {
+            args.extend(["--file", path.to_str().unwrap()]);
+        }
+        case("signed-by-a-workflow.json", &args)
+    }
+
+    /// The bytes of the version's one file.
+    const WEB: (&str, &str) = ("web.tar.gz", "file web.tar.gz 1.0.0");
+
+    #[test]
+    fn proof_file_that_is_the_versions_exits_0() {
+        let (code, text) = downloaded(&[WEB], &[]);
+        assert_eq!(code, render::OK, "{text}");
+        let line = "  your file web.tar.gz  matches the proof\n";
+        assert!(text.contains(line), "{text}");
+    }
+
+    /// The move counts, and the exit is no yes.
+    #[test]
+    fn proof_file_that_was_changed_exits_1_naming_both_digests() {
+        let (code, text) = downloaded(&[("web.tar.gz", "changed bytes")], &[]);
+        let changed = Digest::of(b"changed bytes");
+        let start =
+            "  starts at the channel's first move to 1.0.0, your first, compared with no move
+";
+        let given = format!(
+            "  your file web.tar.gz  refused: its SHA-256 is {}, and the proof gives \
+             949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140 for web.tar.gz\n",
+            changed.hex()
+        );
+        let rest = "  web.tar.gz  provenance by ci            counts
+  web.tar.gz  verdict shop:test by queue  counts
+  move to 1.0.0 by ci                     counts; landed by its run on main; no person's signature
+";
+        let last = last_of("signed-by-a-workflow.json", "2026-12-22");
+        assert_eq!(
+            (code, text),
+            (
+                render::REFUSED,
+                format!("{FIRST}{start}{FILE}{given}{rest}{last}")
+            )
+        );
+    }
+
+    #[test]
+    fn proof_file_beside_a_right_one_is_refused_alone_in_the_json() {
+        let extra = ("extra.tar.gz", "changed bytes");
+        let (code, text) = downloaded(&[WEB, extra], &["--json"]);
+        assert_eq!(code, render::REFUSED);
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let value = &json["value"];
+        assert_eq!(value["given"][0]["answer"], "matches");
+        assert_eq!(value["given"][1]["answer"], "refused");
+        let why = value["given"][1]["why"].as_str().unwrap();
+        assert_eq!(
+            why,
+            "the version has no file extra.tar.gz; it has web.tar.gz"
+        );
+        assert_eq!(value["last"]["answer"], "counts");
+        assert_eq!(value["holds"], false);
+    }
+
+    #[test]
+    fn proof_file_that_is_not_there_exits_4_naming_it_by_the_path_given() {
+        let missing = ["--file", "downloads/web.tar.gz"];
+        let (code, text) = case("signed-by-a-workflow.json", &missing);
+        assert_eq!(code, render::ABSENT);
+        assert!(text.contains("downloads/web.tar.gz"), "{text}");
+        assert!(!text.contains("refused"), "{text}");
+        // So does a proof that was not downloaded.
+        let (code, text) = case("timber-proof.json", &[]);
+        assert_eq!(code, render::ABSENT);
+        assert!(text.contains("timber-proof.json"), "{text}");
+    }
+
+    // Requirement: A reader can name one signer in place of a policy file
+
+    /// The proof `file` checked by a reader who names `signer` alone.
+    fn by_one(file: &str, signer: &str) -> (i32, String) {
+        let mut args = without("--policy-file");
+        args.extend(["--proof", file, "--signer", signer, "--first"]);
+        proved(&cases(), &args)
+    }
+
+    const MAIN: &str = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main";
+
+    #[test]
+    fn proof_signer_that_is_the_workflow_on_main_exits_0() {
+        let (code, text) = by_one("signed-by-a-workflow.json", MAIN);
+        assert_eq!(code, render::OK, "{text}");
+        assert!(text.contains("landed by its run on main"), "{text}");
+        let other = MAIN.replace("timber.yml", "other.yml");
+        assert_eq!(
+            by_one("signed-by-a-workflow.json", &other).0,
+            render::REFUSED
+        );
+    }
+
+    #[test]
+    fn proof_signer_that_is_a_key_leaves_the_landing_unchecked() {
+        for (file, signer) in [
+            ("signed-by-a-key-service.json", "acme-versions.pem"),
+            ("one-file.json", "host.pub"),
+        ] {
+            let (code, text) = by_one(file, signer);
+            assert_eq!(code, render::REFUSED, "{text}");
+            let not_checked = text
+                .lines()
+                .filter(|line| line.starts_with("  not checked"));
+            let not_checked: Vec<&str> = not_checked.collect();
+            assert_eq!(not_checked.len(), 1, "{text}");
+            assert!(not_checked[0].contains("a landing's results"), "{text}");
+        }
+        let (code, text) = by_one("one-file.json", "acme-versions.pem");
+        assert_eq!(code, render::REFUSED);
+        assert!(text.contains("refused"), "{text}");
+    }
+
+    #[test]
+    fn proof_signer_in_a_file_with_no_key_or_not_there_is_named_by_its_path() {
+        for (signer, exit) in [
+            ("cases.json", render::UNREADABLE),
+            ("none.pub", render::ABSENT),
+        ] {
+            let (code, text) = by_one("one-file.json", signer);
+            assert_eq!(code, exit, "{text}");
+            assert!(text.contains(signer), "{text}");
+        }
+    }
+
+    #[test]
+    fn proof_signer_beside_a_policy_file_is_refused() {
+        let args = [&["--proof", "none.json"], READER, &["--signer", MAIN]].concat();
+        let said = parsed(&args).unwrap_err();
+        assert!(said.contains("--policy-file"), "{said}");
+    }
+
+    /// Nothing is checked, and the words name who the records say signed them.
+    #[test]
+    fn proof_signer_and_policy_file_both_lacking_checks_nothing() {
+        let mut args = without("--policy-file");
+        args.extend(["--proof", "signed-by-a-workflow.json", "--first"]);
+        assert_eq!(proved(&cases(), &args), (render::ARGUMENTS, String::new()));
+        let proof = fs::read(cases().join("signed-by-a-workflow.json")).unwrap();
+        let said = proof::nobody_named(&serde_json::from_slice(&proof).unwrap());
+        assert!(said.starts_with("nothing was checked"), "{said}");
+        for what in [
+            &format!("provenance  by {MAIN}"),
+            &format!("move  by {MAIN}"),
+            "--signer",
+            "--policy-file",
+        ] {
+            assert!(said.contains(what), "{what}: {said}");
+        }
     }
 }

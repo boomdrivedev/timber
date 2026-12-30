@@ -7,3 +7,4 @@ runs = [["gh", "api", "repos/{{repository}}/releases/latest"]]
 [settings]
 files = { type = "outputs" }
 draft = { type = "boolean", default = false }
+proof = { type = "boolean", default = false }

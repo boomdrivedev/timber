@@ -123,7 +123,7 @@ to the given ones (118):
   `origin` answers every command unreadable, naming each remote and
   `[landing] remote`, the one line that picks one.
 - **The drive store**, which no table binds: timber's store for the
-  command's drive, `--drive`, else `TIMBER_DRIVE`, else `local`, in
+  command's drive (see [the drive](/guides/integrations/ledgers/#the-drive)), in
   `stores/timber_<drive>/` of timber's state folder,
   `~/.local/state/timber` or under `$XDG_STATE_HOME`, so a second
   checkout of the same repository on the drive reads the same chain with
@@ -1803,6 +1803,12 @@ failed the time before. A channel that a person moved back from a version
 stays where they put it. Where the branch can be read only as last fetched,
 or the policy can't be read, it publishes nothing and says why.
 
+Each move is made by the policy of the newest merged commit, also where the
+checkout's own branch is behind it, so a rule that you tightened counts at once.
+The command leaves the checkout's branch where it is. Where `[landing]` names no
+`remote` and git names one for the branch, a newer merge there can't be seen, so
+the command is refused and names the line to write.
+
 **A launch's parameters.** What launches a command for a drive may hand it its
 arguments in a file, one JSON object, in place of the command line:
 
@@ -2657,7 +2663,7 @@ job's own token, has one with its mark alone. The reviewers and
 the wait that a person sets there stay. A marked one that no installation
 of the policy needs is removed, and the keys at the provider are left.
 Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
-the drive of `--drive`.
+the command's drive: `--drive`, else the drive that keeps the repository.
 
 **A deploy that a host runs.** For any other `runs` but a CI service, run
 the command on the host that applies the installation. The sign-in and the

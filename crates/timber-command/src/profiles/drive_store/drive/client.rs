@@ -385,6 +385,12 @@ impl Client {
         self.way(false).map(drop)
     }
 
+    /// [`Client::reach`] by the way a write takes, so a synced store is
+    /// reached through the serving process, started where none answers.
+    pub fn reach_to_write(&self) -> SeamResult<()> {
+        self.way(true).map(drop)
+    }
+
     fn source(&self) -> Source {
         Source::new(
             Seam::DriveStore,

@@ -1058,6 +1058,8 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         let sha = |name: &str| Digest::of(format!("file {name} 1.0.0").as_bytes());
         json!({ "api.tar.gz": sha(api).hex(), "web.tar.gz": sha(web).hex() })
     };
+    // One download, by the name that it was saved under.
+    let download = |name: &str, bytes: &[u8]| json!({ name: Digest::of(bytes).hex() });
 
     // One text that two readers read as two, since a member stands in it twice.
     let as_text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).unwrap();
@@ -1087,6 +1089,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ("one-file", one.clone()),
         ("applied-again", proof(&second, back[1..2].to_vec())),
         ("going-back", proof(&first, back[1..].to_vec())),
+        ("a-release-after-going-back", proof(&first, back.clone())),
         (
             "an-old-file-after-going-back",
             proof(&second, back[..2].to_vec()),
@@ -1290,6 +1293,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             "case": name,
             "proof": format!("{file}.json"),
             "policy": "policy.toml",
+            "signer": null,
             "branch": "main",
             "sigstore": null,
             "from": from,
@@ -1315,6 +1319,10 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         case[member] = value;
         case
     };
+    // The reader gives one signer and no policy file.
+    let by_one = |case: Value, signer: &str| {
+        told(told(case, "policy", Value::Null), "signer", json!(signer))
+    };
     let service = ("policy", "key-service.toml");
     let person = ("policy", "a-person.toml");
     let counts = ("timber", "counts");
@@ -1338,6 +1346,16 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             ),
             told(
                 of_file("going-back", "going-back", Some(&to_second), None),
+                "not_checked",
+                json!(["person", "landing"]),
+            ),
+            told(
+                of_file(
+                    "a-release-after-going-back",
+                    "a-release-after-going-back",
+                    Some(&to_second),
+                    None,
+                ),
                 "not_checked",
                 json!(["person", "landing"]),
             ),
@@ -1534,6 +1552,57 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 ),
                 &[service],
             ),
+            by_one(
+                of_file("one-signer-by-a-key-in-pem", "signed-by-a-key-service", None, None),
+                "acme-versions.pem",
+            ),
+            by_one(
+                of_file("one-signer-by-an-ssh-key", "one-file", None, None),
+                "host.pub",
+            ),
+            by_one(
+                of_file(
+                    "one-signer-who-signed-nothing",
+                    "one-file",
+                    None,
+                    Some("host signed the build record and the move, and the reader names another key"),
+                ),
+                "acme-versions.pem",
+            ),
+            told(
+                but(
+                    of_file("a-download", "signed-by-a-key-service", None, None),
+                    &[service, counts],
+                ),
+                "files",
+                download("web.tar.gz", b"file web.tar.gz 1.0.0"),
+            ),
+            told(
+                but(
+                    of_file(
+                        "a-changed-download",
+                        "signed-by-a-key-service",
+                        None,
+                        Some("nothing is wrong in the proof, and the file web.tar.gz has other bytes"),
+                    ),
+                    &[service, counts],
+                ),
+                "files",
+                download("web.tar.gz", b"changed bytes"),
+            ),
+            told(
+                but(
+                    of_file(
+                        "a-download-that-the-version-lacks",
+                        "signed-by-a-key-service",
+                        None,
+                        Some("nothing is wrong in the proof, and the version has no file extra.tar.gz"),
+                    ),
+                    &[service, counts],
+                ),
+                "files",
+                download("extra.tar.gz", b"changed bytes"),
+            ),
             but(right("a-key-service-and-a-computer"), &[service, counts]),
             but(
                 of_file("signed-by-a-computer", "one-file", None, None),
@@ -1613,6 +1682,13 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 &[service, counts],
             ),
             but(right("signed-by-a-workflow"), &[sigstore, counts]),
+            by_one(
+                but(
+                    of_file("one-signer-by-a-workflow", "signed-by-a-workflow", None, None),
+                    &[sigstore, counts],
+                ),
+                "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main",
+            ),
             but(
                 of_file(
                     "a-run-on-another-branch",
@@ -1668,6 +1744,10 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ("cases/acme-versions.pem", VERSIONS.pem()),
         ("cases/acme-versions-before.pem", VERSIONS_BEFORE.pem()),
         ("cases/acme-checks.pem", CHECKS.pem()),
+        (
+            "cases/host.pub",
+            format!("{}\n", HOST.public()).into_bytes(),
+        ),
         (
             "cases/a-member-twice-in-the-file.json",
             in_the_file.into_bytes(),

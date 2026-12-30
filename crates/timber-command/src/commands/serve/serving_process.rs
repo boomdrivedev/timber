@@ -188,6 +188,7 @@ impl World {
             signer: None,
             trust: vec![],
             upstreams: Default::default(),
+            landing_reads_no_remote: false,
             shared: std::sync::Arc::new(FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }

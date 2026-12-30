@@ -21,7 +21,10 @@
 //! published, and then each move that the policy makes, by
 //! [`release::run`], each an act of its own
 //! (a-publish-names-what-runs-it-as-an-apply-does). Its answer holds the
-//! publish's and each move's, and its exit is the worst of them. With a
+//! publish's and each move's, and its exit is the worst of them. The moves are
+//! made by the policy of that newest commit, also in a checkout whose own
+//! branch is behind it; a landing that reads no remote can't say what landed on
+//! the branch's, so there it is refused ([`knows_the_newest`]). With a
 //! revision or none, it is refused where the policy binds the publish to a
 //! build in AWS ([`in_aws`]).
 //!
@@ -60,7 +63,8 @@ use timber_core::{
     Published, Said, Unsaid, LOCAL,
 };
 use timber_seams::{
-    printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId, Source,
+    printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId, Source, Why,
+    BOUND,
 };
 
 use crate::commands::asked::{self, Moves};
@@ -81,7 +85,8 @@ pub struct PublishArgs {
     #[arg(long)]
     pub component: Option<String>,
     /// The drive whose store this command reads and records in; by
-    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    /// default the drive `TIMBER_DRIVE` names, else the one that keeps
+    /// this repository, else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
     /// Read the arguments from this file, one JSON object with the keys
@@ -277,10 +282,15 @@ impl Caller for Over<'_> {
             Acting::Publish(revision) => {
                 asked::publish(binding, history, branch, revision, self.component.as_ref())
             }
-            Acting::Move { component, version } => {
+            Acting::Move {
+                policy_at,
+                component,
+                version,
+            } => {
                 let moves = Moves {
                     component,
                     version,
+                    policy_at: Some(policy_at),
                     ..Moves::default()
                 };
                 asked::moves(binding, history, branch, moves)
@@ -289,10 +299,36 @@ impl Caller for Over<'_> {
     }
 }
 
+/// Refused where the landing reads the checkout's own branches alone and git
+/// names a remote for `branch`: a newer landing, with a tighter policy, may be
+/// there, and nothing here would say so. A branch with no remote is the whole
+/// of its history ([`History::remote`]).
+fn knows_the_newest(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<()> {
+    if !binding.landing_reads_no_remote {
+        return Ok(());
+    }
+    let Some(remote) = history.remote(branch)? else {
+        return Ok(());
+    };
+    Err(SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::Said,
+        Some(format!(
+            "[landing] names no remote, so it answers the newest landing of {branch} from this \
+             checkout alone, and a newer one at {remote}, with another policy, can't be known: \
+             add remote = \"{remote}\" to the profile that [landing] names in the bindings \
+             file, and start the publish again"
+        )),
+    ))
+}
+
 /// The publish of the branch's newest merged commit, and then the policy's
 /// moves.
 fn release_of(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> Released {
-    let asked = Over::of(args, binding, at).and_then(|over| Ok((over, fresh_mark()?)));
+    let asked = Over::of(args, binding, at).and_then(|over| {
+        knows_the_newest(over.binding, &over.history, &over.branch)?;
+        Ok((over, fresh_mark()?))
+    });
     let (over, fresh_mark) = match asked {
         Ok(asked) => asked,
         Err(not) => {
@@ -1405,6 +1441,35 @@ mod tests {
             assert!(printed.contains(words), "{printed}");
         }
         nothing_recorded(&host.fakes.drive_store);
+    }
+
+    // Requirement: A publish that can't know the newest landing moves nothing
+
+    /// A landing bound to no remote can't see what landed at the branch's: a
+    /// publish of the branch is refused naming the remote and the line to
+    /// write, and a revision named is published, since that moves nothing.
+    #[test]
+    fn branch_of_a_remote_that_the_landing_does_not_read_is_refused_and_moves_nothing() {
+        let host = following(&[]);
+        let (code, printed) = host.run_reading_no_remote(&["publish"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for words in ["[landing]", "a newer one at origin", "remote = \"origin\""] {
+            assert!(printed.contains(words), "{words} is not in {printed}");
+        }
+        nothing_recorded(&host.fakes.drive_store);
+        let (code, printed) = host.run_reading_no_remote(&["publish", "HEAD"]);
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    /// A branch with no remote is the whole of its history.
+    #[test]
+    fn branch_with_no_remote_is_published_where_the_landing_reads_none() {
+        let host = following(&[]);
+        let repo = git2::Repository::open(&host.repo).unwrap();
+        let mut config = repo.config().unwrap();
+        config.remove("branch.main.remote").unwrap();
+        let (code, printed) = host.run_reading_no_remote(&["publish"]);
+        assert_eq!(code, render::OK, "{printed}");
     }
 
     /// With a revision, the answer has the one form of a publish and no

@@ -79,7 +79,8 @@ impl MoonCacheRig {
             layout.put_bytes(&bytes).unwrap();
         }
         MoonCacheRig {
-            projection: MoonCache::new(&checkout, Box::new(layout)),
+            projection: MoonCache::new(&checkout, Box::new(layout))
+                .moon_home(dir.path().join("moon-home")),
             checkout,
             _dir: dir,
         }

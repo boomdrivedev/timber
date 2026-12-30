@@ -10,7 +10,8 @@
 //! second clone's moon made, copied where the bound repository's moon keeps
 //! its archives, with moon out of reach. An output that moon keeps by its
 //! digest alone is read from moon's own store, in each place where moon
-//! keeps it. Needs moon, so it is in the tools
+//! keeps it, and moon replays the archive that a push packs of it, whether
+//! or not it keeps outputs by digest. Needs moon, so it is in the tools
 //! layer.
 
 use crate::scratch;
@@ -20,12 +21,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use scratch::{moon_workspace, Repo, Scratch, Task};
+use scratch::{moon_exec_with, moon_hash, moon_workspace, Repo, Scratch, Task};
 use timber_command::profiles::build::moon::Moon;
+use timber_command::profiles::projection::moon_cache::MoonCache;
+use timber_command::profiles::store::layout::Layout;
 use timber_conformance::seams::build::{self, BuildRig, Made};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    Build, BuildTask, CacheEntry, Digest, OutputName, OutputTask, Revision, SeamError,
+    Build, BuildId, BuildTask, CacheEntry, Contents, Digest, Output, OutputName, OutputTask,
+    Projection, Revision, SeamError, Store,
 };
 
 /// A scratch repository, a second clone of it, and moon over each, run
@@ -324,5 +328,63 @@ fn an_output_that_moon_keeps_by_digest_is_reported() {
             "{place}"
         );
         assert!(!file.exists(), "{place}");
+    }
+}
+
+/// An archive packed from what moon keeps by digest replays in a fresh clone,
+/// with no run of the task, where moon keeps outputs by digest and where it
+/// keeps archives. The setting comes by moon's variable, since the workspace
+/// file is part of the task's hash.
+#[test]
+fn moon_replays_the_archive_packed_of_an_output_it_keeps_by_digest() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
+    let workspace = fs::read_to_string(repo.path.join(".moon/workspace.yml")).unwrap();
+    repo.write(
+        ".moon/workspace.yml",
+        &format!("{workspace}experiments:\n  casOutputsCache: true\n"),
+    );
+    repo.commit("feat: outputs kept by digest");
+    repo.push();
+    let build = BuildId::new(moon_hash(&repo.path, "web:build"));
+    let layout = Layout::create(scratch.path().join("layout")).unwrap();
+    let home = scratch.path().join("moon-home");
+    let cache = |repo: &Repo| MoonCache::new(&repo.path, Box::new(layout.clone())).moon_home(&home);
+    let output = Output {
+        name: OutputName::new("web:build"),
+        files: vec![],
+    };
+    let packed = cache(repo).pack(&output, &build, None).unwrap();
+    assert!(packed.same_again, "moon wrote an archive");
+    let digest = layout.put_bytes(&packed.bytes).unwrap().digest;
+    let entry = CacheEntry { build, digest };
+
+    for by_digest in ["true", "false"] {
+        let clone = scratch.clone_as(&format!("by-digest-{by_digest}"));
+        let entries = [entry.clone()];
+        cache(&clone)
+            .render(
+                Contents::CacheEntries(&entries),
+                clone.path.to_str().unwrap(),
+            )
+            .unwrap();
+        moon_exec_with(
+            &clone.path,
+            &["web:build"],
+            &[("MOON_EXPERIMENTS_CAS_OUTPUTS_CACHE", by_digest)],
+        );
+        let report = fs::read(clone.path.join(".moon/cache/runReport.json")).unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&report).unwrap();
+        let actions = report["actions"].as_array().unwrap();
+        let task = actions
+            .iter()
+            .find(|action| action["label"] == "RunTask(web:build)")
+            .unwrap();
+        assert_eq!(task["status"], "cached", "by digest: {by_digest}");
+        assert_eq!(
+            fs::read_to_string(clone.path.join("web/dist/site.txt")).unwrap(),
+            "web:build"
+        );
     }
 }

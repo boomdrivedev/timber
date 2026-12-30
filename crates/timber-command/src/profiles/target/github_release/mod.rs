@@ -10,8 +10,9 @@
 //! (timber-meets-each-system-through-an-adapter).
 //!
 //! An installation names it in its `target` table, which names the
-//! credential, the component's outputs the release carries and, for a
-//! GitHub Action's release, `draft = true`, and nothing else
+//! credential, the component's outputs the release carries, `proof = true`
+//! where the release carries the version's proof and, for a GitHub Action's
+//! release, `draft = true`, and nothing else
 //! (timber-keeps-no-credential):
 //!
 //! ```toml
@@ -42,8 +43,13 @@
 //! 2. The file of each output `files` names, read from the version's
 //!    files, and the digest of its bytes; and beside each its checksum
 //!    file, `<file>.sha256`, the line that `shasum -a 256` prints of those
-//!    bytes, written into a folder of the apply's own. Nothing has reached
-//!    GitHub yet.
+//!    bytes, written into a folder of the apply's own. For a table that sets
+//!    `proof = true`, last, the version's proof in the same folder,
+//!    [`PROOF`], with every move of the channel, so a reader who took any
+//!    earlier version finds the move that they took, and with the kinds of
+//!    record that the guide lists and no other. No report is among them, so
+//!    the report that an apply signs changes no byte of it. Nothing has
+//!    reached GitHub yet.
 //! 3. The tag the version was claimed under, read on GitHub and peeled
 //!    to its commit; the version refused where GitHub holds no such tag,
 //!    or holds it at another revision than the index's
@@ -54,13 +60,16 @@
 //!    text the notes.
 //! 6. Each named asset and each one's checksum file that the release holds
 //!    in no uploaded asset of its name with its bytes' digest uploaded, in
-//!    one run; none where every one is held, and none removed.
+//!    one run, and the proof as they are; none where every one is held, and
+//!    none removed. An immutable release takes no new file: its proof stays as
+//!    it is, and the apply says so. To a release that a person published from
+//!    a draft table's draft, nothing but the proof is uploaded.
 //! 7. For a table without `draft`, the release published last, not a
 //!    prerelease, marked latest, titled by its tag and its text the notes.
-//!    For a table that sets `draft = true`, the release titled by its tag
-//!    and its text the notes, and nothing more of it written: it stays a
-//!    draft for a maintainer to publish, or stays as the maintainer who
-//!    published it left it
+//!    For a table that sets `draft = true`, a draft titled by its tag and
+//!    its text the notes, and nothing more of it written: it stays a
+//!    draft for a maintainer to publish. One that a maintainer published
+//!    stays as they left it
 //!    (a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft).
 //! 8. For a table that sets `draft = true`, `v<major>` read on GitHub and,
 //!    where it names another object than the index's revision or none,
@@ -70,6 +79,10 @@
 //!    (a-name-moves-only-from-the-digest-it-is-expected-at). It is set
 //!    last, so an apply that stops before leaves it where it was, and
 //!    current reads no version whose release is unfinished.
+//!
+//! For a version that runs already, a table that sets `proof = true` has
+//! steps 1 to 4 for the proof alone, which is uploaded where the release
+//! lacks its bytes, and nothing else is written.
 //!
 //! No step makes, moves or deletes a version's tag. A draft table's apply
 //! makes or moves `v<major>` alone, and no other major's
@@ -113,14 +126,15 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use timber_core::stored;
 use timber_seams::{
-    Digest, Held, IndexMeta, Manifest, OutputName, RepositoryName, Revision, Running, SeamError,
-    SeamResult, Source, Verified, Why,
+    canonical, Digest, Held, IndexMeta, Manifest, OutputName, RepositoryName, Revision, Running,
+    SeamError, SeamResult, Source, Verified, Why,
 };
 
 use super::adapter::code::{Applied, Code, Declared, Handed, Role};
 use super::adapter::definition::{Kind, Typed};
-use super::adapter::table::Named;
-use gh::{Asset, At, Backend, Gh, Latest, HOST};
+use super::adapter::proof::published;
+use super::adapter::table::{Named, Table};
+use gh::{Asset, At, Backend, Gh, Latest, Release, HOST};
 
 /// The name of the code, and of timber's own definition that names it,
 /// which an installation's `target` table names.
@@ -152,7 +166,11 @@ pub const DECLARED: Declared = Declared {
             true,
         ),
     ],
-    settings: &[("files", Kind::Outputs), ("draft", Kind::Boolean)],
+    settings: &[
+        ("files", Kind::Outputs),
+        ("draft", Kind::Boolean),
+        ("proof", Kind::Boolean),
+    ],
     make: code,
 };
 
@@ -182,6 +200,10 @@ const UPLOADED: &str = "uploaded";
 
 /// What a checksum file's name has after the name of the file that it is of.
 const CHECKSUM: &str = ".sha256";
+
+/// The name of the asset that holds the version's proof
+/// (a-github-release-is-made-only-for-its-versions-tag).
+pub const PROOF: &str = "timber-proof.json";
 
 /// The name of the checksum file of the file `name`.
 fn checksum_name(name: &str) -> String {
@@ -252,6 +274,31 @@ impl Attachment {
         })
     }
 
+    /// The proof of `version` as everybody may read it ([`published`]), written
+    /// into `folder` as [`PROOF`]; unreadable naming the proof where it is not whole
+    /// or cannot be written. Its records carry their own signatures, so it has
+    /// no checksum file.
+    fn proof(source: &Source, folder: &Path, version: &Verified) -> SeamResult<Attachment> {
+        let bytes = canonical(&published(version, source)?);
+        let file = folder.join(PROOF);
+        fs::write(&file, &bytes).map_err(|e| {
+            SeamError::unreadable(
+                source,
+                format!(
+                    "the proof {PROOF} of version {} at {}",
+                    version.version(),
+                    file.display()
+                ),
+                Some(e.to_string()),
+            )
+        })?;
+        Ok(Attachment {
+            name: PROOF.to_string(),
+            digest: Digest::of(&bytes),
+            file,
+        })
+    }
+
     /// Whether the release holds this among `assets`, uploaded under its
     /// name with its bytes' digest.
     fn held(&self, assets: &[Asset]) -> bool {
@@ -264,10 +311,12 @@ impl Attachment {
 }
 
 /// What an installation's table gives the code: the outputs its release
-/// carries as its assets, and whether it is a GitHub Action's release.
+/// carries as its assets, whether it is a GitHub Action's release, and whether
+/// it carries the version's proof.
 struct Settings {
     files: Vec<OutputName>,
     draft: bool,
+    proof: bool,
 }
 
 impl GithubRelease {
@@ -285,47 +334,63 @@ impl GithubRelease {
         GithubRelease { backend }
     }
 
-    /// `files` and `draft` as the adapter read the table, of the kinds
+    /// `files`, `draft` and `proof` as the adapter read the table, of the kinds
     /// the code declares, which the one reader checked its definition
     /// against; unreadable where `files` names both an output and the name
     /// of its checksum file, since the release would hold two assets of one
-    /// name.
+    /// name, and where it names the proof's.
     fn settings(handed: &Handed<'_>) -> SeamResult<Settings> {
         let settings = &handed.table.settings;
-        match (settings.get("files"), settings.get("draft")) {
-            (Some(Typed::Outputs(files)), Some(Typed::Boolean(draft))) => {
+        let of = |key: &str| settings.get(key);
+        match (of("files"), of("draft"), of("proof")) {
+            (
+                Some(Typed::Outputs(files)),
+                Some(Typed::Boolean(draft)),
+                Some(Typed::Boolean(proof)),
+            ) => {
                 GithubRelease::unclashing(handed, files)?;
                 Ok(Settings {
                     files: files.clone(),
                     draft: *draft,
+                    proof: *proof,
                 })
             }
             _ => Err(SeamError::unreadable(
                 handed.source,
                 format!("the {PROFILE} table of {}", Named(handed.installation)),
                 Some(format!(
-                    "the {PROFILE} code reads files, a list of outputs, and draft, a boolean, \
-                     and the table gives no such two"
+                    "the {PROFILE} code reads files, a list of outputs, and draft and proof, \
+                     each a boolean, and the table gives no such three"
                 )),
             )),
         }
     }
 
     /// Unreadable naming `files` and both names where `files` names an
-    /// output and that output's name with [`CHECKSUM`] after it.
+    /// output and that output's name with [`CHECKSUM`] after it, and naming
+    /// `files` and [`PROOF`] where it names that.
     fn unclashing(handed: &Handed<'_>, files: &[OutputName]) -> SeamResult<()> {
+        let unreadable = |said: String| {
+            SeamError::unreadable(
+                handed.source,
+                format!("setting files of {}", Named(handed.installation)),
+                Some(said),
+            )
+        };
         for file in files {
+            if file.as_str() == PROOF {
+                return Err(unreadable(format!(
+                    "files names {PROOF}, the name of the version's proof on a release; give \
+                     that output another name, or take it out of files"
+                )));
+            }
             let checksum = checksum_name(file.as_str());
             if files.iter().any(|other| other.as_str() == checksum) {
-                return Err(SeamError::unreadable(
-                    handed.source,
-                    format!("setting files of {}", Named(handed.installation)),
-                    Some(format!(
-                        "files names both {file} and {checksum}, and timber attaches the \
-                         checksum file of {file} as {checksum}, so the release would hold two \
-                         assets of that name; take {checksum} out of files"
-                    )),
-                ));
+                return Err(unreadable(format!(
+                    "files names both {file} and {checksum}, and timber attaches the \
+                     checksum file of {file} as {checksum}, so the release would hold two \
+                     assets of that name; take {checksum} out of files"
+                )));
             }
         }
         Ok(())
@@ -577,17 +642,20 @@ impl GithubRelease {
         })
     }
 
-    /// The folder that an apply of `version` writes its checksum files into,
-    /// removed when it is dropped; unreadable naming them where it cannot be
-    /// made.
-    fn checksums_folder(handed: &Handed<'_>, version: &Verified) -> SeamResult<TempDir> {
+    /// The folder that an apply of `version` writes its checksum files and its
+    /// proof into, removed when it is dropped; unreadable naming them where it
+    /// cannot be made.
+    fn written_folder(handed: &Handed<'_>, version: &Verified) -> SeamResult<TempDir> {
         tempfile::Builder::new()
-            .prefix("timber-checksums-")
+            .prefix("timber-release-")
             .tempdir()
             .map_err(|e| {
                 SeamError::unreadable(
                     handed.source,
-                    format!("the checksum files of version {}", version.version()),
+                    format!(
+                        "the checksum files and the proof of version {}",
+                        version.version()
+                    ),
                     Some(e.to_string()),
                 )
             })
@@ -612,6 +680,28 @@ impl GithubRelease {
             return Ok(());
         }
         self.backend.upload(at, tag, &lacking)
+    }
+
+    /// What an apply says where `release`, `tag`'s, takes no new file and lacks
+    /// the bytes of `proof`: that its proof is an earlier one, or that it has
+    /// none. None where it takes the file or holds it. GitHub's digest tells no
+    /// older move from an older record, so the words name both.
+    fn unproven(
+        at: &At<'_>,
+        tag: &str,
+        release: &Release,
+        proof: Option<&Attachment>,
+    ) -> Option<String> {
+        let proof = proof.filter(|proof| release.immutable && !proof.held(&release.assets))?;
+        let named = format!("the release {tag} of {HOST}/{} is immutable", at.repository);
+        let holds = |asset: &Asset| asset.name == proof.name && asset.state == UPLOADED;
+        Some(match release.assets.iter().any(holds) {
+            true => format!(
+                "{named}, so it keeps the {PROOF} that it has: that proof ends before the \
+                 channel's last move, or lacks a newer record"
+            ),
+            false => format!("{named} and has no {PROOF}, so it carries no proof of the version"),
+        })
     }
 
     /// `v<major>`, the major version tag of `version`: `v` and its major
@@ -723,9 +813,10 @@ impl Code for GithubRelease {
 
     /// The version's release made or updated on its tag, a draft until its
     /// assets are attached, and published last, marked latest; for a draft
-    /// table, left a draft with its title and text written, and
-    /// `v<major>` set to the version's revision last.
-    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()> {
+    /// table, left a draft with its title and text written, or as the person
+    /// who published it left it, and `v<major>` set to the version's revision
+    /// last. It says where an immutable release lacks the version's proof.
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<Option<String>> {
         let version = applied.version;
         let settings = GithubRelease::settings(handed)?;
         let major = settings
@@ -735,30 +826,78 @@ impl Code for GithubRelease {
         let revision = GithubRelease::revision(handed, applied.index, version)?;
         // Not the folder of the version's files, where an output that the
         // table does not name may have a checksum file's name.
-        let checksums = GithubRelease::checksums_folder(handed, version)?;
+        let written = GithubRelease::written_folder(handed, version)?;
         let mut attachments = Vec::new();
         for output in &settings.files {
             // The adapter wrote each output's file under the output's name.
             let file = Attachment::read(handed.source, applied.files, output.as_str())?;
-            let checksum = file.checksum(handed.source, checksums.path())?;
+            let checksum = file.checksum(handed.source, written.path())?;
             attachments.extend([file, checksum]);
         }
+        let proof = settings
+            .proof
+            .then(|| Attachment::proof(handed.source, written.path(), version))
+            .transpose()?;
         let at = GithubRelease::at(handed);
         self.tagged(handed, version, &revision)?;
         let tag = version.tag();
-        let held = match self.backend.release(&at, tag)? {
-            Some(release) => release.assets,
+        let release = match self.backend.release(&at, tag)? {
+            Some(release) => release,
             None => {
                 self.backend.create(&at, tag)?;
-                Vec::new()
+                Release {
+                    draft: true,
+                    immutable: false,
+                    assets: Vec::new(),
+                }
             }
         };
-        self.attach(&at, tag, &held, &attachments)?;
+        let undone = GithubRelease::unproven(&at, tag, &release, proof.as_ref());
+        // A person listed this Action's release, so it stays as they left it
+        // (a-timber-action-release-is-listed-by-a-maintainers-publish-of-its-draft).
+        let listed = settings.draft && !release.draft;
+        if listed {
+            attachments.clear();
+        }
+        attachments.extend(proof.filter(|_| undone.is_none()));
+        self.attach(&at, tag, &release.assets, &attachments)?;
         let Some(major) = major else {
-            return self.backend.publish(&at, tag);
+            self.backend.publish(&at, tag)?;
+            return Ok(undone);
         };
-        self.backend.write(&at, tag)?;
-        self.set_major(&at, &major, &revision)
+        if !listed {
+            self.backend.write(&at, tag)?;
+        }
+        self.set_major(&at, &major, &revision)?;
+        Ok(undone)
+    }
+
+    /// Where the table sets `proof = true`.
+    fn keeps(&self, table: &Table) -> bool {
+        table.settings.get("proof") == Some(&Typed::Boolean(true))
+    }
+
+    /// The version's proof uploaded to the release of its tag where it lacks
+    /// these bytes, and nothing else of it written; it says where an immutable
+    /// release lacks them. A tag with no release has none to keep it in, which
+    /// report answers.
+    fn keep(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<Option<String>> {
+        let version = applied.version;
+        GithubRelease::settings(handed)?;
+        let revision = GithubRelease::revision(handed, applied.index, version)?;
+        let written = GithubRelease::written_folder(handed, version)?;
+        let proof = Attachment::proof(handed.source, written.path(), version)?;
+        let at = GithubRelease::at(handed);
+        self.tagged(handed, version, &revision)?;
+        let tag = version.tag();
+        let Some(release) = self.backend.release(&at, tag)? else {
+            return Ok(None);
+        };
+        let undone = GithubRelease::unproven(&at, tag, &release, Some(&proof));
+        if undone.is_none() {
+            self.attach(&at, tag, &release.assets, &[proof])?;
+        }
+        Ok(undone)
     }
 }
 

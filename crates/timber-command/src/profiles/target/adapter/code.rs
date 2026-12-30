@@ -17,7 +17,8 @@
 //! repository is read and the operation is begun, its credentials read;
 //! an apply once the index is read, the checkout checked at its revision
 //! where the definition says so, and the version's files and notes
-//! written. desired and credentials stay the adapter's.
+//! written. Where the code keeps the version's moves beside it, the adapter
+//! hands it a version that runs already too. desired and credentials stay the adapter's.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -87,8 +88,22 @@ pub trait Code {
     /// converged.
     fn report(&self, handed: &Handed<'_>) -> SeamResult<Running>;
 
-    /// The verified version applied.
-    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()>;
+    /// The verified version applied, and one line in timber's words that says
+    /// what was not done, none where all was: the report that follows holds
+    /// it.
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<Option<String>>;
+
+    /// Whether an installation of `table` keeps its version's moves beside it.
+    fn keeps(&self, _table: &Table) -> bool {
+        false
+    }
+
+    /// The moves and the proof of the version, which runs already, kept beside
+    /// it, with no more of it written; and the line, as [`Code::apply`]
+    /// answers it. The version's notes are not written for it.
+    fn keep(&self, _handed: &Handed<'_>, _applied: &Applied<'_>) -> SeamResult<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// What the adapter hands its code for each operation: the installation's

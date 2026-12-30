@@ -1620,6 +1620,16 @@ impl Givens {
         Givens::read(GIVENS)
     }
 
+    /// One given, `channel`: auto, bound to no other and in every component. A
+    /// given channel is moved by each signer that may claim a promotion.
+    pub(crate) fn one(channel: &ChannelName) -> Givens {
+        let table = toml::Table::from_iter([("policy".to_string(), "auto".into())]);
+        Givens {
+            channels: toml::Table::from_iter([(channel.to_string(), table.into())]),
+            expire_after: None,
+        }
+    }
+
     /// `text` read as the givens' fragment: only channels' tables,
     /// `[channels.<name>]`, each naming only the keys a given's table
     /// names, `held` among them, and `[cache]` as the file writes it

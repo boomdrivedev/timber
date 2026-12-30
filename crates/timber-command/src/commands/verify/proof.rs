@@ -1,34 +1,40 @@
-//! `timber verify --proof <file>`: a version's proof checked with the
-//! reader's own policy file and nothing of the host's: no bindings file,
+//! `timber verify --proof <file>`: a version's proof, and the files that its
+//! reader downloaded, checked with the reader's own policy file or the one
+//! signer that they name, and nothing of the host's: no bindings file,
 //! store, checkout, landing or service
 //! (a-bundle-is-verified-under-a-given-root-with-no-service).
 //!
-//! It exits 0 only where the last move counts, and it counts only where nothing
-//! that it needs or that the policy asks for is not checked, so a script that
-//! reads the exit alone takes no "not checked" for a yes.
+//! It exits 0 only where the last move counts and each file given matches, and
+//! the move counts only where nothing that it needs or that the policy asks for
+//! is not checked, so a script that reads the exit alone takes no "not checked"
+//! for a yes.
 
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use timber_seams::{
-    printable, Audience, Branch, ChannelName, ClaimKind, ComponentName, Proof, SeamError,
+    printable, Audience, Branch, ChannelName, ClaimKind, ComponentName, Digest, Proof, SeamError,
     SeamResult, SignerId, Source,
 };
 use timber_verify::profiles::signer::workflow::Root;
-use timber_verify::proof::{check, Anchors, Answer, Checked, ClaimTold, Given, LandingBy, Taken};
+use timber_verify::proof::{
+    check, named, Anchors, Answer, Checked, ClaimTold, Given, Had, LandingBy, Match, OneSigner,
+    Taken,
+};
 
 use super::VerifyArgs;
 use crate::{clock, render};
 
 /// The proof that `args` names checked, its files found from `at`, each
 /// workflow's signature told under Sigstore's trusted root `root`; the answer
-/// written to `out`. Answers the exit code: 0 where the last move counts, 1
-/// where the proof or that move is refused or that move is not checked, 2 where `--policy` names no channel or neither the move last taken
-/// nor `--first` is given, and then no file is read, 3
-/// where the proof or the policy file does not read, and 4 where either is
-/// absent.
+/// written to `out`. Answers the exit code: 0 where the last move counts and
+/// each file given matches, 1 where the proof, that move or such a file is
+/// refused or that move is not checked, 2 where `--policy` names no channel or
+/// neither the move last taken nor `--first` is given, and then no file is
+/// read, and where nobody to trust is named, 3 where the proof, the policy file,
+/// the signer's or a file given does not read, and 4 where one is absent.
 pub fn run(args: &VerifyArgs, at: &Path, root: &Root, out: &mut dyn Write) -> i32 {
     let (channel, last_taken) = match channel(args).and_then(|c| Ok((c, last_taken(args)?))) {
         Ok(given) => given,
@@ -39,16 +45,32 @@ pub fn run(args: &VerifyArgs, at: &Path, root: &Root, out: &mut dyn Write) -> i3
     };
     let taken = "clap takes each of these with a proof";
     let proof = at.join(args.proof.as_ref().expect(taken));
-    let policy = at.join(args.policy_file.as_ref().expect(taken));
-    let given = read_proof(&proof).and_then(|proof| Ok((proof, read_policy(&policy)?)));
-    let answer = given.and_then(|(proof, policy)| {
+    let component = ComponentName::new(args.component.as_ref().expect(taken));
+    let given = read_proof(&proof).and_then(|proof| {
+        let trusted = match (&args.policy_file, &args.signer) {
+            (Some(policy), _) => read_policy(&at.join(policy))?,
+            (None, Some(signer)) => one_signer(signer, at, &component, channel)?,
+            (None, None) => return Ok(Err(nobody_named(&proof))),
+        };
+        Ok(Ok((proof, trusted, had(&args.file, at)?)))
+    });
+    let given = match given {
+        Ok(Err(wrong)) => {
+            let _ = writeln!(io::stderr().lock(), "error: {wrong}");
+            return render::ARGUMENTS;
+        }
+        Ok(Ok(given)) => Ok(given),
+        Err(not) => Err(not),
+    };
+    let answer = given.and_then(|(proof, policy, files)| {
         let anchors = Anchors {
             policy: &policy,
             repository: args.repository.as_ref().expect(taken),
-            component: &ComponentName::new(args.component.as_ref().expect(taken)),
+            component: &component,
             channel,
             branch: &Branch::new(&args.branch),
             taken: last_taken,
+            files: &files,
         };
         let now = clock::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let now = i64::try_from(now.as_secs()).unwrap_or(i64::MAX);
@@ -87,6 +109,64 @@ pub(super) fn last_taken(args: &VerifyArgs) -> Result<Taken<'_>, &'static str> {
              take your first",
         ),
     }
+}
+
+/// The words of a check that names nobody to trust: who signed each kind of
+/// record of `proof`, by what the records say themselves, and the two ways to
+/// say whom to trust. timber has no default
+/// (what-a-proofs-reader-says-for-itself).
+pub(super) fn nobody_named(proof: &Proof) -> String {
+    let mut said = String::from(
+        "nothing was checked, since you name nobody whom you trust. The records say themselves \
+         that these signed them, and anybody can write that:\n",
+    );
+    for told in named(proof) {
+        let (record, by) = (printable(&told.record), printable(&told.by));
+        said += &format!("  {record}  by {by}\n");
+    }
+    said + "Learn from the project itself who signs its versions, and give that with --signer \
+            <a workflow's identity, or a public key's file>, or a policy file of your own with \
+            --policy-file"
+}
+
+/// The policy of a reader who trusts `signer` alone: a workflow by its
+/// identity, which is an address, or a key by its file, found from `at`.
+fn one_signer(
+    signer: &str,
+    at: &Path,
+    component: &ComponentName,
+    channel: &ChannelName,
+) -> SeamResult<Given> {
+    if signer.starts_with("https://") {
+        return Given::of_one(&OneSigner::Workflow(signer), component, channel);
+    }
+    let bytes = given_bytes(Path::new(signer), at, "signer's file")?;
+    let key = OneSigner::Key {
+        file: signer,
+        bytes: &bytes,
+    };
+    Given::of_one(&key, component, channel)
+}
+
+/// Each of `files`, found from `at`, by the last part of its path and the
+/// SHA-256 of its bytes.
+fn had(files: &[PathBuf], at: &Path) -> SeamResult<Vec<Had>> {
+    let had = |file: &PathBuf| {
+        let bytes = given_bytes(file, at, "file")?;
+        let name = file.file_name().unwrap_or(file.as_os_str());
+        Ok(Had {
+            name: name.to_string_lossy().into_owned(),
+            digest: Digest::of(&bytes),
+        })
+    };
+    files.iter().map(had).collect()
+}
+
+/// The bytes of `file`, found from `at`, whose answer names it by the path that
+/// the reader gave.
+fn given_bytes(file: &Path, at: &Path, what: &str) -> SeamResult<Vec<u8>> {
+    let what = format!("{what} {}", file.display());
+    bytes(&at.join(file), &what)
 }
 
 /// The bytes of `file`, a `what`; absent naming both where it is not there.
@@ -169,7 +249,7 @@ fn claim(told: &ClaimTold) -> [String; 3] {
 }
 
 /// The answer as text: a line for the index, for where the moves begin, for
-/// each file, each claim, each move and each thing not checked, and last the
+/// each file, for each that the reader gave, each claim, each move and each thing not checked, and last the
 /// last move's digest and its time, since no file shows a newer one.
 fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
     let checked = match answer {
@@ -202,6 +282,13 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
     for file in &checked.files {
         let name = printable(file.name.as_str());
         writeln!(out, "  file {name}  {}", file.digest)?;
+    }
+    for file in &checked.given {
+        let told = match &file.answer {
+            Match::Matches => "matches the proof".to_string(),
+            Match::Refused { why } => format!("refused: {}", printable(why)),
+        };
+        writeln!(out, "  your file {}  {told}", printable(&file.name))?;
     }
     if let Some(notes) = &checked.notes {
         writeln!(out, "  notes, no file to install, manifest {notes}")?;

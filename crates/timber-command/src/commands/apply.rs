@@ -65,7 +65,8 @@ pub struct ApplyArgs {
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by
-    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    /// default the drive `TIMBER_DRIVE` names, else the one that keeps
+    /// this repository, else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
     /// Read the arguments from this file, one JSON object with the keys
@@ -750,6 +751,7 @@ mod tests {
                 signer: Some(SignerId::new(HOST)),
                 trust: vec![],
                 upstreams: Default::default(),
+                landing_reads_no_remote: false,
                 shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
                 merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
             }

@@ -560,6 +560,11 @@ pub fn build_outputs(outputs: &[(&str, &str)]) -> String {
 /// checks, with none of the `MOON_*` variables of a moon task that may be
 /// running these tests; panics where moon left no run report.
 pub fn moon_exec(dir: &Path, targets: &[&str]) {
+    moon_exec_with(dir, targets, &[]);
+}
+
+/// [`moon_exec`] with each variable of `set` in moon's environment.
+pub fn moon_exec_with(dir: &Path, targets: &[&str], set: &[(&str, &str)]) {
     let mut command = Command::new(on_path("moon"));
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("MOON_") {
@@ -573,6 +578,7 @@ pub fn moon_exec(dir: &Path, targets: &[&str]) {
         .arg("exec")
         .args(targets)
         .args(["--on-failure", "continue"])
+        .envs(set.iter().copied())
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .output()

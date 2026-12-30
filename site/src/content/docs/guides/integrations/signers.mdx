@@ -897,9 +897,23 @@ is, says so once, and you revoke those keys again. A computer that has no such
 file yet says so once too, and goes on. You read it from the command that you
 ran, on the page that you opened, or from the tool that asked timber.
 
+timber refuses a ledger whose folder is gone too, as long as it still has
+`last-head.json`. So a key that you revoked doesn't come back when the folder
+goes: a check that asks the ledger for a key can't be read, and nothing moves.
+
+- **With a backup,** put `~/.local/share/timber/ledger/host/` back. Then revoke
+  again each key that you revoked since that backup was made.
+- **With no backup,** first take each key that you revoked out of your policy.
+  Without the old ledger, the policy alone says whether such a key counts. Then
+  begin a new ledger with `timber init --key <file>`. If this computer is to
+  have no ledger, move `last-head.json` away instead.
+
 If the ledger is gone, `timber init --key` makes no second one: it says which folder
-to put back. To begin anew, move that folder away first; nothing you signed
-before counts in a new ledger. A
+to put back. To begin anew, move that folder away first. `timber init --key`
+then begins a new ledger, and tells you once how many entries the old one had.
+Nothing you signed before counts in the new one, so each policy that pins the
+old domain has to pin the new one. To go back, put the old folder back in the
+place of the new one and move `last-head.json` away. A
 ledger that an earlier timber made in `~/.local/state/timber/stores/` is
 moved there, whole, the first time that timber reads it. The copy of an
 account's ledger, which the cloud can give back, lies in

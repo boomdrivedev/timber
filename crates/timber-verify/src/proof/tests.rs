@@ -38,6 +38,8 @@ struct Case {
     then: Option<fn() -> Box<dyn Signer>>,
     /// The files beside the policy.
     beside: BTreeMap<String, Vec<u8>>,
+    /// The files that the reader has.
+    had: Vec<Had>,
 }
 
 impl Case {
@@ -51,6 +53,7 @@ impl Case {
             from: None,
             then: None,
             beside: BTreeMap::new(),
+            had: Vec::new(),
         }
     }
 
@@ -94,15 +97,20 @@ impl Case {
         let policy = Given::read("policy.toml", text, &|path| {
             Ok(self.beside.get(path.trim_start_matches("./")).cloned())
         })?;
+        self.checks_by(proof, &policy)
+    }
+
+    fn checks_by(&self, proof: &Proof, policy: &Given) -> SeamResult<Checked> {
         let mut signers: Vec<Box<dyn Signer>> = vec![Box::new(self.world.signer.clone())];
         signers.extend(self.then.map(|then| then()));
         let anchors = Anchors {
-            policy: &policy,
+            policy,
             repository: &Address::parse(self.repository).unwrap(),
             component: &ComponentName::new(self.component),
             channel: &ChannelName::new(self.channel),
             branch: &Branch::new("main"),
             taken: self.from.as_ref().map_or(Taken::First, Taken::Move),
+            files: &self.had,
         };
         told_by(proof, &anchors, signers)
     }
@@ -1791,4 +1799,310 @@ fn claims_by_a_listing_that_has_ended_count_where_the_move_counted_them() {
     case.world.records.moves.clear();
     case.world.moves(&promotion, &one.revision, "main");
     assert!(case.checked(&one).unwrap().holds);
+}
+
+// Requirement: The reader's own files are held to the proof
+
+/// A file of the reader's named `name`, whose bytes are `bytes`.
+fn had(name: &str, bytes: &[u8]) -> Had {
+    Had {
+        name: name.into(),
+        digest: Digest::of(bytes),
+    }
+}
+
+/// A file of the version named `name`, whose bytes are `bytes`.
+fn of_the_version(name: &str, bytes: &[u8]) -> File {
+    File {
+        name: EcosystemName::new(name),
+        digest: Digest::of(bytes),
+    }
+}
+
+/// Why `file` is refused.
+fn unlike(file: &Compared) -> &str {
+    match &file.answer {
+        Match::Refused { why } => why,
+        Match::Matches => panic!("{} matches", file.name),
+    }
+}
+
+/// The version of `case` with the name of its one file.
+fn one_file(case: &Case, version: &Published) -> File {
+    let checked = case.checked(version).unwrap();
+    let [file] = &checked.files[..] else {
+        panic!("{:?}", checked.files)
+    };
+    file.clone()
+}
+
+#[test]
+fn given_file_with_the_right_bytes_matches_and_the_move_counts() {
+    let (mut case, [_, two], _) = Case::moved();
+    let File { name, digest } = one_file(&case, &two);
+    let name = name.to_string();
+    case.had = vec![Had { name, digest }];
+    let checked = case.checked(&two).unwrap();
+    assert!(checked.holds, "{checked:?}");
+    let json = serde_json::json!(checked);
+    assert_eq!(json["given"][0]["answer"], "matches");
+    assert_eq!(json["given"][0]["name"], case.had[0].name);
+}
+
+/// The bytes are the version's, and the version is one that nobody may take.
+#[test]
+fn given_file_matches_under_a_last_move_that_is_refused() {
+    let (mut case, [_, two], _) = Case::moved();
+    let File { name, digest } = one_file(&case, &two);
+    let name = name.to_string();
+    case.had = vec![Had { name, digest }];
+    case.policy = format!("{POLICY}{REVIEW}");
+    let checked = case.checked(&two).unwrap();
+    assert_eq!(checked.given[0].answer, Match::Matches);
+    refusal(&checked.last.answer);
+    assert!(!checked.holds);
+}
+
+#[test]
+fn given_file_with_other_bytes_is_refused_naming_both_digests_and_the_move_counts() {
+    let (mut case, [_, two], _) = Case::moved();
+    let file = one_file(&case, &two);
+    case.had = vec![had(file.name.as_str(), b"changed bytes")];
+    let checked = case.checked(&two).unwrap();
+    let why = unlike(&checked.given[0]);
+    assert!(why.contains(file.digest.hex()), "{why}");
+    assert!(why.contains(Digest::of(b"changed bytes").hex()), "{why}");
+    assert_eq!(checked.last.answer, Answer::Counts);
+    assert!(!checked.holds);
+}
+
+#[test]
+fn given_file_with_the_bytes_of_another_is_refused_naming_that_one() {
+    let files = [
+        of_the_version("shop-arm.tar.gz", b"arm"),
+        of_the_version("shop-intel.tar.gz", b"intel"),
+    ];
+    for name in ["shop-intel.tar.gz", "shop.tar.gz"] {
+        let told = Compared::with(&had(name, b"arm"), &files);
+        let why = unlike(&told);
+        let ends = "; its bytes are those of shop-arm.tar.gz";
+        assert!(why.ends_with(ends), "{why}");
+    }
+}
+
+#[test]
+fn given_file_that_the_version_lacks_is_refused_naming_those_that_it_has() {
+    let files = [of_the_version("a", b"a"), of_the_version("b", b"b")];
+    let told = Compared::with(&had("extra", b"extra"), &files);
+    assert_eq!(unlike(&told), "the version has no file extra; it has a, b");
+    let told = Compared::with(&had("extra", b"extra"), &[]);
+    assert_eq!(unlike(&told), "the version has no file");
+}
+
+#[test]
+fn given_file_that_is_wrong_beside_a_right_one_refuses_the_whole() {
+    let (mut case, [_, two], _) = Case::moved();
+    let File { name, digest } = one_file(&case, &two);
+    let name = name.to_string();
+    case.had = vec![Had { name, digest }, had("extra", b"extra")];
+    let checked = case.checked(&two).unwrap();
+    assert_eq!(checked.given[0].answer, Match::Matches);
+    unlike(&checked.given[1]);
+    assert!(!checked.holds);
+}
+
+#[test]
+fn given_file_is_named_nowhere_where_the_reader_gives_none() {
+    let (case, [_, two], _) = Case::moved();
+    let checked = case.checked(&two).unwrap();
+    assert!(checked.holds && checked.given.is_empty());
+    assert_eq!(serde_json::json!(checked).get("given"), None);
+}
+
+// Requirement: A reader can name one signer in place of a policy file
+
+const MAIN: &str = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main";
+
+/// `case`'s policy where the reader names `signer` alone.
+fn trusting(case: &Case, signer: &OneSigner<'_>) -> SeamResult<Given> {
+    let component = ComponentName::new(case.component);
+    Given::of_one(signer, &component, &ChannelName::new(case.channel))
+}
+
+/// The policy lists the workflow for build records and moves alone, and asks
+/// for a build record by it. `stable`, which timber gives every component bound
+/// to `beta`, is bound to none here, since the reader named one channel.
+#[test]
+fn one_signer_is_a_workflow_by_its_identity_for_any_channel() {
+    let mut case = Case::new();
+    for channel in ["beta", "stable", "production"] {
+        case.channel = channel;
+        let given = trusting(&case, &OneSigner::Workflow(MAIN)).unwrap();
+        let [listed] = &given.policy.signers()[..] else {
+            panic!("{:?}", given.policy.signers())
+        };
+        assert_eq!(listed.id.as_str(), ONE_SIGNER);
+        assert!(listed.verified_by.contains(MAIN), "{listed:?}");
+        let kinds = [ClaimKind::Provenance, ClaimKind::Promotion];
+        assert_eq!(listed.kinds, kinds);
+        assert!(given.policy.word().vouching.is_empty());
+        let branch = Branch::new("main");
+        let landed = Landed::recorded(&branch, &given.named);
+        let (name, component) = (ChannelName::new(channel), ComponentName::new("shop"));
+        let listed = landed::listed(&given.policy, &landed, &name, &component).unwrap();
+        assert_eq!(listed.promotes_from, None, "{channel}");
+        let required = given.policy.policy_for(&Audience::Channel(listed.channel));
+        let required = required.unwrap();
+        let [mover] = required.promoted_by() else {
+            panic!("{channel}: {:?}", required.promoted_by())
+        };
+        assert_eq!(mover.id.as_str(), ONE_SIGNER);
+    }
+}
+
+/// The signature is good, and a key names no branch, so the landing is the one
+/// thing not checked.
+#[test]
+fn one_signer_is_a_p256_key_in_a_file_whose_word_is_not_taken() {
+    let (case, one) = vouched(by_a_file(VOUCHES), 7);
+    let proof = case.proof(&one);
+    let named = |seed: u8| {
+        let bytes = pem(seed);
+        let signer = OneSigner::Key {
+            file: "keys/main.pem",
+            bytes: &bytes,
+        };
+        let given = trusting(&case, &signer).unwrap();
+        case.checks_by(&proof, &given).unwrap()
+    };
+    let checked = named(7);
+    unchecked(&checked.last.answer);
+    assert_eq!(kinds(&checked), [UnshownKind::Landing]);
+    assert_eq!(checked.last.signer, Some(SignerId::new(ONE_SIGNER)));
+    assert!(!checked.holds);
+    refusal(&named(8).last.answer);
+}
+
+#[test]
+fn one_signer_is_an_ssh_key_as_a_pub_file_has_it() {
+    let line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea \
+                host@srv\n";
+    let signer = OneSigner::Key {
+        file: "host.pub",
+        bytes: line.as_bytes(),
+    };
+    let given = trusting(&Case::new(), &signer).unwrap();
+    let listed = given.policy.signers();
+    assert_eq!(listed[0].verified_by, line.trim());
+}
+
+/// The words name the file and quote nothing of it.
+#[test]
+fn one_signer_in_a_file_that_holds_no_key_is_unreadable_naming_the_file() {
+    for bytes in [
+        &b"a private thing"[..],
+        b"",
+        b"\xff\xfe",
+        b"ssh-ed25519 notakey",
+    ] {
+        let signer = OneSigner::Key {
+            file: "keys/main.pem",
+            bytes,
+        };
+        let not = trusting(&Case::new(), &signer).err().unwrap();
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not}");
+        let not = not.to_string();
+        assert!(not.contains("keys/main.pem"), "{not}");
+        assert!(not.contains("it holds no public key"), "{not}");
+        assert!(
+            !not.contains("private thing") && !not.contains("notakey"),
+            "{not}"
+        );
+    }
+}
+
+// Requirement: With nobody to trust nothing is checked
+
+/// Each kind of record with the signer that it names, once, the moves last.
+#[test]
+fn one_signer_is_told_of_each_kind_of_record_where_nobody_was_named() {
+    let (case, [_, two], _) = Case::moved();
+    let told = named(&case.proof(&two));
+    let [first, .., last] = &told[..] else {
+        panic!("{told:?}")
+    };
+    assert_eq!((&*first.record, &*last.record), ("provenance", "move"));
+    assert!(last.by.contains("main"), "{last:?}");
+    let moves = told.iter().filter(|named| named.record == "move").count();
+    assert_eq!(moves, 1, "{told:?}");
+}
+
+/// The channel that the reader named is one that each publish moves, so a move
+/// made once another channel's version met its requirements is none of it.
+#[test]
+fn one_signer_takes_no_move_made_on_requirements() {
+    let (mut case, one) = vouched(by_a_file(VOUCHES), 7);
+    case.channel = "stable";
+    let mut promotion = case.world.promotion("stable", &one, None);
+    promotion.cause = Some(Cause::Requirements(vec![]));
+    case.world.records.moves.clear();
+    case.world.moves(&promotion, &one.revision, "main");
+    let moves = &mut case.world.records.moves;
+    moves[0] = with_p256(&moves[0], 7);
+    let bytes = pem(7);
+    let signer = OneSigner::Key {
+        file: "main.pem",
+        bytes: &bytes,
+    };
+    let given = trusting(&case, &signer).unwrap();
+    let checked = case.checks_by(&case.proof(&one), &given).unwrap();
+    refusal(&checked.last.answer);
+}
+
+/// What a reader who names the key of seed 7 alone is told, where that key
+/// signed the build record and a person took `beta` back with the key of
+/// `seed`.
+fn taken_back_with(seed: u8) -> Checked {
+    let (mut case, one) = vouched(by_a_file(VOUCHES), 7);
+    let first = case.world.records.moves[0].digest();
+    let two = case.world.accepted("1.1.0", 2);
+    let second = case.world.moved("beta", &two, Some((&first, &one)));
+    let mut back = case.world.promotion("beta", &one, Some((&second, &two)));
+    (back.asker, back.cause) = (Asker::Person, None);
+    case.world.moves(&back, &one.revision, "ada");
+    let unsigned = case.world.records.moves.pop().unwrap();
+    case.world.records.moves.push(with_p256(&unsigned, seed));
+    let bytes = pem(7);
+    let signer = OneSigner::Key {
+        file: "main.pem",
+        bytes: &bytes,
+    };
+    let given = trusting(&case, &signer).unwrap();
+    case.checks_by(&case.proof(&one), &given).unwrap()
+}
+
+#[test]
+fn one_signer_takes_no_persons_move_by_another_key() {
+    let checked = taken_back_with(8);
+    let why = refusal(&checked.last.answer);
+    assert!(
+        why.contains("no signer that the policy lists made it"),
+        "{why}"
+    );
+    assert_eq!(checked.last.signer, None);
+    assert!(!checked.holds);
+}
+
+/// The key is the one that the reader named, and no file shows it to be a
+/// person's.
+#[test]
+fn one_signer_leaves_a_persons_move_of_its_own_unchecked() {
+    let checked = taken_back_with(7);
+    unchecked(&checked.last.answer);
+    assert!(
+        kinds(&checked).contains(&UnshownKind::Person),
+        "{checked:?}"
+    );
+    assert_eq!(checked.last.person, Some(SignerId::new(ONE_SIGNER)));
+    assert!(!checked.holds);
 }

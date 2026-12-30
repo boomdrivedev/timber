@@ -41,7 +41,8 @@ pub mod table;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,8 +51,8 @@ use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
     Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation,
-    OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source, Store, Target,
-    TargetProfile, Verified, Why,
+    InstallationName, OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source,
+    Store, Target, TargetProfile, Verified, Why,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -95,6 +96,9 @@ pub struct Adapter {
     /// Whether the definition is the repository's own, which reads its own
     /// settings, so its table is handed as written.
     repositorys: bool,
+    /// What the last apply of each installation did not do, by the version
+    /// that it applied, which that version's report holds.
+    undone: RefCell<BTreeMap<InstallationName, (Digest, String)>>,
 }
 
 impl Adapter {
@@ -114,6 +118,7 @@ impl Adapter {
             reaching,
             source,
             repositorys: false,
+            undone: RefCell::default(),
         }
     }
 
@@ -212,6 +217,17 @@ impl Adapter {
             ))
         })?;
         Ok((read, answer))
+    }
+
+    /// `undone`, one line of what the code did not do for `version`, none where
+    /// it did all, kept in place of an earlier one for the report that follows.
+    fn kept(&self, installation: &Installation, version: &Verified, undone: Option<String>) {
+        let mut kept = self.undone.borrow_mut();
+        kept.remove(&installation.name);
+        if let Some(said) = undone {
+            let of = (version.index().clone(), said);
+            kept.insert(installation.name.clone(), of);
+        }
     }
 
     fn unread(&self, installation: &Installation, said: String) -> SeamError {
@@ -516,16 +532,77 @@ impl Target for Adapter {
             index: &index,
             files: files.path(),
         };
-        code.apply(&handed, &applied)
+        let undone = code.apply(&handed, &applied)?;
+        self.kept(installation, version, undone);
+        Ok(())
+    }
+
+    /// Where its code keeps them for the installation's table.
+    fn keeps_moves(&self, installation: &Installation) -> SeamResult<bool> {
+        let Some(code) = &self.code else {
+            return Ok(false);
+        };
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        Ok(code.keeps(&table))
+    }
+
+    /// By its code, once the version's proof is written and its index read, as
+    /// for an apply; none of the version's files is.
+    fn keep_moves(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        let Some(code) = &self.code else {
+            return Ok(());
+        };
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        let repository = self.repository.as_ref().map_err(Clone::clone)?;
+        let proof = proof::Written::carried(version, &self.source)?;
+        let runs = self.runs(&table, installation, given);
+        let operation = runs.begin()?;
+        let store = self.reaching.stores.open(version.store())?;
+        let index = file_artifact::index(store.as_ref(), version, &self.source)?;
+        let files = self.folder("timber-files-", "files", version)?;
+        let applying = Applying {
+            version,
+            files: files.path(),
+            notes: None,
+            proof: proof.file(),
+        };
+        let handed = Handed {
+            table: &table,
+            installation,
+            reach: self.reaching.reach(),
+            repository,
+            source: &self.source,
+            roles: Roles::new(&operation, Some(&applying)),
+        };
+        let applied = Applied {
+            version,
+            index: &index,
+            files: files.path(),
+        };
+        let undone = code.keep(&handed, &applied)?;
+        self.kept(installation, version, undone);
+        Ok(())
     }
 
     /// The index and the moment the definition's read finds, or its code
-    /// answers.
+    /// answers, with what the apply before it did not do for that index.
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
         if let Some(code) = &self.code {
-            return self.coded(code.as_ref(), installation, given, |code, handed| {
+            let running = self.coded(code.as_ref(), installation, given, |code, handed| {
                 code.report(handed)
-            });
+            })?;
+            let undone = self.undone.borrow();
+            let undone = undone.get(&installation.name);
+            let undone = undone.filter(|(of, _)| *of == running.digest);
+            let note = running
+                .note
+                .or_else(|| undone.map(|(_, said)| said.clone()));
+            return Ok(Running { note, ..running });
         }
         self.running(installation, given)
     }

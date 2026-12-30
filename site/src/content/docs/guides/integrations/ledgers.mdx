@@ -93,13 +93,65 @@ none of it.
 
 ## The drive
 
-A command takes its drive from `--drive`, else `TIMBER_DRIVE`, else
-`local`. A drive is letters, digits, `-` and `_`; any other drive is
-refused, naming it, before anything is read. `publish`, `promote`,
+A command takes the first of these drives:
+
+1. the one that `--drive` names, by its id or its name;
+2. the one that `TIMBER_DRIVE` names;
+3. the one that keeps the repository of the checkout's remote;
+4. this computer's default drive.
+
+The `host.toml` files in flume's configuration folder, `~/.config/flume` or
+under `$XDG_CONFIG_HOME`, list the drives that the computer keeps, with the
+repositories of each. An account's file lies in `accounts/<account id>/`.
+The computer's own, at the top of the folder, lists each drive that no
+account holds and names the default:
+
+```toml
+# ~/.config/flume/host.toml
+format = "weir-host-drives/1"
+default_drive = "home"
+
+[[drives]]
+id = "home"
+
+[[drives]]
+id = "work"
+repositories = ["acme/app"]
+```
+
+Each command says on standard error which drive it takes and why, so its
+JSON stays one document:
+
+```console
+$ timber publish
+drive work, which keeps acme/app
+```
+
+Where two drives keep the repository, the command is refused and names both:
+name one with `--drive`. Where no drive keeps it and no default is named,
+the command is refused too. A computer with no `host.toml` uses the drive
+`local`. A CI job reads no `host.toml`: it takes `--drive`, else
+`TIMBER_DRIVE`, else `local`.
+
+**A history in `local`.** A repository that you published in `local` can be
+one that a drive keeps now. A publish, a promote, a follow or an apply that
+does not name its drive with `--drive` is refused while that drive holds no
+version of the repository and `local` holds one, so its history is not begun
+twice. Do one of these:
+
+- To go on in `local`, name it: `timber publish --drive local`.
+- For a drive that no account holds, run `timber rebuild --drive work`. It
+  records there each version and report that the store and git hold. Then
+  publish with no drive named.
+- To begin in the drive and leave the history in `local` where it is, name
+  the drive once: `timber publish --drive work`. For an account's drive, this
+  is the way: `timber rebuild` reads the account's registry, which holds none
+  of the versions that `local` recorded.
+
+A drive's id is letters, digits, `-` and `_`. Any other text that names no
+drive of the computer is refused, naming it. `publish`, `promote`,
 `follow`, `apply`, `rebuild` and `status` each name the drive they read or
 recorded in, last in their text and as the member `drive` of their JSON.
-No tool maps a repository to a drive: the caller names it, as flume
-names its place's drive to sluice and to timber.
 
 ## The folder
 
