@@ -41,7 +41,7 @@ mod report;
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use timber_seams::{
@@ -50,7 +50,7 @@ use timber_seams::{
 };
 
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
-use report::{Declared, RunReport, RUN_REPORT};
+use report::{Declared, RunReport, RUN_REPORT, STATES};
 
 /// The variable that says where moon fetches its own plugins from.
 const PLUGINS_FROM: &str = "MOON_BUILTIN_REGISTRY_NAMESPACE";
@@ -245,6 +245,31 @@ impl Moon {
             .map_err(|why| self.unreadable_file(&at, why))
     }
 
+    /// Whether the run before this one in `checkout` left what a report of each
+    /// of `targets` reads: an archive or a manifest of its hash, for each that
+    /// passed. moon answers a task from its own record of that run, and then
+    /// writes no archive, though the outputs directory is now another
+    /// worktree's or was emptied. So ensure takes the record away where this
+    /// answers no, and moon replays the task or runs it. What can't be read
+    /// is not left: the run makes it again, and the report answers for it.
+    fn keeps(&self, checkout: &Path, common: &Path, targets: &BTreeSet<&str>) -> bool {
+        let Ok(Some(report)) = self.run_report(checkout) else {
+            return false;
+        };
+        let stores = self.stores(checkout, common);
+        targets.iter().all(|target| {
+            let Some(action) = report.task(target) else {
+                return false;
+            };
+            let (Some(hash), Some(Outcome::Pass)) = (&action.hash, action.outcome()) else {
+                return true;
+            };
+            let build = BuildId::new(hash.clone());
+            matches!(archive::held(checkout, &build), Ok(true))
+                || matches!(manifest::named(&stores, &build), Ok(Some(_)))
+        })
+    }
+
     fn unreadable_file(&self, path: &Path, said: String) -> SeamError {
         SeamError::unreadable(self.source(), path.display().to_string(), Some(said))
     }
@@ -256,23 +281,24 @@ impl Build for Moon {
     /// exit is no answer, since a task that failed is an outcome. An
     /// output is unmade when it is handed no task, when its task has no
     /// action in the run report, or when the files its task declares are
-    /// not there.
+    /// not there. moon's record of an earlier run in the checkout is kept
+    /// only where that run's archives or manifests are too ([`Moon::keeps`]).
     fn ensure(&self, revision: &Revision, outputs: &[OutputTask]) -> SeamResult<()> {
         let common = self.common()?;
         self.version()?;
         let commit = self.commit(revision)?;
         let checkout = self.checkout(&common, &commit)?;
-        let left = checkout.join(RUN_REPORT);
-        match fs::remove_file(&left) {
-            Err(e) if e.kind() != ErrorKind::NotFound => {
-                return Err(self.unreadable_file(&left, e.to_string()))
-            }
-            _ => {}
-        }
         let targets: BTreeSet<&str> = outputs
             .iter()
             .filter_map(|output| output.task.as_ref().map(BuildTask::as_str))
             .collect();
+        if !self.keeps(&checkout, &common, &targets) {
+            let states = checkout.join(STATES);
+            gone(fs::remove_dir_all(&states))
+                .map_err(|e| self.unreadable_file(&states, e.to_string()))?;
+        }
+        let left = checkout.join(RUN_REPORT);
+        gone(fs::remove_file(&left)).map_err(|e| self.unreadable_file(&left, e.to_string()))?;
         let mut made = BTreeSet::new();
         if !targets.is_empty() {
             let mut args = vec!["exec"];
@@ -446,6 +472,14 @@ impl Build for Moon {
                 .map(|file| checkout.join(file).display().to_string())
                 .collect(),
         })
+    }
+}
+
+/// `removed`, where what was already not there counts as removed.
+fn gone(removed: io::Result<()>) -> io::Result<()> {
+    match removed {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        other => other,
     }
 }
 
@@ -1154,6 +1188,47 @@ pub(in crate::profiles) mod tests {
                 "{place}"
             );
             assert_eq!(stub.asked(), asked, "a read ran moon");
+        }
+    }
+
+    // Requirement: A task is made again where its archive is gone
+
+    /// moon's record of the run before stays where the outputs directory or the
+    /// store by digest holds what that run made, and goes where neither does or
+    /// no whole run report says what was made.
+    #[test]
+    fn moons_record_of_a_run_goes_with_what_the_run_made() {
+        for (left, stays) in [
+            ("an archive", true),
+            ("a manifest", true),
+            ("neither", false),
+            ("no run report", false),
+            ("half a run report", false),
+        ] {
+            let repo = Repo::new();
+            let _git = git();
+            let landed = Revision::new(repo.commit("landed"));
+            let archived = !["a manifest", "neither"].contains(&left);
+            let stub = StubMoon::running(&[("web:build", SITE)], site_build("passed", archived));
+            let moon = repo.moon().moon_program(stub.program());
+            let site = handed("site", Some("web:build"));
+            moon.ensure(&landed, std::slice::from_ref(&site)).unwrap();
+            let checkout = moon.made(&moon.common().unwrap(), landed.as_str()).unwrap();
+            let state = checkout.join(STATES).join("web/build/lastRun.json");
+            fs::create_dir_all(state.parent().unwrap()).unwrap();
+            fs::write(&state, "{}").unwrap();
+            match left {
+                "a manifest" => {
+                    let files = [("web/dist/site.txt", "the site")];
+                    stored(&checkout.join(".moon/cache"), WEB_BUILD, &files);
+                }
+                "no run report" => fs::remove_file(checkout.join(RUN_REPORT)).unwrap(),
+                "half a run report" => fs::write(checkout.join(RUN_REPORT), "{").unwrap(),
+                _ => {}
+            }
+
+            moon.ensure(&landed, std::slice::from_ref(&site)).unwrap();
+            assert_eq!(state.exists(), stays, "{left}");
         }
     }
 

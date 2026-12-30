@@ -19,7 +19,7 @@ use crate::scratch;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use scratch::{moon_exec_with, moon_hash, moon_workspace, Repo, Scratch, Task};
 use timber_command::profiles::build::moon::Moon;
@@ -238,6 +238,49 @@ fn a_checkout_holds_the_revisions_tree_alone() {
         "second"
     );
     assert!(!at.join("web/added.html").exists());
+}
+
+/// A revision ensured in one worktree of a repository is reported from another
+/// worktree, whose outputs directory is its own and empty, also once the first
+/// is removed; and again in one whose outputs directory was emptied.
+#[test]
+fn a_revision_ensured_in_one_worktree_is_reported_from_the_next() {
+    let scratch = Scratch::new();
+    let repo = &scratch.repo;
+    moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
+    let revision = Revision::new(repo.commit("feat: the site"));
+    let site = OutputTask {
+        output: OutputName::new("site"),
+        task: Some(BuildTask::new("web:build")),
+    };
+    let home = scratch.path().join("moon-home");
+    let made_in = |place: &Path| {
+        let build = Moon::new(place).moon_home(&home);
+        assert_eq!(build.ensure(&revision, std::slice::from_ref(&site)), Ok(()));
+        let report = build.report(&revision, &site).unwrap();
+        let archive = format!(".moon/cache/outputs/{}.tar.gz", report.build);
+        assert!(place.join(archive).is_file(), "{}", place.display());
+        report
+    };
+    let place = |name: &str| {
+        let at = scratch.path().join(name);
+        let to = at.to_str().unwrap();
+        repo.git(&["worktree", "add", "-q", "--detach", to, "main"]);
+        at
+    };
+
+    let first = place("first");
+    let report = made_in(&first);
+    assert_eq!(report.files.len(), 1, "{report:?}");
+    let second = place("second");
+    assert_eq!(made_in(&second), report);
+    for at in [&first, &second] {
+        repo.git(&["worktree", "remove", "--force", at.to_str().unwrap()]);
+    }
+    let third = place("third");
+    assert_eq!(made_in(&third), report);
+    fs::remove_dir_all(third.join(".moon/cache/outputs")).unwrap();
+    assert_eq!(made_in(&third), report);
 }
 
 /// An output of a workspace that sets `experiments.casOutputsCache`, for

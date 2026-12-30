@@ -15,6 +15,11 @@ use timber_seams::Outcome;
 /// The run report, relative to the workspace's root.
 pub(super) const RUN_REPORT: &str = ".moon/cache/runReport.json";
 
+/// moon's record of the last run of each task, relative to the workspace's
+/// root: where a task's hash is the one recorded and its files are there, moon
+/// answers it with no look for an archive.
+pub(super) const STATES: &str = ".moon/cache/states";
+
 /// moon's outputs directory, relative to the workspace's root: an
 /// archive per task hash that passed, `<hash>.tar.gz`, which moon
 /// replays a task from.
