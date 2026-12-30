@@ -14,8 +14,8 @@ use serde_json::json;
 use timber_seams::{
     canonical, AskState, AskedCheck, AsksAnswered, Branch, Check, Digest, IsLanded, LandedResult,
     LandedResults, Landing, LastRead, Newest, NewestLanding, NoAsk, ProvenAt, Read, RecentLanding,
-    Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadLine, UnreadRecord, Verdict,
-    Verdicts, Why,
+    Revision, Runs, Seam, SeamError, SeamResult, SignedResult, Source, UnreadLine, UnreadRecord,
+    Verdict, Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -32,6 +32,7 @@ pub enum LandingOp {
     ReadResult,
     Again,
     ChecksAt,
+    Runs,
     AskChecks,
 }
 
@@ -91,8 +92,8 @@ impl Held {
 /// a test dates, or none where it cannot be read, and the lines of each that
 /// cannot be read; those that a branch or a tag reaches though their own branch
 /// is deleted, and what the clone lacks where it is not whole; where it says
-/// each check asked for stands; and why it refuses every ask, with its words,
-/// where it does.
+/// each check asked for stands, and when it says that each runs; and why it
+/// refuses every ask, with its words, where it does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
@@ -109,6 +110,7 @@ pub struct LandingState {
     older: BTreeSet<Revision>,
     lacks: Option<String>,
     asks: BTreeMap<Check, AskState>,
+    runs: BTreeMap<Check, Runs>,
     refuses: Option<(NoAsk, Option<String>)>,
 }
 
@@ -386,6 +388,12 @@ impl FakeLanding {
         self.state().asks.insert(check.clone(), state);
     }
 
+    /// A merge runs `check` as `runs` says; one with none scripted, before it
+    /// lands.
+    pub fn runs_check(&self, check: &Check, runs: Runs) {
+        self.state().runs.insert(check.clone(), runs);
+    }
+
     /// Every ask is refused for `because`, with `said`, the landing's own
     /// words where it has any.
     pub fn refuse_asks(&self, because: NoAsk, said: Option<&str>) {
@@ -583,6 +591,22 @@ impl Landing for FakeLanding {
                 lacking: None,
                 read,
             })
+        })
+    }
+
+    fn runs(
+        &self,
+        branch: &Branch,
+        judging: &Revision,
+        revision: &Revision,
+        check: &Check,
+    ) -> SeamResult<Runs> {
+        let given = json!({
+            "branch": branch, "judging": judging, "revision": revision, "check": check,
+        });
+        let what = format!("when a merge runs {check}");
+        self.ask(LandingOp::Runs, given, what, |s, _| {
+            Ok(s.runs.get(check).copied().unwrap_or(Runs::Before))
         })
     }
 

@@ -239,7 +239,7 @@ use timber_seams::{
     Adapters, AppliedBy, AsksAnswered, Branch, BuildId, Chain, ChannelId, Check, CredentialName,
     Deploy, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation,
     IsLanded, LandedResults, Landing, LastRead, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed,
-    Put, RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
+    Put, RecentLanding, Revision, RootLeft, Roots, Runs, Seam, SeamError, SeamResult, Seams,
     SignedResult, SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools,
     Untold, Upstream, Verdicts, Version, Why,
 };
@@ -942,6 +942,16 @@ impl Landing for InJob {
         self.0.checks_at(revision)
     }
 
+    fn runs(
+        &self,
+        branch: &Branch,
+        judging: &Revision,
+        revision: &Revision,
+        check: &Check,
+    ) -> SeamResult<Runs> {
+        self.0.runs(branch, judging, revision, check)
+    }
+
     fn passed_over(&self) -> Vec<SeamError> {
         self.0.passed_over()
     }
@@ -1004,6 +1014,10 @@ impl Landing for NoLanding {
     }
 
     fn checks_at(&self, _: &Revision) -> SeamResult<Verdicts> {
+        Err(NoLanding::absent())
+    }
+
+    fn runs(&self, _: &Branch, _: &Revision, _: &Revision, _: &Check) -> SeamResult<Runs> {
         Err(NoLanding::absent())
     }
 

@@ -44,6 +44,7 @@ mod asks;
 mod commit;
 mod newest;
 pub(crate) mod own_key;
+mod policy;
 mod records;
 
 #[cfg(test)]
@@ -64,7 +65,7 @@ use std::path::PathBuf;
 
 use timber_seams::{
     AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, LastRead, Newest, NoAsk, Read,
-    RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord,
+    RecentLanding, Revision, Runs, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord,
     Verdict, Verdicts, Why,
 };
 
@@ -519,6 +520,17 @@ impl Landing for Sluice {
             lacking: None,
             read: opened.read,
         })
+    }
+
+    /// By sluice's policy at `judging` and the task's files at `revision`.
+    fn runs(
+        &self,
+        branch: &Branch,
+        judging: &Revision,
+        revision: &Revision,
+        check: &Check,
+    ) -> SeamResult<Runs> {
+        self.runs_at(branch, judging, revision, check)
     }
 
     /// The run records that are of no form that sluice writes, each naming

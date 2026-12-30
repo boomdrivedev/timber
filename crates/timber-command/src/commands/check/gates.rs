@@ -55,6 +55,14 @@ pub struct Gates {
     pub command: Option<String>,
 }
 
+/// What a merge into one branch asks of sluice's policy ([`of_branch`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfBranch {
+    pub gate: Option<Gate>,
+    pub runner: Option<String>,
+    pub command: Option<String>,
+}
+
 /// The gate of one `[branches]` table: its pattern, and the checks it
 /// requires as written, a task by its name or a `#tag`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,17 +109,8 @@ pub fn read_in(checkout: &Path) -> SeamResult<Option<Gates>> {
 /// file in sluice's words, with the revision of sluice, where it refuses
 /// the file.
 pub fn read(text: &str) -> SeamResult<Gates> {
-    let said = |e: anyhow::Error| unreadable(&format!("{e:#}"));
-    let policy = Policy::parse(text).map_err(said)?;
-    // sluice's choice of main's table first, which refuses a tie, and then
-    // the pattern of the table it chose.
-    let main = match policy.rules_for(MAIN).map_err(said)? {
-        None => None,
-        Some(rules) => policy
-            .table_for(MAIN)
-            .map_err(said)?
-            .map(|at| Gate::of(&policy.branches[at].0, rules)),
-    };
+    let policy = parsed(text)?;
+    let main = gate_of(&policy, MAIN)?;
     let bolts = policy
         .branches
         .iter()
@@ -127,6 +126,34 @@ pub fn read(text: &str) -> SeamResult<Gates> {
         main,
         bolts,
         pools,
+        runner: text_of(&policy, "runner").cloned(),
+        command: command_of(&policy),
+    })
+}
+
+fn parsed(text: &str) -> SeamResult<Policy> {
+    Policy::parse(text).map_err(|e| unreadable(&format!("{e:#}")))
+}
+
+/// The gate that `policy` gives `branch`: sluice's choice of the table first,
+/// which refuses a tie, and then the pattern of the table it chose.
+fn gate_of(policy: &Policy, branch: &str) -> SeamResult<Option<Gate>> {
+    let said = |e: anyhow::Error| unreadable(&format!("{e:#}"));
+    let Some(rules) = policy.rules_for(branch).map_err(said)? else {
+        return Ok(None);
+    };
+    let at = policy.table_for(branch).map_err(said)?;
+    Ok(at.map(|at| Gate::of(&policy.branches[at].0, rules)))
+}
+
+/// The gate that `text`, sluice's policy, gives `branch`, as sluice chooses its
+/// table, none where it gives it none, with the runner whose tasks its checks
+/// are and the command that is the repository's one check; unreadable as
+/// [`read`] answers it.
+pub fn of_branch(text: &str, branch: &str) -> SeamResult<OfBranch> {
+    let policy = parsed(text)?;
+    Ok(OfBranch {
+        gate: gate_of(&policy, branch)?,
         runner: text_of(&policy, "runner").cloned(),
         command: command_of(&policy),
     })
@@ -164,7 +191,7 @@ fn workflow_of(policy: &Policy, pool: &Pool) -> Option<PoolWorkflow> {
     })
 }
 
-pub(super) fn source() -> Source {
+pub(crate) fn source() -> Source {
     Source::new(Seam::Host, "checkout")
 }
 
