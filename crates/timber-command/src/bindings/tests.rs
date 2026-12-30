@@ -641,6 +641,36 @@ fn a_binding_and_its_history_name_the_remote_that_the_landing_reads() {
     }
 }
 
+/// The core's own git is started as each other program is, so the hour of a run
+/// and timber's end hold it too.
+#[test]
+fn a_binding_starts_the_cores_git_as_each_other_program() {
+    let host = Host::new();
+    let repo = repository(&host);
+    let layout = host.dir.path().join("layout");
+    profiles::store::layout::Layout::create(&layout).unwrap();
+    let binding = bound(&host, &layout, true, For::Apply).unwrap();
+    let git = StandIn::new("git", |_| {
+        Ok(Ran::exited(0, "4f2a9c1\trefs/timber/root\n", ""))
+    });
+    let listed = binding
+        .shared
+        .list(&repo, "origin", "refs/timber/root", "the roots");
+    let held = ("refs/timber/root".to_string(), "4f2a9c1".to_string());
+    assert_eq!(listed.unwrap(), [held]);
+    let first = timber_seams::Revision::new("4f2a9c1");
+    let merged = binding.merges.merged(&repo, &first, &first).unwrap();
+    assert!(merged.tree.starts_with("4f2a9c1"), "{merged:?}");
+    let calls = git.calls();
+    let asked: Vec<String> = calls
+        .iter()
+        .map(|call| call.args_text()[2].clone())
+        .collect();
+    assert_eq!(asked, ["ls-remote", "merge-tree"]);
+    let prompt = calls[0].var("GIT_TERMINAL_PROMPT");
+    assert_eq!(prompt, Some(OsStr::new("0")));
+}
+
 #[test]
 fn a_file_naming_no_drive_store_binds_the_drive_store_to_the_drives_store() {
     let host = Host::new();

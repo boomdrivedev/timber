@@ -1821,6 +1821,7 @@ pub fn bind_in(
         _ => profiles::signer::bind(signing, &instance),
     };
     signers.push(Box::new(PersonKey::new(Box::new(keys.clone()))));
+    let git = timber_core::GitCommand::run_by(profiles::run::git);
     Ok(Binding {
         drive: drive.clone(),
         seams: Seams {
@@ -1885,8 +1886,8 @@ pub fn bind_in(
         },
         landing_remote: remote,
         landing_profile: bindings.landing.as_ref().map(|table| table.key().into()),
-        shared: std::sync::Arc::new(timber_core::GitCommand),
-        merges: std::sync::Arc::new(timber_core::GitCommand),
+        shared: std::sync::Arc::new(git),
+        merges: std::sync::Arc::new(git),
     })
 }
 

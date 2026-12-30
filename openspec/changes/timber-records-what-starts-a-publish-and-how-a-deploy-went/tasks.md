@@ -71,3 +71,7 @@ Built once the crate `timber-starts` and the pin of the published set are on
 - [x] 8.21 A run that was left open says until when it holds the installation. Check: `sluice exec main -- moon run core:test-files -- a_run_left_open_says_until_when_it_holds_the_installation`
 - [x] 8.22 In a CI job an end that the cloud did not take is said not to be recorded. Check: `sluice exec main -- moon run command:test-files -- an_end_that_the_cloud_did_not_take_is_not_recorded_in_a_job`
 - [x] 8.23 The Migration Plan names each part that moves, in its order, and each exit that changes, and the change's specs hold. Check: `sluice exec main -- moon run root:changes`
+- [x] 8.24 The core's own git in a run ends at the run's hour, with what it started. Check: `sluice exec main -- moon run command:test-files -- the_cores_git_ends_an_hour_after_the_begin_of_its_run`
+- [x] 8.25 The core's own git in a run ends with timber, with what it started. Check: `sluice exec main -- moon run command:test-files -- each_program_of_a_run_ends_with_a_timber_that_is_killed`
+- [x] 8.26 The binding has the core's own git started as each other program is. Check: `sluice exec main -- moon run command:test-files -- a_binding_starts_the_cores_git_as_each_other_program`
+- [x] 8.27 A read of a run that the hour ended gives an end that names the hour, the repository's roots among them. Check: `sluice exec main -- moon run core:test-files -- a_git_that_the_hour_ends_is_told_of_by_the_hour`

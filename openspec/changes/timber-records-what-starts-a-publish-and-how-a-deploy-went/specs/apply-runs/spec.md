@@ -384,6 +384,11 @@ report and record an end `unreadable` that names the hour.
 - **WHEN** the target took the version, and the hour ends the program that reads what it runs then
 - **THEN** the apply signs no report, and its end is `unreadable` and names the hour
 
+#### Scenario: A remote that never answers
+
+- **WHEN** the run asks the repository's remote for its roots after the begin, and the remote does not answer until the hour is over
+- **THEN** that git and what it started are ended, the target is handed nothing, and the run's end is `unreadable` and names the hour
+
 #### Scenario: A computer that slept
 
 - **WHEN** the computer sleeps for 50 minutes of a run, and the program works for 10 more
@@ -403,6 +408,11 @@ so none works beside a later run.
 
 - **WHEN** timber is killed while a program that tells a tool of the deploy, or the registry's credential helper, runs
 - **THEN** the program and what it started are ended
+
+#### Scenario: timber is killed while its git asks a remote
+
+- **WHEN** timber is killed while the git that asks the repository's remote for its roots runs
+- **THEN** that git and what it started are ended
 
 ### Requirement: A computer with no cloud writes the lapse
 

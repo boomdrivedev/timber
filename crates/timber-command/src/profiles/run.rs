@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use timber_core::GitRan;
 use timber_seams::{Ended, SeamError, SeamResult, Source};
 
 pub(crate) mod hour;
@@ -384,6 +385,28 @@ fn started(call: &Call) -> std::io::Result<Ran> {
             call.program.display()
         )
     })
+}
+
+/// The run of git that the core's own git command asks for
+/// ([`timber_core::GitCommand`]), with `env` beside timber's environment.
+fn git_call(args: &[&OsStr], env: EnvSet<'_>) -> Call {
+    Tool::new("git", Source::history(timber_core::LOCAL)).call(None, args, &[], env)
+}
+
+/// The core's own git run as each program here is, so in a run of an apply it
+/// ends at the run's hour, and with timber.
+pub(crate) fn git(args: &[&OsStr], env: EnvSet<'_>) -> std::io::Result<GitRan> {
+    started(&git_call(args, env)).map(GitRan::from)
+}
+
+impl From<Ran> for GitRan {
+    fn from(ran: Ran) -> GitRan {
+        GitRan {
+            code: ran.code,
+            stdout: ran.stdout,
+            stderr: ran.stderr,
+        }
+    }
 }
 
 impl Tool {

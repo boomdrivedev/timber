@@ -409,9 +409,12 @@ mod tests {
     use std::cell::Cell;
     use std::path::{Path, PathBuf};
 
-    use super::super::{fed_within, within, Tool, OVER};
+    use std::ffi::OsStr;
+
+    use super::super::{fed_within, git_call, within, Tool, OVER};
     use super::*;
-    use timber_seams::{Seam, Source};
+    use timber_core::{GitCommand, GitRan};
+    use timber_seams::{Seam, SeamError, SeamResult, SharedHistory, Source};
 
     thread_local! {
         static NOW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
@@ -441,7 +444,34 @@ mod tests {
         sh.call(Some(Path::new("/")), &["-c", script], &[], &[])
     }
 
-    // As a limit's own tests, these start `sh`: a stand-in ends no process.
+    /// The core's git, held to the hour of the run as `started` holds it, and
+    /// asked nothing of the git settings of the test's own environment.
+    fn git_of_the_run(args: &[&OsStr], env: &[(&str, &OsStr)]) -> Result<GitRan> {
+        let mut call = git_call(args, env);
+        call.env
+            .retain(|(name, _)| !name.to_string_lossy().starts_with("GIT_"));
+        within_the_hour(&call, of_the_run().unwrap()).map(GitRan::from)
+    }
+
+    /// The refs asked of a remote that never answers, by the core's git: its
+    /// ssh starts another program, writes that one's id to `pid` and waits.
+    fn asked_of_a_silent_remote(pid: &Path) -> SeamResult<Vec<(String, String)>> {
+        let folder = pid.parent().unwrap();
+        let (repository, ssh) = (folder.join("repository"), folder.join("ssh"));
+        let script = format!("sleep 20 & echo $! > '{}'; wait", pid.display());
+        std::fs::write(&ssh, script).unwrap();
+        let made = git2::Repository::init(&repository).unwrap();
+        let mut config = made.config().unwrap();
+        let command = format!("sh '{}'", ssh.display());
+        config.set_str("core.sshCommand", &command).unwrap();
+        config.set_str("ssh.variant", "simple").unwrap();
+        made.remote("origin", "ssh://silent.invalid/app").unwrap();
+        let git = GitCommand::run_by(git_of_the_run);
+        git.list(&repository, "origin", "refs/timber/root", "the roots")
+    }
+
+    // As a limit's own tests, these start `sh`, and git for the core's own: a
+    // stand-in ends no process.
 
     #[test]
     fn a_run_ends_its_programs_an_hour_after_its_begin() {
@@ -470,6 +500,30 @@ mod tests {
             std::thread::sleep(LOOK);
         }
         assert!(from.elapsed() < long, "the program was waited for");
+    }
+
+    /// The core's own git ends at the hour too, with the ssh that it started,
+    /// though its remote never answers.
+    #[test]
+    fn the_cores_git_ends_an_hour_after_the_begin_of_its_run() {
+        let folder = tempfile::tempdir().unwrap();
+        let pid = folder.path().join("pid");
+        WRITTEN.set(pid.clone());
+        let (from, long) = (Instant::now(), Duration::from_secs(15));
+        begins(over_once_written);
+        let ended = asked_of_a_silent_remote(&pid);
+        ends();
+        let Err(SeamError::Unreadable(not)) = ended else {
+            panic!("answered {ended:?}")
+        };
+        assert_eq!(not.said.as_deref(), Some(OVER));
+        let written = std::fs::read_to_string(&pid).unwrap();
+        let started: libc::pid_t = written.trim().parse().unwrap();
+        // SAFETY: `kill` with no signal asks alone whether the process is there.
+        while unsafe { libc::kill(started, 0) } == 0 {
+            assert!(from.elapsed() < long, "what the ssh started still runs");
+            std::thread::sleep(LOOK);
+        }
     }
 
     /// A program that leads a group of its own and started another, whose id it
@@ -521,9 +575,9 @@ mod tests {
     /// [`each_program_of_a_run_ends_with_a_timber_that_is_killed`] kills.
     const KILLED: &str = "TIMBER_TEST_KILLED";
 
-    /// The three ways a program of a run starts: with a limit, fed with one, and
-    /// with the hour alone.
-    const WAYS: [&str; 3] = ["limit", "fed", "hour"];
+    /// The ways a program of a run starts: with a limit, fed with one, with the
+    /// hour alone, and as the core's own git.
+    const WAYS: [&str; 4] = ["limit", "fed", "hour", "git"];
 
     /// The process that is killed: it runs a program of a run, in the way that
     /// the variable names, and waits for it.
@@ -531,6 +585,10 @@ mod tests {
         let long = Duration::from_secs(20);
         let mut call = sh(&format!("sleep 20 & echo $! > '{pid}'; wait"));
         begins(since_boot);
+        if way == "git" {
+            let asked = asked_of_a_silent_remote(Path::new(pid));
+            panic!("it was not killed: {asked:?}");
+        }
         let ran = match way {
             "limit" => within(&call, long),
             "fed" => {

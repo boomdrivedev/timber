@@ -109,7 +109,11 @@ impl History {
     /// command; unreadable naming the path with git's words when it is
     /// none.
     pub fn open(path: impl AsRef<Path>) -> SeamResult<History> {
-        History::reaching(path, Arc::new(GitCommand), Arc::new(GitCommand))
+        History::reaching(
+            path,
+            Arc::new(GitCommand::default()),
+            Arc::new(GitCommand::default()),
+        )
     }
 
     /// The repository at `path`, as [`History::open`] opens it, its

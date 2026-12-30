@@ -116,7 +116,9 @@ The rules that bind the design:
    the program, and the terminal goes back to timber at its end. No signal to
    timber's own group reaches it, so a small program waits on a pipe that timber
    alone holds open, and ends the group where the pipe closes with no word that the
-   group is over. The system closes it however timber ended.
+   group is over. The system closes it however timber ended. The core's own git,
+   which asks the shared history, is started by the command in the same way: the
+   binding hands the core how a git is run.
 10. **A wait of 30 seconds for the cloud.** The store's sync is a socket that is open
     already, so a healthy one answers in under a second. A start that the cloud
     takes later lapses at its wait's end, and nobody acts on it. The host waits as

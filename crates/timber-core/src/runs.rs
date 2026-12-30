@@ -1344,6 +1344,12 @@ impl Under<'_> {
         if self.ended.get() {
             return answer;
         }
+        // A program that the hour ended is told of by the hour alone, whichever
+        // read of the run it was.
+        let answer = match answer {
+            Err(not @ SeamError::Unreadable(_)) => self.in_time().and(Err(not)),
+            answer => answer,
+        };
         let said_no;
         let not = match &answer {
             Ok(Round::Moved(_)) => return answer,

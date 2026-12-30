@@ -4,16 +4,21 @@
 //! (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
 
 use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde_json::json;
 use timber_core::release::AsOf;
 use timber_core::runs::{run, Goes, Host, NextTry, RanUnder, StartShown, StartState, Went, HOUR};
-use timber_core::{overview, Answered, ApplyAsk, ApplyShown, OverviewAsk, Question, To, Yes};
-use timber_fakes::{Fault, Recording, TargetOp, Times};
+use timber_core::{
+    overview, Answered, ApplyAsk, ApplyShown, History, OverviewAsk, Question, To, Yes,
+};
+use timber_fakes::{FakeTreeMerge, Fault, Recording, TargetOp, Times};
 use timber_seams::{
     utc, ActId, AppliedTo, ApplyAnswer, ApplyBegin, ApplyEnd, ApplyLapse, ApplyRecord, ApplyStart,
-    Audience, ChannelName, CloudSync, ComponentName, Digest, DriveStore, EndsWith, Seam, SeamError,
-    SeamResult, Source, StoreEvent, StoreSync, Version,
+    Audience, ChannelName, CloudSync, ComponentName, Digest, DriveStore, EndsWith, PushedRef, Seam,
+    SeamError, SeamResult, SharedHistory, Source, StoreEvent, StoreSync, Version,
 };
 use timber_starts::Event;
 
@@ -786,6 +791,75 @@ fn a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour() {
     let went = ends(&it, &on);
     let not = went.answer.unwrap_err().to_string();
     assert!(not.contains("one hour"), "{not}");
+    unchanged(&it);
+}
+
+/// A shared history that holds no ref, and whose remote answers no more once
+/// the run began.
+struct Silent(Arc<AtomicBool>);
+
+impl Silent {
+    fn answers<T>(&self, answer: T, what: &str) -> SeamResult<T> {
+        if !self.0.load(Ordering::Relaxed) {
+            return Ok(answer);
+        }
+        let said = "it had not ended when its time was over".to_string();
+        Err(SeamError::unreadable(
+            &Source::history("origin"),
+            what,
+            Some(said),
+        ))
+    }
+}
+
+impl SharedHistory for Silent {
+    fn list(&self, _: &Path, _: &str, _: &str, what: &str) -> SeamResult<Vec<(String, String)>> {
+        self.answers(Vec::new(), what)
+    }
+
+    fn push(&self, _: &Path, _: &str, _: &str, _: &str, what: &str) -> SeamResult<PushedRef> {
+        self.answers(PushedRef::Held, what)
+    }
+
+    fn fetch(&self, _: &Path, _: &str, _: &str, what: &str) -> SeamResult<()> {
+        self.answers((), what)
+    }
+}
+
+/// The hour ends the core's own git, which asks the remote for the repository's
+/// roots after the begin: the end names the hour, and the target is handed
+/// nothing.
+#[test]
+fn a_git_that_the_hour_ends_is_told_of_by_the_hour() {
+    let it = declared();
+    let began = Arc::new(AtomicBool::new(false));
+    let history = History::reaching(
+        &it.world.repo.path,
+        Arc::new(Silent(began.clone())),
+        Arc::new(FakeTreeMerge::default()),
+    )
+    .unwrap()
+    .landing_at(Some("origin".into()));
+    let on = Computer::new();
+    let (begins, over) = (began.clone(), began);
+    on.at_begin.replace(Some(Box::new(move || {
+        begins.store(true, Ordering::Relaxed);
+    })));
+    on.over_once
+        .replace(Some(Box::new(move || over.load(Ordering::Relaxed))));
+    let seams = it.world.fakes.seams();
+    let went = run(&seams, &history, &ask(), Goes::ByTheRule, None, &on);
+    assert_eq!(recorded(&it), ["start, try 1", "begin", "unreadable"]);
+    let not = went.answer.unwrap_err().to_string();
+    assert!(not.contains("one hour"), "{not}");
+    let records = it.world.fakes.drive_store.applies_recorded();
+    let Some(ApplyRecord::End { end, .. }) = records.last() else {
+        panic!("recorded {records:?}")
+    };
+    let ApplyAnswer::Unreadable { words, .. } = &end.answer else {
+        panic!("ended {:?}", end.answer)
+    };
+    assert!(words.contains("one hour"), "{words}");
     unchanged(&it);
 }
 
