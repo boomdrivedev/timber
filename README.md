@@ -140,7 +140,7 @@ neither of them knows timber exists.
 
 | path | what |
 |---|---|
-| `crates/` | timber's seven crates: the program, the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
+| `crates/` | timber's eight crates: the program, the command line, the core, the seams, the check of a drive's export, the rule of when an apply starts, the fakes and the conformance suite |
 | `plugins/` | the Claude Code plugin and the herdr pane |
 | `nix/` | the flake's `services.timber` modules for nix-darwin and NixOS, and their checks, evaluated against no store |
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
