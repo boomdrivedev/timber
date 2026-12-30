@@ -111,10 +111,10 @@ use crate::stored;
 use crate::waiting::{self, NotBuilt, Waiting};
 use crate::{
     also, answer_json, channels_at, claim, declared_judged, derive, layout_policy_body,
-    layout_policy_claims, noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At,
-    Carried, DeclaredAt, Derived, FromResult, History, Judging, Landed, MadeBy, Provenance,
-    Refusing, Requirement, Tag, Versioned, VersionsOf, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES,
-    REPOSITORY,
+    layout_policy_claims, makes_versions, noted_of, paths_hold, policy_at, recorded, touched,
+    AskedPolicy, At, Carried, DeclaredAt, Derived, FromResult, History, Judging, Landed, MadeBy,
+    Provenance, Refusing, Requirement, Tag, Versioned, VersionsOf, ACCEPTANCE_TABLE, BOUND, LOCAL,
+    NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -391,8 +391,10 @@ pub fn publish(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publis
     recorded(seams, answer, refusing)
 }
 
-/// The publish `ask` names, its whole refusal unrecorded.
+/// The publish `ask` names, its whole refusal unrecorded; none of a branch that
+/// makes no versions ([`makes_versions`]), before anything else is read.
 fn publishing(seams: &Seams, history: &History, ask: &Ask) -> SeamResult<Publish> {
+    makes_versions(seams.landing.as_ref(), &ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let judging = landed.judging();
     let asked = AskedPolicy::of(seams, history, &landed);

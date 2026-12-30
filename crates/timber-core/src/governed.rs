@@ -238,7 +238,7 @@ impl Governed {
     pub(crate) fn advice(&self) -> Option<String> {
         let by = self.by_default.as_ref()?;
         let branch = &self.branch;
-        if under("bolt", branch.as_str()).is_some() || by.own(branch).next().is_some() {
+        if branch.bolt().is_some() || by.own(branch).next().is_some() {
             return None;
         }
         let default = by.landed.branch();

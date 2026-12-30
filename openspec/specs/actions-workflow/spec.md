@@ -33,8 +33,8 @@ no other step (`every-merge-and-each-deploy-runs-one-timber-workflow`,
 Where the checkout's policy names `github-actions` for its publish, or names
 nothing, the workflow SHALL run on a push of the governed branch, the one that
 `--branch` names, `main` by default, and of each branch that a channel
-pattern of the policy names, a pattern's `<prefix>/*` written
-`'<prefix>/**'`, each once, in order by prefix after the governed branch
+pattern of the policy names, where those are bolts, a pattern's `<prefix>/*`
+written `'<prefix>/**'`, each once, in order by prefix after the governed branch
 (`each-bolt-moves-an-alpha-channel-of-its-own`).
 
 #### Scenario: No channel pattern
@@ -49,12 +49,17 @@ pattern of the policy names, a pattern's `<prefix>/*` written
 
 #### Scenario: Two patterns, one branch named twice
 
-- **WHEN** the policy declares the components `site` and `api`, `[channels.site."alpha/*"]` and `[channels.api."alpha/*"]` each naming `branches = "bolt/*"`, and `[channels.api."lts/*"]` naming `branches = "release/*"`
-- **THEN** the workflow's `push` names `branches: [main, 'bolt/**', 'release/**']`
+- **WHEN** the policy declares the components `site` and `api`, `[channels.site."alpha/*"]` and `[channels.api."alpha/*"]` each naming `branches = "bolt/*"`, and `[channels.api."lts/*"]` naming `branches = "bolt/api/*"`
+- **THEN** the workflow's `push` names `branches: [main, 'bolt/**', 'bolt/api/**']`
+
+#### Scenario: A pattern of branches that are no bolts
+
+- **WHEN** the one channel pattern of the policy names `branches = "release/*"`
+- **THEN** the workflow is that of a policy with no channel pattern
 
 ### Requirement: The workflow runs on the deletion of a branch a channel pattern names
 
-Where the policy declares a channel pattern, and GitHub starts its publish, the
+Where the policy declares a channel pattern of bolts, and GitHub starts its publish, the
 workflow SHALL run on `delete`, and its job SHALL run on a deletion only where the deleted ref
 is a branch whose name begins with a pattern's prefix and `/`, and on
 every other event. Where it declares none, the workflow SHALL name no

@@ -3055,6 +3055,32 @@ fn a_bolts_opening_landing_is_published_under_the_revision_of_main_it_was_cut_fr
     assert_eq!(publish.declarations.unwrap().revision, world.start);
 }
 
+/// `release/1.x` landed the head, and makes no version: the publish reads no
+/// policy and makes no tag, and nothing is built, packed or put.
+#[test]
+fn a_publish_of_a_branch_that_is_neither_the_default_one_nor_a_bolt_makes_nothing() {
+    let world = World::new();
+    let release = timber_seams::Branch::new("release/1.x");
+    world.fakes.landing.land(&release, &world.head);
+    let (tags, held) = (world.repo.tags(None), world.fakes.store.contents());
+    let builds = world.fakes.build.calls().len();
+    let answer = world.publish(&Ask {
+        branch: release,
+        ..world.ask()
+    });
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    assert_eq!(
+        not.said.as_deref(),
+        Some("Timber makes versions of main and of bolts. release/1.x is neither.")
+    );
+    assert_eq!(declarations_asked(&world), Vec::<String>::new());
+    assert_eq!(world.repo.tags(None), tags);
+    assert_eq!(world.fakes.store.contents(), held);
+    assert_eq!(world.fakes.build.calls().len(), builds);
+}
+
 /// A bolt's version holds the bolt's whole name, so one that the store cannot
 /// hold is refused before a tag, a build or a write.
 #[test]

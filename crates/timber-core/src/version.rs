@@ -16,8 +16,8 @@ use git_cliff_core::config::{Bump, ChangelogConfig, Config, GitConfig, RemoteCon
 use git_cliff_core::release::Release;
 use semver::{BuildMetadata, Prerelease, Version};
 use timber_seams::{
-    Branch, Component, ComponentName, Declarations, Landing, PushedRef, Revision, SeamError,
-    SeamResult, Source, Version as Named, VersionRule, Why,
+    Branch, Component, ComponentName, Declarations, Landing, PushedRef, Revision, Seam, SeamError,
+    SeamResult, Source, Version as Named, VersionRule, Why, BOUND,
 };
 
 use crate::check::{by_precedence, of_a_bolt, BOLT};
@@ -31,18 +31,34 @@ pub enum Kind {
 }
 
 /// Whose versions are read and named: the default branch's, or those of one
-/// bolt, any other branch, each by its name as a version spells it
+/// bolt, each by its name as a version spells it
 /// (a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count). The
 /// default branch reads no bolt's tag, and a bolt reads its own and the default
-/// branch's.
+/// branch's. A branch that is neither makes no version ([`makes_versions`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VersionsOf {
     Default,
     Bolt(String),
 }
 
+/// Refused where `branch` is neither the one that `landing` says is the default
+/// one nor a bolt: timber makes versions of those alone.
+pub fn makes_versions(landing: &dyn Landing, branch: &Branch) -> SeamResult<()> {
+    let default = landing.default_branch()?;
+    if *branch == default || branch.bolt().is_some() {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::Said,
+        Some(format!(
+            "Timber makes versions of {default} and of bolts. {branch} is neither."
+        )),
+    ))
+}
+
 impl VersionsOf {
-    /// Whose versions a landing of `branch` makes, by which branch `landing`
+    /// Whose versions are those of `branch`, by which branch `landing`
     /// says is the default one.
     pub fn branch(landing: &dyn Landing, branch: &Branch) -> SeamResult<VersionsOf> {
         Ok(match landing.default_branch()? == *branch {
@@ -51,11 +67,11 @@ impl VersionsOf {
         })
     }
 
-    /// The bolt `branch`: its name after `bolt/`, or its whole name where it
-    /// does not begin so, each character that a version cannot hold as a `-`.
+    /// The bolt `branch`: its name after `bolt/`, each character that a version
+    /// cannot hold as a `-`; for a branch that is no bolt, which a reader alone
+    /// asks of, its whole name.
     pub(crate) fn bolt(branch: &Branch) -> VersionsOf {
-        let name = branch.as_str();
-        let name = name.strip_prefix("bolt/").unwrap_or(name);
+        let name = branch.bolt().unwrap_or(branch.as_str());
         let held = |c: char| match c.is_ascii_alphanumeric() || c == '.' {
             true => c,
             false => '-',

@@ -1069,13 +1069,13 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
 #[test]
 fn a_refusal_is_one_json_document_naming_what_its_clause_says() {
     let host = Host::new();
-    let (code, printed) = host.run(&["publish", "HEAD", "--branch", "release", "--json"]);
+    let (code, printed) = host.run(&["publish", "HEAD", "--branch", "bolt/x", "--json"]);
     assert_eq!(code, 1);
     let json: Value = serde_json::from_str(&printed).expect("one JSON document");
     assert_eq!(json["error"]["kind"], "refused");
     let refused = &json["error"];
     assert_eq!(refused["source"]["seam"], "landing");
-    assert_eq!(refused["why"]["not_landed"]["branch"], "release");
+    assert_eq!(refused["why"]["not_landed"]["branch"], "bolt/x");
     assert_eq!(refused["why"]["not_landed"]["revision"], host.head.as_str());
 }
 
@@ -1092,7 +1092,7 @@ fn asked_as_json(host: &Host, args: &[&str]) -> (i32, Value) {
 #[test]
 fn error_form_of_a_publish_not_landed_is_its_text_and_tells_its_reason() {
     let host = Host::new();
-    let args = ["publish", "HEAD", "--branch", "release"];
+    let args = ["publish", "HEAD", "--branch", "bolt/x"];
     let (code, json) = asked_as_json(&host, &args);
     assert_eq!(code, 1, "{json}");
     assert!(json.get("answer").is_none() && json.get("refused").is_none());
@@ -1102,7 +1102,7 @@ fn error_form_of_a_publish_not_landed_is_its_text_and_tells_its_reason() {
     assert_eq!(error["source"]["seam"], "landing", "{json}");
     assert_eq!(
         error["why"],
-        json!({ "not_landed": { "branch": "release", "revision": host.head } })
+        json!({ "not_landed": { "branch": "bolt/x", "revision": host.head } })
     );
     let (code, text) = host.run(&args);
     assert_eq!(code, 1, "{text}");
@@ -1170,7 +1170,7 @@ fn error_form_of_a_store_that_cannot_be_read_ends_with_its_words() {
 #[test]
 fn three_answers_exit_three_ways_and_the_sources_words_are_printed() {
     let host = Host::new();
-    let (refused, _) = host.run(&["publish", "HEAD", "--branch", "release"]);
+    let (refused, _) = host.run(&["publish", "HEAD", "--branch", "bolt/x"]);
     let (absent, _) = host.run(&["verify", "9.9.9"]);
     assert_eq!(host.run(&["publish", "HEAD"]).0, 0);
     host.fakes.store.fault(
@@ -1708,18 +1708,28 @@ fn follow_behind_another_clones_merge_reads_the_policy_there() {
 }
 
 /// The remote's default branch is `develop`, and the team publishes `main`: the
-/// publish names the channel that it leaves out and which branch decides, as
-/// text and as JSON, and still answers.
+/// publish is refused with nothing made, and names the channel that nothing moves
+/// and which branch decides, as text and as JSON.
 #[test]
-fn a_publish_of_a_branch_that_is_not_the_remotes_default_one_warns_what_it_leaves_out() {
+fn a_publish_of_a_branch_that_is_neither_the_default_one_nor_a_bolt_is_refused() {
     let host = Host::new();
     following(&host, "beta", vec![host_signer()]);
     in_mains_job(&host);
     let develop = Branch::new("develop");
     host.fakes.landing.land(&develop, &host.head);
     host.fakes.landing.defaults_to(&develop);
+    let builds = host.fakes.build.calls().len();
+    let held = host.fakes.store.contents();
+    for args in [&["publish"][..], &["publish", "HEAD"]] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 1, "{printed}");
+        let neither = "Timber makes versions of develop and of bolts. main is neither.";
+        assert!(printed.contains(neither), "{printed}");
+    }
+    assert_eq!(host.fakes.build.calls().len(), builds);
+    assert_eq!(host.fakes.store.contents(), held);
     let (code, printed) = host.run(&["publish", "HEAD"]);
-    assert_eq!(code, 0, "{printed}");
+    assert_eq!(code, 1, "{printed}");
     let advice = "develop is the remote's default branch, so its policy decides. To release \
                   from main, make main the remote's default branch.";
     let mut warnings = printed.lines().filter(|l| l.starts_with("warning: "));
@@ -1729,7 +1739,7 @@ fn a_publish_of_a_branch_that_is_not_the_remotes_default_one_warns_what_it_leave
     assert_eq!(warnings.next(), None, "{printed}");
 
     let (code, printed) = host.run(&["publish", "HEAD", "--json"]);
-    assert_eq!(code, 0, "{printed}");
+    assert_eq!(code, 1, "{printed}");
     let printed: Value = serde_json::from_str(&printed).unwrap();
     let words = warning.strip_prefix("warning: ").unwrap();
     assert_eq!(printed["warnings"], json!([words]), "{printed}");
@@ -3754,16 +3764,6 @@ pub(super) fn grown(host: &Host) -> Revision {
     host.commit_all("feat: the site grows")
 }
 
-/// Over `fakes`, the host's head published as 0.1.0 and `second`, landed
-/// and built, as 0.2.0, by the host as main's CI job in a run on `main`,
-/// each artifact carrying the provenance its publish signs; and the policy
-/// for `stable` requiring it of the host, which it names for provenance
-/// and promotion, and moved by a person through [`CHUCK`].
-pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
-    fakes.landing.land(&Branch::new("main"), second);
-    fakes
-        .signer
-        .in_run(&SignerId::new("host"), Some(&Branch::new("main")));
 /// The site built at `revision`, over `fakes`.
 pub(super) fn built(fakes: &Fakes, revision: &Revision) {
     fakes.build.made(
@@ -3803,6 +3803,16 @@ pub(super) fn published_on(host: &Host, fakes: &Fakes, branch: &Branch, revision
     };
 }
 
+/// Over `fakes`, the host's head published as 0.1.0 and `second`, landed
+/// and built, as 0.2.0, by the host as main's CI job in a run on `main`,
+/// each artifact carrying the provenance its publish signs; and the policy
+/// for `stable` requiring it of the host, which it names for provenance
+/// and promotion, and moved by a person through [`CHUCK`].
+pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
+    fakes.landing.land(&Branch::new("main"), second);
+    fakes
+        .signer
+        .in_run(&SignerId::new("host"), Some(&Branch::new("main")));
     built(fakes, second);
     for revision in [&host.head, second] {
         published_on(host, fakes, &Branch::new("main"), revision);

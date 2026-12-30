@@ -194,7 +194,7 @@ fn init_actions_writes_and_keeps_the_workflow() {
 
     host.land_both();
     host.write(&format!(
-        "{POLICY}\n[channels.\"lts/*\"]\nbranches = \"release/*\"\n\n\
+        "{POLICY}\n[channels.\"lts/*\"]\nbranches = \"bolt/web/*\"\n\n\
          [channels.nightly]\nrequire = []\npolicy = \"manual\"\n"
     ));
     let line = first
@@ -222,7 +222,7 @@ fn init_actions_writes_and_keeps_the_workflow() {
     assert!(
         rewritten
             .lines()
-            .any(|l| l == "    branches: [main, 'bolt/**', 'release/**']"),
+            .any(|l| l == "    branches: [main, 'bolt/**', 'bolt/web/**']"),
         "{rewritten}"
     );
     actionlint_passes(&host.workflow());

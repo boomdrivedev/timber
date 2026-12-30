@@ -67,8 +67,8 @@ use ssh_key::rand_core::{OsRng, RngCore as _};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
 use timber_core::release::{self, Acting, Caller, Follow, ReleaseAsk, Released};
 use timber_core::{
-    answer_json, publish, Ask, DeclaredAt, Declares, History, Moved, MovedEntry, NotBuilt, Publish,
-    Published, Said, Unsaid, Waiting, LOCAL,
+    answer_json, makes_versions, publish, Ask, DeclaredAt, Declares, History, Moved, MovedEntry,
+    NotBuilt, Publish, Published, Said, Unsaid, Waiting, LOCAL,
 };
 use timber_seams::{
     printable, without_secrets, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId,
@@ -133,20 +133,17 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
-    let warnings = |published: bool| {
-        let left_out = published.then(|| follow::left_out(binding, at, &args.branch));
-        let mut warnings: Vec<String> = left_out.flatten().into_iter().collect();
-        warnings.extend(render::warnings_of(binding));
-        warnings
-    };
+    // Of a branch that makes no versions alone, whose publish is refused.
+    let left_out = follow::left_out(binding, at, &args.branch);
+    let mut warnings: Vec<String> = left_out.into_iter().collect();
+    warnings.extend(render::warnings_of(binding));
     let Some(revision) = &args.revision else {
         let answer = release_of(args, binding, at);
-        let warnings = warnings(answer.publish.is_ok());
         let _ = released(out, args.json, &answer, drive, &warnings);
         return released_exit(&answer);
     };
     let answer = ask(args, revision, binding, at);
-    let _ = rendered(out, args.json, &answer, drive, &warnings(answer.is_ok()));
+    let _ = rendered(out, args.json, &answer, drive, &warnings);
     exit(&answer)
 }
 
@@ -246,7 +243,8 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
 /// the one component where it names one, the host's signer and the working tree
 /// that cache entries are rendered into. A checkout with no working tree is
 /// answered before anything is asked, and a publish that a build in AWS makes,
-/// or that has no remote for its tag, is refused before the signer is asked for.
+/// that has no remote for its tag, or that is of a branch with no versions, is
+/// refused before the signer is asked for.
 struct Over<'a> {
     binding: &'a Binding,
     history: History,
@@ -272,6 +270,7 @@ impl<'a> Over<'a> {
         })?;
         in_aws::publish(binding, &history, &branch, args.revision.as_deref())?;
         has_a_shared_history(binding, &history, &branch)?;
+        makes_versions(binding.seams.landing.as_ref(), &branch)?;
         let signer = binding.signer.clone().ok_or_else(unsigned)?;
         let tree = tree.display().to_string();
         Ok(Over {

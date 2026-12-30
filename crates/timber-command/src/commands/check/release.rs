@@ -14,7 +14,8 @@
 use std::fmt;
 
 use timber_seams::{
-    ChannelId, ClaimKind, Declarations, Keeping, NamedSigner, OutputName, RequiredClaim,
+    ChannelId, ChannelPattern, ClaimKind, Declarations, Keeping, NamedSigner, OutputName,
+    RequiredClaim,
 };
 use timber_verify::profiles::signer::workflow::means_workflow;
 use timber_verify::written::key;
@@ -38,6 +39,7 @@ const OUTPUTS_CLAIM: &str = "a-publish-with-verdicts-asks-the-build-seam-for-not
 const GATES_CLAIM: &str = "a-bolts-merge-builds-the-same-files-as-a-merge-into-main";
 const ACCEPTANCE_CLAIM: &str = "the-policy-names-the-artifacts-each-claim-is-asked-of";
 const RESULTS_CLAIM: &str = "timber-carries-sluices-signed-results-into-its-store";
+const VERSIONS_CLAIM: &str = "a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count";
 const KEEPING_CLAIM: &str = "prune-removes-each-cache-entry-once-its-keeping-time-has-passed";
 const SIGNERS_CLAIM: &str = "timber-signs-in-a-ci-job-by-its-workflow-identity";
 
@@ -69,7 +71,7 @@ impl fmt::Display for Broken {
 /// The parts of a checkout the rules rest on, each none where it could not
 /// be read, whose own refusal then stands. `claims` are those acceptance
 /// requires, empty where the policy writes no `[acceptance]`; `kept` the
-/// time that cache entries are kept; `gates` is
+/// time that cache entries are kept; `patterns` the channel patterns; `gates` is
 /// none too where the checkout holds no policy of sluice's, and has no gate
 /// and no verdict.
 #[derive(Clone, Copy, Debug, Default)]
@@ -77,12 +79,13 @@ pub struct Parts<'a> {
     pub declarations: Option<&'a Declarations>,
     pub claims: Option<&'a [RequiredClaim]>,
     pub kept: Option<Keeping>,
+    pub patterns: Option<&'a [ChannelPattern]>,
     pub signers: Option<&'a [NamedSigner]>,
     pub gates: Option<&'a Gates>,
 }
 
-/// Each rule of the outputs, the gates, the acceptance, the keeping time and
-/// the signers that `parts` breaks, in that order, a rule passed over where a
+/// Each rule of the outputs, the gates, the acceptance, the keeping time, the
+/// channel patterns and the signers that `parts` breaks, in that order, a rule passed over where a
 /// part it rests on is none. The verdicts that no landing gives are
 /// [`not_given`]'s.
 pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
@@ -97,6 +100,7 @@ pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
         }
     }
     found.extend(parts.kept.and_then(keeping));
+    found.extend(parts.patterns.unwrap_or_default().iter().filter_map(bolts));
     if let Some(signers) = parts.signers {
         found.extend(signers_of(signers, parts.gates));
     }
@@ -138,6 +142,27 @@ fn tasks(declarations: &Declarations) -> Vec<(&str, Vec<&str>)> {
         }
     }
     tasks
+}
+
+/// `pattern`, where its `branches` names others than bolts: no version is made of
+/// such a branch, so nothing would move its channel.
+fn bolts(pattern: &ChannelPattern) -> Option<Broken> {
+    if pattern.branches.of_bolts() {
+        return None;
+    }
+    let component = pattern.component.as_ref();
+    let of = component.map_or_else(String::new, |c| format!("{}.", key(c.as_str())));
+    Some(Broken {
+        file: POLICY_FILE.into(),
+        entry: format!("[channels.{of}{}]", key(&pattern.name)),
+        words: format!(
+            "branches = \"{}\" names branches that are neither main nor bolts, and timber makes \
+             versions of main and of bolts alone: write branches = \"bolt/*\", or take the table \
+             out",
+            pattern.branches
+        ),
+        claim: VERSIONS_CLAIM,
+    })
 }
 
 /// Each output packed as anything but a file, and each with no task.
@@ -516,7 +541,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use timber_seams::{
-        AskedOf, BuildTask, ChannelName, Check, Component, ComponentName, Ecosystem, Root, SignerId,
+        AskedOf, BranchPattern, BuildTask, ChannelName, Check, Component, ComponentName, Ecosystem,
+        Root, SignerId,
     };
 
     use super::super::gates::PoolWorkflow;
@@ -680,6 +706,47 @@ mod tests {
             ..Parts::default()
         };
         assert_eq!(broken(parts), []);
+    }
+
+    // Requirement: A channel pattern names bolts alone
+
+    /// The pattern `lts/*` of `component`, moved by `branches`.
+    fn pattern(component: Option<&str>, branches: &str) -> ChannelPattern {
+        ChannelPattern {
+            component: component.map(ComponentName::new),
+            name: "lts/*".into(),
+            branches: BranchPattern::new(branches),
+        }
+    }
+
+    #[test]
+    fn a_pattern_of_branches_that_are_no_bolts_is_refused_naming_its_table_and_key() {
+        let judged = |component, branches: &str| {
+            let patterns = [pattern(component, branches)];
+            broken(Parts {
+                patterns: Some(&patterns),
+                ..Parts::default()
+            })
+        };
+        for (component, entry) in [
+            (None, "[channels.\"lts/*\"]"),
+            (Some("api"), "[channels.api.\"lts/*\"]"),
+        ] {
+            one(
+                judged(component, "release/*"),
+                POLICY_FILE,
+                entry,
+                &["branches = \"release/*\"", "neither main nor bolts"],
+            );
+        }
+        for (branches, breaks) in [
+            ("bolt/*", 0),
+            ("bolt/web/*", 0),
+            ("bolts/*", 1),
+            ("teams/bolt/*", 1),
+        ] {
+            assert_eq!(judged(None, branches).len(), breaks, "{branches}");
+        }
     }
 
     // Requirement: Main's gate and each bolt's gate require each output's
@@ -956,12 +1023,14 @@ mod tests {
         let signers = [signer("main", publish, &[ClaimKind::Provenance])];
         let gates = gates(&["web:dist"], &[]);
         let claims = accepts("web:check");
+        let patterns = [pattern(None, "release/*")];
         let all = Parts {
             declarations: Some(&declarations),
             claims: Some(&claims),
             signers: Some(&signers),
             gates: Some(&gates),
             kept: Some(kept(13)),
+            patterns: Some(&patterns),
         };
         let entries =
             |parts| -> Vec<String> { broken(parts).into_iter().map(|b| b.entry).collect() };
@@ -973,6 +1042,7 @@ mod tests {
                 "[branches.\"bolt/*\"]",
                 "[acceptance]",
                 "[cache]",
+                "[channels.\"lts/*\"]",
                 "[signers.main]",
             ]
         );
@@ -981,11 +1051,13 @@ mod tests {
             declarations: None,
             ..all
         };
-        assert_eq!(entries(unread), ["[cache]", "[signers.main]"]);
+        let left = ["[cache]", "[channels.\"lts/*\"]", "[signers.main]"];
+        assert_eq!(entries(unread), left);
         let unread = Parts {
             claims: None,
             signers: None,
             kept: None,
+            patterns: None,
             ..all
         };
         assert_eq!(entries(unread).len(), 3);
@@ -1017,6 +1089,7 @@ mod tests {
                 signers: Some(&signers),
                 gates: Some(&gates),
                 kept: Some(kept(14)),
+                patterns: None,
             };
             assert_eq!(broken(parts), [], "{system}");
         }

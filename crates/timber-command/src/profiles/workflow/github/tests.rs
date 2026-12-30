@@ -295,23 +295,30 @@ fn actions_two_patterns_one_branch_named_twice() {
     let fakes = Fakes::new();
     patterned(&fakes, pattern(Some("site"), "alpha/*", "bolt/*"));
     patterned(&fakes, pattern(Some("api"), "alpha/*", "bolt/*"));
-    patterned(&fakes, pattern(Some("api"), "lts/*", "release/*"));
+    patterned(&fakes, pattern(Some("api"), "lts/*", "bolt/api/*"));
     let workflow = asked(&fakes).unwrap();
     assert_eq!(
         workflow.branches,
         [
             BranchPattern::new("bolt/*"),
-            BranchPattern::new("release/*")
+            BranchPattern::new("bolt/api/*")
         ]
     );
     assert!(
         holds_line(
             &workflow.text,
-            "    branches: [main, 'bolt/**', 'release/**']"
+            "    branches: [main, 'bolt/**', 'bolt/api/**']"
         ),
         "{}",
         workflow.text
     );
+}
+
+#[test]
+fn actions_a_pattern_of_branches_that_are_no_bolts_starts_nothing() {
+    let fakes = Fakes::new();
+    patterned(&fakes, pattern(None, "lts/*", "release/*"));
+    assert_eq!(text(&fakes), text(&Fakes::new()));
 }
 
 // Requirement: The workflow runs on the deletion of a branch a channel

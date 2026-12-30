@@ -36,6 +36,18 @@ naming the branch and the revision, and nothing SHALL be read or offered
 - **WHEN** the fake landing answers landed from its copy as last fetched
 - **THEN** the publish goes on as for a revision landed on the remote, and its answer equals that one's
 
+### Requirement: A publish makes versions of the default branch and of bolts alone
+
+A publish of a branch that is neither the default one nor under `bolt/` SHALL
+be refused before it asks whether the revision landed, reads the policy file or
+builds, and SHALL make no version, no tag and no entry of a store. It SHALL say
+which branches timber makes versions of, and that this one is neither.
+
+#### Scenario: A release line
+
+- **WHEN** `timber publish --branch release/1.x` runs where the default branch is `main`
+- **THEN** it exits 1 with `Timber makes versions of main and of bolts. release/1.x is neither.`, and no history holds a new tag
+
 ### Requirement: A publish names its components
 
 A publish SHALL publish the one component it is asked for, or, when it

@@ -299,6 +299,7 @@ fn rules(
         declarations: policy.and_then(|p| p.stated.declarations.as_ref().ok()),
         claims,
         kept: policy.and_then(|p| p.kept.clone().ok()),
+        patterns: policy.and_then(|p| p.patterns.as_deref().ok()),
         signers: policy.and_then(|p| p.signers.as_deref().ok()),
         gates: gates.as_ref(),
     }));

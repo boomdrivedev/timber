@@ -964,7 +964,10 @@ declared all the same (102). The fragment can also hold a given off,
 with `held = true`, its own mark, which your file never writes. It holds
 none off today: the held givens are `alpha/*` and `lts/*`, a channel for
 each branch and for each line, never a single `alpha` or `lts`, and they
-come with pattern channels.
+come with pattern channels. A pattern's `branches` names bolts, `bolt/*`,
+since timber makes versions of the default branch and of bolts alone:
+`timber check` refuses any other branch there, and `timber publish` on one is
+refused.
 Each given channel in force requires no claim of its own beyond the
 claims each version requires, and its promoters, who may sign the
 policy's move of it, are the signers but people `[signers]` lets claim
@@ -2385,6 +2388,10 @@ $ timber check
 - **Cache entries are kept for at least 14 days.** An earlier pass answers
   a check for 7 days, and its files have to outlive it. Write
   `expire_after = "14d"` or more in `[cache]`, or leave it out for the given `30d`.
+- **A channel pattern names bolts alone.** Write `branches = "bolt/*"` in
+  a table such as `[channels."alpha/*"]`, or take the table out: timber
+  makes versions of the default branch and of bolts, so nothing would move
+  the channel of any other branch.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A

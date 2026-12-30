@@ -104,7 +104,7 @@ last release tag (section 9, 21).
 
 ### Requirement: A bolt's version is a prerelease of the coming one
 
-On every branch but the default one, a version SHALL be
+On a bolt, a branch under `bolt/`, a version SHALL be
 `<X.Y.Z>-bolt.<bolt>.<N>`: the number that the default branch would give, the
 branch's name after `bolt/`, and one more than the highest count that a tag of
 that bolt and number holds, from 1. A character that a version cannot hold

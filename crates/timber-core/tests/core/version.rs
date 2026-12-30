@@ -481,8 +481,7 @@ fn a_bolt_cut_again_counts_on_from_the_tags_that_stay() {
     }
 }
 
-/// A branch's name is spelled as a version can hold it, and a branch under no
-/// `bolt/` by its whole name.
+/// A branch's name is spelled as a version can hold it.
 #[test]
 fn a_branchs_name_is_spelled_as_a_version_holds_it() {
     let fixture = Fixture::new();
@@ -493,7 +492,6 @@ fn a_branchs_name_is_spelled_as_a_version_holds_it() {
         ("bolt/a_b/c", "a-b-c"),
         ("bolt/v1.02", "v1.2"),
         ("bolt/007", "7"),
-        ("release/2", "release-2"),
     ] {
         let v = versioned(at_head_of(&repo, branch, &lib()));
         assert_eq!(v.name, format!("lib-v1.2.4-bolt.{spelled}.1"), "{branch}");
