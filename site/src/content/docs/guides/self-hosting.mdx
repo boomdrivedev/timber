@@ -2407,6 +2407,10 @@ $ timber check
   a table such as `[channels."alpha/*"]`, or take the table out: timber
   makes versions of the default branch and of bolts, so nothing would move
   the channel of any other branch.
+- **Main's prereleases sort after a bolt's version.** Where a channel
+  pattern takes bolts, `prerelease` in `[version]` is a word that sorts after
+  `bolt`, such as the given `pre`, `rc` or `next`. With `alpha` or `beta`, npm
+  and Cargo take `1.4.0-bolt.my-feature.1` for newer than `1.4.0-alpha.1`.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A

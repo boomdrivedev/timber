@@ -15,8 +15,9 @@ use std::fmt;
 
 use timber_seams::{
     ChannelId, ChannelPattern, ClaimKind, Declarations, Keeping, NamedSigner, OutputName,
-    RequiredClaim,
+    RequiredClaim, VersionRule,
 };
+use timber_verify::check::BOLT;
 use timber_verify::profiles::signer::workflow::means_workflow;
 use timber_verify::written::key;
 
@@ -85,8 +86,8 @@ pub struct Parts<'a> {
 }
 
 /// Each rule of the outputs, the gates, the acceptance, the keeping time, the
-/// channel patterns and the signers that `parts` breaks, in that order, a rule passed over where a
-/// part it rests on is none. The verdicts that no landing gives are
+/// channel patterns, the prerelease word and the signers that `parts` breaks, in
+/// that order, a rule passed over where a part it rests on is none. The verdicts that no landing gives are
 /// [`not_given`]'s.
 pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
     let mut found = Vec::new();
@@ -100,7 +101,11 @@ pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
         }
     }
     found.extend(parts.kept.and_then(keeping));
-    found.extend(parts.patterns.unwrap_or_default().iter().filter_map(bolts));
+    let patterns = parts.patterns.unwrap_or_default();
+    found.extend(patterns.iter().filter_map(bolts));
+    if let Some(declarations) = parts.declarations {
+        found.extend(prerelease(&declarations.rule, patterns));
+    }
     if let Some(signers) = parts.signers {
         found.extend(signers_of(signers, parts.gates));
     }
@@ -160,6 +165,31 @@ fn bolts(pattern: &ChannelPattern) -> Option<Broken> {
              versions of main and of bolts alone: write branches = \"bolt/*\", or take the table \
              out",
             pattern.branches
+        ),
+        claim: VERSIONS_CLAIM,
+    })
+}
+
+/// The word that `rule` gives main's prereleases, where a channel of `patterns`
+/// takes bolts and the word does not sort after a bolt's `bolt`: npm and Cargo
+/// order by semantic version precedence alone, and take a bolt's version for
+/// newer than main's of the same number.
+fn prerelease(rule: &VersionRule, patterns: &[ChannelPattern]) -> Option<Broken> {
+    let word = &rule.prerelease;
+    // A number sorts before every word, and a word by its bytes.
+    let first = word.split('.').next().unwrap_or_default();
+    let number = first.bytes().all(|b| b.is_ascii_digit());
+    if !(number || first <= BOLT) || !patterns.iter().any(|p| p.branches.of_bolts()) {
+        return None;
+    }
+    let works = VersionRule::default().prerelease;
+    Some(Broken {
+        file: POLICY_FILE.into(),
+        entry: "[version]".into(),
+        words: format!(
+            "prerelease = \"{word}\" does not sort after {BOLT}, so npm and Cargo take a bolt's \
+             version for newer than main's of the same number: write prerelease = \"{works}\", \
+             or take the line out"
         ),
         claim: VERSIONS_CLAIM,
     })
@@ -747,6 +777,61 @@ mod tests {
         ] {
             assert_eq!(judged(None, branches).len(), breaks, "{branches}");
         }
+    }
+
+    // Requirement: Main's prereleases sort after a bolt's version
+
+    /// What the word `word` for main's prereleases breaks beside `patterns`.
+    fn named(word: &str, patterns: &[ChannelPattern]) -> Vec<Broken> {
+        let mut declared = web();
+        declared.rule.prerelease = word.into();
+        broken(Parts {
+            declarations: Some(&declared),
+            patterns: Some(patterns),
+            ..Parts::default()
+        })
+    }
+
+    /// Refused exactly where semantic version precedence puts main's first
+    /// prerelease before a bolt's version of the number.
+    #[test]
+    fn a_prerelease_word_that_sorts_before_a_bolts_is_refused_naming_one_that_works() {
+        let bolts = [pattern(None, "bolt/*")];
+        let bolt = semver::Version::parse("1.4.0-bolt.x.1").unwrap();
+        for (word, breaks) in [
+            ("alpha", true),
+            ("beta", true),
+            ("beta.x", true),
+            ("RC", true),
+            ("7", true),
+            ("bolt", true),
+            ("bolts", false),
+            ("canary", false),
+            ("dev", false),
+            ("next", false),
+            ("pre", false),
+            ("rc", false),
+        ] {
+            let mains = semver::Version::parse(&format!("1.4.0-{word}.1")).unwrap();
+            assert_eq!(mains < bolt, breaks, "{word}");
+            let found = named(word, &bolts);
+            if breaks {
+                let written = format!("prerelease = \"{word}\"");
+                let way_out = ["bolt", "prerelease = \"pre\""];
+                let named = [&[written.as_str()][..], &way_out[..]].concat();
+                one(found, POLICY_FILE, "[version]", &named);
+            } else {
+                assert_eq!(found, [], "{word}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_prerelease_word_is_any_where_no_channel_takes_bolts() {
+        assert_eq!(named("alpha", &[]), []);
+        // The pattern is refused for its branches, and the word is not.
+        let found = named("alpha", &[pattern(None, "release/*")]);
+        one(found, POLICY_FILE, "[channels.\"lts/*\"]", &["release/*"]);
     }
 
     // Requirement: Main's gate and each bolt's gate require each output's

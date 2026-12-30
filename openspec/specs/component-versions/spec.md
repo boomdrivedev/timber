@@ -192,10 +192,11 @@ bolt, and for the default branch none of any
 
 ### Requirement: A bolt's version sorts before the default branch's of its number
 
-Every reader that orders versions SHALL order a bolt's version before each
-version of the default branch of the same number, whatever word the policy
-gives the default branch's prereleases, and otherwise by semantic version
-precedence
+Where timber itself picks the newest version, it SHALL order a bolt's version
+before each of the default branch's of the same number, whatever word the
+policy gives the default branch's prereleases, and otherwise by semantic
+version precedence. npm, Cargo and the layouts for them go by that precedence
+alone, so `timber check` refuses a word that it puts before `bolt`
 (`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
 
 #### Scenario: Prereleases named alpha

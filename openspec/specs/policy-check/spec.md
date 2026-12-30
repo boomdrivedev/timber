@@ -445,6 +445,29 @@ SHALL name the policy file, the pattern's table and `branches`.
 - **WHEN** `[channels."alpha/*"]` names `branches = "bolt/web/*"`
 - **THEN** nothing of it is refused
 
+### Requirement: Main's prereleases sort after a bolt's version
+
+Where a channel pattern takes bolts, `timber check` SHALL refuse a `prerelease`
+of `[version]` that does not sort after `bolt` by semantic version precedence,
+since npm and Cargo would take a bolt's version for newer than main's of the
+same number. The refusal SHALL name `[version]`, the word and one that works
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Prereleases named alpha
+
+- **WHEN** `[version]` names `prerelease = "alpha"`, and `[channels."alpha/*"]` names `branches = "bolt/*"`
+- **THEN** it refuses, naming `[version]`, `alpha` and `prerelease = "pre"`
+
+#### Scenario: No channel that takes bolts
+
+- **WHEN** `[version]` names `prerelease = "alpha"`, and no channel pattern names bolts
+- **THEN** nothing is refused for it
+
+#### Scenario: A word that sorts after
+
+- **WHEN** `[version]` names `prerelease = "rc"`, and a channel pattern takes bolts
+- **THEN** nothing is refused for it
+
 ### Requirement: The acceptance asks each output its own task's verdict
 
 Where a component names an output, `[acceptance]` SHALL be refused where it
