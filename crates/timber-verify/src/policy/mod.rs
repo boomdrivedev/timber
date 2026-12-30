@@ -328,16 +328,17 @@
 //! as written, a date or a time as its text, and reads nothing of
 //! (timber-keeps-no-credential). `runs` is a table of exactly one key,
 //! `ci`, `kind`, `schedule` or `preview`, which says how the apply is run,
-//! and whose value is the name of what runs it: the repository's CI
-//! service, which is `github-actions` alone, the cloud starting no other; a
+//! and whose value is the name of what runs it: a CI service, which is
+//! `github-actions` or `codebuild`, a build in the team's own AWS account; a
 //! kind, a scheduler, or what runs a preview on a host that a member picks,
 //! each carried as written and judged by no list. It names no workflow, token or host, and
 //! an installation that writes none names nothing that runs its apply
 //! (an-apply-runs-wherever-the-operator-binds-it). `setup` is one name or a
 //! list of names in the order of their install, each named once, `[]`
 //! naming none, carried as written and judged by its form alone, and only
-//! an installation whose `runs` names `ci` names one, since a kind's host
-//! and a scheduler's machine keep their own tools
+//! an installation that `github-actions` applies names one, since a kind's
+//! host and a scheduler's machine keep their own tools and a build's image
+//! holds its own
 //! (an-installation-applied-in-ci-names-its-setup). `address` is text, one
 //! https URL with a host and no user or password, carried as written and
 //! never put into another form; an installation that writes none has none
@@ -345,7 +346,7 @@
 //! any of it is unreadable naming the table, a `target` of no key, of two,
 //! or whose key names no table naming `target` too, a `runs` outside its
 //! form naming `runs` or its key, a `setup` outside its form or on an
-//! installation not applied in CI naming `setup`, an `address` outside its
+//! installation that `github-actions` does not apply naming `setup`, an `address` outside its
 //! form naming
 //! `address` and never repeating it, as a password written there would be
 //! a credential (no-credential-in-the-repository), `approvers` on an
@@ -446,6 +447,28 @@
 //! hold a password. A file with no `[secrets]`
 //! answers none.
 //!
+//! What starts a publish after a merge is `[publish]`, for the whole
+//! repository (a-publish-names-what-runs-it-as-an-apply-does):
+//!
+//! ```toml
+//! [publish]
+//! runs = { ci = "codebuild" }
+//!
+//! [ci.codebuild]
+//! project = "acme-pool-release"
+//! region = "us-west-2"
+//! ```
+//!
+//! Its `runs` is an installation's but for `preview`, which it refuses, and
+//! `[ci.codebuild]` names the project and the region of the one build that
+//! every binding of `codebuild` names, each in AWS's own form. A file that
+//! breaks either table, or whose `[publish]` names `codebuild` and that
+//! holds no `[ci.codebuild]`, is unreadable whole, naming the table and the
+//! key, so no command publishes by a policy whose word on it can't be read;
+//! an installation that names `codebuild` without the table makes the
+//! channels and the installations unreadable. A file with no `[publish]`
+//! answers none.
+//!
 //! A fragment that cannot be read answers unreadable with the parser's
 //! words before anything else is read
 //! (absent-refused-and-unreadable-are-three-answers).
@@ -458,12 +481,13 @@ use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
     given_upstream, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
-    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, ComponentName,
-    Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel, InstallationAddress,
-    InstallationName, Keeping, Machines, NamedSigner, OutputName, PinnedDomain, Policy,
-    PolicyChannels, PromotionPolicy, Required, RequiredClaim, Revision, RootFile, Seam, SeamError,
-    SeamResult, Secrets, SetupName, SignedOver, SignerId, SoakTime, Source, Suite, TargetProfile,
-    TargetTable, Team, ToolTold, UnknownKey, WorkflowPolicy,
+    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, CodeBuild,
+    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
+    InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
+    PinnedDomain, Policy, PolicyChannels, PromotionPolicy, ReleaseBinding, Required, RequiredClaim,
+    Revision, RootFile, Seam, SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId,
+    SoakTime, Source, StartedBy, Suite, TargetProfile, TargetTable, Team, ToolTold, UnknownKey,
+    WorkflowPolicy,
 };
 use toml::Spanned;
 use weir_cadence::Schedule;
@@ -564,8 +588,9 @@ pub struct Givens {
 /// installations whose target names each, the repository's
 /// declarations, judged when they are asked, `[workflow]` as
 /// written, read when the commit of timber's action or the workflow's
-/// policy is asked, and `[secrets]` as written, read when it is asked where
-/// the keys are or the workflow's policy.
+/// policy is asked, `[secrets]` as written, read when it is asked where
+/// the keys are or the workflow's policy, and `[publish]` and `[ci]` as
+/// written, read with the file.
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
@@ -594,6 +619,8 @@ struct File {
     adapters: Option<toml::Value>,
     workflow: Option<toml::Value>,
     secrets: Option<toml::Value>,
+    publish: Option<toml::Value>,
+    ci: Option<toml::Value>,
 }
 
 /// `[acceptance]` or `[layout]`: the claims it requires, in order, and a
@@ -676,10 +703,12 @@ struct InstallationTable {
 
 /// The file at a revision, parsed whole, with its signers read, by name
 /// and as written in the file's order, each member with its root, each
-/// root file it names, by name, with its path and its digest, and the
-/// trust domains its roots pin, in order by the root's name.
+/// root file it names, by name, with its path and its digest, the trust
+/// domains its roots pin, in order by the root's name, and what starts a
+/// publish.
 struct Read {
     file: File,
+    release: ReleaseBinding,
     word: Word,
     signers: BTreeMap<String, NamedSigner>,
     written: Vec<NamedSigner>,
@@ -1045,6 +1074,7 @@ impl Parsed {
         }
         let mut file: File = toml::from_str(&text).map_err(|e| unreadable(e.to_string()))?;
         file.walked(top);
+        let release = release_of(&file).map_err(unreadable)?;
         at.unknown = unknown;
         at.text = Some(text);
         let signed = at.signers_of(&file, blob);
@@ -1056,6 +1086,7 @@ impl Parsed {
         } = signed.clone().unwrap_or_default();
         at.read = Some(Read {
             file,
+            release,
             word,
             signers: by_name(&written),
             written,
@@ -1294,6 +1325,16 @@ impl Parsed {
         }
     }
 
+    /// What starts the repository's publish, `[publish]`, and the build in
+    /// AWS that a binding of `codebuild` names, `[ci.codebuild]`; none of
+    /// each where the file writes none or there is no file
+    /// (a-publish-names-what-runs-it-as-an-apply-does).
+    pub fn release(&self) -> ReleaseBinding {
+        self.read
+            .as_ref()
+            .map_or_else(ReleaseBinding::default, |read| read.release.clone())
+    }
+
     /// Each integration of the file that is on and is told of deploys, by its
     /// name; none where there is no file; unreadable with the words that the
     /// installations are unreadable with, where they are.
@@ -1306,7 +1347,7 @@ impl Parsed {
             .map_err(|said| self.unreadable(said))
     }
 
-    /// What the file declares for timber's workflow: its channel patterns,
+    /// What the file declares for timber's workflow: what starts a publish, its channel patterns,
     /// its installations, the tools told of each deploy, `[workflow] action` and `[secrets]`; refused or
     /// unreadable as its channels, its installations, its declarations,
     /// `[workflow]` or `[secrets]` are, so a file a landed read would not answer from writes no
@@ -1316,6 +1357,7 @@ impl Parsed {
         let installations = self.installations()?;
         self.declarations()?;
         Ok(WorkflowPolicy {
+            publish: self.release().publish,
             patterns,
             installations,
             tools: self.tools_told()?,
@@ -1576,6 +1618,16 @@ impl Givens {
     /// The fragment that timber ships.
     pub fn shipped() -> SeamResult<Givens> {
         Givens::read(GIVENS)
+    }
+
+    /// One given, `channel`: auto, bound to no other and in every component. A
+    /// given channel is moved by each signer that may claim a promotion.
+    pub(crate) fn one(channel: &ChannelName) -> Givens {
+        let table = toml::Table::from_iter([("policy".to_string(), "auto".into())]);
+        Givens {
+            channels: toml::Table::from_iter([(channel.to_string(), table.into())]),
+            expire_after: None,
+        }
     }
 
     /// `text` read as the givens' fragment: only channels' tables,
@@ -1972,6 +2024,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     // installations, and the channels their words make
     // (an-environment-that-waits-converges-only-by-a-promotion).
     let adapters = adapters_of(&table.file.adapters)?;
+    let build = codebuild_of(&table.file.ci)?;
     let (installations, turned) = installation_tables(table.file, &components)?;
     let mut follows: Vec<(String, Option<ComponentName>, ChannelName)> = Vec::new();
     let mut made: BTreeMap<ChannelId, Made> = BTreeMap::new();
@@ -2003,6 +2056,9 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
             }
             let target = target_of(inst_table, &inst.target, &adapters)?;
             let applied_by = applied_by_of(inst_table, &inst.runs)?;
+            if let Some(AppliedBy::Ci(service)) = &applied_by {
+                build_named(inst_table, service, &build)?;
+            }
             let setup = setup_of(inst_table, &inst.setup, &applied_by)?;
             let address = address_of(inst_table, &inst.address)?;
             follows.push(((*inst_table).clone(), scope.clone(), channel.clone()));
@@ -2510,67 +2566,215 @@ fn target_of(
     }))
 }
 
-/// The form an installation's `runs` takes, as an answer that refuses one
-/// says it (an-apply-runs-wherever-the-operator-binds-it).
-const RUNS_FORM: &str = "a binding is runs with one of ci, kind, schedule or preview, whose value is a name, and names no workflow, token or host";
+/// The keys that an installation's `runs` takes, and those of
+/// `[publish]`'s: a preview runs a version and publishes none
+/// (an-apply-runs-wherever-the-operator-binds-it,
+/// a-publish-names-what-runs-it-as-an-apply-does).
+const APPLIES: [&str; 4] = ["ci", "kind", "schedule", PREVIEW];
+const STARTS: [&str; 3] = ["ci", "kind", "schedule"];
 
-/// The CI services whose job the cloud starts, the one each `ci` binding
-/// names; a service the cloud comes to start is one more entry.
-const CI_SERVICES: [&str; 1] = ["github-actions"];
+/// The key of a `runs` that names what runs a preview.
+const PREVIEW: &str = "preview";
 
-/// What runs the apply of the installation whose table `table` names
-/// `runs`: its one key, `ci`, `kind`, `schedule` or `preview`, with its name
-/// as written; none where it names no `runs`, which nothing starts. A kind's
+/// The CI service that is the repository's own GitHub Actions.
+pub const GITHUB_ACTIONS: &str = "github-actions";
+
+/// The CI service that is a build in the team's own AWS account, whose
+/// project and region are `[ci.codebuild]`'s.
+pub const CODEBUILD: &str = "codebuild";
+
+/// The CI services that a `ci` binding names.
+const CI_SERVICES: [&str; 2] = [GITHUB_ACTIONS, CODEBUILD];
+
+/// The form of a `runs` that takes the keys `takes`, as an answer that
+/// refuses one says it.
+fn runs_form(takes: &[&str]) -> String {
+    let (last, most) = takes.split_last().expect("a runs takes a key");
+    format!(
+        "a binding is runs with one of {} or {last}, whose value is a name, and names no workflow, token or host",
+        most.join(", ")
+    )
+}
+
+/// The one key of the `runs` that the table `table` names, one of `takes`,
+/// with its name as written. A kind's
 /// name is flume's to read, a scheduler's a person's, and a preview's the
 /// program's that answers to it, so none is judged here but for being empty; a `ci` names a service in
-/// [`CI_SERVICES`], since the cloud starts no other
+/// [`CI_SERVICES`]
 /// (an-apply-runs-wherever-the-operator-binds-it). A `runs` that is no
-/// table, names a key but the four, names none or several, or whose
+/// table, names a key but those of `takes`, names none or several, or whose
 /// value is no name, is the words that make the file unreadable, naming
 /// the table and `runs` or its key.
-fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<AppliedBy>, String> {
-    let Some(runs) = runs else {
-        return Ok(None);
-    };
+fn binding_of<'a>(
+    table: &str,
+    runs: &'a toml::Value,
+    takes: &[&str],
+) -> Result<(&'a str, &'a str), String> {
+    let form = runs_form(takes);
     let runs = runs
         .as_table()
-        .ok_or_else(|| format!("{table} names runs, which is no table, and {RUNS_FORM}"))?;
+        .ok_or_else(|| format!("{table} names runs, which is no table, and {form}"))?;
     let keys: Vec<(&String, &toml::Value)> = runs.iter().collect();
     let (key, value) = match keys.as_slice() {
         [one] => *one,
         [] => {
             return Err(format!(
-                "{table} names runs with no binding in it, and {RUNS_FORM}"
+                "{table} names runs with no binding in it, and {form}"
             ))
         }
         several => {
             let named: Vec<String> = several.iter().map(|(k, _)| format!("runs.{k}")).collect();
-            return Err(format!(
-                "{table} names {}, and {RUNS_FORM}",
-                named.join(" and ")
-            ));
+            return Err(format!("{table} names {}, and {form}", named.join(" and ")));
         }
     };
+    if !takes.contains(&key.as_str()) {
+        return Err(format!("{table} names runs.{key}, and {form}"));
+    }
     let name = value
         .as_str()
-        .ok_or_else(|| format!("{table} names runs.{key}, which is no name, and {RUNS_FORM}"))?;
+        .ok_or_else(|| format!("{table} names runs.{key}, which is no name, and {form}"))?;
     if name.is_empty() {
         return Err(format!(
-            "{table} names runs.{key} with an empty name, and {RUNS_FORM}"
+            "{table} names runs.{key} with an empty name, and {form}"
         ));
     }
-    Ok(Some(match key.as_str() {
-        "ci" if CI_SERVICES.contains(&name) => AppliedBy::Ci(name.to_string()),
-        "ci" => {
-            return Err(format!(
-                "{table} names the CI service {name}, whose job the cloud does not start: runs.ci names {}, a CI service the cloud does not start is bound as a schedule, and {RUNS_FORM}",
-                CI_SERVICES.join(" or ")
-            ))
-        }
-        "kind" => AppliedBy::Kind(name.to_string()),
-        "preview" => AppliedBy::Preview(name.to_string()),
-        _ => AppliedBy::Schedule(name.to_string()),
+    if key == "ci" && !CI_SERVICES.contains(&name) {
+        return Err(format!(
+            "{table} names the CI service {name}, which nothing here starts: runs.ci names {}, a CI service that nothing here starts is bound as a schedule, and {form}",
+            CI_SERVICES.join(" or ")
+        ));
+    }
+    Ok((key, name))
+}
+
+/// What runs the apply of the installation whose table `table` names
+/// `runs`, by [`binding_of`]; none where it names no `runs`, which nothing
+/// starts.
+fn applied_by_of(table: &str, runs: &Option<toml::Value>) -> Result<Option<AppliedBy>, String> {
+    let Some(runs) = runs else {
+        return Ok(None);
+    };
+    let (key, name) = binding_of(table, runs, &APPLIES)?;
+    let name = name.to_string();
+    Ok(Some(match key {
+        "ci" => AppliedBy::Ci(name),
+        "kind" => AppliedBy::Kind(name),
+        PREVIEW => AppliedBy::Preview(name),
+        _ => AppliedBy::Schedule(name),
     }))
+}
+
+/// The table that names what starts a publish, and its one key.
+const PUBLISH: &str = "[publish]";
+
+/// The table that names the build in AWS, and its keys.
+const CI_CODEBUILD: &str = "[ci.codebuild]";
+const PROJECT: &str = "project";
+const REGION: &str = "region";
+const CODEBUILD_KEYS: [&str; 2] = [PROJECT, REGION];
+
+/// What starts a publish by `file`, and the build in AWS that it names, the
+/// walk having judged the keys of both tables ([`keys`]); otherwise the
+/// words of what breaks either
+/// (a-publish-names-what-runs-it-as-an-apply-does).
+fn release_of(file: &File) -> Result<ReleaseBinding, String> {
+    let codebuild = codebuild_of(&file.ci)?;
+    let Some(publish) = &file.publish else {
+        return Ok(ReleaseBinding {
+            publish: None,
+            codebuild,
+        });
+    };
+    let table = publish
+        .as_table()
+        .ok_or_else(|| format!("{PUBLISH} is no table, and it is one that names runs"))?;
+    let runs = table
+        .get("runs")
+        .ok_or_else(|| format!("{PUBLISH} names no runs, and {}", runs_form(&STARTS)))?;
+    let (key, name) = binding_of(PUBLISH, runs, &STARTS)?;
+    let name = name.to_string();
+    let publish = match key {
+        "ci" => {
+            build_named(PUBLISH, &name, &codebuild)?;
+            StartedBy::Ci(name)
+        }
+        "kind" => StartedBy::Kind(name),
+        _ => StartedBy::Schedule(name),
+    };
+    Ok(ReleaseBinding {
+        publish: Some(publish),
+        codebuild,
+    })
+}
+
+/// The words that refuse the binding of the table `table` to the CI service
+/// `service` where that is `codebuild` and the file names no `build`.
+fn build_named(table: &str, service: &str, build: &Option<CodeBuild>) -> Result<(), String> {
+    if service == CODEBUILD && build.is_none() {
+        return Err(format!(
+            "{table} names the CI service {CODEBUILD}, and the file holds no {CI_CODEBUILD}, the table that names the build's project and region"
+        ));
+    }
+    Ok(())
+}
+
+/// `[ci.codebuild]`, the project and the region of a build in the team's own
+/// AWS account, each as written and in AWS's own form; none where `ci`, the
+/// file's `[ci]`, holds no such table; otherwise the words of what breaks
+/// it. It alone knows the table's two keys and their forms.
+fn codebuild_of(ci: &Option<toml::Value>) -> Result<Option<CodeBuild>, String> {
+    let Some(ci) = ci else {
+        return Ok(None);
+    };
+    let ci = ci
+        .as_table()
+        .ok_or_else(|| format!("[ci] is no table, and it is one that holds {CODEBUILD}"))?;
+    let Some(build) = ci.get(CODEBUILD) else {
+        return Ok(None);
+    };
+    let build = build.as_table().ok_or_else(|| {
+        format!("{CI_CODEBUILD} is no table, and it is one that names {PROJECT} and {REGION}")
+    })?;
+    let named = |key: &str, form: &str, holds: fn(&str) -> bool| match build.get(key) {
+        None => Err(format!("{CI_CODEBUILD} names no {key}, {form}")),
+        Some(toml::Value::String(name)) if holds(name) => Ok(name.clone()),
+        Some(other) => Err(format!("{CI_CODEBUILD} {key} is {other}, and it is {form}")),
+    };
+    Ok(Some(CodeBuild {
+        project: named(
+            PROJECT,
+            "the build project's name of 2 to 150 letters, digits, - and _ that begins with a letter or a digit",
+            is_project,
+        )?,
+        region: named(
+            REGION,
+            "the name of the project's AWS region, such as us-west-2",
+            is_region,
+        )?,
+    }))
+}
+
+/// Whether `name` is of the form of a CodeBuild project's name.
+fn is_project(name: &str) -> bool {
+    (2..=150).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Whether `name` is of the form of an AWS region's name: two words or more
+/// of lowercase letters and then a number, joined by `-`.
+fn is_region(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('-').collect();
+    let Some((number, words)) = parts.split_last() else {
+        return false;
+    };
+    let of =
+        |part: &str, holds: fn(&u8) -> bool| !part.is_empty() && part.as_bytes().iter().all(holds);
+    words.len() >= 2
+        && words.iter().all(|word| of(word, u8::is_ascii_lowercase))
+        && of(number, u8::is_ascii_digit)
 }
 
 /// The form an installation's `setup` takes, as an answer that refuses one
@@ -2588,8 +2792,9 @@ const SETUP_FORM: &str =
 /// empty name, a list holding anything but a name, or one naming a setup
 /// twice is the words that make the file unreadable, naming the table
 /// and `setup`, and the name where it is named twice; and names on an
-/// installation whose `applied_by` is no `ci` binding are refused, as a
-/// kind's host and a scheduler's machine keep their own tools.
+/// installation that `github-actions` does not apply are refused, as a
+/// kind's host and a scheduler's machine keep their own tools and a build's
+/// image holds its own.
 fn setup_of(
     table: &str,
     setup: &Option<toml::Value>,
@@ -2630,9 +2835,10 @@ fn setup_of(
         }
         names.push(name);
     }
-    if !names.is_empty() && !matches!(applied_by, Some(AppliedBy::Ci(_))) {
+    let in_a_job = matches!(applied_by, Some(AppliedBy::Ci(service)) if service == GITHUB_ACTIONS);
+    if !names.is_empty() && !in_a_job {
         return Err(format!(
-            "{table} names setup, and only an installation whose runs names ci names a setup: a kind's host and a scheduler's machine keep their own tools"
+            "{table} names setup, and only an installation that {GITHUB_ACTIONS} applies names a setup: a kind's host and a scheduler's machine keep their own tools, and a build's image holds its own"
         ));
     }
     Ok(names)
@@ -3811,6 +4017,10 @@ impl Policy for Parsed {
         self.held(revision)?.secrets()
     }
 
+    fn release(&self, revision: &Revision) -> SeamResult<ReleaseBinding> {
+        Ok(self.held(revision)?.release())
+    }
+
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {
         self.held(revision)?.tools_told()
     }
@@ -3876,6 +4086,8 @@ impl File {
         self.integrations = top.remove("integrations");
         self.workflow = top.remove("workflow");
         self.secrets = top.remove("secrets");
+        self.publish = top.remove("publish");
+        self.ci = top.remove("ci");
         let mut table = |key: &str| match top.remove(key) {
             Some(toml::Value::Table(table)) => Some(table),
             _ => None,
@@ -3925,6 +4137,8 @@ impl File {
             adapters: None,
             workflow: None,
             secrets: None,
+            publish: None,
+            ci: None,
         }
     }
 }

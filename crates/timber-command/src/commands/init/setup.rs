@@ -69,7 +69,8 @@ pub struct SetupArgs {
     pub branch: String,
     /// The drive the repository's workflow names, set as its variable
     /// TIMBER_DRIVE where it holds none; by default the drive
-    /// `TIMBER_DRIVE` names here, else `local`.
+    /// `TIMBER_DRIVE` names here, else the one that keeps this repository,
+    /// else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
     /// Ask nothing, and print the answer as one JSON document.

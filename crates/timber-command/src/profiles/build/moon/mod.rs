@@ -9,15 +9,16 @@
 //! Report reads moon's own record of the run, the task's hash its build
 //! identity, and the task's files from moon's archive of that hash, or,
 //! where moon kept none, from its store of outputs by digest. Left
-//! reads a checkout's own run report and the archives moon's outputs
-//! directory holds (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+//! reads a checkout's own run report and what moon keeps of each task there,
+//! an archive or a manifest
+//! (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
 //!
 //! moon runs in ensure alone (a-publish-runs-no-build-tool,
 //! the-moon-build-reads-an-outputs-files-from-its-archive-in-the-checkout):
 //! report and left read where a task's files land from its archive in the
 //! checkout, through `archive`, and restore writes an output's files from
 //! the archive of the build identity it is given into the revision's
-//! checkout. Report takes a hash with no archive from moon's manifest of it,
+//! checkout. Report and left take a hash with no archive from moon's manifest,
 //! through `manifest`, in the checkout's cache or the store that worktrees
 //! share, whatever the workspace's settings say. Restore never does: its
 //! files are the bytes of the entry it is given, which a signed pass names,
@@ -68,6 +69,38 @@ fn source() -> Source {
     Source::new(Seam::Build, "moon")
 }
 
+/// The value of the variable `name`, where it is set and not empty.
+fn named_by(name: &str) -> Option<OsString> {
+    std::env::var_os(name).filter(|value| !value.is_empty())
+}
+
+/// moon's home, as moon finds it: `set`, the value of `MOON_HOME`, else
+/// `moon` in `XDG_DATA_HOME`, else `~/.moon`; none where no variable names
+/// one.
+fn home(set: Option<OsString>) -> Option<PathBuf> {
+    (set.map(PathBuf::from))
+        .or_else(|| named_by("XDG_DATA_HOME").map(|data| Path::new(&data).join("moon")))
+        .or_else(|| named_by("HOME").map(|home| Path::new(&home).join(".moon")))
+}
+
+/// moon's home on this computer.
+pub(in crate::profiles) fn moons_home() -> Option<PathBuf> {
+    home(named_by("MOON_HOME"))
+}
+
+/// The archive of `build` that moon did not write, packed from the files it
+/// keeps by digest, each held to its digest: in the cache of `checkout`, or in
+/// the store that the worktrees of `common`, git's common directory, share,
+/// with moon's home at `home`; `None` where moon keeps none of it.
+pub(in crate::profiles) fn packed(
+    checkout: &Path,
+    common: &Path,
+    home: Option<&Path>,
+    build: &BuildId,
+) -> SeamResult<Option<Vec<u8>>> {
+    manifest::packed(&manifest::stores(checkout, common, home), build)
+}
+
 impl Moon {
     /// moon over the repository at `repository`, running `moon` and
     /// `git` as found on `PATH`, with moon's home where `MOON_HOME` says.
@@ -76,7 +109,7 @@ impl Moon {
             repository: repository.into(),
             git: Tool::new("git", source()),
             moon: Tool::new("moon", source()),
-            home: std::env::var_os("MOON_HOME").filter(|home| !home.is_empty()),
+            home: named_by("MOON_HOME"),
         }
     }
 
@@ -181,19 +214,10 @@ impl Moon {
         self.moon.ran(Some(checkout), args, &env_drop, &kept)
     }
 
-    /// moon's home, as moon finds it: `MOON_HOME`, else `moon` in
-    /// `XDG_DATA_HOME`, else `~/.moon`; none where no variable names one.
-    fn moons_home(&self) -> Option<PathBuf> {
-        let named = |name| std::env::var_os(name).filter(|value| !value.is_empty());
-        (self.home.clone().map(PathBuf::from))
-            .or_else(|| named("XDG_DATA_HOME").map(|data| Path::new(&data).join("moon")))
-            .or_else(|| named("HOME").map(|home| Path::new(&home).join(".moon")))
-    }
-
     /// Where moon may keep the outputs of a task it ran in `checkout` by
     /// their digests.
     fn stores(&self, checkout: &Path, common: &Path) -> Vec<PathBuf> {
-        manifest::stores(checkout, common, self.moons_home().as_deref())
+        manifest::stores(checkout, common, home(self.home.clone()).as_deref())
     }
 
     /// Where `target` says its outputs are, from `moon task <target>
@@ -338,16 +362,18 @@ impl Build for Moon {
 
     /// Each task the run report in the checkout at `at` records with a
     /// hash and an outcome, whose archive moon's outputs directory there
-    /// holds, grouped by hash in the report's order: the hash as the build
-    /// identity, the tasks with it, its outcome, and the files the archive
-    /// holds that are there
+    /// holds, or, for a pass with none, whose manifest moon keeps, grouped by
+    /// hash in the report's order: the hash as the build identity, the tasks
+    /// with it, its outcome, and the files moon keeps of it that are there
     /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks). moon
     /// archives a task that passes, with declared outputs or none, and
-    /// never one that fails, so a failed task is never named. A checkout
+    /// never one that fails, so a failed task is never named. The push that
+    /// packs a manifest's files checks their bytes, so one build whose bytes
+    /// are gone stops no other. A checkout
     /// with no run report ran nothing and answers an empty list. No moon
     /// runs.
     fn left(&self, at: &str) -> SeamResult<Vec<Left>> {
-        self.common()?;
+        let common = self.common()?;
         let checkout = Path::new(at);
         let Some(report) = self.run_report(checkout)? else {
             return Ok(Vec::new());
@@ -362,7 +388,13 @@ impl Build for Moon {
                 continue;
             }
             let build = BuildId::new(hash.clone());
-            let Some(files) = archive::files(checkout, &build)? else {
+            let files = match archive::files(checkout, &build)? {
+                None if outcome == Outcome::Pass => {
+                    manifest::named(&self.stores(checkout, &common), &build)?
+                }
+                files => files,
+            };
+            let Some(files) = files else {
                 continue;
             };
             left.push(Left {
@@ -429,7 +461,7 @@ fn there(checkout: &Path, files: &[PathBuf]) -> Vec<String> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(in crate::profiles) mod tests {
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::Path;
@@ -440,7 +472,7 @@ pub(super) mod tests {
     use timber_seams::Outcome;
 
     use super::archive::tests::{archived, entry};
-    use super::manifest::tests::stored;
+    pub(in crate::profiles) use super::manifest::tests::stored;
     use super::report::tests::{APP_TEST, RAN, WEB_BUILD};
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
@@ -1172,17 +1204,36 @@ pub(super) mod tests {
         );
     }
 
+    // Requirement: Left names a task that moon keeps by digest alone
+
     #[test]
-    fn left_names_no_build_that_has_no_archive() {
-        let repo = Repo::new();
-        let _git = git();
-        left_by_a_run(repo.path(), RAN, &[]);
-        stored(
-            &repo.path().join(".moon/cache"),
-            WEB_BUILD,
-            &[("web/dist/site.txt", "the site")],
-        );
-        assert_eq!(repo.moon().left(at(&repo)), Ok(vec![]));
+    fn left_names_a_passed_build_that_moon_keeps_by_digest_alone() {
+        for shared in [false, true] {
+            let repo = Repo::new();
+            let _git = git();
+            repo.write("web/dist/site.txt", "the site");
+            left_by_a_run(repo.path(), RAN, &[]);
+            let store = if shared {
+                repo.home().join("cache/shared")
+            } else {
+                repo.path().join(".moon/cache")
+            };
+            for hash in [WEB_BUILD, APP_TEST] {
+                stored(&store, hash, &[("web/dist/site.txt", "the site")]);
+            }
+            // The push that packs the build answers for its bytes.
+            fs::remove_dir_all(store.join("blobs")).unwrap();
+            assert_eq!(
+                repo.moon().left(at(&repo)),
+                Ok(vec![Left {
+                    build: BuildId::new(WEB_BUILD),
+                    tasks: vec!["web:build".into()],
+                    outcome: Outcome::Pass,
+                    files: vec![repo.path().join("web/dist/site.txt").display().to_string()],
+                }]),
+                "shared: {shared}"
+            );
+        }
     }
 
     // Requirement: Restore writes nothing outside the checkout
@@ -1306,7 +1357,7 @@ pub(super) mod tests {
         ];
         under_env(&hosts, || {
             let moon = Moon::new(repo.path()).moon_program(stub.program());
-            assert_eq!(moon.moons_home(), Some(home.clone()));
+            assert_eq!(super::home(moon.home.clone()), Some(home.clone()));
             let _ = moon.ensure(&Revision::new(landed), &[handed("site", Some("web:build"))]);
         });
         let asked = stub.asked();

@@ -181,6 +181,11 @@ second host that holds none of the outputs offer them from the store
 - **WHEN** moon runs a candidate's check tasks in one clone, as a pool's run job does, the push of what that clone left runs there, the clone is deleted, the candidate lands with signed verdicts naming the same task hashes (76) in a commit that says nothing of signed results, as none before it does, and a fresh clone on a second host sharing the store publishes the landed revision
 - **THEN** the publish offers the version, every output's bytes are those the first clone's build wrote, and moon on the second host ran no task's command
 
+#### Scenario: A job whose moon keeps outputs by digest alone
+
+- **WHEN** the same run is pushed, landed and published in a repository whose workspace sets `experiments.casOutputsCache: true`, so moon wrote no archive in the first clone
+- **THEN** the publish offers the version, and every output's bytes are those the first clone's build wrote
+
 ### Requirement: A push of a folder writes each file a run hands over
 
 Asked to push a folder, the push SHALL write each file in it but the

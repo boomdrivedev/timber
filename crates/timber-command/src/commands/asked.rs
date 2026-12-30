@@ -93,16 +93,18 @@ pub(super) fn publish(
 
 /// The channels that a move is asked of: each of `component`, or of every one
 /// where none is named, or the one named `channel` there; to `version`, where
-/// the ask names it.
+/// the ask names it; under the policy at `policy_at`, or at the checkout's head
+/// of the branch where none is given.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Moves<'a> {
     pub component: Option<&'a ComponentName>,
     pub channel: Option<&'a ChannelName>,
     pub version: Option<&'a Version>,
+    pub policy_at: Option<&'a Revision>,
 }
 
 /// A move on `branch`, refused where one of the channels that it is asked of
-/// requires such a verdict under the policy at the branch's landed head. A
+/// requires such a verdict under the policy that the ask is judged by. A
 /// check that timber cannot read is left to the check of the move.
 pub(super) fn moves(
     binding: &Binding,
@@ -111,8 +113,9 @@ pub(super) fn moves(
     moves: Moves<'_>,
 ) -> SeamResult<()> {
     let seams = &binding.seams;
-    let head = history
-        .head(branch)
+    let head = moves
+        .policy_at
+        .map_or_else(|| history.head(branch), |at| Ok(at.clone()))
         .and_then(|head| Landed::check(seams.landing.as_ref(), branch, &head));
     let Ok(landed) = head else {
         return Ok(());

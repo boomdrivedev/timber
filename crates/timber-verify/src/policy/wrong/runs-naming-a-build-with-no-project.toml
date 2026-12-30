@@ -1,0 +1,4 @@
+# An installation that codebuild applies, and no [ci.codebuild].
+[installations.site]
+channel = "stable"
+runs = { ci = "codebuild" }

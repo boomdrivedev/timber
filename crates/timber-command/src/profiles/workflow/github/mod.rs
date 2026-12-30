@@ -11,8 +11,13 @@
 //! timber knows of that file is here, and `timber init actions` and `timber
 //! check` read it here (the-core-names-no-outside-system).
 //!
-//! The text is made from the governed branch, and from the channel
-//! patterns, the commit of timber's action, the names in `sign_in` and the
+//! Where the policy names something else than GitHub Actions for its publish,
+//! no push and no deletion runs it: the cloud's dispatch alone is left, for the
+//! installations that GitHub Actions applies
+//! (a-publish-names-what-runs-it-as-an-apply-does).
+//!
+//! The text is made from the governed branch, and from what starts a publish,
+//! the channel patterns, the commit of timber's action, the names in `sign_in` and the
 //! credentials of each GitHub release, and whether GitHub is told of a
 //! deploy, that the policy in the checkout names, committed or not, so the
 //! policy and the workflow land in one merge (the-policy-is-read-from-a-landed-revision,
@@ -41,8 +46,8 @@ mod tests;
 
 use timber_core::{installations_in_ci, InstallationRun, Targets};
 use timber_seams::{
-    sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, CiWords, CredentialName,
-    SeamResult, Seams, Secrets, Tools, WorkflowPolicy,
+    printable, sign_in_variable, ActionCommit, AppliedBy, Branch, BranchPattern, CiWords,
+    CredentialName, SeamResult, Seams, Secrets, StartedBy, Tools, WorkflowPolicy,
 };
 
 /// Where the workflow is written, under the checkout's root.
@@ -85,8 +90,21 @@ pub fn runs(applied_by: Option<&AppliedBy>) -> bool {
     matches!(applied_by, Some(AppliedBy::Ci(ci)) if ci == GITHUB_ACTIONS)
 }
 
+/// What starts a publish where GitHub Actions does not, as the header names
+/// it; none where it does, or where the policy names nothing, since the
+/// workflow of a repository that names nothing publishes at each merge.
+fn elsewhere(publish: Option<&StartedBy>) -> Option<String> {
+    match publish? {
+        StartedBy::Ci(service) if service == GITHUB_ACTIONS => None,
+        StartedBy::Ci(service) => Some(service.clone()),
+        StartedBy::Kind(kind) => Some(format!("the kind {}", printable(kind))),
+        StartedBy::Schedule(scheduler) => Some(format!("the scheduler {}", printable(scheduler))),
+    }
+}
+
 /// The workflow and what of the policy it is made from: the branch patterns
-/// its push and deletion triggers name, each once in order by prefix; each
+/// its push and deletion triggers name, none where GitHub Actions starts no
+/// publish, each once in order by prefix; each
 /// installation that GitHub Actions runs, by component and then name, with
 /// the credentials its place holds; and `text`, the file's bytes, made from
 /// the governed branch, the patterns, the commit of timber's action, the
@@ -114,7 +132,7 @@ pub fn workflow(seams: &Seams, branch: &Branch) -> SeamResult<WrittenWorkflow> {
 }
 
 /// The workflow that `policy` makes, read from anywhere: `branch`, which a
-/// push of runs it, the channel patterns, the declared installations, whose
+/// push of runs it, what starts a publish, the channel patterns, the declared installations, whose
 /// targets are found among `targets`, the tools told of their deploys, which
 /// `tools` answers of, the commit of timber's action it names, and its
 /// `[secrets]`, of which the file holds the names in `sign_in` alone.
@@ -136,9 +154,12 @@ pub fn written_from(
         tools: told,
         action,
         secrets,
+        publish,
     } = policy;
+    let elsewhere = elsewhere(publish.as_ref());
     let mut branches: Vec<BranchPattern> = patterns
         .into_iter()
+        .filter(|_| elsewhere.is_none())
         .map(|pattern| pattern.branches)
         .collect();
     branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
@@ -149,7 +170,11 @@ pub fn written_from(
 
     let token = JobToken::of(&installations);
     let sign_in = secrets.as_ref().map_or(&[][..], Secrets::sign_in);
-    let text = text(branch, &branches, action.as_ref(), sign_in, &token);
+    let publish = match &elsewhere {
+        None => Publishes::Here(branch, &branches),
+        Some(starts) => Publishes::Elsewhere(starts),
+    };
+    let text = text(&publish, action.as_ref(), sign_in, &token);
     Ok(WrittenWorkflow {
         branches,
         installations,
@@ -202,10 +227,19 @@ fn branch_entry(branch: &Branch) -> String {
     }
 }
 
+/// Where the repository's publish starts: here, at a push of the governed
+/// branch or of one that a pattern names; or elsewhere, by what is named.
+enum Publishes<'a> {
+    Here(&'a Branch, &'a [BranchPattern]),
+    Elsewhere(&'a str),
+}
+
 /// The workflow's bytes, line by line in a fixed order: the header saying
 /// that it is written from the policy beside it, and naming the governed
-/// branch; the triggers, a push of the branch and of each
+/// branch, or what starts a publish elsewhere; the triggers, a push of the
+/// branch and of each
 /// branch a pattern names, their deletion where a pattern is declared,
+/// neither of them where a publish starts elsewhere,
 /// and the cloud's dispatch with its six inputs; no permission for the
 /// workflow; and the one job, its condition on a deletion where a pattern
 /// is declared, its machine, the set of secrets named for the dispatch's
@@ -219,8 +253,7 @@ fn branch_entry(branch: &Branch) -> String {
 /// `action` names a commit, and where `sign_in` names one, the header says so,
 /// as it says each thing that `token` is for.
 fn text(
-    branch: &Branch,
-    patterns: &[BranchPattern],
+    publish: &Publishes<'_>,
     action: Option<&ActionCommit>,
     sign_in: &[String],
     token: &JobToken,
@@ -228,11 +261,21 @@ fn text(
     let mut lines: Vec<String> = Vec::new();
     let mut line = |text: &str| lines.push(text.to_string());
     line("# Written by `timber init actions` from the policy beside it:");
-    line(&format!(
-        "# a push of {branch} or of a branch that a channel pattern names, the"
-    ));
-    line("# deletion of such a branch, and the cloud's dispatch each run this one");
-    line("# job, whose one step is timber's action");
+    match publish {
+        Publishes::Here(branch, _) => {
+            line(&format!(
+                "# a push of {branch} or of a branch that a channel pattern names, the"
+            ));
+            line("# deletion of such a branch, and the cloud's dispatch each run this one");
+            line("# job, whose one step is timber's action");
+        }
+        Publishes::Elsewhere(starts) => {
+            line("# the cloud's dispatch alone runs this one job, whose one step is");
+            line("# timber's action. No push runs it, since the policy's [publish] names");
+            line(&format!("# {starts}"));
+            line("# (a-publish-names-what-runs-it-as-an-apply-does)");
+        }
+    }
     line("# (every-merge-and-each-deploy-runs-one-timber-workflow). The job is");
     line("# handed where the keys of the dispatch's installation are, as GitHub");
     line("# gives it to that installation");
@@ -264,15 +307,21 @@ fn text(
     }
     line("name: timber");
     line("on:");
-    line("  push:");
-    let pushed: Vec<String> = std::iter::once(branch_entry(branch))
-        .chain(
-            patterns
-                .iter()
-                .map(|p| expression_string(&format!("{}/**", p.prefix()))),
-        )
-        .collect();
-    line(&format!("    branches: [{}]", pushed.join(", ")));
+    let patterns = match publish {
+        Publishes::Here(branch, patterns) => {
+            line("  push:");
+            let pushed: Vec<String> = std::iter::once(branch_entry(branch))
+                .chain(
+                    patterns
+                        .iter()
+                        .map(|p| expression_string(&format!("{}/**", p.prefix()))),
+                )
+                .collect();
+            line(&format!("    branches: [{}]", pushed.join(", ")));
+            *patterns
+        }
+        Publishes::Elsewhere(_) => &[],
+    };
     if !patterns.is_empty() {
         line("  delete:");
     }

@@ -53,6 +53,19 @@ pub const HOME_ENV: &[(&str, &str)] = &[
     ("XDG_DATA_HOME", "data"),
 ];
 
+/// The directory of the scratch home that git copies into each repository
+/// that it makes or clones.
+const GIT_TEMPLATE: &str = "git-template";
+
+/// The configuration that each scratch repository starts with: git's
+/// background work off. A commit, a fetch and the receive-pack of a push
+/// each start `git maintenance run --auto --detach`, which holds
+/// `objects/maintenance.lock` after the command has returned, where a test
+/// that compares a repository's files finds it. It is in the repository's
+/// own configuration, so that it holds for the git that timber, moon and
+/// sluice run there too.
+const QUIET: &str = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n";
+
 /// The scratch home: a directory of this test process's own under the
 /// target directory, holding a home, a configuration, a state, a cache and
 /// a data directory as the gate's sluice has. The process runs under it
@@ -67,6 +80,11 @@ static HOME: LazyLock<PathBuf> = LazyLock::new(|| {
         fs::create_dir_all(home.join(dir)).expect("the home is writable");
         std::env::set_var(name, home.join(dir));
     }
+    let template = home.join(GIT_TEMPLATE);
+    for dir in ["hooks", "info"] {
+        fs::create_dir_all(template.join(dir)).expect("the home is writable");
+    }
+    fs::write(template.join("config"), QUIET).expect("the home is writable");
     home
 });
 
@@ -76,7 +94,8 @@ pub fn home() -> &'static Path {
 }
 
 /// The git command, under the fixed author, committer and date, the
-/// scratch home and none of the host's configuration.
+/// scratch home and none of the host's configuration; a repository that it
+/// makes or clones starts with [`QUIET`].
 pub fn git_command() -> Command {
     let mut command = Command::new("git");
     for name in GIT_REPOSITORY_ENV {
@@ -88,6 +107,7 @@ pub fn git_command() -> Command {
     command
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TEMPLATE_DIR", home().join(GIT_TEMPLATE))
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_AUTHOR_NAME", AUTHOR)
         .env("GIT_AUTHOR_EMAIL", EMAIL)
@@ -540,6 +560,11 @@ pub fn build_outputs(outputs: &[(&str, &str)]) -> String {
 /// checks, with none of the `MOON_*` variables of a moon task that may be
 /// running these tests; panics where moon left no run report.
 pub fn moon_exec(dir: &Path, targets: &[&str]) {
+    moon_exec_with(dir, targets, &[]);
+}
+
+/// [`moon_exec`] with each variable of `set` in moon's environment.
+pub fn moon_exec_with(dir: &Path, targets: &[&str], set: &[(&str, &str)]) {
     let mut command = Command::new(on_path("moon"));
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("MOON_") {
@@ -553,6 +578,7 @@ pub fn moon_exec(dir: &Path, targets: &[&str]) {
         .arg("exec")
         .args(targets)
         .args(["--on-failure", "continue"])
+        .envs(set.iter().copied())
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .output()

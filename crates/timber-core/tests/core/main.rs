@@ -36,6 +36,7 @@ mod push;
 mod qualify;
 mod reading;
 mod record;
+mod release;
 mod render;
 mod results;
 mod setup;

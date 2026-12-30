@@ -27,9 +27,9 @@ use std::path::{Path, PathBuf};
 use timber_core::reading::{followed, Stated};
 use timber_seams::{
     ActionCommit, Audience, ChannelId, ChannelPattern, Declarations, DeclaredInstallation,
-    InstallationName, Keeping, NamedSigner, PinnedDomain, Policy, PolicyChannels, Required,
-    RequiredClaim, Revision, SeamError, SeamResult, Secrets, SignedOver, Source, ToolTold,
-    UnknownKey, WorkflowPolicy,
+    InstallationName, Keeping, NamedSigner, PinnedDomain, Policy, PolicyChannels, ReleaseBinding,
+    Required, RequiredClaim, Revision, SeamError, SeamResult, Secrets, SignedOver, Source,
+    StartedBy, ToolTold, UnknownKey, WorkflowPolicy,
 };
 pub use timber_verify::policy::POLICY_FILE;
 use timber_verify::policy::{in_the_checkout, source, Givens, Parsed, ReadFrom, GIVENS};
@@ -256,6 +256,7 @@ impl PolicyFile {
             layout,
             beside,
             kept: read.cache_kept(),
+            publish: read.release().publish,
             patterns: declared.map(|declared| declared.patterns),
             stated: Stated {
                 declarations: read.declarations(),
@@ -318,8 +319,8 @@ impl PolicyFile {
 /// policy seam gives of it or why there is none
 /// ([`PolicyFile::read_in`]): what an apply reads, the channel patterns,
 /// the signers in the file's order, what each channel in force requires,
-/// how long cache entries are kept, and why each part that no apply reads
-/// is refused. Where a signer cannot be read, the
+/// what starts a publish, how long cache entries are kept, and why each part
+/// that no apply reads is refused. Where a signer cannot be read, the
 /// claims that acceptance, the layout, upstream packages and each channel
 /// require are unreadable in the signer's words, since they name signers, and
 /// each other part is answered.
@@ -338,6 +339,8 @@ pub struct InCheckout {
     /// refused for each, by the command that asks it.
     pub beside: Vec<SeamError>,
     pub kept: SeamResult<Keeping>,
+    /// What starts a publish, none where the policy names nothing.
+    pub publish: Option<StartedBy>,
 }
 
 /// The file at `path` in the working tree `checkout`, as git would hold
@@ -428,6 +431,10 @@ impl Policy for PolicyFile {
 
     fn secrets(&self, revision: &Revision) -> SeamResult<Option<Secrets>> {
         self.at(revision)?.secrets()
+    }
+
+    fn release(&self, revision: &Revision) -> SeamResult<ReleaseBinding> {
+        Ok(self.at(revision)?.release())
     }
 
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<ToolTold>> {

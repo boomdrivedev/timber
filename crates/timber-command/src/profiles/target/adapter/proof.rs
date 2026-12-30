@@ -7,7 +7,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
-use timber_seams::{canonical, Proof, SeamError, SeamResult, Source, Verified};
+use timber_seams::{
+    canonical, Claim, ClaimKind, Envelope, Proof, SeamError, SeamResult, Source, TestResult,
+    Verified,
+};
 
 /// The variable that names the file.
 pub(crate) const PROOF: &str = "TIMBER_PROOF";
@@ -43,10 +46,7 @@ impl Written {
         match version.proof() {
             Some(Ok(proof)) => Written::of(proof, version, source),
             Some(Err(not)) => Err(unread(version, source, not.to_string())),
-            None => {
-                let said = "the version was handed over with none";
-                Err(unread(version, source, said.into()))
-            }
+            None => Err(unread(version, source, NONE.into())),
         }
     }
 
@@ -55,6 +55,46 @@ impl Written {
         &self.file
     }
 }
+
+/// The proof of `version` for everybody to read: of the claims that it carries
+/// those that [`is_published`] lists, and every move of its channel in place of
+/// its own, for a reader who may have taken any earlier version; unreadable
+/// naming it where it was not read, and where the version carries no move.
+pub(crate) fn published(version: &Verified, source: &Source) -> SeamResult<Proof> {
+    let mut proof = match version.proof() {
+        Some(Ok(proof)) => proof.clone(),
+        Some(Err(not)) => return Err(unread(version, source, not.to_string())),
+        None => return Err(unread(version, source, NONE.into())),
+    };
+    if version.moves().is_empty() {
+        let said = "the version was handed over with no move of its channel";
+        return Err(unread(version, source, said.into()));
+    }
+    proof.claims.retain(is_published);
+    proof.moves = version.moves().to_vec();
+    Ok(proof)
+}
+
+/// Whether a published proof holds `envelope` among its claims: a build record,
+/// with the results that it carries, a second build's result, and a test's that
+/// names no installation. The guide lists these to whoever turns the proof on,
+/// so a kind that is not here is never published before the guide says it. A
+/// move stands in the proof's moves alone, where it is of the channel.
+fn is_published(envelope: &Envelope) -> bool {
+    let Some(claim) = Claim::from_envelope(envelope) else {
+        return false;
+    };
+    match claim.kind {
+        ClaimKind::Provenance | ClaimKind::Rebuild => true,
+        ClaimKind::Test => {
+            TestResult::of(&claim).is_some_and(|result| result.installation.is_none())
+        }
+        _ => false,
+    }
+}
+
+/// Why a version that carries no proof has none to write.
+const NONE: &str = "the version was handed over with none";
 
 fn unread(version: &Verified, source: &Source, said: String) -> SeamError {
     let what = format!("the proof of version {}", version.version());

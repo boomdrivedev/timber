@@ -1003,3 +1003,104 @@ fn written_from_the_policys_parts_is_what_workflow_writes() {
     assert_eq!(written.branches, answered.branches);
     assert_eq!(written.installations, answered.installations);
 }
+
+// Requirement: A workflow whose publish runs elsewhere runs on the dispatch
+// alone
+
+/// A checkout that names `publish`, whose `flake` moves `alpha/*` by `bolt/*`
+/// and whose `cache-darwin` GitHub Actions applies.
+fn published_by(publish: Option<StartedBy>) -> Fakes {
+    let fakes = cache_darwin();
+    patterned(&fakes, pattern(Some("flake"), "alpha/*", "bolt/*"));
+    let set = |checkout: &mut WorkflowPolicy| checkout.publish = publish;
+    fakes.policy.in_checkout(set);
+    fakes
+}
+
+#[test]
+fn publish_in_aws_and_a_deploy_on_github() {
+    let workflow = asked(&published_by(Some(StartedBy::Ci("codebuild".into())))).unwrap();
+    let text = &workflow.text;
+    assert_eq!(workflow.branches, []);
+    assert_eq!(workflow.installations.len(), 1);
+    assert_eq!(
+        under(text, "on:", "  "),
+        [
+            "  workflow_dispatch:",
+            "    inputs:",
+            "      drive: {required: true}",
+            "      component: {}",
+            "      environment: {}", // boom: allow environment
+            "      channel: {}",
+            "      after: {}",
+            "      machine: {}",
+        ]
+    );
+    assert!(!text.contains("    if:"), "{text}");
+    insta::with_settings!({description => GROUP}, {
+        insta::assert_snapshot!(text);
+    });
+}
+
+#[test]
+fn publish_on_github_is_the_file_of_a_policy_that_names_nothing() {
+    let on_github = text(&published_by(Some(StartedBy::Ci("github-actions".into()))));
+    assert_eq!(on_github, text(&published_by(None)));
+    assert!(
+        holds_line(&on_github, "    branches: [main, 'bolt/**']"),
+        "{on_github}"
+    );
+}
+
+/// The header names a kind and a scheduler as the policy writes it, and a
+/// name that ends a line ends none of the file's.
+#[test]
+fn publish_elsewhere_is_named_in_the_header_on_one_line() {
+    for (publish, line) in [
+        (
+            StartedBy::Kind("timber/publish".into()),
+            "# the kind timber/publish",
+        ),
+        (
+            StartedBy::Schedule("launchd".into()),
+            "# the scheduler launchd",
+        ),
+        (
+            StartedBy::Schedule("a\non: push".into()),
+            "# the scheduler a\\non: push",
+        ),
+    ] {
+        let text = text(&published_by(Some(publish)));
+        assert!(holds_line(&text, line), "{line} is not in\n{text}");
+        assert!(!text.contains("  push:"), "{text}");
+    }
+}
+
+// Requirement: The workflow serves the installations of its own service
+
+#[test]
+fn publish_and_each_deploy_in_aws_leave_no_name_in_the_file() {
+    let mut fakes = Fakes::new();
+    naming(&mut fakes, "cloudflare", "live", &["CF_PRODUCTION"]);
+    let staging = naming(&mut fakes, "pages", "staging", &["CF_STAGING"]);
+    let in_aws = Some(AppliedBy::Ci("codebuild".into()));
+    for declared in [
+        installation(Some("site"), "live", "cloudflare", json!({}), in_ci()),
+        installation(Some("site"), "staging", "pages", json!({}), in_aws),
+    ] {
+        installed(&fakes, declared);
+    }
+    let workflow = asked(&fakes).unwrap();
+    let [live] = workflow.installations.as_slice() else {
+        panic!("not live alone: {:?}", workflow.installations)
+    };
+    assert_eq!(live.name.as_str(), "live");
+    assert_eq!(
+        live.credentials,
+        [CredentialName::of("CF_PRODUCTION").unwrap()]
+    );
+    for named in ["staging", "CF_STAGING"] {
+        assert!(!workflow.text.contains(named), "{}", workflow.text);
+    }
+    assert!(staging.calls().is_empty(), "staging's target was asked");
+}

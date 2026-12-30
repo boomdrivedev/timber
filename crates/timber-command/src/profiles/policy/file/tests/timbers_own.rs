@@ -118,6 +118,10 @@ impl Policy for TimbersOwn {
         self.0.secrets()
     }
 
+    fn release(&self, _: &Revision) -> SeamResult<timber_seams::ReleaseBinding> {
+        Ok(self.0.release())
+    }
+
     fn tools_told(&self, _: &Revision) -> SeamResult<Vec<ToolTold>> {
         self.0.tools_told()
     }

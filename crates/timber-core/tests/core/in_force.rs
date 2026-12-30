@@ -276,6 +276,10 @@ impl Policy for OneUnreadable<'_> {
         self.inner.secrets(revision)
     }
 
+    fn release(&self, revision: &Revision) -> SeamResult<timber_seams::ReleaseBinding> {
+        self.inner.release(revision)
+    }
+
     fn tools_told(&self, revision: &Revision) -> SeamResult<Vec<timber_seams::ToolTold>> {
         self.inner.tools_told(revision)
     }

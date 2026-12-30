@@ -45,9 +45,10 @@ fn installed(world: &World, installation: DeclaredInstallation) {
         .in_checkout(|checkout| checkout.installations.push(installation));
 }
 
-/// The apply of an installation that `github-actions` runs.
+/// The apply of an installation that the service of the fakes' words runs,
+/// the one whose installations the core gives.
 fn in_ci() -> Option<AppliedBy> {
-    Some(AppliedBy::Ci("github-actions".into()))
+    Some(AppliedBy::Ci(CI_WORDS.service.into()))
 }
 
 /// The installation `name` of `component`, following `stable`, its
@@ -88,7 +89,7 @@ fn naming(world: &mut World, profile: &str, name: &str, names: &[&str]) -> FakeT
     target
 }
 
-/// `flake`'s `cache-darwin`, run by `github-actions`, whose Nix cache
+/// `flake`'s `cache-darwin`, run by the service, whose Nix cache
 /// table names `CACHIX_BOOMDRIVE` in its `credentials`.
 fn cache_darwin() -> World {
     let mut world = World::new();
@@ -106,7 +107,7 @@ fn cache_darwin() -> World {
     world
 }
 
-/// The installation `name` of `component`, run by `github-actions`
+/// The installation `name` of `component`, run by the service
 /// through the repository's adapter `cloudflare`, which takes
 /// credentials, its `credentials` map `map`.
 fn through_an_adapter(component: &str, name: &str, map: Value) -> DeclaredInstallation {
@@ -157,7 +158,7 @@ fn installations_in_ci_name_what_runs_each() {
             (component, run.name.as_str(), &run.applied_by)
         })
         .collect();
-    let service = AppliedBy::Ci("github-actions".into());
+    let service = AppliedBy::Ci(CI_WORDS.service.into());
     assert_eq!(
         named,
         [
@@ -166,6 +167,34 @@ fn installations_in_ci_name_what_runs_each() {
         ]
     );
     assert!(host.calls().is_empty(), "the host's target was asked");
+}
+
+/// The service is the one that the words are of: an installation that a build
+/// in AWS applies is no part of it, though a CI service runs that too, and one
+/// that would join into its name stops nothing.
+#[test]
+fn service_that_the_words_name_gives_its_installations_alone() {
+    let mut world = World::new();
+    let codebuild = || Some(AppliedBy::Ci("codebuild".into()));
+    naming(&mut world, "cloudflare", "live", &["CF_PRODUCTION"]);
+    let staging = naming(&mut world, "pages", "staging", &["CF_STAGING"]);
+    let declared = vec![
+        installation(Some("a"), "live", "cloudflare", json!({}), in_ci()),
+        installation(Some("a"), "staging", "pages", json!({}), codebuild()),
+        installation(Some("a-b"), "c", "pages", json!({}), codebuild()),
+        installation(Some("a"), "b-c", "pages", json!({}), codebuild()),
+    ];
+    let seams = world.fakes.seams();
+    let given = given(&seams, declared, &[]).unwrap();
+    let [live] = given.as_slice() else {
+        panic!("not live alone: {given:?}")
+    };
+    assert_eq!(live.name.as_str(), "live");
+    assert_eq!(
+        live.credentials,
+        [CredentialName::of("CF_PRODUCTION").unwrap()]
+    );
+    assert_eq!(staging.calls(), [], "the other service's target was asked");
 }
 
 /// The code that gives the installations names no service: what GitHub's

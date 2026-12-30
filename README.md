@@ -39,7 +39,16 @@ your account.
   verdicts it builds nothing: a host that holds none of the outputs
   offers the cache entries they name.
 - **verify.** Says which signer the policy names made each claim on a
-  version, and whether each counts.
+  version, and whether each counts. It also checks a download from a GitHub
+  release, which carries `timber-proof.json` where its table says
+  `proof = true`, with no account and no store:
+
+  ```sh
+  timber verify --proof timber-proof.json --file shop-x86_64-linux.tar.gz \
+    --signer https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main \
+    --repository https://github.com/acme/shop --component shop \
+    --policy channel:beta --first
+  ```
 - **push.** Writes cache entries to the store. The merge queue ends each
   run with it, by `[cache] push = "timber push {folder}"` in
   `.config/sluice.toml`, and hands it the files that the run's passed

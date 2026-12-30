@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    AppliedBy, ChannelId, CredentialName, Digest, Given, IssueKey, OutputName, Proof, SeamResult,
-    Source, TargetProfile, Version,
+    AppliedBy, ChannelId, CredentialName, Digest, Envelope, Given, IssueKey, OutputName, Proof,
+    SeamResult, Source, TargetProfile, Version,
 };
 
 text! {
@@ -51,7 +51,8 @@ pub type Head<'a> = &'a dyn Fn() -> SeamResult<Digest>;
 /// commits cannot be read, which each reader of them judges
 /// (absent-refused-and-unreadable-are-three-answers). Its proof is what
 /// was signed for it, or the answer given in its place, and none where
-/// none was gathered; the member is left out of the JSON then.
+/// none was gathered; the member is left out of the JSON then. Its moves are
+/// those of its channel, for a target that keeps them beside what it runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verified {
     index: Digest,
@@ -62,6 +63,12 @@ pub struct Verified {
     issues: SeamResult<Vec<IssueKey>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     proof: Option<SeamResult<Proof>>,
+    #[serde(
+        default,
+        with = "crate::envelope::text",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    moves: Vec<Envelope>,
 }
 
 fn no_issue() -> SeamResult<Vec<IssueKey>> {
@@ -74,8 +81,8 @@ fn is_no_issue(issues: &SeamResult<Vec<IssueKey>>) -> bool {
 
 impl Verified {
     /// Made by the core alone, after its verify
-    /// (a-reconciler-verifies-before-every-apply), with no issue
-    /// and no proof.
+    /// (a-reconciler-verifies-before-every-apply), with no issue,
+    /// no proof and no move.
     pub fn new(index: Digest, version: Version, tag: impl Into<String>, store: Source) -> Self {
         Verified {
             index,
@@ -84,6 +91,7 @@ impl Verified {
             store,
             issues: no_issue(),
             proof: None,
+            moves: Vec::new(),
         }
     }
 
@@ -117,6 +125,20 @@ impl Verified {
     pub fn proof(&self) -> Option<SeamResult<&Proof>> {
         let proof = self.proof.as_ref()?;
         Some(proof.as_ref().map_err(Clone::clone))
+    }
+
+    /// It with `moves`, those of its channel, oldest first.
+    pub fn with_moves(self, moves: Vec<Envelope>) -> Self {
+        Verified { moves, ..self }
+    }
+
+    /// Every move of the version's channel under its last one's address, up
+    /// to the one that the apply judged, oldest first, whatever the
+    /// installation runs; none where none were given. A proof's own moves
+    /// begin at what runs, and a reader of what a target keeps may have taken
+    /// any earlier one.
+    pub fn moves(&self) -> &[Envelope] {
+        &self.moves
     }
 
     /// The store the index's record names, as the record keeps it, which
@@ -206,6 +228,25 @@ pub trait Target {
         version: &Verified,
         given: &Given,
     ) -> SeamResult<()>;
+
+    /// Whether `installation` keeps its version's moves beside what it runs,
+    /// so that they are brought up to date for a version that runs already. It
+    /// is read from the target's own settings alone and runs nothing.
+    fn keeps_moves(&self, _installation: &Installation) -> SeamResult<bool> {
+        Ok(false)
+    }
+
+    /// The moves and the proof that `version` carries, kept beside what
+    /// `installation` runs, which is `version` already: it puts no version
+    /// live. Asked only where [`keeps_moves`](Target::keeps_moves) says so.
+    fn keep_moves(
+        &self,
+        _installation: &Installation,
+        _version: &Verified,
+        _given: &Given,
+    ) -> SeamResult<()> {
+        Ok(())
+    }
 
     /// What `installation` runs and when it last converged, recorded
     /// where every asker reads it; unreadable with the reason where the
@@ -340,6 +381,27 @@ mod tests {
         let proof = Proof::new(indexes, Default::default(), vec![], vec![]);
         let with = verified().with_proof(Ok(proof.clone()));
         assert_eq!(with.proof(), Some(Ok(&proof)));
+        round_trip(with);
+    }
+
+    // Requirement: An apply hands over every move of the channel
+
+    /// The JSON of a version with none is as it was before versions had them.
+    #[test]
+    fn moves_are_carried_as_given_and_none_without() {
+        assert_eq!(verified().moves(), []);
+        assert_eq!(json!(verified()).get("moves"), None);
+        let signature = crate::Signature {
+            signer: crate::SignerId::new("ci"),
+            keyid: "k1".into(),
+            sig: vec![7, 7],
+            material: None,
+        };
+        let of =
+            |payload: &[u8]| Envelope::signed(crate::IN_TOTO, payload.to_vec(), signature.clone());
+        let moves = vec![of(b"first"), of(b"second")];
+        let with = verified().with_moves(moves.clone());
+        assert_eq!((with.moves(), with.proof()), (&moves[..], None));
         round_trip(with);
     }
 

@@ -614,6 +614,26 @@ fn claim() -> timber_seams::Claim {
     }
 }
 
+/// A publish of a branch asks it, to refuse where a newer landing could be at a
+/// remote that the landing does not read.
+#[test]
+fn a_binding_says_whether_its_landing_reads_no_remote() {
+    let host = Host::new();
+    let repo = repository(&host);
+    named_acme_app(&repo);
+    let layout = host.dir.path().join("layout");
+    let store = format!("[store]\nlayout = \"{}\"\n", layout.display());
+    for (landing, none) in [
+        ("", false),
+        ("\n[landing]\nbranch = { remote = \"origin\" }\n", false),
+        ("\n[landing]\nbranch = {}\n", true),
+    ] {
+        host.write(&format!("{store}{landing}"));
+        let binding = host.bind(&repo, For::Publish).unwrap();
+        assert_eq!(binding.landing_reads_no_remote, none, "{landing}");
+    }
+}
+
 #[test]
 fn a_file_naming_no_drive_store_binds_the_drive_store_to_the_drives_store() {
     let host = Host::new();

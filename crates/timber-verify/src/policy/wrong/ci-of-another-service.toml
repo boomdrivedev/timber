@@ -1,0 +1,7 @@
+# A [ci] holding the table of a service but codebuild.
+[ci.gitlab]
+project = "acme-pool-release"
+
+[ci.codebuild]
+project = "acme-pool-release"
+region = "us-west-2"

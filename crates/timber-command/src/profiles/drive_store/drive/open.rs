@@ -36,8 +36,9 @@ use super::{MAKERS, SPOKEN};
 /// The store's name: a drive's store is `timber_<drive>`.
 pub const STORE: &str = "timber";
 
-/// The drive whose store never syncs, and the one a command uses where it
-/// names none (timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// The drive whose store never syncs, and the one a command takes where it
+/// names none on a computer with no `host.toml`, or in a CI job
+/// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
 /// weir names no such drive (a-drive-is-the-same-with-or-without-the-cloud),
 /// so timber names it, and keeps it from every sync itself.
 pub const LOCAL: &str = "local";
@@ -68,13 +69,14 @@ pub fn call_labels() -> CallLabels {
 }
 
 /// The source a drive that is no drive's id is refused as.
-fn drive_source() -> Source {
+pub(super) fn drive_source() -> Source {
     Source::new(Seam::Host, "drive")
 }
 
-/// The drive a command names: `named`, its `--drive`, else `variable`,
-/// `TIMBER_DRIVE`, else `local`, each empty one passed over, as boom takes
-/// its own (boom-takes-its-drive-from-drive-boom-drive-or-local). A drive
+/// The drive that `named`, else `variable`, names, else `local`, each empty
+/// one passed over: the drive a CI job takes, which reads no `host.toml`, and
+/// the one of an id. A command on a computer takes its drive by
+/// [`on_computer`](super::taken::on_computer). A drive
 /// that is no drive's id, letters, digits, `-` and `_`, is refused naming
 /// it before anything is read.
 pub fn drive(named: Option<&str>, variable: Option<&str>) -> SeamResult<DriveId> {
@@ -84,13 +86,6 @@ pub fn drive(named: Option<&str>, variable: Option<&str>) -> SeamResult<DriveId>
         .unwrap_or(LOCAL);
     DriveId::new(drive)
         .map_err(|error| SeamError::refused(&drive_source(), Why::Said, Some(error.to_string())))
-}
-
-/// The drive a command names with `named`, its `--drive`, else
-/// `TIMBER_DRIVE` as this process's environment sets it, else `local`
-/// ([`drive`]).
-pub fn command_drive(named: Option<&str>) -> SeamResult<DriveId> {
-    drive(named, std::env::var(TIMBER_DRIVE).ok().as_deref())
 }
 
 /// The drive `local`.

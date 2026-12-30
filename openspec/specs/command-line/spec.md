@@ -85,9 +85,9 @@ direction, and U+2028 and U+2029, in a name from outside as its escape.
 
 ### Requirement: Publish and verify take what the statement gives them
 
-`timber publish <revision>` SHALL take the revision, `--branch` (by
-default `main`) and `--component` (by default every component the
-landing touched); `timber verify <version>` SHALL take the version,
+`timber publish [revision]` SHALL take the revision, by default the newest
+merged commit of the branch, `--branch` (by default `main`) and
+`--component` (by default every component the landing touched); `timber verify <version>` SHALL take the version,
 `--component` (needed only where more than one is declared), `--branch`
 and `--policy <audience>` (by default acceptance). No command SHALL take
 a version to publish (21, core.13).
@@ -96,6 +96,11 @@ a version to publish (21, core.13).
 
 - **WHEN** `timber publish` is given a `--version` argument
 - **THEN** it exits 2 naming the argument it cannot read, and the core is not asked
+
+#### Scenario: A revision given
+
+- **WHEN** `timber publish 4f2c9e1` runs, and the policy names no build for a publish
+- **THEN** that revision is published, no channel is moved, and the answer has the form that it had
 
 ### Requirement: Status needs no seam
 
@@ -659,9 +664,10 @@ verifier no signer profile the host binds reads, and SHALL exit 3
 ### Requirement: Each command that records or reads takes its drive
 
 `publish`, `promote`, `follow`, `apply`, `rebuild` and `status` SHALL
-each take their drive from `--drive`, else `TIMBER_DRIVE`, else `local`,
-and each other command that the drive store binds SHALL take its drive from
-`TIMBER_DRIVE`, else `local`. Each of the six SHALL answer which drive
+each take their drive from `--drive`, else `TIMBER_DRIVE`, else as
+`drive-store` says of a command that names none, and each other command
+that the drive store binds SHALL take its drive so from `TIMBER_DRIVE` on.
+Each of the six SHALL answer which drive
 it read or recorded in where its binding was made: last in its text, and
 with `--json` as a member `drive` of its document.
 
@@ -1155,7 +1161,8 @@ its `--json` SHALL carry the move as `moved` (57).
 
 `timber init` with no subcommand and no key of an owner's SHALL set up each
 installation of the policy, and take `--branch` (by default `main`), `--drive` and `--json`.
-Its drive SHALL be `--drive`, else `TIMBER_DRIVE`, else `local`. It SHALL
+Its drive SHALL be `--drive`, else `TIMBER_DRIVE`, else as `drive-store`
+says of a command that names none. It SHALL
 write no file of the checkout, and `timber init actions` SHALL stay a
 command of its own
 (`timbers-setup-makes-each-installations-github-environment`). <!-- boom: allow environment -->
@@ -1584,10 +1591,11 @@ SHALL exit as a refusal.
 
 ### Requirement: Verify checks a proof with what it is given alone
 
-`timber verify --proof <file>` SHALL take `--policy-file`, `--policy
-channel:<name>`, `--repository` and `--component`, and SHALL not start without
-each of them, nor without one of `--from` and `--first`. It MAY take `--branch`
-and `--json`. It SHALL take no version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
+`timber verify --proof <file>` SHALL take `--policy channel:<name>`,
+`--repository` and `--component`, and SHALL not start without each of them, nor
+without one of `--from` and `--first`. It SHALL take one of `--policy-file` and
+`--signer`, never both, and SHALL check nothing without one. It MAY take `--file`,
+any number of times, `--branch` and `--json`. It SHALL take no version, `--export`, `--trust` or `--drive`, and SHALL read no bindings file.
 
 #### Scenario: No repository
 
@@ -1614,11 +1622,23 @@ and `--json`. It SHALL take no version, `--export`, `--trust` or `--drive`, and 
 - **WHEN** it is run with `--repository https://github.com/acme/shop.git`
 - **THEN** it answers as for `https://github.com/acme/shop`
 
+#### Scenario: Two ways to say whom to trust
+
+- **WHEN** it is run with `--policy-file` and `--signer`
+- **THEN** it exits 2 naming both, and no file is read
+
+#### Scenario: A file with no proof
+
+- **WHEN** `timber verify 1.2.0 --file web.tar.gz` is run
+- **THEN** it exits 2 naming `--proof`
+
 ### Requirement: Verify of a proof exits 0 exactly where its last move counts
 
-`timber verify --proof` SHALL exit 0 exactly where the last move counts, 1 where
-the proof or its last move is refused or that move is not checked, 3 where the
-proof or the policy file cannot be read, and 4 where either is absent (58).
+`timber verify --proof` SHALL exit 0 exactly where the last move counts and each
+file given matches. It SHALL exit 1 where the proof, its last move or a file given
+is refused or that move is not checked, 2 where nobody to trust is given, 3 where
+the proof, the policy file, the signer's file or a file given cannot be read, and 4
+where one of them is absent (58).
 
 #### Scenario: A soak that no file shows
 
@@ -1630,16 +1650,28 @@ proof or the policy file cannot be read, and 4 where either is absent (58).
 - **WHEN** the file is no JSON
 - **THEN** it exits 3 naming the file
 
+#### Scenario: A changed file beside a move that counts
+
+- **WHEN** the last move counts, and a file given has other bytes than the version's
+- **THEN** it exits 1
+
 ### Requirement: Verify of a proof says each answer apart
 
-The text SHALL have a line for the index, each file, the last move's digest, each claim, each move, each record of an unknown type and each thing
+The text SHALL have a line for the index, each file, each file given, the last move's digest, each claim, each move, each record of an unknown type and each thing
 not checked. In the JSON, `counts`, `refused` and `not_checked` SHALL be three
-values of `answer`, so no reader takes one for another (57).
+values of `answer`, so no reader takes one for another (57). Each file given SHALL
+stand in `given`, with `matches` or `refused` as its `answer`, and `holds` SHALL be
+true exactly where the exit is 0.
 
 #### Scenario: Three answers in the JSON
 
 - **WHEN** one claim counts, one is refused and one asks what no file can show
 - **THEN** `--json` gives the three `answer` values `counts`, `refused` and `not_checked`, with the reason beside each of the last two
+
+#### Scenario: A wrong file in the JSON
+
+- **WHEN** the last move counts and one of two files given is refused
+- **THEN** `last.answer` is `counts`, `given` holds `matches` for the one and `refused` with its reason for the other, and `holds` is false
 
 ### Requirement: An error's message is the reason in timber's words and the source's
 

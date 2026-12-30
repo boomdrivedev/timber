@@ -67,7 +67,8 @@ pub struct PromoteArgs {
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by
-    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    /// default the drive `TIMBER_DRIVE` names, else the one that keeps
+    /// this repository, else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
     /// Print the answer as one JSON document.
@@ -124,6 +125,7 @@ fn record(
             component: Some(&signed.component),
             channel: Some(&signed.channel),
             version: Some(&signed.to.version),
+            policy_at: None,
         };
         asked::moves(binding, &history, &branch, moves)?;
     }
@@ -159,6 +161,7 @@ fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
             To::Version(version) => Some(version),
             To::Back => None,
         },
+        policy_at: None,
     };
     asked::moves(binding, &history, &ask.branch, moves)?;
     promote(&binding.seams, &history, &ask)

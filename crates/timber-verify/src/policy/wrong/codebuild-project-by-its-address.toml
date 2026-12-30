@@ -1,0 +1,4 @@
+# A [ci.codebuild] whose project is given by its address.
+[ci.codebuild]
+project = "arn:aws:codebuild:us-west-2:111122223333:project/acme-pool-release"
+region = "us-west-2"

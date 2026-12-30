@@ -7,7 +7,8 @@
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed). A
 //! blob goes in one request, whatever its size, unless the registry names a
 //! largest part that it exceeds as it opens the upload, and then by the
-//! protocol's chunked upload, in parts
+//! protocol's chunked upload, in parts, or not at all where that largest
+//! part is under 1 MiB
 //! (timber-sends-a-file-over-64-mib-to-a-registry-in-parts).
 //!
 //! The host names a registry and a root, `<host>[:<port>]/<root>`, and
@@ -131,6 +132,7 @@ use super::oci::{
 use super::{End, SignIn};
 use client::{encoded, Address, Answered, Client};
 pub use hosted::{Asks, Hosted};
+use parts::Length;
 
 /// What a cache entry's name begins with, and the space of repositories
 /// under the repository's own its entries are held in, one per build
@@ -728,12 +730,12 @@ impl Registry {
     /// `bytes` put as the blob `digest` of `repository` through the
     /// upload that the registry `opened` at `location`: in one request, or,
     /// where that answer names a largest part that they exceed, in parts and
-    /// then a request with no bytes that names the digest of the whole
-    /// (timber-sends-a-file-over-64-mib-to-a-registry-in-parts). A largest
-    /// part that no file is sent in is refused with nothing sent. The blob is
-    /// stored by the registry's 201 to the last request alone: another answer
-    /// that takes the request does not say that the registry holds it, and is
-    /// unreadable.
+    /// then a request with no bytes that names the digest of the whole. Where
+    /// that largest part is under 1 MiB, they are refused and none of them is
+    /// sent (timber-sends-a-file-over-64-mib-to-a-registry-in-parts). The blob
+    /// is stored by the registry's 201 to the last request alone: another
+    /// answer that takes the request does not say that the registry holds it,
+    /// and is unreadable.
     fn upload_to(
         &self,
         repository: &str,
@@ -742,14 +744,16 @@ impl Registry {
         digest: &Digest,
         bytes: &[u8],
     ) -> SeamResult<()> {
-        let part = parts::length(bytes.len(), opened)
-            .map_err(|said| SeamError::refused(&self.source, Why::Said, Some(said)))?;
-        let (location, bytes) = match part {
-            Some(part) => (
+        let (location, bytes) = match parts::length(bytes.len(), opened) {
+            Length::Whole => (location, bytes),
+            Length::Parts(part) => (
                 self.send_parts(repository, location, bytes, part)?,
                 &[] as &[u8],
             ),
-            None => (location, bytes),
+            Length::TooSmall(largest) => {
+                let said = parts::refusal(largest, digest, bytes.len());
+                return Err(SeamError::refused(&self.source, Why::Said, Some(said)));
+            }
         };
         let url = location.asking(&format!("digest={}", encoded(digest.as_str())));
         let put = self.send(
@@ -5496,13 +5500,29 @@ mod tests {
         }
     }
 
-    /// The unit of the tests of an upload in parts, a quarter of the smallest
-    /// largest part that timber takes: 4 of them are 1 MiB.
+    /// The unit that the tests of an upload in parts count in, 256 KiB: four
+    /// are 1 MiB, the least largest part that a file is sent in parts by.
     const UNIT: usize = 256 * 1024;
+
+    /// The lengths that a registry names in those tests, as it writes them.
+    const UNITS_2: &str = "524288";
+    const UNITS_4: &str = "1048576";
+    const UNITS_5: &str = "1310720";
+    const UNITS_9: &str = "2359296";
+    const UNITS_10: &str = "2621440";
+    const UNITS_4096: &str = "1073741824";
 
     /// The file that those tests put, 10 units long, no two units alike.
     static FILE: LazyLock<Vec<u8>> =
         LazyLock::new(|| (0..10 * UNIT).map(|at| (at % 251) as u8).collect());
+
+    /// That `stub` holds [`FILE`] as the blob `digest`, saying `of` and none
+    /// of its bytes where it does not.
+    fn holds_file(stub: &Stub, digest: &Digest, of: &str) {
+        let held = stub.held(OWN).unwrap();
+        let whole = held.blobs.get(digest) == Some(&*FILE);
+        assert!(whole, "{of}: {digest} is not held as the file");
+    }
 
     /// A stub that names `largest` and `least` as it opens an upload.
     fn naming(largest: Option<&'static str>, least: Option<&'static str>) -> Behaviour {
@@ -5521,13 +5541,13 @@ mod tests {
     }
 
     /// The requests of [`sent`] for an upload of [`FILE`] in parts of
-    /// `ranges`, each its first and its last unit, closed by one with no
-    /// bytes.
+    /// `ranges`, each the first and the last unit of a part, closed by one with
+    /// no bytes.
     fn in_parts(ranges: &[(usize, usize)]) -> Vec<(String, Option<String>, usize)> {
-        let parts = ranges.iter().map(|(from, to)| {
-            let (start, end) = (from * UNIT, (to + 1) * UNIT);
-            let range = format!("{start}-{}", end - 1);
-            ("PATCH".into(), Some(range), end - start)
+        let parts = ranges.iter().map(|(first, last)| {
+            let (from, end) = (first * UNIT, (last + 1) * UNIT);
+            let range = format!("{from}-{}", end - 1);
+            ("PATCH".into(), Some(range), end - from)
         });
         parts.chain([("PUT".into(), None, 0)]).collect()
     }
@@ -5536,8 +5556,10 @@ mod tests {
     fn a_file_goes_in_one_request_where_the_registry_names_no_part_that_it_exceeds() {
         for (largest, least) in [
             (None, None),
+            (None, Some(UNITS_2)),
+            (Some(UNITS_10), None),
+            (Some(UNITS_4096), Some(UNITS_2)),
             (None, Some("2")),
-            (Some("2621440"), None),
             (Some("4194304"), Some("2")),
             // No bound that can be read.
             (Some(""), None),
@@ -5550,20 +5572,19 @@ mod tests {
             let stub = Stub::start(naming(largest, least), &[]);
             let put = store(&stub).put_bytes(&FILE).unwrap();
             assert_eq!(sent(&stub), vec![("PUT".into(), None, FILE.len())], "{of}");
-            let held = stub.held(OWN).unwrap();
-            assert_eq!(held.blobs[&put.digest], *FILE, "{of}");
+            holds_file(&stub, &put.digest, &of);
         }
     }
 
     #[test]
     fn a_file_over_the_largest_part_named_goes_in_parts_and_is_closed_by_its_digest() {
         for (largest, least, ranges) in [
-            ("1048576", None, vec![(0, 3), (4, 7), (8, 9)]),
-            ("1048576", Some("1048576"), vec![(0, 3), (4, 7), (8, 9)]),
-            ("1310720", Some("524288"), vec![(0, 4), (5, 9)]),
-            ("2359296", None, vec![(0, 8), (9, 9)]),
+            (UNITS_4, None, vec![(0, 3), (4, 7), (8, 9)]),
+            (UNITS_4, Some(UNITS_4), vec![(0, 3), (4, 7), (8, 9)]),
+            (UNITS_5, Some(UNITS_2), vec![(0, 4), (5, 9)]),
+            (UNITS_9, None, vec![(0, 8), (9, 9)]),
             // A least part that cannot be read is none.
-            ("1310720", Some("few"), vec![(0, 4), (5, 9)]),
+            (UNITS_5, Some("few"), vec![(0, 4), (5, 9)]),
         ] {
             let of = format!("{largest}, {least:?}");
             let stub = Stub::start(naming(Some(largest), least), &[]);
@@ -5571,11 +5592,12 @@ mod tests {
             let put = store.put_bytes(&FILE).unwrap();
             assert_eq!(put.digest, Digest::of(&FILE), "{of}");
             assert_eq!(sent(&stub), in_parts(&ranges), "{of}");
-            assert_eq!(stub.held(OWN).unwrap().blobs[&put.digest], *FILE, "{of}");
+            holds_file(&stub, &put.digest, &of);
             let closed = stub.asked().pop().unwrap().path;
             let digest = format!("digest={}", encoded(put.digest.as_str()));
             assert!(closed.ends_with(&digest), "{of}: {closed}");
-            assert_eq!(store.read(&put.digest), Ok(Held::Bytes(FILE.clone())));
+            let read = store.read(&put.digest) == Ok(Held::Bytes(FILE.to_vec()));
+            assert!(read, "{of}: the file is not read back");
         }
     }
 
@@ -5600,12 +5622,7 @@ mod tests {
     /// parts, is no word that the file is held.
     #[test]
     fn a_file_is_stored_only_by_a_201_to_its_last_request() {
-        for (closes, largest) in [
-            (200, None),
-            (202, None),
-            (204, None),
-            (202, Some("1048576")),
-        ] {
+        for (closes, largest) in [(200, None), (202, None), (204, None), (202, Some(UNITS_4))] {
             let stub = Stub::start(
                 Behaviour {
                     closes_uploads_with: Some(closes),
@@ -5631,14 +5648,60 @@ mod tests {
         let stub = Stub::start(
             Behaviour {
                 declines_mounts: true,
-                ..naming(Some("1048576"), None)
+                ..naming(Some(UNITS_4), None)
             },
             &[],
         );
         let digest = stub.blob(FROM, &FILE);
         store(&stub).mount(OWN, &digest, FROM).unwrap();
         assert_eq!(sent(&stub), in_parts(&[(0, 3), (4, 7), (8, 9)]));
-        assert_eq!(stub.held(OWN).unwrap().blobs[&digest], *FILE);
+        holds_file(&stub, &digest, "the declined mount");
+    }
+
+    /// A registry whose largest part is a byte under 1 MiB is sent none of a
+    /// file that exceeds it, put or mounted, and one that its largest part
+    /// holds goes whole.
+    #[test]
+    fn a_file_over_a_largest_part_under_1_mib_is_refused_and_none_of_it_is_sent() {
+        const FROM: &str = "acme/store/acme/web";
+        let digest = Digest::of(&FILE);
+        for mounted in [false, true] {
+            let of = if mounted { "a declined mount" } else { "a put" };
+            let stub = Stub::start(
+                Behaviour {
+                    declines_mounts: true,
+                    ..naming(Some("1048575"), None)
+                },
+                &[],
+            );
+            let store = store(&stub);
+            let answered = if mounted {
+                stub.blob(FROM, &FILE);
+                store.mount(OWN, &digest, FROM)
+            } else {
+                store.put_bytes(&FILE).map(|_| ())
+            };
+            let refused = match answered {
+                Err(not @ SeamError::Refused(_)) => not.to_string(),
+                other => panic!("{of} answered {other:?}"),
+            };
+            let registry = format!("OCI registry {}", stub.repository("acme/store"));
+            let size = format!("{} bytes", FILE.len());
+            for named in [registry.as_str(), "1048575 bytes", digest.as_str(), &size] {
+                assert!(refused.contains(named), "{of}: no {named} in {refused}");
+            }
+            assert!(sent(&stub).is_empty(), "{of}: {:?}", sent(&stub));
+            let held = stub
+                .held(OWN)
+                .is_some_and(|h| h.blobs.contains_key(&digest));
+            assert!(!held, "{of}: the file is held");
+        }
+
+        let stub = Stub::start(naming(Some("10"), None), &[]);
+        let put = store(&stub).put_bytes(b"0123456789").unwrap();
+        assert_eq!(sent(&stub), vec![("PUT".into(), None, 10)]);
+        let held = stub.held(OWN).unwrap();
+        assert_eq!(held.blobs[&put.digest], b"0123456789");
     }
 
     /// A part that the registry refuses, and one whose connection is cut,
@@ -5650,7 +5713,7 @@ mod tests {
             let stub = Stub::start(
                 Behaviour {
                     second_part: Some(fault),
-                    ..naming(Some("1048576"), None)
+                    ..naming(Some(UNITS_4), None)
                 },
                 &[],
             );
@@ -5678,7 +5741,7 @@ mod tests {
             let upload = format!("/v2/{OWN}/blobs/uploads/2");
             let own = |u: &Uploaded| u.path.split('?').next() == Some(upload.as_str());
             assert!(next.iter().all(own), "{fault:?}: {next:#?}");
-            assert_eq!(stub.held(OWN).unwrap().blobs[&again.digest], *FILE);
+            holds_file(&stub, &again.digest, &format!("{fault:?}"));
         }
     }
 
@@ -5688,7 +5751,7 @@ mod tests {
         let stub = Stub::start(
             Behaviour {
                 loses_part_locations: true,
-                ..naming(Some("1048576"), None)
+                ..naming(Some(UNITS_4), None)
             },
             &[],
         );
@@ -5709,7 +5772,7 @@ mod tests {
     /// an upload of its own.
     #[test]
     fn a_release_that_an_earlier_timber_began_is_gone_on_with() {
-        let stub = Stub::start(naming(Some("1048576"), None), &[]);
+        let stub = Stub::start(naming(Some(UNITS_4), None), &[]);
         let store = store(&stub);
         let taken = stub.blob(OWN, b"taken whole");
         let url = store.url_in(OWN, "blobs/uploads/");
@@ -5723,7 +5786,7 @@ mod tests {
         let put = store.put_bytes(&FILE).unwrap();
         assert!(!put.held_already);
         assert_eq!(sent(&stub), in_parts(&[(0, 3), (4, 7), (8, 9)]));
-        assert_eq!(stub.held(OWN).unwrap().blobs[&put.digest], *FILE);
+        holds_file(&stub, &put.digest, "the file that was left");
     }
 
     #[test]

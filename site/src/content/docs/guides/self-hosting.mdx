@@ -123,7 +123,7 @@ to the given ones (118):
   `origin` answers every command unreadable, naming each remote and
   `[landing] remote`, the one line that picks one.
 - **The drive store**, which no table binds: timber's store for the
-  command's drive, `--drive`, else `TIMBER_DRIVE`, else `local`, in
+  command's drive (see [the drive](/guides/integrations/ledgers/#the-drive)), in
   `stores/timber_<drive>/` of timber's state folder,
   `~/.local/state/timber` or under `$XDG_STATE_HOME`, so a second
   checkout of the same repository on the drive reads the same chain with
@@ -1760,6 +1760,85 @@ A policy that lets no signer claim a promotion moves no channel: each
 following channel is refused naming the host's signer and that it has
 no promoter.
 
+### What starts a publish
+
+`[publish]` in `.config/timber.toml` names what starts a publish after a
+merge, in the form of an installation's `runs`:
+
+```toml
+[publish]
+runs = { schedule = "launchd" }
+```
+
+| `runs` | What starts the publish | Today |
+|---|---|---|
+| `{ ci = "github-actions" }` | the timber workflow, at each merge | starts by itself |
+| `{ kind = "timber/publish" }` | a Boomdrive kind of that name | waits for a person: no kind of that name is made yet |
+| `{ schedule = "launchd" }` | your own scheduler, named as you like | starts when your scheduler's clock says so |
+| `{ ci = "codebuild" }` | a build in your own AWS account | not started: no timber starts one yet |
+
+It holds one of the four. A policy with no `[publish]` publishes as it always
+did: the timber workflow does it at each merge where the repository holds it,
+and a person or a script may run `timber publish` anywhere. `timber policy`
+shows what the landed policy names.
+
+**The one command.** A scheduler, a kind or a person runs this in a checkout
+of the repository:
+
+```sh
+timber publish
+```
+
+With no revision it takes the newest merged commit of the branch, makes each
+version that is missing, and then makes [the policy's
+move](#the-policys-move) of each version and on the reports. Several merges
+since the last publish make one version of each component, whose notes name
+the changes of them all. The answer holds the publish and each move, and the
+command exits with the worst of them. `timber publish <revision>` publishes
+that revision and moves nothing, as before.
+
+A second start does no harm. Where the newest merged commit is published, it
+makes no version and signs nothing for one, and it makes the moves that
+failed the time before. A channel that a person moved back from a version
+stays where they put it. Where the branch can be read only as last fetched,
+or the policy can't be read, it publishes nothing and says why.
+
+Each move is made by the policy of the newest merged commit, also where the
+checkout's own branch is behind it, so a rule that you tightened counts at once.
+The command leaves the checkout's branch where it is. Where `[landing]` names no
+`remote` and git names one for the branch, a newer merge there can't be seen, so
+the command is refused and names the line to write.
+
+**A build in AWS.** `codebuild` needs the release project's name and its
+region, once for the repository:
+
+```toml
+[publish]
+runs = { ci = "codebuild" }
+
+[ci.codebuild]
+project = "acme-pool-release"
+region = "us-west-2"
+```
+
+This timber reads the lines and starts no build. `timber publish` is refused
+where `[publish]` names `codebuild`, and `timber apply` where the installation
+does, each naming the project. Your computer does not do the work in the
+build's place. So name `codebuild` only once a timber that starts it is out.
+
+**The workflow follows it.** Where `[publish]` names anything but
+`github-actions`, the timber workflow runs at no push and at no deletion of a
+branch. Only the cloud's dispatch runs it, for the installations that GitHub
+Actions applies. So after a change of `[publish]`, write it again in the same
+change:
+
+```sh
+timber init actions --force
+```
+
+`timber check` refuses a `timber.yml` that differs from what the policy gives,
+and a checkout with none where `[publish]` names `github-actions`.
+
 ### Promoting
 
 A person's move is asked, signed by them, and recorded.
@@ -2467,7 +2546,7 @@ job's own token, has one with its mark alone. The reviewers and
 the wait that a person sets there stay. A marked one that no installation
 of the policy needs is removed, and the keys at the provider are left.
 Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
-the drive of `--drive`.
+the command's drive: `--drive`, else the drive that keeps the repository.
 
 **A deploy that a host runs.** For any other `runs` but a CI service, run
 the command on the host that applies the installation. The sign-in and the

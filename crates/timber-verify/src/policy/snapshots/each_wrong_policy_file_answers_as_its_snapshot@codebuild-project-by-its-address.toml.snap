@@ -1,0 +1,6 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/codebuild-project-by-its-address.toml
+---
+acceptance, layout, upstream packages, channels, the channel beta, installations, cache, declarations, release, domains: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [ci.codebuild] project is "arn:aws:codebuild:us-west-2:111122223333:project/acme-pool-release", and it is the build project's name of 2 to 150 letters, digits, - and _ that begins with a letter or a digit

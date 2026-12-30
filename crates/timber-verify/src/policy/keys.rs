@@ -20,7 +20,10 @@ use std::fmt;
 use timber_seams::{ComponentName, Revision, UnknownKey};
 use toml::{Table, Value};
 
-use super::{table_name, DOMAIN, ENDS, MACHINES, PUBLIC_KEY, TRUSTED_ROOT, VOUCHES};
+use super::{
+    table_name, APPLIES, CODEBUILD, CODEBUILD_KEYS, DOMAIN, ENDS, MACHINES, PREVIEW, PUBLIC_KEY,
+    STARTS, TRUSTED_ROOT, VOUCHES,
+};
 use crate::trust::KEY;
 
 /// The keys of one table: those that timber reads, in the order that an
@@ -128,6 +131,8 @@ const TOP: Keys = Keys {
         "adapters",
         "workflow",
         "secrets",
+        "publish",
+        "ci",
     ],
     refused: &[],
     renamed: &[],
@@ -269,7 +274,22 @@ pub(super) const INTEGRATION: Keys = Keys {
 /// An integration's `deployments` where it is a table.
 const DEPLOYMENTS: Keys = Keys::of(&["only"]);
 
-const RUNS: Keys = Keys::of(&["ci", "kind", "schedule", "preview"]);
+const RUNS: Keys = Keys::of(&APPLIES);
+
+/// `[publish]`, whose `runs` takes no `preview`.
+const PUBLISH: Keys = Keys::of(&["runs"]);
+
+const PUBLISH_RUNS: Keys = Keys {
+    read: &STARTS,
+    refused: &[PREVIEW],
+    renamed: &[],
+    not_yet: &[],
+    also: "",
+};
+
+const CI: Keys = Keys::of(&[CODEBUILD]);
+
+const CI_CODEBUILD: Keys = Keys::of(&CODEBUILD_KEYS);
 
 const AGENTS: Keys = Keys {
     read: &["policy", "approvers", "access"],
@@ -552,11 +572,23 @@ impl Walk {
             ("build", &BUILD),
             ("workflow", &WORKFLOW),
             ("secrets", &SECRETS),
+            ("publish", &PUBLISH),
+            ("ci", &CI),
         ] {
             within(file, section, |table| {
                 self.judge(Some(&format!("[{section}]")), keys, table);
             });
         }
+        within(file, "publish", |publish| {
+            within(publish, "runs", |runs| {
+                self.judge(Some("[publish.runs]"), &PUBLISH_RUNS, runs);
+            });
+        });
+        within(file, "ci", |ci| {
+            within(ci, CODEBUILD, |build| {
+                self.judge(Some("[ci.codebuild]"), &CI_CODEBUILD, build);
+            });
+        });
         within(file, "build", |build| {
             each(build, "outputs", |output, table| {
                 self.judge(Some(&format!("[build.outputs.{output}]")), &OUTPUT, table);

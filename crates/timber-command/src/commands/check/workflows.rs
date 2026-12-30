@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use timber_seams::{
-    AppliedBy, DeclaredInstallation, NamedSigner, Seam, SeamError, SeamResult, Source,
+    AppliedBy, DeclaredInstallation, NamedSigner, Seam, SeamError, SeamResult, Source, StartedBy,
 };
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -428,21 +428,29 @@ fn key_shown(name: &Yaml) -> String {
     name.as_str().map_or_else(|| shown(name), key)
 }
 
-/// The refusal of a checkout with no `timber.yml` where one of
+/// The refusal of a checkout with no `timber.yml` where `publish` or one of
 /// `installations` runs in GitHub Actions or one of `signers` is a workflow
-/// `timber.yml`; none where neither needs it.
-pub fn missing(installations: &[DeclaredInstallation], signers: &[NamedSigner]) -> Option<Broken> {
-    let runs = installations
-        .iter()
-        .find(|i| i.applied_by == Some(AppliedBy::Ci(GITHUB_ACTIONS.into())))
-        .map(|i| {
-            let of = match &i.channel.component {
-                Some(component) => format!(" of {component}"),
-                None => String::new(),
-            };
-            format!("the installation {}{of} runs in {GITHUB_ACTIONS}", i.name)
-        });
-    let needs = runs.or_else(|| {
+/// `timber.yml`; none where none of them needs it.
+pub fn missing(
+    publish: Option<&StartedBy>,
+    installations: &[DeclaredInstallation],
+    signers: &[NamedSigner],
+) -> Option<Broken> {
+    let publishes = matches!(publish, Some(StartedBy::Ci(service)) if service == GITHUB_ACTIONS)
+        .then(|| format!("[publish] of the policy names {GITHUB_ACTIONS}"));
+    let runs = || {
+        installations
+            .iter()
+            .find(|i| i.applied_by == Some(AppliedBy::Ci(GITHUB_ACTIONS.into())))
+            .map(|i| {
+                let of = match &i.channel.component {
+                    Some(component) => format!(" of {component}"),
+                    None => String::new(),
+                };
+                format!("the installation {}{of} runs in {GITHUB_ACTIONS}", i.name)
+            })
+    };
+    let needs = publishes.or_else(runs).or_else(|| {
         signs_as_timber_yml(signers).map(|signer| format!("the signer {} is it", signer.id))
     })?;
     Some(Broken {
@@ -814,8 +822,8 @@ channel = \"stable\"
         let runs = installations(&format!("{WEB}runs = {{ ci = \"github-actions\" }}\n"));
         let signs = signer("https://github.com/acme/web/.github/workflows/timber.yml");
         for (broken, named) in [
-            (missing(&runs, &[]), "live of web"),
-            (missing(&[], &[signs]), "the signer main"),
+            (missing(None, &runs, &[]), "live of web"),
+            (missing(None, &[], &[signs]), "the signer main"),
         ] {
             let broken = broken.unwrap();
             assert_eq!(broken.file, ".github/workflows/timber.yml");
@@ -829,7 +837,7 @@ channel = \"stable\"
     fn a_checkout_that_github_actions_serves_nothing_of_needs_no_file() {
         let key = signer("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOv host@laptop");
         let other = signer("https://github.com/acme/web/.github/workflows/publish.yml");
-        assert_eq!(missing(&installations(WEB), &[key, other]), None);
+        assert_eq!(missing(None, &installations(WEB), &[key, other]), None);
     }
 
     // The files read

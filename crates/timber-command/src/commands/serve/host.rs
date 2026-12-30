@@ -236,7 +236,7 @@ pub fn state(xdg_state_home: Option<&OsStr>, home: Option<&Path>) -> Option<Path
 /// One repository's entry: the checkout that last named it, and the
 /// drive whose store that command read, from which its page is read; an
 /// entry that names none reads the drive `local`
-/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {

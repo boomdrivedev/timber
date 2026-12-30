@@ -8,6 +8,7 @@ pub mod apply;
 mod asked;
 pub mod check;
 pub mod follow;
+mod in_aws;
 pub mod init;
 pub mod keys;
 pub mod ledger;

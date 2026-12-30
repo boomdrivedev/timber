@@ -21,6 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use clap::CommandFactory;
 use scratch::{
     git_command, moon_workspace, policy_file, reached_by_ssh, ssh_keygen, Scratch, Task,
 };
@@ -133,6 +134,12 @@ impl Host {
     /// no variable of a CI service: its exit and the one JSON document that
     /// it printed.
     fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
+        let (code, json, _) = self.timber_said(args);
+        (code, json)
+    }
+
+    /// [`Host::timber`], and what the binary said on standard error.
+    fn timber_said(&self, args: &[&str]) -> (Option<i32>, Value, String) {
         let mut command = Command::new(crate::program::timber());
         for (name, _) in std::env::vars_os() {
             let text = name.to_string_lossy();
@@ -165,7 +172,24 @@ impl Host {
                 String::from_utf8_lossy(&out.stderr)
             )
         });
-        (out.status.code(), json)
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        (out.status.code(), json, said)
+    }
+
+    /// The computer's own `host.toml`, whose drive `d1` keeps the scratch
+    /// repository.
+    fn keeps_the_repository_in_d1(&self) {
+        let folder = self.scratch.path().join("config/flume");
+        fs::create_dir_all(&folder).unwrap();
+        let text = "format = \"weir-host-drives/1\"\n\n\
+                    [[drives]]\nid = \"d1\"\nrepositories = [\"sites/shop\"]\n";
+        fs::write(folder.join("host.toml"), text).unwrap();
+    }
+
+    /// Whether timber's state folder holds a store of `drive`.
+    fn holds_a_store_of(&self, drive: &str) -> bool {
+        let stores = self.scratch.path().join("state/timber/stores");
+        stores.join(format!("timber_{drive}")).is_dir()
     }
 
     /// `landed` published: the version offered and its index.
@@ -240,4 +264,100 @@ fn one_computer_releases_a_site_with_no_forge_and_a_key_not_listed_moves_nothing
     assert_eq!(json["value"]["version"], version.as_str(), "{json}");
     assert_eq!(json["value"]["applied"], false, "{json}");
     assert_eq!(host.runs(), index);
+}
+
+#[test]
+fn a_repository_that_a_drive_keeps_is_published_there_and_not_in_local() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.keeps_the_repository_in_d1();
+    let landed = host.land("feat: the site");
+    let (code, json) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["drive"], "d1", "{json}");
+    assert!(host.holds_a_store_of("d1"));
+    assert!(!host.holds_a_store_of("local"));
+}
+
+#[test]
+fn a_history_in_local_is_not_begun_again_in_the_drive_that_keeps_the_repository() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    let (version, _) = host.published(&host.land("feat: the site"));
+    assert_eq!(version, "0.1.0");
+    assert!(host.holds_a_store_of("local"));
+
+    host.keeps_the_repository_in_d1();
+    host.scratch.repo.write("web/more.txt", "more");
+    let second = host.land("feat: the site grows");
+    let (code, json) = host.timber(&["publish", &second]);
+    assert_eq!(code, Some(1), "{json}");
+    let words = json.to_string();
+    assert!(words.contains("--drive local"), "{words}");
+    assert!(words.contains("timber rebuild --drive d1"), "{words}");
+    assert!(!host.holds_a_store_of("d1"), "the refusal made a store");
+
+    let (code, json) = host.timber(&["rebuild", "--drive", "d1"]);
+    assert_eq!(code, Some(0), "{json}");
+    let (code, json) = host.timber(&["publish", &second]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["drive"], "d1", "{json}");
+    assert_eq!(
+        json["value"]["components"][0]["value"]["version"], "0.2.0",
+        "{json}"
+    );
+}
+
+/// Each command that takes both `--drive` and `--json`, as the command line
+/// declares them.
+fn takes_a_drive_and_json() -> Vec<String> {
+    let line = timber_command::Cli::command();
+    let mut names: Vec<String> = line
+        .get_subcommands()
+        .filter(|command| {
+            ["drive", "json"]
+                .iter()
+                .all(|flag| command.get_arguments().any(|a| a.get_long() == Some(flag)))
+        })
+        .map(|command| command.get_name().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Whatever a command answers, its standard output is one JSON text, and the
+/// line that says which drive it takes is on standard error.
+#[test]
+fn each_command_with_a_drive_prints_one_json_text_and_says_its_drive_on_standard_error() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    let landed = host.land("feat: the site");
+    let table: [&[&str]; 9] = [
+        &["publish", &landed],
+        &["follow", "0.1.0"],
+        &["promote", "0.1.0", "--to", "beta"],
+        &["apply", "production"],
+        &["rebuild"],
+        &["status"],
+        &["qualify", "0.1.0", "--for", "beta"],
+        &["policy"],
+        &["init"],
+    ];
+    let mut named: Vec<&str> = table.iter().map(|args| args[0]).collect();
+    named.sort_unstable();
+    assert_eq!(named, takes_a_drive_and_json(), "the table's commands");
+
+    for args in table {
+        // `timber_said` reads the whole of standard output as one JSON text.
+        let (_, json, said) = host.timber_said(&[args, &["--drive", "d1"]].concat());
+        assert!(
+            json.get("answer").is_some() != json.get("error").is_some(),
+            "{args:?}: {json}"
+        );
+        assert!(
+            said.lines()
+                .any(|line| line == "drive d1, which --drive names"),
+            "{args:?} said on standard error: {said}"
+        );
+    }
 }

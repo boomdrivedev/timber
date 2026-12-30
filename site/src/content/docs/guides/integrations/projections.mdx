@@ -64,7 +64,12 @@ is the archive moon left for a task that passed,
 `.moon/cache/outputs/<task hash>.tar.gz`, its bytes unchanged and with no
 metadata, written to the store as a cache entry under the task hash. It
 says it cannot promise the same bytes again, since moon writes each
-file's time and owner into the archive (87). Its render reads each
+file's time and owner into the archive (87). Where moon keeps outputs by
+digest and writes no archive (`experiments.casOutputsCache`), pack makes
+the archive from moon's manifest of the task hash: each file is held to its
+digest first, one whose bytes are missing or differ is refused by name, and
+the same files give the same bytes on every computer. moon replays that
+archive with the setting on or off. Its render reads each
 entry's bytes from the store, checks they are the entry's digest, and
 writes them as the archive of its task hash, leaving one moon already
 holds as it is; a build identity that is no task hash is refused before

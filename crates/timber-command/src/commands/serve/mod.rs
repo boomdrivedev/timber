@@ -760,7 +760,7 @@ fn not_found(path: &str) -> Response {
 /// The status answer in the checkout that last named `repository`, as
 /// `timber status --json` makes it there, and the drive whose store its
 /// binding read, none where no checkout names it or its binding failed
-/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
 fn overview_of(
     host: &Host,
     bind: Bind<'_>,

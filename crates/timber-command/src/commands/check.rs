@@ -362,7 +362,8 @@ fn timber_yml(
     let Some(file) = files.iter().find(|file| file.path == WORKFLOW) else {
         let installations = stated.installations.as_deref().unwrap_or_default();
         let signers = policy.signers.as_deref().unwrap_or_default();
-        refused.broken(workflows::missing(installations, signers));
+        let publish = policy.publish.as_ref();
+        refused.broken(workflows::missing(publish, installations, signers));
         return;
     };
     let (Ok(holds), Ok(patterns), Ok(installations), Ok(told), Ok(action), Ok(secrets)) = (
@@ -383,6 +384,7 @@ fn timber_yml(
         tools: told.clone(),
         action: action.clone(),
         secrets: secrets.clone(),
+        publish: policy.publish.clone(),
     };
     let written = written_from(&Branch::new(MAIN), policy, targets, tools);
     if let Some(written) = refused.or(POLICY_FILE, written) {
@@ -620,6 +622,7 @@ jobs:
                 tools,
                 action,
                 secrets,
+                publish: policy.publish,
             };
             let bound = bindings::tools_over_nothing();
             if let Ok(written) = written_from(&main, policy, targets, &bound) {
@@ -1234,6 +1237,21 @@ jobs:
 
     const PUBLISH: [&str; 2] = ["publish", "HEAD"];
 
+    /// With no revision too, before the publish and so before any move.
+    #[test]
+    fn publish_of_a_branch_refuses_a_verdict_that_no_landing_gives() {
+        for policy in [accepts_too("web:lint"), stable_asks("web:lint")] {
+            let (code, printed, fakes) = asked_over(&policy, LandedResults::OfOthers, &["publish"]);
+            assert_eq!(code, render::REFUSED, "{printed}");
+            assert!(printed.contains("web:lint makes no file"), "{printed}");
+            assert!(
+                !printed.contains("the reports"),
+                "a move was made: {printed}"
+            );
+            assert!(fakes.store.calls().is_empty(), "the store was asked");
+        }
+    }
+
     #[test]
     fn a_publish_refuses_a_verdict_that_no_landing_gives_before_it_writes() {
         for (policy, entry, check) in [
@@ -1572,6 +1590,73 @@ kinds = [\"verdict\"]
         assert_eq!(code, render::OK, "{printed}");
     }
 
+    // Requirement: A checkout that needs timber.yml holds it
+
+    const PUBLISH_ON_GITHUB: &str = "[publish]\nruns = { ci = \"github-actions\" }\n";
+
+    const PUBLISH_BY_A_CLOCK: &str = "[publish]\nruns = { schedule = \"launchd\" }\n";
+
+    /// `timber.yml` is the one that the policy's publish gives: a change of
+    /// `[publish]` alone has it written anew.
+    #[test]
+    fn publish_moved_from_github_refuses_the_workflow_that_a_push_runs() {
+        let s = Scratch::of(PUBLISH_ON_GITHUB);
+        assert_eq!(s.check().0, render::OK);
+        let on_github = fs::read_to_string(s.at().join(WORKFLOW)).unwrap();
+
+        write(&s.at(), WEB);
+        assert_eq!(s.check().0, render::OK, "a policy that names nothing");
+
+        write(&s.at(), &format!("{WEB}{PUBLISH_BY_A_CLOCK}"));
+        let (code, printed) = s.check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(
+            printed.starts_with(".github/workflows/timber.yml: on.push"),
+            "{printed}"
+        );
+        s.write_workflow();
+        assert_ne!(
+            fs::read_to_string(s.at().join(WORKFLOW)).unwrap(),
+            on_github
+        );
+        let (code, printed) = s.check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    #[test]
+    fn publish_on_github_needs_the_workflow_and_a_publish_elsewhere_does_not() {
+        for (policy, needs) in [
+            (PUBLISH_ON_GITHUB, true),
+            (PUBLISH_BY_A_CLOCK, false),
+            ("", false),
+        ] {
+            let s = Scratch::of(policy);
+            fs::remove_file(s.at().join(WORKFLOW)).unwrap();
+            let (code, printed) = s.check();
+            if !needs {
+                assert_eq!(code, render::OK, "{printed}");
+                continue;
+            }
+            assert_eq!(code, render::REFUSED, "{printed}");
+            for named in [WORKFLOW, "[publish]", "timber init actions"] {
+                assert!(printed.contains(named), "{named} is not in {printed}");
+            }
+        }
+    }
+
+    /// A `[publish]` that cannot be read is refused in the reader's words, on
+    /// a line of its own.
+    #[test]
+    fn publish_that_cannot_be_read_is_refused_naming_its_key() {
+        let s = Scratch::of("[publish]\nruns = { preview = \"sluice\" }\n");
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        for named in ["[publish]", "runs.preview"] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+    }
+
     /// `b-c` of `a` and `c` of `a-b`, which join into one name, each run by
     /// `runs`, landed in a checkout that holds a `timber.yml`.
     fn of_one_joined_name(runs: &str) -> Scratch {
@@ -1764,6 +1849,7 @@ kinds = [\"verdict\"]
             signer: Some(SignerId::new("host")),
             trust: vec![],
             upstreams: Default::default(),
+            landing_reads_no_remote: false,
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }

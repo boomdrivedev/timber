@@ -1,8 +1,10 @@
 //! The check of a version's proof with the reader's own policy and nothing
 //! else: what `timber verify --proof` answers. The proof names nobody to
-//! trust, so the reader gives the policy file, the repository's address, the
-//! component, the channel and the governed branch, and each record counts by
-//! them alone (a-bundle-is-verified-under-a-given-root-with-no-service).
+//! trust, so the reader gives the policy file or one signer, the repository's
+//! address, the component, the channel and the governed branch, and each
+//! record counts by them alone
+//! (a-bundle-is-verified-under-a-given-root-with-no-service). A file that the
+//! reader has is compared with the version's file of its name.
 //!
 //! The last move is judged by the one check of a move,
 //! [`check::head`], over the file's own records. What no file can show is
@@ -36,7 +38,8 @@ use crate::landed::{self, policy_at, Landed};
 use crate::names::{self, tell_for, ReadFor, Repository};
 use crate::policy::{Blob, Givens, Parsed, ReadFrom};
 use crate::profiles::signer::kms::{Kms, NO_SERVICE};
-use crate::profiles::signer::{ends, following, public_key::PublicKey, workflow::Root};
+use crate::profiles::signer::workflow::{named_identity, Root};
+use crate::profiles::signer::{ends, following, public_key, public_key::PublicKey};
 use crate::provenance::Provenance;
 use crate::told::{tell_carried, tell_run, Recorded, Told, Vouching};
 
@@ -47,6 +50,44 @@ fn source() -> Source {
 
 fn refused(said: String) -> SeamError {
     SeamError::refused(&source(), Why::Said, Some(said))
+}
+
+/// The one signer that a reader names in place of a policy file
+/// (what-a-proofs-reader-says-for-itself).
+pub enum OneSigner<'a> {
+    /// A workflow by its identity with its branch, as the certificate of a run
+    /// has it.
+    Workflow(&'a str),
+    /// The bytes of a file that holds a public key, and the name that the
+    /// reader gives the file.
+    Key { file: &'a str, bytes: &'a [u8] },
+}
+
+/// The name that a policy of [`OneSigner`] gives its signer, and an answer
+/// with it.
+pub const ONE_SIGNER: &str = "signer";
+
+impl OneSigner<'_> {
+    /// Its key in a table of `[signers]` with that key's value, and the PEM
+    /// that a file beside the policy would hold; or the words why the file
+    /// holds no public key, which quote nothing of it.
+    fn listed(&self) -> Result<(&'static str, String, Option<&[u8]>), String> {
+        const PEM: &str = "signer.pem";
+        let bytes = match self {
+            OneSigner::Workflow(identity) => return Ok(("workflow", identity.to_string(), None)),
+            OneSigner::Key { bytes, .. } => *bytes,
+        };
+        if public_key::listing(bytes, None).is_ok() {
+            return Ok(("public_key", PEM.into(), Some(bytes)));
+        }
+        let line = std::str::from_utf8(bytes).ok().map(str::trim);
+        let ssh = line.filter(|line| ssh_key::PublicKey::from_openssh(line).is_ok());
+        let line = ssh.ok_or(
+            "it holds no public key, which is a P-256 key in PEM or an SSH key in one line, as a \
+             .pub file has it",
+        )?;
+        Ok(("ssh", line.into(), None))
+    }
 }
 
 /// The reader's own policy file. Nothing of it landed anywhere that the
@@ -66,11 +107,47 @@ impl Given {
         let policy = Parsed::new(from, Givens::shipped()?, Some(text), blob)?;
         Ok(Given { policy, named })
     }
+
+    /// The policy of a reader who trusts `signer` alone: for build records and
+    /// for the moves of `channel` of `component`, which is bound to no other,
+    /// and each artifact has to have a build record by it. It takes no key's
+    /// word for a landing. Unreadable naming the signer as the reader gave it.
+    pub fn of_one(
+        signer: &OneSigner<'_>,
+        component: &ComponentName,
+        channel: &ChannelName,
+    ) -> SeamResult<Given> {
+        let named = match signer {
+            OneSigner::Workflow(identity) => identity,
+            OneSigner::Key { file, .. } => file,
+        };
+        let (key, value, pem) = signer.listed().map_err(|said| {
+            SeamError::unreadable(&Source::host(named), "the signer's file", Some(said))
+        })?;
+        let text = |text: &str| toml::Value::String(text.into()).to_string();
+        let policy = format!(
+            "[[component]]\nname = {}\noutputs = [\"any\"]\npaths = [\"**\"]\nprefix = \"v\"\n\
+             [signers.{ONE_SIGNER}]\n{key} = {}\nkinds = [\"provenance\", \"promotion\"]\n\
+             [acceptance]\nrequire = [{{ kind = \"provenance\", signers = [\"{ONE_SIGNER}\"] }}]\n",
+            text(component.as_str()),
+            text(&value)
+        );
+        let from = ReadFrom::Reader(format!("--signer {named}"));
+        let named = Revision::new(format!("--signer {named}"));
+        let beside = |_: &str| Ok(pem.map(<[u8]>::to_vec));
+        let policy = Parsed::new(
+            from,
+            Givens::one(channel),
+            Some(policy.into_bytes()),
+            &beside,
+        )?;
+        Ok(Given { policy, named })
+    }
 }
 
 /// What the reader gives beside the proof, and never takes from it: whom
 /// they trust, whose version it has to be, the channel that they follow, and
-/// the move that they last took.
+/// the move that they last took; and the files that they have.
 #[derive(Clone, Copy)]
 pub struct Anchors<'a> {
     pub policy: &'a Given,
@@ -79,6 +156,15 @@ pub struct Anchors<'a> {
     pub channel: &'a ChannelName,
     pub branch: &'a Branch,
     pub taken: Taken<'a>,
+    pub files: &'a [Had],
+}
+
+/// A file that the reader has: its name, which has to be the one that the
+/// version gives it, and the SHA-256 of its bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Had {
+    pub name: String,
+    pub digest: Digest,
 }
 
 /// What the reader says of the move that they last took. There is no third
@@ -118,11 +204,14 @@ pub struct Checked {
     #[serde(rename = "move")]
     pub last_move: Digest,
     /// Whether the last move counts, which it does only where `not_checked` is
-    /// empty.
+    /// empty, and each file that the reader gave matches.
     pub holds: bool,
     pub start: Start,
     /// Each file of the version, in the index's order.
     pub files: Vec<File>,
+    /// Each file that the reader gave, in their order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<Compared>,
     /// The manifest of the version's notes, which are no file to install,
     /// where the index names them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -151,6 +240,99 @@ pub struct File {
     pub name: EcosystemName,
     /// The SHA-256 of the file's own bytes, as its manifest names it.
     pub digest: Digest,
+}
+
+/// A file that the reader gave, held to the proof. It says nothing of the
+/// version: right bytes of one that does not count match too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Compared {
+    pub name: String,
+    /// The SHA-256 of the reader's bytes.
+    pub digest: Digest,
+    #[serde(flatten)]
+    pub answer: Match,
+}
+
+/// Whether a reader's file is the version's, in words of its own, since what
+/// counts is a record or a move.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum Match {
+    Matches,
+    Refused { why: String },
+}
+
+impl Compared {
+    /// `had` held to `files`, the version's, by its name and its bytes: the
+    /// bytes alone would pass one system's program under another's name.
+    fn with(had: &Had, files: &[File]) -> Compared {
+        let named = files.iter().find(|file| file.name.as_str() == had.name);
+        let answer = match named {
+            Some(file) if file.digest == had.digest => Match::Matches,
+            _ => {
+                let mut why = match named {
+                    Some(file) => format!(
+                        "its SHA-256 is {}, and the proof gives {} for {}",
+                        had.digest.hex(),
+                        file.digest.hex(),
+                        had.name
+                    ),
+                    None if files.is_empty() => "the version has no file".into(),
+                    None => {
+                        let names: Vec<&str> =
+                            files.iter().map(|file| file.name.as_str()).collect();
+                        let names = names.join(", ");
+                        format!("the version has no file {}; it has {names}", had.name)
+                    }
+                };
+                if let Some(other) = files.iter().find(|file| file.digest == had.digest) {
+                    why += &format!("; its bytes are those of {}", other.name);
+                }
+                Match::Refused { why }
+            }
+        };
+        Compared {
+            name: had.name.clone(),
+            digest: had.digest.clone(),
+            answer,
+        }
+    }
+}
+
+/// A kind of record of a proof, and who signed one, as the record itself names
+/// them, which nothing has checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub record: String,
+    pub by: String,
+}
+
+/// Who signed the records of `proof`, by what each names itself: a workflow by
+/// its certificate's identity, and any other by its signer's name and its
+/// key's. Each once, the claims in the proof's order and then the moves.
+pub fn named(proof: &Proof) -> Vec<Named> {
+    let kind = |envelope: &Envelope| match Claim::from_envelope(envelope) {
+        Some(claim) => claim.kind.name().to_string(),
+        None => Unknown::of(envelope).named,
+    };
+    let claims = proof
+        .claims
+        .iter()
+        .map(|envelope| (kind(envelope), envelope));
+    let moves = proof.moves.iter().map(|envelope| ("move".into(), envelope));
+    let mut told: Vec<Named> = Vec::new();
+    for (record, envelope) in claims.chain(moves) {
+        let by = match (named_identity(envelope), envelope.sole()) {
+            (Some(identity), _) => identity,
+            (None, Some(signature)) => format!("{}, key {}", signature.signer, signature.keyid),
+            (None, None) => "no one signer".into(),
+        };
+        let one = Named { record, by };
+        if !told.contains(&one) {
+            told.push(one);
+        }
+    }
+    told
 }
 
 /// Where the proof's moves begin.
@@ -405,6 +587,9 @@ pub fn told_by(
     let made: BTreeSet<&SignerId> = made.chain([&last_told.signer]).flatten().collect();
     let mut disabled_not_asked = word.unasked;
     disabled_not_asked.retain(|signer| made.contains(signer));
+    let had = reader.files.iter();
+    let given: Vec<Compared> = had.map(|had| Compared::with(had, &files)).collect();
+    let all_match = given.iter().all(|file| file.answer == Match::Matches);
     Ok(Checked {
         repository: reader.repository.clone(),
         component: reader.component.clone(),
@@ -413,9 +598,10 @@ pub fn told_by(
         version: to.version.clone(),
         index: to.index.clone(),
         last_move: last.envelope.payload_digest(),
-        holds: last_told.answer == Answer::Counts,
+        holds: last_told.answer == Answer::Counts && all_match,
         start,
         files,
+        given,
         notes,
         claims,
         unknown,

@@ -1,0 +1,9 @@
+# A setup on an installation that a build in AWS applies.
+[installations.site]
+channel = "stable"
+runs = { ci = "codebuild" }
+setup = "proto"
+
+[ci.codebuild]
+project = "acme-pool-release"
+region = "us-west-2"

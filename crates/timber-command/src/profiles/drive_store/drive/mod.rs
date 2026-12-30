@@ -24,6 +24,7 @@ pub mod protocol;
 pub mod reach;
 #[cfg(test)]
 pub(crate) mod stand_in;
+pub mod taken;
 
 /// The events of timber's store that timber writes and the cloud speaks,
 /// each `v<N>.<Name>`: every event of the published schema set the shell

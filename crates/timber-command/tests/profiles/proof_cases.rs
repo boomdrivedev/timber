@@ -10,6 +10,7 @@ use clap::Parser as _;
 use serde_json::Value;
 use timber_command::commands::verify::proof;
 use timber_command::{Cli, Command};
+use timber_seams::Digest;
 use timber_verify::profiles::signer::workflow::Root;
 
 fn folder() -> PathBuf {
@@ -20,8 +21,31 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap()
 }
 
+/// The files that `case` gives its reader, written into `folder` under the
+/// names that it gives them: each one's bytes are those that have the SHA-256
+/// that it names.
+fn downloads(case: &Value, folder: &Path) -> Vec<String> {
+    let bytes = [
+        "file api.tar.gz 1.0.0",
+        "file web.tar.gz 1.0.0",
+        "changed bytes",
+    ];
+    let given = case["files"].as_object().into_iter().flatten();
+    given
+        .map(|(name, sha)| {
+            let mut bytes = bytes.iter();
+            let bytes = bytes.find(|bytes| Digest::of(bytes.as_bytes()).hex() == text(sha));
+            let file = folder.join(name);
+            std::fs::write(&file, bytes.expect("bytes of that digest")).unwrap();
+            file.to_str().unwrap().to_string()
+        })
+        .collect()
+}
+
 /// What the command answers for `case` as `reader` gives it, with its exit.
 fn answered(reader: &Value, case: &Value) -> (String, i32) {
+    let downloaded = tempfile::tempdir().unwrap();
+    let files = downloads(case, downloaded.path());
     let channel = format!("channel:{}", text(&reader["channel"]));
     let mut args = vec![
         "timber",
@@ -29,8 +53,6 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
         "--json",
         "--proof",
         text(&case["proof"]),
-        "--policy-file",
-        text(&case["policy"]),
         "--policy",
         &channel,
         "--repository",
@@ -44,6 +66,11 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
         Some(from) => args.extend(["--from", from]),
         None => args.push("--first"),
     }
+    match case["signer"].as_str() {
+        Some(signer) => args.extend(["--signer", signer]),
+        None => args.extend(["--policy-file", text(&case["policy"])]),
+    }
+    args.extend(files.iter().flat_map(|file| ["--file", file]));
     let cli = Cli::try_parse_from(args).unwrap();
     let Command::Verify(args) = &cli.command else {
         unreachable!("a verify was parsed");
@@ -67,6 +94,14 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
         let kinds: Value = told.iter().map(|what| what["kind"].clone()).collect();
         assert_eq!(kinds, case["not_checked"], "{}", case["case"]);
     }
+    let given = answer["value"]["given"].as_array();
+    let given = given.map_or(&[][..], Vec::as_slice);
+    assert_eq!(given.len(), files.len(), "{}", case["case"]);
+    if !files.is_empty() {
+        // Such a case is wrong in a file alone.
+        let all_match = given.iter().all(|file| file["answer"] == "matches");
+        assert_eq!(all_match, case["wrong"].is_null(), "{}", case["case"]);
+    }
     // A proof that is refused whole judges no move.
     let told = answer["value"]["last"]["answer"].as_str();
     let told = told
@@ -83,7 +118,9 @@ fn proof_cases_are_answered_as_they_say() {
     for case in cases["cases"].as_array().unwrap() {
         let says = text(&case["timber"]);
         let exit = match says {
-            "counts" => 0,
+            // A file that is not the version's is no yes, though the move
+            // counts.
+            "counts" => i32::from(!case["wrong"].is_null()),
             "unreadable" => 3,
             _ => 1,
         };

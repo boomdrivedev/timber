@@ -133,6 +133,7 @@ impl Host {
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
             upstreams: Default::default(),
+            landing_reads_no_remote: false,
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
@@ -142,11 +143,34 @@ impl Host {
     /// checkout for the host's binding answered in the process: the exit
     /// code and what it printed.
     pub(super) fn run(&self, args: &[&str]) -> (i32, String) {
+        self.run_bound(self.binding(), args)
+    }
+
+    /// [`Host::run`] with `drive_store` bound in place of the fake, which is
+    /// let go once the command ends.
+    pub(super) fn run_recording_in(
+        &self,
+        drive_store: Box<dyn DriveStore>,
+        args: &[&str],
+    ) -> (i32, String) {
+        let mut binding = self.binding();
+        binding.seams.drive_store = drive_store;
+        self.run_bound(binding, args)
+    }
+
+    /// [`Host::run`] with a landing bound to no remote.
+    pub(super) fn run_reading_no_remote(&self, args: &[&str]) -> (i32, String) {
+        let mut binding = self.binding();
+        binding.landing_reads_no_remote = true;
+        self.run_bound(binding, args)
+    }
+
+    fn run_bound(&self, binding: Binding, args: &[&str]) -> (i32, String) {
         let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
             .expect("the arguments parse");
         let _git = crate::profiles::landing::checkout::git();
         let mut out = Vec::new();
-        let code = run(&cli, &Ok(self.binding()), &self.repo, &mut out);
+        let code = run(&cli, &Ok(binding), &self.repo, &mut out);
         (code, String::from_utf8(out).unwrap())
     }
 
@@ -2046,7 +2070,7 @@ fn follow_exits_0_where_a_channel_waits_alone() {
 fn follow_prints_stables_wait_naming_its_version_the_soak_and_the_time_it_ran() {
     let index = Digest::of(b"1.4.3's index");
     let waits = |ran| {
-        Ok(crate::commands::follow::Followed::Reports(
+        Ok(timber_core::release::Followed::Reports(
             timber_core::Follows {
                 channels: vec![(
                     ChannelId::new(None, ChannelName::new("stable")),

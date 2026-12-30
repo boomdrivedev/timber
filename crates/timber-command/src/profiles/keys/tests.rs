@@ -461,20 +461,54 @@ fn the_hosts_own_ledger_is_read_again_once_the_command_wrote_to_it() {
         other => panic!("the host's key answered {other:?}"),
     };
     assert_eq!(revoked(), None);
+    let entry = revokes(&ledger, &desk);
+    assert_eq!(revoked(), Some(entry));
+}
+
+/// The owner's revocation of `key` in `ledger`, the host's own; its entry.
+fn revokes(ledger: &LocalLedger, key: &KeyLine) -> u64 {
     let held = timber_core::domain::read(&ledger.entries().unwrap())
         .unwrap()
         .unwrap();
-    let print = timber_core::domain::fingerprint(&desk);
+    let print = timber_core::domain::fingerprint(key);
     let at = "2026-12-14T10:00:00Z";
     let Ok(timber_core::domain::Revocation::Ask(ask)) =
         timber_core::domain::ask_revoke(&held, &owner().line(), &print, at)
     else {
-        panic!("the host's key is not revoked")
+        panic!("the key is not revoked")
     };
     let signature = owner()
         .sign(timber_core::domain::NAMESPACE, &ask.message)
         .unwrap();
     let signed = ask.signed(timber_seams::domain::Sshsig::new(signature), None);
-    let entry = ledger.append(Some(&ask.head), &signed).unwrap().number;
-    assert_eq!(revoked(), Some(entry));
+    ledger.append(Some(&ask.head), &signed).unwrap().number
+}
+
+/// domain-ledger: A removed key stays removed where the ledger is gone. No ask
+/// answers that the host holds no ledger of the domain, on which the policy
+/// alone would count the key.
+#[test]
+fn a_revoked_key_is_unreadable_and_never_unheld_once_the_ledger_is_gone() {
+    let host = Host::new();
+    let domain = host.makes_domain();
+    host.writes_head("local", 5);
+    let ledger = LocalLedger::at(&folders(host.state.path()));
+    let desk = host_key().line();
+    let entry = revokes(&ledger, &desk);
+    let store = ledger.folder().unwrap();
+    drop(ledger);
+    std::fs::remove_dir_all(&store).unwrap();
+    let (start, starts) = starting(|| ());
+    let keys = || keys(&host, false, Arc::clone(&start));
+    for (what, said) in [
+        unreadable(keys().unheld(&domain)),
+        unreadable(keys().holder(&domain, &desk)),
+        unreadable(keys().standing(&domain, &desk, &domain, None, &all_own)),
+    ] {
+        assert!(what.contains("this computer's ledger of keys"), "{what}");
+        let missing = format!("entries 1 to {entry} are missing");
+        assert!(said.contains(&missing), "{said}");
+    }
+    assert_eq!(starts.load(Ordering::SeqCst), 0);
+    assert!(!store.exists());
 }

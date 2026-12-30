@@ -23,10 +23,10 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use serde::Serialize;
-use timber_core::after::{follow, After, FollowAsk, Follows};
-use timber_core::{follow_publish, FollowPublish, PublishFollowed};
-use timber_seams::{Branch, ChannelId, ComponentName, SeamError, SeamResult, Version};
+use timber_core::after::{follow, After, FollowAsk};
+use timber_core::release::Followed;
+use timber_core::{follow_publish, FollowPublish};
+use timber_seams::{Branch, ComponentName, SeamError, SeamResult, Version};
 
 use crate::commands::asked::{self, Moves};
 use crate::commands::{now, promote};
@@ -48,30 +48,13 @@ pub struct FollowArgs {
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by
-    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    /// default the drive `TIMBER_DRIVE` names, else the one that keeps
+    /// this repository, else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
     /// Print the answer as one JSON document.
     #[arg(long)]
     pub json: bool,
-}
-
-/// The core's answer: the policy's move on a publish, or on the reports
-/// and the requirements.
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(super) enum Followed {
-    Publish(PublishFollowed),
-    Reports(Follows),
-}
-
-impl Followed {
-    fn channels(&self) -> &[(ChannelId, SeamResult<After>)] {
-        match self {
-            Followed::Publish(publish) => &publish.channels,
-            Followed::Reports(reports) => &reports.channels,
-        }
-    }
 }
 
 pub fn run(
@@ -91,14 +74,15 @@ pub fn run(
             .and_then(|()| render::drive_line(out, drive))
     };
     match &answer {
-        Ok(followed) => render::worst(
-            followed
-                .channels()
-                .iter()
-                .map(|(_, answer)| render::exit(answer)),
-        ),
+        Ok(followed) => exit(followed),
         Err(not) => render::code(not),
     }
+}
+
+/// The exit of a move that answered: the worst of its channels' answers.
+pub(super) fn exit(followed: &Followed) -> i32 {
+    let answers = followed.channels().iter();
+    render::worst(answers.map(|(_, answer)| render::exit(answer)))
 }
 
 fn ask(args: &FollowArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Followed> {
@@ -162,17 +146,26 @@ fn one_line(not: &SeamError) -> io::Result<String> {
 /// answer with the source's words unchanged; an answer made before any
 /// channel printed whole (absent-refused-and-unreadable-are-three-answers).
 pub(super) fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Result<()> {
-    let followed = match answer {
-        Ok(followed) => followed,
-        Err(not) => return render::not(out, "", not),
-    };
+    match answer {
+        Ok(followed) => followed_text(out, "the reports", followed),
+        Err(not) => render::not(out, "", not),
+    }
+}
+
+/// A move that answered, as [`text`] says, a move on the reports and the
+/// requirements headed `reports`.
+pub(super) fn followed_text(
+    out: &mut dyn Write,
+    reports: &str,
+    followed: &Followed,
+) -> io::Result<()> {
     match followed {
         Followed::Publish(publish) => writeln!(
             out,
             "{} {} ({}) from {}, the policy read at {}:",
             publish.component, publish.version, publish.index, publish.revision, publish.policy_at
         )?,
-        Followed::Reports(_) => writeln!(out, "the reports:")?,
+        Followed::Reports(_) => writeln!(out, "{reports}:")?,
     }
     if followed.channels().is_empty() {
         return writeln!(out, "  no channel follows");
@@ -218,8 +211,8 @@ pub(super) fn text(out: &mut dyn Write, answer: &SeamResult<Followed>) -> io::Re
 
 #[cfg(test)]
 mod tests {
-    use timber_core::Promoted;
-    use timber_seams::{ChannelName, Digest, Moved, Revision, Source, UnknownKey};
+    use timber_core::{Follows, Promoted, PublishFollowed};
+    use timber_seams::{ChannelId, ChannelName, Digest, Moved, Revision, Source, UnknownKey};
 
     use super::*;
 

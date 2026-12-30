@@ -26,8 +26,8 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 use timber_seams::{
-    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, PinnedDomain, Policy, Read, Required,
-    RequiredClaim, Revision, SeamError, SeamResult, Seams, UnknownKey,
+    Audience, Branch, DeclaredChannel, HeldChannel, Keeping, PinnedDomain, Policy, Read,
+    ReleaseBinding, Required, RequiredClaim, Revision, SeamError, SeamResult, Seams, UnknownKey,
 };
 
 use crate::counted::{self, Counted};
@@ -60,6 +60,17 @@ pub struct InForce {
     pub acceptance: SeamResult<Required>,
     #[serde(serialize_with = "one_answer")]
     pub layout: SeamResult<Required>,
+    /// What starts the repository's publish, and the build in AWS that it
+    /// names, shown and acted on by nothing here. A document holds the
+    /// binding alone, as `publish`, in the policy file's own form, and no
+    /// `publish` where the policy names none
+    /// (a-publish-names-what-runs-it-as-an-apply-does).
+    #[serde(
+        rename = "publish",
+        serialize_with = "the_binding",
+        skip_serializing_if = "names_no_binding"
+    )]
+    pub release: SeamResult<ReleaseBinding>,
     /// How long the repository keeps its cache entries from their push,
     /// and whether that is the givens' time
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
@@ -125,6 +136,23 @@ fn one_answer<T: Serialize, S: Serializer>(
     answer_json(answer).serialize(serializer)
 }
 
+/// Whether `release` names nothing that starts a publish.
+fn names_no_binding(release: &SeamResult<ReleaseBinding>) -> bool {
+    matches!(release, Ok(release) if release.publish.is_none())
+}
+
+/// What starts a publish as the policy file writes it, or the answer that
+/// was not one.
+fn the_binding<S: Serializer>(
+    release: &SeamResult<ReleaseBinding>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match release {
+        Ok(release) => release.publish.serialize(serializer),
+        Err(_) => one_answer(release, serializer),
+    }
+}
+
 /// The policy in force at `ask.branch`'s head, once the landing says the
 /// branch landed it; refused naming the branch and the revision before
 /// the policy is asked where it has not
@@ -181,6 +209,7 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
         acceptance_at: judging.revision().clone(),
         acceptance,
         layout: policy_at(policy, &landed, &Audience::Layout),
+        release: policy.release(landed.revision()),
         cache: policy.cache_kept(landed.revision()),
         domains: policy.domains(landed.revision()),
         channels,

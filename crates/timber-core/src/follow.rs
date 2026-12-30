@@ -34,6 +34,7 @@ use timber_seams::{
     Revision, SeamError, SeamResult, Seams, SignerId, Version, Why,
 };
 
+use crate::after::promotions;
 use crate::check::{self, Subject};
 use crate::moves::Counting;
 use crate::promotion::{moved, Asking, Move, Moving};
@@ -159,15 +160,56 @@ pub fn follow_publish(
     history: &History,
     ask: &FollowPublish,
 ) -> SeamResult<PublishFollowed> {
+    follow_as(seams, history, ask, Start::Asked, history.head(&ask.branch))
+}
+
+/// [`follow_publish`] for a publish that a clock may start again at one
+/// commit ([`crate::release`]): a channel whose chain held the version and
+/// was moved from it since is left out of the answer, with nothing recorded,
+/// so a start of its own accord undoes no person's move. The policy is read at
+/// `newest`, the branch's newest landing, and not at the checkout's own head of
+/// the branch, which can be behind it.
+pub(crate) fn follow_once(
+    seams: &Seams,
+    history: &History,
+    ask: &FollowPublish,
+    newest: &Revision,
+) -> SeamResult<PublishFollowed> {
+    follow_as(seams, history, ask, Start::Again, Ok(newest.clone()))
+}
+
+/// Whether the version's move is asked for by its name, or may be the start
+/// again of a publish made before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Start {
+    Asked,
+    Again,
+}
+
+fn follow_as(
+    seams: &Seams,
+    history: &History,
+    ask: &FollowPublish,
+    start: Start,
+    head: SeamResult<Revision>,
+) -> SeamResult<PublishFollowed> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: history.head(&ask.branch).ok(),
+        revision: head.clone().ok(),
         component: ask.component.clone(),
         version: Some(ask.version.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = publish_followed(seams, history, ask, &mut refusing);
+    let answer =
+        head.and_then(|head| publish_followed(seams, history, ask, (start, head), &mut refusing));
     recorded(seams, answer, refusing)
+}
+
+/// Whether `channel`'s chain moved it to `index` and then to another.
+fn moved_from(seams: &Seams, channel: &ChannelId, index: &Digest) -> SeamResult<bool> {
+    let chain = promotions(seams.drive_store.as_ref(), channel)?;
+    let at = chain.last().map(|(_, promotion)| &promotion.to.index);
+    Ok(at != Some(index) && chain.iter().any(|(_, p)| p.to.index == *index))
 }
 
 /// The version the policy's move moves each channel to: its index, its
@@ -178,19 +220,19 @@ struct Found {
     revision: Revision,
 }
 
-/// The policy's move `ask` names, its refusals of the whole act
-/// unrecorded, `refusing` naming the component and the index it resolved;
+/// The policy's move `ask` names, under the policy at `head`, its refusals of
+/// the whole act unrecorded, `refusing` naming the component and the index it resolved;
 /// each channel's refusal recorded on its own.
 fn publish_followed(
     seams: &Seams,
     history: &History,
     ask: &FollowPublish,
+    (start, head): (Start, Revision),
     refusing: &mut Refusing,
 ) -> SeamResult<PublishFollowed> {
-    // The branch's head, landed
+    // The head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares (a-version-belongs-to-a-declared-component).
-    let head = history.head(&ask.branch)?;
     let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
@@ -248,6 +290,13 @@ fn publish_followed(
                     return None;
                 }
             }
+            let left = match start {
+                Start::Asked => Ok(false),
+                Start::Again => moved_from(seams, &listed.channel, &judging.index),
+            };
+            if left == Ok(true) {
+                return None;
+            }
             let mut refusing = Refusing {
                 branch: Some(ask.branch.clone()),
                 revision: Some(head.clone()),
@@ -258,7 +307,8 @@ fn publish_followed(
                 ..Refusing::of(Act::Promote, ask.at)
             };
             let answer = held
-                .and_then(|()| {
+                .and(left)
+                .and_then(|_| {
                     policy_at(
                         seams.policy.as_ref(),
                         &at_head,

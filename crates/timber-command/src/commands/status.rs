@@ -66,7 +66,8 @@ pub struct StatusArgs {
     #[arg(long)]
     pub page: bool,
     /// The drive whose store this command reads and records in; by
-    /// default the drive `TIMBER_DRIVE` names, else `local`.
+    /// default the drive `TIMBER_DRIVE` names, else the one that keeps
+    /// this repository, else this computer's default drive.
     #[arg(long)]
     pub drive: Option<String>,
     /// Print the answer as one JSON document.
@@ -86,7 +87,7 @@ pub fn run(
 ) -> i32 {
     if args.page {
         let answer = Host::of_environment().and_then(|host| {
-            let drive = open::command_drive(args.drive.as_deref())?;
+            let drive = crate::bindings::command_drive(at, args.drive.as_deref())?.id;
             let reaching = Reaching::new(&host.state, detached(host.state.clone()));
             page(at, &host, &drive, serve::address(), &reaching)
         });
@@ -120,7 +121,7 @@ pub fn run(
 /// drive store was bound alone: what `timber status --json` prints and the
 /// serving process serves
 /// (every-surface-renders-the-one-cores-answer,
-/// timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// timber-takes-the-named-drive-else-its-repositorys-else-the-default).
 pub(crate) fn document(answer: &SeamResult<Overview>, drive: Option<&DriveId>) -> Value {
     let mut value = timber_core::answer_json(answer);
     render::in_drive(&mut value, drive);
@@ -206,12 +207,14 @@ fn ask(
     // (every-record-is-readable-with-no-timber-process-running).
     let (alone, drive) = match binding {
         Ok(binding) => (None, Some(binding.drive.clone())),
-        Err(_) => match open::command_drive(args.drive.as_deref()) {
-            Ok(drive) => match crate::bindings::drive_store_alone(at, &drive) {
-                Ok(drive_store) => (Some(drive_store), Some(drive)),
+        Err(failed) => match crate::bindings::command_drive(at, args.drive.as_deref()) {
+            Ok(taken) => match crate::bindings::drive_store_alone(at, &taken.id) {
+                Ok(drive_store) => (Some(drive_store), Some(taken.id)),
                 Err(_) => (None, None),
             },
-            Err(not) => return (Err(not), None),
+            // The drive itself was refused, so there is no store to read.
+            Err(not) if *failed == not => return (Err(not), None),
+            Err(_) => (None, None),
         },
     };
     let answer = overview_in(
@@ -312,7 +315,7 @@ fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io
         render::left_out(out, "", &overview.unknown_keys)?;
     }
     // The drive status read, last, as each command that records or reads
-    // answers it (timber-takes-its-drive-from-drive-timber-drive-or-local).
+    // answers it (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
     writeln!(out)?;
     render::drive_line(out, drive)
 }

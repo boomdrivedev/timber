@@ -1,0 +1,2 @@
+# A publish that is no table; its reader is asked all the same.
+publish = "[publish]"

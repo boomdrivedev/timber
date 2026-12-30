@@ -1,0 +1,3 @@
+# A [publish] whose runs is no table.
+[publish]
+runs = "codebuild"
