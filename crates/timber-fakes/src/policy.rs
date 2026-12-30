@@ -135,6 +135,8 @@ pub struct PolicyState {
     /// Whoever signs the results of the tasks that make outputs, listed beside
     /// every signer of another result.
     makers: Vec<NamedSigner>,
+    /// Whether they are listed beside no other signer of a result too.
+    lists_makers: bool,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
     secrets: Option<Secrets>,
@@ -207,6 +209,12 @@ impl FakePolicy {
     /// alone.
     pub fn makers(&self, makers: &[NamedSigner]) {
         self.state().makers = makers.to_vec();
+    }
+
+    /// The policy lists each of [`FakePolicy::makers`] at every revision,
+    /// whether or not it lists another signer of results.
+    pub fn lists_makers(&self) {
+        self.state().lists_makers = true;
     }
 
     /// The policy names `signers` at `revision`, over those it names at
@@ -907,7 +915,7 @@ impl Policy for Asked<'_> {
                     None => named_at(s, revision),
                 };
                 let results = |entry: &NamedSigner| entry.kinds.contains(&ClaimKind::Verdict);
-                if signers.iter().any(results) {
+                if s.lists_makers || signers.iter().any(results) {
                     for maker in &s.makers {
                         match signers.iter_mut().find(|entry| entry.id == maker.id) {
                             None => signers.push(maker.clone()),

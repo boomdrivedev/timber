@@ -4,10 +4,10 @@
 //! on a runner that keeps nothing, and the built binary's `timber push
 //! --left` there, bound by a file naming a layout and nothing else,
 //! writes what the run left; the clone is deleted; the candidate lands on
-//! signed verdicts of the job's task hashes, in a landing commit from before
-//! sluice's named signed results, as the recorder writes one, since a run
-//! that sluice ends with its own push names its own files, which
-//! `laptop.rs` and `signed_results.rs` publish; and a fresh clone bound to the same layout, sluice and a
+//! signed verdicts of the job's task hashes, each naming the archive that was
+//! pushed, in a landing commit from before sluice's named signed results, as
+//! the recorder writes one, since `laptop.rs` and `signed_results.rs` publish
+//! the landings that name them; and a fresh clone bound to the same layout, sluice and a
 //! key publishes the landed revision with no moon on its `PATH`, offering
 //! the bytes the first clone's tasks wrote, restored from their cache
 //! entries, and moving no channel (a-publish-runs-no-build-tool). It holds
@@ -318,15 +318,16 @@ impl Pool {
     }
 
     /// The candidate landed on a pass of every task, each at the hash that
-    /// moon gave it in the job, signed by [`SIGNER`]; the landed revision.
-    fn land(&self, passed: &[(&str, String)]) -> String {
+    /// moon gave it in the job and naming the file that the job pushed, signed
+    /// by [`SIGNER`]; the landed revision.
+    fn land(&self, passed: &[(&str, String, Digest)]) -> String {
         let from = self.scratch.repo.head();
         let landed = self
             .recorder
             .land_entries(&[&self.candidate], true, &[&from]);
         let results: Vec<Ran> = passed
             .iter()
-            .map(|(task, hash)| Ran::new(task, hash, "pass"))
+            .map(|(task, hash, file)| Ran::made(task, hash, file))
             .collect();
         self.recorder
             .record(SIGNER, &landed.combination, SYSTEM, &results);
@@ -383,13 +384,15 @@ fn published_from_the_store_with_no_moon(pool: &Pool) {
         assert_eq!(entry["value"]["held_at"], Value::Null, "{pushed}");
     }
     // Read once the push is done, since moon writes its run report again.
-    let hash = |task: &'static str| (task, moon_hash(&job.path, task));
-    let passed: Vec<(&str, String)> = pool.shape.tasks().into_iter().map(hash).collect();
-    for (task, hash) in &passed {
-        assert!(
-            entries.iter().any(|entry| entry["build"] == hash.as_str()),
-            "{task} ran at {hash}, not pushed: {pushed}"
-        );
+    let hash = |task: &'static str| {
+        let hash = moon_hash(&job.path, task);
+        let entry = entries.iter().find(|entry| entry["build"] == hash.as_str());
+        let entry = entry.unwrap_or_else(|| panic!("{task} ran at {hash}, not pushed: {pushed}"));
+        let file = entry["value"]["entry"]["digest"].as_str().unwrap();
+        (task, hash, Digest::parse(file).unwrap())
+    };
+    let passed: Vec<(&str, String, Digest)> = pool.shape.tasks().into_iter().map(hash).collect();
+    for (_, hash, _) in &passed {
         let archive = format!(".moon/cache/outputs/{hash}.tar.gz");
         assert_ne!(job.path.join(archive).exists(), pool.shape.by_digest);
     }

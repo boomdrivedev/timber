@@ -400,6 +400,23 @@ count for no task, and the refusal SHALL say so where the gate names one.
 - **WHEN** `[branches."teamless/deneb"]` requires no output's task
 - **THEN** nothing of it is refused
 
+### Requirement: A channel pattern names bolts alone
+
+`timber check` SHALL refuse a channel pattern whose `branches` names a branch
+that is neither the default one nor a bolt's, one under `bolt/`: timber makes
+no version of such a branch, so nothing would move its channel. The refusal
+SHALL name the policy file, the pattern's table and `branches`.
+
+#### Scenario: A pattern of a release line
+
+- **WHEN** `[channels.api."lts/*"]` names `branches = "release/*"`
+- **THEN** it refuses, naming `.config/timber.toml`, `[channels.api."lts/*"]` and `branches = "release/*"`
+
+#### Scenario: Some bolts
+
+- **WHEN** `[channels."alpha/*"]` names `branches = "bolt/web/*"`
+- **THEN** nothing of it is refused
+
 ### Requirement: The acceptance asks each output its own task's verdict
 
 Where a component names an output, `[acceptance]` SHALL be refused where it

@@ -1683,9 +1683,9 @@ can put it out.
 
 The default branch is the one that the remote names. Where your team
 releases from another, such as `main` in a repository whose default branch
-is `develop`, each version of `main` is a prerelease of its own and moves
-no channel. `timber publish` names the channels that it leaves out, and
-`timber apply` refuses, each with what to change:
+is `develop`, `main` has no versions: timber makes them of the default branch
+and of bolts alone. `timber publish` and `timber apply` refuse there, each
+with what to change:
 
 ```text
 develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch.

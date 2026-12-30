@@ -336,6 +336,28 @@ fn a_release_merged_into_a_bolt_moves_the_number_that_it_comes_before() {
     assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.4.0-bolt.x.1");
 }
 
+/// Each bolt's version comes before every version of `main` of its number,
+/// whatever word the version rule gives `main`'s prereleases, and after the
+/// number below.
+#[test]
+fn a_bolts_version_sorts_before_each_of_mains_of_the_same_number() {
+    let sorted = [
+        "1.3.9",
+        "1.4.0-bolt.x.2",
+        "1.4.0-bolt.x.10",
+        "1.4.0-0.1",
+        "1.4.0-alpha.1",
+        "1.4.0-pre.1",
+        "1.4.0",
+        "1.4.1-bolt.a.1",
+    ];
+    let parsed = sorted.map(|text| Version::parse(text).unwrap());
+    for pair in parsed.windows(2) {
+        let order = timber_core::check::by_precedence(&pair[0], &pair[1]);
+        assert_eq!(order, std::cmp::Ordering::Less, "{pair:?}");
+    }
+}
+
 /// Whatever a bolt published, `main` takes the next number: where the bolt's
 /// merge holds the same files, and where the merge is the bolt's own commit.
 #[test]
@@ -366,6 +388,82 @@ fn mains_next_version_is_free_whatever_a_bolt_published() {
     }
 }
 
+/// A squash holds none of the bolt's commits, so the tag that the bolt's
+/// version took is not in `main`'s history: `main` takes the number all the
+/// same, by its own commit.
+#[test]
+fn mains_next_version_is_free_after_a_squash_of_a_bolt() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/x", None);
+    let feat = repo.touch("feat: a call", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.0-bolt.x.1");
+    repo.checkout("main");
+    let tree = repo.tree_merging(&feat, &[]);
+    let squash = repo.commit_tree("feat: a call, squashed", &tree, None);
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!((v.name.as_str(), v.kind), ("lib-v1.3.0", Kind::Release));
+    assert_eq!(since(&v), [squash]);
+
+    // The bolt cut again from the squash's release comes after it.
+    repo.tag(&v.name, &repo.head());
+    repo.checkout("main");
+    repo.branch("again", None);
+    repo.touch("fix: a bug", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.1-bolt.x.1");
+}
+
+/// Two bolts whose names a version spells alike count on one count, since every
+/// tag counts, so no version is ever both of theirs.
+#[test]
+fn two_bolts_of_one_spelling_never_share_a_version() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/a_b", None);
+    repo.touch("fix: of the first", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a_b"), "lib-v1.2.4-bolt.a-b.1");
+    repo.checkout("main");
+    repo.branch("bolt/a-b", None);
+    repo.touch("fix: of the second", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a-b"), "lib-v1.2.4-bolt.a-b.2");
+    repo.checkout("bolt/a_b");
+    repo.touch("fix: of the first again", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a_b"), "lib-v1.2.4-bolt.a-b.3");
+}
+
+/// A release's plain number that a bolt's tag holds outside `main`'s history is
+/// refused at every landing, until a merge takes that history in without its
+/// files: the next version then comes after it.
+#[test]
+fn a_plain_number_that_a_bolt_took_is_passed_once_main_holds_its_tag() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/x", None);
+    let bolts = repo.touch("feat: of the bolt", &["crates/lib"]);
+    repo.tag("lib-v1.3.0", &bolts);
+    repo.checkout("main");
+    let feat = repo.touch("feat: of main", &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    let refused = timber_core::claim(&repo.history(), &landed(&feat), &v);
+    let Err(timber_seams::SeamError::Refused(not)) = refused else {
+        panic!("answered {refused:?}")
+    };
+    let held = timber_seams::Why::NameHeld {
+        name: "lib-v1.3.0".into(),
+        revision: feat,
+        other: bolts.clone(),
+    };
+    assert_eq!(not.why, held);
+
+    // As `git merge -s ours lib-v1.3.0`.
+    let tree = repo.tree_with(&[]);
+    repo.commit_tree("chore: take the tag's history in", &tree, Some(&bolts));
+    assert_eq!(repo.tag_at("lib-v1.3.0").as_deref(), Some(bolts.as_str()));
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!(v.name, "lib-v1.4.0");
+    timber_core::claim(&repo.history(), &landed(&repo.head()), &v).unwrap();
+}
+
 /// A bolt dropped and cut again by the same name takes no name that its tags
 /// hold, though its history reaches none of them.
 #[test]
@@ -383,8 +481,7 @@ fn a_bolt_cut_again_counts_on_from_the_tags_that_stay() {
     }
 }
 
-/// A branch's name is spelled as a version can hold it, and a branch under no
-/// `bolt/` by its whole name.
+/// A branch's name is spelled as a version can hold it.
 #[test]
 fn a_branchs_name_is_spelled_as_a_version_holds_it() {
     let fixture = Fixture::new();
@@ -395,7 +492,6 @@ fn a_branchs_name_is_spelled_as_a_version_holds_it() {
         ("bolt/a_b/c", "a-b-c"),
         ("bolt/v1.02", "v1.2"),
         ("bolt/007", "7"),
-        ("release/2", "release-2"),
     ] {
         let v = versioned(at_head_of(&repo, branch, &lib()));
         assert_eq!(v.name, format!("lib-v1.2.4-bolt.{spelled}.1"), "{branch}");

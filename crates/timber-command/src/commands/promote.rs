@@ -29,12 +29,12 @@ use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args};
 use timber_core::{
-    promote_at, record_signed_at, Asked, Followed, HeldBack, Mirrored, PromoteAsk, Promoted,
-    RecordAsk, Stands, To, Waits,
+    promote_at, record_signed_at, takes_a_bolts_version, Asked, Followed, HeldBack, Mirrored,
+    PromoteAsk, Promoted, RecordAsk, Stands, To, Waits,
 };
 use timber_seams::{
-    Branch, ChannelName, Claim, ComponentName, Envelope, Moved, Promotion, SeamError, SeamResult,
-    Version,
+    Branch, ChannelId, ChannelName, Claim, ComponentName, Envelope, Moved, Promotion, SeamError,
+    SeamResult, Version, REPOSITORY_COMPONENT,
 };
 
 use crate::commands::asked::{self, Moves};
@@ -149,7 +149,9 @@ fn record(
     )
 }
 
-/// The move that `args` ask, `said` as [`record`] fills it.
+/// The move that `args` ask, `said` as [`record`] fills it, and with one line
+/// where the move takes a bolt's version to a channel of the default branch's
+/// ([`takes_a_bolts_version`]), before a person signs it.
 fn ask(
     args: &PromoteArgs,
     binding: &SeamResult<Binding>,
@@ -182,7 +184,24 @@ fn ask(
         };
         asked::moves(binding, &history, &ask.branch, moves)?;
     }
-    promote_at(&binding.seams, &history, &ask, newest)
+    let at_head = newest.clone();
+    let asked = promote_at(&binding.seams, &history, &ask, newest)?;
+    if let (
+        Ok(at_head),
+        Asked::Move {
+            channel,
+            component,
+            to,
+            ..
+        },
+    ) = (&at_head, &asked)
+    {
+        let component = (component.as_str() != REPOSITORY_COMPONENT).then(|| component.clone());
+        let channel = ChannelId::new(component, channel.clone());
+        let of_a_bolt = takes_a_bolts_version(&binding.seams, at_head, &channel, &to.version);
+        said.extend(of_a_bolt);
+    }
+    Ok(asked)
 }
 
 /// A person's move asked, as a person reads it: the move a member signs,
@@ -394,8 +413,9 @@ mod tests {
 
     use super::*;
     use crate::commands::command_line::{
-        acme, as_last_read, chuck_moves, fakes_at, grown, kept_in, promotable,
-        promotable_while_alice_waits, signed_file, stable, stable_to, Host, MEMBER, UNREACHABLE,
+        acme, as_last_read, built, chuck_moves, fakes_at, grown, kept_in, promotable,
+        promotable_while_alice_waits, published_on, signed_file, stable, stable_to, Host, MEMBER,
+        UNREACHABLE,
     };
     use crate::Cli;
 
@@ -434,6 +454,42 @@ mod tests {
             chain,
             "the ask appended to stable's chain"
         );
+    }
+
+    // Requirement: A move of a channel to a bolt's version says so before it is
+    // signed
+
+    #[test]
+    fn promote_of_a_bolts_version_to_mains_channel_says_so_in_one_line() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let ask = ["promote", "0.2.0", "--to", "stable"];
+        let (code, printed) = host.run(&ask);
+        assert_eq!(code, 0, "{printed}");
+        assert!(!printed.contains("warning:"), "{printed}");
+
+        fs::write(host.repo.join("site/index.html"), "<p>of the bolt</p>").unwrap();
+        let bolts = host.commit_all("feat: the bolt's page");
+        let bolt = Branch::new("bolt/x");
+        for landed in [&host.head, &second, &bolts] {
+            host.fakes.landing.land(&bolt, landed);
+        }
+        built(&host.fakes, &bolts);
+        published_on(&host, &host.fakes, &bolt, &bolts);
+        host.fakes.landing.land(&Branch::new("main"), &bolts);
+
+        let ask = ["promote", "0.3.0-bolt.x.1", "--to", "stable"];
+        let says = "0.3.0-bolt.x.1 is a version of the bolt x, and stable is main's channel: this \
+                    move gives each installation that follows stable what that bolt built";
+        let (code, printed) = host.run(&ask);
+        assert_eq!(code, 0, "{printed}");
+        let line = format!("warning: {says}\n");
+        assert_eq!(printed.matches(&line).count(), 1, "{printed}");
+        let (code, printed) = host.run(&[&ask[..], &["--json"]].concat());
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"], json!([says]), "{printed}");
     }
 
     // Requirement: A move is judged by the newest landing that is known

@@ -2124,6 +2124,11 @@ impl Registry {
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed;
 /// the-registry-store-on-githubs-registry-asks-to-pull-and-push).
 impl Store for Registry {
+    /// Refused where no tag can hold the name ([`tag::of`]).
+    fn takes_name(&self, name: &Name) -> SeamResult<()> {
+        self.tag(name).map(drop)
+    }
+
     /// The blob asked after first, and uploaded only when it is not held,
     /// in the repository's own, or, for a store bound for a push, its
     /// cache repository; the binding's answer where the store is bound
@@ -5897,6 +5902,25 @@ mod tests {
             Err(other) => panic!("answered {other:?}, not refused"),
             Ok(r) => panic!("answered a registry at {}", r.base()),
         }
+    }
+
+    /// Asked of the name alone: nothing listens at the registry's address.
+    #[test]
+    fn a_name_longer_than_a_tag_is_refused_with_no_request() {
+        let registry = Registry::new("127.0.0.1:1/acme/store").unwrap();
+        let version = |bolt: usize| format!("web:v1.3.0-bolt.{}.1", "x".repeat(bolt));
+        // `:` takes three characters of a tag.
+        let fits = 128 - version(0).len() - 2;
+        assert_eq!(registry.takes_name(&Name::new(version(fits))), Ok(()));
+        let long = version(fits + 1);
+        let Err(SeamError::Refused(not)) = registry.takes_name(&Name::new(&long)) else {
+            panic!("a name longer than a tag was taken")
+        };
+        let said = not.said.unwrap();
+        assert!(
+            said.contains(&long) && said.contains("129 characters"),
+            "{said}"
+        );
     }
 
     #[test]

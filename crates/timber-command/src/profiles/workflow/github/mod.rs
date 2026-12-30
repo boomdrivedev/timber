@@ -138,7 +138,8 @@ pub fn workflow(seams: &Seams, branch: &Branch) -> SeamResult<WrittenWorkflow> {
 /// `[secrets]`, of which the file holds the names in `sign_in` alone.
 /// [`workflow`] makes it of the policy in the checkout, and `timber check` of
 /// the same policy, to hold the checkout's file to it. An installation that
-/// GitHub Actions does not run is left out before any is judged. Two that it
+/// GitHub Actions does not run is left out before any is judged, and so is a
+/// pattern of branches that are no bolts, which make no version. Two that it
 /// runs and that join into one name are refused as [`installations_in_ci`]
 /// refuses them: the job names its set of secrets by the joined name, and
 /// GitHub keeps one of a name in a repository.
@@ -159,8 +160,8 @@ pub fn written_from(
     let elsewhere = elsewhere(publish.as_ref());
     let mut branches: Vec<BranchPattern> = patterns
         .into_iter()
-        .filter(|_| elsewhere.is_none())
         .map(|pattern| pattern.branches)
+        .filter(|branches| elsewhere.is_none() && branches.of_bolts())
         .collect();
     branches.sort_by(|a, b| a.prefix().cmp(b.prefix()));
     branches.dedup_by(|a, b| a.prefix() == b.prefix());

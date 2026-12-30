@@ -70,7 +70,7 @@ use timber_seams::{
     UnknownKey, Version,
 };
 
-use crate::check::{self, by_version, Chained, Found, Placing};
+use crate::check::{self, by_precedence, by_version, Chained, Found, Placing};
 use crate::checks::{self, Requiring};
 use crate::counted::move_counts;
 use crate::moves::Counting;
@@ -393,6 +393,15 @@ impl Heads {
     pub(crate) fn of(&self, channel: &ChannelId) -> Option<&Listed> {
         self.listed.iter().find(|l| l.declared.channel == *channel)
     }
+
+    /// Whose versions the channels read here take: the default branch's, or
+    /// the bolt's whose own they are.
+    fn versions(&self) -> VersionsOf {
+        match self.governed.is_the_default() {
+            true => VersionsOf::Default,
+            false => VersionsOf::bolt(self.landed.branch()),
+        }
+    }
 }
 
 /// The branch's head, landed, and every channel the policy at it declares,
@@ -688,8 +697,10 @@ fn counted_at_head<'l>(
 
 /// The publish of the newest version, by semantic version, that `declared`
 /// can take: of those the chain of the channel it is bound to moved to, or
-/// for a channel bound to none, of those its component's record holds.
-/// Absent naming the channel followed where its chain is empty, the
+/// for a channel bound to none, of those its component's record holds. A
+/// channel of the default branch reads its versions alone, and a bolt's own
+/// that bolt's, so no version of a bolt stands for one of main's
+/// (a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count). Absent naming the channel followed where its chain is empty, the
 /// component where its record holds no version, and the version where the
 /// record holds no publish of it, which names its revision
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -699,6 +710,7 @@ pub(crate) fn newest_for(
     declared: &DeclaredChannel,
 ) -> SeamResult<Publish> {
     let component = declared.channel.component_name();
+    let of = heads.versions();
     let absent = |what: String| SeamError::absent(&Source::new(Seam::DriveStore, BOUND), what);
     let newest = match declared.bound_channel() {
         None => None,
@@ -711,6 +723,7 @@ pub(crate) fn newest_for(
             let newest = chain
                 .iter()
                 .map(|(_, promotion)| &promotion.to)
+                .filter(|to| of.names(&to.version))
                 .max_by(|a, b| by_version(&a.version, &b.version))
                 .ok_or_else(|| absent(format!("version {} of {component} holds", bound.name)))?;
             Some(newest)
@@ -729,6 +742,7 @@ pub(crate) fn newest_for(
             }),
         None => published
             .into_iter()
+            .filter(|p| of.names(&p.version))
             .max_by(|a, b| by_version(&a.version, &b.version))
             .ok_or_else(|| absent(format!("version published of {component}"))),
     }
@@ -1398,7 +1412,7 @@ fn between(
         })
     };
     let (higher, lower, direction) = match (parse(should)?, parse(runs)?) {
-        (should, runs) if should.cmp_precedence(&runs) == Ordering::Less => {
+        (should, runs) if by_precedence(&should, &runs) == Ordering::Less => {
             (runs, should, Direction::Back)
         }
         (should, runs) => (should, runs, Direction::Ahead),
@@ -1412,14 +1426,14 @@ fn between(
     let mut tags: Vec<&Tag> = tags
         .iter()
         .filter(|t| {
-            t.version.cmp_precedence(&lower) == Ordering::Greater
-                && t.version.cmp_precedence(&higher) != Ordering::Greater
+            by_precedence(&t.version, &lower) == Ordering::Greater
+                && by_precedence(&t.version, &higher) != Ordering::Greater
                 && (t.version.pre.is_empty()
-                    || t.version.cmp_precedence(&higher) == Ordering::Equal)
+                    || by_precedence(&t.version, &higher) == Ordering::Equal)
         })
         .collect();
-    tags.sort_by(|a, b| a.version.cmp_precedence(&b.version));
-    tags.dedup_by(|a, b| a.version.cmp_precedence(&b.version) == Ordering::Equal);
+    tags.sort_by(|a, b| by_precedence(&a.version, &b.version));
+    tags.dedup_by(|a, b| by_precedence(&a.version, &b.version) == Ordering::Equal);
     let versions = tags
         .into_iter()
         .map(|tag| {

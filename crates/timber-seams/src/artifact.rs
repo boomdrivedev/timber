@@ -27,6 +27,14 @@ text! {
     ComponentName
 }
 
+impl Branch {
+    /// The bolt's name, what follows `bolt/`, where this is a bolt's branch.
+    pub fn bolt(&self) -> Option<&str> {
+        let name = self.as_str().strip_prefix("bolt/")?;
+        (!name.is_empty()).then_some(name)
+    }
+}
+
 /// What the one component of a repository that declares none is named
 /// (a-version-belongs-to-a-declared-component), so every profile and
 /// the core name it alike.

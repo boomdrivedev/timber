@@ -415,6 +415,23 @@ or, asked to where the channel is, the chain it walked
 - **WHEN** `timber promote 0.2.0 --to stable` runs twice with nothing between
 - **THEN** both answers name the same move, but for the moment each was asked, and the chain holds nothing new
 
+### Requirement: A move of a channel to a bolt's version says so before it is signed
+
+A person's move asked by the default branch's policy, of a bolt's version to a
+channel that no channel pattern gives a bolt, SHALL say in one line, beside the
+move to sign, that the version is that bolt's and the channel the default
+branch's. It SHALL refuse nothing for it.
+
+#### Scenario: A bolt's version to stable
+
+- **WHEN** `timber promote 0.3.0-bolt.x.1 --to stable` is asked on `main`, and the version meets what `stable` requires
+- **THEN** the answer is the move to sign, and one warning names 0.3.0-bolt.x.1, the bolt `x`, and `stable` as `main`'s channel
+
+#### Scenario: A release to stable
+
+- **WHEN** `timber promote 0.3.0 --to stable` is asked on `main`
+- **THEN** no warning names a bolt
+
 ### Requirement: A person's move asked to where the channel is brings its chain
 
 The ask of a person's move to the version its channel is at SHALL sign

@@ -87,7 +87,7 @@ pub fn run(
     }
 }
 
-/// The channels that no version of `branch` moves, and which branch decides,
+/// The channels of `branch`'s policy that nothing moves, and which branch decides,
 /// where a publish or a move of it says so ([`timber_core::follow::left_out`]).
 pub(super) fn left_out(binding: &SeamResult<Binding>, at: &Path, branch: &str) -> Option<String> {
     let binding = binding.as_ref().ok()?;

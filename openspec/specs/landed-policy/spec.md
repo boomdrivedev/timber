@@ -315,8 +315,8 @@ goes by a branch (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
 ### Requirement: A branch that is not the default one is told which decides
 
 For a branch that is neither the remote's default one nor a bolt, and that no
-pattern gives a channel, a publish and a follow SHALL warn with the channels
-that its policy moves on a publish and its versions do not. That warning, and
+pattern gives a channel, a publish, which is refused, and a follow SHALL warn
+with the channels that its policy moves on a publish. That warning, and
 the refusal of any act on a channel or an installation of the default branch's,
 SHALL say that the remote's default branch decides, naming it, and how to make
 this branch the one.

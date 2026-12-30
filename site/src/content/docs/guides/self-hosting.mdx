@@ -964,7 +964,10 @@ declared all the same (102). The fragment can also hold a given off,
 with `held = true`, its own mark, which your file never writes. It holds
 none off today: the held givens are `alpha/*` and `lts/*`, a channel for
 each branch and for each line, never a single `alpha` or `lts`, and they
-come with pattern channels.
+come with pattern channels. A pattern's `branches` names bolts, `bolt/*`,
+since timber makes versions of the default branch and of bolts alone:
+`timber check` refuses any other branch there, and `timber publish` on one is
+refused.
 Each given channel in force requires no claim of its own beyond the
 claims each version requires, and its promoters, who may sign the
 policy's move of it, are the signers but people `[signers]` lets claim
@@ -1984,7 +1987,8 @@ follows, the policy's revision with the claims that satisfied it, and,
 with `--json`, the statement a person signs and, in `signs`, the bytes
 to sign. It signs nothing and
 appends nothing, and asked again it answers the same move but for its
-moment.
+moment. Where the version is a bolt's, such as `0.3.0-bolt.x.1`, and the
+channel is `main`'s, the answer says so in one line, before anyone signs.
 
 A version that lacks a check is refused with the command that asks for
 it, here of the component `shop`:
@@ -2081,13 +2085,33 @@ has none, an older sluice made the landing, and timber can read no result
 of it: `timber push <revision>` refuses it, and `timber sync` renders no
 cache entry of it. Update sluice, and land again.
 
+### What a publish from the cache needs
+
+A publish and a sync take a file from the store only by the digest that a
+signed result names, and never by the name of its build alone. A repository
+that publishes from the store sets three things:
+
+1. In `.config/sluice.toml`, `push = "timber push {folder}"` under `[cache]`,
+   so that each run pushes its files and its signed result.
+2. In timber's policy, a `[signers.<name>]` table for whoever signs those
+   results, with `kinds = ["verdict"]` and each output's task in `checks`. The
+   policy before a landing judges it, so the table counts from the landing
+   after the one that adds it.
+3. A sluice later than 0.150.1, whose landing commits name the results.
+
+Where one of them is missing, the publish is refused and says so in one
+line, and `timber sync` answers that the entry is absent, so the task builds
+again. A landing with no result at all, under a policy that lists no signer
+of results, is built where it is published and needs none of the three.
+
 ### Two pushes by hand
 
 Two other forms are for you to run by hand, in the checkout that ran the
 checks. `timber push <revision>` writes the archives of each task that
 both the landing's passing verdicts and that checkout's own run name, and
 answers every other absent, naming the checkout. `timber push --left`
-writes what the checkout's own run left, and asks no landing.
+writes what the checkout's own run left, and asks no landing. A publish and a
+sync take what these wrote only where a signed result names its digest.
 
 ### The publish
 
@@ -2131,6 +2155,26 @@ has the repository's tools.
 checks built, so the push that ends each run is the one way its files
 reach the store, and a workflow of the repository's own publishes after
 the landing.
+
+#### A version's name that a publish refuses
+
+A bolt's version holds the bolt's whole name, such as
+`0.31.0-bolt.my-feature.2`, and a registry's tag holds 128 characters. A
+publish of a bolt whose version is longer is refused before a tag, a build
+or a write. Land the work on a bolt with a shorter name.
+
+A version is also refused where a tag of its name is at another commit. A
+plain number such as `v1.3.0` on a commit of a bolt that `main` does not
+hold is one: each later landing of `main` derives that number again, and is
+refused too. No tag is moved or removed. Land one merge on `main` that takes
+the tag's history in and none of its files:
+
+```sh
+git merge -s ours v1.3.0
+```
+
+The merge has to land as a merge commit, since a squash holds no history.
+`main`'s next version then comes after `v1.3.0`.
 
 ### The run job's push
 
@@ -2344,6 +2388,10 @@ $ timber check
 - **Cache entries are kept for at least 14 days.** An earlier pass answers
   a check for 7 days, and its files have to outlive it. Write
   `expire_after = "14d"` or more in `[cache]`, or leave it out for the given `30d`.
+- **A channel pattern names bolts alone.** Write `branches = "bolt/*"` in
+  a table such as `[channels."alpha/*"]`, or take the table out: timber
+  makes versions of the default branch and of bolts, so nothing would move
+  the channel of any other branch.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A

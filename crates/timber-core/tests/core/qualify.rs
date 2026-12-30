@@ -545,6 +545,19 @@ fn what_is_due_on_a_channel_bound_to_none_is_the_newest_published() {
 }
 
 #[test]
+fn what_is_due_is_never_a_bolts_version() {
+    let world = declaring(&["shop"]);
+    requires(&world, &live(), None, &[LOAD]);
+    recorded(&world, "shop", "2.4.0-alpha.1", &world.head);
+    for bolts in ["2.4.0-bolt.x.1", "2.5.0-bolt.x.1"] {
+        recorded(&world, "shop", bolts, &world.start);
+        let answer = due(&world).unwrap();
+        assert_eq!(answer.version, Version::new("2.4.0-alpha.1"), "{bolts}");
+        assert_eq!(shown(&world, &live()), Ok(answer.version), "{bolts}");
+    }
+}
+
+#[test]
 fn what_is_due_takes_the_component_named_where_several_are_declared() {
     let world = declaring(&["shop", "site"]);
     published(&world, &[LOAD]);

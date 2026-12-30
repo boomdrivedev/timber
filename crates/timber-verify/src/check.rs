@@ -67,14 +67,37 @@ use crate::told::{
     Requirement, Uncounted, Vouching, ACCEPTANCE_TABLE,
 };
 
-/// Semantic version precedence, a version the rules do not read after
-/// every one they do, by its text.
+/// The first part of a bolt's prerelease, `bolt.<bolt>.<count>`.
+pub const BOLT: &str = "bolt";
+
+/// The bolt that `version` is of and its count, where it is a bolt's
+/// (a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count).
+pub fn of_a_bolt(version: &semver::Version) -> Option<(&str, u64)> {
+    let rest = version.pre.as_str().strip_prefix(BOLT)?.strip_prefix('.')?;
+    let (bolt, count) = rest.rsplit_once('.')?;
+    Some((bolt, count.parse().ok()?))
+}
+
+/// Semantic version precedence, but each bolt's version before every other
+/// prerelease of its number, whatever that one's prerelease is named
+/// (a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c).
+pub fn by_precedence(a: &semver::Version, b: &semver::Version) -> std::cmp::Ordering {
+    let number = |v: &semver::Version| (v.major, v.minor, v.patch);
+    let mains = |v: &semver::Version| of_a_bolt(v).is_none();
+    number(a)
+        .cmp(&number(b))
+        .then_with(|| mains(a).cmp(&mains(b)))
+        .then_with(|| a.cmp_precedence(b))
+}
+
+/// [`by_precedence`], a version the rules do not read after every one they
+/// do, by its text.
 pub fn by_version(a: &Version, b: &Version) -> std::cmp::Ordering {
     match (
         semver::Version::parse(a.as_str()),
         semver::Version::parse(b.as_str()),
     ) {
-        (Ok(a), Ok(b)) => a.cmp_precedence(&b).then_with(|| a.cmp(&b)),
+        (Ok(a), Ok(b)) => by_precedence(&a, &b).then_with(|| a.cmp(&b)),
         (Ok(_), Err(_)) => std::cmp::Ordering::Less,
         (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
         (Err(_), Err(_)) => a.cmp(b),

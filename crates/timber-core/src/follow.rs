@@ -143,12 +143,12 @@ pub fn following(
 }
 
 /// What a person is told beside a publish of `branch`, or a move on one: the
-/// channels that its policy moves on a publish and that no version of it moves,
+/// channels that its policy moves on a publish, though the branch has no version,
 /// and which branch decides. None for the default branch, for a bolt and for a
 /// branch with a channel of its own, and none where a read of it does not
 /// answer, since the act's own answer says that.
 pub fn left_out(seams: &Seams, history: &History, branch: &Branch) -> Option<String> {
-    if seams.landing.default_branch().ok()? == *branch {
+    if branch.bolt().is_some() || seams.landing.default_branch().ok()? == *branch {
         return None;
     }
     let advice = Governed::of(seams, branch).ok()?.advice()?;
@@ -160,8 +160,7 @@ pub fn left_out(seams: &Seams, history: &History, branch: &Branch) -> Option<Str
     names.dedup();
     (!names.is_empty()).then(|| {
         format!(
-            "each version of {branch} is a prerelease of its own, and moves none of these \
-             channels: {}. {advice}",
+            "{branch} has no versions, so none moves these channels of its policy: {}. {advice}",
             names.join(", ")
         )
     })

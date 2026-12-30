@@ -109,7 +109,7 @@ pub fn moved(seams: &Seams, to: &Source) -> SeamResult<Option<Moved>> {
     let mut left: Option<Box<dyn Store>> = None;
     let mut entries = Vec::new();
     for (build, files) in named.every_build() {
-        // A landing that names no file of the build is read at its own name.
+        // A landing that names no file of the build names its own name alone.
         let alone = named
             .landings
             .iter()

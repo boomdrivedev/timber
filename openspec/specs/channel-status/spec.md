@@ -412,12 +412,17 @@ A channel that requires no check SHALL carry no such part.
 
 ### Requirement: The newest version is of the channel followed
 
-The version whose checks status shows SHALL be the newest, by semantic
-version, that the chain of the channel it is bound to moved to; for a
-channel bound to none, the newest that its component's record holds as
-published. Its revision SHALL be the one its record names. Where there is
-none, the checks SHALL be answered absent naming the channel followed or
-the component.
+The version whose checks status shows SHALL be the newest that the chain of
+the channel it is bound to moved to; for a channel bound to none, the newest
+that its component's record holds as published. It SHALL be one of the
+default branch's own, or of the bolt whose own the channel is. Its revision
+SHALL be the one its record names. Where there is none, the checks SHALL be
+absent naming the channel followed or the component.
+
+#### Scenario: A bolt published a higher number
+
+- **WHEN** `main` published 1.4.0-alpha.2 and `bolt/x` 1.4.0-bolt.x.1 and 1.5.0-bolt.x.1, and `stable` is bound to no channel
+- **THEN** status shows the checks of 1.4.0-alpha.2 for `stable`
 
 #### Scenario: beta moved back
 

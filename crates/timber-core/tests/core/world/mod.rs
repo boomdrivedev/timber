@@ -760,8 +760,10 @@ impl World {
     /// A passing verdict the landing recorded for the head of each of
     /// `outputs`' tasks, `<output>:make`, on its build identity, as the
     /// landing's checks that made them record it
-    /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing).
+    /// (a-publish-with-verdicts-asks-the-build-seam-for-nothing), signed by
+    /// one whom the policy lists.
     pub fn tasks_passed(&self, outputs: &[&str]) -> Vec<Verdict> {
+        self.fakes.policy.lists_makers();
         outputs
             .iter()
             .map(|o| {
@@ -809,13 +811,16 @@ impl World {
             let digest = self.fakes.store.put_bytes(bytes.as_bytes()).unwrap().digest;
             let name = cache_name(&build);
             self.fakes.store.name(&name, &digest, None).unwrap();
+            self.fakes.landing.pushed(&build, &digest);
         }
+        self.fakes.policy.lists_makers();
     }
 
     /// The cache entry of each of `outputs`' build identities at the head
     /// held in the store under `cache/<build identity>`, as a check job's
-    /// push before the landing leaves it
-    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+    /// push before the landing leaves it, and named by each pass of the build
+    /// (a-host-pushes-only-the-cache-entries-of-its-own-tasks,
+    /// a-pass-names-the-digest-of-each-file-its-check-made).
     pub fn pushed(&self, outputs: &[&str]) {
         for o in outputs {
             let build = build_of(o, &self.head);
@@ -825,6 +830,7 @@ impl World {
                 .store
                 .name(&cache_name(&build), &digest, None)
                 .unwrap();
+            self.fakes.landing.pushed(&build, &digest);
         }
     }
 }

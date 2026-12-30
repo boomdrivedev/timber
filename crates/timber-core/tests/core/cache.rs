@@ -210,7 +210,8 @@ fn verdict(build: &str, outcome: Outcome) -> Verdict {
 }
 
 /// The fakes with the revision landed, the landing recording `verdicts`
-/// for it, and an entry written for each of `entries`.
+/// for it, an entry written for each of `entries`, which each pass of its
+/// build names, and the policy listing the landing's signer for `test`.
 fn landed_with(verdicts: &[(&str, Outcome)], entries: &[&str]) -> Fakes {
     let fakes = fakes();
     fakes.landing.land(&main(), &landed());
@@ -218,8 +219,13 @@ fn landed_with(verdicts: &[(&str, Outcome)], entries: &[&str]) -> Fakes {
         fakes.landing.verdict(&landed(), verdict(build, *outcome));
     }
     for build in entries {
-        written(write(&fakes.seams(), &site(), &BuildId::new(*build)));
+        let build = BuildId::new(*build);
+        let entry = written(write(&fakes.seams(), &site(), &build)).entry;
+        fakes.landing.pushed(&build, &entry.digest);
     }
+    let test = vec![Check::new("test")];
+    let signers = [world::verdicts_by("landing", test)];
+    fakes.policy.signers(&signers);
     fakes
 }
 
@@ -304,11 +310,38 @@ fn every_passing_verdicts_entry_is_rendered_and_a_failed_ones_never_asked_for() 
         .into_iter()
         .map(|c| c.given["name"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(
-        resolved,
-        ["cache/b7e1", "cache/d5f6"],
-        "a failed build was asked for"
-    );
+    let asked = answer.entries.iter().flat_map(|(build, entry)| {
+        let digest = &filled(entry).digest;
+        [cache_name_at(build, digest), cache_name(build)]
+    });
+    let asked: Vec<String> = asked.map(|name| name.to_string()).collect();
+    assert_eq!(resolved, asked, "a failed build was asked for");
+}
+
+/// Another run left its bytes under the build's own name, and no trusted pass
+/// names a file: the pass names none, or its signer is not listed. The entry
+/// is absent, and the store is asked nothing.
+#[test]
+fn bytes_under_a_builds_own_name_that_no_trusted_pass_names_are_never_synced() {
+    for names in [false, true] {
+        let fakes = landed_with(&[("b7e1", Outcome::Pass)], &[]);
+        let theirs = written(write(&fakes.seams(), &site(), &b7e1())).entry;
+        if names {
+            fakes.landing.pushed(&b7e1(), &theirs.digest);
+            fakes.policy.signers(&[]);
+        }
+        let since = fakes.store.calls().len();
+        let answer = synced(&fakes);
+        let [(_, Err(SeamError::Absent(absent)))] = answer.entries.as_slice() else {
+            panic!("{names}: {answer:?}")
+        };
+        assert_eq!(absent.source.seam, Seam::Landing, "{names}");
+        assert_eq!(
+            absent.what, "a trusted result of test on b7e1 that names the file it made",
+            "{names}"
+        );
+        assert_eq!(store_since(&fakes, since), [], "{names}");
+    }
 }
 
 #[test]
@@ -593,8 +626,9 @@ fn a_computers_files_give_no_digest_where_the_judging_revision_lists_no_key() {
     fakes.policy.signers_at(&landed(), &[listed]);
     match &synced_with_a_computer(&fakes).entries[0].1 {
         Err(SeamError::Absent(a)) => {
-            assert!(a.what.contains(cache_name(&b7e1()).as_str()), "{}", a.what)
+            let words = "a trusted result of test on b7e1";
+            assert!(a.what.contains(words), "{}", a.what)
         }
-        other => panic!("answered {other:?}, not absent under the build's own name"),
+        other => panic!("answered {other:?}, and no result of it counts"),
     }
 }

@@ -104,7 +104,7 @@ last release tag (section 9, 21).
 
 ### Requirement: A bolt's version is a prerelease of the coming one
 
-On every branch but the default one, a version SHALL be
+On a bolt, a branch under `bolt/`, a version SHALL be
 `<X.Y.Z>-bolt.<bolt>.<N>`: the number that the default branch would give, the
 branch's name after `bolt/`, and one more than the highest count that a tag of
 that bolt and number holds, from 1. A character that a version cannot hold
@@ -126,6 +126,31 @@ SHALL be a `-` in the name
 - **WHEN** `bolt/x` published 1.2.4-bolt.x.1 and was dropped, and another `bolt/x` that does not reach that tag lands a fix
 - **THEN** its version is 1.2.4-bolt.x.2
 
+### Requirement: A plain number held outside the branch's history is passed by a merge
+
+A version whose name a tag of another commit holds SHALL be refused, and the
+tag SHALL stay. Once the branch's history reaches that commit, the tag SHALL
+count as its last release, so the next version comes after it.
+
+#### Scenario: A bolt's tag of a plain number
+
+- **WHEN** the tag 1.3.0 names a commit of a bolt that `main` does not hold, and `main` lands a feature
+- **THEN** its version is refused, naming 1.3.0 and both commits; and after a merge that takes that commit in with none of its files, `main`'s next version is 1.4.0
+
+### Requirement: A version too long for its store claims no tag
+
+A publish SHALL ask its store whether it can hold the version's name before
+any build, tag or write, and refuse with the store's words where it cannot.
+A bolt's name SHALL never be shortened in its version, so a refusal of a
+bolt's version SHALL name the bolt and say to land its work on a bolt with a
+shorter name
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: A bolt's name past a registry's tag
+
+- **WHEN** a publish of a bolt whose name is 125 characters runs, and its store is a registry, whose tag holds 128 characters
+- **THEN** it is refused naming the version, its length, 128 and the bolt, and no history holds a tag of the version
+
 ### Requirement: The default branch's next version is free whatever a bolt published
 
 A version of the default branch SHALL be derived with no bolt's tag read, one
@@ -140,6 +165,16 @@ bolt, and for the default branch none of any
 - **WHEN** `bolt/x` published a feature as 1.3.0-bolt.x.1, and `main` merges it with the same files
 - **THEN** `main`'s version is 1.3.0
 
+#### Scenario: A squash of a bolt
+
+- **WHEN** `bolt/x` published a feature as 1.3.0-bolt.x.1, and `main` takes its files as one commit of its own
+- **THEN** `main`'s version is 1.3.0
+
+#### Scenario: Two bolts of one spelling
+
+- **WHEN** `bolt/a_b` published 1.2.4-bolt.a-b.1, and `bolt/a-b` lands a fix
+- **THEN** the version of `bolt/a-b` is 1.2.4-bolt.a-b.2
+
 #### Scenario: Main at the bolt's own commit
 
 - **WHEN** `main` lands the commit that the tag 1.3.0-bolt.x.1 names
@@ -149,6 +184,19 @@ bolt, and for the default branch none of any
 
 - **WHEN** `bolt/x` is cut at the commit that the tag 1.2.3 names, and a version is derived for it there
 - **THEN** it gets none, unchanged since 1.2.3
+
+### Requirement: A bolt's version sorts before the default branch's of its number
+
+Every reader that orders versions SHALL order a bolt's version before each
+version of the default branch of the same number, whatever word the policy
+gives the default branch's prereleases, and otherwise by semantic version
+precedence
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Prereleases named alpha
+
+- **WHEN** the policy names prereleases `alpha`, and 1.4.0-alpha.1 and 1.4.0-bolt.x.3 are published
+- **THEN** 1.4.0-alpha.1 is the newer
 
 ### Requirement: Tags are ordered by the version rules, never by time
 

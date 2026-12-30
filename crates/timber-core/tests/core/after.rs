@@ -585,6 +585,23 @@ mod on_checks {
         assert_eq!(moved_to(&stable_followed(&world)).1, held[1].index);
     }
 
+    /// A person moved `beta` on to a bolt's version of a higher number, whose
+    /// checks passed: the policy takes `main`'s newest version to `stable`, and
+    /// never the bolt's.
+    #[test]
+    fn stable_never_moves_on_checks_alone_to_a_bolts_version() {
+        let (world, held, _) = four_on_beta();
+        let mut bolts = held[3].clone();
+        bolts.version = "9.0.0-bolt.x.1".into();
+        moved_on(&world, "beta", &bolts, AT + 5 * HOUR);
+        passes(&world, &held[2]);
+        let answer = stable_followed(&world);
+        assert_eq!(moved_to(&answer).1, held[2].index);
+        let Ok(After::Promoted(Promoted::There { .. })) = stable_followed(&world) else {
+            panic!("the policy went on to a bolt's version")
+        };
+    }
+
     /// Where no version meets both, `stable` waits on the newest, naming
     /// each check it lacks; once they pass, the next run moves it.
     #[test]

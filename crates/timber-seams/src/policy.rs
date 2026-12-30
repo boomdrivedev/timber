@@ -565,6 +565,13 @@ impl BranchPattern {
     pub fn prefix(&self) -> &str {
         self.0.strip_suffix("/*").unwrap_or(&self.0)
     }
+
+    /// Whether every branch that it names is a bolt's: `bolt/*`, or one of
+    /// fewer bolts, such as `bolt/web/*`.
+    pub fn of_bolts(&self) -> bool {
+        let prefix = self.prefix();
+        prefix == "bolt" || prefix.starts_with("bolt/")
+    }
 }
 
 /// A channel pattern, such as `alpha/*`, of its component, and the

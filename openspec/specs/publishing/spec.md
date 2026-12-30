@@ -36,6 +36,18 @@ naming the branch and the revision, and nothing SHALL be read or offered
 - **WHEN** the fake landing answers landed from its copy as last fetched
 - **THEN** the publish goes on as for a revision landed on the remote, and its answer equals that one's
 
+### Requirement: A publish makes versions of the default branch and of bolts alone
+
+A publish of a branch that is neither the default one nor under `bolt/` SHALL
+be refused before it asks whether the revision landed, reads the policy file or
+builds, and SHALL make no version, no tag and no entry of a store. It SHALL say
+which branches timber makes versions of, and that this one is neither.
+
+#### Scenario: A release line
+
+- **WHEN** `timber publish --branch release/1.x` runs where the default branch is `main`
+- **THEN** it exits 1 with `Timber makes versions of main and of bolts. release/1.x is neither.`, and no history holds a new tag
+
 ### Requirement: A publish names its components
 
 A publish SHALL publish the one component it is asked for, or, when it
@@ -624,7 +636,8 @@ been built and its outcome read (core.12).
 ### Requirement: Where the landing carries verdicts, the outputs come from the store
 
 Where the landing carries verdicts, a publish SHALL resolve the cache
-entry of each output's build identity, once each, and render each the
+entry of each output's build identity whose file a trusted pass names, once
+each, and render each the
 store holds into the checkout through every bound projection that renders
 cache entries, before each time the build is asked to restore it (52, 135). It
 SHALL ask the store only to resolve and read for this, write nothing to
@@ -662,7 +675,7 @@ the landing's.
 
 #### Scenario: One output's entry missing from the store
 
-- **WHEN** a component's two outputs' tasks pass in the landing's verdicts on two build identities, and the store holds the entry of only one
+- **WHEN** a component's two outputs' tasks pass on two build identities, each pass naming its file, and the store holds the entry of only one
 - **THEN** the publish is refused naming the other output and its build identity, no tag is claimed, and the store records no put
 
 #### Scenario: Every entry held
@@ -1678,7 +1691,7 @@ landing named results, and SHALL ask the store for no signed result.
 
 #### Scenario: An old landing published again
 
-- **WHEN** a landing with no line, whose signed run is under `refs/sluice/runs`, is published
+- **WHEN** a landing with no line, whose signed run is under `refs/sluice/runs` and names the files that it made, is published
 - **THEN** it gives the version, the index and the artifacts that it gave before
 
 ### Requirement: A named result is carried as its signer wrote it
@@ -1726,6 +1739,20 @@ of `[signers]` that would name it.
 - **WHEN** the pass that names the files counts, and the store holds no entry at their digests
 - **THEN** the refusal names the output, its build identity and the store asked, and no signer
 
+### Requirement: A publish of a landing that names no file says what to set
+
+Where no trusted result of an output's task names the file that it made, a
+publish SHALL be refused in one line that names the output, its build
+identity and the task, and says what to set: `[cache] push`, a signer of
+the task's result, and a sluice later than 0.150.1. It SHALL ask the store
+for no entry of the output, and take no earlier merge in its place
+(`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`).
+
+#### Scenario: A pass that names no file
+
+- **WHEN** the one pass of `cli:dist` names no file, and the store holds bytes under its build identity's own name
+- **THEN** the publish is refused naming `cli:dist`, `timber push {folder}`, `[signers.<name>]` and the sluice, and no tag is claimed
+
 ### Requirement: Only a result that counts chooses the build a publish takes
 
 Where the policy at the judging revision lists a signer of results, a
@@ -1749,7 +1776,7 @@ as it would without this requirement
 #### Scenario: No signer of results is listed
 
 - **WHEN** the policy lists no signer that may claim a verdict
-- **THEN** the publish takes the first pass of each output's task
+- **THEN** the publish takes the build of the first pass of each output's task, and is refused, since no trusted result names its file
 
 ### Requirement: A provenance carries an earlier pass only by a listed signer's replay
 
