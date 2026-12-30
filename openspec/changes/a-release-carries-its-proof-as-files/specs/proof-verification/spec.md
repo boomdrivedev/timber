@@ -31,6 +31,16 @@ build record by it. A key given so SHALL vouch for no landing
 - **WHEN** the reader gives the signer of the last move, which moved `stable` once its requirements were met by a version that `beta` held
 - **THEN** the last move is refused, since the reader names no channel that `stable` takes from
 
+#### Scenario: A person's move by another key
+
+- **WHEN** the reader gives the signer of the build record, and a person moved the channel back by a key of their own
+- **THEN** the last move is refused, and the exit is 1
+
+#### Scenario: A person's move by the signer given
+
+- **WHEN** the signer that the reader gives made the last move as a person's
+- **THEN** whether its key is a person's is among the things not checked, and the exit is 1
+
 #### Scenario: A file that holds no key
 
 - **WHEN** the file given holds no public key
@@ -120,7 +130,8 @@ timber: what to download, the whole command to copy, and the answer of a right
 file and of a changed one. It SHALL say where the reader learns the signer from,
 what the check cannot show, and what `proof = true` makes public: who signed, the
 checks and how they ended, the channels, the times and the commits. It SHALL say
-that a copy can't be called back.
+that a copy can't be called back, and that `timber verify --proof` shows all of it
+beforehand.
 
 #### Scenario: A reader with a new computer
 

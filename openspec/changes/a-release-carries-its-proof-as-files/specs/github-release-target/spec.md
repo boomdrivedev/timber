@@ -46,9 +46,9 @@ earlier version finds the move that they took.
 
 ### Requirement: Each later apply writes the release's proof again
 
-Where the table sets `proof = true` and the release holds no uploaded
-`timber-proof.json` with the bytes of the version's proof, each apply SHALL upload
-it in the place of any other, though the version runs already. For one that runs
+Where the table sets `proof = true` and a release that is not immutable holds no
+uploaded `timber-proof.json` with the bytes of the version's proof, each apply SHALL
+upload it in the place of any other, though the version runs already. For one that runs
 already, apply SHALL write nothing else.
 
 #### Scenario: A way back
@@ -228,3 +228,22 @@ it whole. timber SHALL name GitHub and `gh` only under
 
 - **WHEN** timber's own `github_release` definition is read
 - **THEN** it reads with no refusal, naming the code `github_release`, the settings `files`, `draft` and `proof`, and its credential handed by value
+
+### Requirement: Against GitHub, by hand
+
+A test tagged `check-github-release` SHALL run the target group and apply versions to
+the repository that `TIMBER_TOOLS_GITHUB_RELEASE` names, with the `gh` the tree pins.
+It SHALL check each release's text, assets, proof and mark, and, for a table with
+`draft = true`, that each release stays a draft or published as it was, and where
+`v<major>` is. It SHALL refuse to run without the setting, naming it. No gate task
+SHALL run it, since its token is a file a person makes (rule core.38).
+
+#### Scenario: Run without the setting
+
+- **WHEN** `moon run command:github-release` runs with `TIMBER_TOOLS_GITHUB_RELEASE` unset
+- **THEN** it fails naming `TIMBER_TOOLS_GITHUB_RELEASE`, and nothing reaches GitHub
+
+#### Scenario: A draft table against GitHub
+
+- **WHEN** the run applies two versions, and a version a person published, through a table that sets `draft = true`
+- **THEN** each draft stays a draft, the published release stays published with the person's text and takes the proof alone, `v<major>` names each applied version's commit after its apply, and the run removes the `v<major>` tag that it set

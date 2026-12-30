@@ -35,7 +35,7 @@ two came together: whoever replaces the file replaces it too.
 gh release download v1.2.0 --repo acme/shop
 timber verify --proof timber-proof.json --file shop-x86_64-linux.tar.gz \
   --signer https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main \
-  --policy channel:stable --first \
+  --policy channel:beta --first \
   --repository https://github.com/acme/shop --component shop
 ```
 
@@ -62,7 +62,11 @@ account, no registry, no checkout and no network but what fetched the files.
 | a workflow | `--signer <identity>` | counts, exit 0 |
 | a key, on a computer or in AWS KMS | a policy file whose signer has `vouches_for_landing = true` | counts, exit 0 |
 | a key | `--signer <file>` | the landing is `not checked`, exit 1 |
-| a person, as a way back | either | whether the key is a person's is `not checked`, exit 1 |
+| a person the last move, as a way back | a policy file that lists their key | whether the key is a person's is `not checked`, exit 1 |
+| a person the last move, by another key than the one given | `--signer` | the move is refused, exit 1 |
+
+`--signer` is for a channel that each publish moves, such as `beta`. A channel that
+takes its versions from another, or that people move, needs a policy file.
 
 Each file's own line says in every case whether its bytes are the ones of the
 proof.
@@ -116,10 +120,14 @@ None.
   a version that runs already to a target that keeps its moves.
 - `proof-verification`: the check takes the reader's files and one signer in
   place of a policy file; the guide shows the check of a download.
+- `command-line`: the arguments, the exits and the answer of `timber verify --proof`.
+- `seam-contracts` and `seam-fakes`: the target's two operations on the moves of
+  what it runs, and the fake target that keeps them.
+- `adapter-definitions`: a code answers for them, and says what it did not do.
 
 ## Impact
 
-- `crates/timber-seams` and `crates/timber-core`: a verified version carries its
+- `crates/timber-seams`, `crates/timber-core` and `crates/timber-fakes`: a verified version carries its
   channel's moves, and a target says whether it keeps them.
 - `crates/timber-command`: the `github_release` target and `timber verify`.
 - `crates/timber-verify`: the comparison of the files with the proof, and a

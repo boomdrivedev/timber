@@ -127,8 +127,10 @@ SSH key in one line, as a `.pub` file holds it. The command makes of it the
 policy that lists this one signer for build records and moves, and asks for a
 build record by it. It goes through the policy's one reader, so nothing is judged
 apart. The channel that the reader names is one that each publish moves, so a
-person's move is refused, and so is one that a channel made once a version of
-another met its requirements: who follows such a channel writes a policy file. A key given so vouches for no landing. Results of checks are not asked for;
+person's move by another key is refused, and so is one that a channel made once a
+version of another met its requirements: who follows such a channel writes a policy
+file. Where the signer given made a person's move, whether its key is a person's is
+`not checked`, as under a policy file. A key given so vouches for no landing. Results of checks are not asked for;
 who wants them writes a policy file.
 
 With neither a policy file nor a signer, the command reads the proof, checks
