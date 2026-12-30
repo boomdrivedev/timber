@@ -6153,7 +6153,6 @@ fn an_apply_of_the_pattern_itself_is_absent_and_asks_the_target_nothing() {
 
 /// The bolt's preview, whose target puts every channel at one place, is refused
 /// before a key is read or the target asked what it runs, by the bolt's branch.
-/// One that follows the bolt's own channel by name is of that channel alone.
 #[test]
 fn a_bolts_preview_at_a_place_that_every_channel_shares_is_not_applied() {
     let bolt = bolt();
@@ -6170,21 +6169,55 @@ fn a_bolts_preview_at_a_place_that_every_channel_shares_is_not_applied() {
         refused(bolt.applied(preview())),
         "lib/preview follows alpha/*, and fake puts every channel at one place, the Worker site, \
          where one bolt's version would overwrite what runs: fake has no setting that gives each \
-         channel a place of its own, so have lib/preview follow one channel, or name an adapter \
-         whose setting for the place holds {{channel}}"
+         channel a place of its own, so name an adapter whose setting for the place holds \
+         {{channel_slug}}"
     );
     let stage = "the stage preview";
     bolt.it.target.puts_every_channel_at(stage, Some("stage"));
     let said = refused(bolt.applied(preview()));
-    assert!(said.ends_with("write {{channel}} in its stage"), "{said}");
+    assert!(
+        said.ends_with("write {{channel_slug}} in its stage"),
+        "{said}"
+    );
     assert_eq!(ops(&bolt.it.target), [], "the target was asked");
     assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+}
 
+/// `main`'s policy writes the bolt's channel by hand and has `preview` follow it,
+/// where `cache` is, which follows `stable`: the preview is refused, whichever
+/// branch the apply goes by, before a key is read or the target asked what it
+/// runs.
+#[test]
+fn a_preview_by_one_channel_never_goes_out_over_another_installation() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
     let named = preview_on("alpha/x", "fake", "the previews");
     world.fakes.policy.declares_at(&world.head, named);
-    bolt.it.target.credentials(&preview(), [""; 0]);
-    let applied = bolt.applied(preview()).unwrap();
-    assert!(applied.applied, "{applied:?}");
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    bolt.it
+        .target
+        .puts_every_channel_at("the Worker site", None);
+    for branch in [&bolt.ask.branch, &world.main] {
+        let ask = ApplyAsk {
+            branch: branch.clone(),
+            ..bolt.ask.clone()
+        };
+        let answer = applied_over(world, &world.fakes.seams(), &ask);
+        let Err(SeamError::Refused(not)) = answer else {
+            panic!("{branch}: answered {answer:?}, not a refusal")
+        };
+        let said = not.said.unwrap();
+        for named in [
+            "lib/preview follows alpha/x",
+            "the Worker site",
+            "lib/cache",
+        ] {
+            assert!(said.contains(named), "{branch}: {named} is not in {said}");
+        }
+        assert!(!said.contains("follow one channel"), "{said}");
+    }
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
 }
 
 /// `main`'s policy names the previews, so one that the bolt's alone declares is
