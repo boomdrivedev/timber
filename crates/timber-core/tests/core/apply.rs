@@ -2393,6 +2393,24 @@ fn an_apply_whose_two_copies_of_the_remote_part_is_refused() {
     assert_eq!(ops(&target), [], "the target was asked");
 }
 
+/// The remote names the newest landing and then answers no more, so the roots
+/// are as last read: a person is told so, and nobody else's apply goes on.
+#[test]
+fn an_apply_whose_remote_answers_once_says_so_or_is_unreadable() {
+    let applying = applying();
+    let landing = &applying.world.fakes.landing;
+    landing.unreachable_after(LandingOp::Newest, "no route");
+    let answer = applied(&applying.world);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    landing.reachable();
+    landing.unreachable_after(LandingOp::Newest, "no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(as_of.said, "no route");
+}
+
 /// The channel's chain as last read stops the apply that a person would say
 /// yes to, too (nothing-acts-on-a-chain-read-as-last-read).
 #[test]

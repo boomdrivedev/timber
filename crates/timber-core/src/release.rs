@@ -382,28 +382,37 @@ fn newest_asked(
     Ok(Ok(landed))
 }
 
-/// `revision` as landed on `branch`, the remote going away meanwhile apart from
-/// every other answer.
+/// `revision` as landed on `branch`, read from the landing's source: asked once
+/// more where the landing answers as last fetched, since its remote answered
+/// just before, and what an act reads beside a landing as last fetched is as
+/// last read too.
 fn landed_now(
     landing: &dyn Landing,
     branch: &Branch,
     revision: &Revision,
     stops: &Stops,
 ) -> SeamResult<Result<Landed, Away>> {
-    match Landed::check(landing, branch, revision) {
-        Ok(landed) => Ok(Ok(landed)),
-        Err(SeamError::Refused(Refusal {
-            why: Why::NotLandedAsFetched { fetched, .. },
-            said,
-            ..
-        })) => {
-            let said = said.unwrap_or_default();
-            Ok(Err(Away {
-                not: not_known((fetched, &said), branch, stops),
+    let mut again = true;
+    loop {
+        let (at, said) = match Landed::check(landing, branch, revision) {
+            Ok(landed) => match landed.read().clone() {
+                Read::Source => return Ok(Ok(landed)),
+                Read::Kept { at, said } => (at, said),
+            },
+            Err(SeamError::Refused(Refusal {
+                why: Why::NotLandedAsFetched { fetched, .. },
                 said,
-            }))
+                ..
+            })) => (fetched, said.unwrap_or_default()),
+            Err(not) => return Err(not),
+        };
+        if !again {
+            return Ok(Err(Away {
+                not: not_known((at, &said), branch, stops),
+                said,
+            }));
         }
-        Err(not) => Err(not),
+        again = false;
     }
 }
 
@@ -449,7 +458,9 @@ fn published(
         ..Refusing::of(Act::Publish, caller.now())
     };
     let check = |revision: &Revision| {
-        let landed = Landed::check(seams.landing.as_ref(), &ask.branch, revision);
+        let landing = seams.landing.as_ref();
+        let landed = landed_now(landing, &ask.branch, revision, &PUBLISH)
+            .and_then(|landed| landed.map_err(|away| away.not));
         recorded(seams, landed, refusing(revision))
     };
     let mut landed = check(&head)?;
