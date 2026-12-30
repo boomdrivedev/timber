@@ -921,8 +921,37 @@ jobs:
         assert!(printed.contains("laptop"), "{printed}");
     }
 
-    // Requirement: timber check refuses a preview at a place that every channel
-    // shares
+    // Requirement: timber check refuses a gate on a channel pattern
+
+    /// No channel is in force by the pattern, so nothing else of the check asks
+    /// its table's policy.
+    #[test]
+    fn a_gate_on_a_pattern_is_refused_before_it_lands() {
+        let of = |line: &str| {
+            Scratch::of(&format!(
+                "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n{line}\n"
+            ))
+            .check()
+        };
+        for (line, named) in [
+            ("require = [{ kind = \"provenance\" }]", "require"),
+            ("policy = \"manual\"", "policy"),
+            ("promotes_from = \"beta\"", "promotes_from"),
+            ("approvers = [\"@leads\"]", "approvers"),
+            ("prereleases = false", "prereleases = false"),
+        ] {
+            let (code, printed) = of(line);
+            assert_eq!(code, render::UNREADABLE, "{line}: {printed}");
+            let named = format!("[channels.web.\"alpha/*\"] names {named}");
+            assert!(printed.contains(&named), "{printed}");
+        }
+        for line in ["prereleases = true", "policy = \"auto\"", ""] {
+            let (code, printed) = of(line);
+            assert_eq!(code, render::OK, "{line}: {printed}");
+        }
+    }
+
+    // Requirement: timber check refuses a preview at a place that is not its own
 
     /// `web`'s `preview`, which follows `follows` with the target `target`,
     /// where each bolt moves a channel of its own.

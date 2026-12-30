@@ -1613,6 +1613,7 @@ fn a_gate_that_a_patterns_table_writes_is_never_passed_over() {
         ("policy", "policy = \"manual\"\n"),
         ("promotes_from", "promotes_from = \"beta\"\n"),
         ("approvers", "approvers = [\"@leads\"]\n"),
+        ("prereleases = false", "prereleases = false\n"),
     ] {
         let at = repo.at(&patterned(line));
         let channel = Audience::Channel(id(None, "alpha/x"));

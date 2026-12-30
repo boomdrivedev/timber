@@ -10,7 +10,7 @@ use timber_core::{
     follow, in_force, overview, promote, setup, takes_a_bolts_version, verify, FollowAsk, Governed,
     InForceAsk, Landed, OverviewAsk, PromoteAsk, SetupAsk, To, VerifyAsk,
 };
-use timber_fakes::{LandingOp, TargetOp};
+use timber_fakes::{LandingOp, PolicyOp, TargetOp};
 use timber_seams::{
     AgentRules, Approvers, Audience, Branch, BranchPattern, ChannelId, ChannelName, ChannelPattern,
     ComponentName, DeclaredInstallation, InstallationName, Required, Revision, SeamError,
@@ -219,6 +219,38 @@ fn a_bolts_follow_leaves_mains_channels_alone() {
     };
     let answer = follow(&world.fakes.seams(), &world.history(), &ask).unwrap();
     assert_eq!(answer.channels, vec![]);
+}
+
+/// `main`'s pattern holds a gate, which makes the policy of each channel of it
+/// unreadable. `bolt/x` was cut before and its own file lacks the gate, and still
+/// no version moves the bolt's channel, by a publish or by a person.
+#[test]
+fn a_gate_on_mains_pattern_holds_for_a_bolt_whose_own_file_lacks_it() {
+    let (world, head) = world();
+    let words = "[channels.\"alpha/*\"] names policy";
+    let audience = Audience::Channel(of("alpha/x"));
+    world.fakes.policy.cannot_read(audience, words);
+    let seams = world.fakes.seams();
+    let at_head = landed(&world, &bolt(), &head);
+    let version = Version::new("0.3.0-bolt.x.1");
+    let answer = following(&seams, &at_head, &ComponentName::new("lib"), &version);
+    let Err(SeamError::Unreadable(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    assert!(not.said.unwrap().contains(words));
+    let mains = policy_reads_at(&world, &world.head);
+    assert!(mains > 0, "main's policy was not asked for the channel");
+}
+
+/// How often the policy at `revision` was asked for the bolt's channel.
+fn policy_reads_at(world: &World, revision: &Revision) -> usize {
+    let calls = world.fakes.policy.calls();
+    let asked = calls.iter().filter(|call| {
+        call.op == PolicyOp::PolicyFor
+            && call.given["revision"] == json!(revision)
+            && call.given.to_string().contains("alpha/x")
+    });
+    asked.count()
 }
 
 /// `main`'s policy writes `alpha/x` by hand and binds it to `beta`, on reports
