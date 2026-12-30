@@ -8,14 +8,16 @@ description: Set up where a timber repository's deploys keep their keys. Use whe
 An installation is one place a repository deploys to. Its keys, the
 credentials its target names and the key of each tool that is told of its
 deploys, are in one **place** at a secrets provider: a vault, a project or a
-path. A deploy opens its place with a **sign-in**. A
+path. A deploy opens its place with a **sign-in**. In 1Password,
+`timber init` makes both once the person agrees. At every other provider a
 person makes both, once, and `timber init` does the rest.
 
 ## Never take a secret into the conversation
 
 - Never ask the person for a key or a sign-in here, and never read one from
   a file, a variable or a command's output. `timber init` asks for each at
-  a terminal, hidden.
+  a terminal, hidden. Never pipe one to `timber init --sign-in-stdin`
+  yourself: that is for a program of the person's own.
 - A command below marked **the person runs this** prints a sign-in. Give it
   to them for a terminal of their own, outside this session: a command run
   with `!` puts its output in the conversation.
@@ -40,6 +42,8 @@ person makes both, once, and `timber init` does the rest.
    `sign_in` is `[]` for a provider that opens with none. Each credential a
    target names is a key's name: letters, digits and `_`, not beginning
    with a digit.
+For 1Password, go on at step 5: steps 3 and 4 are for each other provider.
+
 3. Make one place for each installation that has a key, under its filled
    name. Show the person each command that makes something
    at their provider, and run it once they agree.
@@ -50,9 +54,16 @@ person makes both, once, and `timber init` does the rest.
    person delete it before `timber init`: SecretSpec may give a new value
    for it to the provider's program as an argument, which other programs on
    the machine can see.
-7. Run `timber init --json`. It asks nothing, and names what is missing.
+7. Run `timber init --json`. It asks and makes nothing, and names what is
+   missing. Under `needs` it gives each missing key's provider, what the key
+   must be allowed, and the page that makes one. Pass these on. Where
+   `page_named_by` is `repository` or `host`, say that timber did not write
+   that address, and show its `host`.
 8. Have the person sign in to the provider and run `timber init` at a
-   terminal of their own. It asks for each missing key and sign-in, hidden.
+   terminal of their own. For 1Password it lists the vault and the sign-in that
+   it will make and asks once. It asks for each other missing key and sign-in,
+   hidden, and tries a key at its provider before it stores it, where the
+   adapter says how.
    For an installation in GitHub Actions they run it on a machine where
    `gh` is signed in with administration of the repository; for one that a
    host runs, on that host.
@@ -75,25 +86,34 @@ store = "onepassword+token://acme-{installation}"
 sign_in = ["service_account_token"]
 ```
 
-The place is a vault, and the sign-in a service account's token. Both need
-1Password's `op`, signed in as a person who may make them.
+The place is a vault, and the sign-in a service account's token.
+**The person runs this** at a terminal of their own, and it makes both:
 
 ```console
-$ op vault create acme-site-live
+$ timber init
 ```
 
-**The person runs this**, once for each vault. It prints the token once:
+It lists each vault and each sign-in that it will make, and makes them on one
+yes. Each token reads the items of its one vault, and goes to where the deploy
+runs without being shown. A vault that stands is left as it is. Where its
+description does not say `made by timber init for` this repository, timber makes
+no sign-in to it, and asks for one.
 
-```console
-$ op service-account create site-live --vault acme-site-live:read_items
-```
+Before they run it, the person needs:
+
+- `op`, version 2, on their `PATH`, outside the checkout.
+- **Settings → Developer → Integrate with 1Password CLI** on, in 1Password's
+  app. The app asks them to allow it, which can be twice in one run.
+- An account that may make vaults and service accounts. Where 1Password
+  refuses, `timber init` says so and asks them for the sign-in.
+- `OP_SERVICE_ACCOUNT_TOKEN` unset, since SecretSpec's `op` would use it in
+  place of their session.
+
+With several accounts, `timber init` asks which.
 
 A service account cannot read a built-in Personal, Private or Employee
-vault, and its vaults and permissions cannot be changed later: make another
-one. For `timber init`, the person's `op` is signed in through the
-1Password app, and `OP_SERVICE_ACCOUNT_TOKEN` is unset, since `op` would use
-it in place of their session. `OP_ACCOUNT` names the account where they have
-several.
+vault, and its vaults and permissions cannot be changed later. To replace one,
+the person deletes it in 1Password, and the sign-in where it is kept.
 
 Where an apply runs, on a host or in a job, leave `OP_CONNECT_HOST` and
 `OP_CONNECT_TOKEN` unset: `op` takes a Connect server's variables before the

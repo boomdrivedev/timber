@@ -1943,8 +1943,10 @@ folder = "site"
 credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }
 ```
 
-Once it has landed, run `timber init` on that computer, which asks for the key of
-Cloudflare and for what opens [its place](#each-installations-place). `store` says
+Once it has landed, run `timber init` on that computer. It makes the vault and
+what opens it once you agree ([its place](#each-installations-place)). The key of
+Cloudflare can be one that you make yourself: the ask says what it must be allowed
+and shows the page that makes one. `store` says
 where the key is, and `sign_in` names what opens that place, on this computer as in
 a job. Then lock the two kinds there. Each launch of `timber/publish` makes the versions that are
 missing and moves `beta`, and each launch of `timber/apply` puts the version of
@@ -2599,7 +2601,8 @@ An installation's keys are the credentials that its target names and the
 `credential` of each integration that is told of its deploys. A credential
 that is the job's own token is none of them. They are in one place at a
 provider: a vault, a project or a path. A person makes each place and
-the sign-in that reads it, once. The policy says where the places are:
+the sign-in that reads it, once, or `timber init` does,
+[in 1Password](#a-new-place-in-1password). The policy says where the places are:
 
 ```toml
 [secrets]
@@ -2629,10 +2632,13 @@ again after any change of the policy. For an installation that has a key, it
 does this in order:
 
 1. It reads through SecretSpec, by the person's own session, which keys the
-   place holds. Where it cannot read the place it does nothing more for
-   that installation.
+   place holds. Where it cannot read the place, and cannot make it as
+   [below](#a-new-place-in-1password), it does nothing more for that
+   installation.
 2. It asks for each key that is missing, which is not shown, and stores it
-   in the place.
+   in the place. Where the adapter's definition says so, the ask names what
+   the key must be allowed and the page that makes one, and the key is tried
+   at its provider before it is stored.
 3. It makes the place's fingerprint key, `TIMBER_FINGERPRINT_KEY`, where
    there is none. It is timber's own, and no output shows it.
 4. It asks for each sign-in that is missing where the installation's deploy
@@ -2657,6 +2663,87 @@ absent. With no terminal, or with `--json`, it asks nothing, does the rest
 and names what is missing, so an agent can run it first and leave the
 asking to a person. No output holds a key or a sign-in.
 
+#### A new place in 1Password
+
+Where `store` is an address of 1Password's, `onepassword+token://` or
+`onepassword://`, `timber init` also makes the place. A new installation then
+needs one run at a terminal:
+
+export const timberInitMakes = [
+  "$ timber init",
+  "api/live lacks:",
+  "  the vault acme-api-live, in 1Password, account acme.1password.com",
+  "  a sign-in for this computer, which reads that vault alone",
+  "? make them? (y/N) y",
+  "FLY_API for api/live: a key of Fly.io's, which must be allowed: Deploy, on one app; make one on fly.io: https://fly.io/dashboard/personal/tokens (a page that the repository's definition of fly names)",
+  "? FLY_API for api/live: ********",
+  "from the policy at main's landed head, 3f2a9c1…",
+  "api/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store",
+  "made the vault acme-api-live for api/live, in 1Password, account acme.1password.com",
+  "made a sign-in for this computer to acme-api-live for api/live, in 1Password, account acme.1password.com",
+].join("\n");
+
+<Code code={timberInitMakes} lang="console" wrap />
+
+- It lists all that it can make, for every installation, and asks once. A no
+  makes nothing, and it asks for each key and sign-in instead.
+- **The vault** is made only where the account has none of its name. Its
+  description says `made by timber init for <owner>/<name>`. One that stands is
+  left as it is, and two of one name are refused.
+- **The sign-in** is the token of a service account that may read the items of
+  that vault and nothing else. Each computer gets one of its own, and GitHub
+  another. It is made only for a vault whose description names this
+  repository: for a vault that you made, it asks you for a sign-in.
+- With several accounts it asks which, and keeps your choice for the next run.
+- What it made and could not keep, it names with its account, for you to delete.
+- A second run makes nothing that stands, and asks nothing.
+
+It runs 1Password's own `op`, version 2, from your `PATH` and never one of the
+checkout. In 1Password's app, turn on **Settings → Developer → Integrate with
+1Password CLI**, and allow it when the app asks, which can be twice in one run.
+Your account must be one that may make vaults and service accounts: where
+1Password refuses, `timber init` says so in its words and asks you for the rest. No
+variable of the shell's that begins with `OP_` reaches the runs that make a
+thing. SecretSpec reads the vault with `op` too, so leave
+`OP_SERVICE_ACCOUNT_TOKEN` unset.
+
+With no terminal, or with `--json`, nothing is made. At any other provider you
+make the place and the sign-in yourself.
+
+#### What an ask says of a key
+
+An adapter's definition can say, for each variable that a key goes in, whose key
+it is, what it must be allowed and where one is made. timber's own
+`cloudflare_workers` does. In a definition of your repository or your host, write:
+
+```toml
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"
+rights = "Deploy, on one app"
+page = "https://fly.io/dashboard/personal/tokens"
+```
+
+`page` is an `https` address. `timber init` shows it whole, with its host and
+whose definition names it, and never opens it. `--json` gives the same for each
+missing key, under `needs`. A definition of yours can name nothing that makes or
+runs a thing there: `programs`, `place` and the like are refused.
+
+#### A sign-in from a program
+
+`timber init --sign-in-stdin <component>/<installation>` takes one
+installation's sign-in from standard input, one line for each name in `sign_in`
+and in their order, and puts it with the address where the deploy runs, over
+one that stands. It asks nothing and sets up nothing else:
+
+```console
+$ op read "op://Private/site live/credential" | timber init --sign-in-stdin site/live
+```
+
+A terminal, an empty line, or another number of lines is refused, and nothing is
+put.
+
+#### Where the sign-in is kept
+
 **An apply opens each place with these sign-ins**, once it has checked the
 kept address, as
 [each installation's credentials](#each-installations-credentials) says. A
@@ -2675,6 +2762,8 @@ the wait that a person sets there stay. A marked one that no installation
 of the policy needs is removed, and the keys at the provider are left.
 Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
 the command's drive: `--drive`, else the drive that keeps the repository.
+Where no installation runs there and `gh` is not signed in, the command says
+in one line that it did not look for a place to remove, and ends well.
 
 **A deploy that a host runs.** For any other `runs` but a CI service, run
 the command on the host that applies the installation. The sign-in and the

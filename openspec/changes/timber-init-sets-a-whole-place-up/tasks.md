@@ -63,9 +63,9 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 
 ## 7. What a person and an agent read
 
-- [ ] 7.1 `site/src/content/docs/guides/self-hosting.mdx`: a new place by one `timber init`, the vault and the sign-in that it makes, what `op` needs, what it asks for a key, `keys` in a repository's own definition, and `--sign-in-stdin`. It does not say that timber makes a key of Cloudflare's. Check: `sluice exec main -- moon run site:build`
-- [ ] 7.2 `plugins/claude-code/skills/setting-up-places/SKILL.md` and `setting-up-timber/SKILL.md`: for 1Password the person runs `timber init` at a terminal of their own, and the steps by hand stay for each other provider. Neither says that timber makes a key of Cloudflare's. Check: `sluice exec main -- moon run plugin-claude-code:skills`
-- [ ] 7.3 `structure/timber.c4`: `timber init` reaches 1Password and Cloudflare through a definition's programs. Check: `sluice exec main -- moon run root:lint-structure`
+- [x] 7.1 `site/src/content/docs/guides/self-hosting.mdx`: a new place by one `timber init`, the vault and the sign-in that it makes, what `op` needs, what it asks for a key, `keys` in a repository's own definition, and `--sign-in-stdin`. It does not say that timber makes a key of Cloudflare's. Check: `sluice exec main -- moon run site:build`
+- [x] 7.2 `plugins/claude-code/skills/setting-up-places/SKILL.md` and `setting-up-timber/SKILL.md`: for 1Password the person runs `timber init` at a terminal of their own, and the steps by hand stay for each other provider. Neither says that timber makes a key of Cloudflare's. Check: `sluice exec main -- moon run plugin-claude-code:skills`
+- [x] 7.3 `structure/timber.c4`: `timber init` reaches 1Password and Cloudflare through a definition's programs. Check: `sluice exec main -- moon run root:lint-structure`
 
 ## Workflow follow-up
 
