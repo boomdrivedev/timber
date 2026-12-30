@@ -1614,12 +1614,11 @@ and `--json`. It SHALL take no version, `--export`, `--trust` or `--drive`, and 
 - **WHEN** it is run with `--repository https://github.com/acme/shop.git`
 - **THEN** it answers as for `https://github.com/acme/shop`
 
-### Requirement: Verify of a proof exits 0 only where all of it counts
+### Requirement: Verify of a proof exits 0 exactly where its last move counts
 
-`timber verify --proof` SHALL exit 0 where the last move counts and nothing is
-not checked, 1 where a check is refused or a claim or the last move is not
-checked, 3 where the proof or the policy file cannot be read, and 4 where
-either is absent (58).
+`timber verify --proof` SHALL exit 0 exactly where the last move counts, 1 where
+the proof or its last move is refused or that move is not checked, 3 where the
+proof or the policy file cannot be read, and 4 where either is absent (58).
 
 #### Scenario: A soak that no file shows
 

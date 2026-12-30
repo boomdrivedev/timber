@@ -76,6 +76,14 @@ const ADA: Key = Key {
     seed: [3; 32],
 };
 
+/// A key that no reader lists, under the name of a person whom one lists by the
+/// ledger's id of them.
+const GRACE: Key = Key {
+    signer: "grace",
+    namespace: NAMESPACE,
+    seed: [15; 32],
+};
+
 /// A key that no reader trusts, under the name of one that they do.
 const STRANGER: Key = Key {
     signer: "host",
@@ -564,7 +572,7 @@ fn chain_of(channel: &str, moves: &[(&Published, By<'_>)]) -> Vec<Envelope> {
     let mut from = None;
     let mut at = FIRST;
     for (to, by) in moves {
-        let person = by.signer() == ADA.signer;
+        let person = [ADA.signer, GRACE.signer].contains(&by.signer());
         let promotion = Promotion {
             channel: ChannelName::new(channel),
             component: ComponentName::new("shop"),
@@ -819,6 +827,31 @@ require = [
     )
 }
 
+/// The policy of [`of_a_computer`], whose reader lists a person too, by the id
+/// that the ledger has of them, and asks for a test by that person where it
+/// `asks`.
+fn of_a_person(asks: bool) -> String {
+    let test = "  { kind = \"test\", signers = [\"grace\"] },\n";
+    let policy = of_a_computer().replace(
+        "[acceptance]\n",
+        r#"# A person, by the id that the ledger of their trust domain has of them. The
+# ledger says which keys are theirs, and no file here holds it.
+[signers.grace]
+key = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@people"
+kinds = ["test", "promotion"]
+
+[roots.people]
+domain = "sha256:4c1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee9be0c1a"
+
+[acceptance]
+"#,
+    );
+    match (asks, policy.strip_suffix("]\n")) {
+        (true, Some(before)) => format!("{before}{test}]\n"),
+        _ => policy,
+    }
+}
+
 /// `record` with the member `name` given twice, first as `other`.
 fn twice(record: &str, name: &str, other: &str) -> String {
     let member = format!("\"{name}\":");
@@ -876,6 +909,18 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         (&first, By::Key(&ADA)),
     ]);
     let [to_first, to_second, went_back] = [0, 1, 2].map(|nth| back[nth].payload_digest());
+    // A way back in the name of grace, by a key that nobody lists, and the same
+    // with no signature that reads.
+    let mut in_a_persons_name = chain(&[
+        (&first, PUBLISH),
+        (&second, PUBLISH),
+        (&first, By::Key(&GRACE)),
+    ]);
+    in_a_persons_name.remove(0);
+    let mut unsigned_in_a_persons_name = in_a_persons_name.clone();
+    unsigned_in_a_persons_name[1] = in_a_persons_name[1].changed(|held| {
+        held.signatures[0].sig = b"no signature".to_vec();
+    });
     let mut gap = chain(&[(&first, PUBLISH), (&second, PUBLISH), (&third, PUBLISH)]);
     gap.remove(1);
     // The last envelope with one space more, which nobody signed.
@@ -962,7 +1007,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         .claims
         .push(HOST.signs_as("text/plain", b"a note of a later form".to_vec()));
     // A test of the file, of the repository at `address` or of one with none.
-    let tested = |address: Option<Address>, commit: &Revision| {
+    let tested = |by: &Key, address: Option<Address>, commit: &Revision| {
         let passed = TestResult {
             result: TestOutcome::Passed,
             suite: Some(Suite::new("smoke")),
@@ -976,7 +1021,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         let claim = passed.claim(manifest.clone(), commit.clone(), None);
         let claim = claim.naming(&origin, Some(&ComponentName::new("shop")));
         let mut with = one.clone();
-        with.claims.push(HOST.signs(claim.payload()));
+        with.claims.push(by.signs(claim.payload()));
         with
     };
 
@@ -1173,11 +1218,21 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ("another-tools-record", another_tools),
         ("a-record-of-another-file", of_another_file),
         ("an-entry-of-another-type", another_type),
-        ("a-test", tested(Address::parse(SHOP), &first.revision)),
-        ("a-test-of-no-repository", tested(None, &first.revision)),
+        (
+            "a-test",
+            tested(&HOST, Address::parse(SHOP), &first.revision),
+        ),
+        (
+            "a-test-of-no-repository",
+            tested(&HOST, None, &first.revision),
+        ),
         (
             "a-test-of-another-commit",
-            tested(Address::parse(SHOP), &second.revision),
+            tested(&HOST, Address::parse(SHOP), &second.revision),
+        ),
+        (
+            "a-test-by-a-person",
+            tested(&GRACE, Address::parse(SHOP), &first.revision),
         ),
         ("a-member-twice-in-a-payload", in_a_payload_of),
         ("a-new-address", proof(&second, renamed[1..].to_vec())),
@@ -1188,6 +1243,14 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             proof(&second, left_the_list),
         ),
         ("a-move-from-another-version", proof(&second, from_another)),
+        (
+            "a-move-in-a-persons-name",
+            proof(&first, unsigned_in_a_persons_name),
+        ),
+        (
+            "a-move-by-a-key-that-nobody-lists",
+            proof(&first, in_a_persons_name),
+        ),
         ("a-persons-way-back", proof(&v0, after[1..3].to_vec())),
         (
             "a-publish-after-a-persons-way-back",
@@ -1253,7 +1316,9 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         case
     };
     let service = ("policy", "key-service.toml");
+    let person = ("policy", "a-person.toml");
     let counts = ("timber", "counts");
+    let not_checked = ("timber", "not_checked");
     let unreadable = ("timber", "unreadable");
     let sigstore = ("sigstore", "sigstore.json");
     let listed = json!({
@@ -1321,6 +1386,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 given("api.tar.gz", "web.tar.gz"),
             ),
             told(
+            told(
                 but(
                     of_file(
                         "files-under-each-others-names",
@@ -1332,6 +1398,9 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 ),
                 "files",
                 given("web.tar.gz", "api.tar.gz"),
+            ),
+                "not_checked",
+                json!(["landing"]),
             ),
             wrong(
                 "two-files-of-one-name",
@@ -1473,6 +1542,46 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             told(
                 but(
                     of_file(
+                        "a-move-in-a-persons-name",
+                        "a-move-in-a-persons-name",
+                        Some(&to_second),
+                        Some("the last move names grace, a person whom the reader lists, and has no signature that reads"),
+                    ),
+                    &[person, not_checked],
+                ),
+                "not_checked",
+                json!(["claim"]),
+            ),
+            told(
+                but(
+                    of_file(
+                        "a-move-by-a-key-that-nobody-lists",
+                        "a-move-by-a-key-that-nobody-lists",
+                        Some(&to_second),
+                        Some("the last move names grace, a person whom the reader lists, and a key that the reader lists nowhere signed it"),
+                    ),
+                    &[person, not_checked],
+                ),
+                "not_checked",
+                json!(["claim"]),
+            ),
+            but(right("a-test-by-a-person"), &[person, counts]),
+            told(
+                but(
+                    of_file(
+                        "a-persons-test-that-the-reader-asks-for",
+                        "a-test-by-a-person",
+                        None,
+                        Some("the reader asks for a test by grace, and the one here names grace and is by a key that the reader lists nowhere"),
+                    ),
+                    &[("policy", "asks-for-a-persons-test.toml"), not_checked],
+                ),
+                "not_checked",
+                json!(["claim"]),
+            ),
+            told(
+                but(
+                    of_file(
                         "a-persons-way-back",
                         "a-persons-way-back",
                         Some(&before_the_way_back),
@@ -1551,6 +1660,11 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             of_a_key_service("").into_bytes(),
         ),
         ("cases/computer.toml", of_a_computer().into_bytes()),
+        ("cases/a-person.toml", of_a_person(false).into_bytes()),
+        (
+            "cases/asks-for-a-persons-test.toml",
+            of_a_person(true).into_bytes(),
+        ),
         ("cases/acme-versions.pem", VERSIONS.pem()),
         ("cases/acme-versions-before.pem", VERSIONS_BEFORE.pem()),
         ("cases/acme-checks.pem", CHECKS.pem()),

@@ -716,25 +716,26 @@ Each claim and the last move is answered with one of three words, which
 
 | exit | when |
 |---|---|
-| 0 | the last move counts, and nothing is not checked |
-| 1 | the proof or its last move is refused, or something is not checked |
+| 0 | the last move counts |
+| 1 | the proof or its last move is refused, or that move is not checked |
 | 2 | the arguments are wrong, and no file is read |
 | 3 | the proof or the policy file cannot be read |
 | 4 | the proof or the policy file is not there |
 
 **What is not checked, for a program.** In the JSON answer, whose members all stand
 under `value`, `not_checked` is a list with an object for each thing that no file can
-show, such as `{"kind":"person","why":"…"}`: `kind` is a fixed word, and `why` is for a
-person. [Each word](#what-a-proof-cannot-show) stands below. A real failure is apart:
+show and that your policy asks for or the last move needs, such as
+`{"kind":"person","why":"…"}`: `kind` is a fixed word, and `why` is for a person. [Each word](#what-a-proof-cannot-show) stands below. A real failure is apart:
 `last.answer` is `refused` there and `not_checked` here, and a refusal stands before
-every note. Where the list holds only a `claim` that your policy doesn't ask for,
-`last.answer` is `counts`, and the exit is 1 all the same. So a tool that lets a person decide on a way back asks that `last.answer` is
-`not_checked` and that `person` is the one `kind` in the list. A tool that meets a word
-that it doesn't know deploys nothing.
+every note. `last.answer` is `counts` exactly where the exit is 0, and the list is empty
+there. A tool that lets a person decide on a way back asks that `last.answer` is
+`not_checked` and that `person` is the one `kind` in the list: then a key that you list
+made the move. A move that only names a person whom you list is a `claim`, and no tool
+offers it to anybody. A tool that meets a word that it doesn't know deploys nothing.
 
-Deploy on 0 alone. A claim that is refused and that the policy does not ask for
-is told, and stops nothing. So is a record of a type that this timber does not
-know: the answer names its type and says `not checked`, `unknown` in the JSON, and
+Deploy on 0 alone. A claim that is refused or not checked and that the policy does
+not ask for is told at its own place in `claims`, and stops nothing. So is a record
+of a type that this timber does not know: the answer names its type and says `not checked`, `unknown` in the JSON, and
 the exit is as without it.
 
 The check is refused where the index names something that is no plain file, such
@@ -1043,19 +1044,24 @@ branch that they give; `from`, the move that the reader last took, `null` where 
 take their first; `files`, the SHA-256 of each file in `TIMBER_FILES` by its name, `null`
 where the case has nothing to do with them; `move`, what the reader remembers after it, `null` where the case is
 wrong; `wrong`, `null` where nothing is; `timber`, what `timber verify --proof`
-answers; `not_checked`, each `kind` in its list, `null` where the case is wrong; and
+answers; `not_checked`, each `kind` in its list, `null` where timber refuses the case or
+cannot read it; and
 `sigstore`, the trusted root that a workflow's signature is told under,
 `null` where keys signed.
 
 The policy is
 <a href="/examples/version-proof/cases/policy.toml" download>`policy.toml`</a>, and in
-four groups of cases another:
+five groups of cases another:
 <a href="/examples/version-proof/cases/asks-for-a-test.toml" download>`asks-for-a-test.toml`</a>
 for the two of a test,
 <a href="/examples/version-proof/cases/key-service.toml" download>`key-service.toml`</a>
 for those of a key service and of a person's way back,
 <a href="/examples/version-proof/cases/computer.toml" download>`computer.toml`</a>
-for the one that a computer signed, and
+for the one that a computer signed,
+<a href="/examples/version-proof/cases/a-person.toml" download>`a-person.toml`</a> and
+<a href="/examples/version-proof/cases/asks-for-a-persons-test.toml" download>`asks-for-a-persons-test.toml`</a>
+for those of `grace`, a person whom the reader lists by the ledger's id of them and with
+no key, and
 <a href="/examples/version-proof/cases/key-service-with-no-word.toml" download>`key-service-with-no-word.toml`</a>
 for the one whose reader takes no word. The public keys that those name are
 <a href="/examples/version-proof/cases/acme-versions.pem" download>`acme-versions.pem`</a>,
@@ -1116,6 +1122,10 @@ and <a href="/examples/version-proof/cases/acme-checks.pem" download>`acme-check
 | `signed-by-another-key-service` | <a href="/examples/version-proof/cases/signed-by-another-key-service.json" download>`signed-by-another-key-service.json`</a> | another key signed the build record and the move under the name of the reader's key | `refused` |
 | `a-key-service-and-a-computer` | <a href="/examples/version-proof/cases/a-key-service-and-a-computer.json" download>`a-key-service-and-a-computer.json`</a> | right: a key of a key service signed the version, and the merge queue on a computer its check, with an SSH key | `counts` |
 | `signed-by-a-computer` | <a href="/examples/version-proof/cases/one-file.json" download>`one-file.json`</a> | right: the file of the first case, whose reader takes the word of `host`, a computer's SSH key | `counts` |
+| `a-move-in-a-persons-name` | <a href="/examples/version-proof/cases/a-move-in-a-persons-name.json" download>`a-move-in-a-persons-name.json`</a> | the last move names `grace`, a person whom the reader lists, and has no signature that reads. The one `kind` in `not_checked` is `claim` | `not_checked` |
+| `a-move-by-a-key-that-nobody-lists` | <a href="/examples/version-proof/cases/a-move-by-a-key-that-nobody-lists.json" download>`a-move-by-a-key-that-nobody-lists.json`</a> | the last move names `grace`, and a key that the reader lists nowhere signed it. The one `kind` is `claim` | `not_checked` |
+| `a-test-by-a-person` | <a href="/examples/version-proof/cases/a-test-by-a-person.json" download>`a-test-by-a-person.json`</a> | right: a test that names `grace` stands beside a version that counts, and the reader asks for no test | `counts` |
+| `a-persons-test-that-the-reader-asks-for` | <a href="/examples/version-proof/cases/a-test-by-a-person.json" download>`a-test-by-a-person.json`</a> | the reader asks for a test by `grace`, and a key that the reader lists nowhere signed the one here. The one `kind` is `claim` | `not_checked` |
 | `a-persons-way-back` | <a href="/examples/version-proof/cases/a-persons-way-back.json" download>`a-persons-way-back.json`</a> | right: the reader last took the move to `1.1.0`, and ada, a person, moved the channel back to `1.0.0`. The one `kind` in `not_checked` is `person` | `not_checked` |
 | `a-publish-after-a-persons-way-back` | <a href="/examples/version-proof/cases/a-publish-after-a-persons-way-back.json" download>`a-publish-after-a-persons-way-back.json`</a> | right: the reader last took the move to `1.1.0`, before ada's way back, and the next publish moved the channel to `1.2.0` | `counts` |
 | `a-build-by-an-ended-key` | <a href="/examples/version-proof/cases/a-build-by-an-ended-key.json" download>`a-build-by-an-ended-key.json`</a> | the reader lists `acme-versions-before` until 25 December, and it signed the build record, which the move does not name | `refused` |
@@ -1181,18 +1191,17 @@ never that the version is the newest.
 
 Some of what a policy can ask for is in no file. Where the policy given asks for
 one of these, the answer names it `not checked`, the last move does not count,
-and the exit is 1. A `claim` stands here also where your policy doesn't ask for it,
-and then the last move can count, but the exit is still 1:
+and the exit is 1. So it is with what the last move itself needs:
 
 | `kind` | what no file can show |
 |---|---|
-| `person` | whether the key of a person who made the move is theirs, which the ledger of the trust domain says |
+| `person` | whether the key that made the move, one that you list, is a person's, which the ledger of the trust domain says |
 | `bound` | that the channel it is bound to, `promotes_from`, held the version |
 | `landing` | that what a listed key signed landed on the governed branch, where the policy does not take [that key's word](#a-version-that-a-key-signed) |
 | `soak` | a soak, since reports are in the drive |
 | `check` | a check that the channel requires, `kind = "check"` |
-| `key_service` | a move signed by a key of a key service that the policy lists by its ARN, `kms`, and not by its public half, `public_key` |
-| `claim` | who signed a claim, such as a test, by a person's key or by such a key of a key service |
+| `key_service` | whether a key of a key service signed the move, or a claim that the policy asks for, where the policy lists that key by its ARN, `kms`, and not by its public half, `public_key` |
+| `claim` | who signed the last move, or a claim that the policy asks for, such as a test, where it names a person whom you list by the ledger's id of them, and so with no key |
 
 Nor can it show that a key was revoked, and here no answer says so: a signature
 by such a key counts as before. When a key is revoked, take it off your own

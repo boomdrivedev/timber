@@ -230,7 +230,9 @@
       "move": null,
       "wrong": "nothing is wrong in the proof, and the tool is given each file under the other's name",
       "timber": "not_checked",
-      "not_checked": null
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "two-files-of-one-name",
@@ -702,6 +704,64 @@
       "wrong": null,
       "timber": "counts",
       "not_checked": []
+    },
+    {
+      "case": "a-move-in-a-persons-name",
+      "proof": "a-move-in-a-persons-name.json",
+      "policy": "a-person.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "files": null,
+      "move": null,
+      "wrong": "the last move names grace, a person whom the reader lists, and has no signature that reads",
+      "timber": "not_checked",
+      "not_checked": [
+        "claim"
+      ]
+    },
+    {
+      "case": "a-move-by-a-key-that-nobody-lists",
+      "proof": "a-move-by-a-key-that-nobody-lists.json",
+      "policy": "a-person.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "files": null,
+      "move": null,
+      "wrong": "the last move names grace, a person whom the reader lists, and a key that the reader lists nowhere signed it",
+      "timber": "not_checked",
+      "not_checked": [
+        "claim"
+      ]
+    },
+    {
+      "case": "a-test-by-a-person",
+      "proof": "a-test-by-a-person.json",
+      "policy": "a-person.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": null,
+      "move": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
+      "wrong": null,
+      "timber": "counts",
+      "not_checked": []
+    },
+    {
+      "case": "a-persons-test-that-the-reader-asks-for",
+      "proof": "a-test-by-a-person.json",
+      "policy": "asks-for-a-persons-test.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": null,
+      "move": null,
+      "wrong": "the reader asks for a test by grace, and the one here names grace and is by a key that the reader lists nowhere",
+      "timber": "not_checked",
+      "not_checked": [
+        "claim"
+      ]
     },
     {
       "case": "a-persons-way-back",

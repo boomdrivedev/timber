@@ -1395,6 +1395,15 @@ impl Judging {
         Ok(self.judge_own(checking, channel)?.0)
     }
 
+    /// Takes `wanting`, which a reader of a file answers for itself, out of
+    /// what each version requires and out of `channel`'s own requirements.
+    pub(crate) fn ask_no_more(&mut self, wanting: &RequiredClaim, channel: &mut Required) {
+        self.each_version.retain(|claim| claim != wanting);
+        if let Required::Channel { claims, .. } = channel {
+            claims.retain(|claim| claim != wanting);
+        }
+    }
+
     /// [`Judging::judge`], and beside it the claims that met each of
     /// `channel`'s own requirements, in the policy's order, each once: a
     /// check by the signed result that passed it, and a soak by the report

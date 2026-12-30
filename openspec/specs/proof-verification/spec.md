@@ -136,8 +136,9 @@ the last move's answer nor the exit
 
 The answer SHALL name each claim of the proof whose kind it knows, with the
 file or index that it is about, its kind and its signer, and whether it counts,
-is refused or is not checked. A claim that is refused and that the policy does
-not ask for SHALL not refuse the move.
+is refused or is not checked. A claim that is refused or is not checked and that
+the policy does not ask for SHALL change neither the last move's answer nor the
+exit.
 
 #### Scenario: A claim by a stranger
 
@@ -320,8 +321,7 @@ doesn't show this landing, such as a run's at another commit, SHALL NOT change i
 Each entry of `not_checked` in the JSON SHALL be an object of `why`, the words for a
 person, and `kind`, a fixed word: `person`, `bound`, `landing`, `soak`, `check`,
 `key_service` or `claim`
-(`every-tool-prints-an-error-in-one-json-form@964c1dff6018`). The list SHALL be empty
-only where nothing is left unchecked.
+(`every-tool-prints-an-error-in-one-json-form@964c1dff6018`).
 
 #### Scenario: A person's way back
 
@@ -333,15 +333,37 @@ only where nothing is left unchecked.
 - **WHEN** `ada` moved a channel that is bound to another
 - **THEN** the list has `bound` and `person`
 
-#### Scenario: A claim that nothing asks for
-
-- **WHEN** a person whose keys the file doesn't hold signed a test that the policy doesn't ask for, and the last move counts
-- **THEN** the list has `claim`, and the exit is 1
-
 #### Scenario: A publish after a way back
 
 - **WHEN** a publish moved the channel on after a person's way back, and `--from` names the move before the way back
 - **THEN** the last move counts, and the exit is 0
+
+### Requirement: A person's move by no listed key is a claim
+
+`person` SHALL say that a key that the policy lists made the last move, and that
+only the ledger says whether that key is a person's. `claim` SHALL say that no file
+shows who signed the last move, or a claim that the policy asks for, where it names
+a person whom the policy lists with no key.
+
+#### Scenario: A move that only names a person
+
+- **WHEN** the last move names a person whom the policy lists with no key, and its signature doesn't read or is by a key that the policy lists nowhere
+- **THEN** the last move is not checked, `claim` is the one `kind`, no signer is named, and the exit is 1
+
+### Requirement: The list of what is not checked holds what is asked for alone
+
+`not_checked` SHALL hold only what the policy asks for and what the last move
+needs, and SHALL be empty wherever that move counts.
+
+#### Scenario: A claim that nothing asks for
+
+- **WHEN** a test names a person whom the policy lists with no key, the policy doesn't ask for it, and the last move counts
+- **THEN** the test is told as not checked, the list is empty, and the exit is 0
+
+#### Scenario: A claim that the policy asks for
+
+- **WHEN** the policy asks for that test
+- **THEN** the last move is not checked, `claim` is the one `kind`, and the exit is 1
 
 ### Requirement: Only a key for versions alone vouches
 
@@ -476,7 +498,8 @@ channel, repository or component than the reader gave.
 Where the policy asks for what the proof can't show, the answer SHALL name each
 such thing as not checked, and the last move SHALL not count: a soak, a
 required check, what a bound channel held, a landing's results, a key service's
-key, and a person's key that the policy file does not hold.
+key, and a person's key that the policy file does not hold. A claim whose signer
+no file can tell SHALL take nothing from a claim beside it that counts.
 
 #### Scenario: A soak and a bound channel
 

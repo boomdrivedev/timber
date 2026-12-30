@@ -27,7 +27,7 @@ use timber_seams::{
     Unbuilt, Verdicts, Version, Why, FILE, IN_TOTO, NOTES,
 };
 
-use crate::check::{self, Found, Head, Judging, Placing, Reading};
+use crate::check::{self, Count, Found, Head, Judging, Placing, Reading};
 use crate::checking::{Bound, Chains, Checking, Versions};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::followed::{bytes_of, order};
@@ -117,7 +117,8 @@ pub struct Checked {
     /// signed, so an envelope altered on the way gives the same.
     #[serde(rename = "move")]
     pub last_move: Digest,
-    /// Whether the last move counts and nothing is not checked.
+    /// Whether the last move counts, which it does only where `not_checked` is
+    /// empty.
     pub holds: bool,
     pub start: Start,
     /// Each file of the version, in the index's order.
@@ -132,9 +133,9 @@ pub struct Checked {
     /// The moves before the last, oldest first.
     pub earlier: Vec<Earlier>,
     pub last: Last,
-    /// Each thing that the policy asks for and that no file can show, and each
-    /// claim that no file can show the signer of; empty only where nothing is
-    /// left unchecked.
+    /// Each thing that no file can show and that the policy asks for or the
+    /// last move needs; empty wherever that move counts. A claim that nothing
+    /// asks for says at its own place in `claims` that it is not checked.
     pub not_checked: Vec<Unshown>,
     /// Each signer of a record here whose key the policy reads from a file:
     /// no service was asked whether the key was disabled.
@@ -190,6 +191,9 @@ pub struct ClaimTold {
     pub carried_in: Option<Digest>,
     #[serde(flatten)]
     pub answer: Answer,
+    /// The signer that its envelope names, whoever made it.
+    #[serde(skip)]
+    named: Option<SignerId>,
 }
 
 /// A record of the proof that holds no claim that this timber knows, told by
@@ -269,7 +273,8 @@ pub struct Unshown {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UnshownKind {
-    /// Whether the key that signed the move, a person's, is theirs.
+    /// Whether the key that made the last move, which the policy lists, is a
+    /// person's.
     Person,
     /// What the channel that this one is bound to held.
     Bound,
@@ -279,10 +284,11 @@ pub enum UnshownKind {
     Soak,
     /// A check that the channel requires.
     Check,
-    /// A signature by a key that the policy lists by its name in a key
-    /// service.
+    /// Whether a key that the policy lists by its name in a key service signed
+    /// the last move, or a claim that the policy asks for.
     KeyService,
-    /// Who signed a claim, a person's or a key service's by its name there.
+    /// Who signed the last move, or a claim that the policy asks for, where
+    /// the envelope names a person whose keys the policy does not hold.
     Claim,
 }
 
@@ -375,12 +381,18 @@ pub fn told_by(
         }
     }
     let earlier = checker.earlier(before)?;
-    let (mut last_told, mut not_checked) = checker.judged(last, &claims)?;
-    for told in &claims {
-        if let Answer::NotChecked { why } = &told.answer {
-            not_checked.add(of_a_claim(told, why));
-        }
-    }
+    // A claim whose signer no file can tell is asked about only where the move
+    // is refused without it.
+    let (mut last_told, not_checked) = match checker.of_the_told().judged(last, &claims)? {
+        (
+            Last {
+                answer: Answer::Refused { .. },
+                ..
+            },
+            _,
+        ) => checker.judged(last, &claims)?,
+        judged => judged,
+    };
     if last_told.answer == Answer::Counts {
         last_told.vouched_by = checker.vouched_by(last, &last_told, &claims)?;
         last_told.landing = Some(match last_told.vouched_by.is_empty() {
@@ -401,7 +413,7 @@ pub fn told_by(
         version: to.version.clone(),
         index: to.index.clone(),
         last_move: last.envelope.payload_digest(),
-        holds: last_told.answer == Answer::Counts && not_checked.0.is_empty(),
+        holds: last_told.answer == Answer::Counts,
         start,
         files,
         notes,
@@ -848,6 +860,24 @@ impl Checker<'_> {
         policy_at(self.policy(), self.landed, &audience)
     }
 
+    /// This check without each claim whose signer no file can tell.
+    fn of_the_told(&self) -> Checker<'_> {
+        let listed = self.policy().signers();
+        let mut claims = self.claims.clone();
+        for (subject, envelopes) in &mut claims {
+            envelopes.retain(|envelope| {
+                let told = tell_run(self.signers, &listed, subject, envelope, None);
+                !told.is_err_and(|not| unshown(&not).is_some())
+            });
+        }
+        Checker {
+            claims,
+            revision: self.revision.clone(),
+            repository: Own(self.repository.0),
+            ..*self
+        }
+    }
+
     /// Every signer that the policy lists, a promoter of the channel let claim
     /// a provenance as the check of a build record lets it, and who may vouch
     /// for a result that a build record carries.
@@ -918,6 +948,7 @@ impl Checker<'_> {
                     signer: None,
                     expired: false,
                     carried_in: None,
+                    named: named_by(envelope).cloned(),
                     answer: Answer::Refused {
                         why: format!("it is about {subject}, which the index does not name"),
                     },
@@ -958,6 +989,7 @@ impl Checker<'_> {
             signer: told.as_ref().and_then(|told| told.made_by.clone()),
             expired: told.as_ref().is_some_and(|told| told.expired),
             carried_in: told.and_then(|told| told.carried_in),
+            named: named_by(envelope).cloned(),
             answer,
         };
         let kind = Some(claim.kind);
@@ -1043,6 +1075,7 @@ impl Checker<'_> {
             };
             let mut told = one(told, ClaimKind::Verdict, Some(result.check.clone()), answer);
             told.claim = result.envelope.digest();
+            told.named = named_by(&result.envelope).cloned();
             told.carried_in = Some(envelope.digest());
             all.push(told);
         }
@@ -1158,10 +1191,11 @@ impl Checker<'_> {
     }
 
     /// What no file can show of `link`, a person's move that `not` refuses
-    /// for its signer: that the key which the policy lists for `maker`, and
-    /// lets sign a move, is a person's; or, where no listed key made it, that
-    /// a key of the person whom it names did.
-    fn a_persons_key(
+    /// for its signer. Where the key that the policy lists for `maker`, and
+    /// lets sign a move, made it: whether that key is a person's. Where no
+    /// listed key made it: whether a key of the person whom it names did,
+    /// which is a claim alone, since no signature was told.
+    fn who_moved(
         &self,
         link: &order::Link<'_>,
         not: &SeamError,
@@ -1175,14 +1209,17 @@ impl Checker<'_> {
         }
         let mut listed = self.policy().signers();
         listed.retain(|signer| signer.kinds.contains(&ClaimKind::Promotion));
-        let said = match maker {
+        match maker {
             Some(maker) => {
                 let may = listed.iter().any(|signer| signer.id == *maker);
-                may.then(|| a_persons(maker))
+                may.then(|| UnshownKind::Person.told(a_persons(maker)))
             }
-            None => person_of(link.envelope, &listed).map(keys_of),
-        };
-        said.map(|said| UnshownKind::Person.told(said))
+            None => {
+                let person = person_of(link.envelope, &listed)?;
+                let said = format!("the last move: {}", keys_of(person));
+                Some(UnshownKind::Claim.told(said))
+            }
+        }
     }
 
     /// The last move, `link`, judged, and each thing that no file can show of
@@ -1253,7 +1290,6 @@ impl Checker<'_> {
         notes: &mut Notes,
     ) -> SeamResult<(Option<SignerId>, Result<Vec<Digest>, String>)> {
         let (envelope, promotion) = (link.envelope, &link.promotion);
-        let asker = promotion.asker;
         let told = check::signed(
             self.signers,
             self.listed,
@@ -1273,7 +1309,7 @@ impl Checker<'_> {
                     return Ok((maker.map(|made| made.signer), Err(why)));
                 }
                 let maker = maker.map(|made| made.signer);
-                let what = unshown(&not).or_else(|| self.a_persons_key(link, &not, maker.as_ref()));
+                let what = unshown(&not).or_else(|| self.who_moved(link, &not, maker.as_ref()));
                 let unmade = matches!(
                     &not,
                     SeamError::Refused(refused)
@@ -1295,15 +1331,9 @@ impl Checker<'_> {
                 None => return self.refusal(signer, not),
             }
         }
-        match self.over(link, required, asker, made.as_ref(), notes) {
+        match self.over(link, required, claims, made.as_ref(), notes) {
             Ok(met) => Ok((signer, Ok(met))),
-            Err(not) => match self.unshown_person(&not, claims) {
-                Some(what) => {
-                    notes.add(what);
-                    Ok((signer, Ok(Vec::new())))
-                }
-                None => self.refusal(signer, not),
-            },
+            Err(not) => self.refusal(signer, not),
         }
     }
 
@@ -1329,10 +1359,12 @@ impl Checker<'_> {
         &self,
         link: &order::Link<'_>,
         required: &Required,
-        asker: Asker,
+        claims: &[ClaimTold],
         made: Option<&Made>,
         notes: &mut Notes,
     ) -> SeamResult<Vec<Digest>> {
+        let asker = link.promotion.asker;
+        let unshown = |not: &SeamError| unshown(not).or_else(|| self.unshown_claim(not, claims));
         let checking = Checking {
             versions: self,
             chains: self,
@@ -1401,7 +1433,7 @@ impl Checker<'_> {
                 acted: false,
             },
         );
-        let judging = match judging {
+        let mut judging = match judging {
             Ok(judging) => judging,
             Err(not) => return passed(Err(not)).map(|()| Vec::new()),
         };
@@ -1415,26 +1447,44 @@ impl Checker<'_> {
             asker,
         ))?;
         let back = check::back(promotion.from.as_ref(), &promotion.to);
-        let under = check::for_cause(required, promotion.cause.as_ref(), back);
+        let mut under = check::for_cause(required, promotion.cause.as_ref(), back);
         let channel = &self.listed.channel;
-        let met = judging
-            .judge(&checking, (channel, &under))
-            .and_then(|count| count.counted(channel));
-        match met {
-            Ok(met) => Ok(met),
-            Err(not) => passed(Err(not)).map(|()| Vec::new()),
+        loop {
+            let count = match judging.judge(&checking, (channel, &under)) {
+                Ok(count) => count,
+                Err(not) => return passed(Err(not)).map(|()| Vec::new()),
+            };
+            let wanting = match &count {
+                Count::Wanting { wanting, .. } => Some(wanting.clone()),
+                _ => None,
+            };
+            match (count.counted(channel), wanting) {
+                (Ok(met), _) => return Ok(met),
+                // What else the policy asks for is judged without it.
+                (Err(not), Some(wanting)) => {
+                    passed(Err(not))?;
+                    judging.ask_no_more(&wanting, &mut under);
+                }
+                (Err(not), None) => return passed(Err(not)).map(|()| Vec::new()),
+            }
         }
     }
 
-    /// What `not` wants where the one claim of its kind that the proof holds
-    /// names a person whom the requirement lists, and whose keys the file does
-    /// not hold, or a key service's key: that claim is not checked, so the
-    /// move is not refused for want of it.
-    fn unshown_person(&self, not: &SeamError, claims: &[ClaimTold]) -> Option<Unshown> {
+    /// What `not` wants where a claim of its kind that the proof holds names a
+    /// person whom the requirement lists, and whose keys the file does not
+    /// hold: that claim is not checked, so the move is not refused for want of
+    /// it.
+    fn unshown_claim(&self, not: &SeamError, claims: &[ClaimTold]) -> Option<Unshown> {
         let SeamError::Refused(refused) = not else {
             return None;
         };
-        let Why::Wanting { kind, check, .. } = &refused.why else {
+        let Why::Wanting {
+            kind,
+            check,
+            signers,
+            ..
+        } = &refused.why
+        else {
             return None;
         };
         // The refusal's words name the file that lacks it, and a claim on the
@@ -1444,6 +1494,7 @@ impl Checker<'_> {
             .iter()
             .filter(|told| told.on == *self.digest || said.contains(told.on.as_str()))
             .filter(|told| told.kind == *kind && (check.is_none() || told.check == *check))
+            .filter(|told| told.named.as_ref().is_some_and(|by| signers.contains(by)))
             .find_map(|told| match &told.answer {
                 Answer::NotChecked { why } => Some(of_a_claim(told, why)),
                 _ => None,

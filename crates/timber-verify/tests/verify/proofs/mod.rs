@@ -253,7 +253,14 @@ fn listed(file: &str) -> Vec<Listed> {
         checks: TEST,
         ..ssh("queue", RESULT_NAMESPACE, None)
     };
-    if file == "computer.toml" {
+    // A person whom the ledger tells has no key in the reader's file.
+    if [
+        "computer.toml",
+        "a-person.toml",
+        "asks-for-a-persons-test.toml",
+    ]
+    .contains(&file)
+    {
         let host = Listed {
             builds: true,
             moves: true,
@@ -513,7 +520,8 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
         }
 
         // The test of it, where the reader asks for one.
-        if keys.iter().any(|key| key.tests) {
+        let policy = case["policy"].as_str().unwrap();
+        if policy.starts_with("asks-for-") {
             let tests = claims.iter().filter(|envelope| {
                 let test = statement(envelope);
                 let key = made_by(envelope);
@@ -523,6 +531,10 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
                     && key.is_some_and(|key| key.tests && stands(key, envelope))
             });
             let tests: Vec<Value> = tests.map(|envelope| statement(envelope)).collect();
+            faults.unless(!tests.is_empty(), "a test's key");
+            if tests.is_empty() {
+                continue;
+            }
             // Whether an entry of that name in one of them holds what is asked.
             let any = |name: &str, holds: &dyn Fn(&Value) -> bool| {
                 tests.iter().any(|test| {
@@ -637,6 +649,10 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("signed-by-another-key-service", &["key"]),
         ("a-key-service-and-a-computer", &[]),
         ("signed-by-a-computer", &[]),
+        ("a-move-in-a-persons-name", &["key"]),
+        ("a-move-by-a-key-that-nobody-lists", &["key"]),
+        ("a-test-by-a-person", &[]),
+        ("a-persons-test-that-the-reader-asks-for", &["a test's key"]),
         ("a-persons-way-back", &[]),
         ("a-publish-after-a-persons-way-back", &[]),
         ("a-build-by-an-ended-key", &["a build's key's time"]),
@@ -689,7 +705,13 @@ fn proof_cases_policy_reads() {
         );
         read(ReadFrom::Reader(file.into()), file).unwrap();
     }
-    read(ReadFrom::Reader("computer.toml".into()), "computer.toml").unwrap();
+    for file in [
+        "computer.toml",
+        "a-person.toml",
+        "asks-for-a-persons-test.toml",
+    ] {
+        read(ReadFrom::Reader(file.into()), file).unwrap();
+    }
 }
 
 /// The type of each statement of the example, which a reader tells the records

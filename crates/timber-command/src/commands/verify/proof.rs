@@ -3,8 +3,9 @@
 //! store, checkout, landing or service
 //! (a-bundle-is-verified-under-a-given-root-with-no-service).
 //!
-//! It exits 0 only where the last move counts and nothing is not checked, so
-//! a script that reads the exit alone takes no "not checked" for a yes.
+//! It exits 0 only where the last move counts, and it counts only where nothing
+//! that it needs or that the policy asks for is not checked, so a script that
+//! reads the exit alone takes no "not checked" for a yes.
 
 use std::fs;
 use std::io::{self, Write};
@@ -23,9 +24,8 @@ use crate::{clock, render};
 
 /// The proof that `args` names checked, its files found from `at`, each
 /// workflow's signature told under Sigstore's trusted root `root`; the answer
-/// written to `out`. Answers the exit code: 0 where the last move counts and
-/// nothing is not checked, 1 where a check is refused or something is not
-/// checked, 2 where `--policy` names no channel or neither the move last taken
+/// written to `out`. Answers the exit code: 0 where the last move counts, 1
+/// where the proof or that move is refused or that move is not checked, 2 where `--policy` names no channel or neither the move last taken
 /// nor `--first` is given, and then no file is read, 3
 /// where the proof or the policy file does not read, and 4 where either is
 /// absent.

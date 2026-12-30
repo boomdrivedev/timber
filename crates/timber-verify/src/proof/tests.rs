@@ -916,8 +916,11 @@ kinds = ["test", "promotion"]
     )
 }
 
+/// Nobody told a signature of a last move that only names a person whom the
+/// policy lists: neither where the signature is none, nor where a key that
+/// nobody lists made it.
 #[test]
-fn unshown_key_of_a_person_is_named_and_the_move_does_not_count() {
+fn unshown_signer_of_a_move_in_a_persons_name_is_a_claim() {
     let mut case = Case::new();
     case.then = Some(|| Box::new(Persons));
     case.policy = with_a_person();
@@ -926,10 +929,26 @@ fn unshown_key_of_a_person_is_named_and_the_move_does_not_count() {
     let mut promotion = case.world.promotion("beta", &one, None);
     (promotion.asker, promotion.cause) = (Asker::Person, None);
     case.world.moves(&promotion, &one.revision, "chuck");
-    let checked = case.checked(&one).unwrap();
-    assert!(unchecked(&checked.last.answer).contains("chuck"));
-    assert_eq!(kinds(&checked), [UnshownKind::Person]);
-    assert_eq!(checked.last.person, None, "nothing shows that chuck signed");
+    let by_a_stray = case.proof(&one);
+    let mut by_nobody = by_a_stray.clone();
+    by_nobody.moves[0] = by_nobody.moves[0].changed(|held| {
+        held.signatures[0].sig = b"no signature".to_vec();
+        held.signatures[0].material = None;
+    });
+    for proof in [by_a_stray, by_nobody] {
+        let checked = case.checks(&proof).unwrap();
+        assert!(unchecked(&checked.last.answer).contains("chuck"));
+        assert_eq!(kinds(&checked), [UnshownKind::Claim]);
+        assert_eq!(checked.last.signer, None);
+        assert_eq!(checked.last.person, None, "nothing shows that chuck signed");
+        assert!(!checked.holds);
+    }
+}
+
+/// [`with_a_person`], where `beta` asks for `claims` too.
+fn asks(claims: &str) -> String {
+    let policy = with_a_person();
+    format!("{policy}\n[channels.shop.beta]\npolicy = \"auto\"\nrequire = [{claims}]\n")
 }
 
 #[test]
@@ -937,15 +956,100 @@ fn unshown_test_of_a_person_that_the_policy_asks_for_refuses_no_move() {
     let (mut case, [_, two], _) = Case::moved();
     case.then = Some(|| Box::new(Persons));
     case.world.signer.stray(&SignerId::new("chuck"));
-    case.policy = format!(
-        "{}\n[channels.shop.beta]\npolicy = \"auto\"\nrequire = [{{ kind = \"test\", signers = [\"chuck\"] }}]\n",
-        with_a_person()
-    );
+    let by_chuck = r#"{ kind = "test", signers = ["chuck"] }"#;
+    case.policy = asks(by_chuck);
     case.tested(&two, "chuck");
     let checked = case.checked(&two).unwrap();
     unchecked(of_kind(&checked, ClaimKind::Test)[0]);
     assert!(unchecked(&checked.last.answer).contains("test"));
     assert_eq!(kinds(&checked), [UnshownKind::Claim]);
+    assert!(!checked.holds);
+
+    // It hides no refusal for another claim that lacks.
+    let policy = asks(&format!(
+        "{by_chuck}, {{ kind = \"review\", signers = [\"ada\"] }}"
+    ));
+    let (ada, _) = REVIEW.split_once("[channels").unwrap();
+    case.policy = format!("{policy}{ada}");
+    let checked = case.checked(&two).unwrap();
+    assert!(refusal(&checked.last.answer).contains("review"));
+    assert_eq!(kinds(&checked), [UnshownKind::Claim]);
+}
+
+/// A claim that nothing asks for says at its own place that it is not checked,
+/// and the last move is answered as it is without it.
+#[test]
+fn unshown_test_of_a_person_that_nothing_asks_for_changes_nothing() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.then = Some(|| Box::new(Persons));
+    case.world.signer.stray(&SignerId::new("chuck"));
+    case.policy = with_a_person();
+    case.tested(&two, "chuck");
+    let checked = case.checked(&two).unwrap();
+    unchecked(of_kind(&checked, ClaimKind::Test)[0]);
+    assert_eq!(checked.last.answer, Answer::Counts);
+    assert_eq!(kinds(&checked), []);
+    assert!(checked.holds);
+
+    // A test is asked for, and by another signer than chuck.
+    let (ada, _) = REVIEW.split_once("[channels").unwrap();
+    let ada = ada.replace("review\"]", "test\"]");
+    let by_ada = asks(r#"{ kind = "test", signers = ["ada"] }"#);
+    case.policy = format!("{by_ada}{ada}");
+    let checked = case.checked(&two).unwrap();
+    assert!(refusal(&checked.last.answer).contains("test"));
+    assert_eq!(kinds(&checked), []);
+}
+
+/// A record that names a key of a key service, first or last, takes nothing
+/// from a claim that counts: a test, and a build record with the pass that it
+/// carries.
+#[test]
+fn unshown_key_of_a_key_service_beside_a_claim_that_counts_changes_nothing() {
+    let (mut case, [_, two], _) = Case::moved();
+    case.then = Some(|| Box::new(Kms));
+    let arn = "arn:aws:kms:us-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab";
+    case.policy = format!(
+        r#"{}
+[signers.cloud]
+kms = "{arn}"
+kinds = ["test", "provenance"]
+
+[signers.tester]
+workflow = "https://github.com/acme/shop/.github/workflows/test.yml@refs/heads/main"
+kinds = ["test"]
+
+[channels.shop.beta]
+policy = "auto"
+require = [{{ kind = "test", signers = ["cloud", "tester"] }}]
+"#,
+        POLICY.replace("signers = [\"main\"]", "signers = [\"cloud\", \"main\"]")
+    );
+    case.tested(&two, "tester");
+    let proof = case.proof(&two);
+    assert!(case.checks(&proof).unwrap().holds);
+    let key = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
+    let sig: p256::ecdsa::Signature = key.sign(b"another text");
+    for record in &proof.claims {
+        for at in [0, proof.claims.len()] {
+            let named = record.changed(|held| {
+                held.signatures = vec![Signature {
+                    signer: SignerId::new("cloud"),
+                    keyid: arn.into(),
+                    sig: sig.to_der().as_bytes().to_vec(),
+                    material: None,
+                }];
+            });
+            let mut beside = proof.clone();
+            beside.claims.insert(at, named);
+            let checked = case.checks(&beside).unwrap();
+            assert!(checked.holds, "{checked:?}");
+            assert_eq!(kinds(&checked), []);
+            let told = checked.claims.iter().map(|told| &told.answer);
+            let untold = told.filter(|answer| matches!(answer, Answer::NotChecked { .. }));
+            assert!(untold.count() > 0);
+        }
+    }
 }
 
 /// A build record about two files counts for the one that the version has.
@@ -1096,8 +1200,8 @@ fn told_as_three_values_of_answer() {
         BTreeSet::from(["counts", "refused", "not_checked"])
     );
     assert_eq!(json["last"]["answer"], "counts");
-    assert_eq!(json["holds"], false, "a claim is not checked");
-    assert_eq!(kinds(&checked), [UnshownKind::Claim]);
+    assert_eq!(json["holds"], true);
+    assert_eq!(json["not_checked"], serde_json::json!([]));
 }
 
 // A key's word for the merge.
