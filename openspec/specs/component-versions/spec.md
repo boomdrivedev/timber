@@ -126,6 +126,20 @@ SHALL be a `-` in the name
 - **WHEN** `bolt/x` published 1.2.4-bolt.x.1 and was dropped, and another `bolt/x` that does not reach that tag lands a fix
 - **THEN** its version is 1.2.4-bolt.x.2
 
+### Requirement: A version too long for its store claims no tag
+
+A publish SHALL ask its store whether it can hold the version's name before
+any build, tag or write, and refuse with the store's words where it cannot.
+A bolt's name SHALL never be shortened in its version, so a refusal of a
+bolt's version SHALL name the bolt and say to land its work on a bolt with a
+shorter name
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: A bolt's name past a registry's tag
+
+- **WHEN** a publish of a bolt whose name is 125 characters runs, and its store is a registry, whose tag holds 128 characters
+- **THEN** it is refused naming the version, its length, 128 and the bolt, and no history holds a tag of the version
+
 ### Requirement: The default branch's next version is free whatever a bolt published
 
 A version of the default branch SHALL be derived with no bolt's tag read, one

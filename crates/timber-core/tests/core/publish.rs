@@ -3055,6 +3055,38 @@ fn a_bolts_opening_landing_is_published_under_the_revision_of_main_it_was_cut_fr
     assert_eq!(publish.declarations.unwrap().revision, world.start);
 }
 
+/// A bolt's version holds the bolt's whole name, so one that the store cannot
+/// hold is refused before a tag, a build or a write.
+#[test]
+fn a_bolts_version_longer_than_the_store_holds_claims_no_tag() {
+    let world = World::new();
+    let long = timber_seams::Branch::new(format!("bolt/{}", "grow-".repeat(24)));
+    let short = timber_seams::Branch::new("bolt/grow");
+    for bolt in [&long, &short] {
+        world.fakes.landing.land(bolt, &world.start);
+        world.fakes.landing.land(bolt, &world.head);
+    }
+    world.fakes.store.longest_name(110);
+    let ask = |bolt: &timber_seams::Branch| Ask {
+        branch: bolt.clone(),
+        ..world.ask_for("lib")
+    };
+    let (tags, held) = (world.repo.tags(None), world.fakes.store.contents());
+    let builds = world.fakes.build.calls().len();
+    let Err(SeamError::Refused(not)) = world.publish_one(&ask(&long)) else {
+        panic!("a version that the store cannot hold was published")
+    };
+    let said = not.said.unwrap();
+    assert!(said.contains("past the 110 a name holds"), "{said}");
+    let way_out = format!("holds the name of {long}: land its work on a bolt with a shorter name");
+    assert!(said.contains(&way_out), "{said}");
+    assert_eq!(world.repo.tags(None), tags);
+    assert_eq!(world.fakes.store.contents(), held);
+    assert_eq!(world.fakes.build.calls().len(), builds);
+
+    assert!(world.publish_one(&ask(&short)).is_ok());
+}
+
 #[test]
 fn a_landing_that_names_no_judging_revision_is_published_under_its_own() {
     let world = World::new();

@@ -71,6 +71,15 @@ pub trait Store {
     /// again; no other name of the store changes.
     fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()>;
 
+    /// Whether the store can hold `name`, asked of the name alone, with no
+    /// request and nothing written: refused in the words of the refusal that
+    /// [`Store::name`] gives it, such as one longer than a tag. A store that
+    /// holds every name keeps this default.
+    fn takes_name(&self, name: &Name) -> SeamResult<()> {
+        let _ = name;
+        Ok(())
+    }
+
     /// The digest `name` names; absent when it names nothing.
     fn resolve(&self, name: &Name) -> SeamResult<Digest>;
 

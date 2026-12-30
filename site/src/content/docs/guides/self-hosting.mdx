@@ -2152,6 +2152,13 @@ checks built, so the push that ends each run is the one way its files
 reach the store, and a workflow of the repository's own publishes after
 the landing.
 
+#### A version's name that a publish refuses
+
+A bolt's version holds the bolt's whole name, such as
+`0.31.0-bolt.my-feature.2`, and a registry's tag holds 128 characters. A
+publish of a bolt whose version is longer is refused before a tag, a build
+or a write. Land the work on a bolt with a shorter name.
+
 ### The run job's push
 
 The push is the same `[cache] push = "timber push {folder}"`, and the

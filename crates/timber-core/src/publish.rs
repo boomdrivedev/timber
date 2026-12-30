@@ -1892,9 +1892,35 @@ impl<'a> Run<'a> {
         Ok((envelope, attached(put.digest)))
     }
 
+    /// Whether the store can hold `name`, a version's. A bolt's holds the bolt's
+    /// whole name, never a part of it
+    /// (a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c),
+    /// so the refusal of one says what a person does.
+    fn takes(&self, name: &Name) -> SeamResult<()> {
+        self.seams
+            .store
+            .takes_name(name)
+            .map_err(|not| match self.of {
+                VersionsOf::Default => not,
+                VersionsOf::Bolt(_) => {
+                    let bolt = self.landed.branch();
+                    let words = format!(
+                        "The version holds the name of {bolt}: land its work on a bolt with a \
+                     shorter name"
+                    );
+                    with_words(not, words)
+                }
+            })
+    }
+
     fn component(&mut self, versioned: &Versioned) -> SeamResult<Published> {
         let component = self.component_of(&versioned.component);
         let seams = self.seams;
+
+        // The version's name, before the build is asked, so a version that the
+        // store cannot hold claims no tag.
+        let name = version_name(&component.name, &versioned.name);
+        self.takes(&name)?;
 
         // Every output's projection, before the build is asked.
         let mut projections = Vec::new();
@@ -1962,7 +1988,6 @@ impl<'a> Run<'a> {
         // derived from, so nothing of them exists before the claim
         // (a-versions-notes-are-rendered-by-the-version-rules-tool).
         let claimed = claim(self.history, self.landed, versioned)?;
-        let name = version_name(&component.name, &versioned.name);
         let rendered = notes::render(
             self.history,
             &component.name,
