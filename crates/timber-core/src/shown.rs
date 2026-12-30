@@ -96,7 +96,7 @@ impl Yes {
     /// landing's remote does not answer, only a person who is told so and then
     /// types their yes may go on by the newest one known here
     /// (the-policy-is-read-from-a-landed-revision).
-    pub(crate) fn newest(
+    pub fn newest(
         self,
         seams: &Seams,
         history: &History,

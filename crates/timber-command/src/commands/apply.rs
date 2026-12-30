@@ -172,7 +172,7 @@ fn run_before(
 fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Applied> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
-    in_aws_is_refused(args, binding, &history)?;
+    in_aws_is_refused(args, binding, &history, (Yes::Given, &mut None))?;
     let ask = asked(args, binding)?;
     apply(&binding.seams, &history, &ask)
 }
@@ -189,10 +189,10 @@ fn ask_person(
 ) -> SeamResult<Answered> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
-    in_aws_is_refused(args, binding, &history)?;
+    let given = if args.yes { Yes::Given } else { Yes::Typed };
+    in_aws_is_refused(args, binding, &history, (given, as_of))?;
     let ask = asked(args, binding)?;
     let mut again = false;
-    let given = if args.yes { Yes::Given } else { Yes::Typed };
     apply_asking(&binding.seams, &history, &ask, given, as_of, &mut |shown| {
         let yes = question::asked(out, shown, again, args.yes, typed);
         again = true;
@@ -200,14 +200,22 @@ fn ask_person(
     })
 }
 
-/// The installation that `args` name refused where a build in AWS applies it.
-fn in_aws_is_refused(args: &ApplyArgs, binding: &Binding, history: &History) -> SeamResult<()> {
+/// The installation that `args` name refused where a build in AWS applies it,
+/// `yes` and what a person is told of the policy as [`in_aws::apply`] takes
+/// them.
+fn in_aws_is_refused(
+    args: &ApplyArgs,
+    binding: &Binding,
+    history: &History,
+    told: (Yes, &mut Option<AsOf>),
+) -> SeamResult<()> {
     in_aws::apply(
         binding,
         history,
         &Branch::new(&args.branch),
         args.component.as_ref().map(ComponentName::new).as_ref(),
         &args.installation(),
+        told,
     )
 }
 
@@ -2346,6 +2354,33 @@ mod tests {
         }
         assert!(s.target.calls().is_empty(), "the target was asked");
         assert_eq!(s.reports_on(&s.second), []);
+    }
+
+    /// With the remote away a person is told so and as of when the policy is
+    /// that names the build, and where nobody types a yes it ends as every
+    /// other apply.
+    #[test]
+    fn codebuild_that_applies_is_told_as_of_when_with_the_remote_away() {
+        let s = cache_applied_by(Some(timber_seams::AppliedBy::Ci("codebuild".into())));
+        s.cut_off();
+        let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
+        assert_eq!((code, answered), (render::REFUSED, 0), "{printed}");
+        let at = render::utc(timber_fakes::NOW);
+        for words in [
+            "starts no build in AWS".to_string(),
+            "warning: ssh: no route to host\n".into(),
+            format!("roots are from {}, read {at}. A newer one may", s.head),
+        ] {
+            assert!(printed.contains(&words), "{words} is not in {printed}");
+        }
+        let (yes_at_once, printed, _) = s.run_before(&["apply", "cache", "--yes"], &[]);
+        assert_eq!(yes_at_once, render::UNREADABLE, "{printed}");
+        for args in [&["apply", "cache"][..], &["apply", "cache", "--json"]] {
+            let (code, printed) = s.run(args);
+            assert_eq!(code, render::UNREADABLE, "{printed}");
+            assert!(printed.contains("ssh: no route to host"), "{printed}");
+        }
+        assert!(s.target.calls().is_empty(), "the target was asked");
     }
 
     /// The publish's binding is none of the installation's.
