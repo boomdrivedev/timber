@@ -8,6 +8,11 @@ inputs:
         follows: nixpkgs
   dash0-cli:
     url: github:dash0hq/dash0-cli/v1.20.0
+  # Gives LikeC4 and the shared part of the drawing, which root:lint-structure
+  # reads.
+  boomdrive:
+    url: github:boomdrivedev/boomdrive/a7a71341e9fd111e46bd37d0d86bc07398d6d4e2
+    flake: false
   # The published schemas that the events of timber's store, stores/timber, and
   # of the trust domain's ledger, stores/ledger, are built from. To move the
   # pin: the commit here, then `devenv update schemas`.

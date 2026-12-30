@@ -156,6 +156,11 @@ apply deploys each version `beta` takes to the Worker
 `timber-site` through `cloudflare_workers`, in
 `.github/workflows/timber.yml`. `site/README.md` says where its pages and diagram live.
 
+## Structure
+
+The drawing of the structure, in C4, is `structure/timber.c4`, over the shared part that the shell lays in `.structure/`.
+A box or an arrow changes in the commit that changes its code, and `root:lint-structure` checks the drawing.
+
 ## The workflows
 
 `.github/workflows/` holds three files: sluice's pool, `sluice.yml` and
