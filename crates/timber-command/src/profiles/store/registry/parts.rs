@@ -7,23 +7,45 @@ use super::client::Answered;
 /// The most that timber puts in one part of its own accord, 64 MiB.
 const PART: u64 = 64 * 1024 * 1024;
 
-/// How long each part but the last is of a file of `file` bytes, by what the
-/// registry answered as it `opened` the upload; none where the file goes in
-/// one request.
-pub(super) fn length(file: usize, opened: &Answered) -> Option<usize> {
-    let (largest, least) = (opened.largest_part(), opened.least_part());
-    let part = part(u64::try_from(file).ok()?, largest, least)?;
-    usize::try_from(part).ok()
+/// The least that a registry's largest part may be for timber to send a file
+/// in parts, 1 MiB, so that no registry makes it send one file in thousands
+/// of requests.
+const LEAST_LARGEST: u64 = 1024 * 1024;
+
+/// How a file goes to a registry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Length {
+    /// Whole, in one request.
+    Whole,
+    /// In parts, each but the last of this many bytes.
+    Parts(usize),
+    /// Not at all: the file exceeds the largest part that the registry
+    /// names, this many bytes, which is under [`LEAST_LARGEST`].
+    TooSmall(u64),
 }
 
-/// How long each part but the last is of a file of `file` bytes, where the
-/// registry names the `largest` part that it takes and the `least`; none
-/// where it names no largest part, or one that holds the file. A registry
-/// whose least part is over [`PART`] is sent parts of that length, since it
-/// takes none shorter, and none is ever over the largest.
-fn part(file: u64, largest: Option<u64>, least: Option<u64>) -> Option<u64> {
-    let largest = largest.filter(|largest| file > *largest)?;
-    Some(PART.max(least.unwrap_or(0)).min(largest))
+/// How a file of `file` bytes goes, by what the registry answered as it
+/// `opened` the upload.
+pub(super) fn length(file: usize, opened: &Answered) -> Length {
+    let file = u64::try_from(file).unwrap_or(u64::MAX);
+    by(file, opened.largest_part(), opened.least_part())
+}
+
+/// How a file of `file` bytes goes, where the registry names the `largest`
+/// part that it takes and the `least`: whole where it names no largest part,
+/// or one that holds the file. A registry whose least part is over [`PART`]
+/// is sent parts of that length, since it takes none shorter, and none is
+/// ever over the largest.
+fn by(file: u64, largest: Option<u64>, least: Option<u64>) -> Length {
+    match largest.filter(|largest| file > *largest) {
+        None => Length::Whole,
+        Some(largest) if largest < LEAST_LARGEST => Length::TooSmall(largest),
+        Some(largest) => {
+            let part = PART.max(least.unwrap_or(0)).min(largest);
+            // A part is shorter than its file, whose length was a `usize`.
+            Length::Parts(usize::try_from(part).unwrap_or(usize::MAX))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -32,29 +54,52 @@ mod tests {
 
     const MIB: u64 = 1024 * 1024;
 
+    /// Parts of `part` bytes.
+    fn parts(part: u64) -> Length {
+        Length::Parts(usize::try_from(part).unwrap())
+    }
+
     #[test]
     fn a_file_goes_in_parts_only_where_the_registry_names_a_part_that_it_exceeds() {
         for (file, largest, least, each) in [
             // No bound named: one request, whatever the size.
-            (0, None, None, None),
-            (PART + 1, None, None, None),
-            (u64::MAX, None, Some(5 * MIB), None),
+            (0, None, None, Length::Whole),
+            (PART + 1, None, None, Length::Whole),
+            (u64::MAX, None, Some(5 * MIB), Length::Whole),
             // A bound that holds the file.
-            (0, Some(MIB), None, None),
-            (MIB, Some(MIB), None, None),
-            (PART + 1, Some(PART + 1), Some(5 * MIB), None),
+            (0, Some(MIB), None, Length::Whole),
+            (MIB, Some(MIB), None, Length::Whole),
+            (PART + 1, Some(PART + 1), Some(5 * MIB), Length::Whole),
             // A bound below the file's size.
-            (MIB + 1, Some(MIB), None, Some(MIB)),
-            (PART + 1, Some(PART), None, Some(PART)),
+            (MIB + 1, Some(MIB), None, parts(MIB)),
+            (PART + 1, Some(PART), None, parts(PART)),
+            // A bound under the least that timber takes, and at it.
+            (1, Some(1), None, Length::Whole),
+            (2, Some(1), None, Length::TooSmall(1)),
+            (MIB - 1, Some(MIB - 1), None, Length::Whole),
+            (MIB, Some(MIB - 1), None, Length::TooSmall(MIB - 1)),
+            (
+                PART + 1,
+                Some(MIB - 1),
+                Some(MIB),
+                Length::TooSmall(MIB - 1),
+            ),
+            (MIB, Some(MIB), Some(1), Length::Whole),
+            (2 * MIB, Some(MIB), Some(1), parts(MIB)),
             // A bound over timber's own part.
-            (600 * MIB, Some(500 * MIB), None, Some(PART)),
-            (600 * MIB, Some(500 * MIB), Some(5 * MIB), Some(PART)),
+            (600 * MIB, Some(500 * MIB), None, parts(PART)),
+            (600 * MIB, Some(500 * MIB), Some(5 * MIB), parts(PART)),
             // A least part over timber's own, and one over the largest.
-            (600 * MIB, Some(500 * MIB), Some(100 * MIB), Some(100 * MIB)),
-            (6 * MIB, Some(4 * MIB), Some(5 * MIB), Some(4 * MIB)),
+            (
+                600 * MIB,
+                Some(500 * MIB),
+                Some(100 * MIB),
+                parts(100 * MIB),
+            ),
+            (6 * MIB, Some(4 * MIB), Some(5 * MIB), parts(4 * MIB)),
         ] {
             let of = format!("{file}, {largest:?}, {least:?}");
-            assert_eq!(part(file, largest, least), each, "{of}");
+            assert_eq!(by(file, largest, least), each, "{of}");
         }
     }
 }
