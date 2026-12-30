@@ -177,7 +177,8 @@ pub struct ApplyLapse {
 }
 
 /// A person's ask, at a computer, for a deploy once more: the start that
-/// lapsed or ended, and the ask's own id.
+/// lapsed or ended, and the ask's own id, which is the `start` too where no
+/// start of the installation is held.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApplyAgain {
     #[serde(flatten)]

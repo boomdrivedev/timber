@@ -75,7 +75,7 @@ The rules that bind the design:
    | 0 | the version is there, another run or start is at work on it, or the channel names none |
    | 1 | the last run ended refused, or the target answers with something else: only a person's ask or a new fact starts it |
    | 3 | a later start is still to come, or the target can't be read |
-   | 4 | the policy does not declare the installation, or a job has no start |
+   | 4 | the store's policy does not declare the installation or has it follow another channel, or a job has no start |
 
    A start of another installation is a wrong argument, so it is refused.
 4. **The run applies the head as it reads it after its begin**, not the index of its
@@ -104,6 +104,9 @@ The rules that bind the design:
    run's hour is over, since no end counts then. Before each write the run reads
    whether the store holds its end, since a write can be taken and its answer lost.
    An end that waits for the cloud is waited for as a start is, and then said.
+   A person can end timber then, since only the record is open: the first line says
+   what is live and what Ctrl-C leaves. The run holds the installation until its
+   lapse, and each later call names that time.
    - Not taken: five more cases of `Record`. That one answers nothing of the cloud's
      taking, which each of these must.
 9. **The hour is kept by the command**, since the core reads no clock. The adapter's
@@ -128,12 +131,21 @@ The rules that bind the design:
     ask that starts nothing leaves no event. An ask counts after a converged end too:
     it names the start that it follows, so a second ask of one start counts no more,
     and the channel's head is judged by the policy and the approvals of that moment.
+    An installation whose deploys came before timber recorded starts has a report and
+    no start, so its ask has none to name. The published form asks for one, so the ask
+    names its own id, and the rule has a case for that.
+    `a-refused-apply-starts-again-only-on-a-new-fact` says that an ask names the ended
+    start, and here there is none. Under a pattern such an ask counts for nothing,
+    since it names no channel.
+    - Not taken: a null `start`. The published form refuses it, so the cloud would not
+      take the event.
 13. **A given start can name the component.** Where the command names none, `--start`
     takes it from the start. A start of another installation is refused with no
     begin. An error of the policy that the run meets after its begin is its end.
 14. **A channel of a pattern is the cloud's to start.** Its installations are made
-    for each branch, and a host's policy names none of them, so `timber apply` on a
-    host says so and starts nothing.
+    for each branch, and the default branch's policy names none of them, so `timber
+    apply` by that branch on a host says so and starts nothing. By another branch it
+    reaches that branch's own preview, on the branch's own channel.
 15. **An installation that runs its version signs nothing.** The apply attaches the
     report that the store holds and tells a target that keeps the version's moves.
     A target that can't be read is the answer, and it is no run. The moves reach the
@@ -164,7 +176,11 @@ The rules that bind the design:
   the command `timber apply <installation> --again`, exits 1 and changes nothing.
   timber never puts it back by itself.
 - [Another computer's clock is wrong] → A run by another branch's policy holds the
-  installation by its begin's own time, so a clock that is ahead holds it longer.
+  installation by its begin's own time. A clock that is ahead holds it longer. By
+  one that is over an hour behind, the run counts as lapsed while it works, so a
+  second run can begin beside it. A branch puts out its own preview alone
+  (`the-policy-is-read-from-a-landed-revision`), so another branch's run of an
+  installation such as `live` can hardly begin.
 - [The action hands no start] → A job without one applies nothing, exits 4 and says
   what to update, so the action's release comes before timber's.
 - [A file of `--params` whose `start` is no UUID version 7 was given back as it
@@ -188,12 +204,34 @@ This change does not reach main before production's cloud does all of these:
 - it takes the four events `ApplyJobStarted`, `ApplyFinished`, `ApplyTimedOut` and
   `ApplyRetryRequested`;
 - it writes the starts and the lapses, since on its drives no command writes a lapse;
-- it reads a renamed repository's events under each name that it had.
+- it reads a renamed repository's events under each name that it had;
+- it runs the rule of this release, which counts an ask that names itself. An older
+  one counts neither that ask nor the start that carries it.
 
-Then three things move together: timber's release, the action that hands on the
-dispatch's `start`, and the thirteen workflows, each written again with
-`timber init actions --force`. A workflow left behind gives its job no start, and
-the job exits 4.
+Then these move, in this order:
+
+1. The thirteen workflows, each written again with `timber init actions --force`, so
+   each takes the input `start`. GitHub refuses a dispatch that names an input which
+   the workflow lacks.
+2. The action that hands on the dispatch's `start`, with timber's release. An older
+   timber refuses `--start` as an argument that it doesn't know.
+3. The cloud's dispatches name the start, and so does each launch of a kind.
+
+A job between the second step and the third is given no start and exits 4.
+
+Each of these calls exits 0 in today's timber, and a script or a scheduler that
+reads the exit meets another:
+
+| Call | Exit |
+|---|---|
+| a CI job that is given no start | 4 |
+| the target runs something else than the store's newest report says | 1 |
+| the store's policy lacks the installation, or has it follow another channel, since no publish recorded the landed one yet | 4 |
+| the last deploy ended unreadable, its cause was mended, and its wait goes on | 3 |
+| the last deploy was refused, and its cause was mended with no new fact | 1 |
+
+The last two deployed at the next call, and now `--again` does. Each answer says
+what to do.
 
 Going back is the version before: it passes over the events, which stay in the
 store.

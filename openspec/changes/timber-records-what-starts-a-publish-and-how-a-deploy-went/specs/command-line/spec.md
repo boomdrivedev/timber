@@ -67,8 +67,7 @@ the member `nothing` of the one answer form. Where it applies nothing and exits 
 installation's newest start that counts, where that start lapsed or ended, a
 converged one too, and then apply the channel's head as it stands then, its start
 carrying the ask (`a-refused-apply-starts-again-only-on-a-new-fact`). Where that
-start is out it SHALL record no ask and say so. Where there is none, it SHALL apply
-as without `--again`.
+start is out it SHALL record no ask and say so.
 
 #### Scenario: Once more after a refusal
 
@@ -84,6 +83,18 @@ as without `--again`.
 
 - **WHEN** `live`'s newest start is out
 - **THEN** `timber apply live --again` names that start, exits 0, and records no ask
+
+### Requirement: A person asks for a deploy where no start is held
+
+Where the store holds no start of the installation that counts, `timber apply
+<installation> --again` SHALL record an ask that names itself where the
+installation runs its channel's version by the store, and SHALL apply as without
+`--again` where the rule makes a start.
+
+#### Scenario: Once more where no start is held
+
+- **WHEN** the store holds a report that `live` runs its channel's version and no start of `live`, the target runs nothing, and `timber apply live --again` runs on a host
+- **THEN** the version is applied, and the store holds the ask, a start that carries it, its begin and its end
 
 ### Requirement: An ask is made at a computer and names no start
 

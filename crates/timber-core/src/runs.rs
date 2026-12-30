@@ -53,9 +53,10 @@ pub trait Host {
     /// whether to look again: false once the 30 seconds of a wait are over.
     fn waits(&self, waited: u32) -> bool;
     /// Waits before the write of the run's end is tried again, after it was
-    /// tried `tried` times and answered `not`, and says so to a person: false
-    /// once the run's hour is over, since no end of it counts then.
-    fn tries_again(&self, tried: u32, not: &SeamError) -> bool;
+    /// tried `tried` times and answered `not`, and says so to a person, with
+    /// what is `live`, such as `0.4.0 on live of site`, where the run converged:
+    /// false once the run's hour is over, since no end of it counts then.
+    fn tries_again(&self, tried: u32, live: Option<&str>, not: &SeamError) -> bool;
     /// The run begins now: its hour counts from here.
     fn begins(&self);
     /// Whether the hour since the begin is over, by a clock that counts the
@@ -755,10 +756,9 @@ impl Apply<'_> {
         let mut now = self.host.now();
         let mut judgement = self.judged(&facts, &asked, now);
         let mut wanted = None;
-        // With no start before it, the rule's own is what a person asks for.
-        if let Some(newest) = judgement.newest.as_ref().filter(|_| again) {
-            match self.once_more(&facts, &asked, newest, now)? {
-                Ok(record) => wanted = Some(record),
+        if again {
+            match self.once_more(&facts, &asked, &judgement, now)? {
+                Ok(record) => wanted = record,
                 Err(why) => return Ok(Went::nothing(why)),
             }
             judgement = self.with(&facts, &asked, wanted.as_ref(), now);
@@ -933,28 +933,37 @@ impl Apply<'_> {
         .map(Some)
     }
 
-    /// The ask for one more deploy after `newest`, or why there is none to ask
-    /// for: an ask is of a start that lapsed or ended, a converged one too, since
-    /// what it put there can be gone.
+    /// The ask for one more deploy as `judged` says that the installation
+    /// stands, or why there is none to ask for: an ask is of a start that lapsed
+    /// or ended, a converged one too, since what it put there can be gone. With
+    /// no start held an ask names itself where the installation runs its version
+    /// by the store, as where its deploys came before timber recorded starts, and
+    /// none is needed where the rule makes a start anyway.
     fn once_more(
         &self,
         facts: &Facts,
         asked: &Asked,
-        newest: &Newest,
+        judged: &Judgement,
         now: u64,
-    ) -> SeamResult<Result<ApplyRecord, String>> {
-        match &newest.state {
-            State::Out { .. } => Ok(Err(format!(
-                "{}, so there is none to ask for again",
-                self.standing(facts, asked, newest)
-            ))),
-            State::Lapsed | State::Ended(_) => Ok(Ok(ApplyRecord::Again(ApplyAgain {
-                of: asked.of.clone(),
-                id: self.host.id()?,
-                start: id_of(&newest.id)?,
-                at: now,
-            }))),
-        }
+    ) -> SeamResult<Result<Option<ApplyRecord>, String>> {
+        let named = match &judged.newest {
+            Some(newest) if matches!(newest.state, State::Out { .. }) => {
+                return Ok(Err(format!(
+                    "{}, so there is none to ask for again",
+                    self.standing(facts, asked, newest)
+                )))
+            }
+            Some(newest) => Some(id_of(&newest.id)?),
+            None if judged.answer == Answer::Nothing(NoStart::RunsItsVersion) => None,
+            None => return Ok(Ok(None)),
+        };
+        let id = self.host.id()?;
+        Ok(Ok(Some(ApplyRecord::Again(ApplyAgain {
+            of: asked.of.clone(),
+            start: named.unwrap_or_else(|| id.clone()),
+            id,
+            at: now,
+        }))))
     }
 
     /// The installation that runs its channel's version by the store, kept up
@@ -1249,6 +1258,10 @@ impl Under<'_> {
     /// words are kept for the answer, and the start lapses.
     fn end(&self, seams: &Seams, answer: ApplyAnswer, with: Option<EndsWith>) -> SeamResult<()> {
         self.ended.set(true);
+        let live = match &answer {
+            ApplyAnswer::Converged { index } => Some(index.clone()),
+            _ => None,
+        };
         let record = ApplyRecord::End {
             end: ApplyEnd {
                 of: self.of.clone(),
@@ -1271,7 +1284,11 @@ impl Under<'_> {
                 Err(not) => not,
             };
             let again = matches!(not, SeamError::Unreadable(_));
-            if !again || !self.host.tries_again(tried, &not) {
+            let live = live.as_ref().map(|index| {
+                let version = version_name(seams, &self.of.component, index.as_str());
+                format!("{version} on {}", self.of)
+            });
+            if !again || !self.host.tries_again(tried, live.as_deref(), &not) {
                 self.unrecorded.replace(Some(not.clone()));
                 return Err(not);
             }

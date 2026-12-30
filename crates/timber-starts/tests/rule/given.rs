@@ -270,6 +270,11 @@ pub fn ask(ask: u32, n: u32) -> Given {
     )
 }
 
+/// An ask of staging where no start of it is held: it names itself.
+pub fn ask_with_no_start(ask: u32) -> Given {
+    self::ask(ask, ask).with("start", json!(ask_id(ask)))
+}
+
 /// The event, which must not count.
 pub fn void(given: Given) -> Given {
     Given {

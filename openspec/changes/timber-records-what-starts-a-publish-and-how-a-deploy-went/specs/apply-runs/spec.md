@@ -60,7 +60,8 @@ An apply that applies nothing SHALL exit 0 where the installation runs its
 channel's version, another run or start is at work on it, or the channel names no
 version or is closed. Otherwise it SHALL exit 1 where only an ask or a new fact starts the next
 deploy, 3 where a later start is still to come or what runs can't be read, and 4
-where the policy does not declare the installation.
+where the store's policy does not declare the installation or has it follow another
+channel.
 
 #### Scenario: A try that waits
 
@@ -322,12 +323,19 @@ another version, the command SHALL apply nothing, exit 1 and name
 Where the store can't take a run's end, the apply SHALL say why it waits and write
 the end again until it is recorded or the run's hour is over
 (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`). Before each
-write it SHALL read whether the store holds an end of the run.
+write it SHALL read whether the store holds an end of the run. At the first wait it
+SHALL say which version is live, where the run converged, and that Ctrl-C leaves
+only the record open.
 
 #### Scenario: A store that comes back
 
 - **WHEN** the target converged, and the store takes the end at the second write
 - **THEN** the store holds one end of the run, `converged`, and the apply exits 0
+
+#### Scenario: A person who does not wait
+
+- **WHEN** a person ends timber with Ctrl-C while it tries to write the end, and `timber apply live --again` runs next
+- **THEN** it records no ask, and names the run and the time until which that run holds the installation
 
 ### Requirement: An end that cannot be recorded undoes nothing
 
@@ -345,7 +353,9 @@ runs before it hands it a version.
 
 Where the store holds a run's end and the cloud has not taken it, the apply SHALL
 wait up to 30 seconds for the cloud, and then SHALL say in its text and its JSON
-that the end waits on this computer, with the sync's words.
+that the end waits on this computer, with the sync's words. In a CI job, whose copy
+of the store goes with it, the text SHALL say that the end is not recorded. An end
+SHALL be taken as recorded only where the store is read from its source.
 
 #### Scenario: The cloud goes away during the run
 

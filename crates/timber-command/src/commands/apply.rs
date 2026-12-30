@@ -170,6 +170,33 @@ fn in_job() -> bool {
     tests::JOB.get()
 }
 
+/// What a person is told once where the end of their run could not be written,
+/// for `not`, and timber tries again: what is `live`, and what Ctrl-C leaves.
+fn not_recorded_yet(live: Option<&str>, not: &SeamError) -> String {
+    let done = match live {
+        Some(live) => format!("{live} is live"),
+        None => "the deploy is over".into(),
+    };
+    format!(
+        "{done}, and only the record of its end is open. timber tries to write it until one hour \
+         after the run's begin. Ctrl-C leaves the record open and changes nothing else: timber \
+         then starts no deploy of the installation until that hour is over. {not}"
+    )
+}
+
+/// What is said of an end that the cloud has not taken, in the sync's words
+/// `said`: a CI job's copy of the store goes with the job.
+fn waits_for_the_cloud(said: &str, in_job: bool) -> String {
+    if in_job {
+        format!(
+            "the end of the run is not recorded: the cloud did not take it, and this job's copy \
+             goes with the job: {said}"
+        )
+    } else {
+        format!("the end of the run waits on this computer for the cloud: {said}")
+    }
+}
+
 /// The computer that a run is made on.
 struct Here;
 
@@ -201,23 +228,19 @@ impl runs::Host for Here {
     }
 
     #[cfg(not(test))]
-    fn tries_again(&self, tried: u32, not: &SeamError) -> bool {
+    fn tries_again(&self, tried: u32, live: Option<&str>, not: &SeamError) -> bool {
         if hour::is_over() {
             return false;
         }
         if tried == 1 {
-            eprintln!(
-                "timber: the end of the run is not recorded yet, and timber tries again until it \
-                 is, for one hour after the run's begin at most: {}",
-                printable(&not.to_string())
-            );
+            eprintln!("timber: {}", printable(&not_recorded_yet(live, not)));
         }
         std::thread::sleep(std::time::Duration::from_secs(1 << (tried - 1).min(5)));
         true
     }
 
     #[cfg(test)]
-    fn tries_again(&self, _: u32, _: &SeamError) -> bool {
+    fn tries_again(&self, _: u32, _: Option<&str>, _: &SeamError) -> bool {
         false
     }
 
@@ -470,11 +493,7 @@ fn text(out: &mut dyn Write, went: &Went) -> io::Result<()> {
         Err(not) => render::not(out, "", not)?,
     }
     if let Some(said) = &went.waiting {
-        writeln!(
-            out,
-            "the end of the run waits on this computer for the cloud: {}",
-            printable(said)
-        )?;
+        writeln!(out, "{}", printable(&waits_for_the_cloud(said, in_job())))?;
     }
     match &went.unrecorded {
         None => Ok(()),
@@ -2504,6 +2523,30 @@ mod tests {
 
     /// Nothing is read, recorded or handed: the start is absent, and the answer
     /// says what to update. An ask there is refused.
+    /// A person whose terminal waits on the record alone is told that the
+    /// version is live, and what Ctrl-C leaves.
+    #[test]
+    fn an_end_that_is_tried_again_says_what_is_live_and_what_ctrl_c_leaves() {
+        let source = Source::new(Seam::DriveStore, "drive");
+        let not = SeamError::unreadable(&source, "the end", Some("disk full".into()));
+        let said = not_recorded_yet(Some("0.4.0 on live of site"), &not);
+        assert!(said.starts_with("0.4.0 on live of site is live"), "{said}");
+        assert!(
+            said.contains("Ctrl-C") && said.contains("disk full"),
+            "{said}"
+        );
+        assert!(!not_recorded_yet(None, &not).contains("is live"));
+    }
+
+    /// A CI job's copy goes with the job, so its end is not said to wait.
+    #[test]
+    fn an_end_that_the_cloud_did_not_take_is_not_recorded_in_a_job() {
+        let words = "the drive's service did not answer";
+        let job = waits_for_the_cloud(words, true);
+        assert!(job.contains("not recorded") && job.contains(words), "{job}");
+        assert!(waits_for_the_cloud(words, false).contains("waits on this computer"));
+    }
+
     #[test]
     fn an_apply_in_a_job_with_no_start_applies_nothing() {
         let s = Scratch::new();

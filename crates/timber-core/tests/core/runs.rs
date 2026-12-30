@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use serde_json::json;
 use timber_core::release::AsOf;
 use timber_core::runs::{run, Goes, Host, NextTry, RanUnder, StartShown, StartState, Went, HOUR};
-use timber_core::{overview, Answered, ApplyShown, OverviewAsk, Question, To, Yes};
+use timber_core::{overview, Answered, ApplyAsk, ApplyShown, OverviewAsk, Question, To, Yes};
 use timber_fakes::{Fault, Recording, TargetOp, Times};
 use timber_seams::{
     utc, ActId, AppliedTo, ApplyAnswer, ApplyBegin, ApplyEnd, ApplyLapse, ApplyRecord, ApplyStart,
@@ -18,8 +18,8 @@ use timber_seams::{
 use timber_starts::Event;
 
 use crate::apply::{
-    applying, ask, cache, cache_on, keyed, of, ops, promote_to, ran_the_first, reports_on,
-    runs_the_head, stable, stable_policy, Applying, APPLIED_AT, AT,
+    applied_over, applying, ask, bolt, cache, cache_on, keyed, of, ops, promote_to, ran_the_first,
+    reports_on, runs_the_head, stable, stable_policy, Applying, APPLIED_AT, AT,
 };
 
 /// The `n`th id that a test or its host makes.
@@ -46,6 +46,8 @@ struct Computer {
     at_wait: RefCell<Option<AtBegin>>,
     /// How many times more it tries to write an end.
     tries: Cell<u32>,
+    /// What was said to be live as an end was tried again.
+    live: RefCell<Option<String>>,
     /// What happens before the next write of an end is tried again.
     at_try: RefCell<Option<AtBegin>>,
     at_begin: RefCell<Option<AtBegin>>,
@@ -62,6 +64,7 @@ impl Computer {
             at_id: RefCell::new(None),
             at_wait: RefCell::new(None),
             tries: Cell::new(0),
+            live: RefCell::new(None),
             at_try: RefCell::new(None),
             at_begin: RefCell::new(None),
         }
@@ -98,7 +101,8 @@ impl Host for Computer {
         left > 0
     }
 
-    fn tries_again(&self, _: u32, _: &SeamError) -> bool {
+    fn tries_again(&self, _: u32, live: Option<&str>, _: &SeamError) -> bool {
+        self.live.replace(live.map(str::to_string));
         if let Some(happens) = self.at_try.take() {
             happens();
         }
@@ -797,6 +801,8 @@ fn an_end_that_could_not_be_written_is_written_again() {
         let on = Computer::new();
         on.tries.set(3);
         let went = went(&it, Goes::ByTheRule, &on);
+        let live = on.live.take();
+        assert_eq!(live.as_deref(), Some("0.2.0 on cache of lib"));
         (went, it, on.tries.get())
     };
     let (went, it, left) = ends(Times::Once);
@@ -1267,6 +1273,98 @@ fn an_ask_is_written_only_where_a_start_follows_it() {
         recorded(&it),
         ["start, try 1", "begin", "converged with its report"]
     );
+}
+
+/// The version was deployed before timber recorded a start, so the store holds
+/// its report alone, and the target lost it since: `--again`, which the plain
+/// apply names, puts it there, and does so once more after that.
+#[test]
+fn an_ask_with_no_start_held_puts_the_version_there_again() {
+    let it = declared();
+    applied_over(&it.world, &it.world.fakes.seams(), &ask()).unwrap();
+    it.target.runs_nothing(&cache());
+    let plain = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 60));
+    assert!(stopped_short(&plain, 1).contains("--again"));
+    assert_eq!(recorded(&it), Vec::<String>::new());
+
+    let once = ["ask", "start, try 1", "begin", "converged with its report"];
+    let again = went(&it, Goes::Again, &Computer::at(APPLIED_AT + 120));
+    converged(&again);
+    assert_eq!(recorded(&it), once);
+    let records = it.world.fakes.drive_store.applies_recorded();
+    let (ApplyRecord::Again(asked), ApplyRecord::Start(made)) = (&records[0], &records[1]) else {
+        panic!("recorded {records:?}")
+    };
+    assert_eq!(asked.start, asked.id);
+    assert_eq!(made.asked.as_ref(), Some(&asked.id));
+
+    it.target.runs_nothing(&cache());
+    converged(&went(&it, Goes::Again, &Computer::at(APPLIED_AT + 180)));
+    assert_eq!(recorded(&it)[once.len()..], once);
+}
+
+/// A person ended timber while it wrote the end, so the begin stands alone: the
+/// next call, and one with `--again`, says until when the installation is held.
+#[test]
+fn a_run_left_open_says_until_when_it_holds_the_installation() {
+    for goes in [Goes::ByTheRule, Goes::Again] {
+        let it = declared();
+        let store = &it.world.fakes.drive_store;
+        let given = start(&it, &id(90), APPLIED_AT);
+        store.place_apply(&ApplyRecord::Start(given.clone()));
+        let left = begin(&given, &id(91), APPLIED_AT);
+        store.place_apply(&ApplyRecord::Begin(left));
+        let next = went(&it, goes, &Computer::at(APPLIED_AT + 60));
+        let why = nothing(&next);
+        assert!(why.contains(&utc(APPLIED_AT + HOUR)), "{why}");
+        assert_eq!(recorded(&it), Vec::<String>::new());
+    }
+}
+
+/// A bolt's preview runs under a start by the bolt's policy, and goes to the
+/// target that `main`'s policy names. `main`'s own installation takes no start
+/// from a bolt, whether a computer makes it or it was given.
+#[test]
+fn a_bolts_run_goes_to_the_target_that_mains_policy_names() {
+    let bolt = bolt();
+    let (it, fakes) = (&bolt.it, &bolt.it.world.fakes);
+    fakes.drive_store.place_event(StoreEvent {
+        name: "v1.Declared".into(),
+        args: json!({
+            "repository": "acme/app", "branch": "bolt/x", "revision": "b0172a",
+            "installations": [
+                { "component": "lib", "installation": "preview", "channel": "alpha/*" },
+                { "component": "lib", "installation": "cache", "channel": "alpha/x" },
+            ],
+            "channels": [],
+        }),
+        skippable: false,
+    });
+    let runs = |ask: &ApplyAsk, goes: Goes<'_>| {
+        let (seams, history) = (fakes.seams(), it.world.history());
+        run(&seams, &history, ask, goes, None, &Computer::new())
+    };
+    let given = ApplyStart {
+        channel: ChannelName::new("alpha/x"),
+        ..start(it, &id(90), APPLIED_AT)
+    };
+    fakes
+        .drive_store
+        .place_apply(&ApplyRecord::Start(given.clone()));
+    let of_main = ApplyAsk {
+        installation: cache(),
+        ..bolt.ask.clone()
+    };
+    for goes in [Goes::ByTheRule, Goes::Again, Goes::Under(&given.id)] {
+        let refused = runs(&of_main, goes);
+        assert!(stopped_short(&refused, 1).contains("its own preview"));
+    }
+    assert_eq!(recorded(it), Vec::<String>::new());
+    assert!(!ops(&it.target).contains(&TargetOp::Apply));
+
+    converged(&runs(&bolt.ask, Goes::ByTheRule));
+    assert!(ops(&it.target).contains(&TargetOp::Apply));
+    assert_eq!(ops(&bolt.others), [], "the bolt's target was asked");
 }
 
 /// An apply that applies nothing says whether the version is there: a try that

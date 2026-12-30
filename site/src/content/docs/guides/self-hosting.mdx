@@ -1870,7 +1870,7 @@ says why, and its exit says whether the channel's version is there:
 | 0 | the version is there, another run is at work on it, or the channel names none; the line begins with `nothing:` |
 | 1 | the last deploy was refused, or the target runs something else: mend it and ask once more |
 | 3 | the last deploy could not read something and its next try waits, or the target can't be read |
-| 4 | the policy doesn't declare the installation, or a CI job was given no start |
+| 4 | the policy in timber's store doesn't declare the installation or has it follow another channel, or a CI job was given no start |
 
 A deploy that waits, for example, exits 3 and says until when:
 
@@ -1882,6 +1882,10 @@ One deploy of an installation runs at a time, whichever computer runs it. A run
 holds its start for one hour at most: timber then ends the installation's
 programs and records the end as `unreadable`. The time that a computer sleeps
 counts. Where timber itself is ended, those programs end with it.
+
+Where timber can't write how the run ended, it says what is live and tries again
+until the hour is over. Ctrl-C then leaves only the record open. The run holds the
+installation until its hour is over, and each `timber apply` says until when.
 
 A drive with the cloud takes its order from the cloud, so timber waits up to 30
 seconds for the cloud to take the start before it touches anything. A computer

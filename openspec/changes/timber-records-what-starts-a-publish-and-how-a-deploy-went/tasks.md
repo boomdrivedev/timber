@@ -64,3 +64,10 @@ Built once the crate `timber-starts` and the pin of the published set are on
 - [x] 8.14 A run's program that has a limit ends with timber too. Check: `sluice exec main -- moon run command:test-files -- each_program_of_a_run_ends_with_a_timber_that_is_killed`
 - [x] 8.15 In a run the registry's credential helper is started by timber itself, so it ends with timber. Check: `sluice exec main -- moon run command:test-files -- a_credential_helper_of_a_run_is_started_by_timber_itself`
 - [x] 8.16 An end that is found at a second look, on this computer's copy alone, is said to wait for the cloud. Check: `sluice exec main -- moon run core:test-files -- an_end_found_at_a_second_look_is_said_to_wait_for_the_cloud`
+- [x] 8.17 The bolt's `Governed` decides what a run by another branch may reach, and a preview goes to the target that the default branch's policy names. Check: `sluice exec main -- moon run core:test-files -- a_bolts_run_goes_to_the_target_that_mains_policy_names`
+- [x] 8.18 The rule counts an ask that names itself where no start is held. Check: `sluice exec main -- moon run starts:test-files -- an_ask_with_no_start_held`
+- [x] 8.19 `--again` puts the version there where the store holds its report and no start. Check: `sluice exec main -- moon run core:test-files -- an_ask_with_no_start_held_puts_the_version_there_again`
+- [x] 8.20 An end that is tried again says what is live and what Ctrl-C leaves, and the guide says so. Check: `sluice exec main -- moon run command:test-files -- an_end_that_is_tried_again_says_what_is_live_and_what_ctrl_c_leaves`
+- [x] 8.21 A run that was left open says until when it holds the installation. Check: `sluice exec main -- moon run core:test-files -- a_run_left_open_says_until_when_it_holds_the_installation`
+- [x] 8.22 In a CI job an end that the cloud did not take is said not to be recorded. Check: `sluice exec main -- moon run command:test-files -- an_end_that_the_cloud_did_not_take_is_not_recorded_in_a_job`
+- [x] 8.23 The Migration Plan names each part that moves, in its order, and each exit that changes, and the change's specs hold. Check: `sluice exec main -- moon run root:changes`

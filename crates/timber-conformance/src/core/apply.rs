@@ -1333,7 +1333,7 @@ impl Host for Computer {
     fn waits(&self, _: u32) -> bool {
         false
     }
-    fn tries_again(&self, _: u32, _: &SeamError) -> bool {
+    fn tries_again(&self, _: u32, _: Option<&str>, _: &SeamError) -> bool {
         false
     }
     fn begins(&self) {}

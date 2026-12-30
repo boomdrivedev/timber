@@ -304,7 +304,7 @@ fn applied(world: &World) -> SeamResult<Applied> {
     apply(&world.fakes.seams(), &world.history(), &ask())
 }
 
-fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> SeamResult<Applied> {
+pub(crate) fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> SeamResult<Applied> {
     apply(seams, &world.history(), ask)
 }
 
@@ -5898,11 +5898,11 @@ fn names_of_another_repositorys_build_record_show_no_builder() {
 // Requirement: Another branch than the default one applies its own preview alone
 
 /// A bolt, and the version of `lib` that it published in a run of its own.
-struct Bolt {
-    it: Applying,
+pub(crate) struct Bolt {
+    pub(crate) it: Applying,
     /// The target that the bolt's policy names for its preview.
-    others: FakeTarget,
-    ask: ApplyAsk,
+    pub(crate) others: FakeTarget,
+    pub(crate) ask: ApplyAsk,
     head: Revision,
     index: Digest,
 }
@@ -5926,7 +5926,7 @@ fn preview_on(channel: &str, profile: &str, at: &str) -> DeclaredInstallation {
 /// commit after `main`, published 0.3.0 and moved `alpha/x` to it. The bolt's
 /// policy gives `preview` the target, the place and the store of another, and
 /// has `cache` follow `alpha/x`.
-fn bolt() -> Bolt {
+pub(crate) fn bolt() -> Bolt {
     let mut it = applying();
     let others = it.world.fakes.target(&TargetProfile::new("others"));
     let (world, bolt) = (&it.world, Branch::new("bolt/x"));
