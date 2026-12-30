@@ -140,6 +140,14 @@ The rules that bind the design:
   gives the id that the cloud wrote.
 - [A host that can't reach the cloud can't deploy] → It follows from the rule. The
   answer gives the sync's words, so the person sees what to mend.
+- [An unknown event reaches timber as a bare name] → The cloud's list of a store's
+  events, which gives each one's `x-skippable` and from which the least version that
+  knows it is learned, is not carried by the weir that timber pins. So the answer
+  names this timber's own version and says to update, not the least version. An
+  unknown event stops the apply, whatever its schema says, as
+  `each-event-is-critical-unless-its-schema-marks-it-skippable` asks where a flag
+  can't be learned. The core already passes over one that the drive store marks,
+  with its one warning.
 
 ## Migration Plan
 
