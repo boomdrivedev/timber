@@ -112,6 +112,27 @@ impl LastHead<'_> {
         }
     }
 
+    /// The ledger's store is not there, and a new ledger begins in its place:
+    /// the words why it may not where the file does not read.
+    pub fn may_begin(&self) -> Result<(), String> {
+        self.read(false).map(drop)
+    }
+
+    /// The store took the first entry of a new ledger: where the head of an old
+    /// one is still kept, `say` is told that the old one is gone, what follows
+    /// and the way back.
+    pub fn begun(&self, say: &dyn Fn(&str) -> bool) {
+        if let Ok(Some(old)) = self.read(false) {
+            say(&format!(
+                "this computer's old ledger of keys, of {}, is gone, and a new one begins: nothing that was signed before counts in the new one, and each policy that pins the old domain, {}, has to pin the new one. To go back, put the old folder back at {}, in the place of the new one, and move {} away",
+                counted(old.size),
+                old.domain,
+                self.ledger.display(),
+                self.kept.display()
+            ));
+        }
+    }
+
     /// Whether the head kept is at `size`: once [`LastHead::hold`] took a
     /// ledger of that size, whether its own head is the one kept.
     pub fn is_at(&self, size: u64) -> bool {

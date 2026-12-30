@@ -27,7 +27,10 @@
 //! key service's key, which signs no head, it says so in one line. Run again,
 //! it adds that entry where the ledger lacks it.
 //! Where a key is kept beside a ledger that is gone, it asks no key to sign and
-//! makes no second first entry.
+//! makes no second first entry. Once the folder of a ledger that is gone is
+//! away, a run that names `--key` begins a new ledger there, and no other act
+//! does, and it says on standard error that the old one is gone
+//! (timber-refuses-a-hosts-own-ledger-that-does-not-go-on-from-the-last-head-it-read).
 //! It registers none on a host attached to an account, whose ledger is frozen
 //! (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
 //!
@@ -118,6 +121,11 @@ pub fn run(args: &DomainArgs, json: bool, out: &mut dyn Write) -> i32 {
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let ledger = LocalLedger::of_host().and_then(|ledger| {
+        let ledger = if args.key.is_some() {
+            ledger.beginning()
+        } else {
+            ledger
+        };
         signing::not_lost(&ledger)?;
         Ok(ledger)
     });

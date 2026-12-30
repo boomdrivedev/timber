@@ -314,6 +314,61 @@ fn init_where_the_ledger_is_gone_makes_no_second_one() {
     assert!(!store.exists(), "init made a second ledger");
 }
 
+// Requirement: timber init begins a new ledger once the old one's folder is away
+
+/// With the old ledger's folder moved away, `--second-key` alone is refused
+/// and makes nothing, and `--key` makes a new domain, says that the old one is
+/// gone, and says it once.
+#[test]
+fn init_begins_a_new_ledger_once_the_old_ones_folder_is_away_and_says_so_once() {
+    let scratch = TempDir::new().unwrap();
+    let (home, dir) = (
+        scratch.path().join("home"),
+        scratch.path().join("elsewhere"),
+    );
+    fs::create_dir_all(&dir).unwrap();
+    let (one, two) = (
+        made_key(scratch.path(), "one"),
+        made_key(scratch.path(), "two"),
+    );
+    let (one, two) = (one.to_str().unwrap(), two.to_str().unwrap());
+    computers_key(&home);
+    let out = timber(&home, &dir, &["init", "--key", one]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let old = ledger(&home).entries().unwrap();
+    assert_eq!(old.len(), 2);
+    let folder = home.join("data/timber/ledger/host");
+    fs::rename(&folder, scratch.path().join("away")).unwrap();
+
+    let out = timber(&home, &dir, &["init", "--second-key", two]);
+    assert_eq!(out.status.code(), Some(3), "{}", said(&out));
+    assert!(
+        said(&out).contains("entries 1 to 2 are missing"),
+        "{}",
+        said(&out)
+    );
+    assert!(!said(&out).contains("no touch"), "{}", said(&out));
+    assert!(!folder.exists(), "init made a ledger with no --key");
+
+    let gone = "old ledger of keys, of 2 entries, is gone";
+    let out = timber(&home, &dir, &["init", "--key", two]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(error.matches(gone).count(), 1, "{error}");
+    assert!(error.contains(old[0].leaf.as_str()), "{error}");
+    let new = ledger(&home).entries().unwrap();
+    assert_eq!(new.len(), 2);
+    assert_ne!(new[0].leaf, old[0].leaf);
+    let kept = fs::read(home.join("state/timber/ledger/host/last-head.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_slice(&kept).unwrap();
+    assert_eq!(kept["domain"], new[0].leaf.as_str(), "{kept}");
+
+    let out = timber(&home, &dir, &["init", "--key", two]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert!(!said(&out).contains(gone), "{}", said(&out));
+    assert_eq!(ledger(&home).entries().unwrap(), new);
+}
+
 // Requirement: A command opens the ledger alone and waits its turn
 
 #[test]

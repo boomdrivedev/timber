@@ -1448,7 +1448,9 @@ fn a_ledger_of_other_entries_is_refused() {
 }
 
 /// A store that is there and lost every entry is refused, a first entry among
-/// what it takes; with the ledger's folder moved away, a new ledger begins.
+/// what it takes, and so is one whose store alone is gone, for the act that
+/// begins a ledger too. With the ledger's folder moved away, that act alone
+/// begins a new one, and says once that the old one is gone.
 #[test]
 fn an_emptied_ledger_is_refused_and_a_new_one_begins_once_its_folder_is_away() {
     in_kit(|scratch| {
@@ -1465,13 +1467,51 @@ fn an_emptied_ledger_is_refused_and_a_new_one_begins_once_its_folder_is_away() {
             assert!(said.contains("entry 1 is missing"), "{said}");
         }
         let folder = open::backed_up(&at.data);
+        std::fs::remove_dir_all(&store).unwrap();
+        let begins = |at: &Folders| LocalLedger::at(at).beginning();
+        for said in [
+            unreadable(begins(&at).entries()),
+            unreadable(begins(&at).append(None, &first(2))),
+        ] {
+            assert!(said.contains("it is not there"), "{said}");
+            assert!(
+                said.contains(&format!("move {} away", folder.display())),
+                "{said}"
+            );
+            assert!(!store.exists(), "a new ledger began beside the old one");
+        }
         std::fs::rename(&folder, scratch.join("away")).unwrap();
+        let old = std::fs::read(open::last_head(&at.state)).unwrap();
+        refused_at(&at, |ledger| ledger.append(None, &first(2)));
+        // A last head that does not read refuses a new ledger too.
+        std::fs::write(open::last_head(&at.state), "{}").unwrap();
+        let said = unreadable(begins(&at).append(None, &first(2)));
+        assert!(said.contains("does not read"), "{said}");
+        std::fs::write(open::last_head(&at.state), &old).unwrap();
+        assert!(!folder.exists());
+
         let (ledger, told) = telling(&at);
+        let ledger = ledger.beginning();
         assert_eq!(ledger.entries().unwrap(), []);
+        assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
         let new = ledger.append(None, &first(2)).unwrap();
         drop(ledger);
-        assert_eq!(LocalLedger::at(&at).entries().unwrap(), [new]);
-        assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+        let (again, also) = telling(&at);
+        assert_eq!(again.beginning().entries().unwrap(), [new]);
+        assert_eq!(*also.lock().unwrap(), Vec::<String>::new());
+        let old: Value = serde_json::from_slice(&old).unwrap();
+        let told = told.lock().unwrap();
+        assert_eq!(told.len(), 1, "{told:?}");
+        for words in [
+            "old ledger of keys, of 1 entry, is gone",
+            "nothing that was signed before counts",
+            old["domain"].as_str().unwrap(),
+            "has to pin the new one",
+            &format!("put the old folder back at {}", folder.display()),
+            &format!("move {} away", open::last_head(&at.state).display()),
+        ] {
+            assert!(told[0].contains(words), "{told:?}");
+        }
     });
 }
 

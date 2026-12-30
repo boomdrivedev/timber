@@ -909,8 +909,11 @@ goes: a check that asks the ledger for a key can't be read, and nothing moves.
   have no ledger, move `last-head.json` away instead.
 
 If the ledger is gone, `timber init --key` makes no second one: it says which folder
-to put back. To begin anew, move that folder away first; nothing you signed
-before counts in a new ledger. A
+to put back. To begin anew, move that folder away first. `timber init --key`
+then begins a new ledger, and tells you once how many entries the old one had.
+Nothing you signed before counts in the new one, so each policy that pins the
+old domain has to pin the new one. To go back, put the old folder back in the
+place of the new one and move `last-head.json` away. A
 ledger that an earlier timber made in `~/.local/state/timber/stores/` is
 moved there, whole, the first time that timber reads it. The copy of an
 account's ledger, which the cloud can give back, lies in
