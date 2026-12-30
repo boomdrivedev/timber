@@ -2,13 +2,53 @@
 
 ## ADDED Requirements
 
+### Requirement: A reader can name one signer in place of a policy file
+
+`timber verify --proof` SHALL take `--signer` in place of `--policy-file`, never
+both: a workflow's identity with its branch, as the certificate has it, or a file
+with a P-256 public key in PEM or an SSH public key. It SHALL check as under a
+policy that lists that signer alone for build records and moves and asks for a
+build record by it. A key given so SHALL vouch for no landing
+(`what-a-proofs-reader-says-for-itself@862979a190e2`).
+
+#### Scenario: A workflow
+
+- **WHEN** the reader gives the identity of the workflow on `main` that signed the build record and the last move
+- **THEN** the last move counts, and the exit is 0
+
+#### Scenario: A key's file
+
+- **WHEN** the reader gives the file of the key that signed them
+- **THEN** `landing` is the one thing not checked, and the exit is 1
+
+#### Scenario: Another signer
+
+- **WHEN** the reader gives the file of a key that signed neither
+- **THEN** the last move is refused, and the exit is 1
+
+#### Scenario: A file that holds no key
+
+- **WHEN** the file given holds no public key
+- **THEN** it is unreadable, named by the path that the reader gave
+
+### Requirement: With nobody to trust nothing is checked
+
+With neither a policy file nor a signer, the command SHALL check nothing, SHALL
+tell who signed each kind of record by what the records themselves name, SHALL say
+that nothing of it was checked, and SHALL exit 2. It SHALL name no default.
+
+#### Scenario: Neither given
+
+- **WHEN** a reader gives a proof whose build record and move a workflow signed, and neither `--policy-file` nor `--signer`
+- **THEN** the words name that workflow's identity and both ways to say whom to trust, no answer is printed, and the exit is 2
+
 ### Requirement: The reader's own files are held to the proof
 
 The reader MAY give any number of files. For each, the check SHALL compare the
 SHA-256 of its bytes with the one that the proof gives for the version's file of
 the same name. It SHALL answer each file apart, as one that matches or as
-refused, and the exit SHALL be 0 only where each file matches, the last move
-counts and nothing is not checked.
+refused, and the exit SHALL be 0 only where each file matches and the last move
+counts.
 
 #### Scenario: A download that is the version's
 
@@ -54,9 +94,9 @@ another file of the version, it SHALL name that file.
 
 ### Requirement: A file that is not there is told apart from a wrong one
 
-A given file, a proof or a policy file that is not there SHALL be answered
-absent, and one that cannot be read, unreadable, each naming the file by the
-path that the reader gave. Neither SHALL be told as refused.
+A given file, a proof, a policy file or a key's file that is not there SHALL be
+answered absent, and one that cannot be read, unreadable, each naming the file by
+the path that the reader gave. Neither SHALL be told as refused.
 
 #### Scenario: A proof that was not downloaded
 
@@ -70,14 +110,35 @@ path that the reader gave. Neither SHALL be told as refused.
 
 ### Requirement: The guide shows the whole check of a download
 
-The guide SHALL show how a person checks a program from a release with a
-released timber: what to download, a policy file to copy that names the
-project's workflow, the command, and the answer of a right file and of a changed
-one. It SHALL say where the reader takes the policy from, what the check cannot
-show, and that a public release makes the version's signed records and the names
-of their signers public.
+The guide SHALL show how a person checks a program from a release with a released
+timber: what to download, the whole command to copy, and the answer of a right
+file and of a changed one. It SHALL say where the reader learns the signer from,
+what the check cannot show, and what `proof = true` makes public: who signed, the
+checks and how they ended, the channels, the times and the commits. It SHALL say
+that a copy can't be called back.
 
 #### Scenario: A reader with a new computer
 
 - **WHEN** a person who has timber's program alone follows the guide's part on a download
 - **THEN** each file that they need is in the release or written out in the guide, and no step signs in anywhere
+
+## MODIFIED Requirements
+
+### Requirement: A proof is checked with what the reader gives alone
+
+The check SHALL take the proof and the reader's own anchors: a policy file or one
+signer, the channel, the repository's address, the component, the governed branch,
+the files that they have and the moment. It SHALL read each root file that the
+policy names from the policy file's own folder, and nothing else: no store,
+checkout, bindings file or service
+(`a-bundle-is-verified-under-a-given-root-with-no-service@e2b1e1c9e6aa`).
+
+#### Scenario: A host with nothing of timber's
+
+- **WHEN** a proof is checked on a host with no bindings file, no checkout and no network
+- **THEN** it is answered as on the host that deploys
+
+#### Scenario: A policy in the proof's words
+
+- **WHEN** the policy file given lists no key that signed the version's build records
+- **THEN** the last move is refused, whoever the publisher's own policy lists

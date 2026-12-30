@@ -4,24 +4,18 @@
 
 The core gathers a version's proof before each apply
 (`crates/timber-core/src/proof.rs`) and hands it to the target on the
-`Verified` version. The adapter already stops an apply whose proof cannot be
-read, before it runs its code
-(`crates/timber-command/src/profiles/target/adapter/proof.rs`). The
-`github_release` code uploads its assets by digest and passes over the ones that
-the release holds. So the file exists where the release is made. Three things
-are missing: the upload, moves that do not depend on what ran before, and a
-check that takes the downloaded file.
-
-The proof's form is the corrected one, with `manifests`, by which `timber verify`
-gives each file's own SHA-256 (`Checked::files`). The names below are of that
-form.
+`Verified` version. The adapter stops an apply whose proof cannot be read before
+it runs its code (`crates/timber-command/src/profiles/target/adapter/proof.rs`).
+The `github_release` code uploads its assets by digest and passes over the ones
+that the release holds. So the file exists where the release is made.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
 - One form of the proof, one reader of it, and no second writer.
-- The same bytes for the same move, whoever applies it.
+- The same bytes for the same move and the same records, whoever applies it.
+- The release's proof ends with the channel's last move, or the apply says so.
 
 **Non-Goals:**
 
@@ -30,122 +24,141 @@ form.
 
 ## Decisions
 
-### 1. One file for the release, `timber-proof.json`
+### 1. `proof = true`, one file, `timber-proof.json`
 
-A version's index names all of its files, so one proof covers every program of
-the release. The name says whose form it is and cannot meet an output's by
-chance; a table that names it in `files` is refused.
+`proof` is a boolean of the table, false where it isn't given, read at the
+landed head as `draft` is. A version's index names all of its files, so one
+proof covers every program of the release. A table with `proof = true` and no
+`files` gets the proof too. A table that names `timber-proof.json` in `files` is
+refused, whatever `proof` says.
 
 - Not taken: a proof beside each file. Each would hold the same index and moves.
 - Not taken: `proof.json`, the name in `TIMBER_PROOF`'s folder. Other tools of a
   project can well have a file of that name.
-- Not taken: a checksum file of the proof. The proof's records are signed, and a
-  checksum beside it adds nothing.
-- Not taken: a setting that turns it on. A release whose files lie there without
-  their records is the fault that the change ends.
+- Not taken: a checksum file of the proof. Its records are signed.
 
-### 2. The release's proof holds the channel's whole chain
+### 2. The release's proof holds every move of the channel
 
-The proof that an apply hands over begins at the version that runs. For a
-release that start is wrong in two ways. The first apply and a second one would
-write different bytes, so the second would upload again. And `timber verify`
-refuses a proof of one move that names a move before it, which is what an apply
-over the same version gives. A reader of a release has also last taken any
-version at all, and `--from` needs that move in the file.
+The proof that an apply hands over begins at the version that runs, so a first
+apply and a second one would write different bytes. A reader of a release has
+last taken any version at all, and `--from` needs that move in the file.
 
 So the core puts the judged chain, which it holds already, on `Verified` beside
-the proof, as `moves`, and the `github_release` code writes
-`Proof::new(indexes, manifests, claims, moves)` with the carried proof's other
-members. `TIMBER_PROOF` stays as it is.
+the proof, as `moves`, and the code writes the carried proof with these moves in
+place of its own. They begin at the first move under the repository's present
+address, as every proof does, since a reader refuses a move of an earlier one.
+`TIMBER_PROOF` stays as it is.
 
 - Not taken: the whole chain for every target. It changes what a deploy tool is
   told of the version that runs.
-- Not taken: the last two moves. A reader who skipped a version would be refused
-  with `--from`.
 
-The file's size grows by one move for each version. A move is an envelope with
-its certificate, about 10 KB as an estimate, so 100 moves make about 1 MB.
-
-The bytes are `canonical` JSON, as `TIMBER_PROOF`'s are. A record that was added
-beside the version since gives other bytes, and the apply replaces the asset, as
-it replaces any of its assets with other bytes.
+The file grows by one move for each version, an envelope with its certificate.
+The bytes are `canonical` JSON, as `TIMBER_PROOF`'s are.
 
 ### 3. The order of the upload
 
 The proof goes in the same `gh release upload --clobber` as the files, while the
 release is a draft. So the latest release never lacks it, and an apply that
-stopped finds what the draft lacks by digest and state and goes on. No step is
-new, and no run is added to the definition: a host's own `[adapters.github_release]`
-works unchanged.
+stopped finds what the draft lacks and goes on.
 
-### 4. `--file`, compared by name and by bytes
+### 4. A version that runs already
+
+Where `current` answers the head, the core asks no apply. A release whose table
+turned `proof = true` on, or whose channel moved and came back with no apply
+between, would then keep no proof or an old one in silence, which the rule on the
+release forbids. So the seam gets two methods, each with a default:
+
+- `keeps_moves(installation)`: whether the target keeps the version's moves
+  beside what it runs. No, by default.
+- `keep_moves(installation, version, given)`: these moves brought up to date. It
+  puts no version live.
+
+The core gathers the proof for a version that runs already only where the target
+says yes. `github_release` says yes for `proof = true`, reads the release, and
+uploads the one file where it lacks these bytes. It writes no text, title or
+mark. Where that fails, its answer stands in the report's place: the apply ends
+as unread, signs no report, and tells no tool that a deploy failed, since none
+started.
+
+- Not taken: `current` unread where the release lacks its proof. The version runs,
+  and an immutable release would be applied again without end.
+- Not taken: the whole apply again. It would write the text of an Action's draft
+  over a person's edits at each landing.
+
+### 5. An immutable release
+
+`gh release view --json isImmutable` says it. The code then uploads no proof,
+goes on, and gives one line, which `timber apply` prints under what runs and
+holds as `note` in its JSON: the release's proof ends before the channel's last
+move or lacks a newer record, or it has none. The words name both reasons for
+old bytes, since the code compares digests and downloads nothing. A file of the
+table that the release lacks is uploaded as before, and GitHub's refusal is the
+answer. A way back still marks an immutable release latest, which GitHub allows.
+
+The code answers the line from its apply, and the adapter adds it to the report
+of the same version that follows.
+
+### 6. An Action's release that a person published
+
+With `draft = true`, a release that is no draft any more gets no file but the
+proof, and no title or text. `v<major>` is set as before.
+
+### 7. `--file`, compared by name and by bytes
 
 `timber verify --proof` takes `--file <path>` any number of times. The command
 reads each file and computes its SHA-256; `timber-verify` compares names and
 digests, with no file read there
 (`timbers-verify-crate-takes-no-git-sqlite-runtime-network-or-cloud-sdk`), and
-answers in `Checked::given`. A file is looked up by its own name, the last part
-of the path. The bytes alone would pass one system's program under another's
-name, which the installer then takes for what the name says.
+answers in `Checked::given`. A file is looked up by the last part of its path.
+The bytes alone would pass one system's program under another's name.
 
 A file's answer is `matches` or `refused`, and never `counts`: that word is for
-records and moves, and a file can match a proof that does not count. `holds` and
-the exit take both.
+records and moves. `holds` and the exit take both. So where `--file` is given,
+`last.answer` can be `counts` and the exit 1, and a program reads `holds`.
 
-- Not taken: file names after the command with no flag. `verify` takes a version
-  there.
 - Not taken: every file of the folder. A download of one program would then need
   a word for each file that is not there.
 
-### 5. The reader gives the policy, and the guide gives it to copy
+### 8. `--signer`
 
-The rule asks for a root that is given
-(`a-bundle-is-verified-under-a-given-root-with-no-service@e2b1e1c9e6aa`). So
-`--policy-file` stays required. A policy among the release's assets would be
-given by whoever gave the program. A project's README or site gives the few
-lines, a place that a changed release does not change:
+`--signer` takes a workflow's identity, `https://…@refs/heads/…`, as the
+certificate has it, or the path of a public key's file: a P-256 key in PEM, or an
+SSH key in one line, as a `.pub` file holds it. The command makes of it the
+policy that lists this one signer for build records and moves, and asks for a
+build record by it. It goes through the policy's one reader, so nothing is judged
+apart. A key given so vouches for no landing. Results of checks are not asked for;
+who wants them writes a policy file.
 
-```toml
-[[component]]
-name = "shop"
-outputs = ["shop-x86_64-linux.tar.gz"]
-paths = ["**"]
-prefix = "v"
+With neither a policy file nor a signer, the command reads the proof, checks
+nothing, tells on standard error who signed each kind of record as the records
+name it, and exits 2, as for any argument that is lacking.
 
-[signers.publish]
-workflow = "https://github.com/acme/shop/.github/workflows/timber.yml@refs/heads/main"
-kinds = ["provenance", "promotion"]
+- Not taken: a trust of `.github/workflows/timber.yml` of the named repository.
+  timber would then choose whom the reader trusts.
 
-[acceptance]
-require = [{ kind = "provenance", signers = ["publish"] }]
-```
+### 9. The published cases
 
-- Not taken: a trust of `.github/workflows/timber.yml` of the named repository
-  where no policy is given. timber would then choose whom the reader trusts.
-
-### 6. The claim that lists a release's assets
-
-`a-github-release-is-made-only-for-its-versions-tag@f4c9879ba44a` breaks on an
-asset of any other name. Its proposed version adds `timber-proof.json`, and says
-the same in the decision on the target. Nothing in this change's code is right
-before a person accepts them, so task 1.1 asks for that first.
+The cases of a proof get the release's: its file after a way back, each form of
+`--signer`, and downloaded files, right and changed. The separate reader in
+`crates/timber-verify/tests/verify/proofs/mod.rs`, made from the guide's words,
+reads each. A test of the target hands it the records of the kept case, and holds
+the asset that it uploads to the case's bytes. So that reader judges the very
+file that a release carries.
 
 ## Risks / Trade-offs
 
-- [The records of a private registry become public with a public release, and a
-  taken copy cannot be called back] → The guide says so where it shows the
-  release, and the commit that adds the asset says it for the version's notes.
-- [A version by a computer's key, or a move by a person, gives `not checked`] →
-  The answer names the reason, each file is told apart, and the guide says which
-  projects get a yes.
-- [A repository with immutable releases takes no asset once a release is
-  published, so an apply after a new record fails in GitHub's words] → The
-  release stays as it was, with the proof that it was published with.
-- [Main's specs of the proof change before this is built] → The deltas here add
-  requirements to `proof-verification` and change none of it, so they apply to
-  either text.
+- [A copy of the proof can't be called back] → It is off by default, the guide
+  lists what it makes public, and says that `timber verify --proof` shows all of
+  it beforehand.
+- [An immutable release keeps the file that it was published with, so a reader
+  who took a later move is refused after a way back] → The apply says so, and the
+  guide does.
+- [A host's own definition of `github_release` lacks the setting] → It is refused
+  naming `proof`, as for any setting that the code reads.
+- [Each apply of a release with `proof = true` reads the version's records, though
+  nothing changed] → Only such tables pay it.
 
 ## Migration Plan
 
-Nothing is moved. The release of the version that a channel holds takes the
-proof at its next apply. Releases of earlier versions stay without one.
+Nothing is moved. A release takes the proof at the next apply after its table
+says `proof = true`. Releases of versions that a channel left stay without one.
