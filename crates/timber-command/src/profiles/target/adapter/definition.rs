@@ -67,12 +67,19 @@ use super::code::{self, Declared, Role, CODES};
 use super::making::{self, Making};
 use super::packages::Installer;
 
+/// The placeholder of the channel that the installation follows, a branch's own
+/// where it follows a pattern, so that each branch gets an address of its own
+/// (each-bolt-moves-an-alpha-channel-of-its-own). A definition's own setting of
+/// the name wins over it.
+pub const CHANNEL: &str = "channel";
+
 /// What timber gives every run, beside the settings: the installation's
-/// component, its name, an empty folder of the operation's own, and the
-/// checkout's repository, `<owner>/<name>`, its owner and its name.
-pub const GIVEN: [&str; 6] = [
+/// component, its name, its channel, an empty folder of the operation's own,
+/// and the checkout's repository, `<owner>/<name>`, its owner and its name.
+pub const GIVEN: [&str; 7] = [
     "component",
     "installation",
+    CHANNEL,
     "scratch",
     "repository",
     "repository_owner",
@@ -516,7 +523,7 @@ impl Reader<'_> {
                     ))
                 })?,
             };
-            let given = GIVEN.contains(&name.as_str())
+            let given = (GIVEN.contains(&name.as_str()) && name != CHANNEL)
                 || VERSION.contains(&name.as_str())
                 || name == ASKING;
             // A boolean and a list fill no placeholder, so either may bear

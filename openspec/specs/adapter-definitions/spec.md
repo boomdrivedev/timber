@@ -112,6 +112,19 @@ placeholder SHALL make the definition unreadable naming it.
 - **WHEN** a definition's apply names `["tool", "--version", "{{version}}"]`, and the version `1.2.0` is applied
 - **THEN** `tool` is given `--version` and `1.2.0`
 
+### Requirement: A run is named the installation's channel
+
+`{{channel}}` SHALL be the channel that the installation follows, a branch's own
+where it follows a pattern, in a run, `env` and `folder`, and in a string setting
+of the installation's table. Each run SHALL see it as `TIMBER_CHANNEL`. A
+definition's own setting named `channel` SHALL win over the placeholder
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: An address for each bolt
+
+- **WHEN** `preview` follows `alpha/*` with `path = "previews/{{channel}}"`, and is applied for `bolt/x`
+- **THEN** `{{path}}` fills to `previews/alpha/x`, and each run sees `TIMBER_CHANNEL=alpha/x`
+
 ### Requirement: An apply's placeholders name the verified version
 
 In an apply, `{{index}}` SHALL be the verified index's digest,

@@ -47,7 +47,7 @@ use timber_seams::{
     Source, Verified,
 };
 
-use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING};
+use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL};
 use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
 use crate::credentials::file::{self, File};
@@ -241,6 +241,9 @@ impl Operation<'_> {
             installation.channel.component_name().to_string(),
         );
         values.insert("installation".into(), installation.name.to_string());
+        values
+            .entry(CHANNEL.into())
+            .or_insert_with(|| installation.channel.name.to_string());
         values.insert(
             "scratch".into(),
             self.scratch().to_string_lossy().into_owned(),
@@ -305,7 +308,8 @@ impl Operation<'_> {
     }
 
     /// The variables of the host's a run does not see, each credential's
-    /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, and, for an
+    /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, the
+    /// installation's channel in `TIMBER_CHANNEL`, and, for an
     /// apply of `applying`, the version's in `TIMBER_*`.
     pub(super) fn environment(
         &self,
@@ -332,6 +336,8 @@ impl Operation<'_> {
         for (variable, held) in &self.credentials {
             set.push((variable.clone(), held.as_os_str().to_os_string()));
         }
+        let channel = self.runs.installation.channel.name.as_str();
+        set.push((format!("{TIMBER}CHANNEL"), channel.into()));
         if let Some(applying) = applying {
             for (variable, placeholder) in [
                 ("INDEX", "index"),
@@ -659,6 +665,39 @@ mod tests {
             call.var("CLOUDFLARE_ACCOUNT_ID"),
             Some(OsStr::new("the host's account"))
         );
+    }
+
+    // Requirement: Placeholders name the settings and what timber gives
+
+    /// The channel stands in a run, in a setting of the installation's table and
+    /// in each run's `TIMBER_CHANNEL`, so a preview's address can hold it.
+    #[test]
+    fn a_run_is_named_the_channel_that_the_installation_follows() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "apply = [[\"tool\", \"{{channel}}\", \"{{address}}\"]]\n[settings]\naddress = {}\n",
+        );
+        let settings = json!({ "address": "previews/{{channel}}" });
+        operating(&definition, settings, &Given::none(), |runs| {
+            let operation = runs.begin().unwrap();
+            operation.run(&definition.apply, None).unwrap();
+        });
+        let call = tool.calls().remove(0);
+        assert_eq!(call.args_text(), ["stable", "previews/stable"]);
+        assert_eq!(call.var("TIMBER_CHANNEL"), Some(OsStr::new("stable")));
+    }
+
+    /// A definition that has a setting named `channel` of its own keeps it.
+    #[test]
+    fn a_definitions_own_channel_setting_wins_over_the_placeholder() {
+        let tool = StandIn::quiet("tool");
+        let definition = read("apply = [[\"tool\", \"{{channel}}\"]]\n[settings]\nchannel = {}\n");
+        let settings = json!({ "channel": "releases" });
+        operating(&definition, settings, &Given::none(), |runs| {
+            let operation = runs.begin().unwrap();
+            operation.run(&definition.apply, None).unwrap();
+        });
+        assert_eq!(tool.calls().remove(0).args_text(), ["releases"]);
     }
 
     // Requirement: The definition says how its credentials are handed
