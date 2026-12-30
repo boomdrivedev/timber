@@ -58,6 +58,13 @@ mod tests {
                         default: Some(Typed::Boolean(false)),
                     }
                 ),
+                (
+                    "proof".to_string(),
+                    Setting {
+                        kind: Kind::Boolean,
+                        default: Some(Typed::Boolean(false)),
+                    }
+                ),
             ])
         );
         assert_eq!(definition.credentials, Some(Handed::Value));

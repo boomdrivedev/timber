@@ -55,6 +55,16 @@ pub(crate) fn gathered(
     Ok(Proof::new(indexes, manifests, claims, moves))
 }
 
+/// Every move of `chain` that a proof may hold, whatever runs, for a target
+/// that keeps them beside what it runs.
+pub(crate) fn every_move(channel: &ChannelId, chain: &[Envelope]) -> SeamResult<Vec<Envelope>> {
+    let nothing = Since {
+        runs: None,
+        taken: Ok(None),
+    };
+    moves(channel, chain, nothing)
+}
+
 /// The manifest of each artifact that `meta` names, as `store` holds it, by
 /// its digest: it names the artifact's bytes by their own SHA-256.
 fn manifests(store: &dyn Store, meta: &IndexMeta) -> SeamResult<BTreeMap<Digest, Bytes>> {
@@ -251,6 +261,7 @@ mod tests {
         for since in [NOTHING, running(&runs)] {
             assert_eq!(moves(&stable(), &chain, since).unwrap(), chain[2..]);
         }
+        assert_eq!(every_move(&stable(), &chain).unwrap(), chain[2..]);
         // Up to the last move before the rename, they are the earlier one's.
         let before = &chain[..2];
         assert_eq!(moves(&stable(), before, NOTHING).unwrap(), *before);

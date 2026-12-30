@@ -858,6 +858,7 @@ const CODED: &str = "code = \"github_release\"\n\
                      credentials = \"value\"\ncredential = \"TOOL_TOKEN\"\n\
                      [settings]\nfiles = { type = \"outputs\" }\n\
                      draft = { type = \"boolean\", default = false }\n\
+                     proof = { type = \"boolean\", default = false }\n\
                      [runs]\n\
                      tag = [\"tool\", \"tag\", \"repos/{{repository}}/git/ref/tags/{{ref}}\"]\n\
                      tag_object = [\"tool\", \"tag_object\", \"{{object}}\"]\n\
@@ -1020,7 +1021,7 @@ impl Code for Own {
         })
     }
 
-    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<()> {
+    fn apply(&self, handed: &Handed<'_>, applied: &Applied<'_>) -> SeamResult<Option<String>> {
         let notes = std::fs::read_to_string(handed.roles.notes().unwrap()).unwrap();
         self.seen.borrow_mut().push(format!(
             "apply of {} at {}, notes {notes:?}",
@@ -1041,7 +1042,7 @@ impl Code for Own {
         handed
             .roles
             .run("upload", &[("lacking", Fill::Each(files))])
-            .map(drop)
+            .map(|_| None)
     }
 }
 

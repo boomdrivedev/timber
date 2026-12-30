@@ -7,6 +7,6 @@ timber verify --proof /srv/proof.json --policy-file /srv/policy.toml --policy ch
 error: the following required arguments were not provided:
   --repository <ADDRESS>
 
-Usage: timber verify --proof <FILE> --policy-file <FILE> --repository <ADDRESS> --component <COMPONENT> --policy <POLICY> [VERSION]
+Usage: timber verify --proof <FILE> --repository <ADDRESS> --component <COMPONENT> --policy-file <FILE> --policy <POLICY> [VERSION]
 
 For more information, try '--help'.

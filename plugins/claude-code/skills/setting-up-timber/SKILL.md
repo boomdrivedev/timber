@@ -214,8 +214,13 @@ files = ["api-x86_64-linux.tar.gz"]
 `[integrations.<name>.releases.<component>]` is the installation `<name>` of
 `<component>`, and `<component>` is `repository` where none is declared. It
 holds the keys of an installation but `target`, and beside them the settings
-of the release: for GitHub, `files`, the outputs that it carries, `draft` and
-`credential`. GitHub Actions runs it with the job's own token,
+of the release: for GitHub, `files`, the outputs that it carries, `draft`,
+`proof` and `credential`. `proof = true` puts `timber-proof.json` on the release,
+by which anybody can check a download with `timber verify --proof`. It is off
+where it is not written, and everybody can then read who signed, the checks and
+how they ended, the channel's moves with their times, and the commits. A key of
+AWS KMS is named by its ARN, which holds the AWS account's number. No
+installation and no credential is named. A copy can't be called back, so ask the person before you write it. GitHub Actions runs it with the job's own token,
 `TIMBER_GITHUB_TOKEN`, so it names no `runs` and no `credential`; one that a
 host runs, by `runs = { kind = "<kind>" }`, names its `credential`.
 `[integrations.<name>]` itself is optional: `on = false` turns the tool off
