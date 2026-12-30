@@ -86,10 +86,10 @@ from which git fetches. No command, request or policy SHALL give it
 
 Where git's settings, `insteadOf`, `pushInsteadOf`, `pushurl` or a second `url`
 among them, send a fetch or a push of the remote to another repository than its
-address names, the address SHALL be unreadable, with both addresses and the
-setting in the words and no user or password. No claim SHALL be signed or
-counted then. The settings SHALL be those that git itself lists. Another way to
-the same repository is no difference. Sluice compares the two in the same way.
+address names, the address SHALL be unreadable, naming both addresses and the
+setting, and no user or password. No claim SHALL be signed or counted then. The
+settings SHALL be those that git lists. Another way to the same repository is no
+difference (`a-repository-is-signed-for-only-where-git-goes-to-it@e981387a90a1`).
 
 #### Scenario: A mirror in the address's place
 

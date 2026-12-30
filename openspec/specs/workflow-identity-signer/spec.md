@@ -192,7 +192,8 @@ verify SHALL count a signature with no log entry only under a root that names no
 log and no certificate log, where a timestamp authority that the root names
 signed the time of that very signature, its certificate chains to an authority
 that the root names and was valid then, and the signature verifies over the
-envelope's pre-authentication encoding.
+envelope's pre-authentication encoding
+(`a-workflows-signature-with-no-log-entry-counts-by-its-instances-timestamp@9446ac4b6155`).
 
 #### Scenario: No time, or another's
 

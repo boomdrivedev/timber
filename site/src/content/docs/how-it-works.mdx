@@ -288,8 +288,10 @@ root, as its file holds it; and the moment of the check, in RFC 3339. It
 answers the JSON that `timber verify --export --json` prints for the
 same documents and root, and tells a signer whose listing has expired by
 that moment. The module reads no file and calls no service. It verifies
-a workflow identity under Sigstore's public-good instance alone, so a
-trusted root whose `[sigstore]` names files cannot be read there.
+a workflow identity under the Sigstore roots that the binary carries: the
+public-good instance's, and GitHub's own for a signature with no log entry, as
+a private repository's workflow makes one. A trusted root whose `[sigstore]`
+names files cannot be read there.
 
 ```js
 import { initSync, verify } from "./timber_verify.js";

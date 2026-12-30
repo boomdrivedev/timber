@@ -71,13 +71,15 @@ that is not an RFC 3339 moment SHALL be answered unreadable, naming
 - **WHEN** `at` is `yesterday`
 - **THEN** the module answers unreadable, naming `at`, and checks nothing
 
-### Requirement: The module verifies under the public-good Sigstore instance alone
+### Requirement: The module verifies under the Sigstore roots that the binary carries
 
 Where the trusted root's `[sigstore]` names the files of a Sigstore
 instance, the module SHALL answer unreadable, naming `[sigstore]` and
 saying that it reads no file. A trusted root with no `[sigstore]` SHALL
-verify a workflow identity's bundle under Sigstore's public-good
-instance, as the binary does.
+verify a workflow identity's bundle under the Sigstore roots that the
+binary carries, as the binary does: the public-good instance's, and
+GitHub's own for a signature with no log entry
+(`timbers-webassembly-verify-speaks-json-text-to-a-javascript-host@96fcb7253e9b`).
 
 #### Scenario: A workflow identity's promotion
 
