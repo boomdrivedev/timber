@@ -1058,17 +1058,17 @@ impl<'a> Setup<'a> {
         }
     }
 
-    /// That the sign-in made for `of` was put where `runs` says, or in
-    /// `not` why it was not.
+    /// That the sign-in made for `of` was put where `runs` says, or `not`,
+    /// why it was not.
     pub(super) fn put_sign_in(
         &self,
         of: &str,
         address: &str,
         runs: &Runs,
-        put: Result<(), &SeamError>,
+        not: Option<&SeamError>,
     ) {
         let kept = Where::of(runs);
-        if let Err(not) = put {
+        if let Some(not) = not {
             return self.sign_in_left(of, address, kept, &not.to_string());
         }
         let places = self.making.places.borrow();

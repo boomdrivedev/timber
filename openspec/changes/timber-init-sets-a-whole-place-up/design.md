@@ -252,16 +252,32 @@ program. An installation that shares a place shares what was made for it.
 ```console
 $ timber init
 site/live lacks:
-  the vault acme-site-live, in 1Password at acme.1password.com
+  the vault acme-site-live, in 1Password, account acme.1password.com
   CLOUDFLARE_KEY, a key of Cloudflare's: Workers Scripts Write, on one account
   a sign-in for this computer, which reads that vault alone
 make them? [y/N] y
 your browser opens Cloudflare: allow it there
-made the vault acme-site-live, in 1Password at acme.1password.com
-made CLOUDFLARE_KEY for site/live, in Cloudflare's account Acme
-made a sign-in for this computer to acme-site-live
 site/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store
+made the vault acme-site-live for site/live, in 1Password, account acme.1password.com
+made CLOUDFLARE_KEY for site/live, in Cloudflare, account Acme
+made a sign-in for this computer to acme-site-live for site/live, in 1Password, account acme.1password.com
 ```
+
+- **The account that a person picked** is kept in the state folder, by the
+  policy's address, in `making/accounts.json`, with no secret. So a second run
+  opens the place in the same account and asks nothing. A run that cannot read
+  the place there reads the policy's address.
+- **A sign-in** is made at its installation's turn, after the keys, since it is
+  put where that deploy runs. One that waited could be lost with the run.
+- **With no person there**, a place that a definition can make and that cannot be
+  read has each of its keys and its sign-in named missing. SecretSpec's words
+  stay, with one more sentence: `timber init` makes the place at a terminal.
+- **In the JSON**, `made` holds each thing made, `needs` beside each
+  installation's `missing` what an ask would say, and `warnings` each line that
+  counts for no exit code.
+- **A pasted key whose `try` cannot run**, since no program for it can be had, is
+  stored, and the setup says that it was not tried. A computer without npm would
+  otherwise take no key at all.
 
 ### 4. What a person's no leads to
 
@@ -278,7 +294,8 @@ Before `open`, timber writes a record in its state folder: the adapter, the
 variable, the session's name, `timber-init`, and whether `open` ended, with
 no secret. It removes the record once `close` ends well. The record is locked
 while its run lives, so a second `timber init` waits for it and never closes a
-session in use.
+session in use. One lock covers the sessions of every provider. A setup closes
+what an earlier one left before anything else, with no terminal too.
 
 `cf auth delete` fails for a profile that does not exist. So where the record
 says that `open` never ended, the next run runs `close` and drops the
@@ -333,8 +350,9 @@ line and no exit code. It stays unreadable where an installation runs there.
 - [`op vault list` shows only the vaults that the person may see] → a vault of
   another's with the same name can stand beside timber's. Each then has its own
   id, and the setup reads the mark by id.
-- [npm fetches `cf` at one version, and the packages below it by range] → the
-  runs start in an empty folder, with install scripts off. The version is moved
+- [npm fetches `cf` at one version, and the packages below it by range] → `npm
+  install --ignore-scripts` puts it in a folder of the run's own, and its runs
+  start in another, which is empty. The version is moved
   only with the hand-run test.
 - [Cloudflare's page or command changes] → the making fails, and the setup asks
   for the key as it does today.

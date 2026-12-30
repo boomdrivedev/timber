@@ -655,7 +655,7 @@ impl<'a> Setup<'a> {
         };
         let put = put();
         if made_now.is_some() {
-            self.put_sign_in(&of, at.address, &runs, put.as_ref().map(|()| ()));
+            self.put_sign_in(&of, at.address, &runs, put.as_ref().err());
         }
         put?;
         if kept {

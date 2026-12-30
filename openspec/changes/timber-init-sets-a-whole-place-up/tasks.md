@@ -34,8 +34,8 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 - [x] 3.1 `profiles/target/adapter/onepassword.toml` as `design.md` has it, bound as timber's own. Its test holds each run's arguments, the one right of the sign-in, and the variables that it drops and sets. Check: `T --lib profiles::target::adapter::onepassword::tests::`
 - [x] 3.2 `cloudflare_workers.toml`: `programs` and `keys.CLOUDFLARE_API_TOKEN` as `design.md` has them. Its test holds the page's address, the one permission and the one account in the policy's JSON, the three scopes, and timber's profile in each run that uses the session. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::key_`
 - [x] 3.3 With `CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN` and `WRANGLER_AUTH_URL` set in the shell, over a stand-in that prints what it sees: one test each that the runs of `session`, of `accounts` and of `create` see none of them, and one that `try` sees the new key alone. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::shell_`
-- [ ] 3.4 A test and a moon task `setup-onepassword`, tagged `check-setup-onepassword`: a vault, its mark and a service account made, read back and the vault deleted, in the account that `TIMBER_TOOLS_SETUP_ONEPASSWORD` names. Written and left unrun: a person runs it. Check: `sluice exec main -- moon run command:setup-onepassword`, unset, fails naming the setting
-- [ ] 3.5 The same for Cloudflare, `setup-cloudflare` and `TIMBER_TOOLS_SETUP_CLOUDFLARE`: a session opened, the name of the permission's id asked and held against `rights`, a key made, tried and deleted, and the session closed. Written and left unrun. Check: `sluice exec main -- moon run command:setup-cloudflare`, unset, fails naming the setting
+- [x] 3.4 A test and a moon task `setup-onepassword`, tagged `check-setup-onepassword`: a vault, its mark and a service account made, read back and the vault deleted, in the account that `TIMBER_TOOLS_SETUP_ONEPASSWORD` names. Written and left unrun: a person runs it. Check: `sluice exec main -- moon run command:setup-onepassword`, unset, fails naming the setting
+- [x] 3.5 The same for Cloudflare, `setup-cloudflare` and `TIMBER_TOOLS_SETUP_CLOUDFLARE`: a session opened, the name of the permission's id asked and held against `rights`, a key made, tried and deleted, and the session closed. Written and left unrun. Check: `sluice exec main -- moon run command:setup-cloudflare`, unset, fails naming the setting
 
 ## 4. The setup makes what is missing
 
@@ -52,13 +52,13 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 
 ## 5. The whole of it, as the built program
 
-- [ ] 5.1 `tests/end_to_end/init_makes.rs`, with stand-ins for `op`, `npm` and `cf`: from nothing to a whole place in one run at a terminal, nothing asked and no making program started in the second, and no value in any output, file or argument. Check: `T --features tools --test end_to_end init_makes::whole_place_`
-- [ ] 5.2 The fault first: a policy whose one installation a kind runs, a remote on GitHub, and a stand-in `gh` with no sign-in end whole, with one line and exit 0; then `set_up` counts an unread GitHub only where an installation runs there. Check: `T --features tools --test end_to_end init_setup::no_sign_in_to_github_` and `T --lib commands::init::setup::repository::github_unread_`
+- [x] 5.1 `tests/end_to_end/init_makes.rs`, with stand-ins for `op`, `npm` and `cf`: from nothing to a whole place in one run at a terminal, nothing asked and no making program started in the second, and no value in any output, file or argument. Check: `T --features tools --test end_to_end init_makes::whole_place_`
+- [x] 5.2 The fault first: a policy whose one installation a kind runs, a remote on GitHub, and a stand-in `gh` with no sign-in end whole, with one line and exit 0; then `set_up` counts an unread GitHub only where an installation runs there. Check: `T --features tools --test end_to_end init_setup::no_sign_in_to_github_` and `T --lib commands::init::setup::repository::github_unread_`
 
 ## 6. A sign-in from standard input, and the computer's own key
 
 - [x] 6.1 `timber init --sign-in-stdin <component>/<installation>`, with each refusal of the spec, over the setup's own put of a sign-in. Check: `T --lib commands::init::setup::stdin_`
-- [ ] 6.2 The same as the built program, with a sign-in piped and in no output. Check: `T --features tools --test end_to_end init_setup::stdin_`
+- [x] 6.2 The same as the built program, with a sign-in piped and in no output. Check: `T --features tools --test end_to_end init_setup::stdin_`
 - [x] 6.3 `timber init --key` on an attached host says in one line that the computer's key is left out and why, in the text and the JSON. Check: `T --lib commands::init::domain::attached_`
 
 ## 7. What a person and an agent read
