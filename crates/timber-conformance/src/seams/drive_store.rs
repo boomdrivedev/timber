@@ -36,15 +36,21 @@
 //! size and another root, and a write that holds nothing new neither, and
 //! an empty store answers absent naming the store
 //! (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments,
-//! each-store-writes-its-signed-head-into-the-ledger).
+//! each-store-writes-its-signed-head-into-the-ledger); and what is held of
+//! when an apply starts and how its run went: a start, a begin and an end with
+//! its report or its refusal, a lapse and an ask, answered in order for their
+//! installation alone, and one that the cloud has not taken as waiting
+//! (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
 
 use timber_seams::{
-    Act, ActRefused, AgentRules, AppliedBy, Branch, Chain, ChannelId, ChannelName, Check,
-    ClaimKind, ComponentName, DeclaredPolicy, Digest, DriveStore, Ecosystem, EcosystemName,
-    Envelope, HeldAddress, HeldReport, InstallationAddress, InstallationName, InstallationReport,
-    Link, NotesFrom, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Publish,
-    Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signature, SignedPolicy,
-    SignerId, Source, StartedBy, Team, Version, VersionNotes, VersionOutput, Why, IN_TOTO,
+    Act, ActId, ActRefused, AgentRules, AppliedBy, AppliedTo, ApplyAgain, ApplyAnswer, ApplyBegin,
+    ApplyEnd, ApplyEvents, ApplyLapse, ApplyRecord, ApplyStart, Branch, Chain, ChannelId,
+    ChannelName, Check, ClaimKind, ComponentName, DeclaredPolicy, Digest, DriveStore, Ecosystem,
+    EcosystemName, EndsWith, Envelope, HeldAddress, HeldReport, InstallationAddress,
+    InstallationName, InstallationReport, Link, NotesFrom, PolicyChannel, PolicyClaim,
+    PolicyInstallation, PromotionPolicy, Publish, Read, Record, RepositoryName, Revision, Seam,
+    SeamError, SeamResult, Signature, SignedPolicy, SignerId, Source, StartedBy, Stood, Team,
+    Version, VersionNotes, VersionOutput, Why, IN_TOTO,
 };
 
 use timber_seams::{Address, Claim, Moved, Origin, Promotion, Satisfied};
@@ -306,6 +312,24 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             plays: None,
             cites: &[61, 63],
             run: a_branchs_first_policy_that_declares_nothing,
+        },
+        Scenario {
+            name: "one run of an apply read back",
+            plays: None,
+            cites: &[61, 88],
+            run: one_run_of_an_apply_read_back,
+        },
+        Scenario {
+            name: "a refusal held with its run's end",
+            plays: None,
+            cites: &[61, 88],
+            run: a_refusal_held_with_its_runs_end,
+        },
+        Scenario {
+            name: "a begin that waits",
+            plays: None,
+            cites: &[58, 61],
+            run: a_begin_that_waits,
         },
     ]
 }
@@ -1606,5 +1630,196 @@ fn an_empty_stores_tree(rig: &dyn DriveStoreRig) {
         Seam::DriveStore,
         &store,
         "the tree of an empty store",
+    );
+}
+
+/// The `n`th id of a start, a run or an ask.
+fn id(n: u32) -> ActId {
+    ActId::parse(&format!("019b2f1e-7c40-7a11-9e2d-{n:012x}")).expect("a UUID version 7")
+}
+
+fn of(installation: &str) -> AppliedTo {
+    AppliedTo {
+        component: ComponentName::new("web"),
+        installation: InstallationName::new(installation),
+    }
+}
+
+/// The `n`th start, of `installation` of `web`.
+fn start(rig: &dyn DriveStoreRig, installation: &str, n: u32) -> ApplyRecord {
+    ApplyRecord::Start(ApplyStart {
+        of: of(installation),
+        id: id(n),
+        channel: ChannelName::new("stable"),
+        index: Digest::of(b"0.4.0's index"),
+        try_: 1,
+        wait_until: rig.now() + 900,
+        replaces: None,
+        asked: None,
+        at: rig.now(),
+    })
+}
+
+fn begin(rig: &dyn DriveStoreRig, start: u32, run: u32) -> ApplyRecord {
+    ApplyRecord::Begin(ApplyBegin {
+        of: of("srv"),
+        start: id(start),
+        run: id(run),
+        at: rig.now(),
+    })
+}
+
+fn end(rig: &dyn DriveStoreRig, start: u32, answer: ApplyAnswer, with: EndsWith) -> ApplyRecord {
+    ApplyRecord::End {
+        end: ApplyEnd {
+            of: of("srv"),
+            start: id(start),
+            run: id(start + 1),
+            answer,
+            at: rig.now(),
+        },
+        with: Some(Box::new(with)),
+    }
+}
+
+/// `record` recorded, and held.
+fn held(rig: &dyn DriveStoreRig, record: &ApplyRecord) {
+    let stood = ok(rig.drive_store().record_apply(record), &record.what());
+    assert_eq!(stood, Stood::Held, "{} is not held", record.what());
+}
+
+/// The names of `events`, in order.
+fn names(events: &ApplyEvents) -> Vec<&str> {
+    events.events.iter().map(|e| e.name.as_str()).collect()
+}
+
+/// A start, a begin and a report with its end are answered in that order for
+/// `srv`, with nothing of `edge`; then a lapse and an ask after them.
+fn one_run_of_an_apply_read_back(rig: &dyn DriveStoreRig) {
+    let index = Digest::of(b"0.4.0's index");
+    let report = report(&index, &rig.promotion(&stable(), 1));
+    for record in [
+        start(rig, "srv", 1),
+        begin(rig, 1, 2),
+        start(rig, "edge", 3),
+        end(
+            rig,
+            1,
+            ApplyAnswer::Converged {
+                index: index.clone(),
+            },
+            EndsWith::Report(report.clone()),
+        ),
+    ] {
+        held(rig, &record);
+    }
+    let drive_store = rig.drive_store();
+    let events = |of: Option<&AppliedTo>| ok(drive_store.apply_events(of), "the events");
+    let srv = events(Some(&of("srv")));
+    let run = [
+        "v1.ApplyStarted",
+        "v1.ApplyJobStarted",
+        "v1.Reported",
+        "v1.ApplyFinished",
+    ];
+    assert_eq!(names(&srv), run);
+    assert_eq!(srv.read, Read::Source);
+    for event in &srv.events {
+        assert_eq!(event.args["repository"], srv.repository.as_str());
+        assert_eq!(event.args["installation"], "srv", "{event:?}");
+    }
+    assert_eq!(srv.events[0].args["id"], id(1).as_str());
+    assert_eq!(srv.events[1].args["run"], id(2).as_str());
+    assert_eq!(srv.events[3].args["answer"]["index"], index.as_str());
+    assert_eq!(events(None).events.len(), 5, "each installation's events");
+    let (installation, component) = self::srv();
+    let reports = ok(
+        drive_store.reports(&installation, &component),
+        "the reports",
+    );
+    assert_eq!(reports.reports.len(), 1, "the report beside its end");
+
+    for record in [
+        ApplyRecord::Again(ApplyAgain {
+            of: of("srv"),
+            id: id(5),
+            start: id(1),
+            at: rig.now(),
+        }),
+        start(rig, "srv", 6),
+        ApplyRecord::Lapse(ApplyLapse {
+            of: of("srv"),
+            start: id(6),
+            run: None,
+            at: rig.now(),
+        }),
+    ] {
+        held(rig, &record);
+    }
+    let after = events(Some(&of("srv")));
+    assert_eq!(
+        names(&after)[4..],
+        [
+            "v1.ApplyRetryRequested",
+            "v1.ApplyStarted",
+            "v1.ApplyTimedOut"
+        ]
+    );
+    assert!(
+        after.events[4].args["member"].is_null(),
+        "an ask here names a member"
+    );
+    assert!(
+        after.events[6].args["run"].is_null(),
+        "no run held the start"
+    );
+}
+
+fn a_refusal_held_with_its_runs_end(rig: &dyn DriveStoreRig) {
+    let refused = refusal(rig);
+    let answer = ApplyAnswer::Refused {
+        source: refused.source.clone(),
+        words: refused.words.clone(),
+    };
+    for record in [
+        start(rig, "srv", 1),
+        begin(rig, 1, 2),
+        end(rig, 1, answer, EndsWith::Refusal(refused.clone())),
+    ] {
+        ok(rig.drive_store().record_apply(&record), &record.what());
+    }
+    let refusals = ok(rig.drive_store().refusals(), "the refusals");
+    assert_eq!(refusals, [refused]);
+    let events = ok(
+        rig.drive_store().apply_events(Some(&of("srv"))),
+        "the events",
+    );
+    let last = events.events.last().expect("the end is held");
+    assert_eq!(last.name, "v1.ApplyFinished");
+    assert_eq!(last.args["answer"]["type"], "refused");
+}
+
+/// A record given while the source is away is held as waiting, with the
+/// source's words, and the events are as last read.
+fn a_begin_that_waits(rig: &dyn DriveStoreRig) {
+    ok(
+        rig.drive_store().record_apply(&start(rig, "srv", 1)),
+        "the start",
+    );
+    let words = rig.unreachable();
+    let stood = ok(
+        rig.drive_store().record_apply(&begin(rig, 1, 2)),
+        "the begin",
+    );
+    assert_eq!(stood, Stood::Waits(words.clone()));
+    let events = ok(
+        rig.drive_store().apply_events(Some(&of("srv"))),
+        "the events",
+    );
+    assert_eq!(names(&events), ["v1.ApplyStarted", "v1.ApplyJobStarted"]);
+    assert!(
+        matches!(&events.read, Read::Kept { said, .. } if *said == words),
+        "read as {:?}",
+        events.read
     );
 }
