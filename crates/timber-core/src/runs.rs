@@ -41,7 +41,7 @@ use timber_starts::{Answer, Event, Judgement, Newest, State, Subject, Why as NoS
 
 use crate::apply::{rounds, Asking, Came, How, Round};
 use crate::release::AsOf;
-use crate::{governed, heads, recorded, Answered, ApplyAsk, History, Question, Refusing, Yes};
+use crate::{heads, recorded, Answered, ApplyAsk, Governed, History, Question, Refusing, Yes};
 
 /// What a run needs of the computer that it runs on.
 pub trait Host {
@@ -653,15 +653,9 @@ impl Apply<'_> {
             return Err(self.of_another(start, &of));
         }
         let channel = ChannelName::new(&started.channel);
-        let (branch, component) = (&self.ask.branch, &of.component);
-        let of_branch = governed::speaks(
-            self.seams,
-            yes,
-            branch,
-            component,
-            &of.installation,
-            &channel,
-        );
+        let governed = Governed::of_an_apply(self.seams, &self.ask.branch);
+        let of_branch =
+            governed.and_then(|it| it.installation(Some(&of.component), &of.installation));
         // The run meets any other answer again, and records it.
         if let Err(not @ SeamError::Refused(_)) = of_branch {
             return Err(self.refused(not));

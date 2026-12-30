@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use timber_core::release::{newest_known, MOVE};
-use timber_core::{recorded, AskedPolicy, At, History, Landed, Refusing};
+use timber_core::{recorded, AskedPolicy, At, Governed, History, Landed, Refusing};
 use timber_seams::{
     Act, Audience, Branch, ChannelId, ChannelName, Check, ClaimKind, ComponentName, LandedResults,
     Policy, RequiredClaim, Revision, Seam, SeamError, SeamResult, Source, Version, Why, BOUND,
@@ -52,7 +52,10 @@ pub(super) fn publish(
         of_version(Audience::Layout),
     );
     let own = AskedPolicy::of(seams, history, &landed);
-    let of_channels = channels(own.policy(), &landed, |channel| {
+    let Ok(governed) = Governed::of(seams, branch) else {
+        return Ok(());
+    };
+    let of_channels = channels(own.policy(), &landed, &governed, |channel| {
         component.is_none_or(|component| channel.component_name() == *component)
     });
     let asked = acceptance.iter().chain(&layout);
@@ -138,8 +141,11 @@ pub(super) fn moves(
     let Ok(landed) = head else {
         return Ok(());
     };
+    let Ok(governed) = Governed::of(seams, branch) else {
+        return Ok(());
+    };
     let policy = seams.policy.as_ref();
-    let of_channels = channels(policy, &landed, |id| {
+    let of_channels = channels(policy, &landed, &governed, |id| {
         moves.component.is_none_or(|c| id.component_name() == *c)
             && moves.channel.is_none_or(|c| id.name == *c)
     });
@@ -178,11 +184,12 @@ fn claims(policy: &dyn Policy, revision: &Revision, audience: &Audience) -> Vec<
     required.map_or_else(|_| Vec::new(), |required| required.claims().to_vec())
 }
 
-/// Each channel in force at `landed` that `is_asked` holds of, with the claims
-/// that it requires.
+/// Each channel in force at `landed` that its branch's policy governs and that
+/// `is_asked` holds of, with the claims that it requires.
 fn channels(
     policy: &dyn Policy,
     landed: &Landed,
+    governed: &Governed,
     is_asked: impl Fn(&ChannelId) -> bool,
 ) -> Vec<(ChannelId, Vec<RequiredClaim>)> {
     let Ok(channels) = policy.channels(landed.revision()) else {
@@ -190,7 +197,7 @@ fn channels(
     };
     let in_force = channels.in_force.into_iter().map(|c| c.channel);
     in_force
-        .filter(|channel| is_asked(channel))
+        .filter(|channel| governed.governs(channel) && is_asked(channel))
         .map(|channel| {
             let audience = Audience::Channel(channel.clone());
             let claims = claims(policy, landed.revision(), &audience);

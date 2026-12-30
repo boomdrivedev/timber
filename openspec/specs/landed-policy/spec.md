@@ -293,3 +293,35 @@ own form is outside this requirement.
 
 - **WHEN** no policy that an answer rests on holds an unknown key
 - **THEN** its JSON holds no `unknown_keys`
+
+### Requirement: The default branch's policy governs all but a branch's own channel and preview
+
+The policy of the repository's default branch, at its newest landing, SHALL
+govern every channel and installation. Another branch's SHALL govern its own
+channel alone: with the pattern `alpha/*` of `bolt/*` in the default branch's
+policy, `alpha/x` for `bolt/x`. One function SHALL decide it for every act that
+goes by a branch (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A bolt's own channel
+
+- **WHEN** `main`'s policy has `bolt/*` move `alpha/*`, and `bolt/x`'s names `alpha/x`, `alpha/y` and `beta`
+- **THEN** `bolt/x`'s policy governs `alpha/x`, and neither of the others
+
+#### Scenario: A branch that no pattern names
+
+- **WHEN** `release` matches no pattern of `main`'s policy, and its own policy names `beta`
+- **THEN** its policy governs no channel and no installation
+
+### Requirement: The default branch's policy places each preview
+
+The preview of a branch SHALL be the installation that the default branch's
+policy has follow the branch's pattern, on the branch's own channel. That policy
+alone SHALL give its target, its address, its settings but those that name
+outputs, where its keys are and the tools told of its deploys
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`,
+`each-bolt-moves-an-alpha-channel-of-its-own`).
+
+#### Scenario: A bolt's policy with another place for its preview
+
+- **WHEN** `main`'s policy has `preview` follow `alpha/*`, and `bolt/x`'s gives it the target, the address and the keys of `live`
+- **THEN** the preview of `bolt/x` is at the place that `main`'s policy gives `preview`

@@ -29,24 +29,50 @@ core.22).
 - **WHEN** another clone landed a revision that declares `preview` and published it, and apply of `preview` runs in a clone whose own `main` is at the landing before
 - **THEN** the policy is read at the newer landing, and the version that `preview`'s channel names is applied
 
-### Requirement: A branch's own policy speaks only for its own channel
+### Requirement: Apply for a branch puts out that branch's own preview alone
 
-Where apply is asked for a branch that is not the repository's default one, it
-SHALL go on only for an installation that follows that branch's own channel by a
-pattern of the default branch's policy, and that this policy has on no other
-channel (`the-policy-is-read-from-a-landed-revision`). For every other it SHALL be
-refused, naming both branches and the command that applies the installation by the
-default branch's policy, and ask no target.
+Where apply is asked for another branch than the default one, it SHALL go on only
+for the branch's preview, where the default branch's policy places it
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`). Any other
+installation of that policy SHALL be refused before a key is read or a target is
+asked, naming the channel that it follows, and one that it lacks SHALL be absent.
 
-#### Scenario: An installation that the default branch governs
+#### Scenario: An installation that follows main's channel
 
-- **WHEN** `main`'s policy has `live` follow `stable`, `bolt/x`'s has it follow `beta` or `alpha/*`, and `timber apply live --branch bolt/x` runs
-- **THEN** it is refused, exits 1 naming `timber apply live`, and the target is asked nothing
+- **WHEN** `main`'s policy has `live` follow `beta`, and `timber apply live --branch bolt/x` runs
+- **THEN** it is refused with `live follows main's beta. bolt/x may only put out its own preview.`, no key is read, and no target is asked anything
 
-#### Scenario: The branch's own preview
+#### Scenario: A bolt's policy that gives it a channel of the bolt's
 
-- **WHEN** `main`'s policy has the branches `bolt/*` move `alpha/*`, and `bolt/x`'s declares `preview`, which follows `alpha/*`
-- **THEN** the policy of `bolt/x` speaks for `preview`
+- **WHEN** `main`'s policy has `live` follow `beta`, and `bolt/x`'s has it follow `alpha/x` or `alpha/*`
+- **THEN** `timber apply live --branch bolt/x` is refused in the same words
+
+#### Scenario: The bolt's own preview
+
+- **WHEN** `main`'s policy has `preview` follow `alpha/*`, `bolt/x`'s gives it another target, and `alpha/x` is at 0.3.0
+- **THEN** `timber apply preview --branch bolt/x` hands 0.3.0 to the target that `main`'s policy names, with the settings and the key that it gives
+
+#### Scenario: An installation that the bolt's policy alone declares
+
+- **WHEN** `bolt/x`'s policy declares `own`, which `main`'s does not, and `timber apply own --branch bolt/x` runs
+- **THEN** it is absent, naming `main`'s policy
+
+### Requirement: A branch's apply needs the default branch's newest landing
+
+An apply for another branch than the default one SHALL be unreadable where the
+landing's remote does not answer, whoever gives the yes, since where the preview
+goes is then not known. Where the default branch lands between what a person is
+shown and their yes, the apply SHALL read its policy again.
+
+#### Scenario: No remote
+
+- **WHEN** the landing's remote does not answer, and a person types their yes to `timber apply preview --branch bolt/x`
+- **THEN** it is unreadable in the remote's words, and nothing is applied
+
+#### Scenario: Another place, landed before the yes
+
+- **WHEN** `main` lands another place for `preview` while the person answers
+- **THEN** nothing goes to the place that its policy named before
 
 ### Requirement: An apply that no person answers needs the newest landing
 

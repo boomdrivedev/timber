@@ -336,6 +336,11 @@ settings, never a command line
 `tells.deployment`, the program that tells a tool of a deploy, is an
 integration's: it holds those and, beside `release`, `runs`, what runs a
 release where no table says, and no installation's target names it.
+Under `keys.<variable>` a definition may say whose key goes in that variable:
+`provider`, `rights`, what the key must be allowed, and `page`, the `https`
+address that makes one. `timber init` says them as it asks for the key. It may
+name nothing that makes a thing, such as `place` or `programs`: those are
+timber's own definitions' alone.
 
 **`[secrets]`.** `store`, the address of each installation's place of keys,
 with `{installation}` in it for `<component>-<installation>`, and
@@ -534,7 +539,9 @@ through SecretSpec, by its name of letters, digits and underscores
 (`timber-gets-each-credential-through-secretspec`). The policy's
 `[secrets]` says where the places are and what opens them
 (`a-repository-names-once-where-its-deploys-keys-are`), and the skill
-`setting-up-places` gives the steps to make them. The job takes the
+`setting-up-places` gives the steps to make them. For 1Password the person runs
+`timber init` at a terminal of their own, which makes each vault and its sign-in
+once they agree. The job takes the
 address from the variable `SECRETSPEC_PROVIDER` and each name in `sign_in`
 from the secret `TIMBER_SIGN_IN_<NAME>`, which `timber init` puts in the
 installation's GitHub environment, and the drive from the variable <!-- boom: allow environment -->

@@ -69,6 +69,19 @@ each apply judges the move again.
 - **WHEN** a pull brought a landing that timber's own copy of the remote lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber promote` runs
 - **THEN** it goes on by the policy at the pulled landing, and its warning says `merged <time>`, the commit's, in place of `read <time>`
 
+### Requirement: A promotion by a branch's policy moves that branch's own channel alone
+
+Where a promotion is asked or recorded for another branch than the default one,
+any channel but the branch's own SHALL be refused, naming whose it is, before
+anything of the version is read
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+`timber qualify` SHALL refuse it in the same words.
+
+#### Scenario: A bolt's promotion of beta
+
+- **WHEN** `timber promote 0.3.0 --to beta --branch bolt/x` runs
+- **THEN** it is refused with `beta is main's channel. bolt/x may only put out its own preview.`, and nothing is asked of a member
+
 ### Requirement: The promotion claim records the move
 
 The promotion claim SHALL be about the index of the version moved to,

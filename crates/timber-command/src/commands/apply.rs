@@ -83,8 +83,8 @@ pub struct ApplyArgs {
     /// one is declared.
     #[arg(long)]
     pub component: Option<String>,
-    /// The branch whose landed head holds the policy that declares the
-    /// installation.
+    /// The branch whose installation to apply: every one is the default
+    /// branch's, but a bolt's own preview.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by

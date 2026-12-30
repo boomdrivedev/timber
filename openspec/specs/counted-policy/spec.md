@@ -131,6 +131,17 @@ count SHALL be passed over.
 - **WHEN** `stable`'s counted policy is at revision B through `chuck`'s signed policy over B, and the drive store then holds `chuck`'s signed policy over revision A, which B reaches
 - **THEN** the signed policy over A is passed over, and `stable`'s counted policy stays at B
 
+### Requirement: A signed policy of a branch counts for that branch's own channel alone
+
+A signed policy recorded for another branch than the default one SHALL count for
+the branch's own channel alone, and for no installation
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A bolt's change of beta's approvers
+
+- **WHEN** `bolt/x`'s policy changes who approves a move of `beta`, and an approver's signed policy of it is recorded for `bolt/x`
+- **THEN** it is refused as one that counts for no channel
+
 ### Requirement: A held signed policy counts as of its record
 
 A signed policy that counted as the drive store held it SHALL count still where

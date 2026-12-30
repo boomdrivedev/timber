@@ -1,0 +1,8 @@
+# A key's page that names a placeholder that no page names.
+[adapters.fly]
+apply = [["flyctl", "deploy"]]
+
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"
+rights = "Deploy, on one app"
+page = "https://fly.io/{{account}}/tokens"

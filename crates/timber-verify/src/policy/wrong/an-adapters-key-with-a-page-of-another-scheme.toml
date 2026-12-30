@@ -1,0 +1,8 @@
+# A key's page that is no https address.
+[adapters.fly]
+apply = [["flyctl", "deploy"]]
+
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"
+rights = "Deploy, on one app"
+page = "http://fly.io/tokens"

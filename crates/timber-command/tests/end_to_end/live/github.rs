@@ -293,11 +293,10 @@ impl GitHub {
         self.timber_with(args, &[])
     }
 
-    /// The built binary run in the clone, its home and its configuration,
+    /// The built binary to run in the clone, its home and its configuration,
     /// state, cache and data folders in the test's directory, its landing
-    /// the clone's own branches, and each of `env` set; its exit code and
-    /// what it printed.
-    pub(crate) fn timber_with(&self, args: &[&str], env: &[(&str, String)]) -> (i32, String) {
+    /// the clone's own branches, and each of `env` set.
+    pub(crate) fn command(&self, args: &[&str], env: &[(&str, String)]) -> Command {
         let file = self.dir.path().join("config/timber/config.toml");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "[landing]\nbranch = {}\n").unwrap();
@@ -308,10 +307,18 @@ impl GitHub {
             fs::create_dir_all(&at).unwrap();
             command.env(name, at);
         }
-        let out = command
+        command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .envs(env.iter().map(|(name, value)| (name, value)))
+            .envs(env.iter().map(|(name, value)| (name, value)));
+        command
+    }
+
+    /// [`GitHub::command`] run with nobody there: its exit code and what it
+    /// printed.
+    pub(crate) fn timber_with(&self, args: &[&str], env: &[(&str, String)]) -> (i32, String) {
+        let out = self
+            .command(args, env)
             .stdin(Stdio::null())
             .output()
             .expect("the binary runs");

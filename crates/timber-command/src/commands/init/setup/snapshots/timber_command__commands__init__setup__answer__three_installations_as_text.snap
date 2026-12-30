@@ -6,6 +6,7 @@ from the policy at main's landed head, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 control-plane/staging runs in github-actions: its place holds 2 of 2 keys, and its sign-in is in the GitHub environment control-plane-staging
 control-plane/production runs in github-actions: its place holds 1 of 2 keys, and its sign-in is in the GitHub environment control-plane-production
 docs/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store
-WORKOS_API_KEY for control-plane/production is missing
+WORKOS_API_KEY for control-plane/production is missing: the repository's definition of skyline says: a key of Skyline's, which must be allowed: Sites Write, on one account; make one on keys.skyline.example: https://keys.skyline.example/new?name=timber%20acme%2Fshop%20control-plane%2Fproduction%20WORKOS_API_KEY
+made the strongbox docs-live for docs/live, in Coffer, account acme.coffer.example
 the GitHub environment site-preview, made for site/preview, is removed: no installation needs it
 the repository's TIMBER_DRIVE is set to d1

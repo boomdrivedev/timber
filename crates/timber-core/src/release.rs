@@ -37,7 +37,6 @@ use crate::after::follow_at;
 use crate::cause::Visibility;
 use crate::follow::follow_once;
 use crate::named::as_last_fetched;
-use crate::shown::Yes;
 use crate::{
     answer_json, declared, publish, recorded, After, Ask, FollowAsk, FollowPublish, Follows,
     History, Landed, Publish, PublishFollowed, Published, Refusing, BOUND,
@@ -353,23 +352,31 @@ pub fn newest_landed(seams: &Seams, history: &History, branch: &Branch) -> SeamR
     newest_asked(seams, history, branch, &APPLY)?.map_err(|away| away.not)
 }
 
-/// The newest landing of `branch`, another than the one that an act goes by, as
-/// `yes` reads the act's own ([`Yes::newest`]). The checkout need not hold the
+/// The newest landing of `branch`, another than the one that an act goes by,
+/// `stops` naming the act; as last read where the landing's remote does not
+/// answer and `as_read` has the act go on so. The checkout need not hold the
 /// branch.
 pub(crate) fn newest_elsewhere(
     landing: &dyn Landing,
     branch: &Branch,
-    yes: Yes,
+    stops: &Stops,
+    as_read: bool,
 ) -> SeamResult<Landed> {
     let not = match landing.newest() {
         Ok(answer) => match answer.read.away() {
-            Some(away) => not_known(away, branch, &APPLY),
-            None => return Landed::check(landing, branch, &landed_last(answer, branch)?),
+            Some(away) => not_known(away, branch, stops),
+            None => {
+                let newest = landed_last(answer, branch)?;
+                match landed_now(landing, branch, &newest, stops)? {
+                    Ok(landed) => return Ok(landed),
+                    Err(away) => away.not,
+                }
+            }
         },
         Err(not @ SeamError::Unreadable(_)) => not,
         Err(not) => return Err(not),
     };
-    if yes == Yes::Given {
+    if !as_read {
         return Err(not);
     }
     match landing.last_read(branch) {

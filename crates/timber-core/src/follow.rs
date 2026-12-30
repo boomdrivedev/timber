@@ -40,8 +40,8 @@ use crate::moves::Counting;
 use crate::promotion::{moved, Asking, Move, Moving};
 use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
-    answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
-    Landed, Refusing,
+    answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After,
+    Governed, History, Landed, Refusing,
 };
 
 /// What the policy's move on a publish is asked: the version, of the one
@@ -104,7 +104,8 @@ fn each_channel<S: Serializer>(
 /// among them, and in the answer's order otherwise; a cycle, which the
 /// profile refuses and a fake may script, is taken in the answer's order.
 /// The answer's own where it cannot be read, so nothing is moved
-/// (a-channel-is-its-component-and-its-name).
+/// (a-channel-is-its-component-and-its-name). Of another branch than the
+/// default one, its own channel alone ([`Governed`]).
 pub fn following(
     seams: &Seams,
     landed: &Landed,
@@ -112,8 +113,10 @@ pub fn following(
     version: &Version,
 ) -> SeamResult<Vec<DeclaredChannel>> {
     let prerelease = is_prerelease(version);
+    let governed = Governed::of(seams, landed.branch())?;
     let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), landed)?
         .into_iter()
+        .filter(|c| governed.governs(&c.channel))
         .filter(|c| {
             c.moves_on_publish()
                 && c.channel.component_name() == *component

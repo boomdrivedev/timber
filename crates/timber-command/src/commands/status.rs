@@ -52,7 +52,7 @@ use weir_resident::store::DriveId;
 #[derive(Debug, Args)]
 pub struct StatusArgs {
     /// The branch whose landed head holds the policy that declares the
-    /// channels.
+    /// channels; of another than the default one, its own channel and preview.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// Only the channels and versions of this component.

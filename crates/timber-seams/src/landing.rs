@@ -358,8 +358,10 @@ pub trait Landing {
     /// as the remote names it, as git's copy of that remote does where the
     /// remote does not answer, and `main` where the remote names none. With no
     /// remote bound it is `main` where the repository holds that branch, and
-    /// otherwise the one checked out. Never answered from a branch's own files.
-    /// Unreadable in the remote's words where neither answers.
+    /// otherwise the one branch that it holds. Never answered from a branch's
+    /// own files, nor by which one is checked out, which can be a bolt.
+    /// Unreadable in the remote's words where neither answers, and where a
+    /// repository with no remote holds several branches and no `main`.
     fn default_branch(&self) -> SeamResult<Branch>;
 
     /// Each landing commit dated after `since`, in seconds since the Unix

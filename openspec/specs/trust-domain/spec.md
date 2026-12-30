@@ -506,3 +506,20 @@ new one, and that a person goes back by putting the old folder back and moving
 
 - **WHEN** a ledger was last read at entry 5, `ledger/host/` of the data folder is moved away, and `timber init --key <file>` runs twice
 - **THEN** the first run says on standard error that the ledger of 5 entries is gone, and what follows from it, and the second says nothing of it
+
+### Requirement: timber init says that an attached host's key is left out
+
+On a host attached to an account, `timber init --key` SHALL say in one line,
+in its text and among the `warnings` of its JSON answer, that it registers no
+key of this computer's, since the attach froze the computer's own ledger. The
+line SHALL change no exit code.
+
+#### Scenario: An attached host's line
+
+- **WHEN** an account's `host.toml` is on the host, and `timber init --key <a>` runs
+- **THEN** one line says that this computer's key is left out and that the attach froze the ledger, and the exit is as it would be without the line
+
+#### Scenario: A host with no account
+
+- **WHEN** no account's `host.toml` is on the host, and `timber init --key <a>` registers the computer's key
+- **THEN** no such line is said

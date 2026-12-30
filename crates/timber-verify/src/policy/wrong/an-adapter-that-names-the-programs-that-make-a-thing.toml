@@ -1,0 +1,4 @@
+# A repository's definition that names a program that makes a thing.
+[adapters.fly]
+apply = [["flyctl", "deploy"]]
+programs = { flyctl = { version = "1.*" } }
