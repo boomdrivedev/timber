@@ -168,6 +168,22 @@ impl Host {
         (out.status.code(), json)
     }
 
+    /// The computer's own `host.toml`, whose drive `d1` keeps the scratch
+    /// repository.
+    fn keeps_the_repository_in_d1(&self) {
+        let folder = self.scratch.path().join("config/flume");
+        fs::create_dir_all(&folder).unwrap();
+        let text = "format = \"weir-host-drives/1\"\n\n\
+                    [[drives]]\nid = \"d1\"\nrepositories = [\"sites/shop\"]\n";
+        fs::write(folder.join("host.toml"), text).unwrap();
+    }
+
+    /// Whether timber's state folder holds a store of `drive`.
+    fn holds_a_store_of(&self, drive: &str) -> bool {
+        let stores = self.scratch.path().join("state/timber/stores");
+        stores.join(format!("timber_{drive}")).is_dir()
+    }
+
     /// `landed` published: the version offered and its index.
     fn published(&self, landed: &str) -> (String, String) {
         let (code, json) = self.timber(&["publish", landed]);
@@ -240,4 +256,46 @@ fn one_computer_releases_a_site_with_no_forge_and_a_key_not_listed_moves_nothing
     assert_eq!(json["value"]["version"], version.as_str(), "{json}");
     assert_eq!(json["value"]["applied"], false, "{json}");
     assert_eq!(host.runs(), index);
+}
+
+#[test]
+fn a_repository_that_a_drive_keeps_is_published_there_and_not_in_local() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.keeps_the_repository_in_d1();
+    let landed = host.land("feat: the site");
+    let (code, json) = host.timber(&["publish", &landed]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["drive"], "d1", "{json}");
+    assert!(host.holds_a_store_of("d1"));
+    assert!(!host.holds_a_store_of("local"));
+}
+
+#[test]
+fn a_history_in_local_is_not_begun_again_in_the_drive_that_keeps_the_repository() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    let (version, _) = host.published(&host.land("feat: the site"));
+    assert_eq!(version, "0.1.0");
+    assert!(host.holds_a_store_of("local"));
+
+    host.keeps_the_repository_in_d1();
+    host.scratch.repo.write("web/more.txt", "more");
+    let second = host.land("feat: the site grows");
+    let (code, json) = host.timber(&["publish", &second]);
+    assert_eq!(code, Some(1), "{json}");
+    let words = json.to_string();
+    assert!(words.contains("--drive local"), "{words}");
+    assert!(words.contains("timber rebuild --drive d1"), "{words}");
+    assert!(!host.holds_a_store_of("d1"), "the refusal made a store");
+
+    let (code, json) = host.timber(&["rebuild", "--drive", "d1"]);
+    assert_eq!(code, Some(0), "{json}");
+    let (code, json) = host.timber(&["publish", &second]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["drive"], "d1", "{json}");
+    assert_eq!(
+        json["value"]["components"][0]["value"]["version"], "0.2.0",
+        "{json}"
+    );
 }

@@ -249,7 +249,8 @@ use crate::credentials::secretspec::SecretSpec;
 use crate::credentials::sign_in::SignIns;
 use crate::profiles::drive_store::drive::client::{self, Client, Starter};
 use crate::profiles::drive_store::drive::job::{self as cloud, JobRegistry, JobSync};
-use crate::profiles::drive_store::drive::open::Accounts;
+use crate::profiles::drive_store::drive::open::{Accounts, TIMBER_DRIVE};
+use crate::profiles::drive_store::drive::taken::{self, Taken};
 use crate::profiles::keys::HostKeys;
 use crate::profiles::landing::sluice::own_key;
 use crate::profiles::setup::host::{OwnStore, ThisHost};
@@ -1109,6 +1110,12 @@ impl For {
         )
     }
 
+    /// Whether the command records what a repository's history is made of:
+    /// a version, a move or a deploy.
+    fn adds_to_a_history(self) -> bool {
+        matches!(self, For::Publish | For::Promote | For::Follow | For::Apply)
+    }
+
     /// The command's word, as the command line names it.
     fn word(self) -> &'static str {
         match self {
@@ -1360,7 +1367,7 @@ pub fn accounts_beside(file: &Path) -> Option<PathBuf> {
 }
 
 /// [`bind`] for the drive `drive`, whose store the drive store is, kept where
-/// `place` says (timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// `place` says (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
 /// In a job, a drive other than `local` is refused where weir does not
 /// take `TIMBER_CLOUD`, before anything is read, and a writing command's
 /// binding reaches its store, failing where it cannot
@@ -2252,12 +2259,13 @@ pub fn drive_store_alone(
 /// The binding for `command` in the repository at `repository`, from the
 /// bindings file this process's `XDG_CONFIG_HOME` or `HOME` places, the
 /// given layout under its `XDG_DATA_HOME` or `HOME`, and the drive store the
-/// store of the drive `drive` names, else `TIMBER_DRIVE`, else `local`,
-/// refused naming a drive of no drive's form before anything is read, in
-/// the state
-/// folder its `XDG_STATE_HOME` or `HOME` places
-/// (timber-takes-its-drive-from-drive-timber-drive-or-local); absent
-/// naming both variables where neither is set.
+/// store of the drive the command takes, `drive` its `--drive`
+/// ([`command_drive`]), in the state folder its `XDG_STATE_HOME` or `HOME`
+/// places; absent naming both variables where neither is set. Outside a CI
+/// job it says on standard error which drive that is and what gave it, and a
+/// command that records is refused where it would begin the repository's
+/// history again beside the one in `local`
+/// ([`taken::begins_no_second_history`]).
 pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<Binding> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
@@ -2270,15 +2278,75 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
         )
     })?;
     let data = std::env::var_os("XDG_DATA_HOME");
+    let place = DriveStorePlace::of(&file, home.as_deref())?;
+    let taken = command_drive(repository, drive)?;
+    if place.job.is_none() {
+        eprintln!("{}", taken.line());
+        if command.adds_to_a_history() && taken.may_split(&place.state) {
+            if let Some(repository) = remote_repository(&file, home.as_deref(), repository)? {
+                taken::begins_no_second_history(
+                    &taken,
+                    &repository,
+                    &place.state,
+                    place.accounts.as_deref(),
+                    &place.start,
+                )?;
+            }
+        }
+    }
     bind_in(
         &file,
         home.as_deref(),
         data.as_deref(),
         repository,
         command,
-        &crate::profiles::drive_store::drive::open::command_drive(drive)?,
-        &DriveStorePlace::of(&file, home.as_deref())?,
+        &taken.id,
+        &place,
     )
+}
+
+/// The drive that a command in the checkout at `checkout` takes, `named` its
+/// `--drive`, by this process's settings: in a CI job, `named`, else
+/// `TIMBER_DRIVE`, else `local`, with no `host.toml` read; and on a computer
+/// by weir's rule over the `host.toml` files beside the bindings file
+/// (timber-takes-the-named-drive-else-its-repositorys-else-the-default,
+/// every-tool-takes-its-drive-through-weirs-one-reading-of-host-toml).
+pub fn command_drive(checkout: &Path, named: Option<&str>) -> SeamResult<Taken> {
+    let variable = std::env::var(TIMBER_DRIVE).ok();
+    let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from);
+    let file = path(
+        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+        home.as_deref(),
+    );
+    let folder = file
+        .as_deref()
+        .and_then(accounts_beside)
+        .and_then(|accounts| accounts.parent().map(Path::to_path_buf));
+    match (file, folder) {
+        (Some(file), Some(folder)) if JobSync::process().is_none() => {
+            taken::on_computer(named, variable.as_deref(), &folder, || {
+                remote_repository(&file, home.as_deref(), checkout)
+            })
+        }
+        _ => taken::in_job(named, variable.as_deref()),
+    }
+}
+
+/// The repository of the remote of the checkout at `checkout`, the one its
+/// landing reads: none where it has no remote, or one whose address ends in
+/// no owner and name. A bindings file that does not read leaves the given
+/// landing's remote, so each record stays readable
+/// (every-record-is-readable-with-no-timber-process-running).
+fn remote_repository(
+    file: &Path,
+    home: Option<&Path>,
+    checkout: &Path,
+) -> SeamResult<Option<RepositoryName>> {
+    let remote = landing_remote(file, home, checkout)
+        .or_else(|_| profiles::landing::given_remote(file, checkout))?;
+    Ok(repository_named(checkout, remote.as_deref()).ok())
 }
 
 /// The moment now by the system's clock, in seconds since the Unix epoch,

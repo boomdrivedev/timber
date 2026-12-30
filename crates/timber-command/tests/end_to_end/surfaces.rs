@@ -33,7 +33,7 @@ fn binding(world: &FakeWorld) -> Binding {
 
 /// The drive the binding names, and its store, which a surface's
 /// document names beside the core's answer
-/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
 const DRIVE: &str = "local";
 const STORE: &str = "timber_local";
 

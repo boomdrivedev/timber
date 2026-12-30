@@ -169,7 +169,7 @@ pub enum Command {
 
 impl Command {
     /// The drive the command names with `--drive`, where it takes one
-    /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+    /// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
     pub fn drive(&self) -> Option<&str> {
         match self {
             Command::Publish(args) => args.drive.as_deref(),
@@ -187,7 +187,7 @@ impl Command {
 
     /// The binding the command is made in the repository at `at`, from
     /// the host's bindings file, its drive store the store of the drive it
-    /// names, else `TIMBER_DRIVE`'s, else `local`'s: none for serve, which
+    /// takes ([`bindings::command_drive`]): none for serve, which
     /// binds each request's checkout itself, and none for check, which
     /// asks nothing a host binds.
     pub fn binding(&self, at: &Path) -> SeamResult<Binding> {
@@ -282,7 +282,7 @@ pub struct Binding {
     pub seams: Seams,
     /// The drive whose store the drive store is: the one the command names,
     /// or, for a page, the one its repository's entry names
-    /// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+    /// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
     pub drive: weir_resident::store::DriveId,
     pub store: Source,
     pub signer: Option<SignerId>,

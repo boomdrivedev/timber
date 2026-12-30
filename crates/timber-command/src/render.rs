@@ -136,7 +136,7 @@ pub fn document(out: &mut dyn Write, value: &Value) -> io::Result<()> {
 /// The drive whose store a command read or recorded in, `drive`, set as
 /// the member `drive` of its JSON document `value`; none where its
 /// binding was not made, and so no store was read
-/// (timber-takes-its-drive-from-drive-timber-drive-or-local).
+/// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
 pub fn in_drive(value: &mut Value, drive: Option<&DriveId>) {
     if let Some(drive) = drive {
         value["drive"] = Value::String(drive.as_str().to_string());

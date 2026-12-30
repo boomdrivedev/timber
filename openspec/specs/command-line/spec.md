@@ -664,9 +664,10 @@ verifier no signer profile the host binds reads, and SHALL exit 3
 ### Requirement: Each command that records or reads takes its drive
 
 `publish`, `promote`, `follow`, `apply`, `rebuild` and `status` SHALL
-each take their drive from `--drive`, else `TIMBER_DRIVE`, else `local`,
-and each other command that the drive store binds SHALL take its drive from
-`TIMBER_DRIVE`, else `local`. Each of the six SHALL answer which drive
+each take their drive from `--drive`, else `TIMBER_DRIVE`, else as
+`drive-store` says of a command that names none, and each other command
+that the drive store binds SHALL take its drive so from `TIMBER_DRIVE` on.
+Each of the six SHALL answer which drive
 it read or recorded in where its binding was made: last in its text, and
 with `--json` as a member `drive` of its document.
 
@@ -1160,7 +1161,8 @@ its `--json` SHALL carry the move as `moved` (57).
 
 `timber init` with no subcommand and no key of an owner's SHALL set up each
 installation of the policy, and take `--branch` (by default `main`), `--drive` and `--json`.
-Its drive SHALL be `--drive`, else `TIMBER_DRIVE`, else `local`. It SHALL
+Its drive SHALL be `--drive`, else `TIMBER_DRIVE`, else as `drive-store`
+says of a command that names none. It SHALL
 write no file of the checkout, and `timber init actions` SHALL stay a
 command of its own
 (`timbers-setup-makes-each-installations-github-environment`). <!-- boom: allow environment -->

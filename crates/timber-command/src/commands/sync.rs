@@ -49,9 +49,9 @@ use timber_seams::{printable, Branch, Ecosystem, SeamError, SeamResult, Source, 
 use crate::commands::now;
 use crate::commands::serve::{self, host, host::Host, host::Serving};
 use crate::profiles::drive_store::drive::client::detached;
-use crate::profiles::drive_store::drive::open;
 use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::{render, Binding};
+use weir_resident::store::DriveId;
 
 #[derive(Debug, Args)]
 pub struct SyncArgs {
@@ -101,7 +101,18 @@ pub fn run_on(
     let serving = answer
         .as_ref()
         .ok()
-        .and_then(|synced| serving(synced, &repository, host, at, address, reach));
+        .zip(binding.as_ref().ok())
+        .and_then(|(synced, binding)| {
+            serving(
+                synced,
+                &repository,
+                &binding.drive,
+                host,
+                at,
+                address,
+                reach,
+            )
+        });
     let warnings = render::warnings_of(binding);
     let _ = if args.json {
         let mut value = answer_json(&answer);
@@ -134,6 +145,7 @@ pub fn run_on(
 fn serving(
     synced: &CheckoutSynced,
     repository: &SeamResult<RepositoryName>,
+    drive: &DriveId,
     host: &SeamResult<Host>,
     at: &Path,
     address: SocketAddr,
@@ -147,7 +159,7 @@ fn serving(
         let repository = repository.as_ref().map_err(SeamError::clone)?;
         let history = History::open(at)?;
         let root = history.workdir().unwrap_or_else(|| history.common_dir());
-        host::name(host, repository, &root, &open::command_drive(None)?)?;
+        host::name(host, repository, &root, drive)?;
         host::reached(address, repository, &reach(host))
     };
     Some(found())
@@ -965,7 +977,15 @@ mod serving_reached {
                 .waiting(Duration::from_secs(20))
                 .saying(say)
         };
-        let found = serving(&synced, &repository, &Ok(host), &checkout, at, reach);
+        let found = serving(
+            &synced,
+            &repository,
+            &crate::profiles::drive_store::drive::open::local(),
+            &Ok(host),
+            &checkout,
+            at,
+            reach,
+        );
         let said = words.lock().unwrap().clone();
         Reached {
             found: found.expect("a layout is served"),
