@@ -195,6 +195,19 @@ struct Lacking {
     sign_in: Option<Where>,
 }
 
+/// A sign-in that this run made, which each installation that shares its place
+/// is given.
+struct SignInMade {
+    /// What its provider lists it by, which holds the installation that it was
+    /// made for.
+    name: String,
+    values: BTreeMap<String, Hidden>,
+    /// Whether an installation of the run keeps it.
+    is_kept: bool,
+    /// The first installation that could not keep it, and why.
+    unput: Option<(String, String)>,
+}
+
 /// The state of the making over one run.
 #[derive(Default)]
 pub(super) struct Making<'a> {
@@ -211,7 +224,9 @@ pub(super) struct Making<'a> {
     read: RefCell<BTreeMap<(String, String), Lacks>>,
     /// The sign-ins that the person agreed to, by their place's address.
     agreed_sign_ins: RefCell<BTreeSet<(String, Where)>>,
-    sign_ins: RefCell<BTreeMap<(String, Where), Option<BTreeMap<String, Hidden>>>>,
+    /// Each sign-in made, by its place's address and where it is kept; none
+    /// where making it failed, so no other is made.
+    sign_ins: RefCell<BTreeMap<(String, Where), Option<SignInMade>>>,
     /// Why a key or a sign-in was not made, said before it is asked for, by its
     /// place's address and its name.
     why: RefCell<BTreeMap<(String, String), String>>,
@@ -1009,12 +1024,12 @@ impl<'a> Setup<'a> {
             return None;
         }
         if let Some(made) = self.making.sign_ins.borrow().get(&thing) {
-            return made.clone();
+            return made.as_ref().map(|made| made.values.clone());
         }
         let made = self.make_sign_in(of, address, kept);
-        let mut sign_ins = self.making.sign_ins.borrow_mut();
-        sign_ins.insert(thing, made.clone());
-        made
+        let values = made.as_ref().map(|made| made.values.clone());
+        self.making.sign_ins.borrow_mut().insert(thing, made);
+        values
     }
 
     fn sign_in_name(&self, of: &str, kept: Where) -> String {
@@ -1027,29 +1042,30 @@ impl<'a> Setup<'a> {
         )
     }
 
-    fn make_sign_in(
-        &self,
-        of: &str,
-        address: &str,
-        kept: Where,
-    ) -> Option<BTreeMap<String, Hidden>> {
+    fn make_sign_in(&self, of: &str, address: &str, kept: Where) -> Option<SignInMade> {
         let places = self.making.places.borrow();
         let found = places.get(address)?;
         if !matches!(found.stands, Stands::Yes(Ok(()))) {
             return None;
         }
         let mut known = found.known.clone();
-        known.insert("sign_in_name".into(), self.sign_in_name(of, kept));
+        let name = self.sign_in_name(of, kept);
+        known.insert("sign_in_name".into(), name.clone());
         let made = self
             .open(found.of)
             .and_then(|()| self.systems.makes.maker.make_sign_in(found.of, &known));
         match made {
-            Ok(made) => Some(made),
+            Ok(values) => Some(SignInMade {
+                name,
+                values,
+                is_kept: false,
+                unput: None,
+            }),
             Err(not) => {
                 let provider = found.of.provider();
                 if not.cause == Cause::Left {
                     drop(places);
-                    self.sign_in_left(of, address, kept, &not.said);
+                    self.sign_in_left(of, address, &name, &not.said);
                 }
                 let why = format!("{provider} made no sign-in: {}", not.said);
                 self.because(address, SIGN_IN, why);
@@ -1058,8 +1074,10 @@ impl<'a> Setup<'a> {
         }
     }
 
-    /// That the sign-in made for `of` was put where `runs` says, or `not`,
-    /// why it was not.
+    /// That the sign-in made for the place at `address` was put where `runs`
+    /// says for `of`, or `not`, why it was not. Another installation may yet
+    /// keep it, so what no installation kept is said once each had its turn
+    /// ([`Setup::say_left_sign_ins`]).
     pub(super) fn put_sign_in(
         &self,
         of: &str,
@@ -1068,31 +1086,48 @@ impl<'a> Setup<'a> {
         not: Option<&SeamError>,
     ) {
         let kept = Where::of(runs);
+        let mut sign_ins = self.making.sign_ins.borrow_mut();
+        let Some(Some(sign_in)) = sign_ins.get_mut(&(address.to_string(), kept)) else {
+            return;
+        };
         if let Some(not) = not {
-            return self.sign_in_left(of, address, kept, &not.to_string());
+            let unput = || (of.to_string(), not.to_string());
+            sign_in.unput.get_or_insert_with(unput);
+            return;
+        }
+        // An installation that shares it was given the one made before.
+        if std::mem::replace(&mut sign_in.is_kept, true) {
+            return;
         }
         let places = self.making.places.borrow();
         let Some(found) = places.get(address) else {
             return;
         };
-        let name = self.sign_in_name(of, kept);
-        let mut made = self.making.made.borrow_mut();
-        // An installation that shares it was given the one made before.
-        let words = format!("a sign-in for {} to {}", kept.words(), found.taken.place);
-        let shared = |it: &Made| it.what == "sign_in" && it.words == words;
-        if !made.iter().any(shared) {
-            made.push(Made {
-                what: "sign_in",
-                name,
-                words,
-                provider: found.place.provider.clone(),
-                account: found.account.as_ref().map(|account| account.name.clone()),
-                installation: of.to_string(),
-            });
+        self.making.made.borrow_mut().push(Made {
+            what: "sign_in",
+            name: sign_in.name.clone(),
+            words: format!("a sign-in for {} to {}", kept.words(), found.taken.place),
+            provider: found.place.provider.clone(),
+            account: found.account.as_ref().map(|account| account.name.clone()),
+            installation: of.to_string(),
+        });
+    }
+
+    /// Each sign-in that was made and that no installation of the run kept,
+    /// said beside the first one that could not keep it.
+    pub(super) fn say_left_sign_ins(&self) {
+        for ((address, _), sign_in) in self.making.sign_ins.borrow().iter() {
+            let Some(sign_in) = sign_in.as_ref().filter(|it| !it.is_kept) else {
+                continue;
+            };
+            if let Some((of, said)) = &sign_in.unput {
+                self.sign_in_left(of, address, &sign_in.name, said);
+            }
         }
     }
 
-    fn sign_in_left(&self, of: &str, address: &str, kept: Where, said: &str) {
+    /// That the sign-in that its provider lists as `name` is kept nowhere.
+    fn sign_in_left(&self, of: &str, address: &str, name: &str, said: &str) {
         let places = self.making.places.borrow();
         let Some(found) = places.get(address) else {
             return;
@@ -1100,7 +1135,6 @@ impl<'a> Setup<'a> {
         let provider = found.of.provider();
         let account = found.account.as_ref().map(|account| account.name.as_str());
         let at = at_provider(provider, account);
-        let name = self.sign_in_name(of, kept);
         let said = format!("the sign-in {name:?} {at} is not kept, so delete it there: {said}");
         let mut beside = self.making.beside.borrow_mut();
         beside

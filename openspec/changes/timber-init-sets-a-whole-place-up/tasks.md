@@ -49,6 +49,7 @@ No test and no task signs in at 1Password or Cloudflare or makes anything there:
 - [x] 4.8 A run cut off after each step in turn is finished by the next, which makes only what is missing; a run that finds all there starts no making program; and with no terminal or with `--json` nothing is made. Check: `T --lib commands::init::setup::making::again_`
 - [x] 4.9 The ask for a key says its provider, its rights and its page, whole and with its host, whose definition names it, or its target where none says them; no browser is started, and `--json` holds the same beside the missing key. Check: `T --lib commands::init::setup::answer::ask_`
 - [x] 4.10 A line for each thing made, and `made` in the JSON, with the two snapshots of the answer. Check: `T --lib commands::init::setup::answer::three_installations`
+- [x] 4.11 A sign-in that installations share keeps the name that it was made under, and is said to be deleted only where no installation of the run kept it: one test for each order of a put that fails, and one where each fails. Check: `T --lib commands::init::setup::making::not_kept_shared_`
 
 ## 5. The whole of it, as the built program
 

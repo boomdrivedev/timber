@@ -3,7 +3,7 @@
 //! code under test names neither, nor any other.
 
 use timber_core::SetupInstallation;
-use timber_seams::SeamError;
+use timber_seams::{sign_in_variable, SeamError};
 
 use super::fakes::{
     github, installation, kind, World, COMPUTER, FINGERPRINT, MADE_KEY, MADE_SIGN_IN, NAME,
@@ -623,6 +623,72 @@ fn not_kept_sign_in_is_named_with_its_account_and_made_once() {
     assert_eq!(world.sign_ins_made.get(), 1);
     assert!(made.made.is_empty());
     assert_ne!(exit(&made), render::OK);
+}
+
+/// `api/live` and `site/live`, both in GitHub Actions at one address, whose
+/// one sign-in GitHub refuses to keep for each of `refused`.
+fn sharing(refused: &[&str]) -> (World, SetUp) {
+    let mut world = nothing()
+        .naming("coffer+token://acme", &[NAME])
+        .deploying("api/live", KEY, By::Timber)
+        .strongbox("A1", "acme", OURS, &[KEY]);
+    for place in refused {
+        let put = format!("write secret {} of {place}", sign_in_variable(NAME));
+        world = world.refusing(&put, "the store is locked");
+    }
+    let both = vec![
+        installation("api/live", github(), &[KEY]),
+        installation("site/live", github(), &[KEY]),
+    ];
+    let made = world.sets_up(both, "local", true);
+    holds_no_value(&world, &made);
+    assert_eq!(
+        made_of(&world.take()),
+        ["sign-in timber acme/shop api/live on GitHub to acme"]
+    );
+    (world, made)
+}
+
+/// Its name as the provider lists it holds the installation that it was made
+/// for, whichever keeps it, and one that is in use is not to be deleted.
+#[test]
+fn not_kept_shared_sign_in_that_one_installation_keeps_is_not_to_be_deleted() {
+    for (refused, fails, keeps) in [("site-live", 1, 0), ("api-live", 0, 1)] {
+        let (world, made) = sharing(&[refused]);
+        let printed = printed(&made);
+        assert!(!printed.contains("delete it there"), "{printed}");
+        let said = made.installations[fails].not.iter();
+        let said: Vec<String> = said.map(ToString::to_string).collect();
+        assert!(
+            said.len() == 1 && said[0].contains("the store is locked"),
+            "{said:?}"
+        );
+        assert!(made.installations[keeps].not.is_empty(), "{printed}");
+        let [sign_in] = made.made.as_slice() else {
+            panic!("{:?}", made.made)
+        };
+        assert_eq!(sign_in.name, "timber acme/shop api/live on GitHub");
+        assert_eq!(sign_in.installation, made.installations[keeps].installation);
+        assert_eq!(world.put.borrow().len(), 1);
+        assert_ne!(exit(&made), render::OK);
+    }
+}
+
+#[test]
+fn not_kept_shared_sign_in_that_no_installation_keeps_is_named_once_as_it_is_listed() {
+    let (_, made) = sharing(&["api-live", "site-live"]);
+    let said = not(&made);
+    for words in [
+        "\"timber acme/shop api/live on GitHub\"",
+        "acme.coffer.example",
+        "delete it there",
+    ] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    let printed = printed(&made);
+    assert_eq!(printed.matches("delete it there").count(), 1, "{printed}");
+    assert!(!printed.contains("site/live on GitHub"), "{printed}");
+    assert!(made.made.is_empty());
 }
 
 /// A making whose answer was not read may have made the thing.

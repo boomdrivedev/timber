@@ -756,11 +756,15 @@ fn set_up(
     let setup = Setup::new(systems, asked.secrets.as_ref(), places);
     setup.not_closed(left);
     setup.make(&asked.installations);
-    let installations = asked
+    let mut installations: Vec<Installed> = asked
         .installations
         .iter()
         .map(|installation| setup.install(installation))
         .collect();
+    setup.say_left_sign_ins();
+    for made in &mut installations {
+        made.not.extend(setup.beside(&made.installation));
+    }
     setup.close();
     SetUp {
         branch: asked.branch.clone(),
