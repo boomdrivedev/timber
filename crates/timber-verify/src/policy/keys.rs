@@ -282,6 +282,7 @@ const PUBLISH: Keys = Keys::of(&["runs"]);
 const PUBLISH_RUNS: Keys = Keys {
     read: &STARTS,
     refused: &[PREVIEW],
+    renamed: &[],
     not_yet: &[],
     also: "",
 };
