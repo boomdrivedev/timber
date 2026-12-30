@@ -30,7 +30,8 @@ provider can make the key.
 - timber marks each place that it makes with the repository's name, and makes
   a sign-in only for a place with that mark.
 - Only a definition that timber ships makes a thing. One of a host or a
-  repository that names these keys is unreadable.
+  repository may say what a key must be allowed and the page that makes it, and
+  is unreadable where it names what makes or runs a thing.
 - `timber init` takes a place's sign-in from standard input, for a place whose
   provider has no definition and a run with no terminal.
 - `timber init --key` says that it registers no key of the computer's on a
@@ -64,7 +65,7 @@ provider can make the key.
   definition can make it, and asked for with what it must be allowed where
   none can; GitHub unread stops no setup that needs nothing of it.
 - `adapter-definitions`: the keys by which a definition of timber's own makes
-  a place, a key and a sign-in, refused in any other definition.
+  a place, a key and a sign-in, and the three that any definition may name.
 - `cloudflare-workers-adapter`: how its key is made, and what it is allowed.
 - `command-line`: the sign-in from standard input, and what `timber init`
   prints before and after it makes a thing.

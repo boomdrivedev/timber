@@ -139,9 +139,9 @@ provider. Where it holds none, it SHALL make nothing there and say so.
 
 ### Requirement: A key is tried at its provider before it is kept
 
-Where the definition names a `trial` for a key, the setup SHALL run it with the
+Where the definition names a `try` for a key, the setup SHALL run it with the
 key in its variable, for one it made and one a person pasted alike, before it
-stores the key. One that the trial refuses SHALL not be stored, and SHALL be
+stores the key. One that this refuses SHALL not be stored, and SHALL be
 asked for again with the provider's words, and nothing of the key in them.
 
 #### Scenario: A wrong key pasted
@@ -235,7 +235,7 @@ still missing.
 
 ### Requirement: A pasted key's account is the one that it reaches
 
-Where a `trial` needs an account and no session was opened, the setup SHALL ask
+Where `try` needs an account and no session was opened, the setup SHALL ask
 the provider, with the pasted key, which accounts it reaches. Where the answer
 is not one account, it SHALL ask the person for the account's id, which is
 shown as it is typed, since it is no secret.
@@ -243,9 +243,9 @@ shown as it is typed, since it is no secret.
 #### Scenario: One account
 
 - **WHEN** the person pastes a key that reaches one account
-- **THEN** the trial runs on that account, and no account is asked for
+- **THEN** the key is tried on that account, and no account is asked for
 
 #### Scenario: A key that may not list accounts
 
 - **WHEN** the provider names no account for the pasted key
-- **THEN** the person is asked for the account's id once, and the trial runs on it
+- **THEN** the person is asked for the account's id once, and the key is tried on it

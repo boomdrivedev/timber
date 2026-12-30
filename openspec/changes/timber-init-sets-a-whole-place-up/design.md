@@ -38,7 +38,8 @@ Facts, read on 2026-12-30:
 
 **Non-Goals:**
 
-- A definition of a host's or a repository's that makes a thing.
+- A host's or a repository's definition that makes a thing. It can say what a
+  key must be allowed and where a person makes it.
 - Proof that a key has each right that it needs. The first deploy finds that.
 
 ## Decisions
@@ -64,7 +65,7 @@ op = { version = "2.*" }
 
 [adapters.onepassword.place]
 provider = "1Password"
-word = "vault"
+noun = "vault"
 stores = [
   "onepassword+token://{{place}}",
   "onepassword://{{account}}@{{place}}",
@@ -79,7 +80,7 @@ run = [["op", "account", "list", "--format=json"]]
 id = "/account_uuid"
 name = "/url"
 
-[adapters.onepassword.place.listing]
+[adapters.onepassword.place.list]
 run = [["op", "vault", "list", "--account", "{{account}}", "--format=json"]]
 id = "/id"
 name = "/name"
@@ -88,18 +89,23 @@ name = "/name"
 run = [["op", "vault", "get", "{{place_id}}", "--account", "{{account}}", "--format=json"]]
 text = "/description"
 
-[adapters.onepassword.place.creation]
+[adapters.onepassword.place.create]
 run = [["op", "vault", "create", "{{place}}", "--description", "{{mark}}", "--account", "{{account}}", "--format=json"]]
 id = "/id"
 
 [adapters.onepassword.place.sign_in]
 run = [["op", "service-account", "create", "{{sign_in_name}}", "--vault", "{{place}}:read_items", "--account", "{{account}}", "--raw"]]
+# The empty pointer is the whole answer: `--raw` prints the token alone.
 values = { service_account_token = "" }
 ```
 
 #### Cloudflare: a key, beside the adapter's `apply`
 
 ```toml
+[adapters.cloudflare_workers]
+# As it stands: no run, of the apply or of a making, sees the shell's own.
+drop = ["CLOUDFLARE_*", "CF_*", "WRANGLER_*"]
+
 [adapters.cloudflare_workers.programs]
 cf = { version = "1.4.0", installer = "npm" }
 
@@ -111,15 +117,16 @@ consent = "browser"
 env = { CLOUDFLARE_ACCOUNT_ID = "{{account}}" }
 
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.session]
-opening = [["cf", "auth", "create", "{{session}}", "--scopes", "account:read", "account_api_tokens:create", "workers-scripts.write"]]
-closing = [["cf", "auth", "delete", "{{session}}"]]
+open = [["cf", "auth", "create", "{{session}}", "--scopes", "account:read", "account_api_tokens:create", "workers-scripts.write"]]
+close = [["cf", "auth", "delete", "{{session}}"]]
 
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.accounts]
 run = [["cf", "accounts", "list", "--profile", "{{session}}"]]
 id = "/id"
 name = "/name"
 
-[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.creation]
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.create]
+# e086da7e2179491d91ee5f35b3ca210a is "Workers Scripts Write".
 run = [[
   "cf", "accounts", "tokens", "create",
   "--profile", "{{session}}",
@@ -129,7 +136,7 @@ run = [[
 ]]
 value = "/value"
 
-[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.trial]
+[adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.try]
 run = [["cf", "workers", "scripts", "search"]]
 ```
 
@@ -141,27 +148,30 @@ run = [["cf", "workers", "scripts", "search"]]
 | `place` | the adapter makes a place for keys |
 | `keys.<variable>` | the key that an installation hands in that variable |
 | `provider` | the provider's name, as a person reads it |
-| `word` | the provider's own word for a place, such as vault |
+| `noun` | what the provider calls a place, such as vault |
 | `stores` | the forms of `[secrets] store` that the definition takes |
 | `person_store` | the address by which the person's own session opens the place |
 | `rights` | what the key must be allowed, in the provider's words |
 | `page` | the provider's page that makes the key, with its rights filled in |
 | `consent` | how the provider asks the person: `fingerprint` or `browser` |
-| `session` | timber's own sign-in with the provider: `opening` and `closing` |
+| `session` | timber's own sign-in with the provider: `open` and `close` |
 | `accounts` | the accounts that the person has there |
-| `listing` | the places that the account has |
+| `list` | the places that the account has |
 | `mark` | where the place says who made it |
-| `creation` | what makes the place, or the key |
+| `create` | what makes the place, or the key |
 | `sign_in` | what makes the sign-in, and under `values` each of SecretSpec's names for it |
-| `trial` | a first use of the key, before it is kept |
+| `try` | a first use of the key, before it is kept |
 
 `run`, `env`, `drop`, and a JSON pointer as a value have the meaning that they
-have in a definition today. A pointer of `accounts` and of `listing` is read in
+have in a definition today. A pointer of `accounts` and of `list` is read in
 each item of a list, and every other in the whole answer.
 
 What timber fills: `{{account}}`, `{{place}}`, `{{place_id}}`, `{{mark}}`,
 `{{sign_in_name}}`, `{{key_name}}` and `{{session}}`. In `page` each is
 percent-encoded.
+
+What runs is named by a verb, as `apply` and `read` are: `list`, `create`, `try`,
+`open` and `close`.
 
 A second agent argued these keys against the code, the rules and two further
 providers before they stood here. Not taken, for each:
@@ -173,10 +183,36 @@ providers before they stood here. Not taken, for each:
 - `addresses`. An installation's `address` is where it is served.
 - `tools` and `package`. A tool is what an integration tells, and `packages`
   names an installer.
-- `check`. It is what `require` asks for, and a command.
+- `check` for `try`. It is what `require` asks for, and a command.
 - `own_terminal = true`. It says what timber does and not why. `consent` says
   who asks, and a definition without it can make nothing.
-- `creation.id` for a key. `{{key_name}}` names it at the provider.
+- `create.id` for a key. `{{key_name}}` names it at the provider.
+
+#### In a host's or a repository's definition
+
+There `timber init` asks for the key, so there the person needs the words. Such
+a definition may name `provider`, `rights` and `page` under `keys.<variable>`.
+It may name nothing that makes or runs a thing: `programs`, `place`, `consent`,
+`session`, `accounts`, `create`, `try`, and the `env` of those runs.
+
+```toml
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"
+rights = "Deploy, on one app"
+page = "https://fly.io/dashboard/personal/tokens"
+```
+
+A `page` is `https` alone. timber shows it whole, with its host apart, says
+whose definition names it, and never opens it.
+
+#### What a making run sees
+
+A making run sees the shell's variables less the definition's `drop`, then the
+`env` beside it, and never the adapter's own `env`. So `cf` cannot take a
+`CLOUDFLARE_API_TOKEN` of the person's shell in place of timber's profile, which
+it would put first: each run of `session`, `accounts` and `create` starts with
+no `CLOUDFLARE_*` but the account's id, once that is known. `try` holds the new
+key beside it, and no other. `accounts` asked with a pasted key holds that key.
 
 ### 2. How the provider is made to ask
 
@@ -189,7 +225,7 @@ Each `consent` has one means, and a definition that has neither makes nothing.
   password that it would ask on a terminal that no one sees. Each run has five
   minutes, at which it is ended. SecretSpec's own `op` runs in timber's
   terminal, where 1Password may ask a second time.
-- **`browser`.** The session's `opening` has timber's terminal, and Cloudflare
+- **`browser`.** The session's `open` has timber's terminal, and Cloudflare
   shows its consent page.
 
 Not taken: `op signout` before the runs. 1Password does not say that it ends
@@ -201,7 +237,7 @@ the app's yes, and it would end the person's own session.
 2. For each installation, as today: check its names, read where it runs, and
    read its place through SecretSpec.
 3. Where the place cannot be read, or its sign-in is missing, and a definition
-   takes the address: in a terminal, pick the account and read `listing` and
+   takes the address: in a terminal, pick the account and read `list` and
    `mark`. This is the first moment that 1Password asks. Nothing is written.
 4. List all that is missing and can be made, and ask once.
 5. Make each place. Then make each key that the provider can make, all of one
@@ -238,16 +274,16 @@ Not taken: a choice for each key. With five installations it is ten questions.
 
 ### 5. A session that was cut off
 
-Before `opening`, timber writes a record in its state folder: the adapter, the
-variable, the session's name, `timber-init`, and whether `opening` ended, with
-no secret. It removes the record once `closing` ends well. The record is locked
+Before `open`, timber writes a record in its state folder: the adapter, the
+variable, the session's name, `timber-init`, and whether `open` ended, with
+no secret. It removes the record once `close` ends well. The record is locked
 while its run lives, so a second `timber init` waits for it and never closes a
 session in use.
 
 `cf auth delete` fails for a profile that does not exist. So where the record
-says that `opening` never ended, the next run runs `closing` and drops the
-record whatever it answers: there may be no session. Where `opening` ended, a
-`closing` that fails keeps the record, and the setup says so.
+says that `open` never ended, the next run runs `close` and drops the
+record whatever it answers: there may be no session. Where `open` ended, a
+`close` that fails keeps the record, and the setup says so.
 
 ### 6. Values
 
@@ -260,7 +296,7 @@ does for a request.
 
 | part | place |
 |---|---|
-| the new keys in the list that the policy's reader holds, refused there in words of their own | `timber-verify`, `policy/keys.rs`, `policy/integrations.rs` |
+| the new keys in the list that the policy's reader holds: `keys` read with its three words, and what makes or runs a thing refused in words of their own | `timber-verify`, `policy/keys.rs`, `policy/integrations.rs` |
 | the reader of `programs`, `place` and `keys` | `timber-command`, a new `profiles/target/adapter/making.rs` beside `definition.rs` |
 | the 1Password definition | `profiles/target/adapter/onepassword.toml` |
 | the runs: the programs, the terminal, the pointers, the values | a new `profiles/setup/making/` behind a trait `Maker`, faked as `Forge` is |
@@ -291,7 +327,9 @@ line and no exit code. It stays unreadable where an installation runs there.
 - [Cloudflare's own command may refuse to make an account's token by its login.
   Its issue 616 left that open, though its login asks for the scope] → the
   hand-run test comes before the definition is done; where it fails, the
-  definition keeps `provider`, `rights`, `page` and `trial`, and the setup asks.
+  definition keeps `provider`, `rights`, `page` and `try`, and the setup asks.
+  Until it passes, no page, skill or note of a version says that timber makes a
+  key of Cloudflare's.
 - [`op vault list` shows only the vaults that the person may see] → a vault of
   another's with the same name can stand beside timber's. Each then has its own
   id, and the setup reads the mark by id.
@@ -308,5 +346,6 @@ line and no exit code. It stays unreadable where an installation runs there.
 
 Nothing stored or signed changes its form. A place that a person made stays as
 it is: it has no mark, so its sign-in is asked for as today. A policy or a
-bindings file that names `programs`, `place` or `keys` in an adapter is
-unreadable today, and stays so with other words.
+bindings file that names `programs` or `place` in an adapter is unreadable
+today, and stays so with other words. One may name `keys` from now on, with
+`provider`, `rights` and `page` alone.

@@ -90,21 +90,32 @@ empty answer.
 
 ### Requirement: An ask says what a key must be allowed and where it comes from
 
-Where timber's definition of an installation's target says it, the ask for a
-key SHALL name the key's provider, each right that the key must have, and the
-provider's page that makes one with those rights filled in. Where none says
-it, the ask SHALL name the target that needs the key. With no terminal, and
-with `--json`, the answer SHALL hold the same beside the missing key.
+Where the definition of an installation's target says it, the ask for a key
+SHALL name the key's provider, what the key must be allowed, and the page that
+makes one. Where none says it, the ask SHALL name the target that needs the
+key. With no terminal, and with `--json`, the answer SHALL hold the same beside
+the missing key.
 
 #### Scenario: A key of Cloudflare's
 
-- **WHEN** `site/live` deploys by `cloudflare_workers`, lacks `CLOUDFLARE_KEY`, and the person chose to paste it
-- **THEN** the ask names `CLOUDFLARE_KEY`, `site/live`, Cloudflare, `Workers Scripts Write` on one account, and the address of Cloudflare's page
+- **WHEN** `site/live` deploys by `cloudflare_workers`, lacks `CLOUDFLARE_KEY`, and the person is asked for it
+- **THEN** the ask names `CLOUDFLARE_KEY`, `site/live`, Cloudflare, `Workers Scripts Write, on one account`, and the address of Cloudflare's page
 
-#### Scenario: An adapter of the repository's own
+#### Scenario: An adapter that says nothing
 
-- **WHEN** `api/live` deploys by `[adapters.fly]` of the repository's and lacks `FLY_KEY`
+- **WHEN** `api/live` deploys by `[adapters.fly]` of the repository's, which names no `keys`, and lacks `FLY_KEY`
 - **THEN** the ask names `FLY_KEY`, `api/live` and `fly`, and no page
+
+### Requirement: A page is shown whole and never opened
+
+The setup SHALL show a key's page whole, with its host named apart, and SHALL
+never open it. Where a host's or the repository's definition names the page, the
+setup SHALL say which of them does.
+
+#### Scenario: The repository's page
+
+- **WHEN** the repository's `[adapters.fly.keys.FLY_API_TOKEN]` names `https://fly.io/dashboard/personal/tokens`, and `FLY_KEY` is missing
+- **THEN** the ask shows that address whole and `fly.io`, says that the repository's definition names it, and no browser is started
 
 ### Requirement: GitHub unread stops no setup that needs nothing of it
 

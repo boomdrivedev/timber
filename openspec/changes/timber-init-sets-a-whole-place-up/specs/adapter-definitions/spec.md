@@ -6,8 +6,8 @@
 
 A target's definition SHALL be a table of `settings`, `credentials`,
 `credential`, `drop`, `env`, `at_revision`, `folder`, `packages`, `apply`,
-`asking`, `read`, `code` and `runs`, and, in timber's own, `programs`, `place`
-and `keys`. It SHALL name `apply` where it names no `code` and no `place`. Any
+`asking`, `read`, `code`, `runs` and `keys`, and, in timber's own, `programs`
+and `place`. It SHALL name `apply` where it names no `code` and no `place`. Any
 other key or form SHALL make it unreadable, naming its table, where it is
 written, and the key (C.12, `timber-meets-each-system-through-an-adapter`).
 
@@ -25,20 +25,38 @@ written, and the key (C.12, `timber-meets-each-system-through-an-adapter`).
 
 ### Requirement: Only timber's own definition makes a thing
 
-A host's or a repository's definition that names `programs`, `place` or `keys`
-SHALL be unreadable, naming where it is written, its table and the key, and
-saying that only a definition that timber ships makes a place, a key or a
-sign-in (`timbers-setup-makes-each-installations-github-environment`). <!-- boom: allow environment -->
+A host's or a repository's definition that names `programs` or `place`, or
+under `keys.<variable>` any key but `provider`, `rights` and `page`, SHALL be
+unreadable, naming where it is written, its table and the key, and saying that
+only a definition that timber ships makes a place, a key or a sign-in
+(`timbers-setup-makes-each-installations-github-environment`). <!-- boom: allow environment -->
 
 #### Scenario: A repository's definition with a place
 
 - **WHEN** the policy defines `[adapters.onepassword.place]`
 - **THEN** the policy is unreadable naming `.config/timber.toml`, `[adapters.onepassword]` and `place`, and no program is run
 
-#### Scenario: A host's definition with a key
+#### Scenario: A host's definition that makes a key
 
-- **WHEN** the host's bindings file defines `[adapters.fly.keys.FLY_API_TOKEN]`
-- **THEN** every command bound by the file is unreadable naming the file, `[adapters.fly]` and `keys`
+- **WHEN** the host's bindings file defines `[adapters.fly.keys.FLY_API_TOKEN]` with `create`
+- **THEN** every command bound by the file is unreadable naming the file, the table and `create`
+
+#### Scenario: The words alone
+
+- **WHEN** the policy's `[adapters.fly.keys.FLY_API_TOKEN]` names `provider`, `rights` and `page`
+- **THEN** the policy reads, and an apply by `fly` runs as it would without them
+
+### Requirement: A key's page is an https address
+
+A `page` SHALL be an address of the scheme `https` with a host and with no user
+and no password, and MAY name `{{key_name}}` alone, which is percent-encoded
+there. Any other SHALL make the definition unreadable naming its table and
+`page`.
+
+#### Scenario: Another scheme
+
+- **WHEN** the policy's `[adapters.fly.keys.FLY_API_TOKEN]` names `page = "http://fly.io/tokens"`
+- **THEN** the policy is unreadable naming the table and `page`
 
 ### Requirement: A definition names each program that makes a thing, with its version
 
@@ -60,8 +78,9 @@ program that `programs` does not name SHALL make the definition unreadable.
 
 ### Requirement: A definition's place says how it is found, made and opened
 
-`place` SHALL hold `provider`, `word`, the provider's word for a place,
-`stores`, `person_store`, `consent`, `listing`, `mark`, `creation` and
+`place` SHALL hold `provider`, `noun`, what the provider calls a
+place,
+`stores`, `person_store`, `consent`, `list`, `mark`, `create` and
 `sign_in`, and MAY hold `accounts`, `env` and `session`. `stores` SHALL be the
 forms of address that it takes, each naming `{{place}}` and perhaps
 `{{account}}`. `person_store` SHALL be the form by which the person's own
@@ -81,9 +100,9 @@ session opens the place. No two of timber's definitions SHALL take one scheme.
 
 `keys.<variable>` SHALL hold `provider` and `rights`, what the key must be
 allowed in the provider's words, and MAY hold `page`, the provider's page that
-makes one with those rights filled in, `accounts`, `env`, `trial`, and, to make
-one, `consent`, `session` and `creation`. A `creation` with no `consent`, and a
-`consent` or a `session` with no `creation`, SHALL make the definition
+makes one with those rights filled in, `accounts`, `env`, `try`, and, to make
+one, `consent`, `session` and `create`. A `create` with no `consent`, and a
+`consent` or a `session` with no `create`, SHALL make the definition
 unreadable.
 
 #### Scenario: A key that a person makes
@@ -93,7 +112,7 @@ unreadable.
 
 #### Scenario: Made with no consent
 
-- **WHEN** a definition names `keys.X.creation` and no `keys.X.consent`
+- **WHEN** a definition names `keys.X.create` and no `keys.X.consent`
 - **THEN** it is unreadable naming `keys.X` and `consent`
 
 ### Requirement: Consent says how the provider asks the person
@@ -101,13 +120,13 @@ unreadable.
 `consent` SHALL be `fingerprint` or `browser`. `fingerprint` says that the
 provider's own app asks once for each terminal, so its runs have a terminal of
 their own. `browser` says that the provider asks on its page, so a `session`
-SHALL stand beside it. `session` SHALL hold `opening` and `closing`, each a
+SHALL stand beside it. `session` SHALL hold `open` and `close`, each a
 list of runs. Another word, or `browser` with no `session`, SHALL make the
 definition unreadable.
 
 #### Scenario: A browser and no session
 
-- **WHEN** `keys.X` names `consent = "browser"` and `creation`, and no `session`
+- **WHEN** `keys.X` names `consent = "browser"` and `create`, and no `session`
 - **THEN** the definition is unreadable naming `keys.X` and `session`
 
 #### Scenario: Another word
@@ -117,10 +136,10 @@ definition unreadable.
 
 ### Requirement: A making run's answer is read by JSON pointers
 
-Each of `accounts`, `listing`, `mark`, `creation`, `sign_in` and `trial` SHALL
+Each of `accounts`, `list`, `mark`, `create`, `sign_in` and `try` SHALL
 name `run`, a list of runs. The last run's standard output SHALL be read by the
 table's JSON pointers: `id` and `name` in each item of the list that `accounts`
-or `listing` prints, `text` for `mark`, `id` for a place's `creation`, `value`
+or `list` prints, `text` for `mark`, `id` for a place's `create`, `value`
 for a key's, and `values` for `sign_in`, one for each of SecretSpec's names,
 where an empty pointer is the whole output.
 

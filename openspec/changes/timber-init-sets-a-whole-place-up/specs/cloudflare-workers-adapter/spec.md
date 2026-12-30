@@ -44,7 +44,7 @@ make an account's token and write Workers scripts.
 
 ### Requirement: The cloudflare_workers adapter tries its key on the account
 
-The definition's `trial` SHALL ask Cloudflare for the Workers scripts of the
+The definition's `try` SHALL ask Cloudflare for the Workers scripts of the
 account, with the key in `CLOUDFLARE_API_TOKEN` and no profile. It proves that
 the key is known and reaches that account's scripts, and SHALL be said to prove
 no more.
@@ -58,10 +58,34 @@ no more.
 
 A test tagged `check-setup-cloudflare` SHALL make a key in the account that
 `TIMBER_TOOLS_SETUP_CLOUDFLARE` names, try it, delete it, and end its session.
-It SHALL refuse to run without the setting, naming it. No gate task SHALL run it
+It SHALL ask Cloudflare for the name of the permission that the definition gives
+by its id, and fail where `rights` does not begin with that name. It SHALL refuse
+to run without the setting. No gate task SHALL run it
 (`no-gate-check-needs-a-persons-sign-in`).
 
 #### Scenario: Run without the setting
 
 - **WHEN** `moon run command:setup-cloudflare` runs with the setting unset
 - **THEN** it fails naming `TIMBER_TOOLS_SETUP_CLOUDFLARE`, and no `cf` is started
+
+#### Scenario: Another permission under the id
+
+- **WHEN** Cloudflare names the id `Workers Scripts Read`, and `rights` begins `Workers Scripts Write`
+- **THEN** the test fails naming both, before it makes a key
+
+### Requirement: The cloudflare_workers adapter's key is made with nothing of the shell's
+
+Each run of `session`, `accounts` and `create` SHALL see no variable of the
+shell's that begins `CLOUDFLARE_`, `CF_` or `WRANGLER_`, so `cf` uses timber's
+profile and no token of the person's. `try` SHALL see the key that it tries in
+`CLOUDFLARE_API_TOKEN`, and no other token.
+
+#### Scenario: A token in the shell, and a session
+
+- **WHEN** the shell sets `CLOUDFLARE_API_TOKEN`, and the setup makes a key
+- **THEN** no run that opens or closes the session, reads the accounts or makes the key sees it
+
+#### Scenario: A token in the shell, and the new key
+
+- **WHEN** the shell sets `CLOUDFLARE_API_TOKEN` to `old`, and the setup tries the new key `new`
+- **THEN** the run sees `CLOUDFLARE_API_TOKEN` as `new`

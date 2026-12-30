@@ -63,9 +63,9 @@ reaches the person's account through 1Password's app, which asks them.
 
 A test tagged `check-setup-onepassword` SHALL make a vault, its mark and a
 service account in the account that `TIMBER_TOOLS_SETUP_ONEPASSWORD` names,
-read each back, and delete the vault. It SHALL refuse to run without the
-setting, naming it. No gate task SHALL run it
-(`no-gate-check-needs-a-persons-sign-in`).
+read each back, delete the vault, and name the service account for the person to
+delete, since `op` deletes none. It SHALL refuse to run without the setting,
+naming it. No gate task SHALL run it (`no-gate-check-needs-a-persons-sign-in`).
 
 #### Scenario: Run without the setting
 

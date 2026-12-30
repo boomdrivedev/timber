@@ -27,7 +27,7 @@ set up no other installation.
 
 ### Requirement: A standard input that is no sign-in puts nothing
 
-With `--sign-in-stdin`, `timber init` SHALL be refused, and put nothing, where
+With `--sign-in-stdin`, `timber init` SHALL be refused, and replace nothing, where
 standard input is a terminal, holds another number of lines than `sign_in`
 names, or holds an empty one; where `sign_in` is empty; and where the policy
 declares no such installation. The refusal SHALL say which, with no part of

@@ -3,16 +3,18 @@
 Each new test's name begins with the last word of its filter, so the filter runs
 it and nothing passes for want of a match. The test that shows a fault or a new
 behaviour is written before its code. The builder writes the tests and runs
-none; they run on another computer, by the commands below. No task begins before
-design has answered on the keys of `design.md`, decision 1.
+none; they run on another computer, by the commands below.
+
+No test and no task signs in at 1Password or Cloudflare or makes anything there:
+`op`, `npm` and `cf` are stand-ins in each.
 
 `T` stands for `sluice exec main -- moon run command:test-files --`, and `V` for
 `sluice exec main -- moon run verify:test-files --`.
 
 ## 1. The keys are read, and refused where they are not timber's
 
-- [ ] 1.1 `timber-verify`, `policy/keys.rs` and `policy/integrations.rs`: `programs`, `place` and `keys` in a policy's `[adapters.<name>]` are refused in words of their own, with a wrong file and its snapshot for each. Check: `V --lib policy::tests::each_wrong_policy_file_answers_as_its_snapshot`
-- [ ] 1.2 `timber-command`, `bindings`: the same three keys in a host's file are refused naming the file, the table and the key, with a wrong file and its snapshot. Check: `T --lib bindings::tests::making_`
+- [ ] 1.1 `timber-verify`, `policy/keys.rs` and `policy/integrations.rs`: a policy's `[adapters.<name>.keys.<variable>]` reads `provider`, `rights` and an `https` `page`; `programs`, `place`, and each key there that makes or runs a thing are refused in words of their own, with a wrong file and its snapshot for each. Check: `V --lib policy::tests::each_wrong_policy_file_answers_as_its_snapshot`
+- [ ] 1.2 `timber-command`, `bindings`: the same in a host's file, read and refused alike, naming the file, the table and the key, with a wrong file and its snapshot. Check: `T --lib bindings::tests::making_`
 - [ ] 1.3 `timber-command`, a new `profiles/target/adapter/making.rs`: the reader of `programs`, `place` and `keys` in timber's own definitions, with each form that the spec refuses, and `apply` asked for only where there is neither `code` nor `place`. Check: `T --lib profiles::target::adapter::making::tests::reads_`
 - [ ] 1.4 The same: the placeholders of a making run, held to those of the spec, and a repository's setting named `account` still filled in its apply. Check: `T --lib profiles::target::adapter::making::tests::placeholder_`
 - [ ] 1.5 The same: a store's address matched to a definition's `stores`, giving the place and the account, percent-decoded, and no two shipped definitions of one scheme. Check: `T --lib profiles::target::adapter::making::tests::store_`
@@ -25,14 +27,15 @@ design has answered on the keys of `design.md`, decision 1.
 - [ ] 2.3 The runs of one place in one pseudo-terminal of their own, their output on pipes, each ended at five minutes; a stand-in that prints its controlling terminal shows that it is not timber's, and the same for each run. Check: `T --lib profiles::setup::making::tests::terminal_`
 - [ ] 2.4 What a run sees: the host's variables less `drop`, then `env`, a variable that names `{{account}}` left out until the account is known, and the adapter's own `env` never. Check: `T --lib profiles::setup::making::tests::sees_`
 - [ ] 2.5 An answer read by its pointers, an empty one the whole output with its last newline cut, and a value kept in `Hidden` and hidden in a program's words, plain and in JSON's escapes. Check: `T --lib profiles::setup::making::tests::answer_`
-- [ ] 2.6 A session's record: written before `opening`, locked while its run lives, dropped once closed, closed by the next run, and kept with its words where closing fails. Check: `T --lib profiles::setup::making::tests::session_`
+- [ ] 2.6 A session's record: written before `open`, locked while its run lives, dropped once closed, closed by the next run, and kept with its words where `close` fails. Check: `T --lib profiles::setup::making::tests::session_`
 
 ## 3. The two definitions
 
 - [ ] 3.1 `profiles/target/adapter/onepassword.toml` as `design.md` has it, bound as timber's own. Its test holds each run's arguments, the one right of the sign-in, and the variables that it drops and sets. Check: `T --lib profiles::target::adapter::onepassword::tests::`
 - [ ] 3.2 `cloudflare_workers.toml`: `programs` and `keys.CLOUDFLARE_API_TOKEN` as `design.md` has them. Its test holds the page's address, the one permission and the one account in the policy's JSON, the three scopes, and timber's profile in each run that uses the session. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::key_`
-- [ ] 3.3 A test and a moon task `setup-onepassword`, tagged `check-setup-onepassword`: a vault, its mark and a service account made, read back and the vault deleted, in the account that `TIMBER_TOOLS_SETUP_ONEPASSWORD` names, by hand with a fingerprint. Check: `sluice exec main -- moon run command:setup-onepassword`, unset, fails naming the setting
-- [ ] 3.4 The same for Cloudflare, `setup-cloudflare` and `TIMBER_TOOLS_SETUP_CLOUDFLARE`: a session opened, a key made, tried and deleted, and the session closed. Check: `sluice exec main -- moon run command:setup-cloudflare`, unset, fails naming the setting
+- [ ] 3.3 With `CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN` and `WRANGLER_AUTH_URL` set in the shell, over a stand-in that prints what it sees: one test each that the runs of `session`, of `accounts` and of `create` see none of them, and one that `try` sees the new key alone. Check: `T --lib profiles::target::adapter::cloudflare_workers::tests::shell_`
+- [ ] 3.4 A test and a moon task `setup-onepassword`, tagged `check-setup-onepassword`: a vault, its mark and a service account made, read back and the vault deleted, in the account that `TIMBER_TOOLS_SETUP_ONEPASSWORD` names. Written and left unrun: a person runs it. Check: `sluice exec main -- moon run command:setup-onepassword`, unset, fails naming the setting
+- [ ] 3.5 The same for Cloudflare, `setup-cloudflare` and `TIMBER_TOOLS_SETUP_CLOUDFLARE`: a session opened, the name of the permission's id asked and held against `rights`, a key made, tried and deleted, and the session closed. Written and left unrun. Check: `sluice exec main -- moon run command:setup-cloudflare`, unset, fails naming the setting
 
 ## 4. The setup makes what is missing
 
@@ -44,7 +47,7 @@ design has answered on the keys of `design.md`, decision 1.
 - [ ] 4.6 A sign-in made only for a place with this repository's mark, one for each computer and one for GitHub, and asked for with the reason elsewhere. Check: `T --lib commands::init::setup::making::sign_in_`
 - [ ] 4.7 What was made and could not be kept is named with its account, and not made again in the run. Check: `T --lib commands::init::setup::making::not_kept_`
 - [ ] 4.8 A run cut off after each step in turn is finished by the next, which makes only what is missing; a run that finds all there starts no making program; and with no terminal or with `--json` nothing is made. Check: `T --lib commands::init::setup::making::again_`
-- [ ] 4.9 The ask for a key says its provider, its rights and its page, or its target where no definition says them, and `--json` holds the same beside the missing key. Check: `T --lib commands::init::setup::answer::ask_`
+- [ ] 4.9 The ask for a key says its provider, its rights and its page, whole and with its host, whose definition names it, or its target where none says them; no browser is started, and `--json` holds the same beside the missing key. Check: `T --lib commands::init::setup::answer::ask_`
 - [ ] 4.10 A line for each thing made, and `made` in the JSON, with the two snapshots of the answer. Check: `T --lib commands::init::setup::answer::three_installations`
 
 ## 5. The whole of it, as the built program
@@ -60,6 +63,16 @@ design has answered on the keys of `design.md`, decision 1.
 
 ## 7. What a person and an agent read
 
-- [ ] 7.1 `site/src/content/docs/guides/self-hosting.mdx`: a new place by one `timber init`, what it makes and asks, what the two programs need, and `--sign-in-stdin`. Check: `sluice exec main -- moon run site:build`
-- [ ] 7.2 `plugins/claude-code/skills/setting-up-places/SKILL.md` and `setting-up-timber/SKILL.md`: for 1Password and Cloudflare the person runs `timber init` at a terminal of their own, and the steps by hand stay for each other provider. Check: `sluice exec main -- moon run plugin-claude-code:skills`
+- [ ] 7.1 `site/src/content/docs/guides/self-hosting.mdx`: a new place by one `timber init`, the vault and the sign-in that it makes, what `op` needs, what it asks for a key, `keys` in a repository's own definition, and `--sign-in-stdin`. It does not say that timber makes a key of Cloudflare's. Check: `sluice exec main -- moon run site:build`
+- [ ] 7.2 `plugins/claude-code/skills/setting-up-places/SKILL.md` and `setting-up-timber/SKILL.md`: for 1Password the person runs `timber init` at a terminal of their own, and the steps by hand stay for each other provider. Neither says that timber makes a key of Cloudflare's. Check: `sluice exec main -- moon run plugin-claude-code:skills`
 - [ ] 7.3 `structure/timber.c4`: `timber init` reaches 1Password and Cloudflare through a definition's programs. Check: `sluice exec main -- moon run root:lint-structure`
+
+## Workflow follow-up
+
+- One card to the person, at the end, for the two tests that need their own
+  sign-in: `command:setup-onepassword`, which makes a vault and a service account
+  and deletes the vault, and names the service account for the person to delete,
+  since `op` has no command that does; and `command:setup-cloudflare`, which makes
+  one key and one session and removes both.
+- Once `command:setup-cloudflare` passes, the guide and the skill say that timber
+  makes a key of Cloudflare's. Until then nothing does.
