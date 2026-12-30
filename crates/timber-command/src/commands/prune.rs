@@ -1,6 +1,6 @@
 //! `timber prune [revision]`: each of the repository's cache entries, a
-//! build's or a signed result, removed once the keeping time its policy gives
-//! at a landed revision has passed since its push, thirty days unless
+//! build's or a signed result, removed once the keeping time that the default
+//! branch's policy gives has passed since its push, thirty days unless
 //! `[cache] expire_after` says otherwise, by default at the local branch's head,
 //! as of the host's clock, but each that a branch's newest landing or a
 //! landing within the keeping time names, kept however old
@@ -25,10 +25,12 @@ use crate::{render, Binding};
 
 #[derive(Debug, Args)]
 pub struct PruneArgs {
-    /// The landed revision whose policy gives the keeping time, any name
-    /// git reads for a commit; by default the local branch's head.
+    /// The landed revision, any name git reads for a commit; by default the
+    /// local branch's head. On the default branch its policy gives the keeping
+    /// time.
     pub revision: Option<String>,
-    /// The branch that landed it.
+    /// The branch that landed it. Entries are kept for the default branch's
+    /// keeping time, whichever branch this names.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// Print the answer as one JSON document.
