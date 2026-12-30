@@ -83,6 +83,31 @@ const NOTES: Words = Words {
 /// ([`Target::place`]).
 pub type PlaceOf = fn(&Installation, &Table) -> Option<TargetPlace>;
 
+/// The checkout that runs are made in: the one bound, or another in its place for
+/// as long as an act says ([`Target::run_in`]).
+struct Checkout {
+    bound: PathBuf,
+    instead: RefCell<Option<PathBuf>>,
+}
+
+impl Checkout {
+    fn of(bound: &Path) -> Checkout {
+        Checkout {
+            bound: bound.to_path_buf(),
+            instead: RefCell::default(),
+        }
+    }
+
+    fn now(&self) -> PathBuf {
+        let instead = self.instead.borrow().clone();
+        instead.unwrap_or_else(|| self.bound.clone())
+    }
+
+    fn run_in(&self, checkout: Option<&Path>) {
+        *self.instead.borrow_mut() = checkout.map(Path::to_path_buf);
+    }
+}
+
 /// The target over a definition: the definition, the checkout every run
 /// runs in and its repository as the binding read it from its remote,
 /// what it reads a version through, its own: the opener of the store each
@@ -95,7 +120,7 @@ pub type PlaceOf = fn(&Installation, &Table) -> Option<TargetPlace>;
 pub struct Adapter {
     definition: Definition,
     code: Option<Box<dyn Code>>,
-    checkout: PathBuf,
+    checkout: Checkout,
     repository: SeamResult<RepositoryName>,
     reaching: Reaching,
     source: Source,
@@ -123,7 +148,7 @@ impl Adapter {
             git: Tool::new("git", source.clone()),
             code: definition.code.as_deref().and_then(code::made),
             definition,
-            checkout: checkout.to_path_buf(),
+            checkout: Checkout::of(checkout),
             repository,
             reaching,
             source,
@@ -191,7 +216,7 @@ impl Adapter {
             definition: &self.definition,
             table,
             installation,
-            checkout: &self.checkout,
+            checkout: self.checkout.now(),
             repository: &self.repository,
             given,
             source: &self.source,
@@ -299,7 +324,8 @@ impl Adapter {
 
     /// git run in the checkout, what it printed, trimmed.
     fn git(&self, args: &[&str]) -> SeamResult<String> {
-        let mut all = vec![OsStr::new("-C"), self.checkout.as_os_str()];
+        let checkout = self.checkout.now();
+        let mut all = vec![OsStr::new("-C"), checkout.as_os_str()];
         all.extend(args.iter().map(OsStr::new));
         let ran = self.git.output(None, &all, GIT_REPOSITORY_ENV, &[], &[0])?;
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
@@ -324,7 +350,7 @@ impl Adapter {
             return Err(self.refused(format!(
                 "the checkout {} is at {head}, and version {} is of {revision}: the {name} \
                  adapter applies a version only in a checkout at its revision",
-                self.checkout.display(),
+                self.checkout.now().display(),
                 version.version()
             )));
         }
@@ -333,7 +359,7 @@ impl Adapter {
             return Err(self.refused(format!(
                 "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
                  a version only from its revision as it landed",
-                self.checkout.display()
+                self.checkout.now().display()
             )));
         }
         Ok(())
@@ -400,6 +426,10 @@ impl Adapter {
 }
 
 impl Target for Adapter {
+    fn run_in(&self, checkout: Option<&Path>) {
+        self.checkout.run_in(checkout);
+    }
+
     /// The head the core handed, once the installation's table is read;
     /// no program is run.
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
@@ -650,7 +680,7 @@ pub type Binder = Box<dyn Fn() -> SeamResult<Reaching>>;
 /// a-published-version-stays-where-it-was-published).
 pub struct Made {
     reaching: Binder,
-    checkout: PathBuf,
+    checkout: Checkout,
     repository: SeamResult<RepositoryName>,
 }
 
@@ -658,13 +688,17 @@ impl Made {
     pub fn new(reaching: Binder, checkout: &Path, repository: SeamResult<RepositoryName>) -> Made {
         Made {
             reaching,
-            checkout: checkout.to_path_buf(),
+            checkout: Checkout::of(checkout),
             repository,
         }
     }
 }
 
 impl Adapters for Made {
+    fn run_in(&self, checkout: Option<&Path>) {
+        self.checkout.run_in(checkout);
+    }
+
     /// The adapter over `definition`, or unreadable naming
     /// `[adapters.<name>]` with the reader's words, before any store is
     /// opened or program run.
@@ -681,7 +715,7 @@ impl Adapters for Made {
             definition::read(&written, name.as_str(), REPOSITORY).map_err(unreadable)?;
         let adapter = Adapter::new(
             definition,
-            &self.checkout,
+            &self.checkout.now(),
             self.repository.clone(),
             (self.reaching)()?,
         );

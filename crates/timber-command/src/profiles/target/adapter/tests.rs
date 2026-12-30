@@ -894,7 +894,7 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         definition: &definition,
         table: &table,
         installation: &installation,
-        checkout: Path::new(CHECKOUT),
+        checkout: Path::new(CHECKOUT).to_path_buf(),
         repository: &repository(),
         given: &given,
         source: &source,
@@ -1501,4 +1501,15 @@ fn a_place_is_no_target() {
     for words in ["production", "it names coffer", "deploys nothing"] {
         assert!(said.contains(words), "{words}: {said}");
     }
+}
+
+// Requirement: Each open branch's preview goes out from its own revision
+
+#[test]
+fn a_checkout_in_place_of_the_bound_one_is_let_go_again() {
+    let checkout = super::Checkout::of(Path::new("/work/checkout"));
+    checkout.run_in(Some(Path::new("/work/at-x")));
+    assert_eq!(checkout.now(), Path::new("/work/at-x"));
+    checkout.run_in(None);
+    assert_eq!(checkout.now(), Path::new("/work/checkout"));
 }

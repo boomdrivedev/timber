@@ -134,20 +134,10 @@ impl ApplyArgs {
     }
 }
 
-/// Makes the binding of the command in the checkout at a path.
-pub type Bind<'a> = &'a dyn Fn(&Path) -> SeamResult<Binding>;
-
-/// `args` asked in the checkout at `at` over `binding`; an apply of each open
-/// bolt is made in a checkout of its own, over what `bind` binds there.
-pub fn run(
-    args: &ApplyArgs,
-    (binding, bind): (&SeamResult<Binding>, Bind<'_>),
-    at: &Path,
-    out: &mut dyn Write,
-) -> i32 {
+pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Write) -> i32 {
     let mut typed = question::typed;
     let person = question::person_there().then_some(&mut typed as &mut Typed<'_>);
-    run_before(args, (binding, bind), at, out, person)
+    run_before(args, binding, at, out, person)
 }
 
 /// [`run`] before the `person` at the terminal, where one is there, who
@@ -155,7 +145,7 @@ pub fn run(
 /// nothing.
 fn run_before(
     args: &ApplyArgs,
-    (binding, bind): (&SeamResult<Binding>, Bind<'_>),
+    binding: &SeamResult<Binding>,
     at: &Path,
     out: &mut dyn Write,
     person: Option<&mut Typed<'_>>,
@@ -167,7 +157,7 @@ fn run_before(
     // apply is of each open bolt's preview.
     if let Some(previews) = previews_of(args, binding, at, &answer) {
         match previews {
-            Ok(previews) => return each(args, (binding, bind), at, out, (person, &previews)),
+            Ok(previews) => return each(args, binding, at, out, (person, &previews)),
             Err(not) => answer = Err(not),
         }
     }
@@ -237,7 +227,7 @@ fn previews_of(
 /// or that the person declines stops no other. The exit is the worst of them.
 fn each(
     args: &ApplyArgs,
-    (binding, bind): (&SeamResult<Binding>, Bind<'_>),
+    binding: &SeamResult<Binding>,
     at: &Path,
     out: &mut dyn Write,
     (mut person, previews): (Option<&mut Typed<'_>>, &Previews),
@@ -254,9 +244,11 @@ fn each(
         let own = preview.revision.as_ref();
         let own = own.map(|revision| Worktree::of(at, revision)).transpose();
         let (answer, as_of) = match &own {
+            // The one binding goes on, since a job's command holds its drive's
+            // store for its own length and a second would wait for it.
             Ok(Some(own)) => {
-                let own = own.path();
-                made(&one, &bind(&own), &own, out, person.as_deref_mut())
+                let _runs = binding.as_ref().ok().map(|b| own.runs_of(&b.seams));
+                made(&one, binding, at, out, person.as_deref_mut())
             }
             Ok(None) => made(&one, binding, at, out, person.as_deref_mut()),
             Err(not) => (Err(not.clone()), Vec::new()),
@@ -1914,9 +1906,7 @@ mod tests {
             };
             let mut out = Vec::new();
             let binding = Ok(self.binding());
-            let bind: Bind<'_> = &|_| Ok(self.binding());
-            let bound = (&binding, bind);
-            let code = run_before(args, bound, &self.repo, &mut out, Some(&mut typed));
+            let code = run_before(args, &binding, &self.repo, &mut out, Some(&mut typed));
             (code, String::from_utf8(out).unwrap(), answered)
         }
 

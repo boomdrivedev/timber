@@ -75,7 +75,7 @@ pub struct Runs<'a> {
     pub definition: &'a Definition,
     pub table: &'a Table,
     pub installation: &'a Installation,
-    pub checkout: &'a Path,
+    pub checkout: PathBuf,
     pub repository: &'a SeamResult<RepositoryName>,
     pub given: &'a Given,
     pub source: &'a Source,
@@ -281,7 +281,7 @@ impl Operation<'_> {
     pub(super) fn folder(&self, values: &BTreeMap<String, String>) -> SeamResult<PathBuf> {
         let runs = self.runs;
         let Some(folder) = &runs.definition.folder else {
-            return Ok(runs.checkout.to_path_buf());
+            return Ok(runs.checkout.clone());
         };
         let folder = filled(folder, values).expect("a folder names nothing of the version");
         let refused = |said: String| {
@@ -559,7 +559,7 @@ mod tests {
             definition,
             table: &table,
             installation,
-            checkout: Path::new("/work/checkout"),
+            checkout: "/work/checkout".into(),
             repository: &Ok(RepositoryName {
                 owner: "acme".into(),
                 name: "web".into(),
@@ -905,7 +905,7 @@ mod tests {
             definition: &definition,
             table: &table,
             installation: &installation,
-            checkout: checkout.path(),
+            checkout: checkout.path().to_path_buf(),
             repository: &Ok(RepositoryName {
                 owner: "acme".into(),
                 name: "web".into(),

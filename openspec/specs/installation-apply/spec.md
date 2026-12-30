@@ -100,8 +100,8 @@ SHALL be absent, naming the pattern
 
 Where one apply is of each open branch's preview, each SHALL be made in a
 detached worktree at its version's revision, under the repository's common git
-directory, removed once that apply is over. The checkout that the apply was asked
-in SHALL stay as it is
+directory, removed once that apply is over. The act SHALL open its drive's store
+once for all of them. The checkout that the apply was asked in SHALL stay as it is
 (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
 #### Scenario: An adapter that needs the revision

@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
-use timber_seams::{Revision, Seam, SeamError, SeamResult, Source};
+use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source};
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 
@@ -51,9 +51,32 @@ impl Worktree {
         Ok(made)
     }
 
+    /// The runs of `seams`' targets made here until the answer is dropped, and
+    /// then where they were bound.
+    pub fn runs_of<'a>(&self, seams: &'a Seams) -> RunsHere<'a> {
+        run_in(seams, Some(&self.path()));
+        RunsHere(seams)
+    }
+
     /// Where the revision's files are.
-    pub fn path(&self) -> PathBuf {
+    fn path(&self) -> PathBuf {
         self.folder.path().join("checkout")
+    }
+}
+
+/// The runs of the targets of these seams made in a worktree.
+pub struct RunsHere<'a>(&'a Seams);
+
+impl Drop for RunsHere<'_> {
+    fn drop(&mut self) {
+        run_in(self.0, None);
+    }
+}
+
+fn run_in(seams: &Seams, checkout: Option<&Path>) {
+    seams.adapters.run_in(checkout);
+    for target in seams.targets.values() {
+        target.run_in(checkout);
     }
 }
 

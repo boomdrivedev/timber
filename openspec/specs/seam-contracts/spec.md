@@ -2608,6 +2608,17 @@ its settings.
 - **WHEN** the `alchemy` target is asked of an installation
 - **THEN** it answers no setting
 
+### Requirement: A target makes its runs in the checkout it is given
+
+A target that runs a program in a checkout, and the maker of targets from the
+repository's definitions, SHALL make each run in the checkout last given in place
+of the one that it was bound in, and in the bound one again once none is given.
+
+#### Scenario: A worktree and back
+
+- **WHEN** timber's `alchemy`, bound in a checkout, is given a worktree, applies, is given none, and applies
+- **THEN** the first deploy runs in the worktree and the second in the bound checkout
+
 ### Requirement: A target says the place where it puts an installation
 
 A target SHALL say the place that an installation's version goes to for the

@@ -1,6 +1,8 @@
 //! A target: where an installation runs, converged by its own reconciler
 //! on the version its channel names.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -316,6 +318,11 @@ pub trait Target {
     /// settings alone, runs nothing and opens no credential; where the settings
     /// cannot be read it is unreadable naming the key, as desired is.
     fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>>;
+
+    /// From now each run of the target is made in `checkout`, at another revision
+    /// of the repository than the one that it was bound in, and with none, in that
+    /// one again. A target that runs nothing in a checkout has nothing to do.
+    fn run_in(&self, _checkout: Option<&Path>) {}
 }
 
 /// The binding's one maker of targets from the repository's definitions
@@ -330,6 +337,10 @@ pub trait Adapters {
         name: &TargetProfile,
         definition: &serde_json::Value,
     ) -> SeamResult<Box<dyn Target>>;
+
+    /// From now each target that this makes runs in `checkout`, as
+    /// [`Target::run_in`] says.
+    fn run_in(&self, _checkout: Option<&Path>) {}
 }
 
 #[cfg(test)]

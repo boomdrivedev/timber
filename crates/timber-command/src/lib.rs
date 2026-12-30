@@ -447,10 +447,7 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
         Command::Rebuild(args) => commands::rebuild::run(args, binding, at, out),
         Command::Promote(args) => commands::promote::run(args, binding, at, out),
         Command::Follow(args) => commands::follow::run(args, binding, at, out),
-        Command::Apply(args) => {
-            let bind = |at: &Path| cli.command.binding(at);
-            commands::apply::run(args, (binding, &bind), at, out)
-        }
+        Command::Apply(args) => commands::apply::run(args, binding, at, out),
         Command::Check(args) => commands::check::run(args, at, out),
         Command::Policy(args) => commands::policy::run(args, binding, at, out),
         Command::Prune(args) => commands::prune::run(args, binding, at, out),
