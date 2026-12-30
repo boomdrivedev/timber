@@ -525,19 +525,24 @@ mod tests {
     /// another host, whose answer gives the address of the second one.
     #[test]
     fn a_parts_next_address_that_another_host_names_is_refused() {
+        let file = vec![b's'; 1024 * 1024 + 1];
         for given in ["https://third.example/next?key=signed-key", "/next"] {
             let (bytes, parts) = host("https://bytes.example", move |_| {
                 reply("202 Accepted", &format!("location: {given}\r\n"), "")
             });
-            let to = format!("location: {bytes}/up?key=signed-key\r\noci-chunk-max-length: 2\r\n");
+            let to =
+                format!("location: {bytes}/up?key=signed-key\r\noci-chunk-max-length: 1048576\r\n");
             let (registry, asked) = host(FAR, move |_| reply("202 Accepted", &to, ""));
             let put = bound(&registry, |store| {
-                store.upload(IN, &Digest::of(b"site"), b"site")
+                store.upload(IN, &Digest::of(&file), &file)
             });
             refusal(put, &registry, &format!("{bytes}/up"));
             let parts = parts.lock().unwrap();
-            let sent: Vec<_> = parts.iter().map(|(_, login, body)| (login, body)).collect();
-            assert_eq!(sent, [(&None, &b"si".to_vec())], "{given}");
+            let sent: Vec<_> = parts
+                .iter()
+                .map(|(_, login, body)| (login, body.len()))
+                .collect();
+            assert_eq!(sent, [(&None, 1024 * 1024)], "{given}");
             assert_eq!(asked.lock().unwrap().len(), 1, "{given}");
         }
     }

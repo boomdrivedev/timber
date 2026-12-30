@@ -54,12 +54,13 @@ fn proof_form_leaves_the_records_json_as_it_was() {
     assert_eq!(serde_json::from_value::<Records>(written).unwrap(), records);
 }
 
-/// A proof's three members stand in a channel's records as they are.
+/// The three members of a proof that a channel's records have too stand in a channel's records as they are.
 #[test]
 fn proof_members_are_read_as_the_records_own() {
     let records = records();
     let proof = Proof::new(
         records.indexes.clone(),
+        BTreeMap::new(),
         records.claims.clone(),
         records.moves.clone(),
     );

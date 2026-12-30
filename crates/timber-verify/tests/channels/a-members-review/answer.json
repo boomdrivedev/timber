@@ -1,7 +1,7 @@
 {
   "answer": "ok",
   "value": {
-    "record": "sha256:5832257af72af43cbccea81ac4f903aeb44fad30a393699d8faafcdda4e2ed18",
+    "record": "sha256:790c7e82e3dcf5908428069685ca623730b05aafbf9b6a16bffdcd5c1544859a",
     "revision": "0000000000000000000000000000000000000001",
     "policy": "sha256:5e6125cd3b7dbba4592451171b68d7b7fa9b41cb337a5777ba05492b64f52675",
     "moves": [
@@ -25,7 +25,7 @@
           },
           "said": "the artifact sha256:8859561c10eefaa543c564497a2cb09de1002ee03731ef9ee483637b4e2de833 of 0.1.0 lacks review: no claim attached counts for it"
         },
-        "claim": "sha256:0a2895f3a4361b4f79112232fac779f9dc522333fd344c592ab30c1d53f35a4a",
+        "claim": "sha256:ddf61b6930ed4ae612491e95e67dac00dbbe33057dcc706f9700f532c5506f22",
         "version": "0.1.0",
         "index": "sha256:11ae46807ae0045230a6bfbc194d101ebb04cff6d979ccf53250ae7fcb3018fa"
       }

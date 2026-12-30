@@ -66,22 +66,125 @@ annotation `component`.
 ### Requirement: The signing host reads the address itself
 
 The address SHALL be the one that the landing's remote has in the git
-configuration of the checkout that the host signs in, as written there. No
-command, request, policy or environment variable SHALL give it
+configuration of the checkout that the host signs in, as written there, with
+the host of an SSH address named as "An SSH address is named by the host that
+ssh says" has it. Of a remote with several addresses it SHALL be the first,
+from which git fetches. No command, request or policy SHALL give it
 (`timber-signs-only-what-its-own-party-observed`).
 
-#### Scenario: A host that rewrites the address
+#### Scenario: A remote with two addresses
 
-- **WHEN** the remote is `https://github.com/acme/shop.git`, and the host's git rewrites that address to a mirror's
+- **WHEN** the remote has the `url` `https://github.com/acme/shop.git` and after it `git@github.com:acme/shop.git`
+- **THEN** each claim names `https://github.com/acme/shop`, the first
+
+#### Scenario: SSH turned into HTTPS
+
+- **WHEN** the remote is `git@github.com:acme/shop.git` or `ssh://git@github.com/acme/shop.git`, and the host's git turns `git@github.com:` and `ssh://git@github.com/` into `https://github.com/`
+- **THEN** each claim names `https://github.com/acme/shop`, and the claims of that repository count
+
+### Requirement: An address that git goes past is refused
+
+Where git's settings, `insteadOf`, `pushInsteadOf`, `pushurl` or a second `url`
+among them, send a fetch or a push of the remote to another repository than its
+address names, the address SHALL be unreadable, naming both addresses and the
+setting, and no user or password. No claim SHALL be signed or counted then. The
+settings SHALL be those that git lists. Another way to the same repository is no
+difference (`a-repository-is-signed-for-only-where-git-goes-to-it@e981387a90a1`).
+
+#### Scenario: A mirror in the address's place
+
+- **WHEN** the remote is `https://github.com/acme/shop.git`, and the host's git puts `https://mirror.example/` in the place of `https://github.com/`
+- **THEN** a publish signs nothing, and its answer names `https://github.com/acme/shop`, `https://mirror.example/acme/shop` and the `insteadOf`
+
+#### Scenario: A push that goes elsewhere
+
+- **WHEN** the remote is `https://github.com/acme/shop.git` and its `pushurl` is `https://github.com/acme/site`
+- **THEN** a publish signs nothing, and its answer names both addresses and `remote.origin.pushurl`
+
+#### Scenario: No ssh, and git goes over HTTPS
+
+- **WHEN** the remote is `git@github.com:acme/shop.git` on a computer with no ssh, whose git turns `git@github.com:` into `https://github.com/`
 - **THEN** each claim names `https://github.com/acme/shop`
+
+### Requirement: An SSH address is named by the host that ssh says
+
+The host of an SSH remote, and of an SSH address that a command is given, SHALL
+be the `hostname` that `ssh -G` prints for it, asked of the ssh that git runs,
+and only where git goes there over SSH or to another host than the one written.
+The `port` SHALL stand in the address where it is neither 22 nor 443. The text
+of a host SHALL never be read as an option of ssh
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
+
+#### Scenario: A name of the SSH settings
+
+- **WHEN** the remote is `git@gh-work:acme/shop`, and the SSH settings give `gh-work` the `HostName` `github.com`
+- **THEN** each claim names `https://github.com/acme/shop`, and none holds `gh-work`
+
+#### Scenario: A name that is another host
+
+- **WHEN** the SSH settings give `gh-work` the `HostName` `forge.example`
+- **THEN** the address is `https://forge.example/acme/shop`, another repository's
+
+#### Scenario: A port of its own
+
+- **WHEN** the remote is `ssh://git@forge.example:7999/acme/shop`
+- **THEN** the address is `https://forge.example:7999/acme/shop`, another than the one at `forge.example`
+
+#### Scenario: HTTPS's port on another host
+
+- **WHEN** the remote is `ssh://git@forge.example:443/acme/shop`
+- **THEN** the address is `https://forge.example/acme/shop`
+
+### Requirement: A forge's host for SSH on HTTPS's port is the forge
+
+`ssh.github.com` SHALL be `github.com`, `altssh.gitlab.com` SHALL be
+`gitlab.com` and `altssh.bitbucket.org` SHALL be `bitbucket.org`, each with port
+443 alone and for exactly that host, also as the host that ssh says. Sluice
+holds the same list
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
+
+#### Scenario: The forge at HTTPS's port
+
+- **WHEN** the remote is `git@github.com:acme/shop`, and the SSH settings give `github.com` the `HostName` `ssh.github.com` and the `Port` 443
+- **THEN** the address is `https://github.com/acme/shop`
+
+#### Scenario: Another port of that host
+
+- **WHEN** the remote is `ssh://git@ssh.github.com:2222/acme/shop`
+- **THEN** the address is `https://ssh.github.com:2222/acme/shop`
+
+### Requirement: A host that ssh does not say gives no address
+
+Where ssh is not there, says no host or takes too long, the address SHALL be
+unreadable with the host as the remote writes it. No claim SHALL be signed or
+counted then
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
+
+#### Scenario: No ssh
+
+- **WHEN** the remote is `git@gh-work:acme/shop` on a computer with no ssh
+- **THEN** a publish signs nothing, and its answer names `gh-work`
+
+### Requirement: A host with no name gives no address
+
+Where the host that ssh says is an IP address, in any form, or `localhost`, the
+address SHALL be unreadable, saying to give the forge its name. No claim SHALL
+be signed or counted then, since another computer reads another host there, or
+none
+(`an-ssh-address-is-named-by-the-host-that-ssh-says@5447ea4f540e`).
+
+#### Scenario: An IP address in the SSH settings
+
+- **WHEN** the remote is `git@gh-work:acme/shop`, and the SSH settings give `gh-work` the `HostName` `10.0.0.5`
+- **THEN** a publish signs nothing, and its answer names `gh-work` and `10.0.0.5` and says to give the forge its name
 
 ### Requirement: One repository has one address
 
 An address SHALL be written `https://<host>/<path>`, with the host in
 lowercase and with no user, password, query, end `/` or end `.git`. An SSH
-remote SHALL give the address at the same host and path, with no port. Two
-addresses SHALL be one where they are the same without case, whatever branch
-stands beside either.
+remote and an HTTPS one at the same host and path SHALL give one address. Two
+addresses SHALL be one where they are the same without the case of the letters
+A to Z, whatever branch stands beside either.
 
 #### Scenario: Four ways to write one remote
 
@@ -189,7 +292,7 @@ repository that is read for. The refusal SHALL say so.
 
 #### Scenario: Published again
 
-- **WHEN** that version is published again at the same revision, now with the remote
+- **WHEN** the checks of that version's revision run again with the remote, and it is published again at the same revision
 - **THEN** each artifact carries a second build record that names the address, and `beta` moves
 
 ### Requirement: A claim that names an earlier address counts
@@ -197,7 +300,9 @@ repository that is read for. The refusal SHALL say so.
 A claim that names another address than the repository's present one SHALL
 count where that address ends in the owner and name of a root of the
 repository's history, and a link or a move that timber's store holds under
-that root names it. Any other address SHALL be another repository's.
+that root names it. Any other address SHALL be another repository's. No policy
+SHALL name an earlier address. A test result is held to one address alone, as
+"A test result counts only for a move that names the same address" has it.
 
 #### Scenario: A repository renamed
 
@@ -208,6 +313,46 @@ that root names it. Any other address SHALL be another repository's.
 
 - **WHEN** a move read for `acme/store` names `https://github.com/acme/other`
 - **THEN** it counts for nothing
+
+### Requirement: A test result counts only for a move that names the same address
+
+A test result, the merge queue's or a test that timber signs, SHALL count only
+for a move that names the same address. So a move that is made after the
+repository had a new address, a publish and a sync SHALL count results of the
+present address alone, and a move that was made before SHALL count by the
+results of the address that it names.
+
+#### Scenario: A channel that moved before the rename
+
+- **WHEN** `stable` moved to `0.1.0` by a pass of `web:test` in `acme/shop`, the repository is renamed `acme/store`, and an installation of `stable` is applied
+- **THEN** the apply counts the move and the pass, which both name `https://github.com/acme/shop`
+
+#### Scenario: The old result under a new move
+
+- **WHEN** after that rename `stable` is asked to move to `0.2.0`, whose one pass of `web:test` names `https://github.com/acme/shop`
+- **THEN** the move is refused, naming that address and `https://github.com/acme/store`, until the check has run once more
+
+### Requirement: A result beside a build record names the record's address
+
+A result that a build record carries as the origin of its file SHALL name the
+address that the record names, which may be an earlier one.
+
+#### Scenario: A version published before the rename
+
+- **WHEN** a version was published in `acme/shop`, its build record and the result that it carries both naming `https://github.com/acme/shop`, and the repository is renamed `acme/store`
+- **THEN** the build record still shows that the version was built from its landing
+
+### Requirement: A statement of an earlier address is recorded no more
+
+A person's statement of a move that names an earlier address of the repository
+SHALL be refused where it is given to be recorded, since its move would be made
+now. The refusal SHALL name both addresses, and SHALL say to ask for the
+statement again and to sign that one.
+
+#### Scenario: A statement signed before the rename
+
+- **WHEN** a person signed a move's statement that names `https://github.com/acme/shop`, and it is given to be recorded in `acme/store`
+- **THEN** it is refused, naming both addresses, and it says to ask for the statement again
 
 ### Requirement: A claim that names no repository counts for nothing
 
@@ -249,14 +394,114 @@ read for.
 - **WHEN** the only build record of an artifact names `lib` and the move is of `web`
 - **THEN** the refusal names the record's digest, `lib` and `web`
 
-### Requirement: Another party's claim is held to no name
+### Requirement: A signed test result names its repository at its executor
 
-timber SHALL ask no name of a claim that it does not sign, a result of the
-merge queue's or a build record of another builder's, and SHALL carry it as
-it was made. The provenance that carries a result SHALL itself name the
-repository and the component.
+A result in in-toto's Test Result, a run of the merge queue's checks or a test
+that timber signs, SHALL name its repository's address as `repository` in the
+annotations of the entry `executor` of its configuration, null where the
+repository has none, and never left out. A test that names one there and
+another at `source` SHALL read as no test.
+
+#### Scenario: A run of the merge queue's checks
+
+- **WHEN** the merge queue signs a run in a clone of `git@GitHub.com:acme/shop.git`
+- **THEN** its entry `executor` has the annotation `repository` `https://github.com/acme/shop`
+
+#### Scenario: A test of a repository with no remote
+
+- **WHEN** a test is signed in a repository with no remote
+- **THEN** its entry `executor` has the annotation `repository` null
+
+### Requirement: A merge queue's result counts for its own repository alone
+
+timber SHALL count a signed result of the merge queue's only where it names
+the repository that it is read for, or says that it has no address where that
+repository has none and this computer's own key signed it
+(`each-claim-that-timber-signs-names-its-repository-and-its-component`). A
+refusal over one SHALL name the result's digest, what it names and what it was
+read for.
+
+#### Scenario: One key, two projects
+
+- **WHEN** the key `studio`, which the policies of `acme/shop` and `acme/site` both list, signs a pass of `web:test` for `acme/site`, and a publish in `acme/shop` reads it
+- **THEN** the publish refuses it, naming the result and both addresses
+
+#### Scenario: A result that names no repository
+
+- **WHEN** a build record carries a result by a listed signer whose entry `executor` has no `repository`
+- **THEN** the result counts for nothing, and the refusal says that it names no repository
+
+#### Scenario: A result that says there is no address
+
+- **WHEN** a result whose `repository` is null is read for `https://github.com/acme/shop`
+- **THEN** it counts for nothing
+
+#### Scenario: Another spelling of one address
+
+- **WHEN** a result names `https://github.com/Acme/Shop` and is read for `https://github.com/acme/shop`
+- **THEN** it counts
+
+### Requirement: A test with no address counts by this computer's own key alone
+
+A test that timber signs and that says that its repository has no address SHALL
+count only in a repository with no address, and only where the key by which this
+computer's own Sluice signs made it, as a result of the merge queue does
+(`a-result-with-no-address-counts-by-the-computers-own-key-alone@75fa635e071e`).
+
+#### Scenario: Another computer's test
+
+- **WHEN** a repository with no remote reads a test that says so, signed by the key of another computer that its policy lists
+- **THEN** the test counts for nothing
+
+### Requirement: This computer's own key is the one that sluice signs by
+
+The key by which a result with no address counts SHALL be the one that
+`[signing]` of sluice's own host file names, `sluice/config.toml` beside
+timber's configuration folder, read where such a result asks for it. A reader
+of a proof or of followed claims SHALL count no result with no address.
+
+#### Scenario: No address on either side
+
+- **WHEN** a result whose `repository` is null is read in a repository with no address
+- **THEN** it counts where the key of this computer's own sluice signed it, and by any other key it counts for nothing, and the refusal says that another key than this computer's own signed it
+
+### Requirement: Each reader of a signed result asks its repository
+
+A publish, a build record that carries a result, each check of a move, a
+layout, `timber verify`, the check of a proof, and a push and a sync of cache
+entries SHALL each hold a result to its repository, and a replay and the result
+that it stands for alike. Each SHALL ask it of a result that the landing's
+commit names, and of one that the landing recorded where no landing names any.
+A prune, which counts no result, SHALL keep what each result names whatever its
+repository.
+
+#### Scenario: A push of another repository's result
+
+- **WHEN** the landing in `acme/shop` names a signed result whose `repository` is `https://github.com/acme/site`, and a push runs after it
+- **THEN** the push is refused naming both addresses, and writes no entry
+
+### Requirement: A result of another repository is told and carried nowhere
+
+A sync SHALL answer a result that it does not take beside its entries, with
+why. No build record and no link SHALL name a result of another repository.
+
+#### Scenario: A sync of a landing that names no result
+
+- **WHEN** no landing names a result, and the landing in `acme/shop` recorded a pass of `https://github.com/acme/shop` on one build and one of `https://github.com/acme/site` on another
+- **THEN** a sync renders the first build's entry alone, and answers the second result as not taken, naming both addresses
+
+#### Scenario: A replay by another repository's run
+
+- **WHEN** a pass of another commit is answered only by a replay whose run names another repository
+- **THEN** a sync, a push and a publish take no build from that pass, and each says which repository the replay names
+
+### Requirement: Another builder's claim is held to no name
+
+timber SHALL ask no name of a build record that another builder signs, and
+SHALL carry each claim of another party as it was made. The provenance that
+carries a result SHALL itself name the repository and the component.
 
 #### Scenario: A carried result
 
-- **WHEN** a build record that names `acme/shop` and `web` carries a passing result of sluice's
-- **THEN** the result counts as it did, and its envelope is the one that sluice signed, byte for byte
+- **WHEN** a build record that names `acme/shop` and `web` carries a passing result of sluice's for `acme/shop`
+- **THEN** the result counts, and its envelope is the one that sluice signed, byte for byte

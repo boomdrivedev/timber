@@ -72,4 +72,4 @@ then, it passed.
 - The report gives the time of a changed crate's checks after an edit of one line, before this change and after it.
 - sluice's change writes the file `signed-result.json` and the trailer `Sluice-Signed-Result`, as the specs `cache-push` and `sluice-landing` give them.
 - `timber-prune-keeps-each-result-that-a-landing-names` lists, keeps and removes the names under `cache/runs/`.
-- The change lands in its bolt, goes from there into `timber-next`, and is tried in the playground. It reaches main with the bolt, when the person sends it.
+- The change lands in its bolt, and reaches main with the bolt.

@@ -11,10 +11,11 @@
 //! names: only the public half beside the file is read.
 
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use timber_core::domain::ONCE_BACK;
 use timber_seams::domain::Ledger as _;
 use timber_seams::{moves_text, SeamError, SeamResult, Why};
 
@@ -137,7 +138,7 @@ pub fn not_lost(ledger: &LocalLedger) -> SeamResult<()> {
         &LocalLedger::source(),
         "this computer's ledger of keys",
         Some(format!(
-            "this computer had a ledger, and none is there now: put {0} back from a backup; to begin a new one, in which nothing you signed before counts, move {0} away first",
+            "this computer had a ledger, and none is there now: put {0} back from a backup; {ONCE_BACK}; to begin a new one, in which nothing you signed before counts, move {0} away first",
             folder.display()
         )),
     ))
@@ -183,14 +184,16 @@ pub fn keep(ledger: &LocalLedger, file: &Path, said: Said) -> SeamResult<()> {
     written(&path, &text).map_err(|error| unreadable(&path, error))
 }
 
-/// `text` written to `path`, beside it first and renamed, so a reader never
-/// sees half of it.
-fn written(path: &Path, text: &[u8]) -> io::Result<()> {
+/// `text` written to `path`, beside it first, through to the disk, and
+/// renamed, so a reader never sees half of it.
+pub(super) fn written(path: &Path, text: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
     let beside = path.with_extension(format!("json.{}", std::process::id()));
-    fs::write(&beside, text)?;
+    let mut file = fs::File::create(&beside)?;
+    file.write_all(text)?;
+    file.sync_all()?;
     fs::rename(&beside, path)
 }
 
@@ -293,6 +296,7 @@ mod tests {
             Err(SeamError::Unreadable(not)) => {
                 let said = not.said.unwrap_or_default();
                 assert!(said.contains("a backup"), "{said}");
+                assert!(said.contains(ONCE_BACK), "{said}");
                 assert!(said.contains("ledger/host away"), "{said}");
             }
             other => panic!("a lost ledger answered {other:?}"),

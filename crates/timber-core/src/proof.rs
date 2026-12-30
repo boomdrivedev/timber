@@ -1,7 +1,9 @@
 //! What was signed for a version that an apply hands over, gathered into
-//! one [`Proof`]: the version's index as its store holds it, every claim
-//! beside the index and beside each of its artifacts, and the channel's
-//! moves since the version that runs
+//! one [`Proof`]: the version's index as its store holds it, the manifest of
+//! each of its artifacts in the same way, every claim beside the index and
+//! beside each of its artifacts, and the channel's moves since the version
+//! that runs, or since the move that the deploy tool last took where that one
+//! is older
 //! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version).
 //!
 //! The moves come from the chain that the head was judged from, read once,
@@ -17,46 +19,96 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::proof::Bytes;
-use timber_seams::{ChannelId, Digest, Envelope, IndexMeta, Proof, SeamResult, Store};
+use timber_seams::{
+    ChannelId, Claim, Digest, Envelope, IndexMeta, Proof, SeamError, SeamResult, Store,
+};
 use timber_verify::check::promotion_of;
 
+/// How far back the moves of a proof go.
+#[derive(Clone, Copy)]
+pub(crate) struct Since<'a> {
+    /// The index that the installation runs, none where nothing says one.
+    pub runs: Option<&'a Digest>,
+    /// The move that the deploy tool last took, by its signed payload's
+    /// digest, none where it names none; the answer in its place where the
+    /// tool could not be asked.
+    pub taken: Result<Option<&'a Digest>, &'a SeamError>,
+}
+
 /// The proof of the version whose index `store` holds under the digest
-/// given, read as the index beside it: its records, and those of `chain`,
-/// the chain of `channel` up to the move that was judged, since `runs`, the
-/// index that the installation runs, none where nothing says one.
+/// given, read as the index beside it: its manifests, its records, and those
+/// of `chain`, the chain of `channel` up to the move that was judged, as far
+/// back as `since` says.
 pub(crate) fn gathered(
     store: &dyn Store,
     index: (&Digest, &IndexMeta),
     channel: &ChannelId,
     chain: &[Envelope],
-    runs: Option<&Digest>,
+    since: Since<'_>,
 ) -> SeamResult<Proof> {
-    let moves = moves(channel, chain, runs)?;
+    let moves = moves(channel, chain, since)?;
     let (digest, meta) = index;
     let bytes = Bytes(store.bytes_of(digest)?);
+    let manifests = manifests(store, meta)?;
     let claims = claims(store, digest, meta)?;
     let indexes = BTreeMap::from([(digest.clone(), bytes)]);
-    Ok(Proof::new(indexes, claims, moves))
+    Ok(Proof::new(indexes, manifests, claims, moves))
 }
 
-/// The moves of `chain`, oldest first, from the last one to `runs` on, that
-/// one among them: a channel can come back to a version. Every move where
-/// nothing runs and where none is to what runs. Unreadable naming the claim
-/// where one holds no promotion of timber's form, since it could be the one
+/// The manifest of each artifact that `meta` names, as `store` holds it, by
+/// its digest: it names the artifact's bytes by their own SHA-256.
+fn manifests(store: &dyn Store, meta: &IndexMeta) -> SeamResult<BTreeMap<Digest, Bytes>> {
+    let artifacts = meta.artifacts().iter().map(|artifact| &artifact.digest);
+    artifacts
+        .map(|digest| Ok((digest.clone(), Bytes(store.bytes_of(digest)?))))
+        .collect()
+}
+
+/// The moves of `chain`, oldest first, from the first one to `runs` on, that
+/// one among them. A channel can come back to a version, and which of its
+/// moves to that version the reader last took is not known here: from the
+/// first one on, the proof holds it whichever it is. Every move where
+/// nothing runs and where none is to what runs.
+///
+/// A deploy tool that stopped between its deploy and its record of it runs a
+/// version whose first move came after the one that it remembers, so the
+/// moves begin with the one that it names where that is older, and are every
+/// one where the chain lacks it or the tool could not be asked. What it names
+/// makes the proof longer and never shorter.
+///
+/// None goes before the first move under the address that the last one names:
+/// whoever reads a proof can't tell that an earlier address was the same
+/// repository's, so after a rename they begin anew
+/// (a-test-result-counts-only-for-a-move-that-names-the-same-address).
+///
+/// Unreadable naming the claim where one holds no promotion of timber's form, since it could be the one
 /// to begin with.
-fn moves(
-    channel: &ChannelId,
-    chain: &[Envelope],
-    runs: Option<&Digest>,
-) -> SeamResult<Vec<Envelope>> {
+fn moves(channel: &ChannelId, chain: &[Envelope], since: Since<'_>) -> SeamResult<Vec<Envelope>> {
     let mut start = 0;
-    if let Some(runs) = runs {
+    if let Some(runs) = since.runs {
+        let mut to_it = None;
         for (at, envelope) in chain.iter().enumerate() {
             if promotion_of(channel, envelope)?.to.index == *runs {
-                start = at;
+                to_it = to_it.or(Some(at));
             }
         }
+        start = to_it.unwrap_or(0);
     }
+    let taken = match since.taken {
+        Ok(None) => start,
+        Ok(Some(taken)) => {
+            let mut chain = chain.iter();
+            let at = chain.position(|envelope| envelope.payload_digest() == *taken);
+            at.unwrap_or(0)
+        }
+        Err(_) => 0,
+    };
+    let at = |envelope: &Envelope| Claim::from_envelope(envelope).map(|claim| claim.names());
+    let last = chain.last().and_then(at);
+    let of_another = chain
+        .iter()
+        .rposition(|envelope| at(envelope).is_some_and(|named| Some(named) != last));
+    let start = start.min(taken).max(of_another.map_or(0, |of| of + 1));
     Ok(chain[start..].to_vec())
 }
 
@@ -86,8 +138,8 @@ mod tests {
     use timber_fakes::{FakeStore, Fault, StoreOp, Times};
     use timber_seams::{
         Artifact, ArtifactMeta, Asker, ChannelName, Claim, ClaimKind, ComponentName, Ecosystem,
-        EcosystemName, Manifest, Moved, Origin, Promotion, Revision, Satisfied, SeamError,
-        Signature, SignerId, Version, IN_TOTO,
+        EcosystemName, Manifest, Moved, Origin, Promotion, Revision, Satisfied, Signature,
+        SignerId, Version, IN_TOTO,
     };
 
     use super::*;
@@ -126,10 +178,27 @@ mod tests {
         Digest::of(format!("the index of {version}").as_bytes())
     }
 
-    // Requirement: The moves begin with the one to the version that runs
+    const NOTHING: Since<'static> = Since {
+        runs: None,
+        taken: Ok(None),
+    };
+
+    fn running(runs: &Digest) -> Since<'_> {
+        Since {
+            runs: Some(runs),
+            ..NOTHING
+        }
+    }
+
+    // Requirement: The moves begin with the first one to the version that runs
 
     /// A chain that moved to each of `versions` in turn.
     fn chain(versions: &[&str]) -> Vec<Envelope> {
+        chain_in(versions, |_| &Origin::NONE)
+    }
+
+    /// [`chain`], whose `nth` move names the repository that `origin` gives.
+    fn chain_in<'a>(versions: &[&str], origin: impl Fn(usize) -> &'a Origin) -> Vec<Envelope> {
         let mut chain: Vec<Envelope> = Vec::new();
         let mut from = None;
         for (nth, version) in versions.iter().enumerate() {
@@ -152,24 +221,80 @@ mod tests {
                 },
                 at: 1_767_225_600 + nth as u64,
             };
-            let claim = promotion.claim(revision()).naming(&Origin::NONE, None);
+            let claim = promotion.claim(revision()).naming(origin(nth), None);
             chain.push(signed(claim.payload(), "ci"));
         }
         chain
     }
 
+    // Requirement: The moves begin anew under a new address
+
+    /// The channel moved two times in `acme/store`, which then became
+    /// `acme/shop`. The moves go back to the first one there and no further,
+    /// whatever runs and whatever the tool remembers.
     #[test]
-    fn moves_begin_with_the_one_to_the_version_that_runs() {
+    fn moves_begin_with_the_first_one_under_the_address_of_the_last() {
+        let at = |address: &str| Origin {
+            address: timber_seams::Address::parse(address),
+            branch: None,
+        };
+        // An address is one whatever its letters' case.
+        let [store, shop, again] =
+            ["store", "shop", "Shop"].map(|name| at(&format!("https://github.com/acme/{name}")));
+        let versions = ["1.0.0", "1.1.0", "1.2.0", "1.3.0"];
+        let chain = chain_in(&versions, |nth| match nth {
+            0 | 1 => &store,
+            2 => &shop,
+            _ => &again,
+        });
+        let runs = index_of("1.1.0");
+        for since in [NOTHING, running(&runs)] {
+            assert_eq!(moves(&stable(), &chain, since).unwrap(), chain[2..]);
+        }
+        // Up to the last move before the rename, they are the earlier one's.
+        let before = &chain[..2];
+        assert_eq!(moves(&stable(), before, NOTHING).unwrap(), *before);
+    }
+
+    #[test]
+    fn moves_begin_with_the_first_one_to_the_version_that_runs() {
         let chain = chain(&["0.9.0", "1.0.0", "1.1.0", "1.2.0"]);
-        let moves = moves(&stable(), &chain, Some(&index_of("1.0.0")));
+        let moves = moves(&stable(), &chain, running(&index_of("1.0.0")));
         assert_eq!(moves.unwrap(), chain[1..]);
     }
 
     #[test]
-    fn moves_begin_with_the_last_one_to_a_version_that_the_channel_came_back_to() {
-        let chain = chain(&["1.0.0", "1.1.0", "1.0.0", "1.2.0"]);
-        let moves = moves(&stable(), &chain, Some(&index_of("1.0.0")));
-        assert_eq!(moves.unwrap(), chain[2..]);
+    fn moves_begin_with_the_first_one_to_a_version_that_the_channel_came_back_to() {
+        let chain = chain(&["0.9.0", "1.0.0", "1.1.0", "1.0.0", "1.2.0"]);
+        let moves = moves(&stable(), &chain, running(&index_of("1.0.0")));
+        assert_eq!(moves.unwrap(), chain[1..]);
+    }
+
+    // Requirement: The moves go back to the one that the deploy tool names
+
+    /// The tool deployed 1.2.0 and stopped before it kept that move: it
+    /// remembers the one to 1.0.0, which 1.2.0 does not lead back to.
+    #[test]
+    fn moves_go_back_to_the_one_that_the_tool_last_took() {
+        let chain = chain(&["0.9.0", "1.0.0", "1.1.0", "1.2.0"]);
+        let runs = index_of("1.2.0");
+        let from = |runs: &Digest, taken: SeamResult<Option<Digest>>| {
+            let taken = taken.as_ref().map(Option::as_ref);
+            let since = Since {
+                taken,
+                ..running(runs)
+            };
+            moves(&stable(), &chain, since).unwrap()
+        };
+        let named = |nth: usize| Ok(Some(chain[nth].payload_digest()));
+        assert_eq!(from(&runs, Ok(None)), chain[3..]);
+        assert_eq!(from(&runs, named(1)), chain[1..]);
+        // One that is newer than what runs cuts nothing off.
+        assert_eq!(from(&index_of("1.0.0"), named(3)), chain[1..]);
+        // One that the chain lacks, and a tool that does not answer.
+        assert_eq!(from(&runs, Ok(Some(index_of("no move")))), chain);
+        let not = SeamError::unreadable(&timber_seams::Source::host("tool"), "it", None);
+        assert_eq!(from(&runs, Err(not)), chain);
     }
 
     // Requirement: The proof holds every move where no start is known
@@ -179,14 +304,14 @@ mod tests {
     #[test]
     fn moves_are_every_one_where_nothing_says_what_runs() {
         let chain = chain(&["1.0.0", "1.1.0", "1.2.0"]);
-        assert_eq!(moves(&stable(), &chain, None).unwrap(), chain);
+        assert_eq!(moves(&stable(), &chain, NOTHING).unwrap(), chain);
     }
 
     #[test]
     fn moves_are_every_one_where_none_is_to_what_runs() {
         let chain = chain(&["1.0.0", "1.1.0", "1.2.0"]);
         let another = index_of("a version of another channel");
-        assert_eq!(moves(&stable(), &chain, Some(&another)).unwrap(), chain);
+        assert_eq!(moves(&stable(), &chain, running(&another)).unwrap(), chain);
     }
 
     #[test]
@@ -194,7 +319,7 @@ mod tests {
         let mut chain = chain(&["1.0.0", "1.1.0"]);
         let test = claim(&index_of("1.0.0"), ClaimKind::Test, "ci");
         chain.insert(0, test.clone());
-        let Err(SeamError::Unreadable(not)) = moves(&stable(), &chain, Some(&index_of("1.1.0")))
+        let Err(SeamError::Unreadable(not)) = moves(&stable(), &chain, running(&index_of("1.1.0")))
         else {
             panic!("the moves were answered");
         };
@@ -243,7 +368,7 @@ mod tests {
     impl Held {
         fn proof(&self) -> SeamResult<Proof> {
             let index = (&self.index, &self.meta);
-            gathered(&self.store, index, &stable(), &chain(&["1.2.0"]), None)
+            gathered(&self.store, index, &stable(), &chain(&["1.2.0"]), NOTHING)
         }
 
         fn attach(&self, subject: &Digest, claim: &Envelope) {
@@ -260,6 +385,19 @@ mod tests {
         };
         assert_eq!((digest, &Digest::of(bytes)), (&held.index, &held.index));
         assert_eq!(proof.moves, chain(&["1.2.0"]));
+    }
+
+    // Requirement: The proof holds the manifest of each artifact
+
+    #[test]
+    fn records_hold_the_manifest_of_each_artifact_in_bytes_of_its_digest() {
+        let held = held();
+        let manifests = held.proof().unwrap().manifests;
+        let digests: BTreeSet<&Digest> = manifests.keys().collect();
+        assert_eq!(digests, BTreeSet::from([&held.worker, &held.page]));
+        for (digest, Bytes(bytes)) in &manifests {
+            assert_eq!(*digest, Digest::of(bytes));
+        }
     }
 
     /// The index's come first and then each artifact's in the index's order,
@@ -295,7 +433,7 @@ mod tests {
         assert_eq!(held.proof().unwrap().claims, [both]);
     }
 
-    /// Claims, and then the index's bytes, not read, and a file not held:
+    /// Claims, and then the index's bytes, not read, and a manifest not held:
     /// the store's answer is the whole answer.
     #[test]
     fn records_with_a_part_that_cannot_be_read_are_that_answer() {

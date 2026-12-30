@@ -65,6 +65,6 @@ fn unread(version: &Verified, source: &Source, said: String) -> SeamError {
 /// core gathers.
 #[cfg(test)]
 pub(crate) fn proven(version: Verified) -> Verified {
-    let proof = Proof::new(Default::default(), vec![], vec![]);
+    let proof = Proof::new(Default::default(), Default::default(), vec![], vec![]);
     version.with_proof(Ok(proof))
 }

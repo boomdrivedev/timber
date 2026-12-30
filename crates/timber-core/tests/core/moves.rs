@@ -12,7 +12,7 @@ use timber_seams::domain::KeyLine;
 use timber_seams::keys::{PrincipalKind, Standing};
 use timber_seams::{
     channel_name, Approvers, Asker, Audience, Cause, ChannelId, ChannelName, ComponentName, Digest,
-    DriveStore, Envelope, Member, Moved, NamedSigner, Promotion, PromotionPolicy, Refusal,
+    DriveStore, Envelope, Member, Moved, NamedSigner, Outcome, Promotion, PromotionPolicy, Refusal,
     Required, Satisfied, SeamError, SeamResult, Seams, Signer, SignerId, Store, Version, Why,
 };
 use timber_verify::checking::Bound;
@@ -720,7 +720,10 @@ fn a_bound_channels_move_by_a_revoked_key_opens_only_what_a_head_held_first() {
 /// version published under the old name, and the checkout now at the new one:
 /// the drive's store holds the old name's records under its own root.
 fn renamed() -> Two {
-    let two = keyed();
+    rename(keyed())
+}
+
+fn rename(two: Two) -> Two {
     let Two { world, first, .. } = &two;
     appended(world, &stable(), STUDIO, ("0.1.0", first));
     let roots = ["app", "site"].map(|name| timber_seams::RepositoryName {
@@ -760,6 +763,67 @@ fn names_renamed_repository_keeps_its_channel_and_moves_on() {
     let named_by: Vec<_> = chain.iter().map(names).collect();
     assert_eq!(named_by, [at(world::APP), at(world::SITE)]);
     assert_eq!(named(&world), Ok(second));
+}
+
+/// [`renamed`], `stable` requiring the check `e2e`, which passed at each
+/// version's revision under the old address, before `stable` moved.
+fn renamed_with_a_check() -> Two {
+    let two = keyed();
+    let world = &two.world;
+    world.fakes.policy.require(
+        Audience::Channel(stable()),
+        Required::Channel {
+            claims: vec![world::required_check("e2e")],
+            promotes_from: None,
+            promoted_by: vec![promoter(STUDIO), host()],
+            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        },
+    );
+    for revision in [&world.start, &world.head] {
+        world.checked(revision, "e2e", Outcome::Pass, world::FORGE);
+    }
+    rename(two)
+}
+
+/// A test result counts for a move that names the same address: `stable`,
+/// moved before the rename, is applied after it by the result that it was
+/// made on.
+#[test]
+fn names_result_of_the_old_address_counts_for_a_move_made_under_it() {
+    let mut world = renamed_with_a_check().world;
+    let applied = edge_applied(&mut world);
+    assert!(applied.as_ref().is_ok_and(|a| a.applied), "{applied:?}");
+}
+
+/// The same old result under a move that is made after the rename is refused,
+/// naming both addresses, and the check that ran once more counts.
+#[test]
+fn names_result_of_the_old_address_counts_for_no_later_move() {
+    let world = renamed_with_a_check().world;
+    let asked = || {
+        let ask = timber_core::PromoteAsk {
+            branch: world.main.clone(),
+            component: Some(ComponentName::new("lib")),
+            channel: stable().name,
+            to: timber_core::To::Version(Version::new("0.2.0")),
+            from: None,
+            at: AT,
+        };
+        timber_core::promote(&world.fakes.seams(), &world.history(), &ask)
+    };
+    let refused = refusal(asked());
+    assert!(matches!(refused.why, Why::ChecksWanting { .. }));
+    let said = SeamError::Refused(refused).to_string();
+    for address in [world::APP, world::SITE] {
+        assert!(said.contains(address), "{address} is not in: {said}");
+    }
+
+    world.checked(&world.head, "e2e", Outcome::Pass, world::FORGE);
+    let answer = asked();
+    assert!(
+        matches!(answer, Ok(timber_core::Asked::Move { .. })),
+        "{answer:?}"
+    );
 }
 
 /// The store asked to follow `stable`'s chain.

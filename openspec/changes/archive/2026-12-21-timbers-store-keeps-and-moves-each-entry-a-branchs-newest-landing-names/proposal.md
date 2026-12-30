@@ -10,19 +10,19 @@ takes an old pass again for each later landing with the same inputs
 branch's newest landing names must stay in timber's store, however old
 it is and wherever the store goes
 (`each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store@8cf153e9f10e`).
-timber breaks this in two places today:
+Two acts have to hold to it:
 
-- `timber prune` removes each entry once its keeping time has passed,
-  whatever names it. A bolt held longer than `keep_days` lands on main
-  with verdicts whose entries are gone, and main's publish refuses
-  naming the output
+- `timber prune` removes an entry once its keeping time has passed, and
+  only where no branch's newest landing names it. So a bolt held longer
+  than `keep_days` lands on main with its verdicts' entries in the store,
+  and main's publish takes them
   (`prune-removes-each-cache-entry-once-its-keeping-time-has-passed@51a53169afa3`).
 - A change of the account's registry takes effect at the next publish
   (`a-change-of-registry-takes-effect-at-the-next-publish@e9edcb58c069`).
-  The family's move from GitHub's registry to `registry.timber.dev`
-  leaves every entry that the pool pushed before it in GitHub's
-  registry. The next publish whose verdicts are passes taken again
-  refuses, since the store it writes holds none of their entries.
+  The entries that were pushed before a move are in the registry that the
+  account left. So the first publish after it carries each one that a
+  newest landing names into the registry that it writes, and a publish
+  whose verdicts are passes taken again finds their entries there.
 
 ## What Changes
 

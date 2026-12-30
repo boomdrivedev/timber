@@ -41,8 +41,9 @@ use serde_json::{json, Value};
 use timber_seams::{
     channel_name, utc, Act, Asker, Audience, Branch, Cause, Chain, ChannelId, ChannelName, Claim,
     ClaimKind, Component, ComponentName, DeclaredChannel, Digest, DriveStore, Envelope, Executor,
-    Moved, Publish, Read, Required, Revision, Satisfied, Seam, SeamError, SeamResult, Seams,
-    Signature, SignerId, Source, Unbuilt, UnknownKey, Version, Why, IN_TOTO,
+    Misnamed, MisnamedClaim, Moved, NamedRepository, Publish, Read, Required, Revision, Satisfied,
+    Seam, SeamError, SeamResult, Seams, Signature, SignerId, Source, Unbuilt, UnknownKey, Version,
+    Why, IN_TOTO,
 };
 use timber_verify::checking::Versions;
 
@@ -705,7 +706,8 @@ fn recording(
             repository: &own,
             component: Some(&channel.component_name()),
         },
-    )?;
+    )
+    .map_err(names::asked_again)?;
     let governed = (&ask.branch, check::Reads::Landings);
     check::ran(
         &seams.signers,
@@ -745,6 +747,21 @@ fn recording(
     // not ended, or nothing is appended.
     signed.counts()?;
     check::not_lapsed(&signed.made)?;
+
+    // It is a move from now on, so it names the address that the repository
+    // has now, which each test result beside it names.
+    if let Some(NamedRepository::At(named)) = Claim::from_envelope(envelope).map(|c| c.names()) {
+        if own.present()? != Some(&named) {
+            return Err(names::asked_again(names::refused(MisnamedClaim {
+                claim: digest,
+                kind: ClaimKind::Promotion,
+                why: Misnamed::Repository {
+                    named,
+                    read_for: names::Repository::called(&own)?,
+                },
+            })));
+        }
+    }
 
     // The predecessor it names the chain's head, and the move from where
     // the head moved the channel.

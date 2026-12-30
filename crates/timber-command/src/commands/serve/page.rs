@@ -83,9 +83,10 @@ fn link(repository: &RepositoryName) -> String {
 /// The root's page, from every repository the host knows: one row each,
 /// the repository linked to its own page, every channel's head, and the
 /// installations' four counts or the answer given in their place; a row's
-/// own answer spanning the row.
-pub fn root(answer: &SeamResult<Repositories>) -> String {
+/// own answer spanning the row. `warnings` stand above it all.
+pub fn root(answer: &SeamResult<Repositories>, warnings: &[String]) -> String {
     let mut body = String::from("<h1>Every repository on this host</h1>\n");
+    warnings_html(&mut body, warnings);
     match answer {
         Err(not) => {
             let _ = writeln!(body, "<p>{}</p>", self::not(not));
@@ -119,6 +120,13 @@ pub fn root(answer: &SeamResult<Repositories>) -> String {
         }
     }
     document("timber on this host", &body)
+}
+
+/// Each of `warnings` in a paragraph of its own, as the command line says it.
+fn warnings_html(body: &mut String, warnings: &[String]) {
+    for warning in warnings {
+        let _ = writeln!(body, "<p class=\"not\">warning: {}</p>", escape(warning));
+    }
 }
 
 fn row_html(body: &mut String, row: &Row) {
@@ -161,16 +169,18 @@ fn row_html(body: &mut String, row: &Row) {
 /// chain newest first, each promotion with the notes of the version it
 /// moved to, then every installation with the notes between beside one
 /// that is behind, and what this host published, each version with its
-/// notes beneath it
+/// notes beneath it; `warnings` stand above it all
 /// (status-reads-what-an-environment-runs-from-its-reports,
 /// a-versions-notes-are-rendered-by-the-version-rules-tool).
 pub fn repository(
     repository: &RepositoryName,
     answer: &SeamResult<Overview>,
     drive: Option<&DriveId>,
+    warnings: &[String],
 ) -> String {
     let mut body = String::from("<p><a href=\"/\">Every repository on this host</a></p>\n");
     let _ = writeln!(body, "<h1>{}</h1>", escape(&repository.to_string()));
+    warnings_html(&mut body, warnings);
     match answer {
         Err(not) => {
             let _ = writeln!(body, "<p>{}</p>", self::not(not));

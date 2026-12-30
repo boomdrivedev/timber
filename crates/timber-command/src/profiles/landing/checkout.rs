@@ -6,8 +6,8 @@
 //! which file a commit's tree holds at a path, and its bytes; which
 //! object a name or a commit's path names, which is how the given
 //! landing asks whether the `HEAD` commit holds sluice's file; whether
-//! one commit holds another; the common git directory; the remotes, in
-//! the order git lists them; and the refs of the landing's copy, each as
+//! one commit holds another; the common git directory; the settings of the
+//! checkout's own file; the remotes, in the order git lists them; and the refs of the landing's copy, each as
 //! git prints it. A remote never answers, as one that is not there, in
 //! git's words naming its address. A folder that is not there, or that
 //! holds no repository, is answered in git's words for each. Any other
@@ -102,6 +102,27 @@ fn answer(args: &[String]) -> Ran {
         | ["rev-parse", "--path-format=absolute", "--git-common-dir"] => {
             let common = repo.commondir().display().to_string();
             Ran::exited(0, format!("{}\n", common.trim_end_matches('/')), "")
+        }
+        // The checkout's own file alone, so no test answers by the settings of
+        // the computer it runs on.
+        ["config", "--list", "--null", "--show-origin"] => {
+            let config = repo.config().expect("the checkout's settings");
+            let own = config
+                .open_level(git2::ConfigLevel::Local)
+                .expect("the checkout's own settings");
+            let mut listed = Vec::new();
+            let mut entries = own.entries(None).expect("the settings");
+            while let Some(entry) = entries.next() {
+                let entry = entry.expect("a setting");
+                listed.extend(b"file:.git/config\0");
+                listed.extend(entry.name_bytes());
+                if entry.has_value() {
+                    listed.push(b'\n');
+                    listed.extend(entry.value_bytes());
+                }
+                listed.push(0);
+            }
+            Ran::exited(0, listed, "")
         }
         ["remote"] => {
             let listed = repo.remotes().expect("the checkout's remotes");

@@ -243,8 +243,8 @@ task SHALL run it (`no-gate-check-needs-a-persons-sign-in`).
 
 #### Scenario: A push to the hosted registry on staging
 
-- **WHEN** `moon run command:sign-in-hosted-registry` runs naming a repository registered with a staging drive whose sign-in names `registry.codecorral.dev/acme` and the path `shop`, hosted
-- **THEN** the push's run concludes success, the publish's answer names the store `registry registry.codecorral.dev/acme/shop` and a version's index, and a commit that removes the files the test added is pushed
+- **WHEN** `moon run command:sign-in-hosted-registry` runs naming a repository registered with a staging drive whose sign-in names `registry.example.com/acme` and the path `shop`, hosted
+- **THEN** the push's run concludes success, the publish's answer names the store `registry registry.example.com/acme/shop` and a version's index, and a commit that removes the files the test added is pushed
 
 #### Scenario: A publish that lands elsewhere
 

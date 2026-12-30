@@ -18,8 +18,7 @@ See proposal.md for why. The design rests on these accepted claims:
 - `timber-keeps-no-credential`: a credential is reached at use, held in
   the process's memory alone, and written nowhere.
 
-The cloud's side, as boomdrive-cloud's main serves it (the
-`registry-tokens` and `registry-protocol` specs):
+The cloud's side, as its registry answers a client:
 
 - Each 401 carries `Bearer realm="<the stage's token service>",service="<host>",scope="repository:<name>:<actions>"`.
   The realm is `https://app.timber.dev/registry/token` in production, at
@@ -218,7 +217,7 @@ settings, from the host's `devenv.local.nix`:
 | setting | holds |
 |---|---|
 | `TIMBER_TOOLS_HOSTED_REPOSITORY` | `<owner>/<name>`, a repository registered with a staging drive whose account keeps the cloud's own registry |
-| `TIMBER_TOOLS_HOSTED_REGISTRY` | `<name>/<path>`, the drive's registry as the sign-in names it, such as `registry.codecorral.dev/acme/shop` |
+| `TIMBER_TOOLS_HOSTED_REGISTRY` | `<name>/<path>`, the drive's registry as the sign-in names it, such as `registry.example.com/acme/shop` |
 | `TIMBER_TOOLS_HOSTED_TOKEN` | the path of a file holding only a token that may push to the repository, write its workflows and run its actions |
 
 It takes `live::sign_in_registry`'s run, steps 1 to 5 and 7, with these
@@ -272,7 +271,7 @@ They serve the four source claims of the brief and depart from none.
   → A bolt's publish to the hosted registry is refused in the registry's
   words, though `every-merge-and-each-deploy-runs-one-timber-workflow`
   gives a bolt's push the rights of main's. That rule is the cloud's
-  route. The final report of this stage names it for the planner.
+  route.
 - [A record names the hosted registry, and the job's sign-in now names
   another] → The record's store reads Docker's configuration for that
   host, and the registry refuses in its own words. A published version

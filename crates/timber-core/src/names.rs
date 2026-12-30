@@ -5,8 +5,8 @@
 //! The rule itself is timber-verify's ([`timber_verify::names`]).
 
 use timber_seams::{
-    Address, Branch, Claim, ComponentName, Envelope, Origin, RepositoryName, Seam, SeamError,
-    SeamResult, Seams, SignerId, Source, Taken, BOUND,
+    Address, Branch, Claim, ComponentName, Envelope, Misnamed, Origin, RepositoryName, Seam,
+    SeamError, SeamResult, Seams, SignedAs, SignerId, Source, Taken, Why, BOUND,
 };
 
 pub use timber_verify::names::*;
@@ -38,6 +38,25 @@ impl Asked for Bound<'_> {
             None => Ok(Taken::default()),
         }
     }
+
+    fn signed_here(&self, result: &Envelope, signed_as: SignedAs) -> SeamResult<bool> {
+        signed_here(self.0, result, signed_as)
+    }
+}
+
+/// Whether the key by which this computer's own merge queue signs made
+/// `result`; by none where it signs by none ([`timber_seams::Roots::results_key`]).
+pub(crate) fn signed_here(
+    seams: &Seams,
+    result: &Envelope,
+    signed_as: SignedAs,
+) -> SeamResult<bool> {
+    let Some(own) = seams.roots.results_key()? else {
+        return Ok(false);
+    };
+    let mut bound = seams.signers.iter();
+    let made = bound.find_map(|signer| signer.listing_of(result, signed_as));
+    Ok(made.is_some_and(|made| made == own.as_str()))
 }
 
 /// What a claim that the host signs on `branch` names of its repository: the
@@ -75,6 +94,21 @@ pub(crate) fn is_for(envelope: &Envelope, read_for: &ReadFor<'_>) -> SeamResult<
         Err(SeamError::Refused(_)) => Ok(false),
         Err(not) => Err(not),
     }
+}
+
+/// The refusal of a statement that a person signed for another repository or
+/// component, with what they do then; any other answer as it is.
+pub(crate) fn asked_again(not: SeamError) -> SeamError {
+    let of_another = matches!(
+        &not,
+        SeamError::Refused(refused) if matches!(
+            &refused.why,
+            Why::Misnamed(claim)
+                if matches!(claim.why, Misnamed::Repository { .. } | Misnamed::Component { .. })
+        )
+    );
+    let what = "ask for the statement again and sign that one".to_string();
+    beside(not, of_another.then_some(what))
 }
 
 /// `not`, with `said` beside it where it is a refusal and `said` is given.

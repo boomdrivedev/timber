@@ -16,7 +16,7 @@
           "heads": [
             {
               "size": 4,
-              "root": "f4a2a3fafa1b8b5fcdb1dfd4a3928aa82b5f8dc45f24107e3d2170ea3139eb5c",
+              "root": "213e6ef1ce08b9265859a0bfeb9eaf3abbd0823cfe43e1ec3ff3505bb663cf1f",
               "answer": "holds"
             },
             {
@@ -33,7 +33,7 @@
                 "event": 2,
                 "name": "v1.Promoted",
                 "kind": "promotion",
-                "digest": "sha256:6e7550f5a16cc7c4c467a4639f550e1e2791272313b1a08b19ee44060e994416",
+                "digest": "sha256:0f653d7e9458c4a72630b311a96b816fc01d00e9278ffae9a9a7181f3786aa47",
                 "made_by": "ops",
                 "answer": "holds"
               },
@@ -41,7 +41,7 @@
                 "event": 3,
                 "name": "v1.Reported",
                 "kind": "report",
-                "digest": "sha256:b2fb5f7734f7f16b41901cc25b664ce38a754e44542f726443750ae965e0d909",
+                "digest": "sha256:1778dde50e61c306d0ad0c60b7aa38d81cbbe21613e9da75918273771860e9cf",
                 "made_by": "ops",
                 "answer": "holds"
               }

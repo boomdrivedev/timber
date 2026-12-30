@@ -350,7 +350,25 @@ is for reading alone.
 #### Scenario: A run of the merge queue's checks
 
 - **WHEN** the subjects of `/examples/forms/run.opened.json` are read
-- **THEN** each check's digest is 64 hex digits, as sluice writes a check's key
+- **THEN** each check's digest is 64 hex digits, as sluice writes a check's key, and the entry `executor` names `https://github.com/acme/shop` at `annotations.repository`
+
+### Requirement: The page of the stores lists each name in a registry
+
+The page `/guides/integrations/stores/` SHALL hold a table with a row for each
+type and each annotation's key that timber writes in a registry or a layout,
+and what it is for. `site:test` SHALL read the names from the code that spells
+them, and SHALL refuse a page that lacks one and a page that gives a name of
+timber's that the code does not write.
+
+#### Scenario: The built page
+
+- **WHEN** `site:test` reads the page that `site:build` wrote at `/guides/integrations/stores/`
+- **THEN** its tables hold a row for each name
+
+#### Scenario: A name that the page lacks
+
+- **WHEN** the code spells `dev.timber.causes`, and the page's tables hold no row of it
+- **THEN** the check finds a fault of the kind `names`, naming the page and `dev.timber.causes`
 
 ### Requirement: The reference page lists each kind of error and each exit code
 

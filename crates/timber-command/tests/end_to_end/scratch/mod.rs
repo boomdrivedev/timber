@@ -8,12 +8,14 @@
 pub mod gate;
 pub mod recorder;
 
+use crate::ports;
+
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 
 use tempfile::TempDir;
@@ -143,16 +145,16 @@ pub fn on_path(name: &str) -> PathBuf {
 }
 
 /// An address for one test's serving process, given to no other test of
-/// this program: from 20000 to 26999, below the ports that `ports`, the
-/// cache's server and the registries take, and below the range the system
-/// hands to connections. A port that answers is another run's, and is
+/// this program, of a range of the serving processes' own
+/// ([`ports::SERVING`]). A port that answers is another run's, and is
 /// passed over. Nothing binds a port to see it free: a git that a test
 /// runs at that moment could inherit the socket and hold the port.
 pub fn free() -> SocketAddr {
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let first = (std::process::id() % 70) as u16 * 100;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let first = u64::from(std::process::id() % 70) * 100;
     loop {
-        let port = 20_000 + (first + NEXT.fetch_add(1, Ordering::Relaxed)) % 7_000;
+        let n = first + NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = ports::nth(&ports::SERVING, n);
         let address = SocketAddr::from(([127, 0, 0, 1], port));
         if TcpStream::connect(address).is_err() {
             return address;
@@ -273,8 +275,8 @@ impl Scratch {
     }
 
     /// The repository's `origin` named by an address that names
-    /// `owner_name`, `<owner>/<name>`, git reading it from the bare remote
-    /// (`url.<remote>.insteadOf`): the drive store keeps a repository's records
+    /// `owner_name`, `<owner>/<name>`, git reaching the bare remote there
+    /// ([`reached_by_ssh`]): the drive store keeps a repository's records
     /// by the owner and name its landing's remote names
     /// (timbers-records-are-events-of-its-store-for-each-drive).
     pub fn named(&self, owner_name: &str) {
@@ -391,16 +393,34 @@ impl Scratch {
 }
 
 /// `repo`'s `origin` named by an address that names `owner_name`, git
-/// reading it from the bare remote at `remote`, as [`Scratch::named`]
+/// reaching the bare remote at `remote` there, as [`Scratch::named`]
 /// names a scratch repository's.
 pub fn named_origin(repo: &Repo, remote: &Path, owner_name: &str) {
-    let address = format!("https://example.com/{owner_name}.git");
-    repo.git(&["remote", "set-url", "origin", &address]);
-    repo.git(&[
-        "config",
-        &format!("url.{}.insteadOf", remote.display()),
-        &address,
-    ]);
+    let address = format!("ssh://git@example.com/{owner_name}.git");
+    reached_by_ssh(&repo.path, remote, &address, "example.com");
+}
+
+/// `origin` of the checkout at `checkout` named by the SSH address `address`,
+/// whose host is `host`, git reaching the bare repository at `remote` there: a
+/// program that stands in for ssh says the host's settings and runs what git
+/// asks of the host on `remote`. No rewrite of the address would do, since
+/// timber signs nothing for a repository that git goes past.
+pub fn reached_by_ssh(checkout: &Path, remote: &Path, address: &str, host: &str) {
+    let ssh = remote.with_extension("ssh");
+    let script = format!(
+        "#!/bin/sh\n\
+         for asked do\n\
+         [ \"$asked\" = -G ] && {{ printf 'hostname {host}\\nport 22\\n'; exit; }}\n\
+         done\n\
+         service=${{asked%% *}}\n\
+         exec git \"${{service#git-}}\" '{}'\n",
+        remote.display()
+    );
+    fs::write(&ssh, script).unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    git(checkout, &["remote", "set-url", "origin", address]);
+    let command = format!("'{}'", ssh.display());
+    git(checkout, &["config", "core.sshCommand", &command]);
 }
 
 /// A shell task of the scratch moon workspace, `<project>:<task>`,

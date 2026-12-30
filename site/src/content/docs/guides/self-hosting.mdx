@@ -471,7 +471,10 @@ address, and every checkout following it binds a new root (C.1; record
   earlier address counts where timber's store for the drive holds a link or
   a move that names it, under the root that the address ends in. So each
   channel keeps its version, an apply of it counts, and the next move names
-  the new address. A channel's follower, and a layout on another drive,
+  the new address. A test result counts only for a move that names the same
+  address. So a channel that moved before keeps the results it moved on, and
+  each check runs once more before a move or a publish after it. A person's
+  statement that was signed before is asked for again. A channel's follower, and a layout on another drive,
   can't see that store: publish the version again under the new address, and
   move the channel to it, for them to take it.
 
@@ -481,17 +484,35 @@ Each claim that timber signs names its repository's address and its
 component ([signers](/guides/integrations/signers/#what-each-claim-names)),
 so what one key signs for one project counts for nothing in another.
 
-- **Write the forge's own host in the remote.** The address is the landing's
-  remote as the checkout's git configuration writes it, and each checkout of
-  the repository signs the same one: `https://github.com/acme/shop.git` or
-  `git@github.com:acme/shop.git`. An SSH alias, as in
-  `git@work:acme/shop.git`, names the host `work`, so its claims are another
-  repository's. A mirror that git's `insteadOf` puts in the address's place
-  changes nothing.
+- **Each checkout signs the same address.** The address is the landing's
+  remote as the checkout's git configuration writes it:
+  `https://github.com/acme/shop.git` and `git@github.com:acme/shop.git` are
+  one. Of several `url` lines it is the first.
+- **git has to go there.** Where `insteadOf`, `pushInsteadOf` or `pushurl`
+  sends a fetch or a push to another repository, such as a mirror, timber signs
+  nothing and counts nothing, and names both addresses and the setting. Another
+  way to the same repository, such as HTTPS in place of SSH, is fine.
+- **An SSH alias is the host that ssh says.** With `git@gh-work:acme/shop.git`
+  as the remote, timber asks `ssh -G` which host `gh-work` is, which connects
+  to nothing. Where your SSH settings give it the `HostName` `github.com`, the
+  address is `https://github.com/acme/shop`. An SSH port stands in the
+  address, since another server can answer there, but for 22 and for 443, which
+  `https://` means already. The hosts that GitHub,
+  GitLab and Bitbucket have for SSH on port 443, such as `ssh.github.com`, are
+  the forges themselves. Where ssh says no host, timber signs nothing and names
+  the alias: write the forge's own host in the remote, and give the repository
+  its key with `git config core.sshCommand "ssh -i <key> -o
+  IdentitiesOnly=yes"`. A host that is an IP address or `localhost` is refused
+  too, since another computer reads another host there: give the forge its name.
 - **A version with no address moves no channel.** A repository with no
   remote still publishes, for a trial on one computer. Give the repository
   its remote and publish the version again at the same revision: timber
   signs each claim again beside the one there, and channels take it.
+- **A test result with no address stays on its computer.** In a repository
+  with no address, timber counts a signed result that names none only where
+  this computer's own sluice signed it, by the key that `[signing]` of
+  `~/.config/sluice/config.toml` names. For another computer's results to
+  count, give the repository its remote and run the checks again.
 
 A refusal over the names gives the claim's digest and kind, what it names
 and what it was read for:
@@ -500,7 +521,8 @@ and what it was read for:
 | --- | --- |
 | names the repository `<address>`, and it was read for another | It was made for the other project, or in a checkout whose remote is written another way. Correct the remote with `git remote set-url origin <address>`. Then publish the version again, ask for the move again or apply again. |
 | names the component `<name>`, and it was read for another | It is about another component's version. Name the right one with `--component`, or publish the version of this one. |
-| says that its repository has no address | Give the repository a remote, and publish the version again. |
+| says that its repository has no address, and was read for one that has | Give the repository a remote, and publish the version again. |
+| is a test result of a repository with no address, and another key than this computer's own signed it | Give the repository a remote, and run its checks again. |
 | names no repository: a build record or a link | Publish the version again. A layout asks it of the version's publisher. |
 
 Where timber's store can't be read, a check that needs it is unreadable, and
@@ -1843,15 +1865,35 @@ sluice puts the files that the run's passed checks made in a folder, with
 the run's signed result, and runs the command with the folder's path in
 place of `{folder}`. timber writes each file as a cache entry and the
 signed result last. The command exits 0 only once the store holds each
-one, and a pass is signed only after that. A push that is repeated writes
-only what is missing. The command is the same on a machine of your own and
-in a pool.
+one, and no pass counts before that. A push that is repeated writes only
+what is missing. The command is the same on a machine of your own and in a
+pool.
+
+### Which sluice timber needs
+
+timber needs a sluice later than 0.150.1, whose landing commits name their
+signed results. To see whether yours is, read the newest commit of the
+branch after a landing:
+
+```sh
+git fetch origin main
+git log -1 origin/main
+```
+
+Its message has a line that starts with `Sluice-Signed-Result:`. Where it
+has none, an older sluice made the landing, and timber can read no result
+of it: `timber push <revision>` refuses it, and `timber sync` renders no
+cache entry of it. Update sluice, and land again.
+
+### Two pushes by hand
 
 Two other forms are for you to run by hand, in the checkout that ran the
 checks. `timber push <revision>` writes the archives of each task that
 both the landing's passing verdicts and that checkout's own run name, and
 answers every other absent, naming the checkout. `timber push --left`
 writes what the checkout's own run left, and asks no landing.
+
+### The publish
 
 Which of two ways to publish is yours depends on where your checks run.
 
@@ -1976,6 +2018,15 @@ $ timber check
 .config/timber.toml: [channels.stable] names aprovers, which timber does not know: write approvers in its place
 ```
 
+A key that has another name now is refused with the line to write in its
+place:
+
+```console
+$ timber check
+.config/timber.toml: [cache] names keep_days, which is expire_after now: write expire_after = "30d" in its place
+.config/timber.toml: [channels.stable] names bound_to, which is promotes_from now: write promotes_from = "beta" in its place
+```
+
 Every command that reads the policy at the branch's head refuses such a
 file whole, so a misspelled `approvers` never leaves a channel without the
 people who sign for it. The names that you choose stay free: a component,
@@ -2002,6 +2053,11 @@ It refuses each part of the policy that an apply reads and cannot take:
   timber defines, a setting that its adapter does not read, and an
   installation that names `runs` and no `target`.
 
+It refuses as well what no apply reads and another command would refuse
+once the file has landed: the claims that `[layout]`, `[upstream]` and each
+channel that no installation follows require, and `[cache]`. One run names
+each of them.
+
 It also refuses each rule of a release, below, that the checkout breaks.
 Three of them, on the steps of other workflows, hold only with
 `--strict-workflows`.
@@ -2009,8 +2065,8 @@ Three of them, on the steps of other workflows, hold only with
 It answers every refusal, each on a line that names the file, the entry
 and why, and exits 0 only where it refuses nothing. `--json` prints them
 as one document. `timber apply` reads the whole policy the same way at the
-branch's landed head, before anything else, and refuses the same policy
-in the same words, so one broken entry stops the apply of every
+branch's landed head, before anything else, and refuses each part that an
+apply reads in the same words, so one broken entry stops the apply of every
 installation.
 
 An adapter that only a host's bindings file defines is absent to the

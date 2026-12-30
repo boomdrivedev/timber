@@ -183,15 +183,17 @@ impl Adapter {
         Ok(())
     }
 
-    /// What `installation` runs, by the definition's read: the digest at
-    /// its `index` pointer and the text at its `at`, read from the last
-    /// run's answer; unreadable with the reason, and the program's words
-    /// where it gave some, never a guess.
-    fn running(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+    /// What the last run of the definition's read answers for `installation`,
+    /// with the read; unreadable with the reason, and the program's words
+    /// where it gave some.
+    fn answered(
+        &self,
+        installation: &Installation,
+        given: &Given,
+    ) -> SeamResult<(&definition::Read, Value)> {
         let table = Table::read(&self.definition, installation, &self.source)?;
         self.repository_read()?;
-        let what = format!("what {} runs", Named(installation));
-        let unread = |said: String| SeamError::unreadable(&self.source, what.clone(), Some(said));
+        let unread = |said: String| self.unread(installation, said);
         let Some(read) = &self.definition.read else {
             return Err(unread(format!(
                 "the {} adapter reads nothing of what runs, so it holds no marker of what it \
@@ -209,6 +211,20 @@ impl Adapter {
                 String::from_utf8_lossy(&printed).trim()
             ))
         })?;
+        Ok((read, answer))
+    }
+
+    fn unread(&self, installation: &Installation, said: String) -> SeamError {
+        let what = format!("what {} runs", Named(installation));
+        SeamError::unreadable(&self.source, what, Some(said))
+    }
+
+    /// What `installation` runs, by the definition's read: the digest at
+    /// its `index` pointer and the text at its `at`, read from the last
+    /// run's answer; unreadable with the reason, never a guess.
+    fn running(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        let (read, answer) = self.answered(installation, given)?;
+        let unread = |said: String| self.unread(installation, said);
         let at = |pointer: &str| {
             answer
                 .pointer(pointer)
@@ -417,6 +433,27 @@ impl Target for Adapter {
         }
         self.running(installation, given)
             .map(|running| running.digest)
+    }
+
+    /// The digest that the read's answer holds at `move`, where the definition
+    /// names that; none where the answer holds nothing or null there, as a
+    /// tool answers that took no move. Unreadable where it holds anything else.
+    fn last_taken(&self, installation: &Installation, given: &Given) -> SeamResult<Option<Digest>> {
+        let named = |read: &definition::Read| read.last_move.is_some();
+        if !self.definition.read.as_ref().is_some_and(named) {
+            return Ok(None);
+        }
+        let (read, answer) = self.answered(installation, given)?;
+        let pointer = read.last_move.as_deref().unwrap_or_default();
+        let held = match answer.pointer(pointer) {
+            None | Some(Value::Null) => return Ok(None),
+            Some(held) => held,
+        };
+        let digest = held.as_str().and_then(|text| Digest::parse(text).ok());
+        digest.map(Some).ok_or_else(|| {
+            let said = format!("the read's answer holds {held} at {pointer}, which is no digest");
+            self.unread(installation, said)
+        })
     }
 
     /// The definition's runs, in order: the table read, the version's proof

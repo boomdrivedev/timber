@@ -557,13 +557,41 @@ impl History {
     }
 
     /// The address `remote.<remote>.url` names in the repository's git
-    /// configuration, as written, no `insteadOf` applied; none where it
-    /// names no such remote (one-serving-process-answers-a-host).
+    /// configuration, as written, no `insteadOf` applied: the first where it
+    /// names several, which is the one that git fetches from, an empty one
+    /// clearing those before it; none where it names no such remote
+    /// (one-serving-process-answers-a-host).
     pub fn remote_url(&self, remote: &str) -> SeamResult<Option<String>> {
         let key = format!("remote.{remote}.url");
         let unreadable = |e: git2::Error| SeamError::unreadable(&local(), key.clone(), words(&e));
-        match self.git.config().map_err(unreadable)?.get_string(&key) {
-            Ok(url) => Ok(Some(url)),
+        let config = self.git.config().map_err(unreadable)?;
+        let mut first: Option<String> = None;
+        let mut urls = match config.multivar(&key, None) {
+            Ok(urls) => urls,
+            Err(e) if e.code() == ErrorCode::NotFound => return Ok(None),
+            Err(e) => return Err(unreadable(e)),
+        };
+        while let Some(url) = urls.next() {
+            let url = url.map_err(unreadable)?;
+            if !url.has_value() {
+                continue;
+            }
+            let url = String::from_utf8_lossy(url.value_bytes());
+            match url.is_empty() {
+                true => first = None,
+                false => drop(first.get_or_insert_with(|| url.into_owned())),
+            }
+        }
+        Ok(first)
+    }
+
+    /// The command that git runs in the repository to connect over SSH, as
+    /// `core.sshCommand` names it; none where it names none.
+    pub fn ssh_command(&self) -> SeamResult<Option<String>> {
+        let key = "core.sshCommand";
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), key, words(&e));
+        match self.git.config().map_err(unreadable)?.get_string(key) {
+            Ok(command) => Ok(Some(command)),
             Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
             Err(e) => Err(unreadable(e)),
         }

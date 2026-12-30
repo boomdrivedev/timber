@@ -106,7 +106,7 @@ fn options(given: &str) -> Result<i64, String> {
 /// `YYYYMMDDHHMM[SS]`, ending in `Z`, as seconds since the epoch: a time
 /// without `Z` is read by ssh-keygen in the host's own zone, and a policy
 /// answers the same on every host.
-fn seconds(time: &str) -> Result<i64, String> {
+pub(in crate::profiles::signer) fn seconds(time: &str) -> Result<i64, String> {
     let digits = time.strip_suffix('Z').ok_or_else(|| {
         format!("the valid-before time {time} must end in Z, so every host reads it in UTC")
     })?;
