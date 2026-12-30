@@ -10,11 +10,10 @@ checkout breaks.
 
 ### Requirement: timber check reads the checkout alone
 
-`timber check` SHALL read `.config/timber.toml`, each root's file that it
-names, `.config/sluice.toml`, moon's own files where a rule rests on them, and
-workflows of `.github/workflows/`, from
-the working tree that holds the folder it runs in, and the default branch from
-git's copy of the remote. It SHALL govern no act
+`timber check` SHALL read, from the working tree that holds its folder,
+`.config/timber.toml`, each root's file that it names, `.config/sluice.toml`,
+moon's own files where a rule rests on them, and workflows, and from git's copy
+of the remote the default branch. It SHALL govern no act
 (`the-policy-is-read-from-a-landed-revision`), read no bindings file, open no
 key, credential or store, reach no network and run no program
 (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
