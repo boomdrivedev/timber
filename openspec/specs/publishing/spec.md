@@ -91,10 +91,34 @@ has its files, it SHALL make none
 - **WHEN** an earlier merge that changed `lib` waits without its files, and a merge that changed only `web` has `web`'s
 - **THEN** `web` takes its version, and `lib` takes none
 
+#### Scenario: A component with a version whose change no policy declares
+
+- **WHEN** `lib` has a version, the policy that judged a merge that changed it declares no `lib`, and the policy of a page of documents after it does
+- **THEN** no version is made, and the page's publish names the merge that waits
+
+### Requirement: A component with no version takes its first at any merge that declares it
+
+A component with no version yet has all of its files changed since its last
+version, since there is none, and the merge that declares it is what makes it
+one. So its first version SHALL be of the newest merge, up to the revision
+asked for, whose policy declares it and at which each of its files is built,
+whatever that merge changed, and of none from before the declaration. From then
+on, only a change of its paths SHALL make a version.
+
 #### Scenario: A component declared after its files were merged
 
-- **WHEN** the policy that judged the newest merge to change `lib` declares no `lib`, and the one that judged the revision asked for does
-- **THEN** `lib`'s first version is of the revision asked for
+- **WHEN** the files of `late` merged, a policy then declared it, and a merge judged under that policy touches none of them and has its file built
+- **THEN** `late`'s first version is of that merge, so the team that declares a component touches no file for it
+
+#### Scenario: Declared after its files, with a file that is not built
+
+- **WHEN** that merge has no result of the task of `late`'s output, which its gate requires, and a page of documents merges after it
+- **THEN** each publish makes no version and says that the first version waits for a file that is not built, the first exits not 0, and the page's exits 0
+
+#### Scenario: A merge after the first version
+
+- **WHEN** `late` has its first version, and a merge that touches none of its files has its file built
+- **THEN** that merge makes no version of `late`
 
 ### Requirement: One push is one merge
 

@@ -77,6 +77,11 @@ It exits 0 there, since the fault is not of the merge that started it. The
 publish of a merge that changed the component and should have its files exits
 not 0.
 
+A component that has no version yet takes its first at the newest merge whose
+policy declares it and that has its files, whatever that merge changed. So a
+component that you declare after its files merged gets a version without a
+change to them.
+
 What takes a version is a component: the outputs the repository's
 authors declare to version together, the paths whose changes version
 them and the prefix their tags carry. A repository that declares none is

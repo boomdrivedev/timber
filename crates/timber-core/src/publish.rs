@@ -539,6 +539,21 @@ struct NotMade {
 }
 
 impl NotMade {
+    /// Why a merge at `revision` made no `versioned`: the policy that judged it
+    /// declares no such component. No file of it is missing.
+    fn undeclared(versioned: &Versioned, revision: &Revision) -> NotMade {
+        let words = format!(
+            "the policy that judged {revision} declares no component {}",
+            versioned.component
+        );
+        NotMade {
+            revision: revision.clone(),
+            version: versioned.version.clone(),
+            not: SeamError::refused(&Source::new(Seam::Policy, BOUND), Why::Said, Some(words)),
+            missing: None,
+        }
+    }
+
     /// Its answer, once the refusal of `component` is recorded.
     fn recorded(self, run: &Run<'_>, component: &ComponentName) -> SeamError {
         let refusing = Refusing {
@@ -559,8 +574,9 @@ impl NotMade {
 /// said of those that wait (a-publish-names-what-runs-it-as-an-apply-does,
 /// a-version-holds-every-file-built-for-its-own-merge). `versioned` is what the
 /// revision asked for takes: one whose name is claimed there is finished there.
-/// Only a missing file passes a merge over; any other answer is the
-/// component's.
+/// Only a missing file passes a merge over, or a policy that judged it and
+/// declares no such component; any other answer is the component's. One with no
+/// version yet is [`first_version`]'s.
 fn newest_built(
     run: &mut Run<'_>,
     versioned: &Versioned,
@@ -573,6 +589,9 @@ fn newest_built(
         waiting::line(run.history, run.landed, run.component_of(name)).map(Some)
     };
     let line = match line {
+        Ok(Some(line)) if line.newest.is_none() => {
+            return first_version(run, versioned, &line, unknown_keys);
+        }
         Ok(Some(line)) if !line.waits.is_empty() => line,
         // Claimed already, or changed by no commit of the line, as where a
         // merge took one side whole: the revision asked for stands alone.
@@ -583,8 +602,9 @@ fn newest_built(
         Err(not) => return (Err(not), None),
     };
 
-    // The newest merge that changed the component, where it lacks a file.
-    let mut newest: Option<(usize, NotMade)> = None;
+    // The newest merge that changed the component, where it has no version, and
+    // whether the publish was started for it.
+    let mut newest: Option<(bool, NotMade)> = None;
     let mut last = None;
     for n in &line.waits {
         let first = newest.is_none();
@@ -603,16 +623,18 @@ fn newest_built(
             Err(not) => Err(not),
         };
         let (at, tried) = match tried {
-            // The first version of a component that a policy declared after its
-            // files were merged is the revision's that is asked for.
-            Ok((at, Tried::Undeclared)) if first => (at, Ok(run.tried(versioned, first))),
-            Ok((_, Tried::Nothing | Tried::Undeclared)) => break,
+            Ok((at, Tried::Undeclared)) => {
+                let merged = &line.revisions[at];
+                newest.get_or_insert_with(|| (false, NotMade::undeclared(versioned, merged)));
+                continue;
+            }
+            Ok((_, Tried::Nothing)) => break,
             Ok((at, Tried::Of(tried))) => (at, Ok(tried)),
             Err(not) => (0, Err(not)),
         };
         let answer = match tried {
             Ok(Err(not)) if not.missing.is_some() => {
-                newest.get_or_insert((at, not));
+                newest.get_or_insert_with(|| (at == 0 || unmarked(run), not));
                 continue;
             }
             Ok(Ok(version)) => {
@@ -630,12 +652,122 @@ fn newest_built(
         let answer = run.tried(versioned, false);
         return (answer.map_err(|not| not.recorded(run, name)), None);
     };
-    let waits = waits_said(run, name, &line, newest, None);
+    none_made(run, name, &line, newest)
+}
+
+/// The first version of a component that has none: all of its files changed
+/// since its last version, as there is none, so any merge whose policy declares
+/// it can be its first, whatever that merge changed. It is made at the newest
+/// of them, up to the revision asked for, at which each file is built, and at
+/// none from before the declaration
+/// (a-components-paths-hold-every-file-its-release-is-built-from). Where a file
+/// is missing, the publish was started for the merge that should have it where
+/// that merge changed the component, or is the first whose policy declares it.
+fn first_version(
+    run: &mut Run<'_>,
+    versioned: &Versioned,
+    line: &waiting::Line,
+    unknown_keys: &mut Vec<UnknownKey>,
+) -> (SeamResult<Published>, Option<Waiting>) {
+    let name = &versioned.component;
+    let not = match run.tried(versioned, true) {
+        Ok(version) => return (Ok(version), None),
+        Err(not) if not.missing.is_none() => return (Err(not.recorded(run, name)), None),
+        Err(not) => not,
+    };
+    let changed = match line.waits.first() {
+        Some(n) => landing_of(run, &line.revisions, *n, true),
+        None => Ok(None),
+    };
+    let (changed, earlier) = match (changed, declared_before(run, &line.revisions, name)) {
+        (Ok(changed), Ok(earlier)) => (matches!(changed, Some((0, _))), earlier),
+        (Err(unread), _) | (_, Err(unread)) => return (Err(unread), None),
+    };
+    let newest = (changed || earlier.is_empty() || unmarked(run), not);
+
+    for (at, landed) in &earlier {
+        let answer = match at_merge(run, landed, name, false, unknown_keys) {
+            Ok(Tried::Of(Ok(version))) => {
+                let later = line.waits.iter().any(|n| n < at);
+                let waits = later.then(|| waits_said(run, name, line, newest, Some(*at)));
+                return (Ok(version), waits);
+            }
+            Ok(Tried::Of(Err(not))) if not.missing.is_some() => continue,
+            Ok(Tried::Of(Err(not))) => not.recorded(run, name),
+            Ok(Tried::Nothing | Tried::Undeclared) => break,
+            Err(not) => not,
+        };
+        let waits = waits_said(run, name, line, newest, None);
+        return (Err(answer), Some(waits));
+    }
+    none_made(run, name, line, newest)
+}
+
+/// The landings of `line` before its first whose policy declares `component`,
+/// the newest first, each with where it is on the line. It ends at the first
+/// commit whose own policy declares none, or the first landing that such a one
+/// judged. An entry before the last of its push is none.
+fn declared_before(
+    run: &Run<'_>,
+    line: &[Revision],
+    component: &ComponentName,
+) -> SeamResult<Vec<(usize, Landed)>> {
+    let (landing, policy) = (run.seams.landing.as_ref(), run.seams.policy.as_ref());
+    let holds = |of: &Declarations| of.components.iter().any(|c| c.name == *component);
+    let mut landings = Vec::new();
+    for (at, revision) in line.iter().enumerate().skip(1) {
+        if !holds(&policy.declarations(revision)?) {
+            break;
+        }
+        if let LandedResults::LaterEntry { .. } = landing.results_of(revision, None)? {
+            continue;
+        }
+        let Some(landed) = landed_at(run, revision)? else {
+            continue;
+        };
+        let judged = declared_judged(policy, &landed.judging())?.declarations;
+        if !judged.as_ref().is_some_and(holds) {
+            break;
+        }
+        landings.push((at, landed));
+    }
+    Ok(landings)
+}
+
+/// The landing of `revision` on the branch that `run` is of, or none where the
+/// branch has not landed it by itself.
+fn landed_at(run: &Run<'_>, revision: &Revision) -> SeamResult<Option<Landed>> {
+    match Landed::check(run.seams.landing.as_ref(), run.landed.branch(), revision) {
+        Ok(landed) => Ok(Some(landed)),
+        Err(SeamError::Refused(Refusal {
+            why: Why::NotLanded { .. },
+            ..
+        })) => Ok(None),
+        Err(not) => Err(not),
+    }
+}
+
+/// Whether the revision that `run` is of says nothing of where its push began,
+/// as a plain commit does, so those since the newest version are one push.
+fn unmarked(run: &Run<'_>) -> bool {
+    let said = run.seams.landing.results_of(run.landed.revision(), None);
+    !run.judging.named() && matches!(said, Ok(LandedResults::Before))
+}
+
+/// The answer of a component that a publish made no version of, and what it
+/// says of the merges that wait: the fault of `newest`, where it is one.
+fn none_made(
+    run: &Run<'_>,
+    component: &ComponentName,
+    line: &waiting::Line,
+    newest: (bool, NotMade),
+) -> (SeamResult<Published>, Option<Waiting>) {
+    let waits = waits_said(run, component, line, newest, None);
     let answer = match waits.fault() {
         Some(fault) => Err(fault.clone()),
         None => Ok(Published::Waiting {
-            component: name.clone(),
-            last: line.newest.map(|tag| tag.name),
+            component: component.clone(),
+            last: line.newest.as_ref().map(|tag| tag.name.clone()),
         }),
     };
     (answer, Some(waits))
@@ -643,26 +775,21 @@ fn newest_built(
 
 /// What is said of the merges on `line` that wait for the next version of
 /// `component`, those after `made`, the one whose version was made. `newest` is
-/// the newest of them and where on the line its landing is. The merge that the
-/// publish was started for changed the component where that landing is its own.
-/// Commits that no landing marks say nothing of where their push began, so
-/// those since the newest version count as one push. A fault is recorded as
-/// the refusal that it is.
+/// why the newest has none, and whether the publish was started for the merge
+/// that changed the component there. A fault is recorded as the refusal that it
+/// is.
 fn waits_said(
     run: &Run<'_>,
     component: &ComponentName,
     line: &waiting::Line,
-    (at, not): (usize, NotMade),
+    (by_this_merge, not): (bool, NotMade),
     made: Option<usize>,
 ) -> Waiting {
-    let unmarked = || {
-        let said = run.seams.landing.results_of(run.landed.revision(), None);
-        !run.judging.named() && matches!(said, Ok(LandedResults::Before))
-    };
     let merges = line.waits.iter().filter(|n| made.is_none_or(|m| **n < m));
     let mut waiting = Waiting {
         component: component.clone(),
-        by_this_merge: at == 0 || unmarked(),
+        by_this_merge,
+        first: line.newest.is_none() && made.is_none(),
         merges: merges.map(|n| line.revisions[*n].clone()).collect(),
         missing: not.not.clone(),
         not_built: not.missing.clone().unwrap_or_default(),
@@ -692,13 +819,8 @@ fn landing_of(
             LandedResults::Named(named) if named.is_empty() && !all => return Ok(None),
             _ => {}
         }
-        match Landed::check(landing, run.landed.branch(), &line[at]) {
-            Ok(landed) => return Ok(Some((at, Some(landed)))),
-            Err(SeamError::Refused(Refusal {
-                why: Why::NotLanded { .. },
-                ..
-            })) => {}
-            Err(not) => return Err(not),
+        if let Some(landed) = landed_at(run, &line[at])? {
+            return Ok(Some((at, Some(landed))));
         }
     }
     Ok(Some((0, None)))

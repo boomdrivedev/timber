@@ -4,9 +4,12 @@
 //! never the one that a file is missing from.
 
 use timber_core::{overview, publish, Ask, OverviewAsk, Publish, Published};
-use timber_seams::{Branch, Check, LandedResults, Outcome, Revision, Runs, SeamError, SeamResult};
+use timber_seams::{
+    Branch, Check, Component, ComponentName, LandedResults, Outcome, OutputName, Revision, Runs,
+    SeamError, SeamResult,
+};
 
-use crate::world::{two_components, verdicts_by, World, LANDING, POLICY};
+use crate::world::{eco, made_by, two_components, verdicts_by, World, LANDING, POLICY};
 
 /// The two outputs of `lib`, each made by the task `<output>:make`.
 const LIB: [&str; 2] = ["lib-pack", "lib-docs"];
@@ -41,6 +44,9 @@ fn unbuilt(world: &World, subject: &str, paths: &[&str]) -> Revision {
 fn built(world: &mut World, subject: &str, paths: &[&str], outputs: &[&str]) -> Revision {
     let revision = world.next_touching(subject, paths);
     world.head = revision.clone();
+    for output in outputs {
+        world.made(output, Outcome::Pass);
+    }
     let lines = world.results_in(&world.fakes.store, outputs);
     let named = LandedResults::Named(lines);
     world.fakes.landing.results(&revision, named);
@@ -126,10 +132,7 @@ fn a_page_after_a_feature_makes_the_features_version_at_its_commit_once() {
 
     let tags = world.shared.tags(None);
     let again = started_at(&world, &page);
-    assert!(
-        matches!(answer(&again, "lib"), Ok(Published::Unchanged { last: Some(tag), .. }) if tag == "lib-v0.2.0"),
-        "{again:?}"
-    );
+    assert_eq!(again.components, []);
     assert_eq!(world.shared.tags(None), tags);
     assert_eq!(world.fakes.drive_store.publishes_recorded().len(), 1);
 }
@@ -274,20 +277,143 @@ fn commits_with_no_landing_mark_since_the_newest_version_are_one_push() {
     assert!(publish.waiting[0].by_this_merge, "{publish:?}");
 }
 
-/// A policy that judges the page declares `lib` first, after `lib`'s own files
-/// were merged: its version is the page's.
+// Requirement: A component with no version takes its first at any merge that
+// declares it
+
+/// The one output of `late`, made by the task `late-pack:make`.
+const LATE: [&str; 1] = ["late-pack"];
+
+/// [`signed`]'s world with a third component, `late`, that has no version: its
+/// files merged before any policy declared it, and the policy of each merge
+/// after them does. The revision that merged its files.
+fn declared_late() -> (World, Revision) {
+    let world = signed();
+    let mut declared = two_components();
+    let late = ComponentName::new("late");
+    let [pack] = LATE.map(OutputName::new);
+    declared.components.push(Component {
+        name: late.clone(),
+        outputs: vec![pack.clone()],
+        paths: vec!["crates/late/**".into()],
+        prefix: "late-v".into(),
+    });
+    let eco = [(pack, eco("eco-a"))];
+    declared.projections.insert(late, eco.into());
+    declared.tasks.extend(made_by(&LATE));
+
+    let policy = &world.fakes.policy;
+    policy.declares(declared);
+    let checks = [LATE[0], LIB[0], LIB[1], "site"].map(|o| Check::new(format!("{o}:make")));
+    policy.signers(&[verdicts_by(LANDING, checks.to_vec())]);
+    let files = unbuilt(&world, "feat: a late part", &["crates/late"]);
+    for before in [&world.head, &files] {
+        policy.declares_at_revision(before, two_components());
+    }
+    (world, files)
+}
+
+/// The tags of `late`.
+fn late_tags(world: &World) -> Vec<String> {
+    let mut tags = world.shared.tags(None);
+    tags.retain(|tag| tag.starts_with("late-v"));
+    tags
+}
+
+/// The merge that follows the declaration touches no file of `late` and has
+/// its file built: the first version is of that merge. A merge after it that
+/// touches nothing of `late` makes none, though it has the file too.
 #[test]
-fn a_component_declared_after_its_files_is_first_published_where_it_is_asked_for() {
+fn a_component_declared_after_its_files_takes_its_first_version_and_no_second() {
+    let (mut world, _) = declared_late();
+    let page = built(&mut world, "docs: a page", &["docs"], &LATE);
+    let publish = started_at(&world, &page);
+    assert_eq!(version(&publish, "late").1, page);
+    assert!(publish
+        .waiting
+        .iter()
+        .all(|w| w.component.as_str() != "late"));
+    let tags = late_tags(&world);
+    assert_eq!(tags.len(), 1, "{tags:?}");
+
+    let second = built(&mut world, "docs: a page more", &["docs"], &LATE);
+    let publish = started_at(&world, &second);
+    let answered = publish
+        .components
+        .iter()
+        .find(|(name, _)| name.as_str() == "late");
+    assert!(
+        matches!(answered, None | Some((_, Ok(Published::Unchanged { .. })))),
+        "{answered:?}"
+    );
+    assert_eq!(late_tags(&world), tags);
+}
+
+/// Its file is not built: no version, and the answer says that the first one
+/// waits. That is the fault of the first merge whose policy declares it where a
+/// check should have built the file, and of no merge after it.
+#[test]
+fn a_component_declared_after_its_files_waits_for_a_file_that_is_not_built() {
+    for (runs, is_fault) in [(Runs::Before, true), (Runs::Never, false)] {
+        let (world, files) = declared_late();
+        let check = Check::new("late-pack:make");
+        world.fakes.landing.runs_check(&check, runs);
+        let page = unbuilt(&world, "docs: a page", &["docs"]);
+        let first = of(&started_at(&world, &page), "late");
+        assert_eq!(first["error"]["kind"] == "refused", is_fault, "{first}");
+        assert_eq!(first["answer"] == "ok", !is_fault, "{first}");
+        assert_eq!(first["waiting"]["by_this_merge"], is_fault, "{first}");
+        assert_eq!(first["waiting"]["first"], true, "{first}");
+
+        let next = unbuilt(&world, "docs: a page more", &["docs"]);
+        let publish = started_at(&world, &next);
+        let late = of(&publish, "late");
+        assert_eq!(late["value"]["published"], "waiting", "{late}");
+        assert_eq!(late["waiting"]["by_this_merge"], false, "{late}");
+        assert_eq!(late["waiting"]["first"], true, "{late}");
+        assert_eq!(late["waiting"]["merges"], serde_json::json!([files]));
+        assert_eq!(late_tags(&world), Vec::<String>::new());
+    }
+}
+
+/// Of the merges whose policy declares it, the newest that has its file is the
+/// first version's, and never the older one that merged its files, though that
+/// one has them built too.
+#[test]
+fn a_first_version_is_of_the_newest_merge_that_declares_it_and_is_built() {
+    let (mut world, files) = declared_late();
+    world.head = files.clone();
+    world.made(LATE[0], Outcome::Pass);
+    let lines = world.results_in(&world.fakes.store, &LATE);
+    let named = LandedResults::Named(lines);
+    world.fakes.landing.results(&files, named);
+    let page = unbuilt(&world, "docs: a page", &["docs"]);
+    let publish = started_at(&world, &page);
+    assert!(answer(&publish, "late").is_err(), "{publish:?}");
+    assert_eq!(late_tags(&world), Vec::<String>::new());
+
+    built(&mut world, "docs: a page more", &["docs"], &LATE);
+    let newest = built(&mut world, "docs: a page again", &["docs"], &LATE);
+    let last = unbuilt(&world, "docs: the last page", &["docs"]);
+    let publish = started_at(&world, &last);
+    assert_eq!(version(&publish, "late").1, newest);
+}
+
+/// A component that has a version takes no other but for a change of its paths:
+/// where the policy that judged the change declares it no longer, a page after
+/// it makes none, and names the change.
+#[test]
+fn a_change_that_no_policy_declares_waits_where_the_component_has_a_version() {
     let world = World::new();
     let mut web_alone = two_components();
     web_alone.components.remove(0);
-    let judged = &world.start;
-    let landing = &world.fakes.landing;
-    landing.land_judged(&world.main, &world.head, judged);
-    world.fakes.policy.declares_at_revision(judged, web_alone);
+    let policy = &world.fakes.policy;
+    policy.declares_at_revision(&world.head, web_alone);
     let page = world.next_touching("docs: a page", &["docs"]);
     let publish = started_at(&world, &page);
-    assert_eq!(version(&publish, "lib"), ("0.2.0".into(), page));
+    let lib = answer(&publish, "lib");
+    assert!(matches!(lib, Ok(Published::Waiting { .. })), "{lib:?}");
+    assert_eq!(publish.waiting[0].merges, std::slice::from_ref(&world.head));
+    assert!(!publish.waiting[0].first);
 }
 
 // Requirement: Status names the merges that wait for a version

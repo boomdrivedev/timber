@@ -99,6 +99,9 @@ pub struct Waiting {
     /// Whether the merge that the publish was started for, its whole push,
     /// changed the component.
     pub by_this_merge: bool,
+    /// Whether the component has no version yet, so its first one waits.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub first: bool,
     /// Each merge that waits for the next version, the newest first.
     pub merges: Vec<Revision>,
     /// Why the newest of them has no version.

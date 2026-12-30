@@ -649,12 +649,15 @@ fn waiting(out: &mut dyn Write, waits: &Waiting) -> io::Result<()> {
     } else {
         (", it changed nothing there", "earlier ")
     };
-    writeln!(
-        out,
-        "{}: no version from this merge{nothing}. {}.",
-        waits.component,
-        render::merges_waiting(&waits.merges, earlier)
-    )?;
+    let mut line = format!("{}: no version from this merge{nothing}.", waits.component);
+    if waits.first {
+        line.push_str(" Its first version waits for a file that is not built.");
+    }
+    if !waits.merges.is_empty() {
+        let merges = render::merges_waiting(&waits.merges, earlier);
+        line.push_str(&format!(" {merges}."));
+    }
+    writeln!(out, "{line}")?;
     if waits.not_built.is_empty() {
         return render::not(out, "  ", &waits.missing);
     }
@@ -884,6 +887,7 @@ mod tests {
         let waiting = Waiting {
             component: ComponentName::new("lib"),
             by_this_merge,
+            first: false,
             merges: vec![Revision::new("d580a763ce11"), Revision::new("88d9b8263122")],
             missing: SeamError::refused(
                 &Source::new(Seam::Landing, BOUND),
@@ -942,6 +946,17 @@ mod tests {
             let line = "lib: no version from this merge. 2 merges wait for the next version: ";
             assert!(text.contains(line) && text.contains(says), "{text}");
         }
+    }
+
+    #[test]
+    fn a_component_with_no_version_says_that_its_first_one_waits() {
+        let mut publish = waits(false, vec![]);
+        publish.waiting[0].first = true;
+        let text = written(publish);
+        let line = "lib: no version from this merge, it changed nothing there. Its first version \
+                    waits for a file that is not built. 2 earlier merges wait for the next \
+                    version: d580a763ce, 88d9b82631.\n";
+        assert!(text.contains(line), "{text}");
     }
 
     /// The fault is said once, and is the exit too where the version of an
