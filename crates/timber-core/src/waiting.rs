@@ -7,8 +7,7 @@
 use serde::{Serialize, Serializer};
 use timber_seams::{Check, Component, ComponentName, OutputName, Revision, SeamError, SeamResult};
 
-use crate::version::highest;
-use crate::{answer_json, History, Landed, Tag};
+use crate::{answer_json, History, Landed, Tag, VersionsOf};
 
 /// The first-parent line from a landed revision back to a component's newest
 /// version, the newest first, or back to its start where the component has
@@ -31,12 +30,17 @@ impl Line {
 }
 
 /// The merges of `landed`'s branch, up to it, that wait for the next version
-/// of `component`. A commit that leaves the component's paths as its newest
+/// of `component`, one of `of`. A commit that leaves the component's paths as its newest
 /// version holds them waits for nothing, and nothing before it does.
-pub(crate) fn line(history: &History, landed: &Landed, component: &Component) -> SeamResult<Line> {
+pub(crate) fn line(
+    history: &History,
+    landed: &Landed,
+    of: &VersionsOf,
+    component: &Component,
+) -> SeamResult<Line> {
     let revision = history.revision(landed)?;
     let tags = history.tags(landed, &component.prefix)?;
-    let newest = highest(tags.iter()).cloned();
+    let newest = of.newest(history, tags.iter())?.cloned();
     let revisions = match &newest {
         Some(tag) => history.line_after(&revision, &tag.revision)?,
         None => {

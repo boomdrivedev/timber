@@ -52,9 +52,9 @@ paths SHALL not version it (22, 123).
 When commits since a component's last release tag touch its paths, and
 the landed revision holds every file its paths match as the revision of
 its newest tag holds it, the component SHALL get no version, derived
-unchanged since that tag: the highest by precedence of its tags below
-the landed revision, a release or a prerelease. No name a tag holds is
-derived again at another revision
+unchanged since that tag: the highest by precedence of the default branch's
+below the landed revision, or a bolt's own highest where its revision holds
+that one. No name a tag holds is derived again at another revision
 (`a-components-paths-hold-every-file-its-release-is-built-from`).
 
 #### Scenario: A landing after a prerelease that changes none of its paths
@@ -102,6 +102,54 @@ last release tag (section 9, 21).
 - **WHEN** no release tag carries the component's prefix
 - **THEN** the version is derived from the rule's initial version
 
+### Requirement: A bolt's version is a prerelease of the coming one
+
+On every branch but the default one, a version SHALL be
+`<X.Y.Z>-bolt.<bolt>.<N>`: the number that the default branch would give, the
+branch's name after `bolt/`, and one more than the highest count that a tag of
+that bolt and number holds, from 1. A character that a version cannot hold
+SHALL be a `-` in the name
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Three landings of one bolt
+
+- **WHEN** a component's last release tag is at 1.2.3, and `bolt/x` lands a housekeeping commit, a fix and a feature that touch its paths, each published
+- **THEN** the versions are 1.2.4-bolt.x.1, 1.2.4-bolt.x.2 and 1.3.0-bolt.x.1
+
+#### Scenario: Main's release merged into a bolt
+
+- **WHEN** `bolt/x` holds a feature and the version 1.3.0-bolt.x.1, and takes `main`'s release 1.3.0
+- **THEN** its next version is 1.4.0-bolt.x.1
+
+#### Scenario: A bolt cut again
+
+- **WHEN** `bolt/x` published 1.2.4-bolt.x.1 and was dropped, and another `bolt/x` that does not reach that tag lands a fix
+- **THEN** its version is 1.2.4-bolt.x.2
+
+### Requirement: The default branch's next version is free whatever a bolt published
+
+A version of the default branch SHALL be derived with no bolt's tag read, one
+at the landed revision itself among them, and a bolt's with no other bolt's
+read. A bolt SHALL claim no version that a tag of the default branch names. The
+version that a version's changes are counted from SHALL be none of another
+bolt, and for the default branch none of any
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: A bolt's merge with the same files
+
+- **WHEN** `bolt/x` published a feature as 1.3.0-bolt.x.1, and `main` merges it with the same files
+- **THEN** `main`'s version is 1.3.0
+
+#### Scenario: Main at the bolt's own commit
+
+- **WHEN** `main` lands the commit that the tag 1.3.0-bolt.x.1 names
+- **THEN** `main`'s version there is 1.3.0, and the bolt's is still 1.3.0-bolt.x.1
+
+#### Scenario: A bolt at main's version
+
+- **WHEN** `bolt/x` is cut at the commit that the tag 1.2.3 names, and a version is derived for it there
+- **THEN** it gets none, unchanged since 1.2.3
+
 ### Requirement: Tags are ordered by the version rules, never by time
 
 The component's last release tag SHALL be the highest by semantic
@@ -116,8 +164,8 @@ order git lists them (23).
 
 ### Requirement: A revision already claimed keeps its version
 
-When a tag carrying the component's prefix already names the landed
-revision, the version SHALL be that tag's, so a second publish of the
+When a tag of the branch's own versions with the component's prefix already
+names the landed revision, the version SHALL be that tag's, so a second publish of the
 revision derives the version the first claimed (18, 21).
 
 #### Scenario: Deriving after the claim

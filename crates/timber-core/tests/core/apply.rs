@@ -5907,6 +5907,9 @@ struct Bolt {
     index: Digest,
 }
 
+/// The version of `lib` that the bolt published.
+const BOLTS: &str = "0.3.0-bolt.x.1";
+
 fn preview() -> InstallationName {
     InstallationName::new("preview")
 }
@@ -5923,7 +5926,7 @@ fn preview_on(channel: &str, profile: &str, at: &str) -> DeclaredInstallation {
 
 /// [`applying`], where the policy of `main` has `bolt/*` move `alpha/*`,
 /// `cache` follow `stable` and `preview` follow `alpha/*`; and `bolt/x`, one
-/// commit after `main`, published 0.3.0 and moved `alpha/x` to it. The bolt's
+/// commit after `main`, published [`BOLTS`] and moved `alpha/x` to it. The bolt's
 /// policy gives `preview` the target, the place and the store of another, and
 /// has `cache` follow `alpha/x`.
 fn bolt() -> Bolt {
@@ -5970,7 +5973,7 @@ fn bolt() -> Bolt {
         revision: head.clone(),
         ..world.ask_for("lib")
     });
-    let index = index_of(&published.unwrap(), "0.3.0");
+    let index = index_of(&published.unwrap(), BOLTS);
     crate::world::tested_by(world, &index, GATE);
     crate::world::rebuilt_by(world, &index, REBUILD, true);
     let own = of("lib", "alpha/x");
@@ -5979,7 +5982,7 @@ fn bolt() -> Bolt {
         branch: bolt.clone(),
         component: Some(ComponentName::new("lib")),
         channel: own.name,
-        to: To::Version(Version::new("0.3.0")),
+        to: To::Version(Version::new(BOLTS)),
         from: None,
         at: AT,
     });

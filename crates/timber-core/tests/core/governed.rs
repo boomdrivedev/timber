@@ -175,15 +175,28 @@ fn an_apply_of_a_bolt_needs_mains_newest_landing_from_its_source() {
 fn a_bolts_publish_moves_its_own_channel_alone() {
     let (world, head) = world();
     let seams = world.fakes.seams();
-    let moves = |branch: &Branch, revision: &Revision| {
+    let moves = |branch: &Branch, revision: &Revision, version: &str| {
         let at_head = landed(&world, branch, revision);
-        let (lib, version) = (ComponentName::new("lib"), Version::new("0.3.0"));
+        let (lib, version) = (ComponentName::new("lib"), Version::new(version));
         let channels = following(&seams, &at_head, &lib, &version).unwrap();
         let names = channels.into_iter().map(|c| c.channel.name.to_string());
         names.collect::<Vec<_>>()
     };
-    assert_eq!(moves(&bolt(), &head), ["alpha/x"]);
-    assert!(moves(&world.main, &world.head).contains(&"beta".into()));
+    let (mains, bolts) = ("0.3.0", "0.3.0-bolt.x.1");
+    assert_eq!(moves(&bolt(), &head, bolts), ["alpha/x"]);
+    assert!(moves(&world.main, &world.head, mains).contains(&"beta".into()));
+
+    // A version of one branch moves no channel of another.
+    let none: [&str; 0] = [];
+    for version in [mains, "0.3.0-pre.1", "0.3.0-bolt.y.1"] {
+        assert_eq!(moves(&bolt(), &head, version), none, "{version}");
+    }
+    assert!(moves(&world.main, &world.head, "0.3.0-pre.1").contains(&"beta".into()));
+    assert_eq!(moves(&world.main, &world.head, bolts), none);
+
+    // Its own takes each version of it, whatever it says of prereleases.
+    world.fakes.policy.auto(&of("alpha/x"), false);
+    assert_eq!(moves(&bolt(), &head, bolts), ["alpha/x"]);
 }
 
 /// `beta` waits on reports in the bolt's policy, and no chain is read for it.

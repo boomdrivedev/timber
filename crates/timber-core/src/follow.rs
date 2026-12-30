@@ -41,7 +41,7 @@ use crate::promotion::{moved, Asking, Move, Moving};
 use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After,
-    Governed, History, Landed, Refusing,
+    Governed, History, Landed, Refusing, VersionsOf,
 };
 
 /// What the policy's move on a publish is asked: the version, of the one
@@ -105,22 +105,29 @@ fn each_channel<S: Serializer>(
 /// profile refuses and a fake may script, is taken in the answer's order.
 /// The answer's own where it cannot be read, so nothing is moved
 /// (a-channel-is-its-component-and-its-name). Of another branch than the
-/// default one, its own channel alone ([`Governed`]).
+/// default one, its own channel alone ([`Governed`]), which takes each version
+/// of that branch, all of them prereleases. A version of one branch moves no
+/// channel of another (each-bolt-moves-an-alpha-channel-of-its-own).
 pub fn following(
     seams: &Seams,
     landed: &Landed,
     component: &ComponentName,
     version: &Version,
 ) -> SeamResult<Vec<DeclaredChannel>> {
-    let prerelease = is_prerelease(version);
+    let of = VersionsOf::branch(seams.landing.as_ref(), landed.branch())?;
+    let parsed = semver::Version::parse(version.as_str());
+    if parsed.is_ok_and(|version| VersionsOf::version(&version) != of) {
+        return Ok(Vec::new());
+    }
     let governed = Governed::of(seams, landed.branch())?;
+    let takes_it = !is_prerelease(version) || !governed.is_the_default();
     let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), landed)?
         .into_iter()
         .filter(|c| governed.governs(&c.channel))
         .filter(|c| {
             c.moves_on_publish()
                 && c.channel.component_name() == *component
-                && (c.promotes_from.is_some() || c.prereleases || !prerelease)
+                && (c.promotes_from.is_some() || c.prereleases || takes_it)
         })
         .collect();
     let mut ordered = Vec::with_capacity(left.len());

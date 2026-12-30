@@ -8,7 +8,7 @@
 use std::fs;
 
 use crate::common::{landed, Fixture, Repo};
-use timber_core::{claim, derive, Claimed, Derived, Versioned};
+use timber_core::{claim, derive, Claimed, Derived, Versioned, VersionsOf};
 use timber_seams::{Component, ComponentName, Revision, SeamError, Why};
 
 fn lib() -> Component {
@@ -24,6 +24,7 @@ fn derived(repo: &Repo, rev: &Revision) -> Versioned {
     match derive(
         &repo.history(),
         &landed(rev),
+        &VersionsOf::Default,
         &timber_seams::VersionRule::default(),
         &lib(),
     )

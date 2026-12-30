@@ -113,7 +113,8 @@ use crate::{
     also, answer_json, channels_at, claim, declared_judged, derive, layout_policy_body,
     layout_policy_claims, noted_of, paths_hold, policy_at, recorded, touched, AskedPolicy, At,
     Carried, DeclaredAt, Derived, FromResult, History, Judging, Landed, MadeBy, Provenance,
-    Refusing, Requirement, Tag, Versioned, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
+    Refusing, Requirement, Tag, Versioned, VersionsOf, ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES,
+    REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -477,9 +478,12 @@ fn components(
     (policy, declared): (&dyn Policy, &Declarations),
     (waiting, unknown_keys): (&mut Vec<Waiting>, &mut Vec<UnknownKey>),
 ) -> SeamResult<Vec<(ComponentName, SeamResult<Published>)>> {
+    let of = VersionsOf::branch(seams.landing.as_ref(), landed.branch())?;
     let versions: Vec<Derived> = match &ask.component {
         Some(name) => match declared.components.iter().find(|c| c.name == *name) {
-            Some(component) => vec![derive(history, landed, &declared.rule, component)?],
+            Some(component) => {
+                vec![derive(history, landed, &of, &declared.rule, component)?]
+            }
             None => {
                 let absent = SeamError::absent(
                     &Source::history(LOCAL),
@@ -488,10 +492,14 @@ fn components(
                 return Ok(vec![(name.clone(), Err(absent))]);
             }
         },
-        None => touched(history, landed, declared)?,
+        None => touched(history, landed, &of, declared)?,
     };
 
-    let mut run = Run::of((seams, history, ask), (landed, judging), (policy, declared));
+    let mut run = Run::of(
+        (seams, history, ask),
+        (landed, judging, &of),
+        (policy, declared),
+    );
     Ok(versions
         .into_iter()
         .map(|derived| match derived {
@@ -586,7 +594,7 @@ fn newest_built(
     let line = if versioned.claimed {
         Ok(None)
     } else {
-        waiting::line(run.history, run.landed, run.component_of(name)).map(Some)
+        waiting::line(run.history, run.landed, run.of, run.component_of(name)).map(Some)
     };
     let line = match line {
         Ok(Some(line)) if line.newest.is_none() => {
@@ -847,9 +855,9 @@ fn at_merge(
     let Some(of) = components.find(|c| c.name == *component) else {
         return Ok(Tried::Undeclared);
     };
-    match derive(history, landed, &declared.rule, of)? {
+    match derive(history, landed, run.of, &declared.rule, of)? {
         Derived::Versioned(versioned) if !versioned.claimed => {
-            let at = (landed, &judging);
+            let at = (landed, &judging, run.of);
             let mut run = Run::of((seams, history, run.ask), at, (judged.policy(), &declared));
             Ok(Tried::Of(run.tried(&versioned, why)))
         }
@@ -1030,6 +1038,8 @@ struct Run<'a> {
     history: &'a History,
     ask: &'a Ask,
     landed: &'a Landed,
+    /// Whose versions the landing's branch makes.
+    of: &'a VersionsOf,
     judging: &'a Judging,
     declared: &'a Declarations,
     policy: &'a dyn Policy,
@@ -1154,7 +1164,7 @@ impl<'a> Run<'a> {
     /// gives `declared` there, with nothing read yet.
     fn of(
         (seams, history, ask): (&'a Seams, &'a History, &'a Ask),
-        (landed, judging): (&'a Landed, &'a Judging),
+        (landed, judging, of): (&'a Landed, &'a Judging, &'a VersionsOf),
         (policy, declared): (&'a dyn Policy, &'a Declarations),
     ) -> Run<'a> {
         Run {
@@ -1162,6 +1172,7 @@ impl<'a> Run<'a> {
             history,
             ask,
             landed,
+            of,
             judging,
             declared,
             policy,
@@ -2097,7 +2108,7 @@ impl<'a> Run<'a> {
     fn caused(&mut self, component: &Component, version: &Version) -> SeamResult<(Caused, Said)> {
         let fresh = mark_of(&self.ask.fresh_mark, &component.name);
         let mark = self.history.mark(self.landed, &component.name, &fresh)?;
-        let last = last_version(self.seams, self.history, self.landed, component)?;
+        let last = last_version(self.seams, self.history, self.landed, self.of, component)?;
 
         let mut said = Said::default();
         let mut own = last.is_none();

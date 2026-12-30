@@ -452,6 +452,27 @@ impl History {
     /// a shared history that cannot be reached makes the read unreadable,
     /// never one of the local history alone.
     pub fn tags(&self, landed: &Landed, prefix: &str) -> SeamResult<Vec<Tag>> {
+        let at = self.commit(landed.revision())?.id();
+        let mut reached = Vec::new();
+        for (tag, oid) in self.tags_at(landed, prefix)? {
+            let descends = self.descends(at, oid).map_err(|e| {
+                SeamError::unreadable(&local(), format!("the tags carrying {prefix}"), words(&e))
+            })?;
+            if descends {
+                reached.push(tag);
+            }
+        }
+        Ok(reached)
+    }
+
+    /// Every tag that [`History::tags`] reads, and those too that name a
+    /// revision which the landed one does not reach.
+    pub(crate) fn every_tag(&self, landed: &Landed, prefix: &str) -> SeamResult<Vec<Tag>> {
+        let tags = self.tags_at(landed, prefix)?.into_iter();
+        Ok(tags.map(|(tag, _)| tag).collect())
+    }
+
+    fn tags_at(&self, landed: &Landed, prefix: &str) -> SeamResult<Vec<(Tag, Oid)>> {
         let pattern = Regex::new(&format!("^{}(.+)$", regex::escape(prefix))).map_err(|e| {
             SeamError::unreadable(
                 &local(),
@@ -491,18 +512,16 @@ impl History {
             }
         }
 
-        let landed = self.commit(landed.revision())?.id();
-        let mut tags = Vec::new();
-        for (name, version, oid) in found {
-            if self.descends(landed, oid).map_err(unreadable)? {
-                tags.push(Tag {
-                    name,
-                    version,
-                    revision: Revision::new(oid.to_string()),
-                });
-            }
-        }
-        Ok(tags)
+        let tags = found.into_iter().map(|(name, version, oid)| {
+            let revision = Revision::new(oid.to_string());
+            let tag = Tag {
+                name,
+                version,
+                revision,
+            };
+            (tag, oid)
+        });
+        Ok(tags.collect())
     }
 
     /// The revision that the tag `name`, which carries `prefix`, names, reached
