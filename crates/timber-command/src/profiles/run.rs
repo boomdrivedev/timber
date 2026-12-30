@@ -128,20 +128,22 @@ const LOOK: Duration = Duration::from_millis(20);
 /// `TimedOut` with the last line it said, where it had not ended by then.
 /// The child leads a process group of its own, which is ended whole at the
 /// limit, and its output goes to files, so neither the child nor a process
-/// it left holding its output keeps timber past the limit.
+/// it left holding its output keeps timber past the limit. In a run that
+/// group ends with timber too ([`hour::Leads`]).
 fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     use std::os::unix::process::CommandExt;
 
     let until = std::time::Instant::now() + limit;
     let (stdout, stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
-    let mut child = command(call)
+    let mut watched = command(call);
+    watched
         .stdin(Stdio::null())
         .stdout(stdout.try_clone()?)
         .stderr(stderr.try_clone()?)
-        .process_group(0)
-        .spawn()?;
-    let Some(status) = ended(&mut child, until)? else {
-        end_group(&mut child)?;
+        .process_group(0);
+    let mut leads = hour::Leads::start(&mut watched)?;
+    let Some(status) = leads.exited(until)? else {
+        leads.end()?;
         let mut said = OVER.to_string();
         if let Some(line) = last_line(&printed(&stderr)?) {
             said = format!("{said}; its last words: {line}");
@@ -159,23 +161,6 @@ fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
 /// What is said of a run that was ended at its limit.
 const OVER: &str = "it had not ended when its time was over, and timber ended it";
 
-/// How `child` exited, once it did; none where it still runs at `until`.
-fn ended(
-    child: &mut std::process::Child,
-    until: std::time::Instant,
-) -> std::io::Result<Option<std::process::ExitStatus>> {
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
-        }
-        let left = until.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Ok(None);
-        }
-        std::thread::sleep(LOOK.min(left));
-    }
-}
-
 /// `call` run as [`within`] runs it, but fed its input, and with its output
 /// read from pipes and written to no file, since it can be a secret
 /// (timber-keeps-no-credential). The run is over once its output is closed
@@ -186,12 +171,14 @@ fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     use std::os::unix::process::CommandExt;
 
     let until = std::time::Instant::now() + limit;
-    let mut child = command(call)
+    let mut watched = command(call);
+    watched
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()?;
+        .process_group(0);
+    let mut leads = hour::Leads::start(&mut watched)?;
+    let child = &mut leads.child;
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
         // A program that exits before it read this says why itself.
         std::thread::spawn(move || stdin.write_all(&input));
@@ -213,11 +200,11 @@ fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         .recv_timeout(left())
         .and_then(|stdout| Ok((stdout, stderr.recv_timeout(left())?)));
     let status = match &said {
-        Ok(_) => ended(&mut child, until)?,
+        Ok(_) => leads.exited(until)?,
         Err(_) => None,
     };
     let (Ok((stdout, stderr)), Some(status)) = (said, status) else {
-        end_group(&mut child)?;
+        leads.end()?;
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, OVER));
     };
     Ok(Ran {
@@ -226,13 +213,6 @@ fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         stdout: stdout?,
         stderr: stderr?,
     })
-}
-
-/// Ends each process of the group that `child`, not yet waited for, leads,
-/// and waits for `child`.
-fn end_group(child: &mut std::process::Child) -> std::io::Result<()> {
-    signal_group(child, libc::SIGKILL)?;
-    child.wait().map(|_| ())
 }
 
 fn signal_group(child: &std::process::Child, signal: libc::c_int) -> std::io::Result<()> {

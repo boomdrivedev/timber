@@ -60,3 +60,7 @@ Built once the crate `timber-starts` and the pin of the published set are on
 - [x] 8.10 A launch waits for its start. Check: `sluice exec main -- moon run core:test-files -- a_launch_waits_for_its_start`
 - [x] 8.11 The wait of 30 seconds for the cloud is held by a test. Check: `sluice exec main -- moon run core:test-files -- a_host_waits_for_the_cloud_to_take_its_start`
 - [x] 8.12 No end holds a word of the target's program, also with no key named. Check: `sluice exec main -- moon run core:test-files -- each_way_out_of_a_run_records_one_end`
+- [x] 8.13 A begin that comes after its start's lapse is answered by the rule, as one before a begin is. Check: `sluice exec main -- moon run core:test-files -- a_begin_after_its_starts_lapse_says_what_the_installation_waits_for`
+- [x] 8.14 A run's program that has a limit ends with timber too. Check: `sluice exec main -- moon run command:test-files -- each_program_of_a_run_ends_with_a_timber_that_is_killed`
+- [x] 8.15 In a run the registry's credential helper is started by timber itself, so it ends with timber. Check: `sluice exec main -- moon run command:test-files -- a_credential_helper_of_a_run_is_started_by_timber_itself`
+- [x] 8.16 An end that is found at a second look, on this computer's copy alone, is said to wait for the cloud. Check: `sluice exec main -- moon run core:test-files -- an_end_found_at_a_second_look_is_said_to_wait_for_the_cloud`

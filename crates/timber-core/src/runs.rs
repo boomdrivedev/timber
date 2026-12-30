@@ -859,7 +859,7 @@ impl Apply<'_> {
     fn out(&self, facts: &Facts, asked: &Asked, start: &ActId) -> Result<Newest, Box<Went>> {
         let judged = self.judged(facts, asked, self.host.now());
         let counts = facts.place(start.as_str(), &judged.counts).is_some();
-        match judged.newest {
+        match &judged.newest {
             Some(own)
                 if counts
                     && own.id == start.as_str()
@@ -867,14 +867,26 @@ impl Apply<'_> {
             {
                 match self.at_work(facts, asked) {
                     Some(why) => Err(Box::new(Went::nothing(why))),
-                    None => Ok(own),
+                    None => Ok(own.clone()),
                 }
             }
-            newest => {
-                let mut said = self.not_out(facts, asked, start, counts, newest.as_ref());
-                said.push_str(&self.next(&judged.answer, &asked.of));
-                Err(Box::new(self.idle(said, &judged.answer, &asked.of)))
-            }
+            _ => Err(Box::new(self.no_run(facts, asked, start, &judged))),
+        }
+    }
+
+    /// The apply under the start `start` that has no run, by how `judged` says
+    /// that the installation stands: the same before the run's begin as after a
+    /// begin that does not count.
+    fn no_run(&self, facts: &Facts, asked: &Asked, start: &ActId, judged: &Judgement) -> Went {
+        let counts = facts.place(start.as_str(), &judged.counts).is_some();
+        let mut said = self.not_out(facts, asked, start, counts, judged.newest.as_ref());
+        said.push_str(&self.next(&judged.answer, &asked.of));
+        let idle = self.idle(said, &judged.answer, &asked.of);
+        // A run by another branch's policy may be at work, which the rule's
+        // answer does not know.
+        match idle.answer.is_err().then(|| self.at_work(facts, asked)) {
+            Some(Some(why)) => Went::nothing(why),
+            _ => idle,
         }
     }
 
@@ -1011,19 +1023,13 @@ impl Apply<'_> {
             run: run.clone(),
             at: begun_at,
         }))?;
-        let judged = self.judged(&facts, asked, self.host.now()).newest;
-        let holds = judged.as_ref().is_some_and(|now| {
+        let judged = self.judged(&facts, asked, self.host.now());
+        let holds = judged.newest.as_ref().is_some_and(|now| {
             now.id == newest.id
                 && matches!(&now.state, State::Out { run: Some(held) } if held.id == run.as_str())
         });
         if !holds {
-            return Ok(Went::nothing(self.not_out(
-                &facts,
-                asked,
-                &start,
-                true,
-                judged.as_ref(),
-            )));
+            return Ok(self.no_run(&facts, asked, &start, &judged));
         }
         let other = self.at_work(&facts.before(&run), asked);
         let under = Under {
@@ -1277,18 +1283,24 @@ impl Under<'_> {
             }
             tried += 1;
             wrote = match self.is_recorded(seams) {
-                Ok(true) => Ok(Stood::Held),
-                Ok(false) => seams.drive_store.record_apply(&record),
+                Ok(Some(stood)) => Ok(stood),
+                Ok(None) => seams.drive_store.record_apply(&record),
                 Err(not) => Err(not),
             };
         }
     }
 
-    /// Whether the store holds an end of this run.
-    fn is_recorded(&self, seams: &Seams) -> SeamResult<bool> {
-        let held = seams.drive_store.apply_events(Some(self.of))?.events;
-        Ok(held.iter().any(|event| {
+    /// How the end of this run stands where the store holds one: it waits for
+    /// the cloud where the store is not read from its source, since the end can
+    /// then be on this computer's copy alone.
+    fn is_recorded(&self, seams: &Seams) -> SeamResult<Option<Stood>> {
+        let held = seams.drive_store.apply_events(Some(self.of))?;
+        let ended = held.events.iter().any(|event| {
             event.name == "v1.ApplyFinished" && event.args["run"] == self.run.as_str()
+        });
+        Ok(ended.then(|| match held.read.away() {
+            None => Stood::Held,
+            Some((_, said)) => Stood::Waits(said.to_string()),
         }))
     }
 

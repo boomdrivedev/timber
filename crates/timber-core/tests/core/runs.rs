@@ -11,8 +11,8 @@ use timber_core::runs::{run, Goes, Host, NextTry, RanUnder, StartShown, StartSta
 use timber_core::{overview, Answered, ApplyShown, OverviewAsk, Question, To, Yes};
 use timber_fakes::{Fault, Recording, TargetOp, Times};
 use timber_seams::{
-    utc, ActId, AppliedTo, ApplyAnswer, ApplyBegin, ApplyEnd, ApplyRecord, ApplyStart, Audience,
-    ChannelName, CloudSync, ComponentName, Digest, DriveStore, EndsWith, Seam, SeamError,
+    utc, ActId, AppliedTo, ApplyAnswer, ApplyBegin, ApplyEnd, ApplyLapse, ApplyRecord, ApplyStart,
+    Audience, ChannelName, CloudSync, ComponentName, Digest, DriveStore, EndsWith, Seam, SeamError,
     SeamResult, Source, StoreEvent, StoreSync, Version,
 };
 use timber_starts::Event;
@@ -46,6 +46,8 @@ struct Computer {
     at_wait: RefCell<Option<AtBegin>>,
     /// How many times more it tries to write an end.
     tries: Cell<u32>,
+    /// What happens before the next write of an end is tried again.
+    at_try: RefCell<Option<AtBegin>>,
     at_begin: RefCell<Option<AtBegin>>,
 }
 
@@ -60,6 +62,7 @@ impl Computer {
             at_id: RefCell::new(None),
             at_wait: RefCell::new(None),
             tries: Cell::new(0),
+            at_try: RefCell::new(None),
             at_begin: RefCell::new(None),
         }
     }
@@ -96,6 +99,9 @@ impl Host for Computer {
     }
 
     fn tries_again(&self, _: u32, _: &SeamError) -> bool {
+        if let Some(happens) = self.at_try.take() {
+            happens();
+        }
         let left = self.tries.get();
         self.tries.set(left.saturating_sub(1));
         left > 0
@@ -826,6 +832,62 @@ fn an_end_that_waits_for_the_cloud_is_said() {
     assert_eq!(said, Some("the drive's service did not answer"));
 }
 
+/// The store took the end and its answer was lost, and the cloud is away when
+/// timber looks again: the end on this computer's copy is waited for and said,
+/// and never written twice.
+#[test]
+fn an_end_found_at_a_second_look_is_said_to_wait_for_the_cloud() {
+    let looked = |waits: u32| {
+        let it = std::rc::Rc::new(declared());
+        let store = &it.world.fakes.drive_store;
+        store.set_sync(connected());
+        store.fault_recording(
+            Recording::End,
+            Fault::Unreadable("the answer was lost".into()),
+            Times::Once,
+        );
+        let on = Computer::new();
+        on.tries.set(1);
+        on.waits.set(waits);
+        let held = std::rc::Rc::clone(&it);
+        on.at_try.replace(Some(Box::new(move || {
+            let store = &held.world.fakes.drive_store;
+            let records = store.applies_recorded();
+            let Some(ApplyRecord::Begin(begin)) = records.last() else {
+                panic!("recorded {records:?}")
+            };
+            store.place_apply(&ApplyRecord::End {
+                end: ApplyEnd {
+                    of: begin.of.clone(),
+                    start: begin.start.clone(),
+                    run: begin.run.clone(),
+                    answer: ApplyAnswer::Converged {
+                        index: held.second.clone(),
+                    },
+                    at: APPLIED_AT,
+                },
+                with: None,
+            });
+            store.cloud_away("the drive's service did not answer");
+        })));
+        let back = std::rc::Rc::clone(&it);
+        on.at_wait.replace(Some(Box::new(move || {
+            if waits > 0 {
+                back.world.fakes.drive_store.cloud_back();
+            }
+        })));
+        let went = went(&it, Goes::ByTheRule, &on);
+        converged(&went);
+        assert!(went.unrecorded.is_none(), "{went:?}");
+        assert_eq!(recorded(&it), ["start, try 1", "begin"]);
+        went.waiting
+    };
+    let said = looked(0);
+    assert_eq!(said.as_deref(), Some("the drive's service did not answer"));
+    // The cloud takes it while timber waits, so nothing is said.
+    assert_eq!(looked(1), None);
+}
+
 /// The target converged, and the store does not take the end: the answer
 /// stands, and says that the end is not recorded.
 #[test]
@@ -1232,6 +1294,45 @@ fn an_apply_that_applies_nothing_says_what_the_installation_waits_for() {
     let undeclared = went(&it, Goes::ByTheRule, &Computer::new());
     let why = stopped_short(&undeclared, 4);
     assert!(why.contains("next publish"), "{why}");
+}
+
+/// The cloud lapsed the start between the host's read of it and the run's begin,
+/// which does not count then: the version is not there and no run is at work, so
+/// the answer is the rule's own, as it is before a begin.
+#[test]
+fn a_begin_after_its_starts_lapse_says_what_the_installation_waits_for() {
+    let lapsed = |at: u64, of_the_bolt: bool| {
+        let it = declared();
+        let store = &it.world.fakes.drive_store;
+        let given = start(&it, &id(80), APPLIED_AT);
+        store.place_apply(&ApplyRecord::Start(given.clone()));
+        let lapse = ApplyLapse {
+            of: given.of.clone(),
+            start: given.id.clone(),
+            run: None,
+            at,
+        };
+        store.place_apply_before(Recording::Begin, &ApplyRecord::Lapse(lapse));
+        if of_the_bolt {
+            declared_by(&it, "bolt/x");
+            for record in run_of_the_bolt(&it, at) {
+                store.place_apply_before(Recording::Begin, &record);
+            }
+        }
+        let went = went(&it, Goes::Under(&given.id), &Computer::at(at));
+        assert_eq!(recorded(&it), ["begin"]);
+        unchanged(&it);
+        went
+    };
+    let why = stopped_short(&lapsed(APPLIED_AT + 60, false), 3);
+    assert!(why.contains(&utc(APPLIED_AT + 15 * 60)), "{why}");
+    assert!(why.contains("--again"), "{why}");
+    let why = stopped_short(&lapsed(APPLIED_AT + 15 * 60, false), 3);
+    assert!(why.contains("due now"), "{why}");
+    // Another branch's run is at work on the installation.
+    let held = lapsed(APPLIED_AT + 60, true);
+    assert!(nothing(&held).contains(id(91).as_str()), "{held:?}");
+    assert!(matches!(held.answer, Ok(None)), "{held:?}");
 }
 
 // Requirement: The status shows each installation's newest start

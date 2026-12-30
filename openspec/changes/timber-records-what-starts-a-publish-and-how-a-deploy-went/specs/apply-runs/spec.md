@@ -72,6 +72,11 @@ where the policy does not declare the installation.
 - **WHEN** the policy that the store holds does not declare `live`
 - **THEN** `timber apply live` exits 4 and says that the next publish records the policy
 
+#### Scenario: A start that lapsed before the begin
+
+- **WHEN** the cloud lapses the start between the apply's read of it and the run's begin
+- **THEN** the apply hands the target nothing, exits 3 and says when the next try starts
+
 ### Requirement: One run of an installation goes on, whichever branch it runs by
 
 An apply SHALL begin no run, write no start and hand the target nothing while a run
@@ -347,6 +352,11 @@ that the end waits on this computer, with the sync's words.
 - **WHEN** the target converged, and the sync is not connected 30 seconds after the end was written
 - **THEN** the answer names the version that runs and says that the end waits for the cloud
 
+#### Scenario: An end whose write was not answered
+
+- **WHEN** a write of the end is taken, its answer is lost, and the next look finds the end while the cloud is away
+- **THEN** the apply writes no second end, waits for the cloud, and says that the end waits
+
 ### Requirement: A host's run ends itself one hour after its begin
 
 On a host, a run SHALL end its adapter's program, and each program that it
@@ -377,6 +387,11 @@ so none works beside a later run.
 #### Scenario: timber is killed
 
 - **WHEN** timber is killed while the target's program runs
+- **THEN** the program and what it started are ended
+
+#### Scenario: timber is killed while a program with a limit runs
+
+- **WHEN** timber is killed while a program that tells a tool of the deploy, or the registry's credential helper, runs
 - **THEN** the program and what it started are ended
 
 ### Requirement: A computer with no cloud writes the lapse
