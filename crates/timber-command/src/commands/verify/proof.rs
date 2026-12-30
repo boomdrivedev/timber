@@ -243,7 +243,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Checked>) -> io::Result<()> {
         writeln!(out, "  {what:<wide$}  {answer}")?;
     }
     for what in &checked.not_checked {
-        writeln!(out, "  not checked: {}", printable(what))?;
+        writeln!(out, "  not checked: {}", printable(&what.why))?;
     }
     for signer in &checked.disabled_not_asked {
         let signer = printable(signer.as_str());

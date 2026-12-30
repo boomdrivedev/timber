@@ -62,6 +62,11 @@ fn answered(reader: &Value, case: &Value) -> (String, i32) {
     if !case["move"].is_null() {
         assert_eq!(answer["value"]["move"], case["move"], "{}", case["case"]);
     }
+    if !case["not_checked"].is_null() {
+        let told = answer["value"]["not_checked"].as_array().unwrap();
+        let kinds: Value = told.iter().map(|what| what["kind"].clone()).collect();
+        assert_eq!(kinds, case["not_checked"], "{}", case["case"]);
+    }
     // A proof that is refused whole judges no move.
     let told = answer["value"]["last"]["answer"].as_str();
     let told = told
@@ -104,5 +109,6 @@ fn proof_cases_root_is_trusted_by_nobody_else() {
         .find(|case| case["case"] == "signed-by-a-workflow");
     let case = signed.unwrap();
     case["sigstore"] = Value::Null;
+    case["not_checked"] = serde_json::json!([]);
     assert_eq!(answered(&reader, case), ("refused".into(), 1));
 }

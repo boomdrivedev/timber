@@ -128,6 +128,14 @@ const OLDER_QUEUE: Key = Key {
     seed: [8; 32],
 };
 
+/// A key that moved the channel once and that the reader has taken off their
+/// list since.
+const LEFT: Key = Key {
+    signer: "left",
+    namespace: NAMESPACE,
+    seed: [10; 32],
+};
+
 /// A P-256 key as AWS KMS holds one: its ARN, which its signatures name, and
 /// the bytes that this one is made of.
 pub struct Service {
@@ -295,6 +303,8 @@ struct Holds<'a> {
     /// Who publishes it.
     by: By<'a>,
     files: &'static [&'static str],
+    /// The name that the index gives each file; its own where none.
+    named: Option<&'static str>,
     whole: bool,
 }
 
@@ -314,6 +324,7 @@ impl<'a> Holds<'a> {
             built_at: None,
             by,
             files,
+            named: None,
             whole: false,
         }
     }
@@ -381,6 +392,11 @@ fn published(nth: usize, holds: &Holds<'_>) -> Published {
             built_at.clone(),
             build.clone(),
         )));
+    }
+    if let Some(named) = holds.named {
+        for file in &mut manifests.named {
+            file.annotations.insert(names::NAME.into(), named.into());
+        }
     }
     let mut counted: Vec<Digest> = records.iter().map(Envelope::digest).collect();
     counted.extend(holds.carries.then(|| result.digest()));
@@ -741,6 +757,11 @@ fn of_a_key_service(word: &str) -> String {
 public_key = "acme-versions.pem"
 kinds = ["provenance", "promotion"]
 {word}
+# A person, who may move the channel.
+[signers.ada]
+ssh = "{}"
+kinds = ["promotion"]
+
 # The release machine's key before this one.
 [signers.acme-versions-before]
 public_key = "acme-versions-before.pem"
@@ -764,6 +785,36 @@ require = [
   {{ kind = "verdict", check = "shop:test", signers = ["acme-checks", "queue"] }},
 ]
 "#,
+        ADA.public(),
+        QUEUE.public(),
+    )
+}
+
+/// The policy of a reader of a version that a computer signed with its SSH key,
+/// whose word for the merge they take.
+fn of_a_computer() -> String {
+    format!(
+        r#"# The policy of a reader of a version that a computer signed. Each key is made
+# for these files alone, and anyone can make its private half.
+
+{COMPONENT}
+[signers.host]
+ssh = "{}"
+kinds = ["provenance", "promotion"]
+vouches_for_landing = true
+
+[signers.queue]
+ssh = "{}"
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[acceptance]
+require = [
+  {{ kind = "provenance", signers = ["host"] }},
+  {{ kind = "verdict", check = "shop:test", signers = ["queue"] }},
+]
+"#,
+        HOST.public(),
         QUEUE.public(),
     )
 }
@@ -911,7 +962,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         .claims
         .push(HOST.signs_as("text/plain", b"a note of a later form".to_vec()));
     // A test of the file, of the repository at `address` or of one with none.
-    let tested = |address: Option<Address>| {
+    let tested = |address: Option<Address>, commit: &Revision| {
         let passed = TestResult {
             result: TestOutcome::Passed,
             suite: Some(Suite::new("smoke")),
@@ -922,11 +973,45 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             address,
             branch: Some(Branch::new("main")),
         };
-        let claim = passed.claim(manifest.clone(), first.revision.clone(), None);
+        let claim = passed.claim(manifest.clone(), commit.clone(), None);
         let claim = claim.naming(&origin, Some(&ComponentName::new("shop")));
         let mut with = one.clone();
         with.claims.push(HOST.signs(claim.payload()));
         with
+    };
+
+    // The move to 1.1.0 says that it went from 1.2.0, and the one before it
+    // went to 1.0.0.
+    let mut from_another = back[..2].to_vec();
+    let goes = |to: &Moved| format!("\"from\":{}", String::from_utf8(canonical(to)).unwrap());
+    let statement = String::from_utf8(from_another[1].payload.clone()).unwrap();
+    assert!(statement.contains(&goes(&first.to)));
+    let statement = statement.replace(&goes(&first.to), &goes(&third.to));
+    from_another[1] = HOST.signs(statement.into_bytes());
+
+    // The release machine publishes, a person takes the channel back, and it
+    // publishes again.
+    let versions = By::Service(&VERSIONS);
+    let [v0, v1, v2] = [0, 1, 2].map(|nth| {
+        let holds = Holds {
+            result_by: By::Service(&CHECKS),
+            ..Holds::right(SHOP, versions, ONE)
+        };
+        published(nth, &holds)
+    });
+    let after = chain(&[
+        (&v0, versions),
+        (&v1, versions),
+        (&v0, By::Key(&ADA)),
+        (&v2, versions),
+    ]);
+    let before_the_way_back = after[1].payload_digest();
+    let left_the_list = chain(&[(&first, By::Key(&LEFT)), (&second, PUBLISH)]);
+    // What a deploy tool is given beside the proof of two files: each file's
+    // SHA-256 by its name.
+    let given = |api: &str, web: &str| {
+        let sha = |name: &str| Digest::of(format!("file {name} 1.0.0").as_bytes());
+        json!({ "api.tar.gz": sha(api).hex(), "web.tar.gz": sha(web).hex() })
     };
 
     // One text that two readers read as two, since a member stands in it twice.
@@ -1007,6 +1092,20 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ("a-gap-in-the-moves", proof(&third, gap)),
         ("a-changed-index", changed),
         ("two-files-with-their-names-swapped", swapped),
+        (
+            "two-files",
+            one_of(Holds::right(SHOP, PUBLISH, TWO), PUBLISH),
+        ),
+        (
+            "two-files-of-one-name",
+            one_of(
+                Holds {
+                    named: Some("web.tar.gz"),
+                    ..Holds::right(SHOP, PUBLISH, TWO)
+                },
+                PUBLISH,
+            ),
+        ),
         ("a-changed-manifest", other_file),
         ("a-missing-manifest", no_manifest),
         ("an-ended-key", one_moved(By::Key(&FORMER))),
@@ -1074,12 +1173,26 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         ("another-tools-record", another_tools),
         ("a-record-of-another-file", of_another_file),
         ("an-entry-of-another-type", another_type),
-        ("a-test", tested(Address::parse(SHOP))),
-        ("a-test-of-no-repository", tested(None)),
+        ("a-test", tested(Address::parse(SHOP), &first.revision)),
+        ("a-test-of-no-repository", tested(None, &first.revision)),
+        (
+            "a-test-of-another-commit",
+            tested(Address::parse(SHOP), &second.revision),
+        ),
         ("a-member-twice-in-a-payload", in_a_payload_of),
         ("a-new-address", proof(&second, renamed[1..].to_vec())),
         ("a-move-of-the-earlier-address", proof(&second, renamed)),
         ("an-altered-last-envelope", proof(&second, altered)),
+        (
+            "an-earlier-move-by-a-key-off-the-list",
+            proof(&second, left_the_list),
+        ),
+        ("a-move-from-another-version", proof(&second, from_another)),
+        ("a-persons-way-back", proof(&v0, after[1..3].to_vec())),
+        (
+            "a-publish-after-a-persons-way-back",
+            proof(&v2, after[1..].to_vec()),
+        ),
         ("signed-by-a-key-service", of_a_service(&VERSIONS, checks)),
         (
             "signed-by-another-key-service",
@@ -1117,9 +1230,11 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             "branch": "main",
             "sigstore": null,
             "from": from,
+            "files": null,
             "move": wrong.is_none().then(|| last_of(file)),
             "wrong": wrong,
             "timber": timber,
+            "not_checked": if wrong.is_none() { json!(["landing"]) } else { json!(null) },
         })
     };
     let right = |name: &str| of_file(name, name, None, None);
@@ -1128,6 +1243,13 @@ fn cases() -> Vec<(String, Vec<u8>)> {
         for (member, value) in members {
             case[*member] = json!(value);
         }
+        if case["timber"] == "counts" {
+            case["not_checked"] = json!([]);
+        }
+        case
+    };
+    let told = |mut case: Value, member: &str, value: Value| {
+        case[member] = value;
         case
     };
     let service = ("policy", "key-service.toml");
@@ -1149,7 +1271,11 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 Some(&to_second),
                 None,
             ),
-            of_file("going-back", "going-back", Some(&to_second), None),
+            told(
+                of_file("going-back", "going-back", Some(&to_second), None),
+                "not_checked",
+                json!(["person", "landing"]),
+            ),
             wrong(
                 "wrong-key",
                 "the move names host as its signer, and another key signed it",
@@ -1188,6 +1314,28 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             wrong(
                 "two-files-with-their-names-swapped",
                 "the names of the index's two files were swapped, so its digest is another",
+            ),
+            told(
+                right("two-files"),
+                "files",
+                given("api.tar.gz", "web.tar.gz"),
+            ),
+            told(
+                but(
+                    of_file(
+                        "files-under-each-others-names",
+                        "two-files",
+                        None,
+                        Some("nothing is wrong in the proof, and the tool is given each file under the other's name"),
+                    ),
+                    &[("timber", "not_checked")],
+                ),
+                "files",
+                given("web.tar.gz", "api.tar.gz"),
+            ),
+            wrong(
+                "two-files-of-one-name",
+                "the index names two files web.tar.gz, each with other bytes",
             ),
             wrong(
                 "a-changed-manifest",
@@ -1266,6 +1414,13 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             ),
             but(
                 wrong(
+                    "a-test-of-another-commit",
+                    "the reader asks for a test, and the one here names another commit than the index",
+                ),
+                &[("policy", "asks-for-a-test.toml")],
+            ),
+            but(
+                wrong(
                     "a-member-twice-in-the-file",
                     "moves stands twice in the file, and the first one is empty",
                 ),
@@ -1293,6 +1448,11 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 Some(&to_first),
                 None,
             ),
+            right("an-earlier-move-by-a-key-off-the-list"),
+            wrong(
+                "a-move-from-another-version",
+                "the move to 1.1.0 names 1.2.0 as the version before it, and the move before it went to 1.0.0",
+            ),
             but(right("signed-by-a-key-service"), &[service, counts]),
             but(
                 of_file("a-key-whose-word-is-not-taken", "signed-by-a-key-service", None, None),
@@ -1306,6 +1466,32 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 &[service],
             ),
             but(right("a-key-service-and-a-computer"), &[service, counts]),
+            but(
+                of_file("signed-by-a-computer", "one-file", None, None),
+                &[("policy", "computer.toml"), counts],
+            ),
+            told(
+                but(
+                    of_file(
+                        "a-persons-way-back",
+                        "a-persons-way-back",
+                        Some(&before_the_way_back),
+                        None,
+                    ),
+                    &[service],
+                ),
+                "not_checked",
+                json!(["person"]),
+            ),
+            but(
+                of_file(
+                    "a-publish-after-a-persons-way-back",
+                    "a-publish-after-a-persons-way-back",
+                    Some(&before_the_way_back),
+                    None,
+                ),
+                &[service, counts],
+            ),
             but(
                 wrong(
                     "a-build-by-an-ended-key",
@@ -1336,6 +1522,13 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             ),
             but(
                 wrong(
+                    "a-move-by-a-run-on-another-branch",
+                    "a run on main signed the build record, and one on topic the move",
+                ),
+                &[sigstore],
+            ),
+            but(
+                wrong(
                     "a-run-of-another-issuer",
                     "another issuer than GitHub's says whose run signed",
                 ),
@@ -1357,6 +1550,7 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             "cases/key-service-with-no-word.toml",
             of_a_key_service("").into_bytes(),
         ),
+        ("cases/computer.toml", of_a_computer().into_bytes()),
         ("cases/acme-versions.pem", VERSIONS.pem()),
         ("cases/acme-versions-before.pem", VERSIONS_BEFORE.pem()),
         ("cases/acme-checks.pem", CHECKS.pem()),
@@ -1391,10 +1585,11 @@ fn kept_move() -> Digest {
 /// each signature, so these are other bytes each time that they are made,
 /// and `cargo run -p timber-command --example workflow_proof` writes them.
 /// `cases.json` names the move of the first, so it is written after them.
-pub const BY_WORKFLOW: [&str; 4] = [
+pub const BY_WORKFLOW: [&str; 5] = [
     "cases/signed-by-a-workflow.json",
     "cases/a-run-at-another-commit.json",
     "cases/a-run-of-another-issuer.json",
+    "cases/a-move-by-a-run-on-another-branch.json",
     "cases/sigstore.json",
 ];
 
@@ -1402,13 +1597,13 @@ pub const BY_WORKFLOW: [&str; 4] = [
 #[allow(dead_code)]
 pub const ANOTHER_COMMIT: &str = COMMITS[1];
 
-/// The proof of the case that a run of a workflow signed, each record by
-/// `signs`: 1.0.0 with one file, and the first move of `beta`.
+/// The proof of the case that a run of a workflow signed, its build record by
+/// `builds` and its move by `moves`: 1.0.0 with one file, and the first move of
+/// `beta`.
 #[allow(dead_code)]
-pub fn by_workflow(signs: Workflow<'_>) -> Vec<u8> {
-    let by = By::Workflow(signs);
-    let version = published(0, &Holds::right(SHOP, by, ONE));
-    canonical(&proof(&version, chain(&[(&version, by)])))
+pub fn by_workflow(builds: Workflow<'_>, moves: Workflow<'_>) -> Vec<u8> {
+    let version = published(0, &Holds::right(SHOP, By::Workflow(builds), ONE));
+    canonical(&proof(&version, chain(&[(&version, By::Workflow(moves))])))
 }
 
 /// Each kept file but those of [`BY_WORKFLOW`] by its path in [`KEPT`], with its bytes: the proof as a

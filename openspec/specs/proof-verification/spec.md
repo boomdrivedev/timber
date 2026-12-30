@@ -315,6 +315,34 @@ doesn't show this landing, such as a run's at another commit, SHALL NOT change i
 - **WHEN** `acme-versions` signed the build record at the index's commit, and a run on `main` signed one of the same file at another commit
 - **THEN** `landing` is `key`, and `vouched_by` names `acme-versions`
 
+### Requirement: Each thing not checked has a fixed word
+
+Each entry of `not_checked` in the JSON SHALL be an object of `why`, the words for a
+person, and `kind`, a fixed word: `person`, `bound`, `landing`, `soak`, `check`,
+`key_service` or `claim`
+(`every-tool-prints-an-error-in-one-json-form@964c1dff6018`). The list SHALL be empty
+only where nothing is left unchecked.
+
+#### Scenario: A person's way back
+
+- **WHEN** `ada`, whose key the reader lists, moved the channel back, and the reader takes the word of the key that signed the build record
+- **THEN** the last move is not checked, `person` is the one `kind`, and the exit is 1
+
+#### Scenario: A person's move of a bound channel
+
+- **WHEN** `ada` moved a channel that is bound to another
+- **THEN** the list has `bound` and `person`
+
+#### Scenario: A claim that nothing asks for
+
+- **WHEN** a person whose keys the file doesn't hold signed a test that the policy doesn't ask for, and the last move counts
+- **THEN** the list has `claim`, and the exit is 1
+
+#### Scenario: A publish after a way back
+
+- **WHEN** a publish moved the channel on after a person's way back, and `--from` names the move before the way back
+- **THEN** the last move counts, and the exit is 0
+
 ### Requirement: Only a key for versions alone vouches
 
 The policy file SHALL be unreadable where a signer names `vouches_for_landing`

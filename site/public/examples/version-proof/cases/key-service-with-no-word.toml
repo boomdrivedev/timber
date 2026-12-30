@@ -12,6 +12,11 @@ prefix = "v"
 public_key = "acme-versions.pem"
 kinds = ["provenance", "promotion"]
 
+# A person, who may move the channel.
+[signers.ada]
+ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO1JKMYo0cLG6ukDOJBZlWEpWSc6XGP5NjbBRhSshzfR"
+kinds = ["promotion"]
+
 # The release machine's key before this one.
 [signers.acme-versions-before]
 public_key = "acme-versions-before.pem"

@@ -160,6 +160,11 @@ fn unchecked(answer: &Answer) -> &str {
     }
 }
 
+/// The word of each thing not checked.
+fn kinds(checked: &Checked) -> Vec<UnshownKind> {
+    checked.not_checked.iter().map(|what| what.kind).collect()
+}
+
 /// The answers of the claims of `kind`.
 fn of_kind(checked: &Checked, kind: ClaimKind) -> Vec<&Answer> {
     let of = checked.claims.iter().filter(|told| told.kind == kind);
@@ -815,7 +820,8 @@ require = [
     case.world.moves(&promotion, &one.revision, "main");
     let checked = case.checked(&one).unwrap();
     let why = unchecked(&checked.last.answer);
-    assert_eq!(checked.not_checked.len(), 3, "{:?}", checked.not_checked);
+    let each = [UnshownKind::Soak, UnshownKind::Check, UnshownKind::Bound];
+    assert_eq!(kinds(&checked), each);
     for named in ["soak of staging", "check cli:slow", "beta"] {
         assert!(why.contains(named), "{named}: {why}");
     }
@@ -842,6 +848,7 @@ fn unshown_landing_of_a_keys_record_is_named_and_the_move_does_not_count() {
     case.world.moved("beta", &one, None);
     let checked = case.checked(&one).unwrap();
     assert!(unchecked(&checked.last.answer).contains("main signs by a key"));
+    assert_eq!(kinds(&checked), [UnshownKind::Landing]);
     assert_eq!(checked.last.signer, Some(SignerId::new("main")));
     assert_eq!(checked.not_checked.len(), 1, "{:?}", checked.not_checked);
     // The record itself is signed by a listed key.
@@ -891,6 +898,7 @@ fn unshown_key_of_a_key_service_is_named_and_the_move_does_not_count() {
     ));
     let checked = case.checked(&one).unwrap();
     assert!(unchecked(&checked.last.answer).contains("arn:aws:kms"));
+    assert!(kinds(&checked).contains(&UnshownKind::KeyService));
     assert!(!checked.holds);
 }
 
@@ -920,6 +928,7 @@ fn unshown_key_of_a_person_is_named_and_the_move_does_not_count() {
     case.world.moves(&promotion, &one.revision, "chuck");
     let checked = case.checked(&one).unwrap();
     assert!(unchecked(&checked.last.answer).contains("chuck"));
+    assert_eq!(kinds(&checked), [UnshownKind::Person]);
     assert_eq!(checked.last.person, None, "nothing shows that chuck signed");
 }
 
@@ -936,6 +945,7 @@ fn unshown_test_of_a_person_that_the_policy_asks_for_refuses_no_move() {
     let checked = case.checked(&two).unwrap();
     unchecked(of_kind(&checked, ClaimKind::Test)[0]);
     assert!(unchecked(&checked.last.answer).contains("test"));
+    assert_eq!(kinds(&checked), [UnshownKind::Claim]);
 }
 
 /// A build record about two files counts for the one that the version has.
@@ -1007,6 +1017,57 @@ fn told_person_whose_key_the_policy_lists_is_named() {
     let checked = case.checked(&one).unwrap();
     assert_eq!(checked.last.person, Some(SignerId::new("ada")));
     assert!(unchecked(&checked.last.answer).contains("ada"));
+    assert_eq!(kinds(&checked), [UnshownKind::Person]);
+
+    // Of a channel that is bound to another, both.
+    case.policy += "\n[channels.shop.stable]\npolicy = \"auto\"\npromotes_from = \"beta\"\n";
+    case.channel = "stable";
+    let mut promotion = case.world.promotion("stable", &one, None);
+    (promotion.asker, promotion.cause) = (Asker::Person, None);
+    case.world.records.moves.clear();
+    case.world.moves(&promotion, &one.revision, "ada");
+    let checked = case.checked(&one).unwrap();
+    unchecked(&checked.last.answer);
+    assert_eq!(kinds(&checked), [UnshownKind::Bound, UnshownKind::Person]);
+    let json = serde_json::to_value(&checked).unwrap();
+    let told = json["not_checked"].as_array().unwrap();
+    let kinds: Vec<_> = told.iter().map(|what| &what["kind"]).collect();
+    assert_eq!(kinds, ["bound", "person"]);
+    assert!(told[1]["why"].as_str().unwrap().contains("the key of ada"));
+}
+
+/// A person takes the channel back with a security key of theirs, whom the
+/// reader's policy doesn't list, and the next publish moves it on: the last
+/// move alone is judged, so the version reaches a reader whose last one was
+/// before the way back, or was the way back.
+#[test]
+fn told_publish_after_a_persons_way_back_counts() {
+    use timber_fakes::{SoftKey, SoftType};
+
+    for made in [SoftType::EcdsaSk, SoftType::Ed25519Sk, SoftType::Plain] {
+        let (mut case, [one, two], [_, second]) = Case::moved();
+        case.then = Some(|| Box::new(HostKey::at(NOW)));
+        let mut back = case.world.promotion("beta", &one, Some((&second, &two)));
+        (back.asker, back.cause) = (Asker::Person, None);
+        case.world.moves(&back, &one.revision, "ada");
+        let unsigned = case.world.records.moves.pop().unwrap();
+        let sig = SoftKey::new(made, 3).sign(NAMESPACE, &pae(IN_TOTO, &unsigned.payload));
+        let signed = unsigned.changed(|held| {
+            held.signatures[0].sig = sig.unwrap().into_bytes();
+            held.signatures[0].material = None;
+        });
+        let went_back = signed.digest();
+        case.world.records.moves.push(signed);
+        let three = case.world.accepted("1.2.0", 3);
+        case.world.moved("beta", &three, Some((&went_back, &one)));
+        for from in [second, went_back] {
+            case.from = Some(case.remembered(&from));
+            let checked = case.checked(&three).unwrap();
+            assert!(checked.holds, "{checked:?}");
+            assert_eq!(kinds(&checked), []);
+            assert_eq!(checked.earlier[2].signer, None);
+        }
+    }
 }
 
 #[test]
@@ -1036,6 +1097,7 @@ fn told_as_three_values_of_answer() {
     );
     assert_eq!(json["last"]["answer"], "counts");
     assert_eq!(json["holds"], false, "a claim is not checked");
+    assert_eq!(kinds(&checked), [UnshownKind::Claim]);
 }
 
 // A key's word for the merge.
@@ -1323,9 +1385,16 @@ fn landed_by_a_word_that_the_policy_cannot_give_is_unreadable() {
             format!("public_key = \"words.pem\"\n{made}"),
             "no P-256 public key",
         ),
+        // One tool would take the first of two keys, and another the last.
+        (
+            format!("public_key = \"two.pem\"\n{made}"),
+            "no P-256 public key",
+        ),
     ] {
         let (mut case, one) = vouched(format!("{POLICY}\n[signers.more]\n{table}\n"), 7);
         case.beside.insert("words.pem".into(), b"words".to_vec());
+        case.beside
+            .insert("two.pem".into(), [pem(7), pem(8)].concat());
         let not = case.checked(&one).unwrap_err();
         assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
         let words = not.to_string();
@@ -1395,6 +1464,38 @@ fn twice_given_members_beside_a_number_that_does_not_read_are_refused() {
     index.0 = text.into_bytes();
     let said = said(case.checks(&proof));
     assert!(said.contains("in two ways"), "{said}");
+}
+
+/// An index with a number that has a point or an exponent, or with a member of
+/// the name by which serde_json hands itself one, is read as any other, and so
+/// is an envelope.
+#[test]
+fn numbers_of_any_form_in_what_nobody_knows_change_nothing() {
+    let more = r#"{"later":[1.5,2e3,36893488147419103232],"$serde_json::private::Number":"none","#;
+    let mut case = Case::new();
+    let mut one = case.world.publishes("1.0.0", 1);
+    let Bytes(index) = case.world.records.indexes.remove(&one.to.index).unwrap();
+    let index = String::from_utf8(index).unwrap().replacen('{', more, 1);
+    one.to.index = Digest::of(index.as_bytes());
+    let held = Bytes(index.into_bytes());
+    case.world
+        .records
+        .indexes
+        .insert(one.to.index.clone(), held);
+    case.built(&one);
+    case.world.moved("beta", &one, None);
+    for envelope in [
+        &mut case.world.records.claims[0],
+        &mut case.world.records.moves[0],
+    ] {
+        let written = String::from_utf8(envelope.written().to_vec()).unwrap();
+        *envelope = Envelope::read(written.replacen('{', more, 1).as_bytes()).unwrap();
+    }
+    let proof = serde_json::to_vec(&case.proof(&one)).unwrap();
+    let checked = case
+        .checks(&serde_json::from_slice(&proof).unwrap())
+        .unwrap();
+    assert!(checked.holds, "{checked:?}");
 }
 
 // A record has one signature.

@@ -12,9 +12,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "applied-again",
@@ -23,9 +27,13 @@
       "branch": "main",
       "sigstore": null,
       "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "files": null,
       "move": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "a-deploy-that-failed-after-its-move-was-saved",
@@ -34,9 +42,13 @@
       "branch": "main",
       "sigstore": null,
       "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "files": null,
       "move": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "going-back",
@@ -45,9 +57,14 @@
       "branch": "main",
       "sigstore": null,
       "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "files": null,
       "move": "sha256:30e6f6114c1f73a32a5086576ad68cebf235b01771d8c7e6863187e793d64f3a",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "person",
+        "landing"
+      ]
     },
     {
       "case": "wrong-key",
@@ -56,9 +73,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the move names host as its signer, and another key signed it",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "another-repository",
@@ -67,9 +86,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "host signed the build record and the move for https://github.com/acme/site",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "another-repositorys-result",
@@ -78,9 +99,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "queue signed the check's result for https://github.com/acme/site",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-failed-test",
@@ -89,9 +112,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "queue signed that the check failed, and the words beside it say that it passed",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-pass-beside-another-checks-failure",
@@ -100,9 +125,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:240e89d5798e372d13ce089b89bd2cca55d8389351f2d4cc2aca2c96d28c977d",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "a-move-of-another-channel",
@@ -111,9 +140,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "host signed the move, and it moves stable",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-last-move-to-another-index",
@@ -122,9 +153,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the last move is to 1.1.0, and the index and its files are of 1.0.0",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-gap-in-the-moves",
@@ -133,9 +166,11 @@
       "branch": "main",
       "sigstore": null,
       "from": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
+      "files": null,
       "move": null,
       "wrong": "the move to 1.1.0 was taken out, and the move to 1.2.0 names it",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-changed-index",
@@ -144,9 +179,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "one byte of the index was changed, so its digest is another",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "two-files-with-their-names-swapped",
@@ -155,9 +192,58 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the names of the index's two files were swapped, so its digest is another",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
+    },
+    {
+      "case": "two-files",
+      "proof": "two-files.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": {
+        "api.tar.gz": "db1849a385954672e60e1355345cbed036cbced3d4cb9c4f674cc27c1fe00228",
+        "web.tar.gz": "949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140"
+      },
+      "move": "sha256:b9274beb85d9b953969346271227624490a5845a5b736c102901d6cc11e3436b",
+      "wrong": null,
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
+    },
+    {
+      "case": "files-under-each-others-names",
+      "proof": "two-files.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": {
+        "api.tar.gz": "949d285e57600d4732bb5546d45a376d6dfaf001d3ddab395e9c025649832140",
+        "web.tar.gz": "db1849a385954672e60e1355345cbed036cbced3d4cb9c4f674cc27c1fe00228"
+      },
+      "move": null,
+      "wrong": "nothing is wrong in the proof, and the tool is given each file under the other's name",
+      "timber": "not_checked",
+      "not_checked": null
+    },
+    {
+      "case": "two-files-of-one-name",
+      "proof": "two-files-of-one-name.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": null,
+      "move": null,
+      "wrong": "the index names two files web.tar.gz, each with other bytes",
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-changed-manifest",
@@ -166,9 +252,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the file's manifest names other bytes, so its digest is another",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-missing-manifest",
@@ -177,9 +265,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the index names the file's manifest, and the proof does not hold it",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "an-old-file-again",
@@ -188,9 +278,11 @@
       "branch": "main",
       "sigstore": null,
       "from": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
+      "files": null,
       "move": null,
       "wrong": "the proof of 1.0.0 is given again after the move to 1.1.0, which it lacks",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "an-old-file-after-going-back",
@@ -199,9 +291,11 @@
       "branch": "main",
       "sigstore": null,
       "from": "sha256:30e6f6114c1f73a32a5086576ad68cebf235b01771d8c7e6863187e793d64f3a",
+      "files": null,
       "move": null,
       "wrong": "the proof of 1.1.0 is given again after the move back to 1.0.0, which it lacks",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "an-ended-key",
@@ -210,9 +304,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "former signed the move, and its time in the reader's policy is over",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-build-key-that-moves",
@@ -221,9 +317,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "builder signed the move, and the reader trusts it for builds alone",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-result-of-another-build",
@@ -232,9 +330,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "queue signed a pass of another build, and the words beside it name this one",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "an-old-pass-beside-a-new-build",
@@ -243,9 +343,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the build record carries no result, and a pass of an earlier build stands among the claims",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-result-by-the-builds-key",
@@ -254,9 +356,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "host signed the check's result, and the reader trusts it for none",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-result-by-another-checks-key",
@@ -265,9 +369,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "linter signed the result of shop:test, and the reader trusts it for shop:lint alone",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-result-by-an-ended-key",
@@ -276,9 +382,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "old-queue signed the check's result, and its time in the reader's policy is over",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-result-that-counted-before-its-key-ended",
@@ -287,9 +395,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:d0ee3b890acb730c19a66a731c89fc3244682fb2145829d0c5cd2c1bf526b1b5",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "a-result-whose-key-ended-before-the-move",
@@ -298,9 +410,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "older-queue signed the check's result, and its time was over before the move that names it",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-build-of-another-commit",
@@ -309,9 +423,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the build record names another commit than the index",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-move-of-another-commit",
@@ -320,9 +436,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the move names another commit than the index",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "another-tools-record",
@@ -331,9 +449,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "a-record-of-another-file",
@@ -342,9 +464,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the one build record is of another file than the index's",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "an-entry-of-another-type",
@@ -353,9 +477,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "a-test",
@@ -364,9 +492,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "a-test-of-no-repository",
@@ -375,9 +507,24 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the reader asks for a test, and the one here says that its repository has no address",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
+    },
+    {
+      "case": "a-test-of-another-commit",
+      "proof": "a-test-of-another-commit.json",
+      "policy": "asks-for-a-test.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": null,
+      "move": null,
+      "wrong": "the reader asks for a test, and the one here names another commit than the index",
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-member-twice-in-the-file",
@@ -386,9 +533,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "moves stands twice in the file, and the first one is empty",
-      "timber": "unreadable"
+      "timber": "unreadable",
+      "not_checked": null
     },
     {
       "case": "a-member-twice-in-an-envelope",
@@ -397,9 +546,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "payload stands twice in the move's envelope, and the first one is of 1.1.0",
-      "timber": "unreadable"
+      "timber": "unreadable",
+      "not_checked": null
     },
     {
       "case": "a-member-twice-in-a-payload",
@@ -408,9 +559,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "host signed a move whose payload gives to twice, the first one 1.1.0",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-new-address",
@@ -419,9 +572,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:a3715c14f50414470d6be7aacb1206c63497dfbbb640142e8bd48e1ef2fc28aa",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "a-move-of-the-earlier-address",
@@ -430,9 +587,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the first move names https://github.com/acme/store, the address before the present one",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "an-altered-last-envelope",
@@ -441,9 +600,41 @@
       "branch": "main",
       "sigstore": null,
       "from": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
+      "files": null,
       "move": "sha256:a1a6408671d9e3b0160c19cfd5a6364b44579145632e9623da0866d9525ed251",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
+    },
+    {
+      "case": "an-earlier-move-by-a-key-off-the-list",
+      "proof": "an-earlier-move-by-a-key-off-the-list.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": null,
+      "move": "sha256:7b02e84d40389827d0795636b63fd3f3a316c1546e2ff80ee98099648644058c",
+      "wrong": null,
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
+    },
+    {
+      "case": "a-move-from-another-version",
+      "proof": "a-move-from-another-version.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": null,
+      "move": null,
+      "wrong": "the move to 1.1.0 names 1.2.0 as the version before it, and the move before it went to 1.0.0",
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "signed-by-a-key-service",
@@ -452,9 +643,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:d80d9e7a34fc6c7527dc9ed92c04fe136b4310ad903b2ac955df9a18fe937d12",
       "wrong": null,
-      "timber": "counts"
+      "timber": "counts",
+      "not_checked": []
     },
     {
       "case": "a-key-whose-word-is-not-taken",
@@ -463,9 +656,13 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:d80d9e7a34fc6c7527dc9ed92c04fe136b4310ad903b2ac955df9a18fe937d12",
       "wrong": null,
-      "timber": "not_checked"
+      "timber": "not_checked",
+      "not_checked": [
+        "landing"
+      ]
     },
     {
       "case": "signed-by-another-key-service",
@@ -474,9 +671,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "another key signed the build record and the move under the name of the reader's key",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-key-service-and-a-computer",
@@ -485,9 +684,52 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:4fbe99786f5a114747a78f7010ed8591f7c63e5d1368754a0c28ae099a2ed1ca",
       "wrong": null,
-      "timber": "counts"
+      "timber": "counts",
+      "not_checked": []
+    },
+    {
+      "case": "signed-by-a-computer",
+      "proof": "one-file.json",
+      "policy": "computer.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "files": null,
+      "move": "sha256:329409f12df2e16a4cd3ed1aa42976d9740fbcdd3ea3986b6dd8e1e3a70f9da4",
+      "wrong": null,
+      "timber": "counts",
+      "not_checked": []
+    },
+    {
+      "case": "a-persons-way-back",
+      "proof": "a-persons-way-back.json",
+      "policy": "key-service.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": "sha256:a3c4fdf941e9eb7c3092e11f8bcb23fbd4e571572e876f6e377cdf00b0956961",
+      "files": null,
+      "move": "sha256:91efb1bba01523e24ec3de0d51edff383c6496088f2cb2d1abcc1e788cf307c5",
+      "wrong": null,
+      "timber": "not_checked",
+      "not_checked": [
+        "person"
+      ]
+    },
+    {
+      "case": "a-publish-after-a-persons-way-back",
+      "proof": "a-publish-after-a-persons-way-back.json",
+      "policy": "key-service.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": "sha256:a3c4fdf941e9eb7c3092e11f8bcb23fbd4e571572e876f6e377cdf00b0956961",
+      "files": null,
+      "move": "sha256:ea27a2d7c0cdad4754bea74f22cb257703df69ede6ba147dac846b15beaecfbc",
+      "wrong": null,
+      "timber": "counts",
+      "not_checked": []
     },
     {
       "case": "a-build-by-an-ended-key",
@@ -496,9 +738,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "acme-versions-before signed the build record, and its time in the reader's policy is over",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-build-that-counted-before-its-key-ended",
@@ -507,9 +751,11 @@
       "branch": "main",
       "sigstore": null,
       "from": null,
+      "files": null,
       "move": "sha256:ef91a1385c379235b977507a3d435ad81318c395ed411cafe57fbd3bbd80ed6a",
       "wrong": null,
-      "timber": "counts"
+      "timber": "counts",
+      "not_checked": []
     },
     {
       "case": "signed-by-a-workflow",
@@ -518,9 +764,11 @@
       "branch": "main",
       "sigstore": "sigstore.json",
       "from": null,
-      "move": "sha256:3f13c6ba19f77441f5e375ac9bfb4969e3a6bb3ddda73a0a10c4de1e7706d91a",
+      "files": null,
+      "move": "sha256:fe51a10cfbde11472eef0e54477e6dc8ea80b351873a559663b9dceecc7d67cf",
       "wrong": null,
-      "timber": "counts"
+      "timber": "counts",
+      "not_checked": []
     },
     {
       "case": "a-run-on-another-branch",
@@ -529,9 +777,11 @@
       "branch": "release",
       "sigstore": "sigstore.json",
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the certificates name main, and the reader governs release",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-run-at-another-commit",
@@ -540,9 +790,24 @@
       "branch": "main",
       "sigstore": "sigstore.json",
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "the certificates name another commit than the index",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
+    },
+    {
+      "case": "a-move-by-a-run-on-another-branch",
+      "proof": "a-move-by-a-run-on-another-branch.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": "sigstore.json",
+      "from": null,
+      "files": null,
+      "move": null,
+      "wrong": "a run on main signed the build record, and one on topic the move",
+      "timber": "refused",
+      "not_checked": null
     },
     {
       "case": "a-run-of-another-issuer",
@@ -551,9 +816,11 @@
       "branch": "main",
       "sigstore": "sigstore.json",
       "from": null,
+      "files": null,
       "move": null,
       "wrong": "another issuer than GitHub's says whose run signed",
-      "timber": "refused"
+      "timber": "refused",
+      "not_checked": null
     }
   ]
 }

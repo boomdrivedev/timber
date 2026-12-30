@@ -253,6 +253,14 @@ fn listed(file: &str) -> Vec<Listed> {
         checks: TEST,
         ..ssh("queue", RESULT_NAMESPACE, None)
     };
+    if file == "computer.toml" {
+        let host = Listed {
+            builds: true,
+            moves: true,
+            ..ssh("host", NAMESPACE, None)
+        };
+        return vec![host, queue];
+    }
     let service = |name: &str| {
         let pem = String::from_utf8(kept(&format!("cases/{name}.pem"))).unwrap();
         Listed {
@@ -276,7 +284,11 @@ fn listed(file: &str) -> Vec<Listed> {
             checks: TEST,
             ..service("acme-checks")
         };
-        return vec![versions, versions_before, checks, queue];
+        let ada = Listed {
+            moves: true,
+            ..ssh("ada", NAMESPACE, None)
+        };
+        return vec![versions, versions_before, checks, queue, ada];
     }
     let host = Listed {
         builds: true,
@@ -346,13 +358,10 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
         |envelope: &Envelope| -> Value { serde_json::from_slice(&envelope.payload).unwrap() };
     let made_by = |envelope: &Envelope| keys.iter().find(|listed| listed.made(envelope));
 
-    // Each move's signature.
-    for envelope in &proof.moves {
-        let key = made_by(envelope);
-        faults.unless(key.is_some(), "key");
-        faults.unless(key.is_none_or(|key| key.moves), "what a key may sign");
-    }
+    // The last move's signature. The chain holds those before it.
     let key = made_by(proof.moves.last().unwrap());
+    faults.unless(key.is_some(), "key");
+    faults.unless(key.is_none_or(|key| key.moves), "what a key may sign");
     faults.unless(key.is_none_or(|key| key.ended.is_none()), "a key's time");
 
     // The index, and the manifests that it names.
@@ -377,6 +386,16 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
             let name = &named["annotations"]["dev.timber.name"];
             let once = files.insert((ecosystem.to_string(), name.to_string()));
             faults.unless(once, "two files of one name");
+            // What the tool was given under that name has the bytes that the
+            // manifest names.
+            if let (Some(given), Some((_, bytes))) = (case["files"].as_object(), manifest) {
+                let manifest: Value = serde_json::from_slice(&bytes.0).unwrap();
+                let sha = manifest["layers"][0]["digest"].as_str().unwrap();
+                let held = given.get(name.as_str().unwrap());
+                let is_it =
+                    held.is_some_and(|held| format!("sha256:{}", held.as_str().unwrap()) == sha);
+                faults.unless(is_it, "a file's name");
+            }
             subjects.push(digest.trim_start_matches("sha256:").to_string());
         }
         faults.unless(subjects.len() == proof.manifests.len(), "manifest");
@@ -397,6 +416,11 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
     for (before, after) in proof.moves.iter().zip(&moves[1..]) {
         let predecessor = &after["predicate"]["predecessor"];
         faults.unless(*predecessor == before.digest().as_str(), "moves");
+    }
+    if let ([.., before, _], [.., envelope, _]) = (&moves[..], &proof.moves[..]) {
+        let follows = last["predecessor"] == envelope.digest().as_str();
+        let went_from = last["from"] == before["predicate"]["to"];
+        faults.unless(went_from || !follows, "the version before");
     }
     for before in &moves[..moves.len() - 1] {
         let of_the_reader = before["predicate"]["repository"] == *repository;
@@ -498,18 +522,21 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
                     && test["predicate"]["result"] == "PASSED"
                     && key.is_some_and(|key| key.tests && stands(key, envelope))
             });
-            let mut named = tests.map(|envelope| {
-                let test = statement(envelope);
-                let configuration = test["predicate"]["configuration"].as_array().unwrap();
-                let executor = configuration
-                    .iter()
-                    .find(|entry| entry["name"] == "executor");
-                executor.unwrap()["annotations"]["repository"].clone()
-            });
-            faults.unless(
-                named.any(|named| named == *repository),
-                "a test's repository",
-            );
+            let tests: Vec<Value> = tests.map(|envelope| statement(envelope)).collect();
+            // Whether an entry of that name in one of them holds what is asked.
+            let any = |name: &str, holds: &dyn Fn(&Value) -> bool| {
+                tests.iter().any(|test| {
+                    let configuration = test["predicate"]["configuration"].as_array();
+                    let mut entries = configuration.unwrap().iter();
+                    holds(entries.find(|entry| entry["name"] == name).unwrap())
+                })
+            };
+            let its = |entry: &Value| entry["annotations"]["repository"] == *repository;
+            faults.unless(any("executor", &its), "a test's repository");
+            let its = |entry: &Value| entry["digest"]["gitCommit"] == *commit;
+            faults.unless(any("source", &its), "a test's commit");
+            let its = |entry: &Value| entry["annotations"]["component"] == reader["component"];
+            faults.unless(any("source", &its), "a test's component");
         }
     }
     faults.0
@@ -558,6 +585,9 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("a-gap-in-the-moves", &["moves"]),
         ("a-changed-index", &["index"]),
         ("two-files-with-their-names-swapped", &["index"]),
+        ("two-files", &[]),
+        ("files-under-each-others-names", &["a file's name"]),
+        ("two-files-of-one-name", &["two files of one name"]),
         ("a-changed-manifest", &["manifest"]),
         ("a-missing-manifest", &["manifest"]),
         ("an-old-file-again", &["the move last taken"]),
@@ -581,6 +611,7 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("an-entry-of-another-type", &[]),
         ("a-test", &[]),
         ("a-test-of-no-repository", &["a test's repository"]),
+        ("a-test-of-another-commit", &["a test's commit"]),
         (
             "a-member-twice-in-the-file",
             &["a member that stands twice"],
@@ -599,10 +630,15 @@ fn proof_cases_are_wrong_in_one_thing_each() {
             &["an earlier move's repository"],
         ),
         ("an-altered-last-envelope", &[]),
+        ("an-earlier-move-by-a-key-off-the-list", &[]),
+        ("a-move-from-another-version", &["the version before"]),
         ("signed-by-a-key-service", &[]),
         ("a-key-whose-word-is-not-taken", &[]),
         ("signed-by-another-key-service", &["key"]),
         ("a-key-service-and-a-computer", &[]),
+        ("signed-by-a-computer", &[]),
+        ("a-persons-way-back", &[]),
+        ("a-publish-after-a-persons-way-back", &[]),
         ("a-build-by-an-ended-key", &["a build's key's time"]),
         ("a-build-that-counted-before-its-key-ended", &[]),
     ]
@@ -653,6 +689,7 @@ fn proof_cases_policy_reads() {
         );
         read(ReadFrom::Reader(file.into()), file).unwrap();
     }
+    read(ReadFrom::Reader("computer.toml".into()), "computer.toml").unwrap();
 }
 
 /// The type of each statement of the example, which a reader tells the records
