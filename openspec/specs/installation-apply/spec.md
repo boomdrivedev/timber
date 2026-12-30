@@ -29,6 +29,25 @@ core.22).
 - **WHEN** another clone landed a revision that declares `preview` and published it, and apply of `preview` runs in a clone whose own `main` is at the landing before
 - **THEN** the policy is read at the newer landing, and the version that `preview`'s channel names is applied
 
+### Requirement: A branch's own policy speaks only for its own channel
+
+Where apply is asked for a branch that is not the repository's default one, it
+SHALL go on only for an installation that follows that branch's own channel by a
+pattern of the default branch's policy, and that this policy has on no other
+channel (`the-policy-is-read-from-a-landed-revision`). For every other it SHALL be
+refused, naming both branches and the command that applies the installation by the
+default branch's policy, and ask no target.
+
+#### Scenario: An installation that the default branch governs
+
+- **WHEN** `main`'s policy has `live` follow `stable`, `bolt/x`'s has it follow `beta` or `alpha/*`, and `timber apply live --branch bolt/x` runs
+- **THEN** it is refused, exits 1 naming `timber apply live`, and the target is asked nothing
+
+#### Scenario: The branch's own preview
+
+- **WHEN** `main`'s policy has the branches `bolt/*` move `alpha/*`, and `bolt/x`'s declares `preview`, which follows `alpha/*`
+- **THEN** the policy of `bolt/x` speaks for `preview`
+
 ### Requirement: An apply that no person answers needs the newest landing
 
 Where the landing answers the newest landing as last fetched, an apply that

@@ -148,6 +148,14 @@ fn answer(args: &[String]) -> Ran {
                     .expect("the checkout's history");
             Ran::exited(if holds { 0 } else { 1 }, "", "")
         }
+        ["symbolic-ref", "--quiet", name] => {
+            let found = repo.find_reference(name).ok();
+            let named = found.and_then(|r| Some(r.symbolic_target().ok()??.to_string()));
+            match named {
+                Some(named) => Ran::exited(0, format!("{named}\n"), ""),
+                None => Ran::exited(1, "", ""),
+            }
+        }
         ["ls-remote", rest @ ..] | ["fetch", rest @ ..] => {
             let remote = rest
                 .iter()

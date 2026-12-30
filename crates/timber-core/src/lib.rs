@@ -83,6 +83,7 @@ pub mod declared;
 pub mod domain;
 pub mod follow;
 pub mod given;
+mod governed;
 pub mod heads;
 pub mod history;
 pub mod in_force;

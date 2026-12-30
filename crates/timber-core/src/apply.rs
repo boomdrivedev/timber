@@ -570,6 +570,14 @@ fn applying(
                 ),
             )
         })?;
+    crate::governed::speaks(
+        seams,
+        yes,
+        &ask.branch,
+        &component.name,
+        &ask.installation,
+        &declared_installation.channel.name,
+    )?;
     if let How::Found = how {
         let channel = declared_installation.channel.name;
         return Ok(Round::Ended(Came::Found(component.name.clone(), channel)));

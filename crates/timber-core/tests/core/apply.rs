@@ -22,13 +22,14 @@ use timber_fakes::{
 };
 use timber_seams::keys::{PrincipalKind, Standing};
 use timber_seams::{
-    channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
-    ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
-    DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
-    InstallationName, IntegrationName, NamedSigner, Outcome, OutputName, OutputSetting, Proof,
-    ProvenAt, Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam,
-    SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target,
-    TargetProfile, TargetTable, ToolTold, Untold, Verified, Version, Why,
+    channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, BranchPattern,
+    ChannelId, ChannelName, ChannelPattern, Claim, ClaimKind, ComponentName, CredentialName,
+    DeclaredInstallation, Digest, DriveStore, Envelope, Given, Head, Installation,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner, Outcome,
+    OutputName, OutputSetting, Proof, ProvenAt, Report, RepositoryName, Required, RequiredClaim,
+    Revision, Root, Running, Seam, SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Source,
+    Step, Store, Stores, Target, TargetProfile, TargetTable, ToolTold, Untold, Verified, Version,
+    Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -5892,4 +5893,80 @@ fn names_of_another_repositorys_build_record_show_no_builder() {
     let mut both = [host, studio.clone()];
     both.sort_unstable();
     assert_eq!(built_at(crate::world::APP), both);
+}
+
+// Requirement: A branch's own policy speaks only for its own channel
+
+/// `it` with `bolt/x` landed one commit after `main`, whose policy there has
+/// `cache` follow `beta`, which is at 0.2.0, and `preview` follow `alpha/*`,
+/// the pattern of the bolts.
+fn with_a_bolt(it: &Applying) -> ApplyAsk {
+    let (world, bolt) = (&it.world, Branch::new("bolt/x"));
+    let (policy, landing) = (&world.fakes.policy, &world.fakes.landing);
+    policy.pattern(ChannelPattern {
+        component: Some(ComponentName::new("lib")),
+        name: "alpha/*".into(),
+        branches: BranchPattern::new("bolt/*"),
+    });
+    let beta = of("lib", "beta");
+    policy.require(Audience::Channel(beta.clone()), stable_policy(REBUILD));
+    let to = To::Version(Version::new("0.2.0"));
+    promoted_by_chuck(world, "lib", beta.name.clone(), to, AT);
+    world.repo.branch(bolt.as_str(), None);
+    world.repo.checkout(bolt.as_str());
+    let on_the_bolt = world.repo.touch("feat: of the bolt", &["crates/lib"]);
+    world.repo.checkout("main");
+    landing.land(&bolt, &on_the_bolt);
+    policy.declares_at(&on_the_bolt, cache_on(beta, Some("fake")));
+    let preview = DeclaredInstallation {
+        name: InstallationName::new("preview"),
+        ..cache_on(of("lib", "alpha/*"), Some("fake"))
+    };
+    policy.declares_at(&on_the_bolt, preview);
+    ApplyAsk {
+        branch: bolt,
+        ..ask()
+    }
+}
+
+/// `cache` follows `stable` by the default branch's policy, so what the bolt's
+/// says of it puts nothing live, whichever channel that names.
+#[test]
+fn a_branchs_own_policy_speaks_only_for_the_installations_of_its_own_channel() {
+    let it = applying();
+    let (world, ask) = (&it.world, with_a_bolt(&it));
+    let refused = |ask: &ApplyAsk| {
+        let answer = applied_over(world, &world.fakes.seams(), ask);
+        let Err(SeamError::Refused(not)) = &answer else {
+            panic!("answered {answer:?}")
+        };
+        let said = not.said.clone().unwrap();
+        assert!(said.contains("bolt/x") && said.contains("policy of main"));
+        assert!(!ops(&it.target).contains(&TargetOp::Apply));
+        said
+    };
+    let said = refused(&ask);
+    let own = "`timber apply cache --component lib` applies it";
+    assert!(said.contains(own), "{said}");
+
+    // Nor where the bolt has it follow the bolts' own pattern.
+    let landing = &world.fakes.landing;
+    let head = world.history().head(&ask.branch).unwrap();
+    let policy = &world.fakes.policy;
+    policy.declares_at(&head, cache_on(of("lib", "alpha/*"), Some("fake")));
+    refused(&ask);
+
+    // The bolt's own preview is the bolt's to say.
+    let preview = ApplyAsk {
+        installation: InstallationName::new("preview"),
+        ..ask.clone()
+    };
+    let own = applied_over(world, &world.fakes.seams(), &preview);
+    assert!(!matches!(own, Err(SeamError::Refused(_))), "{own:?}");
+
+    // The same policy, once its branch is the default one, is taken.
+    policy.declares_at(&head, cache_on(of("lib", "beta"), Some("fake")));
+    landing.defaults_to(&ask.branch);
+    let applied = applied_over(world, &world.fakes.seams(), &ask).unwrap();
+    assert!(applied.applied, "{applied:?}");
 }

@@ -38,7 +38,7 @@ use timber_seams::{
 };
 
 use super::copy::{Refs, HEADS};
-use super::remote::Remote;
+use super::remote::{self, Remote};
 use super::whole;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
@@ -362,6 +362,10 @@ impl Landing for PlainBranch {
             });
         }
         copy.newest_read((remote, branch), read)
+    }
+
+    fn default_branch(&self) -> SeamResult<Branch> {
+        remote::default_branch(&self.git, &self.repository, self.remote.as_deref())
     }
 
     /// None, whatever lines a message carries, from a clone that holds every
